@@ -1,6 +1,6 @@
 # Handoff: `verify-item` and `integrate` have no detach-and-wait form while `gate` and `review` do, so a call whose checks or real-app prove run past two hours outlasts the agent's tool call cap
 
-Row 0bo. Met on the first host on Delta on 2026-11-24, 2026-11-25 and 2026-11-26, on the build installed there, `a8873ebb`. The tip `c38b8b1b` holds the same `src/`. Widened on 2026-11-27 from the first host's background-deadline oracle of 2026-11-26, which held it a handoff because the host has a workaround.
+Row 0bo. Met on the first host on Delta on 2026-11-24, 2026-11-25 and 2026-11-26, on the build installed there, `a8873ebb`. The tip `c38b8b1b` holds the same `src/`. Widened on 2026-11-27 from the first host's background-deadline oracle of 2026-11-26, which held it a handoff because the host has a workaround. Widened again on 2026-12-02 with the waits its sessions wrote for a subagent. That part is the section "The orchestrator's wait for a subagent". It needs none of the points before it and can be built first, on its own: it is the largest number of hours this row holds.
 
 ## What is wrong
 
@@ -34,9 +34,54 @@ All on Delta, read from the sessions' transcripts in `~/.claude/projects/-home-r
 
 Added 2026-11-25 from the first host's stall oracle (its cause 6), on the same build. The orchestrator text names no wait for a subagent started in the background or resumed with a message. Neither `orchestrator/agent.md` nor `orchestrator/skills/orchestrate/SKILL.md` mentions `run_in_background`, a resumed agent or `SubagentHandback`. A subagent that hands back writes a `SubagentHandback` tool call and never an `end_turn`, so an orchestrator that waits for the turn to end reads the result late. The oracle measured the hand-backs of one session (techdoc) read 9 to 80 minutes after they were written.
 
-Fix, with point 3 above: the orchestrate procedure dispatches builders and reviewers in the foreground where the tool allows it. After a background start or a message resume, it waits for the agent's hand-back, its `SubagentHandback` result, and never for an `end_turn`. That is one line in the orchestrator text, held by the role-text tests.
+Fix, with point 3 above: the orchestrate procedure dispatches builders and reviewers in the foreground where the tool allows it. After a background start or a message resume, it waits for the agent's hand-back, its `SubagentHandback` result, and never for an `end_turn`. That is one line in the orchestrator text, held by the role-text tests. The line names the waiter below.
 
-Meanwhile, sessions dispatch builders and reviewers with `run_in_background: false`. After a resume they wait for a new `"name":"SubagentHandback"` line in the agent's transcript (the first host's `~/.claude/scripts/agent-wait.py`).
+### The waits the sessions wrote instead
+
+Added 2026-12-02 from the first host's harness decisions of 2026-12-01 (change 1 and cache finding C4 of `tech-lead/harness-spar/decisions.md`), every number measured again. Host paths are under `/home/ruben/.local/share/skoft-agents/Skoft_CRA/` on Alpha.
+
+With no wait named, each session writes its own over the agent's transcript, and one shape of it does not return at the hand-back: `tail -n +N -F F | grep --line-buffered A | grep -m1 B` sits out its `timeout`. The last `grep` exits at the match. `tail` and the middle `grep` live on until the middle one writes again, and the hand-back is the last line a finished agent writes, so it never does. A group `{ grep ... | grep -m1 ...; pkill -P $$ -x tail; }` does not help, since its `pkill` waits for the same pipeline. With no stage between (`tail -F F | grep -m1 B`) the wait returns, because `tail` sees its closed pipe.
+
+- **Reproduced on Alpha on 2026-12-01 at 23:27Z** (coreutils 9.4) with the script at the end of this file. The hand-back line is written 2 s after the wait starts, under `timeout 20`. With no stage between, the wait ends after 2 s with exit 0. With a stage between, and with the group, it ends after 20 s with exit 124.
+- **Measured over the orchestrators' transcripts of Alpha, Delta and Omega**, every wait that started from 2026-11-24T00:00Z to 2026-12-02T00:00Z, each against the time of the hand-back line in the agent's own transcript (`inferno-manager/measure-20261202/wait-idle.sh`):
+
+| The wait | Calls | Ended more than a minute after the hand-back | Idle after it |
+| --- | --- | --- | --- |
+| `tail`, `grep`, `grep -m1`: a stage between | 95 | 47 | 47.7 h: Alpha 28.3, Omega 14.3, Delta 5.1 |
+| `tail`, `grep -m1`: none between | 47 | 2 | 0.3 h |
+| another `tail -F` | 1 | 1 | 0.7 h |
+| a script that polls the file | 82 | 0 | none |
+
+- The longest ended 114 min after the hand-back (Alpha, transcript `542dcc56`, the wait that started 2026-11-30T17:42Z).
+- **By item.** The host's item reports of 2026-12-01 sum 36.5 h of these waits with nothing of the item running, 0.4 h an item on Delta and 2.1 h on Alpha and Omega (`tech-lead/harness-spar/data/delta-items.md` and `alpha-omega-items.md`). Over the 175 items the host had left that day that is 70 h at 0.4 h an item and 228 h at 1.3 h, its mean over both.
+- **It costs the cache as well.** A wait of 7000 s ends past the hour an orchestrator's cache lives, so the wake writes about 150k tokens again: 20 times at about 1.2 USD in one session, 1.1% of the host's spend (`tech-lead/harness-spar/data/cache-misses.md`, section 5, item 3).
+- **Several agents in flight.** A wait on one agent holds the hand-back of another. In the readiness session on Delta on 2026-12-01, with three builders at once, finished hand-backs sat 22, 51, 15 and 9 min behind a foreground wait on another agent or run, 1.6 h in one intent (`delta-items.md`, the rtc items).
+
+### How to fix the wait
+
+1. **One waiter the flow ships, for Claude hosts.** A Codex orchestrator has `wait_agent`, whose floor `S/run-codex-wait.cjs` holds. `run.cjs wait-agent <agent-id>[:<line>] ... [--minutes <n>]`, in a leaf script `S/run-agent-wait.cjs`, finds each `agent-<id>.jsonl` under `projects/*/*/subagents/` of `CLAUDE_CONFIG_DIR` (default `~/.claude`) and polls it once a second, whole lines only, from the line given. A hand-back is a line of type `assistant` whose content holds a `tool_use` named `SubagentHandback`, never a line that only names it. The step returns at the first hand-back of the agents it names, with exit 0, that agent's id, the line and the first 300 characters of its message, and prints the call that waits on for the others. At its cap it exits 4 with the call to run again, as every `--wait` does. The cap defaults to 9 minutes and is at most 55, so a wake falls inside the hour the orchestrator's cache lives. A file that does not appear within 5 minutes exits 3.
+2. **The line to start from.** `run.cjs wait-agent --mark <agent-id>` prints `<agent-id>:<line>`, the file's line count plus one, taken before a message is sent. So a hand-back written between the message and the wait counts, and an older one does not.
+3. **The text names it.** In `orchestrator/agent.md:70`, after "Send it back to the SAME builder with a message": "After a message or a background start, wait with `run.cjs wait-agent {agent-id}:{line}`, the line from `--mark` before the message, again while it exits 4. Never a pipe over the transcript." About 35 words. The file counts 3136 of its 3385 (`src/__tests__/unit/inferno/text-budget.test.ts`). In a run where the runtime wakes the orchestrator at a hand-back, ending the turn is the wait, as today.
+4. **Tests**, in a new `S/run-agent-wait.test.cjs` over a temp folder of transcripts. A hand-back written 1 s after the start returns within 2 s with exit 0. A user line and an assistant text line that name `SubagentHandback` do not count. Of two agents the first to hand back returns, and the printed call names only the other. A hand-back before the given line does not count, and one on it does. A half-written line counts only once its newline is there. With no hand-back the step exits 4 at its cap and prints its own call. A file that never appears exits 3. `--mark` prints the count plus one. In `src/__tests__/unit/inferno/inferno-flow.test.ts` the orchestrator text holds the sentence of point 3.
+
+No proof moves: the wait reads the same hand-back.
+
+The first host's own `~/.claude/scripts/wait-handback.py` and its test are a working model of all of it but two: it returns only once every agent it names handed back (two files with hand-backs at 2 s and 9 s returned at 9.05 s, Alpha, 2026-12-01 23:2xZ), and it takes a path and a line by hand.
+
+### Meanwhile
+
+Sessions dispatch builders and reviewers with `run_in_background: false`. After a resume, the first host's sessions wait with `~/.claude/scripts/wait-handback.py <transcript>:<line>` in the foreground, on its four machines since 2026-12-01, in place of the `agent-wait.py` this section named before. Its cap is 55 minutes and exit 4 means run it again. With more than one agent in flight they wait for the first: `bash -c 'W=~/.claude/scripts/wait-handback.py; $W <a>:<n> & $W <b>:<m> & wait -n; r=$?; kill $(jobs -p) 2>/dev/null; exit $r'`, which returned at 2.06 s in the same test.
+
+### The reproduction
+
+```bash
+f=$(mktemp); H='{"type":"assistant","message":{"content":[{"type":"tool_use","name":"SubagentHandback","input":{}}]}}'
+try() { : > "$f"; (sleep 1; echo '{"type":"user"}' >> "$f"; sleep 1; echo "$H" >> "$f") & s=$SECONDS; F=$f timeout 20 bash -c "$1" > /dev/null; echo "exit $? after $((SECONDS - s)) s: $1"; wait; }
+try 'tail -n +1 -F $F | grep -m1 SubagentHandback'
+try 'tail -n +1 -F $F | grep --line-buffered assistant | grep -m1 SubagentHandback'
+try 'tail -n +1 -F $F | { grep --line-buffered assistant | grep -m1 SubagentHandback; pkill -P $$ -x tail; }'
+rm -f "$f"
+```
 
 ## Until it is built
 
