@@ -2,6 +2,8 @@
 
 Row 0bf. Met on the first host on 2026-11-21 by the Delta session of `the-product-page-wears-chapter-arcs` (outbox line 285), on the build at `a8873ebb`, and named again by the host's process review of 2026-11-26 (below); the tip `e360b9a1` holds the same code.
 
+**Proof change, marked on 2026-12-02.** Points 1 and 2 of the fix make a scan walk less, so a Fable oracle judges them before anyone builds them. Point 3 is the form that takes nothing from a check and needs no judge: build that one.
+
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
 ## What is wrong
@@ -28,7 +30,11 @@ Row 0bf. Met on the first host on 2026-11-21 by the Delta session of `the-produc
 1. **A host key for paths no check reads.** `verification.unchecked` (a list of globs, default empty): `scopeHash` leaves those paths out for every command, scoped or not, as it leaves out the ledger. So does a lane's proof. A commit that touches only them moves no proof, and ship's `green` after such a fold passes with no gate.
 2. **The key is never a hiding place for code.** `plan-lint` and `verify-item` refuse an item that owns a path under it, and `gate` prints `unchecked: <globs>` once per run, so a reader sees what no check read.
 
-Tests, beside `S/run-proofs.test.cjs` and `S/run-ship.test.cjs`:
+3. **The form that moves no proof (added 2026-12-02): ship runs what the fold moved.** Under points 1 and 2 a fold that moved only `unchecked` paths would ship without the secret scan ever having read those paths in this tree. The host's rule since 2026-12-01 is that speed never costs proof: no accepted change makes a check, gate, lane, mutant, review or scan walk, assert or compare less (`/home/ruben/.local/share/skoft-agents/Skoft_CRA/tech-lead/harness-spar/decisions.md`, "Rule for every change"). So `unchecked` names the paths whose fold ship may answer itself, and no hash leaves them out. When `green` after ship's fold (`S/run-ship.cjs:113-117`) misses a proof, and every path the fold brought in lies under `unchecked`, ship runs each finalize command without a proof in the tree through `runCommand`, as the gate does, in its own slot and before the merge. A green one mints its proof as in the gate, and ship goes on. A red or a refused one ends ship with exit 3 and merges nothing. On the host that is `npm run check:secrets` alone, 83 s (its `.specs-inferno/config.yaml:664-665`), in place of a gate round. Every command reads what it reads today, so the key can hide nothing and needs none of point 2's guards.
+
+Tests of point 3, beside `S/run-ship.test.cjs`: with `unchecked: [kb/**]` and an unscoped finalize command, ship after folding a commit under `kb/` runs that command once in the tree, mints its proof and merges. The same with a red command exits 3 and the base stands where it was. A fold that also brought in `src/x` exits 3 as today and runs nothing. A scoped command whose proof still holds does not run.
+
+Tests of points 1 and 2, beside `S/run-proofs.test.cjs` and `S/run-ship.test.cjs`:
 
 - With `unchecked: [kb/**]`, a commit under `kb/` keeps the proof of an unscoped command and of a scoped one, and ship after folding it exits 0.
 - A commit outside it still moves the unscoped command's proof, and ship exits 3 as today.
@@ -36,7 +42,7 @@ Tests, beside `S/run-proofs.test.cjs` and `S/run-ship.test.cjs`:
 
 ## Which part is the flow and which the host
 
-The key is the flow's. The host's own part landed as `a5b86850b` on its main on 2026-11-23: `npm install` and `npm run verify:site` carry the scopes of what they read. So a `grok/` or `wiki/` fold now moves only `npm run check:secrets`, which should keep reading every path until the flow's key lets the host leave out the two folders. The host's pre-commit hook already scans their commits.
+The key is the flow's. The host's own part landed as `a5b86850b` on its main on 2026-11-23: `npm install` and `npm run verify:site` carry the scopes of what they read. So a `grok/` or `wiki/` fold now moves only `npm run check:secrets`, which should keep reading every path: the host gives it no scope on purpose, since it scans the whole tracked tree (`.specs-inferno/config.yaml:539-540`). Under point 1 the host's pre-commit hook would be the only scan a commit to those two folders meets, and a knowledge-base push reaches the host's main with no landing check. That is what the oracle weighs.
 
 ## Until it is built
 
