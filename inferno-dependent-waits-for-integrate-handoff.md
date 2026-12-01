@@ -2,7 +2,7 @@
 
 Row 0bw. Met on the first host on 2026-11-26 on Omega and Delta, in the single chains of its running intents, on the build installed there, `a8873ebb`. The tip holds the same `src/`.
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte. Row 0am, still open, makes `dispatch-log` refuse what frontier holds. This row moves the point frontier releases at, and so changes 0am's refusal.
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte. Row 0am, still open, makes `dispatch-log` refuse what frontier holds. This row moves the point frontier releases at, and so changes 0am's refusal. Widened on 2026-12-02 from the first host's harness decisions of 2026-12-01: the waits for a clean tree inside one intent, the prove on a committed item (step 9), and the record's lock, which that plan asked to narrow to its item (step 10).
 
 ## What is wrong
 
@@ -15,6 +15,20 @@ Row 0bw. Met on the first host on 2026-11-26 on Omega and Delta, in the single c
 
 The measurements are the item-speed oracle's of 2026-11-26, `/home/ruben/.local/share/skoft-agents/Skoft_CRA/tech-lead/oracle/oracle-item-speed-20261126.md`, over the five items integrated that day. The plans in flight are single chains on one cargo tree. An item's loop took 127 min: build 39.5, two cold reviews 18.2, the record with its mutants 8.3, corrections 12.5, oracle 4.1, integrate 29.3 and turns 15.3. The next item's build waits for all of it but the build, about 88 min an item. Released at the commit, that build would run beside the reviews, the record, the corrections and the integrate. The oracle counts up to 0.6 h an item, an expectation that depends on how often a correction changes what the next builder reads.
 
+### Hours, as the host counted them on 2026-12-01
+
+Up to 105 h over the 175 items it had left (0.6 h an item), and 12 to 25 h on the chain where it binds (0.2 to 0.4 h an item): Settings, Documents, First start and Dashboard, 62 items in four intents, each intent of width 1 and each waiting on the one before. The counts are expectations of `tech-lead/harness-spar/decisions.md` and of its second read, `data/astra-second-read.md`, under `/home/ruben/.local/share/skoft-agents/Skoft_CRA/` on Alpha.
+
+### Met again on Delta on 2026-12-01: the waits for a clean tree
+
+The readiness session built three items of one frontier at once in one tree (`data/delta-items.md` there, the rtc items, whose tiles add up to each item's wall clock). 4 h 18 m of the five items' time reads "waiting on a sibling item". Read tile by tile it is three things:
+
+- **2 h 30 m waited for a clean tree.** Item C, committed and reviewed clean at 09:05:16Z, held its one real-app prove until A and B had landed, 11:28:11Z (2 h 23 m; B's integrate was red meanwhile on A's code and on a host fault). Item B's integrate waited 7 min for A's correction, in the session's words at 09:38:03Z: "its integrate needs a clean tree, so I'm waiting on item 1's correction first."
+- **1 h 38 m an orchestrator sat in one foreground wait while another item's hand-back or verdict stood ready** (22, 51, 15 and 9 min). That is row 0bo's waiter, not this row.
+- **11 min it was busy with another item.**
+
+None of it is the record's lock on the tree. The harness decisions had read all of it as that lock (4.3 h, "the review record locks its item, not the tree"). Over every transcript on Alpha, Delta and Omega, searched on 2026-12-01 at 23:11Z, four calls were ever refused `RECORD_RUNNING`: Omega 2026-11-21 at 00:11Z and 01:58Z, Delta 2026-11-23 at 16:09Z and 2026-11-30 at 12:37Z, the last a record started twice.
+
 ## How to fix
 
 1. **A proof tree.** `run.cjs worktree` also makes one detached worktree of the intent at a fixed path beside it (`<tree>.proof`). It runs `worktree.bootstrap` there once (`S/run-worktrees.cjs:124`), and `teardown` removes it. Its run records go to the detached folder `S/run-state-dir.cjs:11-16` already names. A fixed path keeps a host's remote copy of it warm.
@@ -26,6 +40,9 @@ The measurements are the item-speed oracle's of 2026-11-26, `/home/ruben/.local/
 7. **One compile tree still takes one builder at a time.** `agent.md:60` serializes builders that share a compile tree. So the dependency's correction goes to its warm builder once the dependent's builder has handed back, and neither compiles the other's half-made edit. That is one reason the 0.6 h is an upper bound.
 8. **Text.** `agent.md:78` also runs frontier after each item's commit, and dispatches what it released in the round of that item's review.
 
+9. **A committed item's prove runs in the proof tree.** Row 0by's order walks the whole verify-item on the corrected commit. There `real_app.prove` (`S/run-real-app-prove.cjs:64`) gets the proof tree, at that HEAD, as its working folder and its `INFERNO_TREE`, and the proof binds HEAD's bytes, so no sibling's uncommitted file is in what it builds and it waits for none. It waits for what runs in the proof tree, or runs on another machine under row 0bv's groups. verify-item before the commit stays in the live tree, where the files it judges are.
+10. **A record's lock goes where its mutants go.** The job file, `running()` and `refuseRacing` (`S/run-review-job.cjs:55-68`) are kept on the tree the mutants are planted in, the proof tree after step 3. So a verify-item in the live tree runs beside a record, of whichever item. Integrate, the gate, a prove and another record, which use the proof tree, wait as today. The lock is never narrowed to its item while the mutants stand in a tree another step reads. A sibling's verify-item would run its check over a planted mutant, and its verdict would be that mutant's (the file's own reason, `S/run-review-job.cjs:16-24`, and row 0at).
+
 Weighed and not chosen: a tree of its own for the next builder. It would leave integrate and the record as they are and spare step 7's wait. It would carry each dispatch record between trees, since `dispatchDirectory` keys them by the tree's real path (`S/run-snapshot.cjs:61-63`), and the dependent's review would wait until its commit joins the branch.
 
 Tests:
@@ -35,6 +52,8 @@ Tests:
 - In `S/run-integrate-beside.test.cjs`: with a dependent's uncommitted file inside a running check's scope, integrate runs its checks in the proof tree, goes green and completes the item. A landing on the same commit runs nothing. `integrate --item <dependent>` is refused `WAITING` before its dependency integrates.
 - In `S/run-review-mutants.test.cjs`: with another builder's uncommitted file in the live tree, an item's record runs its mutants in the proof tree and owes nothing to the intent review.
 - In `S/run-review-fold.test.cjs`: a review recorded at the commit stays current at the landing while a file it lists is dirty in the live tree.
+- In `S/run-real-app-prove.test.cjs`: with another builder's uncommitted file in the live tree, verify-item of a committed journey item runs `real_app.prove` in the proof tree, which does not hold that file, and its proof is current at HEAD.
+- In `S/run-review-job.test.cjs`: while a record job of item `a` runs in the proof tree, `verify-item b` in the live tree is not refused, and `integrate`, `gate` and a record of `b` are, each with the wait on that job.
 
 ## Which part is the flow and which the host
 
