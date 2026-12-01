@@ -43,7 +43,7 @@ Added 2026-12-02 from the first host's harness decisions of 2026-12-01 (change 1
 With no wait named, each session writes its own over the agent's transcript, and one shape of it does not return at the hand-back: `tail -n +N -F F | grep --line-buffered A | grep -m1 B` sits out its `timeout`. The last `grep` exits at the match. `tail` and the middle `grep` live on until the middle one writes again, and the hand-back is the last line a finished agent writes, so it never does. A group `{ grep ... | grep -m1 ...; pkill -P $$ -x tail; }` does not help, since its `pkill` waits for the same pipeline. With no stage between (`tail -F F | grep -m1 B`) the wait returns, because `tail` sees its closed pipe.
 
 - **Reproduced on Alpha on 2026-12-01 at 23:27Z** (coreutils 9.4) with the script at the end of this file. The hand-back line is written 2 s after the wait starts, under `timeout 20`. With no stage between, the wait ends after 2 s with exit 0. With a stage between, and with the group, it ends after 20 s with exit 124.
-- **Measured over the orchestrators' transcripts of Alpha, Delta and Omega**, every wait that started from 2026-11-24T00:00Z to 2026-12-02T00:00Z, each against the time of the hand-back line in the agent's own transcript (`inferno-manager/measure-20261202/wait-idle.sh`):
+- **Measured over the orchestrators' transcripts of Alpha, Delta and Omega**, every wait that started from 2026-11-24T00:00Z to the measurement on 2026-12-01 at 23:23Z, each against the time of the hand-back line in the agent's own transcript (`inferno-manager/measure-20261202/wait-idle.sh`):
 
 | The wait | Calls | Ended more than a minute after the hand-back | Idle after it |
 | --- | --- | --- | --- |

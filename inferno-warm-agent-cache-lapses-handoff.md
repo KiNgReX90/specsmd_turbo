@@ -31,9 +31,9 @@ Host paths are under `/home/ruben/.local/share/skoft-agents/Skoft_CRA/` on Alpha
 
 **Measure first.** One week after the host's waiter is in every session, count the misses above again with the same rules. Under 1% of spend, strike this row.
 
-1. **One sentence for the orchestrator**, in `agent.md` beside the waiter of row 0bo: "When a wait exits 4 and a builder's item is still in review, record, prove or integrate, send that builder one line before you wait again: `nothing to do yet, {step} of {item} still runs; answer ok and stop`. The same for a contract reviewer until its file is recorded. At most two to one agent before its next work." About 55 words, with 249 under the file's ceiling. The waiter of row 0bo exits 4 at 55 minutes at the latest, so the line falls inside the hour.
+1. **One sentence for the orchestrator**, in `agent.md` beside the waiter of row 0bo: "When a wait exits 4 and a builder's item is still in review, record, prove or integrate, send that builder one line before you wait again: `nothing to do yet, {step} of {item} still runs; answer ok and stop`. The same for a contract reviewer until its file is recorded. At most two to one agent before its next work." 60 words, with 249 left under the file's ceiling before row 0bo takes its 35. The waiter of row 0bo exits 4 at 55 minutes at the latest, so the line falls inside the hour.
 2. **What it never does.** It goes to no quality reviewer (row 0ci gives that role five minutes), to no builder whose item has landed, and to no reviewer for a later round. The delta review stays a fresh, cold reviewer (`agent.md:75`). Resuming the first one for it saves more tokens and is refused as a proof change, by the host and here. A ping carries no work and no grant, so it needs no `dispatch-log`.
-3. **The test.** In `src/__tests__/unit/inferno/inferno-flow.test.ts`: the orchestrator text holds the sentence, and it names neither the quality reviewer nor a delta review.
+3. **The test.** In `src/__tests__/unit/inferno/inferno-flow.test.ts`: the orchestrator text holds the sentence, and the sentence names neither the quality reviewer nor a delta review.
 
 No proof moves: a ping adds one turn and takes no review, gate or test away.
 
