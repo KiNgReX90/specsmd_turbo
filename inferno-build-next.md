@@ -2,7 +2,7 @@
 
 Written 2026-11-12. This is the one list of everything open on this branch. Every line has a verdict: BUILD NOW, DONE, MEASURED ON THE HOST or NOT NOW. A NOT NOW names its reason and what unlocks it. Nothing here is a plan for some later day: what says BUILD NOW can start today.
 
-Fifty-five rows wait for a builder, rows 0ag to 0ci in section 2, which opens with the rows ranked by the hours they cost the first host. Version 0.1.85 holds the six items of section 1b, the rows of sections 1c, 1d, 1e, 1g and 1h and the nine sections of section 1f, and the release steps ran on the tree that holds them all. A host's next finding arrives as a new row in section 2. The thinner work items are measured on the first host and are no work for the builder (section 4).
+Fifty-seven rows wait for a builder, rows 0ag to 0ck in section 2, which opens with the rows ranked by the hours they cost the first host. Version 0.1.85 holds the six items of section 1b, the rows of sections 1c, 1d, 1e, 1g and 1h and the nine sections of section 1f, and the release steps ran on the tree that holds them all. A host's next finding arrives as a new row in section 2. The thinner work items are measured on the first host and are no work for the builder (section 4).
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
