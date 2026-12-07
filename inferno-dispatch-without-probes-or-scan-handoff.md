@@ -1,6 +1,6 @@
 # Handoff: dispatch-log takes a builder dispatch for an item no probes and no slice check ran for, so a session that lost the Dispatch line after a compaction sends its builders out on the plan's numbers
 
-Row 0cu. Met on the first host by a Delta session (Motion) from 2026-12-02 on, counted by the host's flow evaluation of 2026-12-07 and named by the session on 2026-12-07, on the build at `a8873ebb`, which the tip holds unchanged, and read in the code of the tip.
+Row 0cu. Met on the first host by a Delta session (Motion) from 2026-12-02 on, counted by the host's flow evaluation of 2026-12-07 and named by the session on 2026-12-07, on the build at `a8873ebb`, which the tip holds unchanged, and read in the code of the tip. Widened on 2026-12-07 with a count over every builder dispatch of the host's fourteen sessions on three machines that week (Evidence, "Across the sessions").
 
 `S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Host paths are under `/home/ruben/.local/share/skoft-agents/Skoft_CRA/` on Alpha.
 
@@ -16,6 +16,27 @@ Row 0cu. Met on the first host by a Delta session (Motion) from 2026-12-02 on, c
 
 - **The session's FLOW line**, Delta outbox #22, 2026-12-07 13:06Z, verbatim: "Probes and scan --item were skipped because my carried procedure after each compaction kept dispatch-log, grant and accept-dispatch but dropped the agent.md Dispatch line, and dispatch-log does not refuse a dispatch with no probes or scan record for the item on the tree (fix: dispatch-log refuses until both ran)."
 - **The count.** The host's flow evaluation over the session's main transcript (intent `every-machine-starts-on-the-cut-and-earns-its-motion`, Delta): one `probes` and one `scan --item`, both on 2026-12-02 at 17:14Z for the first item, against 13 builder dispatches over 12 items; at least ten completed items had no pre-dispatch pair (`tech-lead/flow-eval-20261207/opus-review/review.md` line 185, `astra-review/review.md` line 118, the count script `astra-review/work/operations.py`). Over the same window the Settings session (Delta) ran 11 probes and 20 scans for 10 dispatches.
+- **Across the sessions.** A cold review on the host counted the pair per item over every builder dispatch of the week to 2026-12-07 14:07Z, read from the launcher's session streams on Alpha, Delta and Omega with a JSON parse (`tech-lead/flow-eval-20261207/build/review/keep-rules-delta.md`, section "dispatch_checks, re-derived per session", written 14:29Z). A dispatch is a main-thread `Agent` call of a builder or an escalation, so a new builder thread; a correction sent to a builder at work is none. A builder owes `probes` and `scan --item` for its item, an escalation `probes` alone, and a check counts only for the item it ran for. 64 of the 98 dispatches went out without them, in 10 of the 14 sessions:
+
+| Session | Name, machine | Dispatches without the pair for their item |
+| --- | --- | --- |
+| `08baf377` | motion, Delta | 16 of 17 |
+| `d71041d6` | settings, Delta | 4 of 13 |
+| `2b3bbac2` | checklist-arcs, Delta | 16 of 16 |
+| `43041ee4` | readiness, Delta | 1 of 7 |
+| `dee34351` | inventory, Delta | 0 of 2 |
+| `7f597985` | maintain-licence, Delta | 0 of 2 |
+| `542dcc56` | declaration-acts, Alpha | 6 of 7 |
+| `99b8bdb3` | inventory, Alpha | 1 of 2 |
+| `58c95b2f` | inventory, Omega | 0 of 1 |
+| `5a3bdb47` | site-maintain, Omega | 1 of 5 |
+| `7966642f` | support-period, Omega | 3 of 4 |
+| `97fd11b6` | scan-files, Omega | 1 of 1 |
+| `f02d59e3` | my-products, Omega | 0 of 6 |
+| `fe021268` | rules-watch, Omega | 15 of 15 |
+
+The 98 are every builder thread that started in the window in these sessions, the same number per session as the host's telemetry database holds. At least 10 of the 64 had one of the two: `fe021268` ran `probes` for 8 items and never a scan, and Settings items 9 and 10 had scans and no probes. The count holds a second cold builder of an item to a scan again, where `agent.md:44` asks for one scan per item, so a few of the 64 may stand on an earlier scan. Motion's 16 and Settings' 4 were read item by item and stand. Motion ran one pair before its first dispatch (2026-12-02 17:14Z) and the next on 2026-12-07 13:06Z, four hours after its item's dispatch. Settings missed probes for the escalations of items 2 and 7 and for items 9 and 10.
+
 - **What it cost** is not measured: the evaluation found no product defect that escaped through it. What a skipped pair loses is the measured fact that replaces the plan's number (`drift`, `real-app`) and the claim no one measured about a predecessor's code (`SLICE`), so the builder works from the plan.
 
 ## How to fix
