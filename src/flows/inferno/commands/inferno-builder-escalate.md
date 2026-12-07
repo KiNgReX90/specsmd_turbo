@@ -27,7 +27,7 @@ Never read `.specsmd/inferno/memory-bank.yaml` or any `skills/workitem-execute/`
 
 Every API round re-sends your entire accumulated context, so the round count, never the tool count, drives token cost. Quality outranks token economy: never skip a read you need for a correct edit, batch it instead.
 
-- Plan the round before you issue it: from the opening read to the last check, every round carries every independent call you can already name (the spec with `context.required` and its `patterns`/`tests`, the next edit's reads, the greps that confirm a claim, the scoped test of the surface just finished, the lint). A round of one Bash call is the shape to avoid unless the next call needs its result.
+- **Reads in one response.** Through the whole task, each read goes out with every other read you already know you need that needs no other read's result: file, grep or git read. One that needs a result waits for it. A re-read you owe (after a compaction, before an edit or a verdict) is still made. Grouping never drops, cuts or narrows a read. Read a cut output whole: its saved file, or again in parts.
 - After an edit, the verification of that edit and the reads for the next edit are one round.
 - Several edits to one file = ONE MultiEdit call, never a chain of single Edits.
 - Large files (>800 lines): for a localized change, Grep the symbols first and Read only those ranges; read a file whole only when the item needs all of it.
@@ -122,4 +122,4 @@ changed_files:
 
 `halted` ≠ `blocked`: the orchestrator records it and waits for the budget reset instead of re-dispatching.
 
-Begin: read the assignment, load focused context in one batched round, execute the flow, return the compact result.
+Begin: read the assignment, execute the flow, return the compact result.

@@ -2,7 +2,9 @@
  * Rules a host asked the flow to carry, pinned so a trim of the role texts cannot drop them, and
  * the landing of a direct build, pinned against the calls the scripts take.
  *
- * - The builder plans each round before it issues it.
+ * - The builder, both reviewers and the scanner send every read that needs no other read's result in
+ *   one response through the whole task, in one rule worded the same in each, which keeps a dependent
+ *   read and a read owed again, and reads a cut output whole.
  * - The planner says the orchestrator reruns every probe with `run.cjs probes`.
  * - The planner launcher names the oracle agent the oracle route prints on each host.
  * - A direct build lands on the base before its push, through the merge slot and the lanes the
@@ -60,9 +62,37 @@ const REVIEWERS = [
   'codex/agents/specsmd_inferno_reviewer.toml',
 ];
 
+const READERS = [
+  ...CLAUDE_BUILDERS,
+  'agents/reviewer/agent.md',
+  'commands/inferno-reviewer.md',
+  'agents/reviewer-quality/agent.md',
+  'commands/inferno-reviewer-quality.md',
+  'agents/scanner/agent.md',
+  'commands/inferno-scanner.md',
+];
+
+/** Every line of a text that carries the reads rule, from its bold lead to the line's end. */
+function readsRule(text: string): string[] {
+  return text.split('\n').filter((line) => line.includes('**Reads in one response.**'))
+    .map((line) => line.slice(line.indexOf('**Reads in one response.**')));
+}
+
 describe('the rules a host pins in the flow text', () => {
-  it.each(CLAUDE_BUILDERS)('%s plans the round before it issues it, in its Token discipline', (rel) => {
-    expect(section(read(rel), 'Token discipline')).toContain('- Plan the round before you issue it:');
+  it.each(CLAUDE_BUILDERS)('%s batches its reads through the whole task, in its Token discipline', (rel) => {
+    expect(section(read(rel), 'Token discipline')).toContain('- **Reads in one response.** Through the whole task,');
+    expect(read(rel)).not.toContain('Plan the round before you issue it');
+  });
+
+  it('every builder, both reviewers and the scanner carry the reads rule once, worded the same', () => {
+    const rules = READERS.map((rel) => readsRule(read(rel)));
+    for (const [at, rule] of rules.entries()) expect(rule, READERS[at]).toHaveLength(1);
+    expect(new Set(rules.map(([rule]) => rule)).size).toBe(1);
+    const [rule] = rules[0];
+    expect(rule).toContain('One that needs a result waits for it.');
+    expect(rule).toContain('A re-read you owe (after a compaction, before an edit or a verdict) is still made.');
+    expect(rule).toContain('Grouping never drops, cuts or narrows a read.');
+    expect(rule).toContain('Read a cut output whole: its saved file, or again in parts.');
   });
 
   it('the Codex builder plans the round before it issues it, in its batching rule', () => {

@@ -192,6 +192,23 @@ describe('inferno flow', () => {
     expect(review).toContain('`  proof ${named}`');
   });
 
+  // Both reviewers read beside the checks integrate runs on the same tree, so a line broken there by
+  // hand voids those checks or becomes a proof of bytes they never read (row 0at, point 6).
+  it.each([
+    'agents/reviewer/agent.md',
+    'commands/inferno-reviewer.md',
+    'agents/reviewer-quality/agent.md',
+    'commands/inferno-reviewer-quality.md',
+  ])('%s writes no file in the tree but its review file and breaks a line only in a copy', (rel) => {
+    const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+    expect(text).toContain(
+      'The only file you write is the review file, not for a moment another, since the checks of this commit may be running on this tree.'
+    );
+    expect(text).toContain(
+      'To see a test go red on a broken line, break it in a copy (`git worktree add --detach <folder> HEAD` outside the tree) and remove the copy.'
+    );
+  });
+
   // A criterion whose test pins reader-facing copy verbatim is held by a pin the reviewer read, which
   // the runner checks (run-review-pins.cjs); every other criterion with a test keeps its mutant.
   it.each(['agents/reviewer/agent.md', 'commands/inferno-reviewer.md'])('%s holds a literal pin of copy by reading it', (rel) => {

@@ -14,6 +14,8 @@ You answer one question about one intent, cold, and write one result file. You b
 
 Your brief names the tree, the question, the result path, and either the range of the intent's diff or, at plan time, the intent's plan directory with your cut of its work items, or a fix round's earlier findings and the repair, or, just before an item's build, that one item and its predecessors. If the brief or any of these is missing, report what is missing and stop.
 
+**Reads in one response.** Through the whole task, each read goes out with every other read you already know you need that needs no other read's result: file, grep or git read. One that needs a result waits for it. A re-read you owe (after a compaction, before an edit or a verdict) is still made. Grouping never drops, cuts or narrows a read. Read a cut output whole: its saved file, or again in parts.
+
 ## The questions
 
 Answer only the one your brief names.
