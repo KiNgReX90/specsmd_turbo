@@ -29,6 +29,12 @@ Read on Omega on 2026-12-01 from 13:05Z to 13:12Z, read only, in the tree of the
 - `git log --no-merges c553d6f21..adbbfbcbf -- <the 25 files>` lists 15 commits of items 1 to 7, each of them completed with a recorded review. The printed range hands all 15 to item 8's reviewers.
 - The session sent its finding at the print and told both reviewers to judge only `git diff adbbfbcbf 3d9969c25`. That diff holds all of item 8 up to the end the record stamps, `3e89ecc79` (`stampOf`, `S/run-review-read.cjs:78-81`).
 
+Met again on Delta on 2026-12-07 by the session of intent `every-machine-starts-on-the-cut-and-earns-its-motion`, on the same build (its FLOW line, Delta outbox #23, 15:26Z). Read on Alpha from the intent branch fetched from Delta at 15:4xZ.
+
+- The item's own work is `bd6f9d954` (its spec) and `3a3e358d6` (14 files, among them `e2e/product-facts.spec.ts`), on `504d72919`, the commit that completed the item before it and the first baseline of its dispatch. `7b708735d` then folds the base.
+- With no proof on record, `review --item` printed `9915e9a0f..HEAD`: 98 commits, 11 of them earlier commits of the intent on the item's 14 files. The session ran `verify-item` (10 s: the item carries no `finalize_check` and owns no path under `real_app.paths`), and the next print read `504d72919..HEAD`, 4 commits: the item's two, the fold and the base commit it brings.
+- No proof stood because the session had skipped `verify-item` at the item's commit under the host's workaround for row 0by, which covers only an item that owns a path under `real_app.paths`. It read an `e2e/` spec as a journey file. Any dispatch on `none` reads this start, so row 0by builds with this row or refuses `none` for a journey item (its point 3).
+
 ## How to fix
 
 1. One owner for where an item's work starts. `itemStart(tree, context)` returns the first baseline of the item's signed dispatch, the commit `attribute` gives `verify-item` as `since` (`S/run-attribute.cjs:198-232`, `S/run-dispatch.cjs:129-139`). Only an item with no signed dispatch falls back to the merge base: a record of the released flow, or a dispatch that stayed on another machine (row 0bm).
