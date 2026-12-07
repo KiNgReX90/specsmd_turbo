@@ -55,7 +55,7 @@ The first host runs the order by hand, from a line its lead sends to the intent 
 
 ## Built once on 2026-12-07, not installed
 
-All seven steps of "How to fix" were built on `87f7a6a6` on the first host's account, reviewed and tested, and then withdrawn from that round before install. The build is kept as one patch on the first host's lead machine: `~/.local/share/skoft-agents/Skoft_CRA/tech-lead/flow-eval-20261207/build/0by/0001-inferno-the-scripts-enforce-the-order-of-an-item-s-p.patch` (23 files, `git am` on `87f7a6a6`). Its reviews sit beside it in `build/review/`: `0by.md` (cold review, clean, 14 minors), `0by-2.md` (review of the correction round, clean, 5 minors) and the upgrade test on copies of three running intents (result in the session's report; logs in `0by-upgrade-logs/`). The whole flow script suite passed on it, 194 suites and 2181 tests.
+All seven steps of "How to fix" were built on `87f7a6a6` on the first host's account, reviewed and tested, and then withdrawn from that round before install. The build is kept as one patch on the first host's lead machine: `~/.local/share/skoft-agents/Skoft_CRA/tech-lead/flow-eval-20261207/build/0by/0001-inferno-the-scripts-enforce-the-order-of-an-item-s-p.patch` (23 files, `git am` on `87f7a6a6`). Its reviews sit beside it in `build/review/`: `0by.md` (cold review, clean, 14 minors), `0by-2.md` (review of the correction round, clean, 5 minors) and `0by-upgrade.md` (the upgrade test on copies of three running intents, logs in `0by-upgrade-logs/`). The whole flow script suite passed on it, 194 suites and 2181 tests.
 
 What the build adds beyond the steps above:
 
