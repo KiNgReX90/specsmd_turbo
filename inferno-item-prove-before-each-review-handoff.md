@@ -52,3 +52,24 @@ All of it is the flow's. The host keeps `real_app.prove` and `real_app.paths` as
 ## Until it is built
 
 The first host runs the order by hand, from a line its lead sends to the intent sessions. `review --item` refuses the first dispatch of a journey item without the prove, so the session sends both cold reviewers itself, in the shape `review --item` prints, and walks verify-item only on the corrected commit. The record and `integrate --item` took such reviews on 2026-12-01 (above), so the line stands for every session. While `integrate` or the prove walks, a reviewer only reads, and its dispatch says so (row 0at's line).
+
+## Built once on 2026-12-07, not installed
+
+All seven steps of "How to fix" were built on `87f7a6a6` on the first host's account, reviewed and tested, and then withdrawn from that round before install. The build is kept as one patch on the first host's lead machine: `~/.local/share/skoft-agents/Skoft_CRA/tech-lead/flow-eval-20261207/build/0by/0001-inferno-the-scripts-enforce-the-order-of-an-item-s-p.patch` (23 files, `git am` on `87f7a6a6`). Its reviews sit beside it in `build/review/`: `0by.md` (cold review, clean, 14 minors), `0by-2.md` (review of the correction round, clean, 5 minors) and the upgrade test on copies of three running intents (result in the session's report; logs in `0by-upgrade-logs/`). The whole flow script suite passed on it, 194 suites and 2181 tests.
+
+What the build adds beyond the steps above:
+
+- `verify-item` never folds, so the fold check before the prove is a read-only `git merge-tree` probe, and `integrate --item` checks the proof again after its own fold.
+- A record is refused with `TREE_BUSY` while any prove walks on the tree, because a mutant lands under a walking prove.
+- After a fold the prove stands unless the fold changed a path of the proof's own diff or a journey the prove ran (`proveStands` in `S/run-prove-owed.cjs`). The first version keyed on every path the spec lists as editable, and on real state 5 of 23 landings on main would then have cost one item a second prove.
+
+What is still open, and why it was not installed:
+
+1. FLOW #23 point 1 (point 3 above, widened): a review with no proof still goes out from the intent's fork point, and this order makes that state more likely. The dispatch must refuse a review without a proof and name `verify-item --no-prove`, or row 0cc is built with it.
+2. FLOW #23 point 2: the skip covers only an item whose editable files hold a path under `real_app.paths`. An e2e spec is no such path. The procedure text and the host's briefs must use that wording, not "an item that owns a journey file".
+3. The five minors of `0by-2.md`: a glob in `ownership.editable` hides owned paths from `proveStands`; the removal of a stale prove mark can hit a half-written mark; three guards of `proveStands` have no test, and without the `passed` guard a red proof lands; `ITEM_PROOF_OWED` does not name the integrate call after verify-item; one comment claims too much.
+4. Install only as a commit on main that each tree takes at its next fold. Copying the scripts into an intent tree dead-ends every item there (`outside ownership: .specsmd/...`).
+5. A pilot cannot go through main, because every `integrate` fetches and folds `origin/main` (`S/run-gate.cjs:85,89`). It needs a session that calls the runner from a separate checkout of the install branch.
+6. The Codex orchestrator procedure was left as it was: the order text took it over its word ceiling of 3406. Codex sessions follow the printed calls.
+
+The upgrade test found no item stuck and no prove walked again because of the install, on the three intents in flight that day, and a roll back by a fold read every record right in both directions.
