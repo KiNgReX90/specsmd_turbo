@@ -1,0 +1,75 @@
+# Handoff: a peer whose accepted list holds a ledger path, its own spec, refuses every later verify-item whose window spans it, though its own verify-item drops that path, and no call clears the refusal
+
+Row 0cw. Met on the first host by a Delta session (Settings) on 2026-12-08 at 09:07:15Z, on the build at `e16eb920` (0.1.85), whose `S/run-peers.cjs`, `S/run-attribute.cjs`, `S/run-dispatch.cjs` and `S/run-item-proof.cjs` the tip holds unchanged, and reproduced on Alpha the same day with the script below.
+
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
+
+## What is wrong
+
+1. **The ledger is no item's path everywhere but in the peer walk.** An item's own verify-item drops every ledger path (`lib.inLedger`, all of `.specs-inferno/` but its rule files) from `outside` and `unreported` (`S/run-attribute.cjs:212`, `:226-227`). `--since` drops them (`S/run-item-proof.cjs:337-341`), the proof's paths leave them out (`:82-86`), and a grant refuses one (`S/run-grant.cjs:73-75`). `unexplainedChanges` walks every path of each stretch of the timeline, ledger paths included (`S/run-peers.cjs:264-276`). For a path a peer's run claims, `checkPeerChange` refuses it when the peer's frozen ownership does not hold it (`:189-194`). A work-item spec is never in its own `ownership.editable`.
+2. **Nothing keeps a ledger path out of a claim.** `acceptDispatch` takes every reported path the window changed, with no ownership check (`S/run-dispatch.cjs:216-241`). The orchestrator passes the builder's `changed_files` verbatim (`agents/orchestrator/agent.md:66`). The builder text forbids an edit of `state.yaml` and says nothing of its own spec (`agents/builder/agent.md:19`). So a builder that moves a test file at the 500-line cap and points its spec's criterion at the new file reports the spec, and the record claims it for good.
+3. **The refusal names a way on that does not exist.** It reads `review that item first, its verify-item names the file`. The peer's verify-item exits 0 with `outside: []`, since it drops the ledger path, and the peer is reviewed and integrated. The record is signed and accepted, so no accept changes it. A fresh dispatch of the refused item keeps its first root (`S/run-dispatch.cjs:134-150`), so its timeline still spans the peer's window. Every later verify-item of an item whose first baseline lies before the peer's acceptance is refused, which in a chain intent is every correction an intent review or a whole-suite red sends back to an earlier item.
+4. **The one way on is `--since`, which proves less.** `verify-item --since <the fix's baseline>` skips attribution, so it passes the peer. It reads the item's grants as outside (row 0bm, `S/run-item-proof.cjs:336-341`), and the proof reads `passed: false` whenever the correction used a grant. The minor-only settle then refuses it (`S/run-review.cjs:380`) until the session commits the spec with the granted paths added (row 0cv's line). The other way, a join of the two items as one chain, pulls the integrated peer's whole diff into every later review of the item (rows 0aw and 0co).
+
+## Evidence
+
+- **The session's FLOW line**, Delta outbox #28 of intent `settings-and-its-pop-ups-wear-signal-arc`, 2026-12-08, verbatim: "FLOW 0.1.85: verify-item of a fix on an integrated item (sts-the-dialog-title-and-the-alert-notice-are-shared-roles) refuses on a peer from days ago: 'dispatch be7d95bc for sts-agents-and-about-... claims its own spec .md outside its ownership: review that item first' (run-peers.cjs:193; that item is reviewed and integrated). With --since <fix baseline> the proof runs (real_app.prove green) but sinceOutside ignores the grants signed on the fresh dispatch, so it exits 2 on 'outside ownership.editable'. review --item accepts that proof; I go on with the delta reviews."
+- **The refusal**, the session's transcript on Delta, 2026-12-08 at 09:07:15Z: `ERROR [DISPATCH_PROOF] dispatch be7d95bc-be23-4afa-bb3d-dd19b226c5e8 for sts-agents-and-about-draw-their-states-and-about-restarts-from-its-freshness-line claims .specs-inferno/intents/settings-and-its-pop-ups-wear-signal-arc/work-items/sts-agents-and-about-draw-their-states-and-about-restarts-from-its-freshness-line.md outside its ownership: review that item first, its verify-item names the file`.
+- **The records**, read on Delta at about 09:28Z in `~/.cache/specsmd-inferno/Skoft_CRA/dispatch/7144419b.../`. The refused item's lineage starts at seq 17 (`81f3d6a7`, 2026-12-02) and its fix dispatch `95ae0a14` ran seq 112 to 113. The peer's first attempt `f329cb96` ran seq 100 to 101 from baseline `4784bdbac`, accepted with 16 paths, one of them the item's own spec. Its correction `be7d95bc` (seq 102 to 103) is the lineage's current record, which the refusal names, and its 18 `ownership.editable` paths hold no spec. A second record of the same intent claims its own spec the same way: `fb3b5db9`, item `sts-the-docs-say-settings-and-every-pop-up-wear-signal-arc`, seq 110 to 111.
+- **The spec change**, commit `aff2b5620` (2026-12-08 03:56:56Z, `Item: sts-agents-and-about-...`): the builder split `about.test.ts` into `about-states.test.ts` at the host's 500-line cap and changed the spec's criterion and three test-plan rows to name the new file, 5 lines in and 5 out.
+- **The way on and what it cost.** The session granted the fix's six paths on a fresh dispatch `bae91a02` from 09:17:31Z to 09:18:55Z, ran `verify-item --since 998d8de52` from 09:18:59Z, and the proof finished at 09:25:38Z with `passed: false` and the six granted paths as `outside`, after a 396 s real-app prove. About 10 min of the session finding its way, from the refusal at 09:07:15Z to the first grant.
+- **How often the host's builders report a ledger path.** 11 of the 537 accepted dispatch records in Delta's cache on 2026-12-08 claim a `.specs-inferno/` path outside the rule files: four work-item specs, a `review.yaml`, three `api.md` and three `config.yaml` with `config.codex.yaml`. A path the claimer owns, such as a host config an item lists, refuses nothing. Each other one refuses every later verify-item whose window spans it.
+- **Reproduced** on Alpha on 2026-12-08 at 09:33Z, against a copy of the installed build's `S/`, which the tip holds unchanged. The first test fails with the refusal while the peer's own verify-item exits 0 with `outside: []`, and that is the defect. The second test is the host's workaround, and it passes. Run it from a copy of `S/` with `node --test repro.test.cjs`:
+
+```js
+'use strict';
+// Row 0cw on the build it names: copy S/ of the build, put this file beside it, node --test repro.test.cjs
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const { fixture } = require('./run-attribution-fixture.cjs');
+
+const SPEC_B = '.specs-inferno/intents/alpha/work-items/b.md';
+const amendSpec = (f) => f.write(SPEC_B, `${fs.readFileSync(path.join(f.root, SPEC_B), 'utf8')}\n- a test moved to b-split.test.cjs\n`);
+
+function sibling(t, report) {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  const one = f.start('--item', 'a');
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.accepted(one, ['a.cjs']);
+  const two = f.start('--item', 'b');
+  f.write('b.cjs', 'module.exports = 2;\n');
+  amendSpec(f);
+  f.accepted(two, report);
+  const own = f.verify('b');
+  assert.equal(own.code, 0, own.out);
+  assert.deepEqual(own.data.outside, []);
+  const fix = f.start('--item', 'a');
+  f.write('a.cjs', 'module.exports = 3;\n');
+  f.accepted(fix, ['a.cjs']);
+  return f.verify('a');
+}
+
+test('a sibling that reported its own spec refuses no later correction of an earlier item', (t) => {
+  const result = sibling(t, ['b.cjs', SPEC_B]);
+  // On e16eb920: exit 2, "dispatch <b> for b claims .specs-inferno/intents/alpha/work-items/b.md outside its ownership"
+  assert.equal(result.code, 0, result.out);
+});
+
+test('the same sibling with its spec left out of the accepted list refuses nothing', (t) => {
+  assert.equal(sibling(t, ['b.cjs']).code, 0);
+});
+```
+
+## How to fix
+
+1. **The peer walk reads the ledger as attribution does.** In `unexplainedChanges` (`S/run-peers.cjs:264-276`), skip a path `lib.inLedger` names before `runAt` and `checkPeerChange`, as `attribute` (`S/run-attribute.cjs:226-227`) and `sinceOutside` (`S/run-item-proof.cjs:337-341`) already do. A ledger path is never an item's change, so no peer answers for it and no stretch of it is flagged. This also clears the records already signed on a host, such as `f329cb96` and `fb3b5db9` above, with no new call. `besideAt` needs no change, since a grant never names a ledger path.
+2. **The accept keeps the ledger out of a claim.** In `acceptDispatch` (`S/run-dispatch.cjs:216-241`), keep ledger paths in `completion.reported` and out of `filesModified` and `carried`, so no later reader takes one for the item's work. The orchestrator text (`agents/orchestrator/agent.md:66`) says the accept leaves them out, so a session does not strip them by hand.
+3. **The refusal tells the truth.** Once point 1 holds, the line `review that item first, its verify-item names the file` is reached only for a path the peer's own verify-item lists as `outside`. A test pins that pairing: for every path `checkPeerChange` refuses at `:191-194`, the peer's own `verify-item` names it.
+
+Pinned by the two tests above, added to `S/run-peers-after.test.cjs` beside `a sibling that ran between two attempts still answers for a change outside its own ownership`, whose refusal of a code path stays. The accept test in `S/run-dispatch.test.cjs` reports a spec path and asserts it is in `reported` and absent from `filesModified`.
+
+## Until it is built
+
+The host keeps every `.specs-inferno/` path out of `accept-dispatch --changed-paths`. The spec edit stays in the item's commit, and the item's own verify-item and every later one read it as no item's change (the second test). A refusal on a record already signed takes `verify-item --since <the fix's baseline>`. When that correction used a grant and a minor-only settle needs `passed: true`, the spec is committed alone with the granted paths added before the `--since` run (row 0cv's line). A delta review, the record, `integrate --item`, the intent review, the gate and ship read no item proof's `passed`.
