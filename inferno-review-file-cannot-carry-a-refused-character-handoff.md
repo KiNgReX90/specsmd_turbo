@@ -14,6 +14,10 @@
   - `2 write: RED ascii=false reads back=true`: `dump` of an entry whose `replace` holds U+2014 writes the raw character.
   - On the host, its own `findViolations` (`scripts/dash-lint.mjs`) on that written line, added to `.specs-inferno/intents/the-checklist-wears-chapter-arcs/reviews/intent.yaml`, gives one finding, `em dash`.
 - **The class on the host.** On its main `f17ed612b`, 18 open acceptance criteria in 14 intents name the dash lint (`lint:dashes` or `scripts/dash-lint.mjs`). Each whose item has a test path meets the same refusal at its intent review, unless a gate mark proves it on a gate that runs a dash lint over the branch.
+- **Met again on Alpha on 2026-12-08, the session's FLOW line #13**, in the run of `my-products-and-the-product-switcher-wear-signal-arc` on the build at `e16eb920`. Criterion 4 of `mps-the-docs-say-my-products-wears-signal-arc` is "`npm run lint:dashes` passes." (its spec line 32 in the session's tree at `f9ff90f65`). The tip `2cb2b33e` holds `run-yaml.cjs`, `run-mutant-runs.cjs`, `run-mutate-check.cjs` and `run-mutate-batch.cjs` byte for byte as that install (`diff -q` on Alpha at 22:14Z). The script below exits 1 on both at 22:14:56Z, with the same two RED lines.
+- **A raw dash fails without the hook too.** The review file is part of the working tree while the record runs. The criterion's own command, `npm run lint:dashes`, is `dash-lint.mjs --worktree`, which reads the index, the unstaged edits and the untracked files (the host's `scripts/lib/worktree-diff.mjs`). So a raw dash in a mutant's `replace` turns that check red on the tree as it is, before any mutant is written. The batch runs each check once on the tree as it is (`S/run-mutate-check.cjs:6-12`). A red there gives each of its entries `caught: none`, "the check is red on the tree as it is (...), so its red on the mutant would prove nothing" (`:47`). The session met exactly this. A host with no commit hook meets it on any check that reads the working tree for the character the mutant writes.
+- **The host's mark held.** The criterion's line ends in `(gate: node scripts/dash-lint.mjs --since main)`, planted before the claim by the host's `0c1303c55` (2026-12-02 19:46:52Z). `verification.integrate` of the tree's config runs that command (its line 703). The item's review file reads clean with no dash mutant, and no hours were lost.
+- **The class on 2026-12-08.** On the host's main `ac4afe834`, 14 open criteria in 11 intents name the dash lint, and 6 of them carry the mark.
 
 ## How to fix
 
@@ -26,6 +30,8 @@ Tests, beside `S/run-yaml.test.cjs` and the mutant runs' test:
 - `"a\u2014b"` reads `a`, U+2014, `b`; `"\x41"` reads `A`; `"\U0001F600"` reads its one character; `"\u20"`, `"\u20G4"` and `"\U00110000"` stay `BAD_MANIFEST`.
 - `dump` of a value that holds U+2014 writes `"a\u2014b"`, every byte of the file is ASCII, and `parseYaml` reads it back as the same text.
 - A record over a mutant whose `replace` is `"\u2014"` places the raw character in the mutated file (the journal writes `entry.replace` as read and restores the line, `S/run-mutate-journal.cjs:99`), and the review file it writes back holds `\u2014` and no raw character.
+
+- A record over a check that fails when any file of the fixture's working tree holds U+2014, with a review file whose mutant's `replace` is `"\u2014"`: the check is green on the tree as it is, red on the mutant, and the entry reads `caught: yes`. Today the escape stops at `BAD_MANIFEST`, and the raw character reads `caught: none` since the check is red on the tree as it is.
 
 The script's two cases are red on `a8873ebb` and the tip, and green after the fix.
 
