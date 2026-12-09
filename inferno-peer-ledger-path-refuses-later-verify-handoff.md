@@ -63,14 +63,74 @@ test('the same sibling with its spec left out of the accepted list refuses nothi
 });
 ```
 
+### Met with a code path, 2026-12-09
+
+On Alpha, intent `the-inventory-wears-signal-arc`, build `e16eb920` (its `S/` equals the tip's, `diff -rq` empty at 16:32Z). Here the line meets a peer whose own verify-item did name the path, so point 3's pairing holds, and the line still leads nowhere.
+
+- **The session's FLOW line**, Delta outbox line 675 relayed by the lead, 16:27Z, verbatim: "DISPATCH_PROOF fix text 'review that item first, its verify-item names the file' never clears: item 2 verify-item stays refused on item 3 dispatch 9b6012bc claiming integration/can-fail/TC-075.patch after item 3 was reviewed clean and integrated (run-peers.cjs:189 checkPeerChange reads only the peer's frozen editable)".
+- **The peer.** Item 3, `inv-the-head-names-the-release-and-what-can-be-checked`, ran its correction as dispatch `9b6012bc` and committed `c861a649b` (13:45Z, "the TC-075 mutant applies to main's overview screen"). The accept listed `integration/can-fail/TC-075.patch`, which the item's ownership lacks. Its own verify-item, from 13:48Z to 15:58Z, printed `outside inv-the-head-names-the-release-and-what-can-be-checked ownership.editable: integration/can-fail/TC-075.patch` and exited 2 after a real-app prove of 7832 s that passed. Its review then recorded clean at 16:13Z (`1ada438d7`), and `integrate --item` completed it at `e502d597a` (ledger commit `7983ce535`, 16:25Z). Neither step reads the proof's `passed` (row 0by, point 4).
+- **The refused item.** Item 2, `inv-the-inventory-and-its-form-opt-into-signal-arc`, was completed on 2026-12-07 and took a fold correction `e62481f15` on baseline `df49d6a15` at 12:37Z. Its verify-item refused at 13:48Z, 16:14Z and 16:26Z with `dispatch 9b6012bc-9ae8-4c0c-9e3e-06e3e1ed0bbb for inv-the-head-names-the-release-and-what-can-be-checked claims integration/can-fail/TC-075.patch outside its ownership: review that item first, its verify-item names the file`. The review the line asks for had run clean, and the peer had landed.
+- **The call that clears it, which the line never prints.** A dispatch-log of the peer that no builder takes, `grant <its dispatch_id> --path <file>`, and `accept-dispatch <its dispatch_id> --changed-paths '[]'`. The grant appends the path to the peer's current record's `assignment.ownership.editable` (`S/run-grant.cjs:44-53`, `:136-139`). `windows` hands `checkPeerChange` that current record as `peer` (`S/run-peers.cjs:93-127`), and `:191` reads its editable. Reproduced on Alpha at 16:33Z against a copy of the installed `S/`, both tests pass:
+
+```js
+'use strict';
+// Row 0cw, met with a code path: copy S/ of the build, put this file beside it, node --test repro-code-path.test.cjs
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { fixture } = require('./run-attribution-fixture.cjs');
+
+/** b writes x.patch outside its ownership and is landed anyway; then a's correction is verified. */
+function landedWithOutsidePath(t) {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  const one = f.start('--item', 'a');
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.accepted(one, ['a.cjs']);
+  const two = f.start('--item', 'b');
+  f.write('b.cjs', 'module.exports = 2;\n');
+  f.write('x.patch', 'patch\n');
+  f.accepted(two, ['b.cjs', 'x.patch']);
+  const own = f.verify('b');
+  assert.equal(own.code, 2, own.out);
+  assert.deepEqual(own.data.outside, ['x.patch']);
+  f.land('a.cjs', 'b.cjs', 'x.patch');
+  const fix = f.start('--item', 'a');
+  f.write('a.cjs', 'module.exports = 3;\n');
+  f.accepted(fix, ['a.cjs']);
+  return f;
+}
+
+test('a sibling landed with an outside code path refuses a later correction, and the line names a review', (t) => {
+  const f = landedWithOutsidePath(t);
+  const result = f.verify('a');
+  assert.equal(result.code, 2, result.out);
+  assert.match(result.out, /claims x\.patch outside its ownership: review that item first/);
+});
+
+test('a fresh dispatch of the sibling with the path granted and accepted empty clears it', (t) => {
+  const f = landedWithOutsidePath(t);
+  const again = f.start('--item', 'b');
+  const granted = f.call('grant', again, '--path', 'x.patch', '--tree', f.root);
+  assert.equal(granted.code, 0, granted.out);
+  f.accepted(again, []);
+  const result = f.verify('a');
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.data.outside, []);
+});
+```
+
+- **What `--since` gave instead.** The session's way on, `verify-item --since df49d6a15`, ran from 16:27:44Z for 1004 s and exited 2 with nine paths outside: `docs/DESIGN.md`, `docs/WORKING-AGREEMENT.md`, `e2e/licence-band.spec.ts`, `integration/can-fail/TC-075.patch`, `src/app.css`, `src/lib/brand/forced-colors.test.ts`, `src/lib/license/LicenseStrip.svelte`, `src/lib/license/strip-render.test.ts` and `src/lib/shell/shell-measure.css`. They are the paths of the base's two folds (`1ae3a2000`, `e502d597a`) and of item 3's commit, since `--since` excuses neither a fold nor a sibling (row 0bm). `git diff --name-only df49d6a15 HEAD`, filtered by the ledger and item 2's editable, listed the same nine before the run ended.
+
 ## How to fix
 
 1. **The peer walk reads the ledger as attribution does.** In `unexplainedChanges` (`S/run-peers.cjs:264-276`), skip a path `lib.inLedger` names before `runAt` and `checkPeerChange`, as `attribute` (`S/run-attribute.cjs:226-227`) and `sinceOutside` (`S/run-item-proof.cjs:337-341`) already do. A ledger path is never an item's change, so no peer answers for it and no stretch of it is flagged. This also clears the records already signed on a host, such as `f329cb96` and `fb3b5db9` above, with no new call. `besideAt` needs no change, since a grant never names a ledger path.
 2. **The accept keeps the ledger out of a claim.** In `acceptDispatch` (`S/run-dispatch.cjs:216-241`), keep ledger paths in `completion.reported` and out of `filesModified` and `carried`, so no later reader takes one for the item's work. The orchestrator text (`agents/orchestrator/agent.md:66`) says the accept leaves them out, so a session does not strip them by hand.
 3. **The refusal tells the truth.** Once point 1 holds, the line `review that item first, its verify-item names the file` is reached only for a path the peer's own verify-item lists as `outside`. A test pins that pairing: for every path `checkPeerChange` refuses at `:191-194`, the peer's own `verify-item` names it.
+4. **The refusal names the calls that clear it (added 2026-12-09).** A review does not clear a code path the peer claimed outside its ownership, and once the peer is integrated nothing the line names does. The line at `:191-194` prints, for a path a grant can take, the three calls that move it into the peer's ownership: `dispatch-log <intent> --item <peer> --no-builder` (row 0cp's form, or `--tier` and `--agent` until 0cp is built), `grant <dispatch_id> --path <file>`, and `accept-dispatch <dispatch_id> --changed-paths '[]'`, then the refused verify-item again. "Review that item first" stays only while the peer has no recorded review. Pinned by the second test of the 2026-12-09 meeting, which asserts that the printed calls, run as printed with `printedCalls` from `S/run-attribution-fixture.cjs`, end in an exit 0. Row 0by's point 5, once built, stops a journey item like item 3 at `integrate --item` on its failed proof. An item with no journey file still lands on one, so this point is needed either way.
 
 Pinned by the two tests above, added to `S/run-peers-after.test.cjs` beside `a sibling that ran between two attempts still answers for a change outside its own ownership`, whose refusal of a code path stays. The accept test in `S/run-dispatch.test.cjs` reports a spec path and asserts it is in `reported` and absent from `filesModified`.
 
 ## Until it is built
 
 The host keeps every `.specs-inferno/` path out of `accept-dispatch --changed-paths`. The spec edit stays in the item's commit, and the item's own verify-item and every later one read it as no item's change (the second test). A refusal on a record already signed takes `verify-item --since <the fix's baseline>`. When that correction used a grant and a minor-only settle needs `passed: true`, the spec is committed alone with the granted paths added before the `--since` run (row 0cv's line). A delta review, the record, `integrate --item`, the intent review, the gate and ship read no item proof's `passed`.
+
+A code path that a peer claimed outside its ownership (2026-12-09) takes no `--since`. With the tree clean and nothing running in it, the session runs a `dispatch-log` of the peer item that no builder takes, `grant <that dispatch_id> --path <file>` for each path the refusal names, and `accept-dispatch <that dispatch_id> --changed-paths '[]'`, and then the refused item's plain verify-item, which keeps attribution and the fold's excuse.
