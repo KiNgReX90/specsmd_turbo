@@ -82,6 +82,26 @@ Read on the first host's Omega on 2026-12-01 between 21:33Z and 21:41Z, read onl
 
 The correction's `verify-item` waited on this from 21:27Z, the session's FLOW line, until its route; the item review ran meanwhile.
 
+### A fifth host intent: a join's first verify reads three gap changes their owners had already carried
+
+Met on the first host's Delta on 2026-12-10, intent `every-machine-starts-on-the-cut-and-earns-its-motion`, on the build at `e16eb920`, whose `S/` the tip holds unchanged; line numbers below are that build's. The intent review sent fixes to seven completed items, built as one dispatch, `9d46529b` (seq 130 to 131), which joined four lineages (`previous` holds `3b092554`, `4208b4fe`, `e0d48d78` and `e3d70c8c`), so the chain's first baseline is the intent's first snapshot, seq 1. Its `verify-item` at 22:58:34Z exited 2 with every other check passed, printing:
+
+`outside mte-on-windows-the-guard-counts-with-what-the-readout-supports, mte-the-shell-judges-motion-frames-and-keeps-each-verdict, mte-the-shell-counts-real-transitions-without-making-them-wait, mte-the-tier-is-read-at-the-start-and-switches-only-at-rest ownership.editable: src/lib/brand/earned-motion.test.ts, src/lib/shell/deck-on-show.ts, src/lib/walkthrough/walkthrough.test.ts`
+
+Read on Alpha between 23:12Z and 23:24Z from a read-only copy of the tree's 88 signed records (135 snapshots): each path changed in exactly one stretch that no record's window spans, and otherwise only inside runs that claim it.
+
+| Path | Stretch, seq | Head at its end | Made by | Carried later by |
+| --- | --- | --- | --- | --- |
+| `src/lib/walkthrough/walkthrough.test.ts` | 65 to 66, `ec231dfe` accepted, `6d497b63` began | `bae1b2307` | the orchestrator's commit | `6d497b63`, 66 to 67 |
+| `src/lib/brand/earned-motion.test.ts` | 105 to 106, `ab33f746` accepted, `3bd671e2` began | `cc871fdd4` | the orchestrator's commit | `3bd671e2`, 106 to 107 |
+| `src/lib/shell/deck-on-show.ts` | 111 to 112, `0a4aa783` accepted, `9d2380cb` began | `15c0cf68d` | the fold merge's own edit | `1297e772`, 114 to 115 |
+
+- Each carrier's accept gives the path to the attempts before it in its lineage (`windows`, `S/run-peers.cjs:108-118`), and each of those runs from its baseline to its acceptance (`span`, `:69-72`). None spans the stretch, `runAt` (`:243-247`) finds no run, and the path is flagged for every lineage whose timeline crosses it. The session's carried accepts, row 0av's way, cleared nothing, as point 3 below says they cannot.
+- All three stretches lie between two of the batch's attempts: its four histories' last acceptance at seq 48 (`3b092554`) and the join's baseline at seq 130. Point 2 clears the batch, and point 1 would have refused the `dispatch-log` after each change.
+- The session proposed instead that a carried path also claims the stretch from the previous attempt's acceptance to the carrier's baseline. As worded it reaches two of the three: `deck-on-show.ts` changed between `0a4aa783` and `9d2380cb`, one attempt before its carrier `1297e772`, so such a claim would have to reach every unspanned stretch between the attempts before the carrier. Points 1 to 3 cover the case without it.
+
+The batch waited for its route from that verify, through the session's FLOW line at 23:07:40Z. The host's line for this case holds for it: settled on its commit with no fresh proof and no item review, and the intent review run again reads it.
+
 ## How to fix
 
 1. **`dispatch-log` refuses a change no dispatch made.** Beside `refuseOverlap`, before anything is written (`S/run-intents.cjs:353-355`): take the tree's last snapshot, the highest `seq` among its records, and the tree now. A path whose bytes differ between them, outside the ledger, outside the fold ranges of the base since that snapshot, and under no open record's frozen ownership, is the stretch `unexplainedChanges` would later flag. Exit 2, before the record, naming the paths and the way: put them back, run `dispatch-log`, then make the change, and list its paths, both ends of a move, in that dispatch's `accept-dispatch`. A correction is no exception, and a tree with no record yet has nothing to compare. The fold ranges are the paths the base changed in them (`foldedSince`), never the merge commit's own diff: an edit a fold merge makes to a path the base did not change is a change no dispatch made, and for it the refusal's way is a commit that puts the path back, then the dispatch of its owner that makes the edit.
