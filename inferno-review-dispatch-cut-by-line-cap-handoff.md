@@ -1,6 +1,6 @@
 # Handoff: `run.cjs review --item` prints its two reviewer dispatches through the 30-line cap every plain answer gets, so the first review of an item with many criteria loses the end of the quality dispatch, its standards lines and its `write` path among them
 
-Row 0bn. Met on the first host on 2026-11-24 and 2026-11-25 on Delta, at the first reviews of two items of one intent, on the build installed there, `a8873ebb`. The tip holds the same `src/`.
+Row 0bn. Met on the first host on 2026-11-24 and 2026-11-25 on Delta, at the first reviews of two items of one intent, on the build installed there, `a8873ebb`. The tip holds the same `src/`. Met again on 2026-12-13 on Delta, on `e16eb920` (0.1.85), at the first review of an item with 21 criteria: the cut took the whole quality dispatch, both `write` paths and the record call, so a session that reads the answer as printed sends the contract lens alone. The last part of the evidence carries it.
 
 ## What is wrong
 
@@ -21,10 +21,20 @@ Row 0bn. Met on the first host on 2026-11-24 and 2026-11-25 on Delta, at the fir
 - **The installed files are the tip's.** `run.cjs`, `run-lib.cjs`, `run-review.cjs` and `run-review-quality.cjs` in that intent's tree on Delta have the same sha256 as the tip's copies, and its `.specsmd/inferno/flow.lock` records `source_commit` `a8873ebb`.
 - **How often.** Four of that intent's ten items have 9 or more criteria (9, 10, 11 and 14), so four of its ten first reviews pass the cap on this host.
 
+Met again on Delta on 2026-12-13, intent `every-machine-starts-on-the-cut-and-earns-its-motion`, tree `~/dev/Skoft_CRA-inferno-every-machine-starts-on-the-cut-and-earns-its-motion`, read only. Times are UTC.
+
+- **The FLOW line**, Delta `~/dev/intent-mail/outbox.log` line 773, #111, 2026-12-13T05:42:15Z, verbatim: "FLOW: run.cjs review --item caps its answer at 30 lines with capLines (run.cjs:271), so an item with 21 criteria loses its last 17 lines. The quality lens's dispatch, both write paths and the record command are among them. An orchestrator reading the capped answer dispatches the contract lens alone. I worked around it by calling main() with capLines lifted, and both lenses now run for the chevron item. Fix: print the criteria list to a file, as the item 15 dispatch already does with its paths-file, or exempt the dispatch lines from the cap."
+- **The item.** `mte-the-rail-chevron-is-a-cut-on-both-tiers` holds 21 acceptance criteria, counted under its `## Acceptance Criteria` at `ec592998b` (05:55Z). By the session's count its answer was 46 lines, 29 printed and 17 cut. Point 3's sum with the first host's values of 2026-11-25, 22 + N, gives 43. The three lines more come from rule files, lint commands or a paths-file line the host has added since, not measured here.
+- **What the session did.** It called `main()` of `run.cjs` with `capLines` lifted, read the whole answer and sent both lenses. The quality lens's file stood in the tree at 05:44Z, still untracked (`reviews/quality/mte-the-rail-chevron-is-a-cut-on-both-tiers.yaml`). The `--json` route under "Until it is built" gives the same lines without touching the runner.
+- **The installed files are the tip's.** `run.cjs` (`617dd933`), `run-lib.cjs` (`d005a9e1`), `run-review.cjs` (`69f3320f`) and `run-review-quality.cjs` (`25a9aa81`) in that tree have the blob ids of the tip's copies (`git hash-object` on Delta, about 05:52Z). Its `flow.lock` records `source_commit` `e16eb920`.
+- **Cost on this host.** None on record, since the session saw the cut before it sent a reviewer. Read as printed, the answer sends the contract lens alone, and the record then waits for a quality lens nobody sent (point 4).
+
 ## How to fix
 
 1. **A dispatch prints whole.** A step result that carries a dispatch the orchestrator forwards is never cut. `owed` (`S/run-review.cjs:119-130`) returns `whole: true`, and `finish` (`S/run.cjs:271`) prints `result.out` as it is when `result.whole` is set. The cap stays for every other answer, the lists it was written for. Read the other answers that carry a reviewer dispatch, the intent review's (`S/run-intent-review.cjs:94-109`, one `settled` line per settled item) and the record's reprint of a lens still waiting (`lensesWaiting`), and set the same mark where their lines can pass 30.
 2. **The test.** In `S/run-review-quality.test.cjs`, with the fixture of `S/run-review-quality-fixture.cjs`: an item spec with 20 acceptance criteria and a host standards block of six rule files that all reach its paths. Plain `run.cjs review --item` exits 3. `block(out, <quality agent>)` holds the six `standards` lines and ends with the quality `write` line, and the one-message line and the record call follow it. No line ends in `more lines`. The cap's own pins (`S/run-gate-marks.test.cjs:108`) stay green.
+
+The 2026-12-13 session's other proposal was to write the criteria to a file, as a lens's paths go to one past 40 (`S/run-review-span.cjs:96`). That shortens only the contract dispatch. The quality dispatch's standards and lint lines grow with the host, so point 1 stays the fix.
 
 ## Until it is built
 
