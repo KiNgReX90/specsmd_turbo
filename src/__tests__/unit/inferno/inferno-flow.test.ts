@@ -163,7 +163,7 @@ describe('inferno flow', () => {
     // The reviewer never writes `deferred`: only the orchestrator's defer-finding does. `moved`, the
     // rare repair of a mutant an older review numbered wrong, is taught by the refusal that meets it.
     expect(top(blocks[1])).toEqual(intent.INTENT_KEYS.filter((key: string) => key !== 'deferred' && key !== 'moved'));
-    expect(nested(blocks[1], 'criteria')).toEqual([...intent.CRITERION_KEYS, 'evidence']);
+    expect(nested(blocks[1], 'criteria')).toEqual([...intent.CRITERION_KEYS, 'evidence', 'at']);
     expect(nested(blocks[1], 'findings')).toEqual([...item.FINDING_KEYS, 'owner']);
     expect(nested(blocks[1], 'scanner')).toEqual(intent.SCANNER_KEYS);
     expect(nested(blocks[1], 'mutants')).toEqual(item.MUTANT_KEYS);

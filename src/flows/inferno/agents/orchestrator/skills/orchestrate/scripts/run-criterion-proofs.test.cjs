@@ -11,6 +11,7 @@ const { gapRefusal, itemProofs } = require("./run-mutant-coverage.cjs");
 const { mergeOwed } = require("./run-intent-owed.cjs");
 const { held } = require("./run-criterion-proofs.cjs");
 const { tempDir } = require("./test-temp.cjs");
+const { writeFile } = require("./test-write.cjs");
 
 // An item criterion that only a walk no lane runs can prove ends in `(proof: external)`, and one
 // that only a fact of the tree no mutant can turn red shows ends in `(proof: code)`. The intent
@@ -226,7 +227,7 @@ test("9. a reader never runs the check: after a clean record green holds the rev
 
   const recorded = intentReview(fixture, tree, reviewed(entry({ proof: "code", where: `test ! -e ${marker}` })));
   assert.equal(recorded.code, 0, shown(recorded));
-  fs.writeFileSync(marker, "made after the record\n");
+  writeFile(marker, "made after the record\n");
 
   const green = run(fixture, ["green", "--tree", tree]);
   assert.doesNotMatch(shown(green), /intent review owed/, shown(green));
