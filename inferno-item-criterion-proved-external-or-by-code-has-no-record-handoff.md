@@ -1,0 +1,66 @@
+# Handoff: the intent review record has no form for an item criterion that only a walk no lane runs, or the code itself, can prove, so a clean review of an intent that holds one is refused for good
+
+Row 0de. Met on the first host by the Delta session of intent `every-machine-starts-on-the-cut-and-earns-its-motion` on 2026-12-13 at its intent review record, on the build at `e16eb920` (0.1.85). The tip holds every script named here unchanged (`cmp` against the host's installed copy, Alpha, 2026-12-13 19:1xZ). Measured read only on Delta at 19:10Z. The host has no honest way past it, so a Fable oracle decides first whether it is built on main (the rule of 2026-11-10 for a structural break with no workaround).
+
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
+
+## What is wrong
+
+1. **The record holds an item criterion by four proofs, and none fits a walk no lane runs.** `mutantGaps` (`S/run-mutant-coverage.cjs:190-209`) holds a criterion of an item with test paths by a caught mutant, a checked pin, or a gate mark that the config holds and the plan made in time. `answered` (`S/run-review-aside.cjs:79`) adds a deferred survivor, which is a found defect the user put after the release. A pin holds reader-facing copy of at least four words that a product file and a test file both hold (`pinProblem`, `S/run-review-pins.cjs:38`, and `PIN_WORDS`, `S/run-review-file.cjs:60`). A gate mark names a finalize command, a configured lane or an integrate command (`S/run-criterion-marks.cjs:11-16`), and rows 0an and 0br hold it to one that runs the criterion. A mutant needs a line to break and a test that reads it red. A proposal with no `find` is refused (`proposalsOf`, `S/run-review-file.cjs:332`), and so is one that breaks a ledger file (`:336`), where a walk's evidence lives.
+2. **The intent review already holds such a proof, and the count never reads it.** Its `criteria` entries take `proof: code` with a `where`, or `proof: external` with an `evidence` path (`S/run-intent-review-file.cjs:27-46`). An entry may name `<item>:<n>`, since only an `after_ship` one must name an `SC-<n>` (`afterShipProblem`, `:50`). The merge waits for the evidence of every external entry (`mergeOwed`, `S/run-intent-owed.cjs:245-262`). But `parseIntentReview` (`S/run-intent-review-file.cjs:114`), the record (`S/run-review-mutants.cjs:292-294` and `:310-313`) and `proofGaps` (`S/run-review-aside.cjs:168-172`) hand `mutantGaps` the mutants and the pins alone.
+3. **The plan lint lets such a criterion in.** It asks a criterion for one code span (`S/run-plan-lint.cjs:284`). Its tail says a one-time measurement goes to the brief as an external success criterion (`:260`), and it prints that tail only to a criterion with no code span. A walk names its command and its case id, so it passes. A lead-in line that names the commands of the lines under it passes too. `acceptanceCriteria` (`S/run-mutant-coverage.cjs:43-50`) reads every list line under the heading as a criterion, a lead-in that ends in a colon included.
+4. **Nothing gets out once an item review recorded.** Taking the criterion out renumbers every recorded mutant after it (row 0aj). A gate mark on a criterion no gate runs proves nothing (rows 0an and 0br). A struck criterion still owes a mark (row 0dd). What is left is a false record or a change to the flow.
+
+## Evidence
+
+Tree `~/dev/Skoft_CRA-inferno-every-machine-starts-on-the-cut-and-earns-its-motion` on Delta, at `05eb9d8c5`.
+
+- The record refused the session's clean intent review at 18:57Z (the session's mail of 18:59:34Z, line 791 of its outbox on Delta): "verdict clean while mte-the-rail-chevron-is-a-cut-on-both-tiers owes a caught mutant or a checked pin for criteria 10 ..., 11 ..., 19 ...". The same refusal named criterion 9 of the binary item, 12 of the cell item and 17 of the gap item.
+- Read again at 19:10:07Z with `proofGaps` of the installed scripts over the pending `review.yaml`, under the gate's `.cache/gate-config.yaml`. Its proposals that have not run yet count as due, as the record's first check counts them (`S/run-review-mutants.cjs:293`). Four items owe exactly these six criteria and nothing else.
+- The six, as `acceptanceCriteria` reads them:
+  - binary 9: TC-372 is walked, not skipped, on Alpha's Intel GPU under weston's GL renderer, and prints `ok` with no `# SKIP`.
+  - cell 12: "The Beta bar (proof: external)", a walk of the item's exe on Beta whose evidence is `evidence/tc392/beta-<sha>/summary.txt`. The planner wrote the external proof into the line itself.
+  - gap 17 and chevron 19: lines that the TC-392 walk prints when it runs on a GPU.
+  - chevron 10: ``**Pins**, `git ls-files` and `git grep` in the item's tree after the change:``, a lead-in of criteria 11 to 13 that claims nothing.
+  - chevron 11: `git ls-files src/lib/shell/rail-chevron.ts src/lib/shell/rail-chevron.test.ts` prints nothing. It holds since `535b9f66c` deleted both files.
+- No lane walks the four walks, and the host's lead ruled them "walks no gate runs" (line 857 of the session's inbox on Delta, 18:56:45Z). TC-372 and TC-392 skip unless weston's GL renderer runs on hardware (`integration/motion.test.mjs:346`, `integration/motion-bars.test.mjs:32`, `waylandSkip` at `integration/lib/preconditions.mjs:59-67`). Delta has no GPU, so its weston renders GL on llvmpipe (`docs/MACHINES.md:452-454`) and the walk skips there. Beta's Windows lane has no weston. Alpha's Intel GPU is the machine the walks ran on, and the host sends no test run to Alpha. The walks' logs are committed under the intent's `evidence/tc392/alpha-9aa37f20e/` and `evidence/tc392/beta-9aa37f20e/`.
+- The host's lead ruled all six proven at 18:58:54Z (line 858 of the session's inbox on Delta). Cell 12, gap 17 and chevron 19 are external, on the committed walks at `9aa37f20e`. Chevron 11 is proven by code at `535b9f66c`. Chevron 10 is a lead-in with no claim. Binary 9 is external once TC-372 passes on Alpha at the tree's HEAD, which the lead was walking.
+- The form is already in the file and counts for nothing. The pending review records `criterion: mte-the-gap-over-a-crossing-end-is-held-to-50-ms-over-the-cut:17` with `proof: external` and its evidence path, and the record still owes gap 17.
+- How the host's earlier intents got past it, from a census of the 324 archived intents on main at `8236cc762` (Alpha, `acceptanceCriteria` and `gateMark` of the installed scripts). 46 walk criteria end in `(gate: verification.smoke)` and one in `(gate: verification.windows)`, walks that a lane runs. One walk of a journey no lane picks was held by an intent review mutant whose test built the binary and walked the journey on Omega through the host's remote run (`the-support-period-the-user-information-and-the-print-say-only-what-holds`, `review.yaml:139-145`). The one `git ls-files` absence among them was held by a mutant its reviewer ran by hand under the released flow, a form a new proposal can no longer take (`S/run-review-file.cjs:332`). None of them needed a walk that no lane and no reachable machine runs.
+- No script of the flow reads an oracle's ruling: `grep -l oracle-ruling S/*.cjs` prints nothing, so the rulings filed under the intent's `evidence/` hold nothing for the record.
+
+## Hours
+
+About 8.5 h on Delta on 2026-12-13, and counting. The intent has been done building since 09:26:19Z (the session's mail #117). The six criteria stood in every refusal of its clean intent review since the first at 10:39:17Z (#119), beside others that spec commits and mutants cleared by 18:56Z. Since 18:57:55Z (#122) they hold it alone. The ship waits on them until this row is built or an oracle rules otherwise.
+
+## How to fix
+
+The plan decides which criterion takes an external or a code proof, as it decides a gate mark. So a cold reviewer never grants itself a way out of a mutant, and the record checks what it can.
+
+1. **A proof mark.** `S/run-criterion-marks.cjs` reads a criterion whose line ends in `(proof: external)` or `(proof: code)` beside `(gate: <name>)`, by the same end-of-line rule as `MARK` (`:48`). A new `proofMark(text)` returns `external`, `code` or null. `lateMarks` (`:141`) holds it as it holds a gate mark (`planned`, `:129`, widened by row 0dd), so after the item's first review only a commit of the intent's specs alone adds one.
+2. **The count reads the intent review's criteria.** `mutantGaps(items, intentMutants, intentPins, intentCriteria)` holds a criterion with a planned proof mark when `intentCriteria` holds `<item>:<n>` with the same proof. An external entry names an `evidence` path inside the intent's `evidence/` folder. A code entry's `where` is a plain check that the record runs green on the tree as it is, the way a check mutant's unmutated run goes (`baselines` and `unmutated`, `S/run-mutate-check.cjs`): red, a missing command or a killed run leaves the criterion owed, with the log. The owed line names the way: `<n> "<text>" (its line ends in (proof: external): record <item>:<n> under criteria with proof: external and the evidence path the merge waits for)`, and the same for code. A criterion with no proof mark owes a mutant or a pin as today, whatever `criteria` holds.
+3. **Every caller passes them.** `parseIntentReview` (`S/run-intent-review-file.cjs:114`) passes the `criteria` that `criteriaOf` (`:34`) validated. The record (`S/run-review-mutants.cjs:292` and `:310`) and `proofGaps` (`S/run-review-aside.cjs:171`) pass the review's `criteria`. `gapRefusal` (`S/run-mutant-coverage.cjs:212-214`) adds one clause: for a criterion whose line ends in a proof mark, an entry under `criteria` with that proof.
+4. **The plan lint refuses a lead-in.** Beside the code span check (`S/run-plan-lint.cjs:284`), a criterion whose text ends in a colon is a finding: `acceptance criterion <n> ends in a colon and claims nothing: write it as a sentence above the list, or give it the claim of the lines it leads`. The `ONCE` tail (`:260`) names the mark as the item's way: a one-time measurement goes to the brief as an external success criterion, or its item criterion ends in `(proof: external)` and names its evidence folder.
+5. **The texts say when each fits.** The planner text (`agents/planner/agent.md:156` and its copy at `commands/inferno-planner.md:156`): a walk on a machine no lane walks ends in `(proof: external)`; a fact of the tree no mutant can turn red, such as a deleted file, ends in `(proof: code)` and names its check; anything a test or a gate can run takes those. The reviewer text (`agents/reviewer/agent.md:39`): for an item criterion that ends in a proof mark, record `<item>:<n>` under `criteria` with that proof and propose no mutant for it.
+
+Nothing changes in `mergeOwed` (`S/run-intent-owed.cjs:253-258`), which already waits for an `<item>:<n>` external entry's evidence as for a success criterion's.
+
+Tests, in `S/run-mutant-coverage-held.test.cjs` beside its gate mark cases, on its fixtures:
+
+- An item with test paths whose criterion 2 ends in `(proof: external)`, planned before its first review, and an intent review entry `a-one:2` with `proof: external` and an evidence path: `mutantGaps` owes nothing.
+- The same with no entry owes criterion 2, and the line names the entry it needs.
+- The entry with no mark on the criterion owes criterion 2 a mutant, so a reviewer cannot grant itself the form.
+- A mark added after the first review in a commit beside other work is late.
+- `(proof: code)` with a `where` check that exits 0 holds the criterion, one that exits 1 owes it with its log, and one whose command is missing owes it.
+
+In `S/run-plan-lint.test.cjs`, a criterion that ends in a colon is a finding. Beside the merge's tests, an `<item>:<n>` external entry whose evidence is missing makes the merge owe `evidence`.
+
+On the first host at the install, the orchestrator ends binary 9, cell 12, gap 17 and chevron 19 in `(proof: external)`, and chevron 10 and 11 in `(proof: code)`, in one commit per spec. Chevron 11's check is `test -z "$(git ls-files src/lib/shell/rail-chevron.ts src/lib/shell/rail-chevron.test.ts)"`. Chevron 10's check runs the three checks it leads, those of criteria 11 to 13.
+
+## Which part is the flow and which the host
+
+All of it is the flow's: its planner wrote the criteria, its lint passed them, and its record has no form for them. The host's part is its machines. Alpha's GPU walks TC-372 and TC-392, and the host keeps test runs off Alpha (`docs/MACHINES.md`). No lane takes the walks over today, since the smoke lane skips them on Delta's llvmpipe and the Windows lane has no weston.
+
+## Until it is built
+
+Nothing proves as much, so the session does not get past it. It never holds such a criterion with a mutant, a pin or a gate mark that does not run it. It keeps its clean intent review uncommitted with a durable copy, writes each proof under `criteria` as `<item>:<n>` with `proof: external` or `proof: code`, and mails FLOW. A planner writes a walk that no lane runs as an external success criterion of the brief, never as a criterion of a tested item, and writes no lead-in as a list line. An absence that the tree alone proves, such as a deleted file, gets an absence test under a finalize command and that command's gate mark, as row 0dd's struck criteria do.
