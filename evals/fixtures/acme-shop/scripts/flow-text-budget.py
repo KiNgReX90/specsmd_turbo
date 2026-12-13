@@ -38,7 +38,7 @@ ROLES = {
         ".claude/commands/specsmd-inferno.md",
         ".specsmd/inferno/agents/orchestrator/agent.md",
     ]]),
-    "claude planner": (CLAUDE_CHARTER + 3125, [CLAUDE], [[".claude/agents/specsmd-inferno-planner.md"]]),
+    "claude planner": (CLAUDE_CHARTER + 3165, [CLAUDE], [[".claude/agents/specsmd-inferno-planner.md"]]),
     "claude builder": (CLAUDE_CHARTER + 2353, [CLAUDE], [
         [".claude/agents/specsmd-inferno-builder.md"],
         [".claude/agents/specsmd-inferno-builder-cheap.md"],
@@ -48,7 +48,7 @@ ROLES = {
         f"{CODEX_SKILLS}/specsmd-inferno/SKILL.md",
         f"{CODEX_SKILLS}/specsmd-inferno/references/procedure.md",
     ]]),
-    "codex planner": (CODEX_CHARTER + 2906, [AGENTS], [[
+    "codex planner": (CODEX_CHARTER + 2946, [AGENTS], [[
         ".codex/agents/specsmd_inferno_planner.toml",
         f"{CODEX_SKILLS}/specsmd-inferno-planner/SKILL.md",
         f"{CODEX_SKILLS}/specsmd-inferno-planner/references/procedure.md",
