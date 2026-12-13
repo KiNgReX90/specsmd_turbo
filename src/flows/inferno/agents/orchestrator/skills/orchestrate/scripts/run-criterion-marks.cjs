@@ -35,6 +35,11 @@
  * beside it: the text stands in the spec as often after it as before, so it changes no criterion's
  * text and the commit before it decides. A mark that arrives with the archive, or after it beside
  * other work, is late as before.
+ *
+ * A criterion only a walk no lane or reachable machine runs can prove ends in `(proof: external)`
+ * instead, and one only a fact of the tree no mutant can turn red shows in `(proof: code)`: the
+ * intent review then names it under `criteria` with that proof and a check its record runs
+ * (run-criterion-proofs.cjs). Such a proof mark is late by the same rule as a gate mark.
  */
 
 const path = require('path');
@@ -46,11 +51,18 @@ const { configFile } = require('./run-config-gates.cjs');
 const proofs = require('./run-proofs.cjs');
 
 const MARK = /(?:^|\s)\(gate:\s*(.*?)\s*\)$/;
+const PROOF_MARK = /(?:^|\s)\(proof:\s*(external|code)\s*\)$/;
 
 /** The name a criterion's gate mark gives, or null when its line ends in none. */
 function gateMark(text) {
   const match = MARK.exec(text);
   return match && match[1] ? match[1].replace(/^`(.+)`$/, '$1') : null;
+}
+
+/** The kind a criterion's proof mark gives, `external` or `code`, or null when its line ends in none. */
+function proofMark(text) {
+  const match = PROOF_MARK.exec(text);
+  return match ? match[1] : null;
 }
 
 /** The command of `verification.<list>` a mark's name stands for under this config, as the header says, or null. */
@@ -135,11 +147,12 @@ function planned(tree, specs, text, review) {
 }
 
 /**
- * The 0-based indexes of the criteria whose mark counts for nothing, as the header says. An item
- * with no mark reads no history at all, so it is counted exactly as before the marks.
+ * The 0-based indexes of the criteria whose gate or proof mark counts for nothing, as the header
+ * says. An item with no mark reads no history at all, so it is counted exactly as before the marks.
  */
 function lateMarks(tree, intentId, itemId, specFile, criteria) {
-  const marked = criteria.map((text, index) => ({ index, text })).filter((entry) => gateMark(entry.text) !== null);
+  const marked = criteria.map((text, index) => ({ index, text }))
+    .filter((entry) => gateMark(entry.text) !== null || proofMark(entry.text) !== null);
   if (marked.length === 0) return [];
   const review = firstReview(tree, intentId, itemId);
   if (!review) return [];
@@ -147,4 +160,4 @@ function lateMarks(tree, intentId, itemId, specFile, criteria) {
   return marked.filter((entry) => !planned(tree, specs, entry.text, review)).map((entry) => entry.index);
 }
 
-module.exports = { gateCommand, gateHeld, gateMark, integrateCommand, integrateProof, lateMarks, markGap };
+module.exports = { gateCommand, gateHeld, gateMark, integrateCommand, integrateProof, lateMarks, markGap, proofMark };

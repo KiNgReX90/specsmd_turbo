@@ -10,7 +10,8 @@
  * a check already wrapped (run-item-check.cjs, read as `mutate.run` is), and `review.outside`,
  * the globs whose folded changes keep the intent review current where the intent never touched the
  * file, such as a knowledge base the base branch syncs; `["**"]` binds the review to the files the
- * intent changed (run-intent-fold.cjs).
+ * intent changed (run-intent-fold.cjs), and `review.external`, the paths an external proof of an
+ * item criterion binds: `scope`, a glob list, less `except`, a glob list (run-criterion-proofs.cjs).
  *
  * It sits apart from run-lib.cjs, as run-lane-config.cjs does, so the config reader validates
  * and inherits both keys and every reader asks one place for their values. The YAML reader has
@@ -60,14 +61,30 @@ function validateGates(config, file) {
       'BAD_CONFIG'
     );
   }
+  validateExternal(review.external, file);
 }
 
-/** A --config file inherits each verification key here and review.outside from the project config when it sets none. */
+/** `review.external` is a map of `scope`, a glob list, and optionally `except`, a glob list, and nothing else. */
+function validateExternal(value, file) {
+  if (value === undefined) return;
+  const keys = isMap(value) ? Object.keys(value) : [];
+  const shaped = isMap(value) && globList(value.scope) && (value.except === undefined || globList(value.except)) &&
+    keys.every((key) => key === 'scope' || key === 'except');
+  if (!shaped) {
+    throw new RunError(
+      `review.external in ${file} must be a map of scope, a list of path globs, and optionally except, a list of path globs: ` +
+        '"external:" under review:, then "scope: [\"src/**\"]" and "except: [\"src/**/*.test.ts\"]" under it.',
+      'BAD_CONFIG'
+    );
+  }
+}
+
+/** A --config file inherits each verification key here, review.outside and review.external from the project config when it sets none. */
 function inheritGates(config, defaults) {
   const keys = [['verification', 'merge_slot'], ['verification', 'ship_cleanup'], ['verification', 'session'], ['verification', 'refused'],
     ['verification', 'refused_exit'],
     ['verification', 'base_scoped'],
-    ['verification', 'run'], ['verification', 'wrapped'], ['review', 'outside']];
+    ['verification', 'run'], ['verification', 'wrapped'], ['review', 'outside'], ['review', 'external']];
   for (const [section, key] of keys) {
     const from = defaults[section];
     if (!isMap(from) || from[key] === undefined) continue;
@@ -129,4 +146,11 @@ function reviewOutside(config) {
   return globList(value) ? [...value] : [];
 }
 
-module.exports = { baseScoped, configFile, inheritGates, mergeSlot, reviewOutside, shipCleanup, validateGates };
+/** The paths an external proof binds: the key's scope less its except, or every path when it is unset. */
+function reviewExternal(config) {
+  const value = isMap(config.review) ? config.review.external : undefined;
+  if (!isMap(value) || !globList(value.scope)) return { scope: ['**'], except: [] };
+  return { scope: [...value.scope], except: globList(value.except) ? [...value.except] : [] };
+}
+
+module.exports = { baseScoped, configFile, inheritGates, mergeSlot, reviewExternal, reviewOutside, shipCleanup, validateGates };

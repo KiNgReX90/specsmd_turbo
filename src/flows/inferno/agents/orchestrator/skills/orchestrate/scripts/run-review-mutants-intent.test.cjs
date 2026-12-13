@@ -89,7 +89,7 @@ test("the intent reviewer proposes for a criterion still without a mutant, and t
 
   const refused = intentReview(fixture, tree, "verdict: clean\n");
   assert.equal(refused.code, 2, shown(refused));
-  assert.match(refused.err, /a-one owes a caught mutant or a checked pin for criteria 2 "a2 reads two". Propose one mutant for each under mutants, its criterion written <item>:<n>, or a pin under pins where its test pins reader-facing copy verbatim; the runner runs or checks each/);
+  assert.match(refused.err, /a-one owes a caught mutant or a checked pin for criteria 2 "a2 reads two". Propose one mutant for each under mutants, its criterion written <item>:<n>, or a pin under pins where its test pins reader-facing copy verbatim, or for a criterion whose line ends in \(proof: external\) or \(proof: code\) write the entry its line names under criteria; the runner runs or checks each/);
   assert.deepEqual(runs(fixture), []);
 
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${proposal("a-one:2", { line: 2, find: "a2 = 2", replace: "a2 = 8", expect: "checks/a2.expect" })}`);

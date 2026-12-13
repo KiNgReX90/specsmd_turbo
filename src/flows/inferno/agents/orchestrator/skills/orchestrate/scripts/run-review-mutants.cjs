@@ -56,6 +56,7 @@ const { MOVE_HOW, carryMoves } = require('./run-mutant-moves.cjs');
 const { carryAside } = require('./run-review-aside.cjs');
 const { checkPins, pinProblem, previousPins, testPaths } = require('./run-review-pins.cjs');
 const { INTENT_KEYS, parseIntentReview } = require('./run-intent-review-file.cjs');
+const { held, runChecks } = require('./run-criterion-proofs.cjs');
 const {
   acceptanceCriteria, gapRefusal, itemProofs, mutantGaps, names, owedProposals, placed,
 } = require('./run-mutant-coverage.cjs');
@@ -261,7 +262,7 @@ async function intentMutants(tree, context) {
   const owed = require('./run-intent-owed.cjs');
   const { intent, rel } = context;
   const items = owed.intentItems(tree, intent);
-  parseIntentReview(tree, rel, { recorded: false, items, scanIds: scanIds(tree, intent, owed) });
+  const { criteria } = parseIntentReview(tree, rel, { recorded: false, items, scanIds: scanIds(tree, intent, owed) });
   const abs = path.join(tree, rel);
   // The withdrawn mutants and the deferred findings, carried over and left out of what runs (run-review-aside.cjs).
   const aside = carryAside(tree, rel, intent, items);
@@ -289,7 +290,10 @@ async function intentMutants(tree, context) {
   checkPins(tree, rel, written, ownerOf);
   const pins = [...written, ...previousPins(tree, rel).filter((pin) => !written.some((one) => samePin(one, pin)))
     .filter((pin) => pinProblem(tree, pin, ownerOf(pin)) === null)];
-  const gaps = (counted) => (doc.verdict === 'clean' ? mutantGaps(proofs, counted, pins) : []);
+  // Each check of a marked criterion runs once, before the first count, and a red one refuses before any mutant runs.
+  const verdicts = doc.verdict === 'clean' ? runChecks(tree, held(tree, intent, context.config, proofs, criteria)) : new Map();
+  const intentProofs = held(tree, intent, context.config, proofs, criteria, verdicts);
+  const gaps = (counted) => (doc.verdict === 'clean' ? mutantGaps(proofs, counted, pins, intentProofs) : []);
   const before = gaps(entries.filter((entry) => entry.caught === 'yes' || due(entry)).map((entry) => ({ ...entry, caught: 'yes' })));
   if (before.length > 0) throw bad(rel, gapRefusal(before));
   refuseComments(tree, rel, proposals);
@@ -307,7 +311,8 @@ async function intentMutants(tree, context) {
     mutants: entries.map(kept),
     pins: pins.length > 0 ? pins.map(keptPin) : undefined,
   });
-  const after = verdict === 'clean' ? mutantGaps(proofs, entries, pins) : [];
+  const after = verdict === 'clean'
+    ? mutantGaps(proofs, entries, pins, held(tree, intent, context.config, proofs, criteria, verdicts)) : [];
   if (after.length > 0) {
     fs.writeFileSync(abs, text);
     throw bad(rel, gapRefusal(after));

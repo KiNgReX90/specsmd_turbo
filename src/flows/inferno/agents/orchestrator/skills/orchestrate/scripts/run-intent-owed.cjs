@@ -94,7 +94,7 @@ function scanOwed(tree, intentId) {
 function parseFor(tree, rel, intentId, recorded, owing = true, config) {
   const items = intentItems(tree, intentId);
   return parseIntentReview(tree, rel, {
-    recorded, items, scanIds: scanIds(tree, intentId) || [], proofs: owing ? itemProofs(tree, intentId, items, config) : [],
+    recorded, items, scanIds: scanIds(tree, intentId) || [], proofs: owing ? itemProofs(tree, intentId, items, config) : [], config,
   });
 }
 

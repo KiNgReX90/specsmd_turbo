@@ -26,6 +26,7 @@ const lib = require('./run-lib.cjs');
 const { MUTANT_KEYS, bad, entries, isMap, mutantsOf, readDoc, sameMutant } = require('./run-review-file.cjs');
 const { itemProofs, mutantGaps, owedProposals } = require('./run-mutant-coverage.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
+const { held } = require('./run-criterion-proofs.cjs');
 
 const DEFERRED_KEYS = ['criterion', 'file', 'line', 'evidence', 'fix', 'severity', 'owner', 'to', 'reason'];
 const DEFERRED_MUTANT = ['mutant', 'find', 'replace', 'test', 'caught'];
@@ -168,7 +169,9 @@ function asideLines(tree, intentId, { withdrawn = false } = {}) {
 function proofGaps(tree, intentId, doc, config) {
   // Required here: run-intent-owed loads the intent review schema, which loads this module.
   const items = require('./run-intent-owed.cjs').intentItems(tree, intentId);
-  return mutantGaps(answered(itemProofs(tree, intentId, items, config), maps(doc.deferred)), maps(doc.mutants), maps(doc.pins));
+  const proofs = itemProofs(tree, intentId, items, config);
+  // A reader never runs a check: a recorded clean review ran each at its record (run-criterion-proofs.cjs).
+  return mutantGaps(answered(proofs, maps(doc.deferred)), maps(doc.mutants), maps(doc.pins), held(tree, intentId, config, proofs, maps(doc.criteria)));
 }
 
 /**

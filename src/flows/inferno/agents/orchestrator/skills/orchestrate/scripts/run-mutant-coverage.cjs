@@ -24,6 +24,11 @@
  * the config; this holds every mark that counts, a completed item's too, so a mark added to it later
  * in a commit of its spec alone counts only when the gate, or integrate, runs what it names.
  *
+ * A criterion whose line ends in a proof mark, `(proof: external)` or `(proof: code)`, not late, is
+ * held as well by an entry of the intent review's `criteria` of that proof that names it with no
+ * problem (run-criterion-proofs.cjs held). A criterion with no proof mark is counted as before,
+ * whatever `criteria` holds.
+ *
  * An item mutant the intent review moved, under `moved`, counts for the criterion it was moved to
  * and no longer for the one its item review recorded (run-mutant-moves.cjs): a review recorded
  * before its entries repeated their criterion's words may have numbered them wrong. An entry that
@@ -35,7 +40,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { pinProblem, testPaths } = require('./run-review-pins.cjs');
-const { gateMark, lateMarks, markGap } = require('./run-criterion-marks.cjs');
+const { gateMark, lateMarks, markGap, proofMark } = require('./run-criterion-marks.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 const { changedSince, locate } = require('./run-mutant-runs.cjs');
 
@@ -176,7 +181,13 @@ function names(mutant, item, index, own) {
   return Boolean(number) && Number(number[1]) === index + 1;
 }
 
-const LATE = " (its gate mark came after the item's first review, outside a commit of its spec alone)";
+const LATE = (kind) => ` (its ${kind} mark came after the item's first review, outside a commit of its spec alone)`;
+const RECORD = {
+  code: (name) => ` (its line ends in (proof: code): record ${name} under criteria with proof: code and where, ` +
+    'a check the record runs green on the tree)',
+  external: (name) => ` (its line ends in (proof: external): record ${name} under criteria with proof: external, evidence, ` +
+    "a file under the intent's evidence folder, at, the commit it was taken on, and where, a check of that file the record runs green)",
+};
 const UNHELD = (name) => ` (its gate mark names ${name}, which the config's verification block does not hold: ` +
   'correct the mark in a commit of its spec alone, or prove the criterion)';
 const UNPROVEN = (name, call) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree: ` +
@@ -186,8 +197,10 @@ const UNPROVEN = (name, call) => ` (its gate mark names ${name}, a command of ve
  * One line per item that still owes a caught mutant or a checked pin, naming the criteria it owes.
  * `intentPins` are the intent review's pins, which its record checked. A criterion with a gate
  * mark owes none, unless the item lists its index under `late`, `unheld` or `unproven`.
+ * `intentProofs` are the intent review's entries for proof marks, each with its `problem`
+ * (run-criterion-proofs.cjs held): one with none holds the marked criterion it names.
  */
-function mutantGaps(items, intentMutants, intentPins = []) {
+function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
   const lines = [];
   const caught = intentMutants.filter((entry) => entry.caught === 'yes');
   for (const item of items) {
@@ -198,10 +211,23 @@ function mutantGaps(items, intentMutants, intentPins = []) {
     const unheld = (index) => (item.unheld || []).includes(index);
     const unproven = (index) => (item.unproven || []).includes(index);
     const gated = (index) => gateMark(item.criteria[index]) !== null && !late(index) && !unheld(index) && !unproven(index);
-    const why = (index) => (late(index) ? LATE : unheld(index) ? UNHELD(gateMark(item.criteria[index]))
-      : unproven(index) ? UNPROVEN(gateMark(item.criteria[index]), item.integrate) : '');
+    const kind = (index) => proofMark(item.criteria[index]);
+    const entries = (index) => (kind(index) === null || late(index) ? []
+      : intentProofs.filter((entry) => entry.proof === kind(index) && names(entry, item, index, false)));
+    const proven = (index) => entries(index).some((entry) => !entry.problem);
+    const marked = (index) => {
+      const problem = entries(index).map((entry) => entry.problem).find(Boolean);
+      return problem ? ` (${problem})` : RECORD[kind(index)](`${item.id}:${index + 1}`);
+    };
+    const why = (index) => {
+      if (late(index)) return LATE(kind(index) === null ? 'gate' : 'proof');
+      if (unheld(index)) return UNHELD(gateMark(item.criteria[index]));
+      if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate);
+      return kind(index) === null ? '' : marked(index);
+    };
     if (!item.tested) continue;
-    const owed = item.criteria.map((text, index) => (gated(index) || named(index) ? null : `${index + 1} "${text}"${why(index)}`))
+    const owed = item.criteria
+      .map((text, index) => (gated(index) || proven(index) || named(index) ? null : `${index + 1} "${text}"${why(index)}`))
       .filter(Boolean);
     if (owed.length > 0) lines.push(`${item.id} owes a caught mutant or a checked pin for criteria ${owed.join(', ')}`);
   }
@@ -210,7 +236,8 @@ function mutantGaps(items, intentMutants, intentPins = []) {
 
 /** The refusal of a clean intent review while criteria owe: the reviewer proposes, the runner runs or checks. */
 const gapRefusal = (gaps) => `verdict clean while ${gaps.join('; ')}. Propose one mutant for each under mutants, ` +
-  'its criterion written <item>:<n>, or a pin under pins where its test pins reader-facing copy verbatim; ' +
+  'its criterion written <item>:<n>, or a pin under pins where its test pins reader-facing copy verbatim, ' +
+  'or for a criterion whose line ends in (proof: external) or (proof: code) write the entry its line names under criteria; ' +
   'the runner runs or checks each when it records this file';
 
 module.exports = {
