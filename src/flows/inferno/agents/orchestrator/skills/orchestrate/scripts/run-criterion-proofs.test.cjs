@@ -9,7 +9,7 @@ const { FIRST_AND_THIRD, MARKED, SPEC, UNMARKED, aOne, intentReview, itemReviewe
 const lib = require("./run-lib.cjs");
 const { gapRefusal, itemProofs } = require("./run-mutant-coverage.cjs");
 const { mergeOwed } = require("./run-intent-owed.cjs");
-const { held } = require("./run-criterion-proofs.cjs");
+const { bound, held } = require("./run-criterion-proofs.cjs");
 const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -274,4 +274,43 @@ test("12. the refusal's last sentence names the entry a marked criterion takes",
   const last = refusal.split(". ").pop();
   assert.ok(last.includes(CLAUSE), refusal);
   assert.ok(last.endsWith("; the runner runs or checks each when it records this file"), refusal);
+});
+
+test("16. more changed names than Node's default buffer holds bind as fewer do", () => {
+  const { fixture, tree, rel, at } = walked();
+  const long = "x".repeat(180);
+  for (let i = 0; i < 7000; i += 1) write(tree, `src/gen/${long}-${i}.ts`, `export const v${i} = ${i};\n`);
+  write(tree, "src/b.ts", "export const b = 3;\n");
+  const one = { criterion: "a-one:2", proof: "external", where: `grep -q PASS ${rel}`, evidence: rel, at };
+  const outside = { review: { outside: ["**"] }, delivery: { base_branch: "main" } };
+  const older = `src/b.ts changed since ${at.slice(0, 7)} and 7000 more, so its evidence is of an older build: take it again on the tree as it is`;
+  assert.equal(problemOf(tree, outside, one), older, "under review.outside, while they are uncommitted");
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "the intent rewrites src"]);
+  assert.equal(problemOf(tree, outside, one), older, "under review.outside, once they are committed");
+
+  const refused = intentReview(fixture, tree, reviewed(external({ rel, at })));
+
+  assert.equal(refused.code, 2, shown(refused));
+  assert.ok(refused.err.includes(`(${older})`), shown(refused));
+});
+
+test("17. a read of the changed files that fails refuses the entry and never reads as no file changed", () => {
+  const unread = (at) => `the files changed since ${at.slice(0, 7)} cannot be read, so its evidence is not held to the tree`;
+  const read = ({ tree, rel, at }, spoil) => {
+    const config = lib.readConfig(tree);
+    const items = itemProofs(tree, "alpha", ITEMS, config);
+    const one = { criterion: "a-one:2", proof: "external", where: `grep -q PASS ${rel}`, evidence: rel, at };
+    assert.equal(held(tree, "alpha", config, items, [one])[0].problem, null);
+    spoil(tree, at);
+    assert.equal(bound(tree, config, at), null);
+    assert.equal(held(tree, "alpha", config, items, [one])[0].problem, unread(at));
+  };
+  // The tree object of `at` is gone, as in a pruned or a partial clone: the diff from it fails, the other reads stand.
+  read(walked(), (tree, at) => {
+    const id = git(tree, ["rev-parse", `${at}^{tree}`]);
+    fs.rmSync(path.join(git(tree, ["rev-parse", "--path-format=absolute", "--git-common-dir"]), "objects", id.slice(0, 2), id.slice(2)));
+  });
+  // The index cannot be read: the diff between the commits stands, the dirty and the untracked files do not.
+  read(walked(), (tree) => writeFile(git(tree, ["rev-parse", "--path-format=absolute", "--git-path", "index"]), "no index\n"));
 });

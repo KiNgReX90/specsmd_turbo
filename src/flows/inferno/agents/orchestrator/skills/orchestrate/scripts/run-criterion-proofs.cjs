@@ -13,7 +13,8 @@
  * commit it was taken on, and `at`, that commit; its `where` reads that file. No file the host
  * says an external proof binds (`review.external`, run-config-gates.cjs) may have changed between
  * `at` and the tree, save a base-side change the intent never touched under `review.outside`
- * (run-intent-fold.cjs), so a fold never voids a walk of the same binary.
+ * (run-intent-fold.cjs), so a fold never voids a walk of the same binary. A read of those files
+ * that fails is a problem of the entry and never reads as no file changed.
  *
  * Only the intent review's record runs a check (run-review-mutants.cjs), once per distinct `where`,
  * as written under bash at the tree's root and never through a wrapper. A reader holds the static
@@ -23,6 +24,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { proofMark } = require('./run-criterion-marks.cjs');
@@ -50,27 +52,32 @@ function marked(items, criteria) {
   });
 }
 
-const names = (tree, args) => (lib.git(tree, args, { tolerate: true }) || '').split('\0').filter(Boolean);
+/** The paths a `-z` read of git lists, or null when it fails or passes the buffer: a list cut short is no list. */
+function names(tree, args) {
+  const result = spawnSync('git', args, { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  return result.status === 0 && !result.error ? result.stdout.split('\0').filter(Boolean) : null;
+}
 
 /**
  * The files an external proof taken at commit `at` binds that differ on the tree as it is: the
  * diff `at` to HEAD, the dirty files and the untracked ones, outside the ledger, under
  * `review.external`'s scope and outside its except, and, when `review.outside` is set and the
- * intent's own files can be told, either one of those or outside its globs. Sorted.
+ * intent's own files can be told, either one of those or outside its globs. A file with
+ * uncommitted work is the intent's own. Sorted, or null when one of the reads failed.
  */
 function bound(tree, config, at) {
-  const changed = new Set([
-    ...names(tree, ['diff', '--name-only', '--no-renames', '-z', at, 'HEAD']),
-    ...names(tree, ['diff', '--name-only', '--no-renames', '-z', 'HEAD']),
-    ...names(tree, ['ls-files', '--others', '--exclude-standard', '-z']),
-  ]);
+  const committed = names(tree, ['diff', '--name-only', '--no-renames', '-z', at, 'HEAD']);
+  const dirty = names(tree, ['diff', '--name-only', '--no-renames', '-z', 'HEAD']);
+  const untracked = names(tree, ['ls-files', '--others', '--exclude-standard', '-z']);
+  if (!committed || !dirty || !untracked) return null;
+  const uncommitted = new Set([...dirty, ...untracked]);
   const { scope, except } = reviewExternal(config);
   const outside = reviewOutside(config);
   // Required here: run-intents loads the review modules, which load this one.
   const own = outside.length > 0 ? ownFiles(tree, require('./run-intents.cjs').resolveBase(config, null, tree)) : null;
-  return [...changed]
+  return [...new Set([...committed, ...uncommitted])]
     .filter((file) => !lib.inLedger(file) && lib.matchesAny(file, scope) && !lib.matchesAny(file, except))
-    .filter((file) => own === null || own.has(file) || !lib.matchesAny(file, outside))
+    .filter((file) => own === null || own.has(file) || uncommitted.has(file) || !lib.matchesAny(file, outside))
     .sort();
 }
 
@@ -102,6 +109,7 @@ function problem(tree, intentId, config, entry) {
   }
   if (!String(entry.where || '').includes(evidence)) return `its where is no check of ${evidence}`;
   const changed = bound(tree, config, sha);
+  if (changed === null) return `the files changed since ${sha7} cannot be read, so its evidence is not held to the tree`;
   if (changed.length === 0) return null;
   const more = changed.length > 1 ? ` and ${changed.length - 1} more` : '';
   return `${changed[0]} changed since ${sha7}${more}, so its evidence is of an older build: take it again on the tree as it is`;
