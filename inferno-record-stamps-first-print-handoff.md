@@ -1,6 +1,6 @@
 # Handoff: an item review's record stamps the end of the first range printed since the last record, even when every lens's `read` line names a later print and the record has already held that line to the later print, so a record after a correction owes a delta over a correction both lenses read
 
-Row 0bh. Met on the first host on 2026-11-23 by the Delta session of the release-line intent `dossierforge-keeps-a-verified-copy-of-the-record-on-its-own` (its outbox line #24), on the build at `a8873ebb`. The tip `86b10a92` holds the same `src/`. Reproduced on the tip with the script at the end.
+Row 0bh. Met on the first host on 2026-11-23 by the Delta session of the release-line intent `dossierforge-keeps-a-verified-copy-of-the-record-on-its-own` (its outbox line #24), on the build at `a8873ebb`. The tip `86b10a92` holds the same `src/`. Reproduced on the tip with the script at the end. Point 3 was met again on 2026-12-14, and there the early stamp offered to settle a finding nobody had fixed, which is row 0di.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
 
@@ -10,6 +10,7 @@ Row 0bh. Met on the first host on 2026-11-23 by the Delta session of the release
 2. **But the record can tell.** Each lens file may name the range it read under `read`, and the record holds that line to a range its own lens printed since the last record before it stamps (`heldRanges` and `holdRead`, `:54-71`, called at `S/run-review.cjs:236`). `stampOf` never reads the match. So when a correction lands between two prints and both lenses name the later print, the record still stamps the earlier end. `afterRecord` (`:90-102`) then finds the corrected files changed since the stamp and owes a delta over the correction both lenses read.
 3. **A first review printed again does not ask for the line.** `readLine` (`:44-47`, from `reviewerLines`, `S/run-review.cjs:55-58`) asks for `read` only when the dispatch names a `previous` file. A first review printed twice therefore gets no line, so the record cannot tell which print its lenses read, even after point 2 is fixed.
 4. **What the extra delta costs.** The flow's answer to the owed delta is a fresh dispatch of each lens (`S/run-review.cjs:50-51`). That means two cold reviews, the contract lens with its mutants, of a correction both lenses have already judged.
+5. **For a minor-only fix the early stamp costs a proof, not a delta.** The header's "at most one delta too many" holds for a clean or a serious review. For a fix whose findings are all minor, `step` reads every change since the stamp as the warm builder's correction, so `review --item` offers to settle the item before any builder had the finding. Row 0di holds that half. This row's fix ends it only where both lenses read the later print.
 
 ## Evidence
 
@@ -23,6 +24,12 @@ The first host's Delta (Debian), tree `~/dev/Skoft_CRA-inferno-dossierforge-keep
 - `git log 11dcb14b7..dda86dcbe` holds three commits on the item's paths. They are the three corrections, all inside `f1638def8..e2aa35230`, which both lenses read. The only other commit is `dda86dcbe`, which touches only the two review files and `.specs-inferno/state.yaml`.
 - The session's FLOW line, verbatim: "#24 FLOW an item review recorded after a correction (0au: no record before it) is stamped at the end of the FIRST range printed since the last record, not the range its read line names, so it owes a delta over changes both lenses already read | evidence: run-review-read.cjs stampOf takes ranges[0]; akb-settings-data recorded 'clean, recorded at 11dcb14b7' with read f1638def8..e2aa35230, commit dda86dcbe | workaround: the same warm reviewers restate read 11dcb14b7..dda86dcbe and I record again".
 - The script below passes on the tip on Alpha at 2026-11-23 12:42Z, in two cases. First, a first review printed again after a correction: the second print asks for no `read` line. Both files name the second print (`ad8f7d2..0f2019d`), and the record stamps `95fd983`, the end of the first print. Its next call owes `95fd983..0a93eed`, which holds the correction. Second, a delta printed before and after a correction: both prints ask for the line, and both files name the second print. The record stamps the end of the first print and owes the delta again.
+
+Met again on Alpha on 2026-12-14 on the build at `915c1677`, item `sfa-a-wrong-address-gets-a-page-and-the-recommended-price-reads-in-dark` of the intent `the-site-speaks-the-apps-words-states-each-offer-one-way-and-catches-a-wrong-address`. Times UTC.
+
+- 19:45:26, the first review's first print, over the build `7917af2b0`. 19:45:59, `d6b20febb`, one comment line in `site/test/overflow.spec.mjs`, a file granted to the item. The second print covers `09127a20d..d6b20febb`.
+- Neither print asked for a `read` line, and neither lens file carries one (point 3). Both files list `site/test/overflow.spec.mjs`, which only the second print named, so both lenses read `d6b20febb`.
+- 20:22:35, the record `d1eac7f04` stamps `7917af2b0`, the first print's end, with a fix of one minor finding. The next `review --item` offered the settle (point 5). The session sent the finding to the builder instead, at 20:23:00.
 
 ## How to fix
 
@@ -43,7 +50,7 @@ The whole fix is the flow's. On the host's side, the session sent the first revi
 
 ## Until it is built
 
-On the host: record each verdict the lenses return before its findings go to a builder, and run no `review --item` between a fix record and the correction of its findings. One print then stands between two records, and the stamp is the print the lenses read. A record that still owes the delta over changes both lenses read is answered by the same warm reviewers. They write `read: <stamp>..<head>` as the next `review --item` prints it, with their verdicts unchanged, and the session records again; the record runs the mutants again on the tree as it stands. This holds only when every commit on the item's paths in that range lies inside the range both lenses named. Any other commit is read first.
+On the host: record each verdict the lenses return before its findings go to a builder, and run no `review --item` between a fix record and the correction of its findings. Print the item's review only after its last commit, one on a granted file included. One print then stands between two records, and the stamp is the print the lenses read. A record that still owes the delta over changes both lenses read is answered by the same warm reviewers. They write `read: <stamp>..<head>` as the next `review --item` prints it, with their verdicts unchanged, and the session records again; the record runs the mutants again on the tree as it stands. This holds only when every commit on the item's paths in that range lies inside the range both lenses named. Any other commit is read first.
 
 ## The script
 
