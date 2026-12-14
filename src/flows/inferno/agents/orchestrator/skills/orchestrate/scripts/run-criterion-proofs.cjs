@@ -17,9 +17,12 @@
  * that fails is a problem of the entry and never reads as no file changed.
  *
  * Only the intent review's record runs a check (run-review-mutants.cjs), once per distinct `where`,
- * as written under bash at the tree's root and never through a wrapper. A reader holds the static
- * problems alone: a recorded clean review ran each check at its record, and its tree hash voids it
- * when the code changes.
+ * as written under bash at the tree's root and never through a wrapper. Every record, clean or fix,
+ * holds every entry named `<item>:<n>` with proof external or code, whether or not its criterion's
+ * mark counts, and refuses while one has a problem (`recordProofs`). So a reader holds the static
+ * problems alone: each entry of a recorded review ran green at its record, also where a deferral
+ * turns a fix review clean or a later spec commit adds the mark, and the review's tree hash voids
+ * it when the code changes.
  */
 
 const fs = require('fs');
@@ -38,15 +41,18 @@ const KINDS = ['external', 'code'];
 /** Exit codes of a run whose child a signal ended: SIGINT, SIGKILL, SIGTERM. */
 const KILLED = new Set([130, 137, 143]);
 
+/** An entry of the review's `criteria` that names an item criterion, `<item>:<n>`, with proof external or code. */
+const ofItem = (entry) => Boolean(entry) && KINDS.includes(entry.proof) && NAMED.test(String(entry.criterion));
+
 /**
- * The entries of the review's `criteria` the record counts: `<item>:<n>`, proof external or code,
- * whose criterion n of that item ends in the proof mark of that kind and is not late.
+ * The entries of the review's `criteria` the count reads: those of an item criterion whose line
+ * ends in the proof mark of that kind and is not late.
  */
 function marked(items, criteria) {
-  return (criteria || []).filter((entry) => {
-    const named = entry && KINDS.includes(entry.proof) && NAMED.exec(String(entry.criterion));
-    const item = named && items.find((one) => one.id === named[1]);
-    const index = named ? Number(named[2]) - 1 : -1;
+  return (criteria || []).filter(ofItem).filter((entry) => {
+    const named = NAMED.exec(String(entry.criterion));
+    const item = items.find((one) => one.id === named[1]);
+    const index = Number(named[2]) - 1;
     return Boolean(item) && index >= 0 && index < item.criteria.length &&
       proofMark(item.criteria[index]) === entry.proof && !(item.late || []).includes(index);
   });
@@ -141,6 +147,22 @@ function runChecks(tree, entries) {
 }
 
 /**
+ * What a record holds every item entry of its `criteria` to, whatever its verdict and whether or
+ * not the criterion's mark counts: `verdicts`, the answer of each check, and `refused`, one line
+ * per entry with a problem. A record with a line is refused, so no recorded review holds an item
+ * entry whose check did not run green.
+ */
+function recordProofs(tree, intentId, config, criteria) {
+  const entries = (criteria || []).map((entry, index) => ({ ...entry, index })).filter(ofItem)
+    .map((entry) => ({ ...entry, problem: problem(tree, intentId, config, entry) }));
+  const verdicts = runChecks(tree, entries);
+  const refused = entries.map((entry) => ({ ...entry, problem: entry.problem || verdicts.get(String(entry.where)) }))
+    .filter((entry) => entry.problem)
+    .map((entry) => `criteria entry ${entry.index + 1} (${entry.criterion}): ${entry.problem}`);
+  return { verdicts, refused };
+}
+
+/**
  * The marked entries, each with its `problem`: the static one, else its check's answer in
  * `verdicts`, else null. With no config given the tree's own is read, and only for a marked entry.
  */
@@ -154,4 +176,4 @@ function held(tree, intentId, config, items, criteria, verdicts = new Map()) {
   }));
 }
 
-module.exports = { bound, held, marked, problem, runChecks };
+module.exports = { bound, held, marked, problem, recordProofs, runChecks };

@@ -4,12 +4,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { CONFIG, git, run, write } = require("./review-fixture.cjs");
-const { INTENT_REVIEW } = require("./run-review-mutants-fixture.cjs");
+const { INTENT_REVIEW, proposal } = require("./run-review-mutants-fixture.cjs");
 const { FIRST_AND_THIRD, MARKED, SPEC, UNMARKED, aOne, intentReview, itemReviewed, planned, shown } = require("./run-criterion-marks-fixture.cjs");
 const lib = require("./run-lib.cjs");
 const { gapRefusal, itemProofs } = require("./run-mutant-coverage.cjs");
 const { mergeOwed } = require("./run-intent-owed.cjs");
 const { bound, held } = require("./run-criterion-proofs.cjs");
+const { deferFinding } = require("./state-transition.cjs");
+const { parseYaml } = require("./run-yaml.cjs");
+const { dump } = require("./run-mutant-runs.cjs");
 const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -17,7 +20,8 @@ const { writeFile } = require("./test-write.cjs");
 // that only a fact of the tree no mutant can turn red shows ends in `(proof: code)`. The intent
 // review then names it `<item>:<n>` under `criteria` with that proof and a `where` the record runs
 // green; an external one also names its evidence file under the intent's evidence folder and `at`,
-// the commit it was taken on, and no file the host says it binds may have changed since.
+// the commit it was taken on, and no file the host says it binds may have changed since. Every
+// record holds every such entry, whatever its verdict and whether or not the criterion's mark counts.
 
 const EXTERNAL = "the size cap holds on every file (proof: external)";
 const CODE = "the size cap holds on every file (proof: code)";
@@ -274,6 +278,111 @@ test("12. the refusal's last sentence names the entry a marked criterion takes",
   const last = refusal.split(". ").pop();
   assert.ok(last.includes(CLAUSE), refusal);
   assert.ok(last.endsWith("; the runner runs or checks each when it records this file"), refusal);
+});
+
+const GONE = "test ! -e src/extra.ts";
+const codeEntry = (where) => `criteria:\n${entry({ proof: "code", where })}`;
+const RED_ENTRY = /criteria entry 1 \(a-one:2\): its check is red on the tree as it is \(exit 1 -> \S+\.log\)/;
+
+/**
+ * A fix review whose one finding is the runner's survivor of criterion 3, and the commit that
+ * strengthens its test and, with `extra`, brings back the file the code proof says is gone.
+ */
+function survivorFixed(extra) {
+  const { fixture, tree } = planned(CODE);
+  itemReviewed(fixture, tree);
+  const weak = proposal("a-one:3", { line: 2, find: "a2 = 2", replace: "a2 = 8", expect: "checks/two.expect" });
+  const first = intentReview(fixture, tree, `verdict: clean\nmutants:\n${proposal("a-one:1")}${weak}${codeEntry(GONE)}`);
+  assert.equal(first.code, 2, shown(first));
+  assert.match(first.out, /1 survived/);
+  write(tree, "checks/two.expect", "src/a.ts a2 = 2\n");
+  if (extra) write(tree, "src/extra.ts", "export const extra = 1;\n");
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "the fix"]);
+  assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
+  const recorded = parseYaml(git(tree, ["show", `HEAD:${INTENT_REVIEW}`]));
+  write(tree, INTENT_REVIEW, dump({ verdict: "fix", criteria: recorded.criteria, findings: recorded.findings }));
+  return { fixture, tree };
+}
+
+test("13. a file that reads fix and would end clean, its survivor now caught, runs each check all the same", () => {
+  const red = survivorFixed(true);
+  const pending = fs.readFileSync(path.join(red.tree, INTENT_REVIEW), "utf8");
+  const refused = record(red.fixture, red.tree);
+  assert.equal(refused.code, 2, shown(refused));
+  assert.match(refused.err, RED_ENTRY);
+  assert.equal(fs.readFileSync(path.join(red.tree, INTENT_REVIEW), "utf8"), pending, "the pending file is as it was");
+
+  const green = survivorFixed(false);
+  const recorded = record(green.fixture, green.tree);
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.match(recorded.out, /intent review clean, recorded/);
+});
+
+const MINOR = "findings:\n  - criterion: a-one:1\n    file: src/a.ts\n    line: 1\n    evidence: the name reads short\n    fix: rename it\n" +
+  "    severity: minor\n    owner: a-one\n";
+
+/** The record of a fix review with one minor finding and the given criteria, on a tree that holds the list a deferral names. */
+function fixRecorded(criteria) {
+  const { fixture, tree } = planned(CODE);
+  itemReviewed(fixture, tree);
+  write(tree, ".specs-inferno/intents/alpha/first-update.md", "- src/a.ts:1 later\n");
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "the list the next plan reads"]);
+  const result = intentReview(fixture, tree, FIRST_AND_THIRD.replace("verdict: clean\n", `verdict: fix\n${MINOR}`) + criteria);
+  return { fixture, tree, result };
+}
+
+function deferred(tree) {
+  const result = deferFinding({
+    file: path.join(tree, ".specs-inferno/state.yaml"), intent: "alpha", entry: "1", to: "first-update.md", reason: "after the release",
+  });
+  git(tree, ["commit", "-qam", "defer the finding"]);
+  return result;
+}
+
+test("14. a fix record holds each entry too, so a deferral reads clean only on a check that ran green", () => {
+  const red = fixRecorded(codeEntry("test -f src/gone.ts"));
+  assert.equal(red.result.code, 2, shown(red.result));
+  assert.match(red.result.err, RED_ENTRY);
+  assert.equal(git(red.tree, ["status", "--porcelain", "--", INTENT_REVIEW]), `?? ${INTENT_REVIEW}`, "nothing is recorded");
+
+  const green = fixRecorded(codeEntry("test -f src/a.ts"));
+  assert.match(green.result.out, /intent review fix, recorded/, shown(green.result));
+  const clean = deferred(green.tree);
+  assert.equal(clean.verdict, "clean");
+  assert.deepEqual(clean.gaps, []);
+  const next = run(green.fixture, ["review", "--tree", green.tree]);
+  assert.equal(next.code, 0, shown(next));
+
+  const none = fixRecorded("");
+  const owed = deferred(none.tree);
+  assert.equal(owed.verdict, "fix");
+  assert.match(owed.gaps.join("; "), /^a-one owes a caught mutant or a checked pin for criteria 2 /);
+});
+
+test("15. an entry whose criterion bears no mark yet is held at the record, so a later mark never counts one that never ran", () => {
+  const { fixture, tree } = planned(MARKED);
+  itemReviewed(fixture, tree);
+
+  const red = intentReview(fixture, tree, `${FIRST_AND_THIRD}${codeEntry("test -f src/gone.ts")}`);
+  assert.equal(red.code, 2, shown(red));
+  assert.match(red.err, RED_ENTRY);
+  assert.equal(git(tree, ["status", "--porcelain", "--", INTENT_REVIEW]), `?? ${INTENT_REVIEW}`, "nothing is recorded");
+
+  // An external entry is held to its static problems the same way, and a criterion the item does not hold is no way past.
+  write(tree, INTENT_REVIEW, reviewed(entry({ criterion: "a-one:9", where: "true", evidence: `${FOLDER}/gone.log`, at: "HEAD" })));
+  const external9 = record(fixture, tree);
+  assert.equal(external9.code, 2, shown(external9));
+  assert.ok(external9.err.includes(`criteria entry 1 (a-one:9): its evidence ${FOLDER}/gone.log is no file under the intent's evidence folder`), shown(external9));
+
+  write(tree, INTENT_REVIEW, reviewed(entry({ proof: "code", where: "test -f src/a.ts" })));
+  const recorded = record(fixture, tree);
+  assert.equal(recorded.code, 0, shown(recorded));
+  write(tree, SPEC, aOne(CODE));
+  git(tree, ["commit", "-qm", "criterion 2 is proven by the code", "--", SPEC]);
+  const next = run(fixture, ["review", "--tree", tree]);
+  assert.equal(next.code, 0, shown(next));
 });
 
 test("16. more changed names than Node's default buffer holds bind as fewer do", () => {

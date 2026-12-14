@@ -56,7 +56,7 @@ const { MOVE_HOW, carryMoves } = require('./run-mutant-moves.cjs');
 const { carryAside } = require('./run-review-aside.cjs');
 const { checkPins, pinProblem, previousPins, testPaths } = require('./run-review-pins.cjs');
 const { INTENT_KEYS, parseIntentReview } = require('./run-intent-review-file.cjs');
-const { held, runChecks } = require('./run-criterion-proofs.cjs');
+const { held, recordProofs } = require('./run-criterion-proofs.cjs');
 const {
   acceptanceCriteria, gapRefusal, itemProofs, mutantGaps, names, owedProposals, placed,
 } = require('./run-mutant-coverage.cjs');
@@ -290,12 +290,14 @@ async function intentMutants(tree, context) {
   checkPins(tree, rel, written, ownerOf);
   const pins = [...written, ...previousPins(tree, rel).filter((pin) => !written.some((one) => samePin(one, pin)))
     .filter((pin) => pinProblem(tree, pin, ownerOf(pin)) === null)];
-  // Each check of a marked criterion runs once, before the first count, and a red one refuses before any mutant runs.
-  const verdicts = doc.verdict === 'clean' ? runChecks(tree, held(tree, intent, context.config, proofs, criteria)) : new Map();
+  // Each check of an item criterion runs once, before the first count, whatever the verdict reads: a file that reads
+  // fix may end clean here or by a deferral, and a red check refuses before any mutant runs (run-criterion-proofs.cjs).
+  const { verdicts, refused } = recordProofs(tree, intent, context.config, criteria);
   const intentProofs = held(tree, intent, context.config, proofs, criteria, verdicts);
   const gaps = (counted) => (doc.verdict === 'clean' ? mutantGaps(proofs, counted, pins, intentProofs) : []);
   const before = gaps(entries.filter((entry) => entry.caught === 'yes' || due(entry)).map((entry) => ({ ...entry, caught: 'yes' })));
   if (before.length > 0) throw bad(rel, gapRefusal(before));
+  if (refused.length > 0) throw bad(rel, `${refused.join('; ')}. Correct each or leave it out: a record holds no item entry whose check is not green`);
   refuseComments(tree, rel, proposals);
   checkTargets(tree, rel, proposals);
   if (entries.length === 0 && pins.length === 0 && own.length === (Array.isArray(doc.findings) ? doc.findings.length : 0)) return [];

@@ -170,7 +170,7 @@ function proofGaps(tree, intentId, doc, config) {
   // Required here: run-intent-owed loads the intent review schema, which loads this module.
   const items = require('./run-intent-owed.cjs').intentItems(tree, intentId);
   const proofs = itemProofs(tree, intentId, items, config);
-  // A reader never runs a check: a recorded clean review ran each at its record (run-criterion-proofs.cjs).
+  // A reader never runs a check: every recorded review, clean or fix, ran each at its record (run-criterion-proofs.cjs).
   return mutantGaps(answered(proofs, maps(doc.deferred)), maps(doc.mutants), maps(doc.pins), held(tree, intentId, config, proofs, maps(doc.criteria)));
 }
 
