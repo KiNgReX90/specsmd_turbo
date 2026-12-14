@@ -135,12 +135,33 @@ test("5. a file in scope changed after at refuses the entry by name; under excep
   assert.ok(refused.err.includes(`${OWES} "${EXTERNAL}" (src/b.ts changed since ${at.slice(0, 7)}, so its evidence is of an older build: ` +
     "take it again on the tree as it is)."), shown(refused));
   assert.equal(git(tree, ["status", "--porcelain", "--", INTENT_REVIEW]), `?? ${INTENT_REVIEW}`, "nothing is recorded");
+  const moved = `src/b.ts changed since ${at.slice(0, 7)}, so its evidence is of an older build: take it again on the tree as it is`;
+  assert.equal(problemOf(tree, { review: { external: { scope: ["src/**"] } } }, one), moved, "a set scope binds its file");
+  assert.equal(problemOf(tree, { review: { external: { scope: ["src/**"], except: ["src/a.ts"] } } }, one), moved, "except lets only its own file through");
   assert.equal(problemOf(tree, { review: { external: { scope: ["docs/**"] } } }, one), null, "outside scope it counts");
 
   write(tree, ".specs-inferno/config.yaml", withExternal(["src/**"], ["src/b.ts"]));
   git(tree, ["commit", "-qm", "the binary's inputs", "--", ".specs-inferno/config.yaml"]);
   const counted = record(fixture, tree);
   assert.equal(counted.code, 0, shown(counted));
+});
+
+test("5b. an uncommitted edit and an untracked file in scope refuse the entry as a commit does", () => {
+  const { tree, rel, at } = walked();
+  const one = { criterion: "a-one:2", proof: "external", where: `grep -q PASS ${rel}`, evidence: rel, at };
+  const config = { review: { external: { scope: ["src/**"] } } };
+  const outside = { review: { ...config.review, outside: ["**"] }, delivery: { base_branch: "main" } };
+  const older = (file) => `${file} changed since ${at.slice(0, 7)}, so its evidence is of an older build: take it again on the tree as it is`;
+  assert.equal(problemOf(tree, config, one), null);
+
+  write(tree, "src/b.ts", "export const b = 3;\n");
+  assert.equal(problemOf(tree, config, one), older("src/b.ts"));
+  assert.equal(problemOf(tree, outside, one), older("src/b.ts"), "under review.outside a dirty file is the intent's own");
+
+  git(tree, ["checkout", "--", "src/b.ts"]);
+  write(tree, "src/c.ts", "export const c = 1;\n");
+  assert.equal(problemOf(tree, config, one), older("src/c.ts"));
+  assert.equal(problemOf(tree, outside, one), older("src/c.ts"), "under review.outside an untracked file is the intent's own");
 });
 
 test("6. under review.outside a base-side change the intent never touched counts; the intent's own change refuses", () => {
@@ -213,6 +234,15 @@ test("8. a code proof records while its check is green, and a red, a missing or 
   const missing = record(fixture, tree);
   assert.equal(missing.code, 2, shown(missing));
   assert.match(missing.err, /\(the test's command was not found \(exit 127\)/);
+
+  write(tree, INTENT_REVIEW, reviewed(entry({ proof: "code", where: "kill -TERM $$" })));
+  const killed = record(fixture, tree);
+  assert.equal(killed.code, 2, shown(killed));
+  assert.match(killed.err, /\(its check was killed \(exit SIGTERM -> \S+\.log\): record again\)\./);
+  write(tree, INTENT_REVIEW, reviewed(entry({ proof: "code", where: "bash -c 'kill -KILL $$'; exit $?" })));
+  const child = record(fixture, tree);
+  assert.equal(child.code, 2, shown(child));
+  assert.match(child.err, /\(its check was killed \(exit 137 -> \S+\.log\): record again\)\./);
 
   write(tree, INTENT_REVIEW, reviewed(entry({ proof: "code", where: "test -f src/a.ts" })));
   const green = record(fixture, tree);
