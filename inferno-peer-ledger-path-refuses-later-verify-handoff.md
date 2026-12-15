@@ -128,12 +128,95 @@ On Delta, intent `every-machine-starts-on-the-cut-and-earns-its-motion`, build `
 - **Two items outside the batch refused**, each with no proof written: item 15, `mte-every-picked-motion-holds-its-bars-and-the-docs-say-so`, first baseline seq 122, at 22:58:34Z; and `mte-a-guard-steps-back-to-the-cut-at-the-first-late-transition`, first baseline seq 41, at 23:01:42Z, after the fresh dispatch its first refusal printed. Verbatim: `ERROR [DISPATCH_PROOF] dispatch 9d46529b-dcbe-4b64-b82f-905a039b0aa9 for mte-on-windows-the-guard-counts-with-what-the-readout-supports, mte-the-shell-judges-motion-frames-and-keeps-each-verdict, mte-the-shell-counts-real-transitions-without-making-them-wait, mte-the-tier-is-read-at-the-start-and-switches-only-at-rest, mte-gtk-counts-the-frames-that-reach-the-window, mte-the-app-rehearses-the-largest-picked-motion-unseen-at-rest, mte-webview2-counts-the-frames-it-presents claims .specs-inferno/intents/every-machine-starts-on-the-cut-and-earns-its-motion/work-items/mte-the-tier-is-read-at-the-start-and-switches-only-at-rest.md outside its ownership: review that item first, its verify-item names the file`. The batch ran between two attempts of each, so nothing else in the walk refused. The session's FLOW line followed at 23:07:40Z, and its proposed fix is point 1 below.
 - **What `--since` costs here.** A grant refuses the path (`S/run-grant.cjs:73-75`), so `--since` is the only way on. For item 15, which holds no grant, `--since 68d9e71dd3890f825926c07fb91ba347b039403a`, the first baseline its record names, reads the same diff, checks and real-app prove as the plain call. `git diff --name-only 68d9e71dd 0c04f516f`, filtered by the ledger and item 15's editable list, leaves the batch's seven code paths, so the item's proof reads `passed: false` until point 1 is built. The guard item holds seven grants, so a `--since` run would also read each granted path changed since its baseline as outside (row 0bm).
 
+### Met on a peer's correction, 2026-12-15
+
+On Omega, intent `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer`, build `915c1677`, whose `S/` the session's run branch holds byte for byte (tree `450fff00`). The refusal named the peer's newest attempt, so the session took it for a check that reads a lineage's claims against the newest editable alone, and chose to wait for the peer's next review record. Neither reading holds.
+
+- **The peer.** The document item, `rtc-the-document-cases-have-their-verdicts`. Its attempt `c40ee3a6` (logged 03:25:35Z, seq 35 to 40) was granted `src/lib/product/LookupFact.svelte` and `src/lib/wizard/AnswerField.svelte` among eight paths. Its builder also changed their tests, `src/lib/product/lookup-fact-size.test.ts` and `src/lib/wizard/answer-field-size.test.ts`, both at seq 35 to 36 and never after (sha256 `18a2a040` to `bf8566d3`, `7104db8a` to `877d2e2a`). Its accept took all 16 reported paths, these two outside its ownership, in silence (row 0cz, point 3). Its correction `006402b1` (logged 04:41:19Z, seq 45, accepted at seq 47) carries all ten grants of the lineage and four of its own (`planned`, `S/run-dispatch.cjs:156-163`), and neither path, since none was ever granted.
+- **The refused items.** Licence, `rtc-the-licence-cases-have-their-verdicts`, at 04:23:45Z with the line naming `c40ee3a6`, and at 04:43:02Z, and watch, `rtc-the-watch-screen-cases-have-their-verdicts`, at 04:43:18Z, each in 4 to 6 s, verbatim: `ERROR [DISPATCH_PROOF] dispatch 006402b1-b8d3-4011-a72d-958a14bfd14d for rtc-the-document-cases-have-their-verdicts claims src/lib/product/lookup-fact-size.test.ts outside its ownership: review that item first, its verify-item names the file`. Both items were reviewed clean. The name moved from `c40ee3a6` to `006402b1` when the correction was logged, since `windows` hands `checkPeerChange` the lineage's current record (`S/run-peers.cjs:127`), the naming row 0cp's point 2 describes for the overlap line.
+- **Why waiting clears nothing.** No review or record step writes a dispatch record: the only writers are `S/run-dispatch.cjs`, `S/run-grant.cjs` and `S/run-intents.cjs`. So the refusal outlives the peer's record, and the peer's own verify-item names both paths outside (`S/run-attribute.cjs:118`) after its whole prove (row 0cz, point 1). The licence item's last prove on Omega walked 5872 s.
+- **Nothing else stands in the way.** Of the intent's 24 signed records in six lineages, read at 04:51Z, only these two paths are claimed outside their lineage's current ownership. No other lineage owns or claims either. The open answering dispatch `1cff62f2` (seq 46) overlaps neither the peer's set with both paths added nor the licence or watch sets.
+- **The way on, beside an open disjoint builder.** After the peer's correction is accepted, a grant on it is refused (`already accepted`), so the route is this handoff's point 4: a `dispatch-log` of the peer that no builder takes, one `grant` per path, `accept-dispatch` with `[]`. The door admits it beside an open dispatch whose frozen set is disjoint, and the peer's own verify-item then passes too. Three cases, run on a copy of the installed `S/` on Alpha at 04:54Z, pass in 10 s:
+
+```js
+'use strict';
+// Row 0cw point 4 (with 0cz), met on Omega real-app-tests #26, 2026-12-15:
+// copy S/ of the build, put this file beside it, node --test repro-ungranted-test.test.cjs
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { fixture } = require('./run-attribution-fixture.cjs');
+
+/**
+ * d (document) is granted comp.cjs on its first attempt; its builder also writes comp-size.test.cjs,
+ * never granted, and the accept takes it in silence. l (licence) has a correction running across
+ * that attempt. d's correction is then accepted, and p (answering) runs open beside, disjoint.
+ */
+function slipped(t) {
+  const f = fixture(t, { l: ['l.cjs'], d: ['d.cjs'], p: ['p.cjs'] });
+  const first = f.start('--item', 'l');
+  f.write('l.cjs', 'module.exports = 2;\n');
+  f.accepted(first, ['l.cjs']);
+  const doc = f.start('--item', 'd');
+  const fix = f.start('--item', 'l');
+  const comp = f.call('grant', doc, '--path', 'comp.cjs', '--tree', f.root);
+  assert.equal(comp.code, 0, comp.out);
+  f.write('d.cjs', 'module.exports = 2;\n');
+  f.write('comp.cjs', 'module.exports = 2;\n');
+  f.write('comp-size.test.cjs', 'size\n');
+  f.accepted(doc, ['comp-size.test.cjs', 'comp.cjs', 'd.cjs']);
+  f.write('l.cjs', 'module.exports = 3;\n');
+  f.accepted(fix, ['l.cjs']);
+  const correction = f.start('--item', 'd');
+  f.write('d.cjs', 'module.exports = 3;\n');
+  f.accepted(correction, ['d.cjs']);
+  f.start('--item', 'p');
+  f.write('p.cjs', 'module.exports = 2;\n');
+  return { f, correction };
+}
+
+test('the sibling is refused at the newest document dispatch, and the owner itself reads the path outside', (t) => {
+  const { f, correction } = slipped(t);
+  const sibling = f.verify('l');
+  assert.notEqual(sibling.code, 0, sibling.out);
+  assert.match(sibling.out, new RegExp(`dispatch ${correction} for d claims comp-size\\.test\\.cjs outside its ownership: review that item first`));
+  const owner = f.verify('d');
+  assert.equal(owner.code, 2, owner.out);
+  assert.equal(owner.data.dispatches[0].dispatch_id, correction);
+  assert.deepEqual(owner.data.outside, ['comp-size.test.cjs']);
+});
+
+test('the accepted correction takes no grant', (t) => {
+  const { f, correction } = slipped(t);
+  const late = f.call('grant', correction, '--path', 'comp-size.test.cjs', '--tree', f.root);
+  assert.notEqual(late.code, 0, late.out);
+  assert.match(late.out, /already accepted/);
+});
+
+test('a no-builder dispatch of the owner, the path granted and accepted empty, clears the sibling and the owner beside the open one', (t) => {
+  const { f } = slipped(t);
+  const logged = f.call('dispatch-log', 'alpha', '--item', 'd', '--tier', 'strong', '--agent', 'orchestrator', '--tree', f.root);
+  assert.equal(logged.code, 0, logged.out);
+  const id = logged.data.dispatch_id;
+  const granted = f.call('grant', id, '--path', 'comp-size.test.cjs', '--tree', f.root);
+  assert.equal(granted.code, 0, granted.out);
+  assert.deepEqual(granted.data.granted.map((entry) => entry.path), ['comp.cjs', 'comp-size.test.cjs']);
+  f.accepted(id, []);
+  const sibling = f.verify('l');
+  assert.equal(sibling.code, 0, sibling.out);
+  assert.deepEqual(sibling.data.outside, []);
+  const owner = f.verify('d');
+  assert.equal(owner.code, 0, owner.out);
+  assert.deepEqual(owner.data.outside, []);
+  assert.deepEqual(owner.data.unreported, []);
+});
+```
+
 ## How to fix
 
 1. **The peer walk reads the ledger as attribution does.** In `unexplainedChanges` (`S/run-peers.cjs:264-276`), skip a path `lib.inLedger` names before `runAt` and `checkPeerChange`, as `attribute` (`S/run-attribute.cjs:226-227`) and `sinceOutside` (`S/run-item-proof.cjs:337-341`) already do. A ledger path is never an item's change, so no peer answers for it and no stretch of it is flagged. This also clears the records already signed on a host, such as `f329cb96` and `fb3b5db9` above, with no new call. `besideAt` needs no change, since a grant never names a ledger path.
 2. **The accept keeps the ledger out of a claim.** In `acceptDispatch` (`S/run-dispatch.cjs:216-241`), keep ledger paths in `completion.reported` and out of `filesModified` and `carried`, so no later reader takes one for the item's work. The orchestrator text (`agents/orchestrator/agent.md:66`) says the accept leaves them out, so a session does not strip them by hand.
 3. **The refusal tells the truth.** Once point 1 holds, the line `review that item first, its verify-item names the file` is reached only for a path the peer's own verify-item lists as `outside`. A test pins that pairing: for every path `checkPeerChange` refuses at `:191-194`, the peer's own `verify-item` names it.
-4. **The refusal names the calls that clear it (added 2026-12-09).** A review does not clear a code path the peer claimed outside its ownership, and once the peer is integrated nothing the line names does. The line at `:191-194` prints, for a path a grant can take, the three calls that move it into the peer's ownership: `dispatch-log <intent> --item <peer> --no-builder` (row 0cp's form, or `--tier` and `--agent` until 0cp is built), `grant <dispatch_id> --path <file>`, and `accept-dispatch <dispatch_id> --changed-paths '[]'`, then the refused verify-item again. "Review that item first" stays only while the peer has no recorded review. Pinned by the second test of the 2026-12-09 meeting, which asserts that the printed calls, run as printed with `printedCalls` from `S/run-attribution-fixture.cjs`, end in an exit 0. Row 0by's point 5, once built, stops a journey item like item 3 at `integrate --item` on its failed proof. An item with no journey file still lands on one, so this point is needed either way.
+4. **The refusal names the calls that clear it (added 2026-12-09).** A review does not clear a code path the peer claimed outside its ownership, and once the peer is integrated nothing the line names does. The line at `:191-194` prints, for a path a grant can take, the three calls that move it into the peer's ownership: `dispatch-log <intent> --item <peer> --no-builder` (row 0cp's form, or `--tier` and `--agent` until 0cp is built), `grant <dispatch_id> --path <file>`, and `accept-dispatch <dispatch_id> --changed-paths '[]'`, then the refused verify-item again. "Review that item first" stays only while the peer has no recorded review. Pinned by the second test of the 2026-12-09 meeting, which asserts that the printed calls, run as printed with `printedCalls` from `S/run-attribution-fixture.cjs`, end in an exit 0. Row 0by's point 5, once built, stops a journey item like item 3 at `integrate --item` on its failed proof. An item with no journey file still lands on one, so this point is needed either way. Added 2026-12-15: the line names the attempt whose accept took the path (`run.member.dispatchId`, there `c40ee3a6`) beside the lineage's current record that the grant route supersedes, as row 0cp's point 2 does for the overlap line, and every path the walk would refuse on the same ground, not only the first. The first case of the 2026-12-15 meeting pins it, its match extended to the attempt's id; its third case pins the calls beside an open disjoint dispatch.
 
 Pinned by the two tests above, added to `S/run-peers-after.test.cjs` beside `a sibling that ran between two attempts still answers for a change outside its own ownership`, whose refusal of a code path stays. The accept test in `S/run-dispatch.test.cjs` reports a spec path and asserts it is in `reported` and absent from `filesModified`.
 
@@ -141,4 +224,4 @@ Pinned by the two tests above, added to `S/run-peers-after.test.cjs` beside `a s
 
 The host keeps every `.specs-inferno/` path out of `accept-dispatch --changed-paths`. The spec edit stays in the item's commit, and the item's own verify-item and every later one read it as no item's change (the second test). A refusal on a record already signed takes `verify-item --since <the fix's baseline>`. When that correction used a grant and a minor-only settle needs `passed: true`, the spec is committed alone with the granted paths added before the `--since` run (row 0cv's line). A delta review, the record, `integrate --item`, the intent review, the gate and ship read no item proof's `passed`.
 
-A code path that a peer claimed outside its ownership (2026-12-09) takes no `--since`. With the tree clean and nothing running in it, the session runs a `dispatch-log` of the peer item that no builder takes, `grant <that dispatch_id> --path <file>` for each path the refusal names, and `accept-dispatch <that dispatch_id> --changed-paths '[]'`, and then the refused item's plain verify-item, which keeps attribution and the fold's excuse.
+A code path that a peer claimed outside its ownership (2026-12-09) takes no `--since`. With no dispatch of the peer item open, the session runs a `dispatch-log` of the peer item that no builder takes, `grant <that dispatch_id> --path <file>` for each path the refusal names, and `accept-dispatch <that dispatch_id> --changed-paths '[]'`, and then the refused item's plain verify-item, which keeps attribution and the fold's excuse. Since the line names only the first such path, the session first lists every path of the peer's accepted attempts outside the peer's current ownership and grants each in the one dispatch. A builder of another item may run meanwhile when its frozen set is disjoint from the peer's; the door refuses the `dispatch-log` otherwise (2026-12-15). Waiting for the peer's review never clears it.

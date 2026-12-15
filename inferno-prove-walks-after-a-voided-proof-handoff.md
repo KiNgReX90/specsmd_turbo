@@ -35,6 +35,8 @@ test('an outside path fails the proof, and verify-item still walks the prove', (
 
 - **A grant before the accept leaves verify-item clean**, on the same build with `S/run-attribution-fixture.cjs`: a builder's new file granted on the running dispatch, then accepted with it, gives `outside: []` and exit 0, and the same file accepted without the grant reads outside.
 
+- **Met again on Omega, 2026-12-15.** Intent `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer`, build `915c1677`. The document item's attempt `c40ee3a6` (seq 35 to 40) was granted `src/lib/product/LookupFact.svelte` and `src/lib/wizard/AnswerField.svelte`, and its accept took their tests `src/lib/product/lookup-fact-size.test.ts` and `src/lib/wizard/answer-field-size.test.ts` too, never granted, in silence. No reader named them until two sibling verify-items refused at 04:23:45Z and 04:43Z (row 0cw's 2026-12-15 meeting). With point 2 the accept would have printed both grants while one could still go on. The item's own verify-item would name both outside only after its whole prove; the licence item's last prove there walked 5872 s.
+
 ## Hours
 
 About 3.7 h of the host's prove lock in three days on proofs their cheap half had already voided: 7832 s, 4027 s, 396 s and 1157 s, 13,412 s in all. Each of those proves had to walk again once the cheap half passed, unless the item landed on its failed proof (row 0by, point 4). The Delta lock serves every session of the host, so a voided prove delays the next session's prove by its length. The session that met it lost no wall time of its own, since its delta reviews ran beside the second prove.
