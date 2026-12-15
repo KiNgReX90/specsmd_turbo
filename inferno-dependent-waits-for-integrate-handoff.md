@@ -29,6 +29,17 @@ The readiness session built three items of one frontier at once in one tree (`da
 
 None of it is the record's lock on the tree. The harness decisions had read all of it as that lock (4.3 h, "the review record locks its item, not the tree"). Over every transcript on Alpha, Delta and Omega, searched on 2026-12-01 at 23:11Z, four calls were ever refused `RECORD_RUNNING`: Omega 2026-11-21 at 00:11Z and 01:58Z, Delta 2026-11-23 at 16:09Z and 2026-11-30 at 12:37Z, the last a record started twice.
 
+### Met on Delta on 2026-12-15: a builder's edits void an integrate beside it
+
+The session of `an-identifier-the-maker-adds-stays-with-the-product-and-own-code-leaves-the-identifier-count` had several items in one tree, on the build at `915c1677`. Two of its integrates ran while the builder of item 6 wrote there. Times are UTC, read from the runs' logs.
+
+- **10:36:56Z to 11:20:15Z, 43 min, red on that alone** (`integ-item4b`). It waited 15 min for the machine. Item 6's builder got a correction at 10:38:03Z and wrote from 10:39:38Z to 10:40:50Z, inside that wait. The first check reads the whole tree. It ran 2 s, exited 0 and failed with "verification inputs changed while the command ran". Every other check passed. The next run, on the still tree after the correction's commit, took 41 min and was green.
+- **07:03:49Z to 07:40:03Z, 36 min, red on that and on more** (`integrate5c`). `npm run test:definitions` ended with exit 0 after 606 s and was voided the same way. `cargo test` failed on two tests of its own in the same run ("no such column: sc.own_code"), a red that a fold of main took away. So the edit cost 10 min here, and not the 36.
+
+The session's line (its outbox #11, 11:21:17Z) counts both runs whole, about 80 min. Read from the logs it is 53 min. Its own fix is to integrate only between two rounds of a builder. So item 4 stood still from 11:20:15Z until item 6's correction was committed at 12:09:25Z, and was green at 12:52:55Z. What it asks of the flow is step 2 below: "integrate running over a snapshot of HEAD rather than the live tree".
+
+Both runs also minted greens for bytes no check had read. That is row 0dk, and it is built first. In the proof tree of step 2 the check, the machine's copy and the proof all hold the commit, so an edit in the live tree reaches none of them.
+
 ## How to fix
 
 1. **A proof tree.** `run.cjs worktree` also makes one detached worktree of the intent at a fixed path beside it (`<tree>.proof`). It runs `worktree.bootstrap` there once (`S/run-worktrees.cjs:124`), and `teardown` removes it. Its run records go to the detached folder `S/run-state-dir.cjs:11-16` already names. A fixed path keeps a host's remote copy of it warm.
