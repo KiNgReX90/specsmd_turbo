@@ -1,6 +1,6 @@
-# Handoff: a fix review whose finding names the item's spec is never owed again after the commit of that spec alone that fixes it, so review --item reprints the fix and sends it up the escalation ladder with nothing left to build
+# Handoff: a fix review whose findings name a spec or the brief alone is never owed again after the commit that fixes them, so review --item and review --tree reprint the fix, the item's goes up the escalation ladder with nothing left to build, and the intent's clean verdict is stamped on a commit that still holds the wrong lines
 
-Row 0cx. Met on the first host by a Delta session (Settings) on 2026-12-08 at about 12:30Z, on the build at `e16eb920` (0.1.85), whose `S/run-review.cjs`, `S/run-review-span.cjs`, `S/run-review-read.cjs` and `S/run-review-hash.cjs` the tip holds unchanged. Read in that code against the session's print. It has not been replayed in a fixture.
+Row 0cx. Met on the first host by a Delta session (Settings) on 2026-12-08 at about 12:30Z, on the build at `e16eb920` (0.1.85), whose `S/run-review.cjs`, `S/run-review-span.cjs`, `S/run-review-read.cjs` and `S/run-review-hash.cjs` the tip holds unchanged. Read in that code against the session's print. It has not been replayed in a fixture. Widened on 2026-12-16 with the intent review (points 5 to 7), met on Delta on 2026-12-15 on the build at `915c1677`, whose `src/` the tip `1756592b` holds unchanged, and reproduced with the script at the end of this file.
 
 `S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
@@ -10,6 +10,9 @@ Row 0cx. Met on the first host by a Delta session (Settings) on 2026-12-08 at ab
 2. **That commit never makes the review owed.** For a fix review, `step` counts as `touched` what `changedSince` returns from the review's commit (`S/run-review.cjs:335`, `:344`), and `changedSince` drops every ledger path, a work-item spec included (`S/run-review-span.cjs:89-92`). The review's files hash still holds, since a ledger path is in no hash (`itemReviewCurrent`, `S/run-review-hash.cjs:230-237`). So `holds && touched.length === 0` reprints the verdict (`S/run-review.cjs:345-347`). Its next line is the ladder's, which with the miss this round added reads `escalate` (`S/run-review-ladder.cjs:95-98`). The escalate builder is handed a finding already fixed, in a file it may not edit (the ledger is never a builder's, `S/run-grant.cjs:73-75`), and has nothing to commit. A later miss reaches `oracle`, then `user`.
 3. **The record reads it the same way.** `afterRecord` asks the same `changedSince` whether a fix review's item changed after its reviewer read it (`S/run-review-read.cjs:93`), so a spec fix committed between the dispatch and the record is not read either.
 4. **A minor finding on the spec cannot settle.** The settle branch needs a `touched` path (`S/run-review.cjs:351`), so a minor-only review whose fix is a spec commit falls to the same reprint.
+5. **The intent review has the same hole.** `reviewCurrent` compares the review's `tree` and `tree_outside` with the tree's hashes now (`S/run-intent-owed.cjs:146-157`), and no ledger file but a standard is in either. So after a commit of specs or the brief alone a `fix` review is still current. `review --tree` then reprints it, "intent review fix for the current tree", with the correction loop and no dispatch (`S/run-intent-review.cjs:227-235`), and the gate refuses with "the review says fix and its findings are not fixed" (`S/run-intent-owed.cjs:196-197`).
+6. **The record then stamps the wrong commit.** With no new dispatch the note of the first one stands. A review file whose `read:` names the delta is refused `BAD_REVIEW` (`holdIntentRead`, `S/run-intent-review.cjs:217`). A file that repeats the first range is recorded, since the ledger is not in the hash the record compares (`:207`), at the first dispatch's commit (`:218`). So the clean verdict names a commit that still holds the lines its findings were about.
+7. **The loop it prints does not fit the finding.** `verdict` sends every finding to the item's builder and then asks for `review --item` (`S/run-intent-review.cjs:130-131`). No builder may edit the ledger (`S/run-grant.cjs:73-75`), and no item's code changed.
 
 ## Evidence
 
@@ -18,13 +21,51 @@ Row 0cx. Met on the first host by a Delta session (Settings) on 2026-12-08 at ab
 - **The fix**, `7638d1e63` (12:28:57Z), one file, the spec, 1 line in and 1 out: line 41 now reads `` - [ ] `node scripts/file-cap.mjs` exits 0. (gate: npm run check) ``, as the finding asked.
 - **Every commit after the review** is a spec or a review file under `.specs-inferno/` (`3764ce06c..03ae80f76` on Delta at 12:36Z), so no path `changedSince` keeps changed. The print the session quotes is the one `S/run-review.cjs:345-347` gives in that state.
 - **How common the route is.** Row 0an's evidence counts eleven commits of a spec alone in one intent of the same host from 2026-11-17, each adding gate marks by the route of `agents/orchestrator/agent.md:75`. Every such commit that answers a `fix` review meets this.
+- **The intent review, Delta, the session of `an-identifier-the-maker-adds-stays-with-the-product-and-own-code-leaves-the-identifier-count`, 2026-12-15 (points 5 to 7).** Its record `17f79d52c` (21:40:14Z) says `fix` with two minor findings, 7 of 7 mutants caught. `4e60eb322` and `ae9313741` (21:41:03Z) fix them in two item specs and the brief, and no other file changes. The session then followed the printed loop, and `review --item` on two integrated items took from 21:42:52Z to 21:59:14Z (`9c34c60de`, `efabc7cb7`, both clean). Its first file of round 2 named the range after the fixes and was refused `BAD_REVIEW` at 23:47:47Z. The reviewer wrote it anew with `read: 6d4683fd6..98429d5e6`, and `a5f16ad42` (23:50:19Z) reads clean "recorded at 98429d5e6", a commit without either fix.
+- **That session's FLOW line**, its outbox #16, 23:51:18Z, verbatim: "FLOW: an intent review that says fix only for spec or brief lines stays fix forever. After the ledger-only fixes, run.cjs review --tree printed 'intent review fix for the current tree (read at 98429d5)' and its correction loop again, because reviewCurrent (run-intent-owed.cjs:151) matches tree_outside, which skips .specs-inferno/, so no delta dispatch is ever printed. A round 2 file with the new range was then refused BAD_REVIEW, since holdIntentRead holds read to the first dispatch's range. The way out was the reviewer writing the file anew with read 6d4683fd6..98429d5e6, which nothing printed. Cost about 15 min. Fix for the flow: when a fix review's findings all sit in ledger files and those files moved since its record, print the rewrite dispatch with the range it holds instead of the fix loop." Fix point 4 below goes further, since the range it holds would keep the wrong stamp of point 6.
+- **Reproduced on Alpha on 2026-12-16 at 00:10Z** on this branch's `S/` and on the host's installed scripts: after the spec commit `review --tree` exits 2 with the reprint, the delta's range is refused `BAD_REVIEW`, the first range is recorded clean, and the recorded commit does not hold the fix.
+- **How common the intent's half is.** Of the 67 `fix` records over the host's 63 reviewed intents since 2026-11-10, this one alone named nothing but ledger files.
 
 ## How to fix
 
 1. **A finding's file is read even when it is the ledger's.** `changedSince` keeps a path that `listed` names whatever its place (`S/run-review-span.cjs:89-92`): `listed.includes(file) || (!inLedger(file) && lib.ownedBy(file, owned))`. `step` passes the review's `files` and every finding's `file` as `listed` (`S/run-review.cjs:335`), and so does `afterRecord` (`S/run-review-read.cjs:93`). A commit of the spec a finding names then makes the review owed, and the delta's range prints the spec, which both lenses read. A minor-only finding on the spec settles on that commit, with the proof of an empty diff, which is then a true proof of a change that holds no code.
-2. **The proof and the hash stay as they are.** A ledger path stays out of the item proof and the files hash. Only the question whether the item changed since a fix review reads it.
-3. **The tests**, in `S/run-review-ladder.test.cjs` or beside it: an item with a recorded `fix` review whose one major finding names the item's spec, then a commit of that spec alone. `review --item` exits 3 with `owed: 'review'` and a delta range from the review's commit that lists the spec, and prints no `next escalate`. The same with a minor finding settles once a verify-item proof after the commit is on record. A fix review whose findings name only code, followed by a commit of the spec alone, still reprints its verdict, as today.
+2. **The proof and the hash stay as they are.** A ledger path stays out of the item proof, the files hash and the intent review's two hashes. Only the question whether a fix review's findings were answered reads it.
+3. **The intent review asks the same question.** A current `fix` review is owed once a file one of its findings names differs between the commit the review read and HEAD, wherever that file sits. `intentReviewState` gives that reason in place of "its findings are not fixed" (`S/run-intent-owed.cjs:196-197`), and `reviewIntent` no longer takes such a review for current (`S/run-intent-review.cjs:227`). It then prints the dispatch of a delta from that commit, as after a change of code. The print renews the note, since the recorded review's commit is not the one the note follows (`S/run-intent-read.cjs:45-52`), so the record holds the reviewer to the range that shows the fix and stamps HEAD.
+4. **`verdict` names the one who fixes.** A finding whose file is the ledger's prints as the orchestrator's: commit the fix of that file, then `review --tree` again, with no builder and no `review --item`. Findings in code keep the loop of today, and a review with both kinds prints both.
+5. **The item's tests**, in `S/run-review-ladder.test.cjs` or beside it: an item with a recorded `fix` review whose one major finding names the item's spec, then a commit of that spec alone. `review --item` exits 3 with `owed: 'review'` and a delta range from the review's commit that lists the spec, and prints no `next escalate`. The same with a minor finding settles once a verify-item proof after the commit is on record. A fix review whose findings name only code, followed by a commit of the spec alone, still reprints its verdict, as today.
+6. **The intent's tests**, in `S/run-intent-review.test.cjs`: the script below as a case. After the spec commit `review --tree` exits 3 with the range from the reviewed commit to HEAD, a clean file with that range is recorded at HEAD, and the gate's refusal is gone. A `fix` review whose findings name only code, followed by a commit of a spec alone, reprints as today. A ledger finding prints no `review --item`.
 
 ## Until it is built
 
 When `review --item` reprints a `fix` whose findings name the item's spec after a commit of that spec alone, the session does not follow its `next escalate` line. It sends a fresh contract and quality delta pair over `<review_commit>..HEAD`, in the shape `lensesWaiting` prints, and records them with `review --item <id> --reviewer <id> --quality-reviewer <id>`. With no range printed since the last record, the record stamps HEAD (`S/run-review-read.cjs:66-81`), so the pair is held to the commit that holds the fix.
+
+When an intent review says `fix` on specs or the brief alone, the session commits those lines itself, sends no builder and runs no `review --item`. Its reviewer reads the changed lines and writes `review.yaml` anew, with the `read:` range the first dispatch printed, and the session records it with `review --tree <tree> --reviewer <id>`. Any other range is refused. The record names the first dispatch's commit, and the gate takes it, since the hashes leave the ledger out.
+
+## The script
+
+Points 5 and 6, run as `node - <scripts folder> < spec.js` with the host's installed scripts or the tip's `S/`. Exit 1 is the defect, exit 0 the fix.
+
+```js
+const S = process.argv[2], fs = require('fs'), path = require('path');
+const { INTENT_TREE, git, repo, run, worktree, write } = require(S + '/review-fixture.cjs');
+const REVIEW = '.specs-inferno/intents/alpha/review.yaml', SPEC = '.specs-inferno/intents/alpha/work-items/a-two.md';
+const f = repo(), tree = worktree(f, INTENT_TREE), read = (file) => fs.readFileSync(path.join(tree, file), 'utf8');
+const review = (...args) => run(f, ['review', '--tree', tree, ...args]);
+const line = (r) => `exit ${r.code}, ${((r.out + r.err).match(/^(ERROR .*|intent review .*)$/m) || [''])[0].replace(/^(.{150}).+/, '$1')}`;
+write(tree, 'src/a.ts', 'export const a = 3;\n');
+write(tree, '.specs-inferno/intents/alpha/scan.yaml', 'lines: []\n');
+git(tree, ['add', '-A']); git(tree, ['commit', '-qm', 'the work']);
+const range = /range (\S+)/.exec(review().out)[1];
+write(tree, REVIEW, `read: ${range}\nverdict: fix\nfindings:\n  - criterion: c\n    file: ${SPEC}\n    line: "1"\n    evidence: e\n    fix: f\n    severity: minor\n    owner: a-two\n`);
+review('--reviewer', 'rev-1');
+write(tree, SPEC, read(SPEC).replace('# Work Item: a-two\n', '# Work Item: a-two\n\nThe fix.\n'));
+git(tree, ['commit', '-qam', 'the spec line']);
+const next = review(), head = git(tree, ['rev-parse', '--short', 'HEAD']);
+write(tree, REVIEW, `read: ${range.split('..')[1]}..${head}\nverdict: clean\n`);
+const delta = review('--reviewer', 'rev-1');
+if (delta.code === 2) write(tree, REVIEW, `read: ${range}\nverdict: clean\n`);
+const old = delta.code === 2 ? review('--reviewer', 'rev-1') : delta;
+const at = /^commit: (\w+)/m.exec(read(REVIEW))[1], holds = git(tree, ['show', `${at}:${SPEC}`]).includes('The fix.');
+console.log(`after the spec commit: ${line(next)}\nthe delta's range: ${line(delta)}\nthe first range: ${line(old)}\nthe recorded commit holds the fix: ${holds}`);
+process.exit(next.code === 3 && holds ? 0 : 1);
+```

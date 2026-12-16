@@ -1,6 +1,6 @@
 # Handoff: the gate's full suites and lanes start only after the intent review, so a red only they can find is met last, when every fix costs a full gate again
 
-Row 0bd. Met on the first host on 2026-11-21 by its test-manager, from the ship-loss count of that day, and again on 2026-11-24 and 2026-11-25 on Beta, where it cost 9.4 h (below); the tip `e360b9a1` holds the same texts.
+Row 0bd. Met on the first host on 2026-11-21 by its test-manager, from the ship-loss count of that day, and again on 2026-11-24 and 2026-11-25 on Beta, where it cost 9.4 h (below); the tip `e360b9a1` holds the same texts. Corrected on 2026-12-16: fix point 3 and the workaround had the early lanes and the intent review's record share one tree, and on 2026-12-15 that lost a walk on Delta (the last meeting below).
 
 ## What is wrong
 
@@ -33,11 +33,20 @@ The same intent's second late red, 20.6 h from its first sign to the find, is th
 
 Read on Alpha on 2026-11-26 from the host's test-manager files: the hours and the table of every check in `/home/ruben/.local/share/skoft-agents/Skoft_CRA/test-manager/late-find/cause.md`, the decision (P1 and its FLOW finding) in `oracle.md` beside it, and the two suite logs under `evidence/` there (`slt-e2e-20261124T232254Z.log`, `e2e/e2e-a-licence-slot-20261125T083741Z.log`).
 
+### Met on the first host a third time: the intent review's record ended the early walk
+
+Delta, 2026-12-15, intent `an-identifier-the-maker-adds-stays-with-the-product-and-own-code-leaves-the-identifier-count`, on the build at `915c1677`. The session followed this file's workaround, the early lanes and then the scan and the intent review. The review's record planted its mutants in the tree the smoke lane walked, and the lane ended `moved` after 26 min 20 s. The times are in row 0at's handoff, point 9, and the hours are counted there. So the lanes need a tree that nobody writes in. Read on Alpha and Delta on 2026-12-16:
+
+- **A lane in a detached worktree serves the gate of the intent tree.** Its proof is keyed by the command, the config's path in the tree and the scope's content, in a folder every tree of the repository shares (`S/run-proofs.cjs:150-158`, `S/run-lib.cjs:370-373`). On the flow's lanes fixture a green walked in a detached worktree is read by the intent tree's next call, `GREEN lane smoke (unchanged since ...)`.
+- **It costs the host no time.** The first host's ship-manager walked the smoke lane of three intents that way on Delta, on 2026-12-12, 12-14 and 12-15. The release build took 6 min 35 s, 6 min 9 s and 6 min 20 s there, against 6 min 20 s in the intent tree of this meeting.
+- **A review record voids no walk.** It commits ledger files alone, which no lane's scope holds, and `--supersede` refuses such a change with `NOT_SUPERSEDED` (`S/run-supersede.cjs:79`).
+- **An early walk often stands.** Of the host's 49 intents since 2026-11-10 whose own commits reach its smoke scope, the first intent review was clean in 6, and in 15 more its fixes left that scope alone. Counted from the host's git history, with today's scope. So, as far as the review goes, 21 of the 49 early walks would have stood.
+
 ## How to fix
 
 1. **One step that starts the gate's checks early, cheapest first.** `gate --detach --early` (or `--lanes-only` widened): once the last item integrates, fold the base into the tree as the gate does, then run the finalize commands on that tree to their verdicts, and start the touched lanes only when they are green, with no ticket, minting proofs as the gate does. A command with a proof for the tree is skipped, as in the gate. A red finalize command starts no lane: it goes to its item's builder, and the step runs again on the fix. So a lane of hours never holds the machine a suite of minutes waits for, and no fix the suite asks for voids a lane walk. It is refused while an item is pending or in flight, and it runs beside the scan and the intent review.
 2. **The procedure names it.** Finalize step 1 starts it first, then runs the scan and the intent review. Each red it reports goes to its item's builder at once. The gate that follows reuses every proof whose tree did not change, and folds and walks only what did.
-3. **It yields to the review.** A review record or a fix that lands while it runs supersedes it the way `--supersede` does today, so no early run is judged on a tree that has moved.
+3. **Its lanes walk in a detached tree of their own.** The step adds one detached worktree beside the intent tree at a fixed path (`<tree>.lanes`), runs `worktree.bootstrap` there once, checks it out at the folded HEAD and starts the lanes in it. `teardown` removes it. Nobody writes there. So the intent review's record plants its mutants, and a builder corrects a finding, in the intent tree while the lanes walk, and neither waits (row 0at keeps a record out of any tree a lane walks in). A record voids nothing, since it changes ledger files alone. A fix of a path in a lane's scope lets that walk go on for the reds it still finds, and the step on the fixed HEAD supersedes it as `--supersede` does today.
 
 Tests, beside `S/run-gate.test.cjs`:
 
@@ -45,6 +54,7 @@ Tests, beside `S/run-gate.test.cjs`:
 - With an item pending, it is refused.
 - It starts no lane before every finalize command it runs is green, and a red one starts no lane at all.
 - A commit after it, before the gate, makes the gate run again what that commit's scope reaches.
+- Its lanes walk in `<tree>.lanes` at the folded HEAD. An intent review with a mutant, recorded in the intent tree meanwhile, is not refused, the lane reads none of its mutants and ends green, and the gate on the intent tree reuses that green. `teardown` removes `<tree>.lanes`.
 
 ## Which part is the flow and which the host
 
@@ -52,4 +62,4 @@ The step and the procedure are the flow's. The host's own part landed as `242f01
 
 ## Until it is built
 
-On the host since 2026-11-26, cheapest first: once the last item integrates, fold main into the tree, then run the finalize command that only the gate runs (`test:e2e`) by hand in the tree as the gate would, in the foreground, to its verdict. A red goes to its item's builder at once and the suite runs again. On its green, start `run.cjs gate --tree <tree> --detach --lanes-only`, then the scan and the intent review, and the final gate reuses both proofs. No commit that changes a lane module lands on main while that walk runs. Before 2026-11-26 the order was the lanes first, which cost the 9.4 h above.
+On the host since 2026-11-26, cheapest first: once the last item integrates, fold main into the tree, then run the finalize command that only the gate runs (`test:e2e`) by hand in the tree as the gate would, in the foreground, to its verdict. A red goes to its item's builder at once and the suite runs again. On its green, start the lanes in a detached worktree of that commit, never in the intent tree: `git worktree add --detach <tree>-lanes HEAD`, in it `scripts/bootstrap-worktree.sh --node-modules`, `scripts/bootstrap-worktree.sh` and `node scripts/remote-config.mjs <tree>-lanes <tree>-lanes/.cache/gate-config.yaml`, then `run.cjs gate --tree <tree>-lanes --config <tree>-lanes/.cache/gate-config.yaml --detach --lanes-only`. Then the scan and the intent review, whose record runs in the intent tree at once, and the final gate reuses both proofs. The session removes the worktree after the lanes' verdict, since the proof and the evidence sit in the cache. No commit that changes a lane module lands on main while that walk runs, and the host's hold on main does not see a walk in a detached tree, whose job names the branch `HEAD`, so the lead keeps such a commit back by hand. Before 2026-12-16 the lanes walked in the intent tree, which cost the walk above. Before 2026-11-26 the order was the lanes first, which cost the 9.4 h above.
