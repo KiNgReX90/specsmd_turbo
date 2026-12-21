@@ -27,6 +27,17 @@ On Alpha (an i7-7700HQ), 2026-12-03, a scratch clone of the run's branch at `901
 
 The cost on the host: 1,152 s on the intent's critical path for the four prints from 17:50Z to 18:11Z, one round of three and the rerun of the print the timeout killed. Each later round of three costs about 15 min when its prints run one after another, and about 5 min when they run at once, an expectation from these four. With the change, about half a minute a print on Alpha.
 
+**Met again on Delta on 2026-12-21, on the build at `915c1677`, over a chain.** The Delta session of `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer` sent it as its FLOW line #63 at 14:53:58Z. Read on Delta (`ruben@100.82.4.124`, a 4-core Xeon E3-1230 v6) in the session's transcript, the run's cache and the process table, all read only, times UTC. The host's installed `S/` equals the commit's file for file, and `:153`, `:154` and `:161` read as above.
+
+- 14:11:47Z to 14:38:45Z: `verify-item --items` over three items one builder built as a chain wrote one batch proof: 3 items, 189 paths, from `91a2d0ae9` to `3ec957e9b`. Each print over it calls `dispatchClaims` 1 + 3 + 189 = 193 times.
+- The chain's current record is accepted, and its lineage holds 33 of the tree's 56 signed records, about 6 MB each. Each call also reads the tree's 10 current records (60 MB) in `currentRecords`, and again in `isCurrent`, before it walks. One print so validates about 6,400 records.
+- `rtc-the-contract-says-what-ready-proves` printed from 14:38:51Z at about 110% CPU and 1.1 GB. The session's tool call moved it to the background at 600 s and killed it at 1,200 s, 14:58:51Z, with its `--json` file empty, so the round owes it again.
+- At 14:49:15Z a print under `timeout 180` ended at 124 with nothing printed. The session's `node --prof` over 60 s put the time in `dispatchClaims`, `attempts` and `lineage`, and in the git call `key()` makes for the cache root once a record, as the profile on Alpha did.
+- The session started the other two prints at once at 14:53:51Z, outside any tool call: `rtc-a-changed-test-is-shown-able-to-fail` ran 1,360 s to 15:16:32Z and `rtc-a-verdict-is-checked-not-said` 1,412 s to 15:17:24Z, each at about 108% CPU.
+- Replayed on Alpha at 14:57Z on a `git archive` of `915c1677`: the reproduction below fails with 42 walks. With the change for point 1 it passes, and `run-item-proof*.test.cjs` stay green, 21 of 21.
+
+The cost on this host: 38.6 min on the intent's critical path, from the batch proof at 14:38:45Z to the last print at 15:17:24Z. The killed print is owed again, about 23 min alone, so the round costs about 1.0 h, an expectation. Each later round over this proof costs about 23 min with its prints at once. These prints walked at about 7 s a walk. With point 1 a print walks 4 times and not 193, about half a minute on Delta, an expectation from that rate.
+
 ## How to fix
 
 1. **Each item's files once.** `proofAtHead` keeps what `files` computed for each id, so `:154` and `:161` reuse it. The change below does this in two lines: a print goes from 62 walks to 4, and from 481 s to 33 s on Alpha.
@@ -55,6 +66,7 @@ The change for point 1, proven in a copy of the tip's `S/` on Alpha (2026-12-03)
 
 - The prints of one round run at once. The path that prints an owed review takes no lock, and each print writes its own item's notes (`review-lenses`, `review-paths`, `review-none`) besides the same owner stamp and run config. A print took about 1 GB on the host. A round then takes as long as its longest print.
 - An item verified alone (`verify-item <id>`, without `--items`) gets a proof of its own, which `:161` never filters, so its print walks the lineage twice: 6 s on the host at 15:24Z. That costs one `verify-item` for each item.
+- Each print runs outside the session's tool calls, under the host's own run wrapper. On Delta a loop of prints in one tool call went to the background at 600 s and was killed at 1,200 s with nothing printed, and the loop's later items never ran.
 
 ## The reproduction
 
