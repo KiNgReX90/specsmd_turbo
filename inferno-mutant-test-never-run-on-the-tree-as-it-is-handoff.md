@@ -16,12 +16,12 @@ Row 0dr. Read by the first host's inferno-manager on 2026-12-22 in the code of t
 
 - **Reproduced** on the tip on Alpha on 2026-12-22 at 16:05Z and again at 16:22Z, 4 of 4, and that is the defect. A `node --test` file that asks for a display fails before any mistake. Two mutants name it, one on a line the test never reads, and both read `caught: true`. An item review whose first criterion rests on such a test records "mutants: 2 ran, 2 caught, 0 survived, 0 without a verdict", clean, with exit 0. A Rust mutant no switch holds and the single call read caught the same way. Beside them a switched Rust test stops the batch, and a check says that it is red on the tree as it is.
 - **Two of the flow's own tests hold such a test unseen.** `S/run-mutate-batch-missing.test.cjs:43` greps for the mutated letter, so its test is red before the mistake and green on it, and it reads as a survivor. `S/run-mutant-runs-beside.test.cjs:135` ends on `false`.
-- **No false catch found on the host.** Read on 2026-12-22 from 16:06Z, with the scripts in `inferno-manager/no-control-20261222/`: every batch log that still stands on Delta, 2026-10-24 to 2026-12-22, and on Alpha, 2026-11-01 to 2026-11-10. Omega's logs were not read. A test that was simply red fails every mutant that names it in the same way.
-  - Of 1,295 red JavaScript and TypeScript runs, 1,132 share a test file with another mutant of their batch, in 141 groups. One group failed alike, two runs. Its test is green on its unmutated commit `4ee0c0311`, run again on Alpha at 16:16Z.
-  - In 6 of the 113 groups of three or more, one failing test was common to every mutant. In five of them it said something else on each mutant. In the sixth, two of three stopped at "the page still names GitHub", and that page's sources hold the word nowhere at the reviewed commit.
-  - Of 72 red Rust runs, 31 share their tests with another, in 10 groups. One pair failed alike, on an assertion that names what its mistakes do. It was not run again.
-  - The other 163 and 41 runs have no second mutant beside them, so the logs cannot judge them.
-- **What the runs would have cost there.** The JavaScript and TypeScript reds fall in 271 groups, and 259 of them print a duration: 26 min of test time in two months, nine in ten under 3 s. The Rust runs fall in 62 groups with a median build of 22 s on Delta, about 22 min. Together that is about 48 min of machine time (expectation, which takes one command a group). The start of each runner and of a host's wrapper comes on top and was not measured.
+- **No false catch found on the host.** Every batch log that stands on Delta, Alpha and Omega was read on 2026-12-22, from 2026-10-24 on. This replaces the count of that afternoon, which had left out Omega and Delta's hidden folder `.detached`. That folder holds the logs of every tree on no branch, such as a reviewer's, and 78 in 100 of Delta's red runs.
+  - 5,474 JavaScript and TypeScript runs are red. In 4,513 of them, 82 in 100, a test that failed also passed in another run of the same tree within 24 h, 3,569 of those in the same batch. So it was not red on the tree as it is.
+  - The other 961 cannot be judged from the logs. In 842 no pass of the failing test stands near, and in 119 the log names no failing test.
+  - A test that was simply red fails every mutant that names it in the same way. 320 groups of a batch's runs on Delta failed alike, and in 282 of them the test passed near. Of the other 38, four are mutants that did not parse (row 0du). The other 34 print the test's own assertion or its error, and were not run again.
+  - Of 84 red Rust runs, 31 share their tests with another. One pair failed alike, on an assertion that names what its mistakes do. It was not run again.
+- **What the runs would have cost there.** One run per batch and test file is about 78 min of JavaScript and TypeScript test time in two months, beside 306 min of red runs. Nine in ten take under 14 s. The Rust runs come to about 26 min of builds. Together that is about 1.7 h of machine time (expectation, which takes one command a group). The start of each runner and of a host's wrapper comes on top and was not measured.
 
 Hours: none. The cost is in the proof.
 
@@ -35,7 +35,7 @@ Hours: none. The cost is in the proof.
 6. **The texts.** The header of `S/run-mutate-batch.cjs` and the reviewer's text on what `caught: yes` means say it. The printed count of builds takes in the Rust build of such a run.
 7. **The flow's own tests.** 86 of the 662 tests in the 58 files that run mutants differ with the change below. 84 of them count the runs, or hold, kill or signal the first one, which is now the run on the tree as it is. The two named under Evidence need a test that is green there.
 
-Build it with row 0dg.
+Build it with row 0dg, and with row 0ds or after it. A run the machine killed reads red today (row 0ds). On the tree as it is, that red would hold back every mutant of the test. Row 0du moves the same call in `S/run-mutate-session.cjs` and `S/run-mutate-batch.cjs`, so its `rel` goes into `judged` as well.
 
 **Tried on an export of the tip** on Alpha on 2026-12-22, points 1 to 3. The four tests below are green with it. The 86 differences were sorted by script, and the 21 it could not place were read. Not tried: points 5 and 6, and the 86 tests changed.
 
