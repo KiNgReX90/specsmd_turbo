@@ -19,7 +19,7 @@ Row 0dg. Met on the first host on 2026-12-14 while preparing the final review of
 
 ## How to fix
 
-1. `placed` refuses a check whose test matches `RUNNER`, as it refuses one written behind the wrapper: "this test starts a test runner, whose summary is its verdict: leave check: true out". `RUNNER` is exported for it. The entry then reads no verdict with that reason, and a record names it. No test in `S/` marks a runner as a check today, and a recorded `caught: yes` is not run again, so it stands.
+1. `placed` refuses a check whose test matches `RUNNER`, as it refuses one written behind the wrapper: "this test starts a test runner, whose summary is its verdict: leave check: true out". `RUNNER` is exported for it. The entry then reads no verdict with that reason, and a record names it. No test in `S/` marks a runner as a check today, and a recorded `caught: yes` is not run again, so it stands. The mark also gave such a test its one run on the unmutated tree. Row 0dr gives that run to every test, so the two are built together.
 2. `commands/inferno-reviewer.md:24` and its agent copy say it in one clause: "with `check: true`, never on a test runner".
 
 The test, red today, in `S/run-mutate-check.test.cjs`:
