@@ -1,6 +1,6 @@
 # Handoff: every Opus role of the flow is still pinned to Opus 5.5 and its texts name that model, so a host runs the old model unless it pins seven roles itself, and its installed texts keep the old name all the same
 
-Row 0dp. The owner's order of 2026-12-21, given on the first host: "Opus 5.6 is uit swap alle modellen daarnaartoe aub". The model is `claude-opus-5-6`. The Sonnet roles (the cheap builder and the config role), the Fable names and every effort stay as they are. Each place below was read on this branch's tip `61f86833` on 2026-12-22.
+Row 0dp. The owner's order of 2026-12-21, given on the first host: "Opus 5.6 is uit swap alle modellen daarnaartoe aub". The model is `claude-opus-5-6`. On 2026-12-22 the owner moved the two Sonnet roles, the cheap builder and the config role, to `claude-sonnet-5-6` on the first host too (`24c49eb27` there), and asked for the old name to go at its source. Point 6 adds them. The Fable names and every effort stay as they are. Each place below was read on this branch's tip `61f86833` on 2026-12-22.
 
 `S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`, and `I/` is `src/flows/inferno/`.
 
@@ -17,6 +17,10 @@ Row 0dp. The owner's order of 2026-12-21, given on the first host: "Opus 5.6 is 
    - `I/commands/inferno-oracle.md:3`, the skip clause: "and its own thread is not already Opus 5.5 at effort xhigh".
    - `I/commands/inferno.md:34`, the oracle's line in the role list.
 5. **The other flow of this repository.** AI-DLC Turbo pins eight commands to the same model: line 5 of `src/flows/aidlc-turbo/commands/aidlc-turbo-<role>.md` for `breaker`, `builder`, `cross-checker`, `debugger`, `docs-verifier`, `explorer`, `intent-reviewer` and `reviewer`. Its other texts say "Opus" with no version and need nothing.
+6. **The Sonnet roles.** 26 lines in 16 files name `claude-sonnet-5-5`, counted with grep on this branch's tip `8e4eeb0c` on 2026-12-22:
+   - INFERNO, 8 lines: `I/README.md:29`, `I/agents/builder-cheap/agent.md:5`, `I/agents/orchestrator/config.example.yaml:18`, `:28` and `:30`, `I/commands/inferno-builder-cheap.md:5`, `I/commands/inferno-config.md:3` and `:29`.
+   - AI-DLC Turbo, line 5 of five commands: `builder-low`, `docs-reader`, `live-tester`, `sync` and `test-writer`.
+   - What pins them, 13 lines: `evals/install-eval.sh:136` and `:138`, and the unit tests `aidlc-turbo-confluence-sync`, `aidlc-turbo-construction`, `aidlc-turbo-flow`, `inferno-flow` and `role-pins`.
 
 ## Evidence
 
@@ -49,6 +53,14 @@ Row 0dp. The owner's order of 2026-12-21, given on the first host: "Opus 5.6 is 
    });
    ```
 
+   The Sonnet roles go the same way, with the same files as the search ground, and the test gets a twin that expects `['claude-sonnet-5-6']`:
+
+   ```bash
+   grep -rlE 'claude-sonnet-5-5|Sonnet 5\.5' src/flows src/__tests__ evals/install-eval.sh \
+     | xargs sed -i 's/claude-sonnet-5-5/claude-sonnet-5-6/g; s/Sonnet 5\.5/Sonnet 5.6/g'
+   ```
+
+   This half was counted, not tried.
 3. **Row 0cs meets three of these lines.** Its fix takes the model and the effort out of the skip clause and the two `asker` clauses, and reads them from the route. Whoever builds both writes 0cs's wording there and this row's name in the rest.
 
 **Tried on Alpha on 2026-12-22 on exports of the tip.** After the replacement no `opus-5-5` or `Opus 5.5` is left under `src/flows`, `src/__tests__` and `evals/install-eval.sh`. The pin tests pass: 27 in `inferno-flow`, 3 in `reviewer-quality`, 17 in `role-pins`, 17 and 169 in the two AI-DLC files, and 26 in the two script tests. The new test is red on the tip, green after the replacement, and red when the skip clause alone is left behind.
