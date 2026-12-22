@@ -36,7 +36,26 @@ The cost on the host: 1,152 s on the intent's critical path for the four prints 
 - The session started the other two prints at once at 14:53:51Z, outside any tool call: `rtc-a-changed-test-is-shown-able-to-fail` ran 1,360 s to 15:16:32Z and `rtc-a-verdict-is-checked-not-said` 1,412 s to 15:17:24Z, each at about 108% CPU.
 - Replayed on Alpha at 14:57Z on a `git archive` of `915c1677`: the reproduction below fails with 42 walks. With the change for point 1 it passes, and `run-item-proof*.test.cjs` stay green, 21 of 21.
 
-The cost on this host: 38.6 min on the intent's critical path, from the batch proof at 14:38:45Z to the last print at 15:17:24Z. The killed print is owed again, about 23 min alone, so the round costs about 1.0 h, an expectation. Each later round over this proof costs about 23 min with its prints at once. These prints walked at about 7 s a walk. With point 1 a print walks 4 times and not 193, about half a minute on Delta, an expectation from that rate.
+The cost on this host: 38.6 min on the intent's critical path, from the batch proof at 14:38:45Z to the last print at 15:17:24Z. The killed print is owed again, about 23 min alone, so the round costs about 1.0 h, an expectation. Each later round over this proof costs about 23 min with its prints at once. These prints walked at about 7 s a walk. With point 1 a print walks 4 times and not 193, about half a minute on Delta, an expectation from that rate. Ten more prints over the same chain followed until 12-22 10:40Z, 3.70 h of wall time, listed below.
+
+**Every print over that chain since, on Delta from 2026-12-21 20:48Z to 2026-12-22 10:40Z.** Read on 2026-12-22 in the `.exit` files of the session's runs, `~/dev/intent-mail/sessions/readiness/runs/`, which hold the exit code and the seconds. Each ended with exit 3, a printed dispatch. Times are the starts, UTC.
+
+| Started | Item | Range | Paths | Seconds |
+| --- | --- | --- | --- | --- |
+| 12-21 20:48:02 | `rtc-the-contract-says-what-ready-proves` | not in the log | | 1,580 |
+| 12-21 20:48:02 | `rtc-a-verdict-is-checked-not-said` | not in the log | | 1,505 |
+| 12-22 01:38:14 | `rtc-the-contract-says-what-ready-proves` | `91a2d0ae9..a7198ea63` | 103 | 2,143 |
+| 12-22 01:38:14 | `rtc-a-changed-test-is-shown-able-to-fail` | `91a2d0ae9..a7198ea63` | 83 | 2,023 |
+| 12-22 01:38:14 | `rtc-a-verdict-is-checked-not-said` | `91a2d0ae9..a7198ea63` | 73 | 2,071 |
+| 12-22 05:58:14 | `rtc-a-changed-test-is-shown-able-to-fail` | `91a2d0ae9..229943f27` | 84 | 1,714 |
+| 12-22 06:27:01 | `rtc-a-verdict-is-checked-not-said` | `91a2d0ae9..229943f27` | 74 | 1,609 |
+| 12-22 08:51:42 | `rtc-a-changed-test-is-shown-able-to-fail` | `0ba1fc4b1..f189bbd6c` | 54 | 1,879 |
+| 12-22 09:24:31 | `rtc-a-verdict-is-checked-not-said` | `fdefebe50..f189bbd6c` | 74 | 2,117 |
+| 12-22 10:02:32 | `rtc-the-contract-says-what-ready-proves` | `ca9f95c70..f458d1202` | 104 | 2,276 |
+
+- Ten prints took 18,917 s, 5.25 h added up. Where they ran at once they overlap, and they hold 3.70 h of the session's wall time.
+- A later round costs more than the first ones: 23 to 26 min a print on 12-21, 27 to 38 min on 12-22. The proof stands over about 198 paths, and each dispatch of the chain adds a record to its lineage. At 15:20Z on 12-22 the chain's newest dispatch had 42 records in its lineage, where it had 33 on 12-21.
+- The same session printed the second item in 26 s at 12:03:33Z, over a proof of that item alone. Prints of its other items took 4 to 8 s.
 
 ## How to fix
 
