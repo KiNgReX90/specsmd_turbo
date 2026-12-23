@@ -1,6 +1,6 @@
 # Handoff: a change made between two dispatches enters the next baseline unseen, and from then on a late correction of any older item can never be verified
 
-Row 0ah. Found on the first host on 2026-11-19, at the intent review of `every-inventory-is-filed-through-one-store-register`, on the build at `a8873ebb`, the tip. Reproduced on `a8873ebb` and on `f3be640a` with the script at the end: both behave the same, so it is no transition case of an install. Met again on the first host's Omega on 2026-12-01, in a fold merge's own edit to a path that merged clean: the fourth host intent below. Met again on the first host's Omega on 2026-12-11, in a review correction committed before its own `dispatch-log`: the sixth host intent below.
+Row 0ah. Found on the first host on 2026-11-19, at the intent review of `every-inventory-is-filed-through-one-store-register`, on the build at `a8873ebb`, the tip. Reproduced on `a8873ebb` and on `f3be640a` with the script at the end: both behave the same, so it is no transition case of an install. Met again on the first host's Omega on 2026-12-01, in a fold merge's own edit to a path that merged clean: the fourth host intent below. Met again on the first host's Omega on 2026-12-11, in a review correction committed before its own `dispatch-log`: the sixth host intent below. Met again on the first host's Delta on 2026-12-23, when a join with an older item pulled that item's baseline in: the seventh host intent below. Point 2 is proven there as a diff over the run's own records.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `a8873ebb`.
 
@@ -122,6 +122,26 @@ Met on the first host's Omega on 2026-12-11, intent `a-help-says-what-to-enter-f
 - The session proposed again that a path a dispatch carried count as that dispatch's own over the stretch before it. Points 1, 2 and 5 cover the case without it, as the fifth host intent says.
 - Cost here: about 2 min of the orchestrator's wall time, from the verdict at 18:25:19Z to the item's review dispatch at 18:27:07Z. The 7686 s prove was owed anyway and passed, but its proof reads `passed: false` for paths no builder of item 8 touched. A minor-only settle of item 8, the one runner step that reads `passed` (`S/run-review.cjs:380`), could take no proof of this tree until the replay.
 
+### A seventh host intent: a join pulls an older item's baseline in, and no call undoes a join
+
+Met on the first host's Delta on 2026-12-23, intent `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer`, 37 items, on the build at `915c1677`, whose `S/` equals the tip's file for file. Read in the session's transcript and dispatch log. Replayed on Alpha over a read-only copy of the tree's 111 signed records at `6fc4a5704`, with the signature check switched off in a scratch copy of `S/`: nothing was signed, and no check or walk ran. Times UTC.
+
+| When | What |
+| --- | --- |
+| 12-22 19:22:14 | The orchestrator applies the inventory repair, 31 files, under dispatch `cbc8d1b0` and runs `accept-dispatch` to see which paths need a grant. The accept takes all 31 without a word, ten of them outside the item's ownership (row 0cz, point 2), and the record is frozen at seq 136. |
+| 12-22 19:23:09 | `4d4edac5` is logged for the same item at seq 137. The snapshots show all 31 files put back in between to their bytes of before `cbc8d1b0`. The ten paths are granted, the same bytes are written again, and the accept closes at seq 138. |
+| 12-23 16:26:27 | A rehearsal of `verify-item` over the document and product repairs reads `outside []`. The older of their two baselines is seq 182. |
+| 12-23 20:00:11 | `e1e98414` joins the two with product's older verdict item. On its own that item is refused too, at `scripts/integration-closures.mjs` (replayed without the join), and the refusal prints a join as the way on. The chain's first baseline is now the verdict item's, seq 6. |
+| 12-23 20:04:21 | The same rehearsal reads 33 paths outside. |
+| 12-23 20:27:07 | The session mails its lead a plan to join all 15 area items, the only cut it found clean, and waits with signing. |
+
+- 30 of the 33 are the put-back at seq 136 to 137, which no window spans. The other three (`scripts/tester/marks-screens.mjs`, its test and `scripts/tester/case-ledgers/first-start.md`) changed at seq 95 to 96 in the fold merge `75b805eea`, whose base side never touched them: the fourth host intent's shape.
+- No call clears them. No record can claim either stretch. `--peers` would have to leave out inventory's current record, which since a join of 16:27Z is the record of five areas. `grant` refuses a path that inventory changed beside the item. No call splits a join.
+- Neither stretch is the item's. The verdict item's last attempt was accepted at seq 38 and the chain's next attempt began at seq 182, so both lie between two of its attempts, which is point 2's case. The tip itself never holds inventory to its own put-back, since it claims those paths. It holds everybody older to it.
+- Point 2 as a diff, over the run's records: the three groups that hold an older item read 33, 34 and 33 paths outside on the tip and 0 with it. The group that read clean stays clean. Point 4 alone leaves the three paths of the fold.
+- The flow's one remedy, a join, then leads further in. Every group with an older item reads such a list until the owner of the flagged paths is joined too, and a false refusal of row 0cp stood in the way of the smaller joins. A chain of all 15 reads clean because it checks less. `verify-item` holds them all to one shared ownership. Over the 14 of them that hold a record, eight granted files leave the review of the item that changed them (row 0dv), and one fix makes a proof over 390 paths stale. The lead refused that join at 20:51:13Z. The groups stay as they are, and their reviewers are told the list.
+- Cost: 0.8 h of the session's signing, from 20:04Z to the answer at 20:51Z. The session had left the machines at 20:00:42Z for another reason, so no walk waited on it.
+
 ## How to fix
 
 1. **`dispatch-log` refuses a change no dispatch made.** Beside `refuseOverlap`, before anything is written (`S/run-intents.cjs:353-355`): take the tree's last snapshot, the highest `seq` among its records, and the tree now. A path whose bytes differ between them, outside the ledger, outside the fold ranges of the base since that snapshot, and under no open record's frozen ownership, is the stretch `unexplainedChanges` would later flag. Exit 2, before the record, naming the paths and the way: put them back, run `dispatch-log`, then make the change, and list its paths, both ends of a move, in that dispatch's `accept-dispatch`. A correction is no exception, and a tree with no record yet has nothing to compare. The fold ranges are the paths the base changed in them (`foldedSince`), never the merge commit's own diff: an edit a fold merge makes to a path the base did not change is a change no dispatch made, and for it the refusal's way is a commit that puts the path back, then the dispatch of its owner that makes the edit.
@@ -131,6 +151,8 @@ Met on the first host's Omega on 2026-12-11, intent `a-help-says-what-to-enter-f
 4. **A stretch that a peer's run writes back is no change.** `close` in `unexplainedChanges` (`S/run-peers.cjs:259-263`, in `:255-282`) judges a stretch of nobody's changes when a run that claims the path takes it over, and flags it when `found !== left`, before that run's change. A stretch that the closing run writes back to the bytes the stretch found leaves nothing of nobody's in the item's tree: it is flagged only when `found !== left` and the bytes the run leaves differ from `found`. A stretch still open at the end of the timeline is read as today.
 
 5. **The step a correction needs first is printed first, and a refusal met after a correction names the way back.** The fix record's `next` lines (`S/run-review-ladder.cjs:140-143`) and the intent review's fix line (`S/run-intent-review.cjs:130`) name the correction's `dispatch-log` for the item, with the tier and agent of the builder it goes to, before the message to that builder. `DISPATCH_PROOF` at `S/run-attribute.cjs:105-106` can only fire once a correction is in the tree, so it names the way for that case: put each named path back to the bytes the record accepted (`git checkout <acceptedSnapshot.head_sha> -- <path>` when that commit holds those bytes, else the hash to match), run `dispatch-log`, restore the correction, then `accept-dispatch` with those paths. With point 1 built, a `dispatch-log` run in the wrong order is refused anyway; point 5 keeps the right order from costing that refusal.
+
+6. **A join says what it leaves outside before it is signed.** No call undoes a join, and today its price shows only at the next `verify-item`. A `dispatch-log` whose items hold more than one accepted record builds the joined record in memory first and reads its `outside`, as `verify-item` would, at the door point 1 uses (`S/run-intents.cjs:353-355`). When that names a path that no joined item reads as outside on its own, it exits 2 before anything is written. It names the paths and the item whose baseline brings them in. `--accept-outside` signs the join all the same. The replay above did this with the installed functions, about 28 s a join over the 111 records of that tree. With point 2 built most such joins read clean, and this stops the rest. Not tried as a change.
 
 Tests, beside `S/run-attribution.test.cjs`, with the fixture of `S/run-attribution-fixture.cjs`. The script's cases 1 and 2 are red on `a8873ebb`, and case 3 is green:
 
@@ -142,8 +164,98 @@ Tests, beside `S/run-attribution.test.cjs`, with the fixture of `S/run-attributi
 - The third case, from the third host intent: `w` edits a path by hand between two of its dispatches and carries it, `b` takes its first dispatch after that, then the path is put back by hand and a fresh dispatch of `w` writes the edit back. Verify-item of `b` exits 0 with `outside: []`, and an item rooted before the edit verifies as today. Met red on the host on `a8873ebb`; no script was run for it.
 - The fourth case, from the fourth host intent: after `a`'s accept, a fold of a base that changed only `x` also edits `y`, owned by `b`, in the merge commit. The next `dispatch-log` exits 2 naming `y` and not `x`. With that record written past the door, the late correction of `a` exits 0 with `outside: []` and prints `y` on the new line, and verify-item of `b`, whose later accept carries `y`, exits 0 as today.
 - The fifth case, from the sixth host intent (the third script): the fix record's `next` line, in each form that resumes or starts a builder, holds the item's `dispatch-log` before the builder's name, and so does the intent review's fix line. `verify-item b` after a correction committed with no `dispatch-log` refuses `DISPATCH_PROOF` naming the put-back way. The `dispatch-log` of `b` that follows the committed correction exits 2 naming `b.cjs`. With that record written past the door (`startOverlapping`) and accepted as carrying `b.cjs`, the late correction of `a` exits 0 with `outside: []` and prints `b.cjs` on point 2's line. Cases 2 to 4 of the third script stay green.
+- The sixth case, from the seventh host intent, is the fourth script: a join of two items is not held to a put-back between two dispatches of an item it does not cover. Its three controls stay as they are today: what nobody claims while a joined item was at work, or after the last attempt, is outside, and a path a joined item owns is unreported.
+- Point 6: the same join, with the put-back made during an attempt of a joined item, exits 2 at its `dispatch-log` naming the path, and writes no record and no log line. With `--accept-outside` it is signed.
 
 No agent text changes: the refusal carries the way on.
+
+Point 2 as it ran on 2026-12-23, in a copy of the tip's `S/`. It applies with `git apply` from the repository root, before or after row 0cp's change to the same file. The fourth script's first case is red on the tip and green with it, and its three controls are green on both. The 54 test files that read these functions ran on Delta with the changes of this row and of row 0dv in one copy: 543 cases, 542 green. The one red reads `config.example.yaml` from the repository, which that copy did not hold, and it is as red on the tip there.
+
+```diff
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-peers.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-peers.cjs
+@@ -250,16 +250,25 @@
+  * The paths that nobody's changes since the item's first baseline leave on other bytes. `now`
+  * is the tree as verify-item reads it, and `folded` the paths the fold of the base brought in.
+  * `peers` are accepted records, `open` the records still running beside the item, and `excused`
+- * the overlaps a sibling's commit explains.
++ * the overlaps a sibling's commit explains. A change nobody claims after one of the item's attempts
++ * was accepted and before its next began is no work of the item, so a path it neither owns nor claims
++ * goes to `between` and not to `flagged`. A dispatch over several items joins an older baseline to
++ * its own and then spans such changes, which no later record can claim.
+  */
+ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excused) {
+   const { runs, timeline } = layout(tree, own, peers, open, now, editable);
+-  const flagged = new Set();
+-  const stretches = new Map();
++  const next = successors(own.members);
++  const attempts = own.members.map((member) => span(member, next));
++  const apart = (before, after) => attempts.every((run) => run.end <= before.seq || after.seq <= run.start) &&
++    attempts.some((run) => run.end <= before.seq) && attempts.some((run) => after.seq <= run.start);
++  const [flagged, between] = [new Set(), new Set()];
++  const [stretches, aside] = [new Map(), new Map()];
+   const close = (file) => {
+-    const stretch = stretches.get(file);
+-    if (stretch && stretch.found !== stretch.left) flagged.add(file);
+-    stretches.delete(file);
++    for (const [map, found] of [[stretches, flagged], [aside, between]]) {
++      const stretch = map.get(file);
++      if (stretch && stretch.found !== stretch.left) found.add(file);
++      map.delete(file);
++    }
+   };
+   for (let index = 1; index < timeline.length; index += 1) {
+     const [before, after] = [timeline[index - 1], timeline[index]];
+@@ -272,13 +281,14 @@
+         close(file);
+         continue;
+       }
+-      const stretch = stretches.get(file) || { found: dispatch.identity(before, file) };
++      const held = apart(before, after) && !lib.ownedBy(file, editable, tree) ? aside : stretches;
++      const stretch = held.get(file) || { found: dispatch.identity(before, file) };
+       stretch.left = dispatch.identity(after, file);
+-      stretches.set(file, stretch);
++      held.set(file, stretch);
+     }
+   }
+-  for (const file of [...stretches.keys()]) close(file);
+-  return flagged;
++  for (const file of [...stretches.keys(), ...aside.keys()]) close(file);
++  return { flagged, between };
+ }
+ 
+ /**
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-attribute.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-attribute.cjs
+@@ -113,7 +113,7 @@
+     siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)));
+   const folded = foldedSince(tree, own.before.head_sha, options.base);
+   const peers = options.peers || dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
+-  const flagged = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], after);
++  const { flagged, between } = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], after);
+   const owned = (file) => lib.ownedBy(file, editable, tree) && lib.ownedBy(file, record.assignment.ownership.editable, tree);
+   const outside = own.claimed.filter((file) => !owned(file));
+   const unreported = [];
+@@ -126,6 +126,7 @@
+     outside: [...new Set(outside)].sort(),
+     unreported: unreported.sort(),
+     unclaimed: [...flagged].sort(),
++    between: [...between].filter((file) => !lib.inLedger(file)).sort(),
+     siblings,
+   };
+ }
+@@ -226,8 +227,9 @@
+     for (const file of result.outside) if (!ledger(file)) outside.add(file);
+     for (const file of result.unreported) if (!ledger(file)) unreported.add(file);
+     attributed.push({ items: ids, dispatch_id: result.dispatch_id, since: result.since, changed: result.changed, granted: grantedPaths(record),
+-      siblings: result.siblings });
++      siblings: result.siblings, between: result.between });
+     lines.push(...siblingLines(tree, record, result.siblings));
++    if (result.between.length > 0) lines.push(`changed between dispatches of ${ids.join(', ')}, no dispatch claims: ${result.between.join(', ')}`);
+   }
+   return { since: attributed[0].since, outside: [...outside].sort(), unreported: [...unreported].sort(), attributed, lines };
+ }
+```
 
 ## Which part is the flow and which the host
 
@@ -156,6 +268,10 @@ On the host: a move the builder may not stage is staged by the orchestrator afte
 An item flagged after such a replay (a hand put-back between dispatches, then the owner's fresh dispatch writing the same bytes back), whose last attempt was accepted before the put-back: `verify-item <item> --peers '<every current accepted record but the replay's, as a JSON array of full ids>'`. A peer left out adds none of its snapshots to the item's timeline, so the item reads the path across the replay by its bytes at both ends. An item rooted before the edit keeps the default peers. Relayed to the third host intent on 2026-11-25, with `cf71c63f` left out.
 
 A fold whose resolution calls for an edit in a path that merged clean, such as a version that a resolved file names, is committed with the conflicted paths only. The edit goes into a dispatch of the path's owner after the fold, whose accept carries it. A late correction already flagged by such an edit in a merge commit is settled as above once the owner's `verify-item` passes on the current head, which proves the path's bytes (Omega, 2026-12-01).
+
+An accept that froze without a grant needs no put-back. Run `dispatch-log` for the item again on the tree as it stands, `grant` each path on the new id, then `accept-dispatch` with the full list, which carries the paths. The item and every older one then verify clean (the flow's fixture on Delta, 2026-12-23).
+
+A group whose `verify-item` lists as outside only such stretches is joined no further. Its list is written down once. Every later proof of the group is held to it: `outside` in the proof file equals the list path for path, every command and the real-app run exit 0, and no line is switched off. Each path on the list has a reader of its own, which is checked by name. The reviewers are told where `passed: false` comes from. A review with minor findings alone cannot settle on such a proof, so its correction gets a delta review. `verify-item` for the group starts while no dispatch is open, since an open one makes it refuse (Delta, 2026-12-23).
 
 Before a correction goes to a builder, warm or fresh, its `dispatch-log` runs, whatever the printed `next` line leaves out. A correction already in the tree without one is never logged after the fact: put its paths back to the bytes the lineage last accepted, run `dispatch-log` with no builder (`--tier join --agent orchestrator-join`), restore the paths from `HEAD`, then `accept-dispatch` with them. A tree that already holds such a carried accept gets the same replay of the owner's paths, once nothing runs in it and before the next `verify-item` that must pass (Omega, 2026-12-11, the third script's case 4). An older item's proof already flagged by such a stretch stays that item's proof for its record and `integrate --item`, which read no `passed`.
 
@@ -411,5 +527,83 @@ test('after the carried accept: a replay of b\'s path under one dispatch no buil
   assert.deepEqual(again.data && again.data.outside, [], again.out);
   assert.equal(again.code, 0, again.out);
   assert.equal(f.verify('b').code, 0);
+});
+```
+
+## The fourth script
+
+Save it as `run-attribution-joined-gap.test.cjs` in `S/` of the build to test, and run `node --test --test-reporter=tap run-attribution-joined-gap.test.cjs` there, a few seconds. On the tip the first case fails with `i.cjs` outside and the other three pass.
+
+```js
+'use strict';
+
+// A join takes the oldest first baseline of the items it joins. A change no dispatch made, between
+// two dispatches of a third item, then lies in the joined timeline though neither joined item was at
+// work, and no later record can claim it. verify-item names it and fails nothing. What nobody claims
+// while a joined item was at work, or after the last attempt, is outside as before.
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const { fixture } = require('./run-attribution-fixture.cjs');
+
+const ITEMS = { old: ['p/'], repair: ['p/', 'q.cjs'], other: ['i.cjs'] };
+
+/** Item `old`, then `other`, whose files the orchestrator puts back between its two dispatches. */
+function putBack(t) {
+  const f = fixture(t, ITEMS);
+  const build = (item, files, value) => {
+    const id = f.start('--item', item);
+    for (const file of files) f.write(file, value);
+    f.accepted(id, files);
+  };
+  build('old', ['p/one.cjs'], 'old\n');
+  build('other', ['i.cjs'], 'built\n');
+  f.write('i.cjs', 'module.exports = 1;\n');
+  build('other', ['i.cjs'], 'built\n');
+  const join = () => f.accepted(f.start('--items', 'old,repair'), []);
+  return { f, build, join, verify: () => f.verify('--items', 'old,repair') };
+}
+
+test('a join is not held to a put-back between two dispatches of an item it does not cover', (t) => {
+  const { f, build, join, verify } = putBack(t);
+  build('repair', ['p/one.cjs'], 'repaired\n');
+  assert.equal(f.verify('repair').code, 0, 'the younger item alone passes');
+  join();
+  const result = verify();
+  assert.deepEqual(result.data.outside, []);
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.data.dispatches[0].between, ['i.cjs']);
+  assert.match(f.human('verify-item', '--items', 'old,repair', '--tree', f.root).out, /changed between dispatches of .*, no dispatch claims: i\.cjs/);
+});
+
+test('a path nobody claims that changed while a joined item was at work is still outside', (t) => {
+  const { f, join, verify } = putBack(t);
+  const id = f.start('--item', 'repair');
+  f.write('p/one.cjs', 'repaired\n');
+  f.write('i.cjs', 'an escape\n');
+  f.accepted(id, ['p/one.cjs']);
+  join();
+  const result = verify();
+  assert.equal(result.code, 2, result.out);
+  assert.deepEqual(result.data.outside, ['i.cjs']);
+});
+
+test('a path nobody claims that changed after the join is still outside', (t) => {
+  const { f, build, join, verify } = putBack(t);
+  build('repair', ['p/one.cjs'], 'repaired\n');
+  join();
+  f.write('i.cjs', 'late\n');
+  const result = verify();
+  assert.equal(result.code, 2, result.out);
+  assert.deepEqual(result.data.outside, ['i.cjs']);
+});
+
+test('a path a joined item owns, changed between its attempts by no dispatch, is still unreported', (t) => {
+  const { f, build, join, verify } = putBack(t);
+  f.write('q.cjs', 'by hand\n');
+  build('repair', ['p/one.cjs'], 'repaired\n');
+  join();
+  assert.deepEqual(verify().data.unreported, ['q.cjs']);
 });
 ```
