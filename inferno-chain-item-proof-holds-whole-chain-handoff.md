@@ -1,6 +1,6 @@
-# Handoff: the proof of one item of a chain holds every path of the chain, so its verify-item walks the other items' journeys, its first review is sent their files, and a commit on one of them makes it stale
+# Handoff: the proof of one item of a chain holds every path of the chain, so its verify-item walks the other items' journeys, its first review is sent their files, and a commit on one of them makes it stale, and after a join every item's review is sent what the others' dispatches claimed
 
-Row 0dv. Met on the first host on 2026-12-22 on Delta and on Omega, on the build at `915c1677`, and found on 2026-12-23 while row 0cq's workaround was checked. Read in the sessions' logs, transcript and run caches there, all read only, and replayed on Alpha over a copy of the Omega run's records. Reproduced on Alpha with the flow's own fixture on the tip `061aab7b`, whose `S/` equals the host's installed scripts file for file.
+Row 0dv. Met on the first host on 2026-12-22 on Delta and on Omega, on the build at `915c1677`, and found on 2026-12-23 while row 0cq's workaround was checked. Read in the sessions' logs, transcript and run caches there, all read only, and replayed on Alpha over a copy of the Omega run's records. Reproduced on Alpha with the flow's own fixture on the tip `061aab7b`, whose `S/` equals the host's installed scripts file for file. Widened on 2026-12-23 from a Delta session's chain of eight items that were built apart and joined afterwards: the section on a joined chain below.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
 
@@ -38,6 +38,16 @@ Reproduced on Alpha on the tip with the flow's own fixture, on 2026-12-23 at 04:
 
 The cost on the host is the walk on Delta, 1.17 h of its real-app lane. That is an upper bound: the item's own six files would still have been walked, and how long that takes is not measured. The rest is not counted: what a reviewer reads of items that have their own review, and one more `verify-item` after a commit on another item's file. It also narrows the workaround of row 0cq, which verifies an item alone so that its print takes seconds.
 
+## A joined chain gives every item the claims of all
+
+Met on the first host's Delta on 2026-12-23, in the session of `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer`, on the build at `915c1677`, whose `S/` equals the tip's. Read over a copy of the tree's signed records at `6fc4a5704`. No review was printed yet, so the counts are those of the runner's rules and no reviewer's.
+
+`dispatchClaims` reads every attempt behind the item's current record (`S/run-review-span.cjs:69-78`), those of the items a join took in as well. It leaves out only what another item owns by its spec. `claimsOf` (`:53-57`) counts a grant on every later record that carries it, so the join's own record claims every grant of every item for each of them. The batch proof is cut to an item with these claims (`S/run-item-proof.cjs:153`, `:161`), so row 0cq's advice to keep the batch proof for a first review does not help here.
+
+- The group of eight (`f40ec561`) holds 35 records and a proof over 238 paths, 109 of which no spec of the group owns. Its eight reviews are sent 120 to 146 paths each, 1,031 together. Their specs and their own attempts give them 18 to 60 each, 306 together, and those 306 hold all 238.
+- 13 files are not sent to the item that changed them, since another item of the group owns them by its spec. Seven of them are of one item. Before the join each stood in that item's own review.
+- Over one chain of the 14 area items that hold a record, each review would be sent 169 to 197 paths. The session had planned that chain, with a 15th item.
+
 ## How to fix
 
 `verify-item` takes the claims of the items it reviews and nothing beside them. `dispatchClaims` already holds each path their dispatches reported or were granted, but for one of another item's own. For an item dispatched alone and for a chain verified whole the set stays what it is today. A path no item's spec owns stays with each item of the chain.
@@ -66,11 +76,65 @@ The change, proven in a copy of the tip's `S/`, applies with `git apply` from th
    const switchedOff = read.tests_changed ? read.tests_changed.switched_off : [];
 ```
 
+For a joined chain `dispatchClaims` keeps each attempt with the items it covered, and `claimsOf` counts a grant at the attempt it was signed on, which each grant entry names (`dispatch`, `S/run-grant.cjs:135`). An attempt that covered several items claims for each of them, as today, and so does a grant signed on the join itself. The test is `S/run-review-joined-claims.test.cjs`, the second reproduction below, red on the tip and green with this change. The 54 test files that read these functions ran on Delta with the changes of this row and of row 0ah in one copy: 543 cases, 542 green. The one red reads `config.example.yaml` from the repository, which that copy did not hold, and it is as red on the tip there.
+
+```diff
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-review-span.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-review-span.cjs
+@@ -22,7 +22,7 @@
+ 
+ const lib = require('./run-lib.cjs');
+ const dispatch = require('./run-dispatch.cjs');
+-const { grantedPaths } = require('./run-grant.cjs');
++const { grantsOf } = require('./run-grant.cjs');
+ 
+ const { RunError } = lib;
+ 
+@@ -49,27 +49,28 @@
+   }
+ }
+ 
+-/** The paths one attempt claims: every grant it carries, and once accepted, what it reported. */
++/** The paths one attempt claims: every grant signed on it, and once accepted, what it reported. */
+ function claimsOf(record) {
+   const completion = record.phase === 'accepted' && record.completion ? record.completion : {};
+-  return [...grantedPaths(record), ...(completion.filesModified || []), ...(completion.carried || [])]
+-    .filter((file) => typeof file === 'string');
++  const granted = grantsOf(record).filter((entry) => entry.dispatch === record.dispatchId).map((entry) => entry.path);
++  return [...granted, ...(completion.filesModified || []), ...(completion.carried || [])].filter((file) => typeof file === 'string');
+ }
+ 
+ /**
+  * The paths any dispatch of the item claimed, grants included, outside the ledger. A dispatch of a
+  * chain claims for every item it built, so a path another item of the chain owns by its spec, and
+- * this one does not, is that item's. A tree with no dispatch record, as one the released flow
+- * built, claims nothing.
++ * this one does not, is that item's. An attempt before the join that made the chain claims for the
++ * items it covered and no other. A tree with no dispatch record, as one the released flow built,
++ * claims nothing.
+  */
+ function dispatchClaims(tree, intentId, itemId) {
+   const own = specOwned(tree, intentId, itemId);
+   const records = dispatch.currentRecords(tree)
+     .filter((record) => record.assignment && record.assignment.intent === intentId && dispatch.itemsOf(record).includes(itemId));
+   const claimed = new Set();
+-  for (const record of records) {
+-    const others = dispatch.itemsOf(record).filter((id) => id !== itemId).flatMap((id) => specOwned(tree, intentId, id));
+-    for (const file of attempts(tree, record).flatMap(claimsOf)) {
++  for (const attempt of records.flatMap((record) => attempts(tree, record)).filter((entry) => dispatch.itemsOf(entry).includes(itemId))) {
++    const others = dispatch.itemsOf(attempt).filter((id) => id !== itemId).flatMap((id) => specOwned(tree, intentId, id));
++    for (const file of claimsOf(attempt)) {
+       if (inLedger(file)) continue;
+       if (!lib.ownedBy(file, own) && lib.ownedBy(file, others)) continue;
+       claimed.add(file);
+```
+
 ## Until it is built
 
 - A chain that changed a file under `real_app.paths` keeps its batch proof, `verify-item --items`, for every review. Each `verify-item` of one of its items walks the chain's journeys again.
 - Before an item's first review the chain keeps its batch proof, `verify-item --items`, which is cut to the item.
 - A session that verified the item alone names the item's own files in its brief to the reviewer.
+- After a join it does so for every review of the chain: the files the item's spec owns and those its own dispatches reported or were granted. Together these lists hold every path of the proof.
 
 ## The reproduction
 
@@ -134,5 +198,45 @@ test('verify-item of one item of a chain runs no journey of another item on the 
   const real = (item) => { f.verify(item); return JSON.parse(fs.readFileSync(proofPath(f.root, 'alpha', item), 'utf8')).real_app; };
   assert.deepEqual(real('b').journeys, ['b/one.cjs', 'b/two.cjs']);
   assert.equal(real('a'), null);
+});
+```
+
+## The second reproduction
+
+Save it as `run-review-joined-claims.test.cjs` in `S/` and run it the same way. On the tip the review of `a` is sent `helper-b.cjs` and not `shared.cjs`.
+
+```js
+'use strict';
+
+// Two items built apart and joined afterwards. Every attempt before the join was one item's alone,
+// so its claims and the grants signed on it stay that item's: the review of the other is not sent
+// them, and a file the item changed under a grant stays in its own review though the other owns it.
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const { fixture } = require('./run-attribution-fixture.cjs');
+const { proofAtHead } = require('./run-item-proof.cjs');
+
+test('the review of an item of a joined chain is sent what its own attempts claimed', (t) => {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs', 'shared.cjs'] });
+  const before = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = f.cache;
+  t.after(() => { if (before === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = before; });
+  const build = (item, files, granted) => {
+    const id = f.start('--item', item);
+    for (const file of granted) assert.equal(f.call('grant', id, '--path', `${f.root}/${file}`, '--tree', f.root).code, 0);
+    for (const file of files) f.write(file, `${item}\n`);
+    f.accepted(id, files);
+    f.land(...files);
+  };
+  build('a', ['a.cjs', 'helper-a.cjs', 'shared.cjs'], ['helper-a.cjs', 'shared.cjs']);
+  build('b', ['b.cjs', 'helper-b.cjs'], ['helper-b.cjs']);
+  f.accepted(f.start('--items', 'a,b'), []);
+  const result = f.verify('--items', 'a,b');
+  assert.equal(result.code, 0, result.out);
+  const sent = (item) => proofAtHead(f.root, 'alpha', item).paths;
+  assert.deepEqual(sent('a'), ['a.cjs', 'helper-a.cjs', 'shared.cjs']);
+  assert.deepEqual(sent('b'), ['b.cjs', 'helper-b.cjs', 'shared.cjs']);
 });
 ```
