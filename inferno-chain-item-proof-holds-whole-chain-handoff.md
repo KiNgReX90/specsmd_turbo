@@ -1,0 +1,118 @@
+# Handoff: the proof of one item of a chain holds every path of the chain, so its first review is sent the other items' files and a commit on one of them makes it stale
+
+Row 0dv. Met on the first host on 2026-12-22 at 23:50Z in the Omega session of `a-refused-or-refunded-buyer-keeps-no-key-and-the-portal-keeps-the-screened-address`, on the build at `915c1677`. Found on 2026-12-23 while row 0cq's workaround was checked. Read in the session's transcript and the run's cache there, both read only, and replayed on Alpha over a copy of that run's records. Reproduced on Alpha with the flow's own fixture on the tip `061aab7b`, whose `S/` equals the host's installed scripts file for file.
+
+`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
+
+## What is wrong
+
+A chain's dispatch claims for every item it built. `dispatchClaims` (`S/run-review-span.cjs:65-79`) knows that: for one item it leaves out each path another item of the chain owns by its spec and this one does not (`:74`).
+
+`verify-item` adds more than those claims. `S/run-item-proof.cjs:432` first takes `entry.changed` of the dispatch, which is every path the chain's attempts reported. So `verify-item <id>` of one item of a chain writes a proof over every path of the chain. `proofAtHead` cuts a proof to the item only when it covers more than one item (`:161`), so nothing cuts this one.
+
+Two things follow:
+
+- The item's first review takes its range and its paths from the proof (`S/run-review.cjs:152-157`), so its reviewers are sent the other items' files too. A delta review takes its paths from the last review.
+- `headDiffHash` (`:158`) hashes every path of the proof. A commit on another item's file makes this item's proof stale, and its next review waits for one more `verify-item`.
+
+## Evidence
+
+On Omega (`ruben@100.71.50.51`), times UTC:
+
+- 2026-12-22 23:50:19Z: one `dispatch-log` joined a fourth item to a chain of three. `verify-item rrk-clear-resumes-a-paused-renewal-on-the-address-it-is-charged-on` alone wrote its proof. At 23:50:37Z that item's first review printed `range 1311071fc..ac7af3ad6 paths 111`.
+- The session cut the list by hand. Its brief to the reviewer says that most of the 111 paths belong to siblings that have their own reviews. The recorded review, `b27dd5d77` on the run's branch, lists 10 files.
+
+On Alpha, 2026-12-23 from about 04:15Z, a scratch clone at `aaa0c0358` and a copy of the run's records signed again under a new key:
+
+- The batch proof of the four items holds 113 paths. `:161` cuts it to 95, 21, 9 and 21 for the four. `verify-item <id>` of each alone writes all 113, for every one of them.
+- With the change below, two were verified alone again: that item's proof holds 21 paths, and that of `rrk-every-portal-keeps-the-screened-address-and-vat-number` holds 9, the counts the batch proof is cut to.
+
+The cost on the host is not counted in hours. It is what a reviewer reads of items that have their own review, and one more `verify-item` after a commit on another item's file. It also narrows the workaround of row 0cq, which verifies an item alone so that its print takes seconds.
+
+## How to fix
+
+`verify-item` takes the claims of the items it reviews and nothing beside them. `dispatchClaims` already holds each path their dispatches reported or were granted, but for one of another item's own. For an item dispatched alone and for a chain verified whole the set stays what it is today. A path no item's spec owns stays with each item of the chain.
+
+The cut does not belong at `:161`. `S/run-review-proof.test.cjs:141` pins that the proof of one item keeps a path outside its spec, also when no dispatch record names it. A cut there turned that test red on Alpha, and it would drop such a path from a review in silence.
+
+The test is `S/run-item-proof-chain-paths.test.cjs`, the reproduction below. Its two cases are red on the tip and green with the change. With it and row 0cq's changes, `run-item-proof*`, `run-sibling*`, `run-attribution*`, `run-review*`, `run-grant*`, `run-dispatch*` and `run-real-app*` are green on Alpha, 527 of 527 tests (2026-12-23 04:30Z). The whole flow suite was not run.
+
+The change, proven in a copy of the tip's `S/`, applies with `git apply` from the repository root, before or after row 0cq's:
+
+```diff
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs
+@@ -429,9 +429,9 @@ function verifyItem(itemId, options) {
+ 
+   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
+   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
+-  // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.
+-  const claimed = new Set([...attributed.flatMap((entry) => entry.changed || []),
+-    ...items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id))]);
++  // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is
++  // current. A path of another item of their chain is that item's, and its own proof holds it.
++  const claimed = new Set(items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id)));
+   const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), foldRanges(tree, from, base))
+     : { diff: null, tests_changed: null };
+   const switchedOff = read.tests_changed ? read.tests_changed.switched_off : [];
+```
+
+## Until it is built
+
+- Before an item's first review the chain keeps its batch proof, `verify-item --items`, which is cut to the item.
+- A session that verified the item alone names the item's own files in its brief to the reviewer.
+
+## The reproduction
+
+Save it as `run-item-proof-chain-paths.test.cjs` in `S/` of the build to test, and run `node --test --test-reporter=tap run-item-proof-chain-paths.test.cjs` there, a few seconds. On the tip the first case shows `b/one.cjs` and `b/two.cjs` in the proof of `a`, and the second reads `stale` where it wants `current`.
+
+```js
+'use strict';
+
+// A chain's dispatch claims for every item it built, and the proof of one of its items, taken with
+// verify-item <id>, holds that item's paths: the ones the chain's proof cuts to it. A path no item's
+// spec owns stays with each. So its first review reads no other item's files, and a commit on
+// another item's file leaves its proof current.
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const { fixture } = require('./run-attribution-fixture.cjs');
+const { proofAtHead } = require('./run-item-proof.cjs');
+
+const WRITTEN = ['a/one.cjs', 'b/one.cjs', 'b/two.cjs', 'shared.cjs'];
+
+/** Items a and b built and landed as one chain, with the proof of a as its review reads it. */
+function chain(t) {
+  const f = fixture(t, { a: { editable: ['a/'], check: 'node -e "0"' }, b: { editable: ['b/'], check: 'node -e "0"' } });
+  const before = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = f.cache;
+  t.after(() => { if (before === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = before; });
+  const turn = (files, value) => {
+    const id = f.start('--items', 'a,b');
+    for (const file of files) f.write(file, `module.exports = ${value};\n`);
+    f.accepted(id, files);
+    f.land(...files);
+  };
+  turn(WRITTEN, 1);
+  return { f, turn, proof: () => proofAtHead(f.root, 'alpha', 'a') };
+}
+
+test('the proof of one item of a chain names the paths the proof of the chain gives it', (t) => {
+  const { f, proof } = chain(t);
+  f.verify('--items', 'a,b');
+  assert.deepEqual(proof().paths, ['a/one.cjs', 'shared.cjs']);
+  f.verify('a');
+  assert.equal(proof().state, 'current');
+  assert.deepEqual(proof().paths, ['a/one.cjs', 'shared.cjs']);
+});
+
+test('a commit on another item\'s file leaves the proof of one item of the chain current', (t) => {
+  const { f, turn, proof } = chain(t);
+  f.verify('a');
+  turn(['b/one.cjs'], 2);
+  assert.equal(proof().state, 'current');
+  turn(['shared.cjs'], 2);
+  assert.equal(proof().state, 'stale');
+});
+```
