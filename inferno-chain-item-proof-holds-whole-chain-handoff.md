@@ -1,6 +1,6 @@
-# Handoff: the proof of one item of a chain holds every path of the chain, so its first review is sent the other items' files and a commit on one of them makes it stale
+# Handoff: the proof of one item of a chain holds every path of the chain, so its verify-item walks the other items' journeys, its first review is sent their files, and a commit on one of them makes it stale
 
-Row 0dv. Met on the first host on 2026-12-22 at 23:50Z in the Omega session of `a-refused-or-refunded-buyer-keeps-no-key-and-the-portal-keeps-the-screened-address`, on the build at `915c1677`. Found on 2026-12-23 while row 0cq's workaround was checked. Read in the session's transcript and the run's cache there, both read only, and replayed on Alpha over a copy of that run's records. Reproduced on Alpha with the flow's own fixture on the tip `061aab7b`, whose `S/` equals the host's installed scripts file for file.
+Row 0dv. Met on the first host on 2026-12-22 on Delta and on Omega, on the build at `915c1677`, and found on 2026-12-23 while row 0cq's workaround was checked. Read in the sessions' logs, transcript and run caches there, all read only, and replayed on Alpha over a copy of the Omega run's records. Reproduced on Alpha with the flow's own fixture on the tip `061aab7b`, whose `S/` equals the host's installed scripts file for file.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
 
@@ -10,14 +10,21 @@ A chain's dispatch claims for every item it built. `dispatchClaims` (`S/run-revi
 
 `verify-item` adds more than those claims. `S/run-item-proof.cjs:432` first takes `entry.changed` of the dispatch, which is every path the chain's attempts reported. So `verify-item <id>` of one item of a chain writes a proof over every path of the chain. `proofAtHead` cuts a proof to the item only when it covers more than one item (`:161`), so nothing cuts this one.
 
-Two things follow:
+Three things follow:
 
+- On a host with `real_app.prove`, `verify-item` hands `proveItem` every path of the proof (`S/run-item-proof.cjs:440-441`). It then walks the journeys of the chain's other items on the real app, also when the item changed none itself.
 - The item's first review takes its range and its paths from the proof (`S/run-review.cjs:152-157`), so its reviewers are sent the other items' files too. A delta review takes its paths from the last review.
 - `headDiffHash` (`:158`) hashes every path of the proof. A commit on another item's file makes this item's proof stale, and its next review waits for one more `verify-item`.
 
 ## Evidence
 
-On Omega (`ruben@100.71.50.51`), times UTC:
+On Delta (`ruben@100.82.4.124`), in the session of `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer`, times UTC:
+
+- 2026-12-22 10:52:20Z to 12:03Z: `verify-item rtc-a-changed-test-is-shown-able-to-fail` alone, one item of a chain of three. Its proof holds 197 paths, and `dispatchClaims` gives the item 84 of them.
+- `real_app.prove` ran over 40 files under `real_app.paths`, 6 of them the item's own. It took 4,216 s and ended with exit 10, so the proof reads `passed: false`.
+- All 43 lines that failed the walk (`NOT RED FIRST`) name tests of `rtc-the-contract-says-what-ready-proves`, another item of the chain. None names a file of the item's own.
+
+On Omega (`ruben@100.71.50.51`), in the session of `a-refused-or-refunded-buyer-keeps-no-key-and-the-portal-keeps-the-screened-address`, times UTC:
 
 - 2026-12-22 23:50:19Z: one `dispatch-log` joined a fourth item to a chain of three. `verify-item rrk-clear-resumes-a-paused-renewal-on-the-address-it-is-charged-on` alone wrote its proof. At 23:50:37Z that item's first review printed `range 1311071fc..ac7af3ad6 paths 111`.
 - The session cut the list by hand. Its brief to the reviewer says that most of the 111 paths belong to siblings that have their own reviews. The recorded review, `b27dd5d77` on the run's branch, lists 10 files.
@@ -27,7 +34,9 @@ On Alpha, 2026-12-23 from about 04:15Z, a scratch clone at `aaa0c0358` and a cop
 - The batch proof of the four items holds 113 paths. `:161` cuts it to 95, 21, 9 and 21 for the four. `verify-item <id>` of each alone writes all 113, for every one of them.
 - With the change below, two were verified alone again: that item's proof holds 21 paths, and that of `rrk-every-portal-keeps-the-screened-address-and-vat-number` holds 9, the counts the batch proof is cut to.
 
-The cost on the host is not counted in hours. It is what a reviewer reads of items that have their own review, and one more `verify-item` after a commit on another item's file. It also narrows the workaround of row 0cq, which verifies an item alone so that its print takes seconds.
+Reproduced on Alpha on the tip with the flow's own fixture, on 2026-12-23 at 04:32Z: in a chain of `a` and `b`, `verify-item a` runs `real_app.prove` over `b/one.cjs` and `b/two.cjs`.
+
+The cost on the host is the walk on Delta, 1.17 h of its real-app lane. That is an upper bound: the item's own six files would still have been walked, and how long that takes is not measured. The rest is not counted: what a reviewer reads of items that have their own review, and one more `verify-item` after a commit on another item's file. It also narrows the workaround of row 0cq, which verifies an item alone so that its print takes seconds.
 
 ## How to fix
 
@@ -35,7 +44,7 @@ The cost on the host is not counted in hours. It is what a reviewer reads of ite
 
 The cut does not belong at `:161`. `S/run-review-proof.test.cjs:141` pins that the proof of one item keeps a path outside its spec, also when no dispatch record names it. A cut there turned that test red on Alpha, and it would drop such a path from a review in silence.
 
-The test is `S/run-item-proof-chain-paths.test.cjs`, the reproduction below. Its two cases are red on the tip and green with the change. With it and row 0cq's changes, `run-item-proof*`, `run-sibling*`, `run-attribution*`, `run-review*`, `run-grant*`, `run-dispatch*` and `run-real-app*` are green on Alpha, 527 of 527 tests (2026-12-23 04:30Z). The whole flow suite was not run.
+The test is `S/run-item-proof-chain-paths.test.cjs`, the reproduction below. Its three cases are red on the tip and green with the change. With the change and row 0cq's beside it, `run-item-proof*`, `run-sibling*`, `run-attribution*`, `run-review*`, `run-grant*`, `run-dispatch*` and `run-real-app*` are green on Alpha, 527 of 527 tests (2026-12-23 04:30Z). The third case was added after that run. The whole flow suite was not run.
 
 The change, proven in a copy of the tip's `S/`, applies with `git apply` from the repository root, before or after row 0cq's:
 
@@ -59,26 +68,28 @@ The change, proven in a copy of the tip's `S/`, applies with `git apply` from th
 
 ## Until it is built
 
+- A chain that changed a file under `real_app.paths` keeps its batch proof, `verify-item --items`, for every review. Each `verify-item` of one of its items walks the chain's journeys again.
 - Before an item's first review the chain keeps its batch proof, `verify-item --items`, which is cut to the item.
 - A session that verified the item alone names the item's own files in its brief to the reviewer.
 
 ## The reproduction
 
-Save it as `run-item-proof-chain-paths.test.cjs` in `S/` of the build to test, and run `node --test --test-reporter=tap run-item-proof-chain-paths.test.cjs` there, a few seconds. On the tip the first case shows `b/one.cjs` and `b/two.cjs` in the proof of `a`, and the second reads `stale` where it wants `current`.
+Save it as `run-item-proof-chain-paths.test.cjs` in `S/` of the build to test, and run `node --test --test-reporter=tap run-item-proof-chain-paths.test.cjs` there, a few seconds. On the tip the first case shows `b/one.cjs` and `b/two.cjs` in the proof of `a`, the second reads `stale` where it wants `current`, and the third finds a walk over the journeys of `b` where it wants none.
 
 ```js
 'use strict';
 
 // A chain's dispatch claims for every item it built, and the proof of one of its items, taken with
 // verify-item <id>, holds that item's paths: the ones the chain's proof cuts to it. A path no item's
-// spec owns stays with each. So its first review reads no other item's files, and a commit on
-// another item's file leaves its proof current.
+// spec owns stays with each. So its first review reads no other item's files, a commit on another
+// item's file leaves its proof current, and verify-item runs no other item's journeys.
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const test = require('node:test');
 
 const { fixture } = require('./run-attribution-fixture.cjs');
-const { proofAtHead } = require('./run-item-proof.cjs');
+const { proofAtHead, proofPath } = require('./run-item-proof.cjs');
 
 const WRITTEN = ['a/one.cjs', 'b/one.cjs', 'b/two.cjs', 'shared.cjs'];
 
@@ -114,5 +125,14 @@ test('a commit on another item\'s file leaves the proof of one item of the chain
   assert.equal(proof().state, 'current');
   turn(['shared.cjs'], 2);
   assert.equal(proof().state, 'stale');
+});
+
+test('verify-item of one item of a chain runs no journey of another item on the real app', (t) => {
+  const { f } = chain(t);
+  f.write('.specs-inferno/config.yaml', 'delivery:\n  base_branch: main\nreal_app:\n  paths: ["b/**"]\n  prove: "true"\n');
+  f.land('.specs-inferno/config.yaml');
+  const real = (item) => { f.verify(item); return JSON.parse(fs.readFileSync(proofPath(f.root, 'alpha', item), 'utf8')).real_app; };
+  assert.deepEqual(real('b').journeys, ['b/one.cjs', 'b/two.cjs']);
+  assert.equal(real('a'), null);
 });
 ```
