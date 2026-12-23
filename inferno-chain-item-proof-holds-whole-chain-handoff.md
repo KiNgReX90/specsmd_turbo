@@ -18,13 +18,13 @@ Three things follow:
 
 ## Evidence
 
-On Delta (`ruben@100.82.4.124`), in the session of `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer`, times UTC:
+On Delta, in the session of `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer`, times UTC:
 
 - 2026-12-22 10:52:20Z to 12:03Z: `verify-item rtc-a-changed-test-is-shown-able-to-fail` alone, one item of a chain of three. Its proof holds 197 paths, and `dispatchClaims` gives the item 84 of them.
 - `real_app.prove` ran over 40 files under `real_app.paths`, 6 of them the item's own. It took 4,216 s and ended with exit 10, so the proof reads `passed: false`.
 - All 43 lines that failed the walk (`NOT RED FIRST`) name tests of `rtc-the-contract-says-what-ready-proves`, another item of the chain. None names a file of the item's own.
 
-On Omega (`ruben@100.71.50.51`), in the session of `a-refused-or-refunded-buyer-keeps-no-key-and-the-portal-keeps-the-screened-address`, times UTC:
+On Omega, in the session of `a-refused-or-refunded-buyer-keeps-no-key-and-the-portal-keeps-the-screened-address`, times UTC:
 
 - 2026-12-22 23:50:19Z: one `dispatch-log` joined a fourth item to a chain of three. `verify-item rrk-clear-resumes-a-paused-renewal-on-the-address-it-is-charged-on` alone wrote its proof. At 23:50:37Z that item's first review printed `range 1311071fc..ac7af3ad6 paths 111`.
 - The session cut the list by hand. Its brief to the reviewer says that most of the 111 paths belong to siblings that have their own reviews. The recorded review, `b27dd5d77` on the run's branch, lists 10 files.

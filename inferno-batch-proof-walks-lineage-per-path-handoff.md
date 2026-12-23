@@ -16,7 +16,7 @@ Three steps ask `proofAtHead`: the print of an owed review, the settle of a mino
 
 ## Evidence
 
-On Omega (`ruben@100.71.50.51`, an i7-1185G7), 2026-12-03, from the session's transcript and the files each print wrote last, times UTC:
+On Omega (an i7-1185G7), 2026-12-03, from the session's transcript and the files each print wrote last, times UTC:
 
 - 17:47Z: one `dispatch-log` over the intent's nine items joined them, so each item's lineage holds 39 records.
 - 17:49:51Z: `verify-item --items` over three items wrote one batch proof: 3 items, 58 paths. Each print over it walks the lineage 1 + 3 + 58 = 62 times.
@@ -31,7 +31,7 @@ On Alpha (an i7-7700HQ), 2026-12-03, a scratch clone of the run's branch at `901
 
 The cost on the host: 1,152 s on the intent's critical path for the four prints from 17:50Z to 18:11Z, one round of three and the rerun of the print the timeout killed. Each later round of three costs about 15 min when its prints run one after another, and about 5 min when they run at once, an expectation from these four. With the change, about half a minute a print on Alpha.
 
-**Met again on Delta on 2026-12-21, on the build at `915c1677`, over a chain.** The Delta session of `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer` sent it as its FLOW line #63 at 14:53:58Z. Read on Delta (`ruben@100.82.4.124`, a 4-core Xeon E3-1230 v6) in the session's transcript, the run's cache and the process table, all read only, times UTC. The host's installed `S/` equals the commit's file for file, and `:153`, `:154` and `:161` read as above.
+**Met again on Delta on 2026-12-21, on the build at `915c1677`, over a chain.** The Delta session of `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer` sent it as its FLOW line #63 at 14:53:58Z. Read on Delta (a 4-core Xeon E3-1230 v6) in the session's transcript, the run's cache and the process table, all read only, times UTC. The host's installed `S/` equals the commit's file for file, and `:153`, `:154` and `:161` read as above.
 
 - 14:11:47Z to 14:38:45Z: `verify-item --items` over three items one builder built as a chain wrote one batch proof: 3 items, 189 paths, from `91a2d0ae9` to `3ec957e9b`. Each print over it calls `dispatchClaims` 1 + 3 + 189 = 193 times.
 - The chain's current record is accepted, and its lineage holds 33 of the tree's 56 signed records, about 6 MB each. Each call also reads the tree's 10 current records (60 MB) in `currentRecords`, and again in `isCurrent`, before it walks. One print so validates about 6,400 records.

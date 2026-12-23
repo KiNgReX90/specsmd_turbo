@@ -18,7 +18,7 @@ A chain that one `dispatch-log` covers is not hit: it has one record, whose base
 
 ## Evidence
 
-On Delta (`ruben@100.82.4.124`), `item-proofs/<intent>/rtc-the-inventory-cases-are-repaired.json`, finished 2026-12-23T00:47:11Z at head `3752569be`:
+On Delta, `item-proofs/<intent>/rtc-the-inventory-cases-are-repaired.json`, finished 2026-12-23T00:47:11Z at head `3752569be`:
 
 - Its `items` are the background watch repair, the inventory repair and a third item, in that order. Its `from` is `388e77b64`, the first baseline of the background watch repair (dispatch `09dc7cb1`, 2026-12-22 23:10:03Z).
 - The inventory repair was first dispatched at 12:50:53Z that day, on `ae1c840e8` (`60c346ca`). Its landing commit `1a5743ec3` (19:25:34Z, 31 files, 990 lines added) lies before `388e77b64`.

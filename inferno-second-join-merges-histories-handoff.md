@@ -14,7 +14,7 @@ The grant refusal (`S/run-grant.cjs:121`) and the door (`S/run-dispatch-overlap.
 
 ## Evidence
 
-On Omega (`ruben@100.71.50.51`), 2026-12-03, the session's transcript `fe021268`, times UTC:
+On Omega, 2026-12-03, the session's transcript `fe021268`, times UTC:
 
 - 15:57:00Z: `verify-item --items` over the three items of the escalate fix, committed at `4cd1e2ded` with 254 of 254 tests green.
 - 15:57:22.640Z: `ERROR [DISPATCH_PROOF] dispatch ownership overlaps at docs/RULES-WATCH.md with dispatch b8f95129-1cf7-4f20-9b5b-a9a5f7e4d6e0: one dispatch-log over the items of both joins the two histories, so the items are one chain from then on. Run run.cjs dispatch-log <intent> --items <the nine items of the intent> --tier <tier> --agent <agent> --tree <tree> --config <config>; then, with the dispatch_id it prints, run.cjs accept-dispatch ...`
