@@ -16,6 +16,7 @@ Row 0cz. Met on the first host by the Alpha session of intent `the-inventory-wea
 - **The session's FLOW line**, its outbox #12 relayed through Delta's outbox line 682, 2026-12-10 00:30Z, verbatim: "FLOW: verify-item computes 'outside ownership.editable' before real_app.prove but still runs the whole prove, and the grant route then owes a second verify-item that walks the same journeys again at the same head. Seen now: verify5 on 777b21b40 passed the prove in 4027 s and failed only on a new module the escalate builder made (src/lib/sbom/correction-address.svelte.ts); the grant route's verify6 repeats about 67 minutes of Delta lock. Fix in run-item-proof.cjs: refuse on an outside path before proveItem, or let a verify-item at an unchanged head and journey list carry the passed real_app record. I run the delta reviews beside verify6, so no wall time is lost here."
 - **The run.** Item `inv-a-component-is-one-row-of-two-lines-that-opens-it`, commit `777b21b40` (2026-12-09 23:21Z), whose five paths include the new `src/lib/sbom/correction-address.svelte.ts`. Its verify-item ran from 23:22:02Z to 00:29Z, 4033 s, and printed `outside inv-a-component-is-one-row-of-two-lines-that-opens-it ownership.editable: src/lib/sbom/correction-address.svelte.ts`, then `PASS 4027s real_app.prove DF_GATE_LANE=smoke node scripts/real-app-lane.mjs --base main --changed over 7 journey files`, and exited 2. The verify-item after the grant started at 00:30:26Z on the same head.
 - **The same shape before.** The same session, 2026-12-09 13:48Z to 15:58Z: item `inv-the-head-names-the-release-and-what-can-be-checked` walked a 7832 s prove that passed on a proof one outside path had already failed (row 0cw's 2026-12-09 meeting). On Delta, 2026-12-08: a `--since` proof that read six grants as outside walked a 396 s prove (row 0cw's evidence). On Delta, 2026-12-07: a proof that two guards had failed walked a 1157 s prove (row 0cv's evidence).
+- **The silent accept left a gap nobody can clear.** On Delta on 2026-12-22 at 19:22:14Z the session of `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer` ran `accept-dispatch` with 31 files to see which of them needed a grant. Ten lay outside the ownership, and the accept took them. To sign them again it put the files back between two dispatches, and a day later that put-back stood outside for every older item (row 0ah's seventh host intent). Point 2 would have refused that accept with the ten grant calls.
 - **Reproduced** on Alpha on 2026-12-10 against a copy of the installed `S/`, on the fixture of `S/run-real-app-prove.test.cjs`. The test passes on `e16eb920` and pins the defect: the prove ran on a proof the ownership check had failed. Take lines 1 to 78 of that file and append:
 
 ```js
@@ -62,13 +63,14 @@ About 4.6 h of second walks from 2026-12-07 to 12-22, the host's evaluation, ins
 
 ## How to fix
 
-1. **verify-item walks no prove over a path outside the signed dispatch.** In `S/run-item-proof.cjs`, when the ownership was read from signed dispatches (`attribution` holds, `:366-371`) and names a path outside, or an item check failed, skip `proveItem` (`:440`). Print `SKIP real_app.prove: <paths> lies outside the item's dispatch, so this proof is red whatever the prove says`, and only where the prove would have walked. The proof holds no `real_app` record, so `proofAtHead` reads it stale for a journey item, and the verify-item after the grant walks the prove once. The outside line names the grant calls for each path (row 0cw's point 4).
+1. **verify-item walks no prove over a path outside the signed dispatch.** In `S/run-item-proof.cjs`, when the ownership was read from signed dispatches (`attribution` holds, `:366-371`) and a path that one of the item's dispatches claimed lies outside it, or an item check failed, skip `proveItem` (`:440`). Print `SKIP real_app.prove: <paths> lies outside the item's dispatch, so this proof is red whatever the prove says`, and only where the prove would have walked. The proof holds no `real_app` record, so `proofAtHead` reads it stale for a journey item, and the verify-item after the grant walks the prove once. The outside line names the grant calls for each path (row 0cw's point 4).
    - **No stop under `--since`**, until row 0bm's fix has it take the item's grants and the base's fold.
+   - **No stop on a path no dispatch claims.** Such a path is outside too, and no grant clears it (row 0ah), so a stop would leave a journey item without a prove, and so without a review, for good. On Delta on 2026-12-23 three groups of one session read 33 or 34 such paths, and their proofs must still walk. The first form of this point stopped on every path outside. The fourth case below is red on that form.
    - **No stop on a switched-off line**, until row 0cv's fix tells a guard from a mute. The line is still printed before the prove and still fails the proof.
 2. **accept-dispatch names an outside path while a grant may still go on.** In `acceptDispatch` (`S/run-dispatch.cjs:216-241`), a reported path the dispatch's effective ownership lacks, a ledger path excepted (row 0cw, point 2), refuses the accept. The refusal prints `grant <dispatch_id> --path <file>` for each such path and then the same accept call. The orchestrator text's accept line (`agents/orchestrator/agent.md:66`) says that the builder's out-of-ownership edits named in `notes` are granted before the accept. Then a builder's new file never reaches verify-item as outside, and no grant route follows.
 3. **Not proposed: carrying a passed record.** A verify-item at the same clean head, over the same journeys and the same prove command, could carry the last proof's passed `real_app` record instead of walking again. That holds only while not one byte the prove read has changed, and it is a proof change. With points 1 and 2 no prove walks twice at one head, so it buys nothing more.
 
-Tests: the three cases below go into `S/run-real-app-prove.test.cjs`, on its lines 1 to 78, in place of the test above. In `S/run-dispatch.test.cjs`, an accept that reports a path outside the dispatch's ownership exits with `DISPATCH_PROOF` and prints the grant call. The grant it prints, run as printed, followed by the same accept, ends in exit 0. A ledger path reported beside it stays outside the refusal.
+Tests: the four cases below go into `S/run-real-app-prove.test.cjs`, on its lines 1 to 78, in place of the test above. In `S/run-dispatch.test.cjs`, an accept that reports a path outside the dispatch's ownership exits with `DISPATCH_PROOF` and prints the grant call. The grant it prints, run as printed, followed by the same accept, ends in exit 0. A ledger path reported beside it stays outside the refusal.
 
 The change of point 1 as it ran, the ownership half alone. It prints its line on every host, which the builder narrows to a diff that holds a journey:
 
@@ -80,9 +82,9 @@ The change of point 1 as it ran, the ownership half alone. It prints its line on
    for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
    // On a host with real_app.prove the journeys the diff changed run here, and a red fails the item.
 -  const realApp = proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'),
-+  // A path outside the signed dispatches voids the proof whatever the prove says, and a grant clears it. Under --since the
-+  // same line names the item's grants and the base's fold, which no grant clears, and a switched-off line may be a guard.
-+  const stop = attribution !== null && outside.length > 0;
++  // A path a dispatch of the items claimed outside its ownership voids the proof whatever the prove says, and a grant
++  // clears it. No grant clears a path nobody claims, nor what --since names, and a switched-off line may be a guard.
++  const stop = outside.some((file) => attributed.some((entry) => (entry.changed || []).includes(file)));
 +  const realApp = stop ? null : proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'),
      read.diff ? read.diff.paths : [], items[0].id, (output) => ({ counts: parseCounts(output), tail: tailLines(output) }));
 +  if (stop) out.push(`SKIP real_app.prove: ${outside.slice(0, 3).join(', ')} lies outside the item's dispatch, so this proof is red whatever the prove says`);
@@ -91,7 +93,7 @@ The change of point 1 as it ran, the ownership half alone. It prints its line on
    const proof = {
 ```
 
-The three cases. On the tip the first is red and the other two are green:
+The four cases. On the tip the first is red and the other three are green. With the change all four are green (Delta, 2026-12-23):
 
 ```js
 test('a path outside the signed dispatch stops the prove, and one prove walks after its grant', (t) => {
@@ -139,6 +141,19 @@ test('a switched-off line alone does not stop the prove', (t) => {
   assert.equal(result.code, 2, result.out);
   assert.equal(result.data.tests_changed.switched_off.length, 1);
   assert.equal(f.ran(), 'integration/a.test.mjs\n');
+});
+
+test('a path no dispatch claims does not stop the prove, since no grant clears it', (t) => {
+  const f = setup(t, HOST);
+  configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
+  work(f, JOURNEY);
+  f.write('other.cjs', 'by hand\n');
+  f.land('other.cjs');
+  const result = f.verify('a');
+  assert.equal(result.code, 2, result.out);
+  assert.deepEqual(result.data.outside, ['other.cjs']);
+  assert.equal(f.ran(), 'integration/a.journey.mjs\n');
+  assert.match(review(f).out, /review owed for a/);
 });
 ```
 
