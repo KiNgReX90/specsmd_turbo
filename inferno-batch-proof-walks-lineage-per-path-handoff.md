@@ -1,4 +1,4 @@
-# Handoff: review --item walks an item's whole signed lineage once for every path of a batch proof, so after a join one print takes five minutes
+# Handoff: review --item walks an item's whole signed lineage once for every path of a batch proof, and verify-item once for every sibling line, so after a join one print takes five to thirty-eight minutes
 
 Row 0cq. Met on the first host on 2026-12-03 from 17:50Z by the Omega session of `every-rules-watch-finding-is-resolved-by-its-kind-and-the-rules-are-re-verified-and-published-every-28-days`, on the build at `a8873ebb`, right after the join that cleared row 0cp's refusal. Read there in the session's transcript and the run's signed records, both read only. Profiled on Alpha over a scratch clone of the run's branch and a re-signed copy of its cache, and reproduced on Alpha with the flow's own fixture on the tip `8b1b5eef`, whose `S/` equals the host's installed scripts (`diff -rq` against a `git archive` of the tip's `S/` is empty).
 
@@ -9,6 +9,10 @@ Row 0cq. Met on the first host on 2026-12-03 from 17:50Z by the Omega session of
 `proofAtHead` (`S/run-item-proof.cjs:137-163`) reads a proven item's files through `files` (`:153`), and each call runs `dispatchClaims` (`S/run-review-span.cjs:65-79`) again. `dispatchClaims` reads the current records and walks the item's whole signed lineage through `dispatch.lineage` (`S/run-dispatch.cjs:113-127`), and it validates every record it meets: the record (5.5 MB on the host, with two snapshots of about 15,000 files), `stable()`, its HMAC, and `key()`, which reads the key and runs git once a record. `:154` calls `files` once per item of the proof. `:161` calls it once per path of the proof whenever the proof holds more than one item, to keep the paths the printed item owns. So one print over a batch proof walks the lineage once from `S/run-review.cjs:298`, once per item and once per path.
 
 An item that was never joined has a lineage of a few records, and the walks cost nothing anyone sees. After a join, each item's lineage is the intent's whole history, and every walk validates all of it.
+
+`verify-item` pays the same walk at a second site. `siblingLines` (`S/run-sibling.cjs:111-119`) calls `dispatchClaims` at `:114` once for every sibling line and every item of the chain. `S/run-item-proof.cjs:433` calls it once more for each item.
+
+Three steps ask `proofAtHead`: the print of an owed review, the settle of a minor-only fix (`S/run-review.cjs:381`), and a record that still waits for a lens. The record of a complete round asks for no proof, so it walks once, at `S/run-review.cjs:298`, and stays quick.
 
 ## Evidence
 
@@ -57,19 +61,43 @@ The cost on this host: 38.6 min on the intent's critical path, from the batch pr
 - A later round costs more than the first ones: 23 to 26 min a print on 12-21, 27 to 38 min on 12-22. The proof stands over about 198 paths, and each dispatch of the chain adds a record to its lineage. At 15:20Z on 12-22 the chain's newest dispatch had 42 records in its lineage, where it had 33 on 12-21.
 - The same session printed the second item in 26 s at 12:03:33Z, over a proof of that item alone. Prints of its other items took 4 to 8 s.
 
+**Met again on Omega on 2026-12-22 and 2026-12-23, on the build at `915c1677`, over a chain of four items.** The Omega session of `a-refused-or-refunded-buyer-keeps-no-key-and-the-portal-keeps-the-screened-address` sent it as its FLOW line #13 on 12-23 at 02:03Z. Read in the session's transcript and the run's cache on Omega, read only, and replayed on Alpha. The 337 installed scripts of `S/` equal the tip's file for file. Times UTC.
+
+- 01:30:26Z on 12-23: `verify-item --items` over the chain's four items wrote one batch proof: 4 items, 113 paths, from `1311071fc`. The chain's current record has 24 records in its lineage, 3 MB to 6 MB each. One print over it calls `dispatchClaims` 1 + 4 + 113 = 118 times, counted in the replay below.
+- The print of `rrk-clear-resumes-a-paused-renewal-on-the-address-it-is-charged-on` took 587 s, timed alone from 01:52:05Z: 5.0 s a call. The record of the same item took 39 s, from 02:02:53Z.
+- The session had started that print at 01:39:59Z. It took the silent print for hung and killed it at 01:50:09Z, after 610 s, with nothing printed.
+- The session's `node --prof` was cut at 45 s, in about the second call of the loop over the paths. Of its samples 49% are the four calls of `:154`, 19% are `:161`, and 14% are the one call of `S/run-review.cjs:298`. So its line named the loop over the items, which is 4 of the 118 calls.
+- At 13:55:07Z on 12-22 a `verify-item --items` over four items took 96 s, 81 s of it user CPU, though none of the four carries a `finalize_check`. It printed five sibling lines for a chain of three items: 15 calls at `S/run-sibling.cjs:114`.
+- Ten calls of that session whose long step was such a print or such a proof took 3,289 s, 0.91 h, from 12-22 08:02Z to 12-23 02:01Z: 65, 358 (two prints), 262, 306, 165, 341 (the 96 s `verify-item` in it), 550, 610, 45 (the profile) and 587 s. The session waited on 2,702 s of it. The last print ran beside reviewers it had already sent by hand.
+
+**Replayed on Alpha** (an i7-7700HQ) on 2026-12-23 from 04:08Z to 04:13Z: the print that took 587 s, in a scratch clone at the commit it read, `aaa0c0358`, over a copy of the run's 31 records signed again under a new key. Every run printed Omega's text, equal but for the paths of the tree, the cache, the config and the script.
+
+| Runner | Calls of `dispatchClaims` | Walks | Seconds | Peak memory |
+| --- | --- | --- | --- | --- |
+| The tip, with each lineage kept for the life of the process | 118 | 1 | 163.5 | 1,020 MB |
+| Point 1 below | 5 | 5 | 30.7 | 656 MB |
+| Points 1 and 2 below | 5 | 1 | 12.8 | 496 MB |
+
+A lineage cache alone is what both sessions proposed, #63 on Delta and #13 here. It leaves 2 min 43 s, since every call still reads the tree's current records twice and matches every claimed path against the items' ownership.
+
 ## How to fix
 
-1. **Each item's files once.** `proofAtHead` keeps what `files` computed for each id, so `:154` and `:161` reuse it. The change below does this in two lines: a print goes from 62 walks to 4, and from 481 s to 33 s on Alpha.
-2. **Then one walk.** `dispatch.lineage` keeps each record it validated by `dispatchId` for the life of the process and reads `key()` once, or the review hands `proofAtHead` the claims it already read. That takes the 4 walks to 1.
+1. **Each item's files once, at both sites.** `proofAtHead` keeps what `files` computed for each id, so `:154` and `:161` reuse it. `siblingLines` reads each item's claims once before its lines, and not at all when there is no line. A print over the four-item chain goes from 118 calls to 5. The print of 2026-12-03 went from 62 walks to 4, and from 481 s to 33 s on Alpha.
+2. **Then one walk for a chain.** `dispatchClaims` keeps what a record and the attempts behind it claim, by the record's id and signature, for the life of the process. The signature covers the record's grants, its report and the ids it superseded, so a record that changed is another key. Keep the paths and never the records, which hold two snapshots of the tree each. Point 2 does not replace point 1: the first line of the table above is what a cache wins alone.
 
-The test is `S/run-item-proof-walks.test.cjs`, the reproduction below. It makes a batch proof over `--items a,b` with 40 paths, counts the calls of `dispatch.lineage`, and allows at most 2. On the tip it fails with 42 walks. With the change it passes, and the files `run-item-proof*.test.cjs` stay green, 21 of 21 tests with this one. A second test for point 2 counts the record validations of one print and allows each record once.
+The tests are the two reproductions below, both red on the tip `061aab7b`:
 
-The change for point 1, proven in a copy of the tip's `S/` on Alpha (2026-12-03), applies with `git apply` from the repository root:
+- `S/run-item-proof-walks.test.cjs` makes a batch proof over `--items a,b` with 40 paths, counts the calls of `dispatch.lineage`, and allows at most 2. The tip makes 42, point 1 makes 2, both points make 1.
+- `S/run-sibling-walks.test.cjs` lets a sibling change 12 files of a chain of two items, runs `verify-item` over the chain, and allows at most 6. The tip makes 27, point 1 makes 5, both points make 2.
+
+With both points built, set the two limits to 1 and 2. With both, `run-item-proof*`, `run-sibling*`, `run-attribution*`, `run-review*`, `run-grant*` and `run-dispatch*` are green on Alpha, 489 of 489 tests with these two (2026-12-23 04:07Z). With row 0dv's change beside them and `run-real-app*` too, 527 of 527 (04:30Z). The whole flow suite was not run.
+
+The change for both points, proven in a copy of the tip's `S/`, applies with `git apply` from the repository root, before or after row 0dv's:
 
 ```diff
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs
-@@ -150,7 +150,8 @@
+@@ -150,7 +150,8 @@ function proofAtHead(tree, intent, item, config = null) {
    const stale = { state: 'stale', file, items };
    if (!lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true })) return stale;
    // Each item's files as its review reads them: its spec's, and every path a dispatch of it claimed or was granted.
@@ -79,12 +107,61 @@ The change for point 1, proven in a copy of the tip's `S/` on Alpha (2026-12-03)
    const owned = items.flatMap(files);
    const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
      .filter((entry) => !inLedger(entry) && lib.ownedBy(entry, owned, tree));
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-review-span.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-review-span.cjs
+@@ -56,6 +56,19 @@ function claimsOf(record) {
+     .filter((file) => typeof file === 'string');
+ }
+ 
++/**
++ * What a record and the attempts behind it claim, walked once in a process: a record's signature
++ * covers its grants, what it reported and the ids it superseded, so a record that changed is
++ * another key. The paths are kept and never the records, whose snapshots are megabytes each.
++ */
++const walked = new Map();
++
++function claimsBehind(tree, record) {
++  const id = `${record.dispatchId} ${record.signature}`;
++  if (!walked.has(id)) walked.set(id, [...new Set(attempts(tree, record).flatMap(claimsOf))]);
++  return walked.get(id);
++}
++
+ /**
+  * The paths any dispatch of the item claimed, grants included, outside the ledger. A dispatch of a
+  * chain claims for every item it built, so a path another item of the chain owns by its spec, and
+@@ -69,7 +82,7 @@ function dispatchClaims(tree, intentId, itemId) {
+   const claimed = new Set();
+   for (const record of records) {
+     const others = dispatch.itemsOf(record).filter((id) => id !== itemId).flatMap((id) => specOwned(tree, intentId, id));
+-    for (const file of attempts(tree, record).flatMap(claimsOf)) {
++    for (const file of claimsBehind(tree, record)) {
+       if (inLedger(file)) continue;
+       if (!lib.ownedBy(file, own) && lib.ownedBy(file, others)) continue;
+       claimed.add(file);
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-sibling.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-sibling.cjs
+@@ -109,9 +109,11 @@ function siblingCommits(tree, record, file, base) {
+  * and the review owed for the range, of each item of `record` whose review reads the file.
+  */
+ function siblingLines(tree, record, found) {
++  if (found.length === 0) return [];
+   const ids = dispatch.itemsOf(record);
++  const claims = new Map(ids.map((id) => [id, dispatchClaims(tree, record.assignment.intent, id)]));
+   return found.map(({ file, items, commit, from }) => {
+-    const owners = ids.filter((id) => dispatchClaims(tree, record.assignment.intent, id).includes(file));
++    const owners = ids.filter((id) => claims.get(id).includes(file));
+     return `${file}: commit ${short(tree, commit)} of ${items.join(' and ')} changed it after the accepted dispatch of ${ids.join(', ')}, ` +
+       `so verify-item took the proof again with no new dispatch, and the review of ${owners.join(', ')} is owed for ` +
+       `${short(tree, from)}..${short(tree, commit)}: run ${owners.map((id) => itemReviewCall(tree, id)).join(' and ')}`;
 ```
 
 ## Until it is built
 
+- Before a delta review, the item of a chain is verified alone, right before its print: `verify-item <id>`, without `--items`. Its proof is then its own, which `:161` never filters, so the print walks the lineage twice. On Omega on 12-22 an item of the three-item chain took 244 s to print over the batch proof at 13:56Z. At 18:36Z its own `verify-item` took 18 s, and its print and another item's took 11 s together.
+- Before an item's first review the chain keeps its batch proof, since a proof of one item names every path of the chain until row 0dv is built. That print is short while the chain is young: 21 s on Omega at 06:28Z on 12-22, with four records in the lineage. After a join of longer histories it takes minutes, so it runs beside other work.
+- A landing script that verifies a chain with `--items` writes the slow proof each time. The `verify-item` call the runner prints for a stale batch proof names `--items` too (`S/run-review.cjs:103`), so before a delta review it is run for the one item instead.
+- A print that shows nothing is working and not hung. It writes its first line at its end.
 - The prints of one round run at once. The path that prints an owed review takes no lock, and each print writes its own item's notes (`review-lenses`, `review-paths`, `review-none`) besides the same owner stamp and run config. A print took about 1 GB on the host. A round then takes as long as its longest print.
-- An item verified alone (`verify-item <id>`, without `--items`) gets a proof of its own, which `:161` never filters, so its print walks the lineage twice: 6 s on the host at 15:24Z. That costs one `verify-item` for each item.
 - Each print runs outside the session's tool calls, under the host's own run wrapper. On Delta a loop of prints in one tool call went to the background at 600 s and was killed at 1,200 s with nothing printed, and the loop's later items never ran.
 
 ## The reproduction
@@ -129,5 +206,51 @@ test('a batch proof over many paths walks each item\'s lineage once, whatever it
   assert.equal(proof.state, 'current');
   assert.equal(proof.paths.length, PATHS);
   assert.ok(walks <= 2, `proofAtHead walked the lineage ${walks} times for 2 items and ${2 * PATHS} paths`);
+});
+```
+
+The second one, for `verify-item`: `run-sibling-walks.test.cjs`, beside the first and run the same way. On the tip it fails with `verify-item walked the lineage 27 times for 2 items and 12 sibling lines`.
+
+```js
+'use strict';
+
+// verify-item names, for each sibling commit it read at a chain's file, the items whose review
+// reads that file. It reads each item's claims once for all of those lines: every reading walks the
+// item's signed lineage, so one per line made a verify-item without a check take minutes on the host.
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const { fixture } = require('./run-attribution-fixture.cjs');
+const dispatch = require('./run-dispatch.cjs');
+const { verifyItem } = require('./run-item-proof.cjs');
+
+const SHARED = 12;
+const shared = Array.from({ length: SHARED }, (_, n) => `a/f${n}.cjs`);
+
+test('verify-item over a chain walks each item\'s lineage a fixed number of times, whatever its sibling lines', (t) => {
+  const f = fixture(t, { a: { editable: ['a/'] }, b: { editable: ['b/'] }, c: { editable: ['a/', 'c/'] } });
+  const before = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = f.cache;
+  t.after(() => { if (before === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = before; });
+  const chain = f.start('--items', 'a,b');
+  for (const file of [...shared, 'b/f.cjs']) f.write(file, 'module.exports = 1;\n');
+  f.accepted(chain, [...shared, 'b/f.cjs']);
+  f.land('a', 'b');
+  const sibling = f.start('--item', 'c');
+  for (const file of shared) f.write(file, 'module.exports = 2;\n');
+  f.accepted(sibling, shared);
+  f.git('add', 'a');
+  f.git('commit', '-qm', 'c landed', '-m', 'Item: c');
+
+  const walk = dispatch.lineage;
+  let walks = 0;
+  dispatch.lineage = (...args) => { walks += 1; return walk(...args); };
+  t.after(() => { dispatch.lineage = walk; });
+  const result = verifyItem(undefined, { tree: f.root, items: 'a,b' });
+  const lines = result.out.filter((line) => /changed it after the accepted dispatch of a, b, /.test(line));
+  assert.equal(lines.length, SHARED, result.out.join('\n'));
+  assert.ok(lines.every((line) => /the review of a is owed for /.test(line)), lines[0]);
+  assert.ok(walks <= 6, `verify-item walked the lineage ${walks} times for 2 items and ${SHARED} sibling lines`);
 });
 ```
