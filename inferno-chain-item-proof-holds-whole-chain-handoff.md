@@ -48,6 +48,13 @@ Met on the first host's Delta on 2026-12-23, in the session of `real-app-tests-w
 - 13 files are not sent to the item that changed them, since another item of the group owns them by its spec. Seven of them are of one item. Before the join each stood in that item's own review.
 - Over one chain of the 14 area items that hold a record, each review would be sent 169 to 197 paths. The session had planned that chain, with a 15th item.
 
+## A batch sent out as one lets one item's work into the other's file unseen
+
+Read and run on 2026-12-23, when the host asked whether small items may go to one builder as one batch from the start. Of everything `verify-item`, the reviews, `integrate` and the gate read, one thing is checked less than for the same items on their own:
+
+- Sent out apart, work for `b` in a file only `a`'s spec owns is named `outside` by `verify-item b`, and the grant that follows puts the file in the review of `b`. In a batch `verify-item --items a,b` holds both to the union of their specs, so it passes. `dispatchClaims` gives the file to its owner alone (`S/run-review-span.cjs:74`), so the review of `b` is not sent it. Both forms ran on Delta with the flow's own fixture (the third reproduction below).
+- Met once in the five batches sent out as one whose proofs Delta still holds, of 2026-11-25 to 2026-12-23: `5fd3d10c1`, committed for one item, changes `src/lib/ui/runs.ts`, which only its sibling's spec owns. The change was a comment. 6 of the 13 commits of those batches name several items, and in those nobody can tell whose work a file holds.
+
 ## How to fix
 
 `verify-item` takes the claims of the items it reviews and nothing beside them. `dispatchClaims` already holds each path their dispatches reported or were granted, but for one of another item's own. For an item dispatched alone and for a chain verified whole the set stays what it is today. A path no item's spec owns stays with each item of the chain.
@@ -129,12 +136,15 @@ For a joined chain `dispatchClaims` keeps each attempt with the items it covered
        claimed.add(file);
 ```
 
+For a batch sent out as one, the review print of an item also lists what the item's own commits touched: a commit in the range whose message holds an `Item:` line for this item alone claims its files for it, a sibling's own file included. A commit that names several items claims nothing more than today, and the print says so in one line, since it hides whose work a file holds. Not tried as a change.
+
 ## Until it is built
 
 - A chain that changed a file under `real_app.paths` keeps its batch proof, `verify-item --items`, for every review. Each `verify-item` of one of its items walks the chain's journeys again.
 - Before an item's first review the chain keeps its batch proof, `verify-item --items`, which is cut to the item.
 - A session that verified the item alone names the item's own files in its brief to the reviewer.
 - After a join it does so for every review of the chain: the files the item's spec owns and those its own dispatches reported or were granted. Together these lists hold every path of the proof.
+- In a batch sent out as one, each item has its own commit under its own `Item:` line. Before the reviews the session compares each commit's files with that item's spec, and names a file only the sibling's spec owns to this item's reviewers too.
 
 ## The reproduction
 
@@ -238,5 +248,61 @@ test('the review of an item of a joined chain is sent what its own attempts clai
   const sent = (item) => proofAtHead(f.root, 'alpha', item).paths;
   assert.deepEqual(sent('a'), ['a.cjs', 'helper-a.cjs', 'shared.cjs']);
   assert.deepEqual(sent('b'), ['b.cjs', 'helper-b.cjs', 'shared.cjs']);
+});
+```
+
+## The third reproduction
+
+Save it as `run-batch-sibling-file.test.cjs` in `S/` and run it the same way. Both cases pass on the tip, and the second is the defect.
+
+```js
+'use strict';
+
+// verify-item on work done for one item inside a file only the other item's spec owns: named
+// outside when the two were sent out apart, and passed when they went out as one batch.
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const { fixture } = require('./run-attribution-fixture.cjs');
+const { proofAtHead } = require('./run-item-proof.cjs');
+
+/** Items a and b with one file each, and the cache where proofAtHead reads it. */
+function pair(t) {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  const before = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = f.cache;
+  t.after(() => { if (before === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = before; });
+  return f;
+}
+
+test('sent out apart, work for b in the file of a is outside', (t) => {
+  const f = pair(t);
+  const one = f.start('--item', 'a');
+  f.write('a.cjs', 'a\n');
+  f.accepted(one, ['a.cjs']);
+  f.land('a.cjs');
+  assert.equal(f.verify('a').code, 0);
+  const two = f.start('--item', 'b');
+  f.write('b.cjs', 'b\n');
+  f.write('a.cjs', 'a for b\n');
+  f.accepted(two, ['a.cjs', 'b.cjs']);
+  f.land('a.cjs', 'b.cjs');
+  const result = f.verify('b');
+  assert.equal(result.code, 2, result.out);
+  assert.deepEqual(result.data.outside, ['a.cjs']);
+});
+
+test('sent out as one, the same work passes and the review of b is not sent the file', (t) => {
+  const f = pair(t);
+  const both = f.start('--items', 'a,b');
+  f.write('a.cjs', 'a for b\n');
+  f.write('b.cjs', 'b\n');
+  f.accepted(both, ['a.cjs', 'b.cjs']);
+  f.land('a.cjs', 'b.cjs');
+  const result = f.verify('--items', 'a,b');
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.data.outside, []);
+  assert.deepEqual(proofAtHead(f.root, 'alpha', 'b').paths, ['b.cjs']);
 });
 ```
