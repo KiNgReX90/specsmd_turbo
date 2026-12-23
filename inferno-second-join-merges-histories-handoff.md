@@ -39,6 +39,13 @@ Measured in the fixture on the tip, on Alpha the same day: the printed join, run
 
 The cost on the host: the intent's last fix waits from 15:57:22Z, committed and green, while its lead's unblock waits on Ruben's word. By 16:36Z that was 0.7 h on the intent's critical path, an expectation that grows until the unblock. Had the session's guard let the join through, the refusal would have cost about a minute, and the lineage would have held one join more.
 
+Met again on the first host's Delta on 2026-12-23, on the build at `915c1677`, whose `S/` equals the tip's, by the session of `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer`. Replayed on Alpha over a read-only copy of the tree's 111 signed records at `6fc4a5704`, the join held in memory and nothing signed:
+
+- The session had two chains, one of eight items (`f40ec561`, itself a join of joins) and one of three (`e1e98414`). It wanted to join them, and `verify-item`'s check refuses that at `integration/licence-trust.test.mjs` with dispatch `57b73d3f`, the current record of first start's verdict item. That item changed the file under a grant at seq 7 to 15. Of the eight joined items only three verdict items were at work then, and none of them holds the file. The licence repair, which owns it, had its first dispatch at seq 134.
+- Four joins over the eight are refused this way: with the chain of three, with background watch, with both, and with first start's verdict item, there at `e2e/watch-cases.spec.ts` with `1eb8499b`. With the change below all four read clean, `outside []`.
+- The false refusal had a price beyond the wait. The only cut the session then found clean was one chain of all 15 area items, which no call can split again (row 0ah's seventh host intent). Its lead refused it.
+- The session's five `dispatch-log --items` calls of that day all stand in the dispatch log as `strong` and `specsmd-inferno-builder`. Four of them changed no file (point 3 above).
+
 ## How to fix
 
 1. **Split at every join.** The walk that makes the trunk (`:165-168`) becomes one function, a segment: an attempt and the attempts it continues one by one, down to the first that supersedes none or more than one. The trunk is the record's segment, as today. Each record that a join superseded heads a branch, its own segment, which runs across its attempts and every attempt after it up to the record, and holds what its attempts claim and what its items own, as today. A branch whose segment ends in a join is split there the same way, and carries the attempts after it down. `behind` (`:140-150`) goes. The change below does this in the one function, and the file keeps its 303 lines.
