@@ -127,9 +127,9 @@ function carriedPins(tree, rel, doc, owner, out) {
  * The new entries of a delta item review its record runs, as proposals held to what a first review's are, and `written`,
  * the same entries as the file holds them: each on a line its correction changed, or on the line a finding of the last
  * review names (run-review-delta.cjs). `carried` are the entries the record carries, `elsewhere` the files one may have
- * moved into.
+ * moved into, `configFile` the config the record runs on.
  */
-function onCorrection(tree, rel, doc, carried, named, elsewhere) {
+function onCorrection(tree, rel, doc, carried, { named, elsewhere, configFile }) {
   const corrected = correctedLines(tree, rel);
   const lineOf = (entry) => locate(tree, entry).line;
   const written = mutantsOf(rel, doc).filter((entry) => {
@@ -145,7 +145,7 @@ function onCorrection(tree, rel, doc, carried, named, elsewhere) {
   // An entry whose find has no place keeps the line it names, so the check of the targets says what is wrong with it.
   const proposals = proposalsOf(rel, doc, named, (entry) => !written.includes(entry)).map((entry) => ({ ...entry, line: lineOf(entry) || entry.line }));
   refuseComments(tree, rel, proposals);
-  checkTargets(tree, rel, proposals);
+  checkTargets(tree, rel, proposals, configFile);
   return { written, proposals };
 }
 
@@ -179,7 +179,7 @@ const neverRan = (unrun) => `the host ran no test for ${unrun.map((entry) => ent
  * The new entries a delta review may hold on any line: each answers a carried one that read no verdict, for a
  * criterion whose every carried entry read none, and takes its place. They are held to what a first review's are.
  */
-function answersOf(tree, rel, doc, previous, named) {
+function answersOf(tree, rel, doc, previous, named, configFile) {
   const open = (criterion) => {
     const own = previous.filter((one) => one.criterion === criterion);
     return own.length > 0 && own.every((one) => one.caught === 'none');
@@ -189,7 +189,7 @@ function answersOf(tree, rel, doc, previous, named) {
   const carried = (entry) => !open(entry.criterion) || previous.some((one) => isCarried(one, entry) && !again(one, entry));
   const answers = proposalsOf(rel, doc, named, carried);
   refuseComments(tree, rel, answers);
-  checkTargets(tree, rel, answers);
+  checkTargets(tree, rel, answers, configFile);
   return answers;
 }
 
@@ -214,8 +214,8 @@ async function itemMutants(tree, context) {
   if (item.review) {
     const last = without(previousEntries(tree, rel), withdrawn);
     retest(tree, rel, doc, last, elsewhere);
-    const answers = answersOf(tree, rel, doc, last, named);
-    const { written: fresh, proposals } = onCorrection(tree, rel, doc, [...last, ...answers], named, elsewhere);
+    const answers = answersOf(tree, rel, doc, last, named, configFile);
+    const { written: fresh, proposals } = onCorrection(tree, rel, doc, [...last, ...answers], { named, elsewhere, configFile });
     refuseNew(rel, doc, [...last, ...answers, ...fresh], (entry) => {
       const own = last.filter((one) => one.criterion === entry.criterion && takesTest(one));
       return retestHow(tree, own.find(due) || own[0], elsewhere, 'a carried mutant');
@@ -240,7 +240,7 @@ async function itemMutants(tree, context) {
   } else {
     entries = proposalsOf(rel, doc, named);
     refuseComments(tree, rel, entries);
-    checkTargets(tree, rel, entries);
+    checkTargets(tree, rel, entries, configFile);
     pins = pinsOf(rel, doc, named);
     checkPins(tree, rel, pins, () => owner);
   }
@@ -459,7 +459,7 @@ async function intentMutants(tree, context) {
   if (before.length > 0) throw bad(rel, [...fallen, gapRefusal(before)].join('. '));
   if (refused.length > 0) throw bad(rel, `${refused.join('; ')}. Correct each or leave it out: a record holds no item entry whose check is not green`);
   refuseComments(tree, rel, proposals);
-  checkTargets(tree, rel, proposals);
+  checkTargets(tree, rel, proposals, context.configFile);
   if (entries.length === 0 && pins.length === 0 && own.length === (Array.isArray(doc.findings) ? doc.findings.length : 0)) return [];
 
   const survived = entries.filter((entry) => entry.caught === 'no');

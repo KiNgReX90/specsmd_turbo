@@ -304,7 +304,7 @@ function verdictOf(run, text, abs, { rel = null, files = abs ? [abs] : [], test 
   if (abs && (nodeParseFailed(lines, abs, rel) || vitestParseFailed(lines, abs, rel))) return { caught: null, why: 'did not parse' };
   if (plain) return { caught: true };
   const missing = commandMissing(run, clean);
-  const check = test === null ? null : checks.find((entry) => entry.match.test(test));
+  const check = test === null ? null : checks.find((entry) => entry.finding && entry.match.test(test));
   if (check && check.finding.test(clean)) return { caught: true };
   if (!FAILED_SUMMARY.some((summary) => summary.test(clean))) {
     if (missing) return missing;

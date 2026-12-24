@@ -55,11 +55,13 @@ const { readLog, verdictOf } = require('./run-mutate-verdict.cjs');
 const { runHere } = require('./run-mutate-oom.cjs');
 const { reseal, sealOf, unseal } = require('./run-mutate-seal.cjs');
 const {
+  askAsIs, hostVerdict,
   closeOnce, hostSession, inSession, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
 } = require('./run-mutate-session.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
-const { CHECK_READ, baselines, leaveUnrun, placed, redAsIs, unproven } = require('./run-mutate-check.cjs');
+const { CHECK_READ, EXIT_READ, baselines, leaveUnrun, placed, redAsIs, unproven } = require('./run-mutate-check.cjs');
+const { nameSlow, sendCheck } = require('./run-check-exit.cjs');
 
 const { RunError } = lib;
 const OFF = 'unset INFERNO_MUTANT; ';
@@ -74,7 +76,7 @@ const SOURCE_READ = 'its test starts no cargo run, so it reads the source in pla
  */
 function planAll(tree, entries, hosted) {
   // `why` is shown for a Rust entry only: every other language runs in place anyway.
-  const plans = new Map(entries.map((e) => [e.k, { form: 'classic', why: e.check ? CHECK_READ : SOURCE_READ }]));
+  const plans = new Map(entries.map((e) => [e.k, { form: 'classic', why: e.exit ? EXIT_READ : e.check ? CHECK_READ : SOURCE_READ }]));
   const switchable = entries.filter((e) => e.rust && !e.check && runsCompiled(e.test, hosted && hosted.match));
   for (const rel of [...new Set(switchable.map((e) => e.rel))]) {
     const mine = switchable.filter((e) => e.rel === rel);
@@ -105,9 +107,13 @@ async function signalled(session) {
  * A test the host's `mutate.run` carries takes no seat on this machine's build wrapper (run-mutate-host.cjs).
  */
 function runOf(hs, e, prefix, label) {
-  // A check runs here even where a wrapper carries every other test.
-  const shell = hs.carried && !e.check ? lib.runShell : runHere;
-  if (!hs.tests.has(e.k)) return shell(prefix + e.command, hs.session.tree, hs.session.log(label), { wrap: !e.check && !hs.carried });
+  if (!hs.tests.has(e.k)) {
+    // A check runs here even where a wrapper carries every other test.
+    const shell = hs.carried && !e.check ? lib.runShell : runHere;
+    const run = shell(prefix + e.command, hs.session.tree, hs.session.log(label), { wrap: !e.check && !hs.carried });
+    if (e.check) nameSlow(hs.notes, e.test, run.seconds, hs.config);
+    return run;
+  }
   return noVerdict(hs) ? null : runIn(hs, e, prefix, label);
 }
 
@@ -148,8 +154,7 @@ async function control(hs, switched, round) {
 }
 
 function execute(hs, e, prefix, label) {
-  const why = unproven(hs.base, e);
-  if (why) return { caught: null, why };
+  if (e.exit) return hostVerdict(hs, e, prefix, label);
   const run = runOf(hs, e, prefix, label);
   if (!run) return { caught: null, ...noVerdict(hs), unrun: true };
   const verdict = verdictOf(run, readLog(run.log), e.abs, { rel: e.rel, test: e.test, checks: hs.checks, check: e.check, config: hs.config });
@@ -177,10 +182,12 @@ async function runSwitched(hs, entries, plans, state) {
     for (const rel of written) touched.add(rel);
     const failed = reseal(session, sealed, [...written], `build-${state.builds + 1}`);
     if (failed) {
-      for (const e of switched) verdicts.set(e.k, unsealedVerdict(failed));
+      // A reseal that wrote some of the files whole again took only their switches, so the rest share the build.
+      const lost = switched.filter((e) => !failed.gone || failed.gone.includes(e.rel));
+      for (const e of lost) verdicts.set(e.k, unsealedVerdict(failed));
       if (failed.signal) return { stopped: `the reseal of the switched entries ended on ${failed.signal}, so the batch stopped` };
-      switched = [];
-      break;
+      switched = switched.filter((e) => !lost.includes(e));
+      if (switched.length === 0) break;
     }
     for (const record of session.seal.paths) touched.add(record.file);
     const synced = served() ? syncBuild(hs, [...touched], `send-build-${state.builds + 1}`) : {};
@@ -210,8 +217,13 @@ async function runSwitched(hs, entries, plans, state) {
 /** The earlier entry whose run of `e`'s test found no command, or undefined; never one for a check. */
 const missedBy = (hs, e) => (e.check ? undefined : hs.missing.get(e.command));
 
-/** Whether `e` is not run, since an earlier run of its test found no command; it then reads not run. */
+/** Whether `e` is not run: its check is unproven, or an earlier run of its test found no command and it reads not run. */
 function skipped(hs, e) {
+  const held = unproven(hs.base, e);
+  if (held) {
+    hs.verdicts.set(e.k, { caught: null, ...held });
+    return true;
+  }
   const first = missedBy(hs, e);
   if (first) hs.verdicts.set(e.k, { caught: null, why: `not run, as the test of criterion ${first.criterion} found no command`, skipped: first.k });
   return Boolean(first);
@@ -280,7 +292,7 @@ async function runAll(session, sealed, entries, plans, groups) {
   const state = { builds: 0 };
   let out = {};
   try {
-    const first = await baselines(session, entries, signalled);
+    const first = await baselines(session, entries, signalled, (e, label) => (e.exit ? askAsIs(hs, e, label) : { run: runOf(hs, e, '', label) }));
     hs.base = first.base;
     out = first.stopped ? first : await runSwitched(hs, entries, plans, state);
     if (!out.stopped) out = await runOwn(hs, entries, plans, state);
@@ -368,10 +380,11 @@ async function batch(options) {
       `refusing to mutate a dirty tree: ${dirty.slice(0, 5).join(', ')} is uncommitted. Mutate once the tree is clean.`), 'DIRTY');
   }
   const host = hostOf(config);
-  const entries = readBatch(tree, file).map((e) => placed(host, e, (test) => commandOf(host, tree, test)));
+  const place = (test) => commandOf(host, tree, test);
+  const entries = readBatch(tree, file).map((e) => sendCheck(host, placed(host, e, place), place));
   const hosted = sessionOf(config);
   const plans = planAll(tree, entries, hosted);
-  const groups = { hosted, host, config, tests: sessionTests(hosted, entries.filter((e) => !e.check), plans) };
+  const groups = { hosted, host, config, tests: sessionTests(hosted, entries.filter((e) => !e.check || e.exit), plans) };
   // What git calls changed before the first write: the batch file and the review being recorded.
   const before = snapshot(tree);
   const session = openSession(tree);

@@ -17,11 +17,14 @@
  * machine's build wrapper (run-lib.cjs runShell), and never on a Rust switch, so a Rust check runs
  * on a build of its own in place. A check written behind the wrapper's own words, or a spelling
  * `mutate.wrapped` marks, would go through it, so it reads no verdict. A host's `mutate.checks`
- * entry is another way: its check runs through the wrapper and reads caught on its finding line.
+ * entry is another way: its check runs through the wrapper and reads caught on its finding line, or
+ * with `exit: true` keeps its exit as its verdict, which the check's own shell prints, so there too no
+ * wrapper's failure reads as caught (run-check-exit.cjs).
  * A command that starts a test runner is no check: its summary tells a red from a run that never got
  * to a test, and the host's wrapper gives it its machine, so it reads no verdict until the mark goes.
  * A package script named test is held to the same, since its name does not say what it starts, and the
- * reason names the two ways one that is a plain check reads its verdict.
+ * reason names the two ways one that is a plain check reads its verdict. An `exit: true` entry that
+ * names either one changes nothing: its exit is what tells too little, wherever it runs.
  *
  * Every other test has its run on the tree as it is too, `redAsIs` below, so no red counts that was
  * there before the mistake.
@@ -34,6 +37,7 @@ const { KILLED, LISTS_SCRIPT, commandMissing, readLog, runsScript, startsRunner 
 const CHECK_HOW = 'write check: true for a test that is a plain check, or leave it out';
 /** Why a Rust check takes no switch: it runs as written, so it never reads one. */
 const CHECK_READ = 'a check runs as written, in place';
+const EXIT_READ = 'a check runs as written, where the host places it';
 const WRAPPED = 'a check runs as written in the tree, never through the host\'s wrapper, whose own failure would read as caught; ' +
   'write the bare check';
 const RUNS_TESTS = 'this test starts a test runner, whose summary is its verdict: leave check: true out';
@@ -59,25 +63,43 @@ function unmutated(run) {
   return `the check is red on the tree as it is (exit ${run.code} -> ${run.log}), so its red on the mutant would prove nothing`;
 }
 
+/** Whether `held`, what a check's run on the tree as it is left, says nothing of the check: the host never ran it, or something ended it. */
+const unsaid = (held) => Boolean(held) && (held.unrun === true || checkEnded(held.why));
+
+/** The run of check `e` in place, as written, as `baselines` asks for it. */
+const askHere = (session, e, label) => ({ run: runHere(e.test, session.tree, session.log(label), { wrap: false }) });
+
 /**
  * Each distinct check of `entries` once, on the tree as it is, before any mutant is written: `{ base }`,
- * a map from each check to `unmutated`'s answer, or `{ stopped }` once a signal is held or ended a run.
+ * a map from each check to null when it is green, else `{ why }`, why its entries read no verdict, or
+ * `{ stopped }` once a signal is held or ended a run. A run that says nothing of the check is no answer
+ * for its other entries: the next one that names it asks again, and what that run says holds for all.
+ * `ask(e, label)` runs the check of `e` where it belongs, in place unless the caller says otherwise, and
+ * returns `{ run }`, with `lost` set when the host never ran it, or `{ stopped }`.
  */
-async function baselines(session, entries, signalled) {
+async function baselines(session, entries, signalled, ask = (e, label) => askHere(session, e, label)) {
   const base = new Map();
+  let runs = 0;
   for (const e of entries) {
-    if (!e.check || e.refused || base.has(e.test)) continue;
+    if (!e.check || e.refused || (base.has(e.test) && !unsaid(base.get(e.test)))) continue;
     const signal = await signalled(session);
     if (signal) return { stopped: signal };
-    const run = runHere(e.test, session.tree, session.log(`unmutated-${base.size + 1}`), { wrap: false });
+    runs += 1;
+    const { run, lost, stopped } = ask(e, `unmutated-${runs}`);
+    if (stopped) return { stopped };
+    if (lost) {
+      base.set(e.test, { why: lost, unrun: true });
+      continue;
+    }
     if (run.signal) return { stopped: `the unmutated run of ${e.test} ended on ${run.signal}, so the batch stopped` };
-    base.set(e.test, unmutated(run));
+    const why = unmutated(run);
+    base.set(e.test, why && { why });
   }
   return { base };
 }
 
-/** Why a check entry reads no verdict before its mutant runs, or null. */
-const unproven = (base, e) => (e.check ? e.refused || base.get(e.test) || null : null);
+/** Why a check entry reads no verdict before its mutant runs, as its verdict's `why` and `unrun`, or null. */
+const unproven = (base, e) => (e.refused ? { why: e.refused } : (e.check && base.get(e.test)) || null);
 
 /** Why a test that is red before any mistake gives its mutant no verdict. */
 const redThere = (run) => `the test is red on the tree as it is (exit ${run.code} -> ${run.log}), so its red on the mutant would prove nothing`;
@@ -106,4 +128,4 @@ function leaveUnrun(hs, e, red) {
   return red.signal ? { stopped: `the run of ${e.test} on the tree as it is ended on ${red.signal}, so the batch stopped` } : {};
 }
 
-module.exports = { CHECK_HOW, CHECK_READ, baselines, checkEnded, leaveUnrun, placed, redAsIs, redThere, unproven };
+module.exports = { CHECK_HOW, CHECK_READ, EXIT_READ, askHere, baselines, checkEnded, leaveUnrun, placed, redAsIs, redThere, unproven, unsaid };
