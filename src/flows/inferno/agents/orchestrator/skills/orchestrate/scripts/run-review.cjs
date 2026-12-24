@@ -52,6 +52,7 @@ const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cj
 const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { guardLines } = require('./run-test-changes.cjs');
+const { resolvedLines } = require('./run-fold-hand.cjs');
 
 const { builtBy, hostActor, nextStep } = ladder;
 
@@ -165,7 +166,11 @@ function lensDispatch(tree, context, which, span, proof) {
   const spec = path.relative(tree, specFile);
   const brief = path.join(lib.SPECS_DIR, 'intents', intent.id, 'brief.md');
   const ranged = rangeLines(tree, context, which, range, paths, gone);
-  const lines = [...ranged.lines, ...goneLine(gone)];
+  const lines = [
+    ...ranged.lines,
+    ...goneLine(gone),
+    ...resolvedLines(tree, start, resolveBase(config, intent, tree), [...paths, ...itemFiles(context)]),
+  ];
   const copy = reviewerCopy(tree, config, copyName(item.id, which));
   const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
   const payload = { agent, model, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };

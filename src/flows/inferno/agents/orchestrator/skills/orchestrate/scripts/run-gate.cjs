@@ -91,18 +91,19 @@ function foldBase(tree, base) {
   if (refs.length === 0) refs.push(base);
   for (const ref of refs) {
     if (lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) === null) {
-      const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
+      const conflicts = lib.gitLines(tree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=U'], { tolerate: true });
       if (conflicts.length === 0) {
         refuseDirt(foldBlockers(tree, ref), `refusing to fold ${ref} into ${branch} over uncommitted files git will not merge across (one its commits change, or a staged one)`,
           'Commit or discard them, or wait until the work that writes them is committed, then run the step again.');
         throw new RunError(`merging ${ref} into ${branch} failed with no conflicted file; run git merge ${ref} in ${tree} to see why, ` +
           'fix that, then run the step again.', 'FOLD_FAILED');
       }
-      throw new RunError(
+      // The refusal shows ten, and carries them all for the calls integrate adds (run-fold-hand.cjs).
+      throw Object.assign(new RunError(
         `conflict folding ${ref} into ${branch}: ${conflicts.slice(0, 10).join(', ')}. ` +
           'Resolve them in the worktree so both sides\' goals survive, commit, then run the step again.',
         'FOLD_CONFLICT'
-      );
+      ), { conflicts });
     }
   }
   return lib.git(tree, ['rev-parse', 'HEAD']) === before ? [] : [`folded ${base} into ${branch}`];
