@@ -1,7 +1,15 @@
 'use strict';
 
 /**
- * Where `run.cjs verify-item` runs an item's own check, its `finalize_check` (run-item-proof.cjs).
+ * Which checks `run.cjs verify-item` runs and where: an item's own, its `finalize_check`, and the
+ * host's `verification.item_checks` its change reaches (run-item-proof.cjs).
+ *
+ * An entry of `verification.item_checks` names `paths`, globs, and a `check`, which runs at every
+ * verify-item whose change holds a path they match, one outside the item's ownership too, since the
+ * item changed it. A host guard that knows what it covers then runs before the item commits, an item
+ * without a `finalize_check` included, and `["**"]` with one command of the host's own leaves the
+ * choice to that command. The added checks run after the items' own and as they do, each command
+ * once, for every item of the call: a red one is every item's red.
  *
  * Without `verification.run` each check runs in the tree through lib.runShell, as it always did:
  * no host session and no refused reading, whatever else the config sets.
@@ -29,14 +37,29 @@ const { checkRounds, closeLeft } = require('./run-check-session.cjs');
 const { readRun } = require('./run-check-refused.cjs');
 const { commandOf, wrapperOf } = require('./run-mutate-host.cjs');
 const { proving } = require('./run-real-app-prove.cjs');
+const { itemChecks } = require('./run-config-gates.cjs');
 
 /** What `log` holds from byte `from` on: every run, here or in a session, writes its log. */
 const readFrom = (log, from) => fs.readFileSync(log).subarray(from).toString('utf8');
 
 /**
- * Run each of `checks`, `[{ item, check }]`, in `tree`, its log `verify-<item>-<stamp>.log` in the
+ * The checks of one verify-item in the order they run, `{ item, check }` for each item's own, then
+ * `{ item, check, paths, items }` for each `verification.item_checks` entry that matches a path of
+ * `touched`, the change under proof, whose command no check before it runs: `items` every item of
+ * the call, and `item` a name of its own, which no item id is, since a check's log and its place in
+ * a session go by that name.
+ */
+function checksOf(config, items, touched) {
+  const own = items.filter((entry) => entry.spec.manifest.finalize_check).map((entry) => ({ item: entry.id, check: entry.spec.manifest.finalize_check }));
+  const added = itemChecks(config).map((entry, at) => ({ ...entry, item: `item_checks-${at + 1}`, items: items.map((one) => one.id) }))
+    .filter((entry) => touched.some((file) => lib.matchesAny(file, entry.paths)));
+  return [...own, ...added].filter((one, at, all) => !one.paths || all.findIndex((other) => other.check === one.check) === at);
+}
+
+/**
+ * Run each of `checks` (`checksOf`) in `tree`, its log `verify-<item>-<stamp>.log` in the
  * tree's folder (run-state-dir.cjs). Returns `runs`,
- * one per check in order, `{ item, command, run, output, line }`: `command` the check as it ran,
+ * one per check in order, `{ item, items, command, run, output, line }`: `command` the check as it ran,
  * `run` as the shell returned it, `output` what that run wrote to its log, and `line` the refusal
  * line of a check the wrapper refused twice, else null; `left`, the lines of closing the sessions
  * a killed run left, to print first; and `notes`, the lines a session's close left.
@@ -46,34 +69,66 @@ function runItemChecks(tree, config, checks) {
   const logOf = (item) => path.join(folder, `verify-${item}-${lib.stamp()}.log`);
   const wrapper = wrapperOf(config.verification);
   if (!wrapper) {
-    const runs = checks.map(({ item, check }) => {
+    const runs = checks.map(({ item, check, items }) => {
       const log = logOf(item);
-      return { item, command: check, run: lib.runShell(check, tree, log), output: readFrom(log, 0), line: null };
+      return { item, items, command: check, run: lib.runShell(check, tree, log), output: readFrom(log, 0), line: null };
     });
     return { runs, left: [], notes: [] };
   }
   const left = closeLeft(tree);
   const dir = path.join(folder, `verify-${lib.stamp()}`);
-  const checked = checkRounds(tree, config, dir, (step) => checks.map(({ item, check }) => step(item, (shell) => {
+  const checked = checkRounds(tree, config, dir, (step) => checks.map(({ item, check, items }) => step(item, (shell) => {
     const command = commandOf({ run: wrapper }, tree, check);
     const log = logOf(item);
     const read = readRun(config, shell, command, tree, log, { wrap: false, ...(command === check ? {} : { test: check }) });
-    return { item, command, run: read.run, output: readFrom(log, read.from), line: read.line, result: read.line ? 'refused' : 'ran' };
+    return { item, items, command, run: read.run, output: readFrom(log, read.from), line: read.line, result: read.line ? 'refused' : 'ran' };
   })));
   return { runs: checked.value, left, notes: checked.notes };
+}
+
+/**
+ * What verify-item prints and records of its checks `ran` (`runItemChecks`) for the items `ids`: the
+ * lines, `checks` and `commands` as its payload and its proof hold them, an added check under the
+ * `items` it ran for, and whether one was red. `summarize(output)` gives the `counts` and `tail` recorded.
+ */
+function reportChecks(ids, ran, summarize) {
+  const told = { out: [], checks: [], commands: [], failed: false };
+  const tell = ({ item, items, command, run, output, line }) => {
+    const of = items ? { items } : { item };
+    told.checks.push({ ...of, ...run, command });
+    if (line) {
+      told.out.push(`NO VERDICT ${command} -> ${run.log}`, line);
+      return;
+    }
+    told.commands.push({ ...of, command, exit: run.code, seconds: run.seconds, ...summarize(output), log: run.log });
+    told.out.push(run.code === 0 ? `PASS ${run.seconds}s ${command}` : `FAIL ${run.seconds}s ${command} -> ${run.log}`);
+    if (run.code !== 0) {
+      told.out.push(...lib.tail(run.log, 5));
+      told.failed = true;
+    }
+  };
+  for (const id of ids) {
+    const own = ran.runs.find((one) => one.item === id);
+    if (own) tell(own);
+    else told.out.push(`PASS ${id} carries no finalize_check`);
+  }
+  ran.runs.filter((one) => one.items).forEach(tell);
+  told.out.push(...ran.notes);
+  return told;
 }
 
 /**
  * What the checks of one verify-item read, for its mark in the tree (run-busy.cjs): the whole tree
  * when `files`, the item's diff, holds a journey the real-app run builds the app for, else each
  * check's `finalize_scopes` entry, or the item's own files, which its proof is held to, for a check
- * without one.
+ * without one, and for one of `checks` the host added, the paths it is for.
  */
-function checksRead(config, items, files, own) {
+function checksRead(config, items, files, own, checks = []) {
   const host = proving(config);
   if (host && files.some((file) => lib.matchesAny(file, host.globs))) return null;
   const scopes = (config.verification && config.verification.finalize_scopes) || {};
-  return [...new Set(items.flatMap((entry) => scopes[entry.spec.manifest.finalize_check] || own))];
+  return [...new Set([...items.flatMap((entry) => scopes[entry.spec.manifest.finalize_check] || own),
+    ...checks.filter((one) => one.paths).flatMap((one) => scopes[one.check] || one.paths)])];
 }
 
-module.exports = { checksRead, runItemChecks };
+module.exports = { checksOf, checksRead, reportChecks, runItemChecks };

@@ -254,6 +254,10 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [[["a1:7", "b2"], "20"], `${path} wait-agent a1:7 b2 --minutes 20`],
       [[["a1"]], `${path} wait-agent a1`],
     ],
+    verifyItemCheapCall: [
+      [["/w", ["a-one"]], `run.cjs verify-item a-one --no-prove --detach --tree /w${tail}, then ${path} verify-item a-one --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"]], `run.cjs verify-item --items a-one,a-two --no-prove --detach --tree /w${tail}, then ${path} verify-item --items a-one,a-two --wait --tree /w${tail}`],
+    ],
     intentReviewCall: [[["/w"], `run.cjs review --tree /w${tail}`]],
     intentRecordCall: [[["/w"], `run.cjs review --reviewer <agent-id> --tree /w${tail}`]],
     recordStartCall: [
