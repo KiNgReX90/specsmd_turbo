@@ -34,6 +34,7 @@ const dirt = require('./run-dirt.cjs');
 const { checkRounds, closeLeft } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
+const rerun = require('./run-gate-rerun.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 
 const { RunError } = lib;
@@ -273,6 +274,12 @@ function checkAndLand(tree, options, initial) {
   // The tester cases the branch changes the truth of are edited or answered before any command runs.
   const stale = cases.refusal(tree, config, `${since || gate.mergeBase(tree, base)}..HEAD`);
   if (stale) return red([...lead, ...stale.out]);
+  // An integrate on the code a command it runs was red on runs that red again: with its cause, or the line that says it records none.
+  const codeHash = lib.codeTreeHash(tree);
+  const step = { name: 'integrate', commands: [...commands.filter(runs), ...(selection && selection.command ? [selection.command] : [])], ids, since: options.since };
+  const again = rerun.rerunOf(tree, config, options, codeHash, step);
+  lead.push(...again.out);
+  const settle = (verdict) => rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, ...verdict }).notes;
 
   // Every command runs, red or not, and one red result names every failure. Stopping at the
   // first failure cost one orchestrator round trip and one builder correction per failing
@@ -296,6 +303,7 @@ function checkAndLand(tree, options, initial) {
       ...gate.describe(results),
       ...checked.notes,
       `${failures.length} of ${commands.length} integrate command(s) failed; send every failure above to the builder in one correction.`,
+      ...settle({ failed: failures }),
     ]);
   }
   const unrun = noVerdict(results, checked, lead, ids, options, { tree, branch, folded, total: commands.length });
@@ -311,7 +319,7 @@ function checkAndLand(tree, options, initial) {
   if (checked.value.e2e) {
     results.push(checked.value.e2e);
     out.push(...gate.describe(results.slice(-1)));
-    if (checked.value.e2e.result === 'fail') return red([...out, ...checked.notes]);
+    if (checked.value.e2e.result === 'fail') return red([...out, ...checked.notes, ...settle({ failed: checked.value.e2e })]);
   } else if (selection) {
     out.push(`SKIP e2e (${selection.reason})`);
   }
@@ -321,6 +329,7 @@ function checkAndLand(tree, options, initial) {
       JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition) {
     return red([...out, 'the code changed while integrate ran. Re-run integrate.']);
   }
+  out.push(...settle({ green: true }));
 
   if (ids.length === 0) {
     return { exit: 0, payload: { ok: true, tree, branch, items: [], folded: folded.length > 0, results }, out };

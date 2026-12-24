@@ -1,28 +1,31 @@
 'use strict';
 
 /**
- * A finalize command red on one gate and run again by the next gate on the same code. The second
- * gate used to be a new run nothing tied to the red one, and why it ran lived only in what the gate
- * agent reported; the red run's log went with the branch's cache folder at ship.
+ * A command red in one integrate or gate and run again by the next one on the same code. The second
+ * step used to be a new run nothing tied to the red one, and why it ran lived only in what the agent
+ * that ran it reported; the red run's log went with the branch's cache folder at ship.
  *
- * Every gate whose finalize commands reached a verdict writes it into the branch's cache folder
- * (`gate-verdict.json`): green, or red on a command, with the code tree hash taken past its fold and
- * the red command's log. A gate killed mid-run, refused before a command ran, given no verdict by
- * the host's wrapper (run-check-refused.cjs) or whose code moved while it ran writes none, so the
- * verdict before it stands; a red lane has its own accept (run-lanes-intermittent.cjs). The next
- * gate is a rerun when that verdict is red on the hash it has now: a fix, or a fold that brought a
- * change, makes the code new and the gate no rerun.
+ * Every integrate and gate whose commands reached a verdict writes it into the branch's cache folder
+ * (`gate-verdict.json`), one verdict for both, since a command both lists hold has one proof: the
+ * code tree hash taken past the fold, and each red command with its log and the hash of the inputs it
+ * was red on, its own scope as its proof is keyed. A step killed mid-run, refused before a command
+ * ran, given no verdict by the host's wrapper (run-check-refused.cjs) or whose code moved while it
+ * ran writes none, so the verdict before it stands; a red lane has its own accept
+ * (run-lanes-intermittent.cjs). The next step is a rerun when a command it runs is red there on what
+ * it reads now: a fix, or a fold that brought it a change, the host's config among them when its
+ * scope names it, makes the command's run a new one. A red from before reds held their inputs is
+ * read by the code tree hash.
  *
- * A rerun takes `--cause "<why>" --by <who>`; any other gate refuses them, and the cap a lane accept
+ * A rerun takes `--cause "<why>" --by <who>`; any other step refuses them, and the cap a lane accept
  * has refuses them once the base holds two of the command since a commit named its fix. Without
- * them it runs and says what its green loses. A red rerun keeps the red verdict, adding its own red,
- * so the gate after it is a rerun again. A green one writes its cause beside the proof each red
- * command's green minted (`<proof>.rerun`), bound to that proof and the branch: it lives as long as
- * that green, which a commit outside a scoped command's scope keeps and one inside it replaces. Every
- * gate that reads that green shows the cause, and ship reads it from there, never from the operator's
- * words at ship time. Whether a gate is a rerun stays decided by the code tree hash. The record
- * ends once the merge commit that carries its line is written, so no later branch of the same name
- * that reads the same green ships it twice.
+ * them it runs and says what its green loses. A red rerun keeps the reds that stood, adding its own,
+ * so the step after it is a rerun again. A green one clears the reds of the commands it ran and keeps
+ * every other: a red only integrate runs outlives a green gate. It writes its cause beside the proof
+ * each red command's green minted (`<proof>.rerun`), bound to that proof and the branch: it lives as
+ * long as that green, which a commit outside a scoped command's scope keeps and one inside it
+ * replaces. Every step that ends green shows the causes that stand, and ship reads them from there,
+ * never from the operator's words at ship time. The record ends once the merge commit that carries
+ * its line is written, so no later branch of the same name that reads the same green ships it twice.
  *
  * No reader of the flow takes a test name from a log, so the command stands in for the tests its
  * red log names, under its name (run-lanes-intermittent.cjs `commandName`): the rest after the
@@ -42,10 +45,11 @@ const { stateDir } = require('./run-state-dir.cjs');
 const jobs = require('./run-jobs.cjs');
 const proofs = require('./run-proofs.cjs');
 const slot = require('./run-slot.cjs');
+const { readTree } = require('./run-tree-read.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { commandName, repeats, rerunLine } = require('./run-lanes-intermittent.cjs');
-const { gateCauseCall, gateStartCall } = require('./run-call.cjs');
+const { gateCauseCall, gateStartCall, integrateAgainCall, integrateCauseCall } = require('./run-call.cjs');
 
 const { RunError } = lib;
 const VERDICT = 'gate-verdict.json';
@@ -56,50 +60,75 @@ const NOT_KEPT = 'not kept: gone before ship';
 const GATE_USAGE = 'usage: node run.cjs gate [--detach] [--supersede] --cause "<why>" --by <who> [--tree <dir>] [--config <file>]: ' +
   'both filled, on a gate run again on the code a finalize command was red on; never with --wait, --lane, --lanes-only or --test, ' +
   'since the cap counts the command by its name';
+const INTEGRATE_USAGE = 'usage: node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --cause "<why>" --by <who> [--tree <dir>] [--config <file>]: ' +
+  'both filled, on an integrate run again on the code a command of it was red on; never with --test, since the cap counts the command by its name';
+
+/** What each step that takes a cause says of itself: `ids` and `since` are the landing an integrate was called for. */
+const STEPS = {
+  gate: {
+    usage: GATE_USAGE,
+    none: (tree) => `no finalize command was red on the last gate of ${lib.currentBranch(tree)} on this code, so there is no cause to record: ` +
+      `run the gate without --cause, ${gateStartCall(tree)}`,
+    again: 'run the gate again with its cause',
+    red: (tree) => `if this red is not this branch's work, gate the same code again with its cause: ${gateCauseCall(tree)}`,
+  },
+  integrate: {
+    usage: INTEGRATE_USAGE,
+    none: (tree, { ids, since }) => `no integrate command was red on this code of ${lib.currentBranch(tree)}, so there is no cause to record: ` +
+      `run integrate without --cause, ${integrateAgainCall(tree, ids, since)}`,
+    again: 'run integrate again with its cause',
+    red: (tree, { ids, since }) => `if this red is not this branch's work, integrate the same code again with its cause: ${integrateCauseCall(tree, ids, since)}`,
+  },
+};
 
 const filled = (text) => typeof text === 'string' && text.trim().length > 0;
 const branchFile = (tree, name) => path.join(stateDir(tree), name);
 const save = (file, value) => atomicWrite(file, `${JSON.stringify(value)}\n`);
 
-/** Refuse a cause on any step but the gate, and a gate's cause without its signer or beside a call that runs no finalize command. */
+/** Refuse a cause on any step but integrate and the gate, and theirs without its signer or beside a call that runs no command of the step. */
 function causeUsage(command, options) {
-  if (command !== 'gate') {
+  if (!Object.hasOwn(STEPS, command)) {
     if (options.cause === undefined) return;
-    throw new RunError(`${command} takes no --cause: only a gate run again on the code a finalize command was red on records one`, 'BAD_ARGS', 1);
+    throw new RunError(`${command} takes no --cause: only integrate or a gate run again on the code a command of it was red on records one`, 'BAD_ARGS', 1);
   }
   if (options.cause === undefined && options.by === undefined) return;
   if (filled(options.cause) && filled(options.by) && !options.wait && !options.lane && !options.lanes_only && !options.tests) return;
-  throw new RunError(GATE_USAGE, 'BAD_ARGS', 1);
+  throw new RunError(STEPS[command].usage, 'BAD_ARGS', 1);
 }
 
-/** The last verdict of this branch when it is red on a finalize command of the code `hash` names, else null. */
-function redOn(tree, hash) {
+/** The reds of this branch's verdict whose command reads in `reading` what it was red on; one that holds no inputs, on the code `hash` names. */
+function redOn(tree, config, selected, hash, reading) {
   const last = jobs.readJson(branchFile(tree, VERDICT));
-  return last && last.hash === hash && Array.isArray(last.reds) ? last : null;
+  const reads = (command) => proofs.commandProof(tree, config, selected, command, undefined, reading).hash;
+  return (last && Array.isArray(last.reds) ? last.reds : []).filter((red) => (red.hash ? red.hash === reads(red.command) : last.hash === hash));
 }
+
+/** The gate as a step: it runs every finalize command. */
+const gateStep = (config) => ({ name: 'gate', commands: config.verification.finalize });
 
 /**
- * Past the fold and before any command runs: whether this gate runs the last verdict's red again,
- * with the cause it records or the line that says it records none. A cause on a gate that is no
- * rerun is refused, and so is one the base holds the limit for, since its run would be wasted.
+ * Past the fold and before any command runs: whether this step, the gate or integrate as `step`
+ * (`name`, the `commands` it runs, and an integrate's landing) runs a standing red again, with the
+ * cause it records or the line that says it records none. A cause on a step that is no rerun is
+ * refused, and so is one the base holds the limit for, since its run would be wasted. The `reading`
+ * of the tree rides along, so `settle` asks what stood on this code whatever was written meanwhile.
  */
-function rerunOf(tree, config, options, hash) {
-  const last = redOn(tree, hash);
-  if (!last && options.cause !== undefined) {
-    throw new RunError(`no finalize command was red on the last gate of ${lib.currentBranch(tree)} on this code, so there is no cause to record: ` +
-      `run the gate without --cause, ${gateStartCall(tree)}`, 'NO_RERUN');
-  }
-  if (!last) return { out: [] };
-  const commands = last.reds.map((red) => red.command);
+function rerunOf(tree, config, options, hash, step = gateStep(config)) {
+  const { none, again } = STEPS[step.name];
+  const reading = readTree(tree, config);
+  const reds = redOn(tree, config, options.config, hash, reading).filter((red) => step.commands.includes(red.command));
+  if (reds.length === 0 && options.cause !== undefined) throw new RunError(none(tree, step), 'NO_RERUN');
+  if (reds.length === 0) return { step, reading, out: [] };
+  const commands = reds.map((red) => red.command);
   if (options.cause === undefined) {
-    return { out: [`no --cause on a rerun of the red ${commands.join(', ')} on unchanged code: its green records no cause, and ship writes no exception line`] };
+    return { step, reading, out: [`no --cause on a rerun of the red ${commands.join(', ')} on unchanged code: its green records no cause, and ship writes no exception line`] };
   }
   const cause = options.cause.trim();
   const by = options.by.trim();
   const name = (command) => commandName(config, command, tree);
-  const earlier = repeats(tree, resolveBase(config, null, tree), commands.map(name), 'run the gate again with its cause', name);
+  const earlier = repeats(tree, resolveBase(config, null, tree), commands.map(name), again, name);
   const said = commands.map((command) => `rerun of the red ${command} on unchanged code, cause by ${by}: ${JSON.stringify(cause)}`);
-  return { reds: last.reds, cause, by, out: [...said, ...earlier] };
+  return { step, reading, reds, cause, by, out: [...said, ...earlier] };
 }
 
 /** A queued gate --detach leaves its cause, or none, for the start at the head, which a --wait makes. */
@@ -125,28 +154,40 @@ function detachRerun(tree, config, options) {
 const recordFile = (tree, config, selected, command) => `${proofs.commandProof(tree, config, selected, command).file}${RECORD}`;
 
 /**
- * Each finalize command's rerun record beside its proof as it stands, from this tree's folder, where the
- * red it ran again sits: the causes the greens it reads hold. A branch name alone is HEAD in every detached tree.
+ * Each rerun record beside a proof that stands, of a finalize or an integrate command or of integrate's
+ * browser step, whose command only its landing knows, in that order: the causes the greens hold. Only
+ * the records from this tree's folder, where the red each ran again sits; a branch name alone is HEAD
+ * in every detached tree.
  */
 function heldReruns(tree, config, selected) {
   const folder = stateDir(tree);
-  return config.verification.finalize
-    .map((command) => jobs.readJson(recordFile(tree, config, selected, command)))
-    .filter((record) => record && path.dirname(record.dir) === folder);
+  const greens = path.join(lib.cacheDir(tree), 'green-commands');
+  const names = fs.existsSync(greens) ? fs.readdirSync(greens).filter((name) => name.endsWith(RECORD)) : [];
+  const { finalize = [], integrate = [] } = config.verification || {};
+  const listed = [...finalize, ...integrate];
+  const place = (record) => (listed.includes(record.command) ? listed.indexOf(record.command) : listed.length);
+  return names.map((name) => ({ name, record: jobs.readJson(path.join(greens, name)) }))
+    .filter(({ record }) => record && path.dirname(record.dir) === folder)
+    .filter(({ name, record }) => path.basename(recordFile(tree, config, selected, record.command)) === name)
+    .map(({ record }) => record).sort((a, b) => place(a) - place(b));
 }
 
 /**
- * After the commands: write the verdict this gate reached, a red one keeping the reds the verdict
- * before it held on the same code, and for a green rerun with a cause its record beside each red
- * command's proof. Returns the lines that ride in the result and what a green result carries.
+ * After the commands of the step `again` was read for: write the verdict it reached, a red one, on
+ * the result or the results `failed` names, beside the other reds that stand, a green one without the
+ * reds of its own commands, and for a green rerun with a cause its record beside each red command's
+ * proof. A result whose inputs moved is no red. Returns the lines that ride in the result and what a
+ * green result carries.
  */
 function settle(tree, config, selected, again, { hash, dir, failed, green }) {
   const file = branchFile(tree, VERDICT);
-  if (failed && !failed.moved) {
-    const before = redOn(tree, hash);
-    const kept = before ? before.reds.filter((red) => red.command !== failed.command) : [];
-    save(file, { hash, reds: [...kept, { command: failed.command, dir, log: failed.log }] });
-    return { notes: [`if this red is not this branch's work, gate the same code again with its cause: ${gateCauseCall(tree)}`], payload: {} };
+  const { step, reading } = again;
+  const standing = (own) => redOn(tree, config, selected, hash, reading).filter((red) => !own.includes(red.command));
+  const reds = [failed || []].flat().filter((entry) => !entry.moved);
+  if (reds.length > 0) {
+    const kept = standing(reds.map((entry) => entry.command));
+    save(file, { hash, reds: [...kept, ...reds.map((entry) => ({ command: entry.command, dir, log: entry.log, hash: entry.hash }))] });
+    return { notes: [STEPS[step.name].red(tree, step)], payload: {} };
   }
   if (!green) return { notes: [], payload: {} };
   const branch = lib.currentBranch(tree);
@@ -155,7 +196,8 @@ function settle(tree, config, selected, again, { hash, dir, failed, green }) {
       hash, branch, command: red.command, tests: [commandName(config, red.command, tree)], cause: again.cause, by: again.by, run: path.basename(red.dir), dir: red.dir, log: red.log, stamp: new Date().toISOString(),
     });
   }
-  save(file, { hash });
+  const kept = standing(step.commands);
+  save(file, kept.length > 0 ? { hash, reds: kept } : { hash });
   const held = heldReruns(tree, config, selected);
   return {
     notes: held.map((record) => `RERUN ${record.command}: red in ${record.run}, cause by ${record.by}: ${JSON.stringify(record.cause)}`),

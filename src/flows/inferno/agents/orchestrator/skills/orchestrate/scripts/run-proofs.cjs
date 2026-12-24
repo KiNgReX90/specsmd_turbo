@@ -12,9 +12,10 @@ const DEFAULT_CONFIG = `${lib.SPECS_DIR}/config.yaml`;
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
 /**
- * Hash the effective code contents under a command's globs. With `exact`, the scope is a list
- * of literal paths instead, which is how an item review binds exactly the files it read: a
- * glob without a slash would match the same name in every folder. A file `options.skip`
+ * Hash the effective code contents under a command's globs, a ledger path only where one of them
+ * names it (`takes`). With `exact`, the scope is a list of literal paths instead and never holds a
+ * ledger path, which is how an item review binds exactly the files it read: a glob without a
+ * slash would match the same name in every folder. A file `options.skip`
  * returns true for is left out, which is how the intent review leaves out a kb the base synced.
  * With `options.ref` it hashes that commit as committed, with no working-tree file on top, and
  * with `options.reading` the tree as that reading holds it (run-tree-read.cjs), not as it stands now.
@@ -154,7 +155,9 @@ function movedRun(command, log, seconds, paths, when, ...lines) {
  * leave the old success standing. `shell` runs the command as lib.runShell does, which a host
  * session replaces (run-check-session.cjs); the proof is keyed the same either way. A run that
  * exits non-zero with the host's `verification.refused` line in what it wrote is `refused`: the
- * wrapper ran nothing, so it is no verdict and no failure (run-check-refused.cjs).
+ * wrapper ran nothing, so it is no verdict and no failure (run-check-refused.cjs). A failure
+ * carries the `hash` of the inputs it was red on, by which a later step knows it runs that red
+ * again (run-gate-rerun.cjs).
  *
  * Which bytes a command read depends on where it ran. Here it read the tree while it ran, so a path
  * of its scope that differs or was written between its start and its end, its bytes back or not,
@@ -183,7 +186,7 @@ function runCommand(tree, config, selected, command, log, force = false, shell =
   }
   const { run, line } = readRun(config, shell, command, tree, log);
   if (line) return { command, result: 'refused', seconds: run.seconds, log: run.log, line };
-  if (run.code !== 0) return { command, result: 'fail', seconds: run.seconds, log: run.log };
+  if (run.code !== 0) return { command, result: 'fail', seconds: run.seconds, log: run.log, hash: proof.hash };
   if (!copy) {
     const now = lib.readConfig(tree, selected);
     const after = readTree(tree, now);
