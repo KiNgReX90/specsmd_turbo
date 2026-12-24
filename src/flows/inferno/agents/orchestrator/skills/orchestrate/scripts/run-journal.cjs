@@ -202,6 +202,19 @@ function watch(command, log) {
   };
 }
 
+/**
+ * Keep the checks of this process, a group of a step (run-check-group.cjs), in the list returned here:
+ * it writes no line of its own, and the step takes them over with `adopt`, for the line of its call.
+ */
+function part(tree, options) {
+  open = { at: { tree }, options, checks: [] };
+  return open.checks;
+}
+
+function adopt(checks) {
+  if (open) open.checks.push(...checks);
+}
+
 /** Refuse a `verification.waited` this runner cannot use, naming the file. */
 function validateWaited(verification, file) {
   const value = verification.waited;
@@ -217,4 +230,4 @@ function validateWaited(verification, file) {
   if (regex.test('')) throw bad('a regex that an empty line does not match, or every line reads as a wait');
 }
 
-module.exports = { CAP_BYTES, answered, append, begin, end, jobEnv, runsWith, validateWaited, watch };
+module.exports = { CAP_BYTES, adopt, answered, append, begin, end, jobEnv, part, runsWith, validateWaited, watch };

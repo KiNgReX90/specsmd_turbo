@@ -47,6 +47,10 @@ const KEEPS_OUT = {
   ship: ['record', 'mutate'],
 };
 
+/** The processes that are this step: this one, and for a group of a step (run-check-group.cjs) the step that started it. */
+const own = new Set([process.pid]);
+const partOf = (pid) => own.add(pid);
+
 /** Whether the running step `step` keeps the call `call` out of its tree. */
 const keepsOut = (step, call) => KEEPS_OUT[step].includes(call);
 
@@ -105,7 +109,7 @@ const records = (tree) => named(tree, RECORD).map(jobs.readJson).filter((job) =>
   .map((job) => ({ step: 'record', items: job.item ? [job.item] : [], pid: job.pid, started: job.started }));
 
 /**
- * Every step that runs in the tree now, this process's own left out: `{ step, pid, started, items }`,
+ * Every step that runs in the tree now, this process's own and the one it is a part of left out: `{ step, pid, started, items }`,
  * with the `lane` it walks, `job` when a gate --wait waits on it, and `reads` when it marked what it
  * reads. A detached gate has both a job and a mark, and is one.
  */
@@ -116,7 +120,7 @@ function running(tree) {
     pid: job.pid, started: job.started, lane: job.lane, job: true,
   }));
   return [...records(tree), ...started, ...marked.filter((mark) => !started.some((job) => job.pid === mark.pid))]
-    .filter((entry) => entry.pid !== process.pid);
+    .filter((entry) => !own.has(entry.pid));
 }
 
 /** A running step for a line. */
@@ -176,4 +180,4 @@ function mutating(tree) {
   return journal && Number.isInteger(journal.pid) && journal.pid !== process.pid && alive(journal) ? journal : null;
 }
 
-module.exports = { KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, records, refuseBusy, refuseRacing, running, say };
+module.exports = { KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, partOf, records, refuseBusy, refuseRacing, running, say };

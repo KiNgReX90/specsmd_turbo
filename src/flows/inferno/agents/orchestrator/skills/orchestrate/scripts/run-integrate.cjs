@@ -31,7 +31,8 @@ const { owedReviews } = require('./run-review.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { landingSince, sinceCommit } = require('./run-since.cjs');
 const dirt = require('./run-dirt.cjs');
-const { checkRounds, closeLeft } = require('./run-check-session.cjs');
+const { runChecks } = require('./run-check-groups.cjs');
+const { closeLeft } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
@@ -294,14 +295,9 @@ function checkAndLand(tree, options, initial) {
   // With verification.session the commands it reaches run in one session of the host's wrapper,
   // closed before anything is reported; the browser step runs only after every command passed.
   // A check the wrapper ran nothing for runs once more in a fresh session (run-check-refused.cjs).
-  const checked = checkRounds(tree, config, dir, (check) => {
-    const ran = commands.map((command, index) => (runs(command)
-      ? check(index, (shell) => proofs.runCommand(tree, config, options.config, command, path.join(dir, `${index}.log`), false, shell, ids))
-      : { command, result: 'skip' }));
-    if (ran.some((entry) => entry.result === 'fail' || entry.result === 'refused') || !(selection && selection.command)) return { ran, e2e: null };
-    return { ran, e2e: check('e2e', (shell) => proofs.runCommand(tree, config, options.config, selection.command, path.join(dir, 'e2e.log'), false, shell, ids)) };
-  });
-  results.push(...checked.value.ran);
+  // The groups of verification.groups run side by side, and every red among them is named too.
+  const checked = runChecks(tree, config, { commands, runs, last: selection ? selection.command : null, selected: options.config, dir, landing: ids });
+  results.push(...checked.ran);
   const failures = results.filter((entry) => entry.result === 'fail');
   if (failures.length > 0) {
     return red([
@@ -322,10 +318,10 @@ function checkAndLand(tree, options, initial) {
     out.push(...gate.describe(results));
   }
 
-  if (checked.value.e2e) {
-    results.push(checked.value.e2e);
+  if (checked.last) {
+    results.push(checked.last);
     out.push(...gate.describe(results.slice(-1)));
-    if (checked.value.e2e.result === 'fail') return red([...out, ...checked.notes, ...settle({ failed: checked.value.e2e })]);
+    if (checked.last.result === 'fail') return red([...out, ...checked.notes, ...settle({ failed: checked.last })]);
   } else if (selection) {
     out.push(`SKIP e2e (${selection.reason})`);
   }
@@ -368,12 +364,12 @@ function failedLine(failures, total, again) {
  */
 function noVerdict(results, checked, lead, ids, options, { tree, branch, folded, total }) {
   if (checked.refused.length === 0) return null;
-  const all = checked.value.e2e ? [...results, checked.value.e2e] : results;
+  const all = checked.last ? [...results, checked.last] : results;
   return {
     exit: NO_VERDICT,
     payload: { ok: false, tree, branch, items: ids, folded: folded.length > 0, results: all, no_verdict: checked.refused.map((entry) => entry.command) },
     out: [...lead, ...gate.describe(all), ...checked.notes,
-      noVerdictLine('integrate', checked.refused.length, total + (checked.value.e2e ? 1 : 0), integrateAgainCall(tree, ids, options.since))],
+      noVerdictLine('integrate', checked.refused.length, total + (checked.last ? 1 : 0), integrateAgainCall(tree, ids, options.since))],
   };
 }
 

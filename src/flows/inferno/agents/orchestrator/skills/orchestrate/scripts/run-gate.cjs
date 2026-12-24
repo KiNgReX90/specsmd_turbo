@@ -22,7 +22,8 @@ const supersede = require('./run-supersede.cjs');
 const { foldBlockers, refuseDirt, scopeOf } = require('./run-dirt.cjs');
 const { withMarks } = require('./run-gate-marks.cjs');
 const { nameDirt } = require('./state-halt-notes.cjs');
-const { checkRounds, closeLeft } = require('./run-check-session.cjs');
+const { runChecks } = require('./run-check-groups.cjs');
+const { closeLeft } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
@@ -197,26 +198,20 @@ function gateNow(options) {
   // A failed command is red on its first failure: no rerun mints a proof. With
   // verification.session the commands it reaches share one host session, closed there too. A
   // command the host's wrapper ran nothing for runs once more in a fresh session, and is no
-  // verdict after a second refusal (run-check-refused.cjs).
-  const checked = checkRounds(tree, config, dir, (check) => {
-    const ran = [];
-    for (const [index, command] of commands.entries()) {
-      const result = check(index, (shell) => proofs.runCommand(tree, config, options.config, command, path.join(dir, `${index}.log`), Boolean(options.force), shell));
-      ran.push(result);
-      if (result.result === 'fail') return { ran, failed: result };
-    }
-    return { ran, failed: null };
-  });
-  const { ran: results, failed } = checked.value;
-  const moved = !failed && checked.refused.length === 0 &&
+  // verdict after a second refusal (run-check-refused.cjs). Groups that run side by side may each end red.
+  const checked = runChecks(tree, config, { commands, selected: options.config, dir, force: Boolean(options.force), stop: true });
+  const { ran: results } = checked;
+  const failures = results.filter((entry) => entry.result === 'fail');
+  const red = failures.length > 0;
+  const moved = !red && checked.refused.length === 0 &&
     (proofs.movedUnder(tree, config, options.config, { started }, results) || JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition);
   // The verdict on this code is the next gate's to read; its lines and the close's ride in the result, so a detached gate's --wait prints them.
-  const verdict = rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, failed, green: !failed && checked.refused.length === 0 && !moved });
+  const verdict = rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, failed: failures, green: !red && checked.refused.length === 0 && !moved });
   const notes = [...checked.notes, ...verdict.notes];
   const noted = notes.length > 0 ? { notes } : {};
-  if (failed) {
+  if (red) {
     const out = [...shown, ...describe(results), ...notes];
-    if (failed.moved) out.push('the code changed while the gate ran. Re-run the gate.');
+    if (failures.some((entry) => entry.moved)) out.push('the code changed while the gate ran. Re-run the gate.');
     return { exit: 2, payload: { ok: false, tree, branch, folded: folded.length > 0, results, ...noted }, out };
   }
   if (checked.refused.length > 0) {
