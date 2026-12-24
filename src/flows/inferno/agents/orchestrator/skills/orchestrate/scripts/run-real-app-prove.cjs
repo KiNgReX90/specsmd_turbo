@@ -139,21 +139,21 @@ function provesItem(tree, config, proof, owned) {
 
 /**
  * Why a proof read from the signed dispatches `attributed` is red whatever the prove says, or null: a
- * path one of them claimed is in `outside`, which a grant clears before the next proof, or one of
- * the `checks` failed. A path no dispatch claims, which no grant clears, and a switched-off line,
- * which may be a guard, stop nothing.
+ * path one of them claimed is in `outside`, which a grant clears before the next proof, one of
+ * the `checks` failed, or `mutes`, the lines that switch a test off, holds one. A path no dispatch
+ * claims, which no grant clears, stops nothing. A guard, which runs a new test on a machine that can,
+ * is no red at all (run-test-changes.cjs).
  *
  * This one predicate says which red stops the item: the proof keeps the answer as `void`, and
- * the clean record and the landing refuse on it and pass the other kind by name (run-prove-owed.cjs). A
- * switched-off line stops nothing only because no line yet tells a guard, which runs the test where it
- * can, from a mute, which runs it nowhere. Once verify-item tells the two apart, a mute stops here too.
+ * the clean record and the landing refuse on it and pass the other kind by name (run-prove-owed.cjs).
  */
-function voidedBy(attributed, outside, checks) {
+function voidedBy(attributed, outside, checks, mutes) {
   const beyond = outside.filter((file) => attributed.some((entry) => entry.changed.includes(file)));
   if (beyond.length > 0) return `${named(beyond)} ${beyond.length > 1 ? 'lie' : 'lies'} outside the item's dispatch`;
   const red = checks.filter((check) => check.code !== 0);
   // A check the host adds for a path (item_checks) names the items it ran for.
-  return red.length > 0 ? `the check of ${[...new Set(red.flatMap((check) => check.items || [check.item]))].join(', ')} failed` : null;
+  if (red.length > 0) return `the check of ${[...new Set(red.flatMap((check) => check.items || [check.item]))].join(', ')} failed`;
+  return mutes.length > 0 ? `a test is switched off at ${named(mutes.map(({ file, line }) => `${file}:${line}`))}` : null;
 }
 
 /**

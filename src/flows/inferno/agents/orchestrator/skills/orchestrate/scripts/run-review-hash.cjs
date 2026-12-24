@@ -30,6 +30,7 @@ const proofs = require('./run-proofs.cjs');
 const { blobs } = require('./run-real-app.cjs');
 const { casesConfig } = require('./run-cases.cjs');
 const { caseBlocks, namesId } = require('./run-cases-blocks.cjs');
+const { autoMerge } = require('./run-fold.cjs');
 
 /** The largest text read from history. A larger registry reads as unreadable, which re-owes. */
 const MAX_TEXT = 64 * 1024 * 1024;
@@ -152,14 +153,6 @@ function onBaseLine(scope, commit) {
     lib.gitLines(scope.tree, ['rev-list', '--first-parent', ref, '--not', `${commit}^@`], { tolerate: true }).includes(commit));
 }
 
-/** The tree a clean merge of both sides writes, and the paths it could not merge. */
-function autoMerge(tree, ours, theirs) {
-  const result = spawnSync('git', ['merge-tree', '-z', '--write-tree', '--name-only', '--no-messages', ours, theirs], { cwd: tree, encoding: 'utf8' });
-  if (result.status !== 0 && result.status !== 1) return null;
-  const [merged, ...conflicted] = result.stdout.split('\0').filter(Boolean);
-  return merged ? { merged, conflicted: new Set(conflicted) } : null;
-}
-
 /** Whether every change `commit` made to the listed files `changed` leaves the item's review standing. */
 function foreign(scope, commit, parents, changed) {
   const fold = parents.length === 2 && onBaseLine(scope, parents[1]);
@@ -248,4 +241,4 @@ function itemReviewCurrent(tree, context) {
     itemReviewCurrent(tree, { ...context, files: files.filter((file) => !lib.inStandards(file)) });
 }
 
-module.exports = { autoMerge, filesHash, foreignSince, itemReviewCurrent };
+module.exports = { filesHash, foreignSince, itemReviewCurrent };

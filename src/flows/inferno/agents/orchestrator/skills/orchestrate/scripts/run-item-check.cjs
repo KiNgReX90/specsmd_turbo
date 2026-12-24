@@ -11,6 +11,11 @@
  * choice to that command. The added checks run after the items' own and as they do, each command
  * once, for every item of the call: a red one is every item's red.
  *
+ * An item's own check whose `git grep` names a path that holds no file is not run (run-check-form.cjs).
+ * The plan lint asked the same of the plan, but a build may move or delete the path since, and the
+ * check would be green over nothing. It is the item's red, as a failed check is, and its line says that
+ * the spec's line needs correcting. A check of the host's own runs as the host wrote it.
+ *
  * Without `verification.run` each check runs in the tree through lib.runShell, as it always did:
  * no host session and no refused reading, whatever else the config sets.
  *
@@ -38,6 +43,7 @@ const { readRun } = require('./run-check-refused.cjs');
 const { commandOf, wrapperOf } = require('./run-mutate-host.cjs');
 const { proving } = require('./run-real-app-prove.cjs');
 const { itemChecks } = require('./run-config-gates.cjs');
+const { lostPaths } = require('./run-check-form.cjs');
 
 /** What `log` holds from byte `from` on: every run, here or in a session, writes its log. */
 const readFrom = (log, from) => fs.readFileSync(log).subarray(from).toString('utf8');
@@ -62,9 +68,19 @@ function checksOf(config, items, touched) {
  * one per check in order, `{ item, items, command, run, output, line }`: `command` the check as it ran,
  * `run` as the shell returned it, `output` what that run wrote to its log, and `line` the refusal
  * line of a check the wrapper refused twice, else null; `left`, the lines of closing the sessions
- * a killed run left, to print first; and `notes`, the lines a session's close left.
+ * a killed run left, to print first; and `notes`, the lines a session's close left. An item's own check
+ * with a lost path is not run: its `run` has no exit code and names the paths under `lost`.
  */
 function runItemChecks(tree, config, checks) {
+  const lost = new Map(checks.filter((one) => !one.items).map((one) => [one, lostPaths(tree, String(one.check))]).filter(([, paths]) => paths.length > 0));
+  const { runs, ...rest } = runChecks(tree, config, checks.filter((one) => !lost.has(one)));
+  const notRun = (one) => ({ item: one.item, command: one.check, output: '', line: null,
+    run: { code: null, signal: null, seconds: 0, log: null, lost: lost.get(one) } });
+  return { runs: checks.map((one) => (lost.has(one) ? notRun(one) : runs.shift())), ...rest };
+}
+
+/** The checks of `runItemChecks` that run, through the host's wrapper where it has one. */
+function runChecks(tree, config, checks) {
   const folder = stateDir(tree);
   const logOf = (item) => path.join(folder, `verify-${item}-${lib.stamp()}.log`);
   const wrapper = wrapperOf(config.verification);
@@ -86,6 +102,12 @@ function runItemChecks(tree, config, checks) {
   return { runs: checked.value, left, notes: checked.notes };
 }
 
+/** The line of an item's own check that was not run, since its `git grep` names `paths` that hold no file. */
+const lostLine = (item, paths) =>
+  `FAIL ${item}: its own finalize_check, not one of the host's verification.item_checks, has a git grep on ${paths.join(', ')}, where git reads no file, ` +
+  'so it was not run: it finds nothing there whatever the code says. The line in the item\'s spec needs correcting, not the build: name the path the code went to, ' +
+  'or write `test ! -e <path>` for a path that must be gone';
+
 /**
  * What verify-item prints and records of its checks `ran` (`runItemChecks`) for the items `ids`: the
  * lines, `checks` and `commands` as its payload and its proof hold them, an added check under the
@@ -98,6 +120,12 @@ function reportChecks(ids, ran, summarize) {
     told.checks.push({ ...of, ...run, command });
     if (line) {
       told.out.push(`NO VERDICT ${command} -> ${run.log}`, line);
+      return;
+    }
+    if (run.lost) {
+      told.commands.push({ ...of, command, exit: null, seconds: 0, counts: null, tail: [], log: null, lost: run.lost });
+      told.out.push(lostLine(item, run.lost));
+      told.failed = true;
       return;
     }
     told.commands.push({ ...of, command, exit: run.code, seconds: run.seconds, ...summarize(output), log: run.log });

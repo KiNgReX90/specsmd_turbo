@@ -80,7 +80,7 @@ test("a withdrawn survivor stops making the record fix, and the record says clea
   assert.deepEqual(runs(fixture), ["checks/a2.expect"], "only the new proposal ran");
   const kept = read(tree, INTENT_REVIEW);
   assert.doesNotMatch(kept, /mutant: a-one:2/, "no finding for the withdrawn mutant");
-  assert.match(kept, /^withdrawn:\n {2}- criterion: a-one:2\n(?:.*\n){4} {4}test: node checks\/has\.cjs checks\/two\.expect \.\.\/runs\.log\n {4}caught: no\n {4}reason: /m);
+  assert.match(kept, /^withdrawn:\n {2}- criterion: a-one:2\n {4}says: a2 reads two\n(?:.*\n){4} {4}test: node checks\/has\.cjs checks\/two\.expect \.\.\/runs\.log\n {4}caught: no\n {4}reason: /m);
   assert.doesNotMatch(kept.split("withdrawn:")[0], /two\.expect/, "the withdrawn mutant left mutants");
 });
 
@@ -103,7 +103,7 @@ test("a withdrawal of the intent reviewer's own survivor is carried over by ever
     assert.equal(next.code, 0, shown(next));
     assert.deepEqual(runs(fixture), []);
     const kept = read(tree, INTENT_REVIEW);
-    assert.match(kept, /^withdrawn:\n {2}- criterion: a-one:2\n(?:.*\n){4} {4}test: .*two\.expect/m);
+    assert.match(kept, /^withdrawn:\n {2}- criterion: a-one:2\n {4}says: a2 reads two\n(?:.*\n){4} {4}test: .*two\.expect/m);
     assert.equal(kept.split("    reason: ").length - 1, 1, "the withdrawal is held once");
   }
 });
@@ -224,6 +224,6 @@ test("a deferred survivor stops running, stays in the file with caught: no, and 
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual(runs(fixture), [], "neither the deferred survivor nor its owed item proposal ran");
   const kept = read(tree, INTENT_REVIEW);
-  assert.match(kept, /^deferred:\n {2}- criterion: a-one:2\n(?:.*\n){6} {4}mutant: a-one:2\n {4}find: "a2 = 2"\n {4}replace: "a2 = 8"\n {4}test: .*two\.expect.*\n {4}caught: no\n {4}to: first-update\.md\n/m);
+  assert.match(kept, /^deferred:\n {2}- criterion: a-one:2\n(?:.*\n){6} {4}mutant: a-one:2\n {4}says: a2 reads two\n {4}find: "a2 = 2"\n {4}replace: "a2 = 8"\n {4}test: .*two\.expect.*\n {4}caught: no\n {4}to: first-update\.md\n/m);
   assert.doesNotMatch(kept.split("deferred:")[0], /two\.expect/);
 });

@@ -97,14 +97,33 @@ function holdRead(tree, file, printed) {
 }
 
 /**
+ * Refuse the quality file `file` when it leaves out, under `standards`, a rule file its dispatch
+ * printed: a session or its script that shortens a dispatch on the way to the reviewer would else
+ * record that review like a whole one. `print` is the one the file was written from (`holdRead`); one
+ * noted without rule files asks for none.
+ */
+function holdStandards(tree, file, print) {
+  const named = readDoc(tree, file).standards || [];
+  const missing = ((print && print.standards) || []).filter((rule) => !named.includes(rule));
+  if (missing.length === 0) return;
+  throw bad(file, `standards leaves out ${missing.join(', ')}, which its dispatch printed over ${print.printed}: read each of them whole, ` +
+    'judge the change by it, and name every rule file you read under standards');
+}
+
+/**
  * The ranges the files the record signs were written from (`files`, the contract file at
- * `context.rel`), each file's `read` line held to those of its lens, in the order the dispatches
- * printed them. With no range noted for one of the lenses, every range noted since the last record.
+ * `context.rel`), each file's `read` line held to those of its lens and the quality file to the
+ * rule files its dispatch named, in the order the dispatches printed them. With no range noted for
+ * one of the lenses, every range noted since the last record.
  */
 function heldRanges(tree, context, files) {
   const { intent, item, rel } = context;
   const ranges = notedRanges(tree, intent.id, item.id);
-  const read = files.map((file) => holdRead(tree, file, ranges.filter((one) => one.lens === (file === rel ? 'contract' : 'quality'))));
+  const read = files.map((file) => {
+    const print = holdRead(tree, file, ranges.filter((one) => one.lens === (file === rel ? 'contract' : 'quality')));
+    if (file !== rel) holdStandards(tree, file, print);
+    return print;
+  });
   return read.every(Boolean) ? ranges.filter((one) => read.includes(one)) : ranges;
 }
 

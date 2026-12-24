@@ -57,10 +57,11 @@ function moveProblem(tree, intent, items, entry) {
   const [n, m] = [Number(from[2]), Number(to[2])];
   if (m < 1 || m > criteria.length) return `names criterion ${m}, and ${from[1]} has ${criteria.length} acceptance criteria`;
   if (m === n) return `moves ${entry.from} to itself`;
-  const under = recordedMutants(tree, intent, from[1]).filter((one) => names(one, { id: from[1], criteria }, n - 1, true));
+  // As recorded, so by the number alone: what an entry with says holds goes by its words.
+  const under = recordedMutants(tree, intent, from[1]).filter((one) => names({ ...one, says: undefined }, { id: from[1], criteria }, n - 1, true));
   if (under.length === 0) return `moves ${entry.from}, and the review of ${from[1]} recorded no mutant under ${n}`;
   if (under.every((one) => one.says !== undefined)) {
-    return `moves ${entry.from}, whose words the review of ${from[1]} checked when it recorded it; it holds the criterion it names`;
+    return `moves ${entry.from}, whose words the review of ${from[1]} checked when it recorded it; it holds the criterion they open`;
   }
   return saysProblem(from[1], criteria, m, entry.says);
 }
@@ -69,7 +70,7 @@ function moveProblem(tree, intent, items, entry) {
  * Before the intent review's record counts anything: hold each move the reviewer wrote to the
  * criterion it names, carry the last recorded review's moves into the pending file, and return
  * `rename`, which puts an entry an earlier intent review ran for a moved item mutant under the
- * number it was moved to. `order` is the intent review's key order.
+ * number and the words it was moved to. `order` is the intent review's key order.
  */
 function carryMoves(tree, rel, intent, items, order) {
   const doc = lib.parseYaml(fs.readFileSync(path.join(tree, rel), 'utf8'));
@@ -93,13 +94,13 @@ function carryMoves(tree, rel, intent, items, order) {
     const criteria = criteriaOf(tree, intent, item);
     return recordedMutants(tree, intent, item)
       .filter((one) => one.says === undefined && names(one, { id: item, criteria }, Number(n) - 1, true))
-      .map((one) => ({ was: { ...kept(one), criterion: `${item}:${n}` }, to: move.criterion }));
+      .map((one) => ({ was: { ...kept(one), criterion: `${item}:${n}` }, to: move }));
   });
   const sameWherever = (a, b) => sameMutant({ ...a, file: b.file }, b);
   return {
     rename: (list) => list.map((entry) => {
       const hit = renamed.find((one) => sameWherever(one.was, entry));
-      return hit ? { ...entry, criterion: hit.to } : entry;
+      return hit ? { ...entry, criterion: hit.to.criterion, says: hit.to.says } : entry;
     }),
   };
 }

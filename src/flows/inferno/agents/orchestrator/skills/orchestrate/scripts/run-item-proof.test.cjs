@@ -68,7 +68,7 @@ test('verify-item writes the proof: each command with its exit, seconds, counts 
     '--src-prefix=a/', '--dst-prefix=b/', proof.diff.from, 'HEAD', '--', 'a.cjs', 'a.test.cjs');
   assert.equal(proof.diff.sha256, createHash('sha256').update(`${committed}\n`).digest('hex'));
 
-  assert.deepEqual(proof.tests_changed, { modified: ['a.test.cjs'], deleted: [], switched_off: [] });
+  assert.deepEqual(proof.tests_changed, { modified: ['a.test.cjs'], deleted: [], switched_off: [], guarded: [] });
 });
 
 test('a runner the count parser does not know leaves the counts null and passes', (t) => {
@@ -124,7 +124,7 @@ test('a modified and a deleted existing test file are in tests_changed, and a ne
   const result = f.verify('a');
   assert.equal(result.code, 0, result.out);
   const proof = readItemProof(f.root, 'alpha', 'a');
-  assert.deepEqual(proof.tests_changed, { modified: ['kept.test.cjs'], deleted: ['old.test.cjs'], switched_off: [] });
+  assert.deepEqual(proof.tests_changed, { modified: ['kept.test.cjs'], deleted: ['old.test.cjs'], switched_off: [], guarded: [] });
   assert.deepEqual(proof.diff.paths, ['a.cjs', 'kept.test.cjs', 'old.test.cjs', 'spec/new.test.cjs']);
 });
 

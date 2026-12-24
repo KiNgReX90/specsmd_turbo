@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
+const { measuredBefore } = require('./run-measured-fixture.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
 
@@ -87,6 +88,7 @@ function fixture(t, items) {
   git(root, 'checkout', '-qb', 'intent');
   const cache = path.join(directory, 'cache');
   function callIn(env, ...args) {
+    measuredBefore(args, root, cache);
     // CLAUDE_BUILD_WRAPPED is claude-build's nested-call marker: a fake command runs as is and never queues on the machine-wide build lock.
     const result = spawnSync(process.execPath, [RUN, ...args, '--json'], {
       cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: cache, ...env }, timeout: 60000,
@@ -114,6 +116,7 @@ function fixture(t, items) {
     return { ...result, calls };
   }
   function human(...args) {
+    measuredBefore(args, root, cache);
     const result = spawnSync(process.execPath, [RUN, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: cache } });
     return { code: result.status, out: result.stdout + result.stderr };
   }
@@ -125,6 +128,7 @@ function fixture(t, items) {
   const startOverlapping = (...items) => loggedPast(root, cache, ...items);
   /** One call a line printed, run as printed through a shell from the project root, the runner named by its path. */
   function asPrinted(line) {
+    measuredBefore(line.split(' '), root, cache);
     const result = spawnSync('sh', ['-c', `node '${RUN}' ${line} --json`], { cwd: root, encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache } });
     let data = null;
     try { data = JSON.parse(result.stdout); } catch (error) { data = null; }

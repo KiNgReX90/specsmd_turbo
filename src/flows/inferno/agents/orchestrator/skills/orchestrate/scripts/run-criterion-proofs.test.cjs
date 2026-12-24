@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { CONFIG, git, run, write } = require("./review-fixture.cjs");
+const { CONFIG, git, nextReviewer, run, write } = require("./review-fixture.cjs");
 const { INTENT_REVIEW, proposal } = require("./run-review-mutants-fixture.cjs");
 const { FIRST_AND_THIRD, MARKED, SPEC, UNMARKED, aOne, intentReview, itemReviewed, planned, shown } = require("./run-criterion-marks-fixture.cjs");
 const lib = require("./run-lib.cjs");
@@ -50,7 +50,7 @@ function entry({ criterion = "a-one:2", proof = "external", where, evidence, at 
 
 const external = ({ rel, at }, where = `grep -q PASS ${rel}`) => entry({ where, evidence: rel, at });
 const reviewed = (...entries) => `${FIRST_AND_THIRD}criteria:\n${entries.join("")}`;
-const record = (fixture, tree) => run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+const record = (fixture, tree) => run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 const withExternal = (scope, except) => CONFIG.replace("review:\n", `review:\n  external:\n    scope: ${JSON.stringify(scope)}\n` +
   `${except ? `    except: ${JSON.stringify(except)}\n` : ""}`);
 
@@ -106,7 +106,7 @@ test("4. a mark added after the first review beside other work is late; in a com
   const refused = intentReview(late.fixture, late.tree, reviewed(external(lateWalk)));
 
   assert.equal(refused.code, 2, shown(refused));
-  assert.ok(refused.err.includes(`${OWES} "${EXTERNAL}" (its proof mark came after the item's first review, outside a commit of its spec alone).`),
+  assert.ok(refused.err.includes(`${OWES} "${EXTERNAL}" (its proof mark came after the item's first review, outside a commit of its intent's specs alone).`),
     shown(refused));
 
   const alone = planned(UNMARKED);

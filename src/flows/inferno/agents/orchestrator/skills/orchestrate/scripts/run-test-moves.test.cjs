@@ -79,7 +79,7 @@ test('a JavaScript test file moved with an edit keeps its switch-offs, and the l
   turn(f, [[JS_OLD, JS_NEW]], { [JS_NEW]: MOVED_JS, 'cards/balance.cjs': 'exports.refund = () => 0;\n' });
   const result = f.verify('a');
   assert.equal(result.code, 0, result.out);
-  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [JS_OLD], switched_off: [] });
+  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [JS_OLD], switched_off: [], guarded: [] });
 });
 
 test('a switch-off the move adds fails the item at its line, in the shape every switch-off has', (t) => {
@@ -118,7 +118,7 @@ test('a Rust test file moved with an edit keeps its #[ignore] on the same fn', (
   });
   const result = f.verify('a');
   assert.equal(result.code, 0, result.out);
-  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [RS_OLD], switched_off: [] });
+  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [RS_OLD], switched_off: [], guarded: [] });
 });
 
 test('a Rust move that adds an #[ignore], or puts one on another fn, fails at each such line', (t) => {
@@ -156,7 +156,7 @@ test('a move made without git, its new path untracked, reads as the same move', 
   f.accepted(dispatch, [JS_OLD, JS_NEW]);
   const result = f.verify('a');
   assert.equal(result.code, 0, result.out);
-  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [JS_OLD], switched_off: [] });
+  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [JS_OLD], switched_off: [], guarded: [] });
 });
 
 test('a file moved twice in the range reads against its first source', (t) => {
@@ -166,7 +166,7 @@ test('a file moved twice in the range reads against its first source', (t) => {
   turn(f, [[JS_NEW, 'wallet/card-balance.test.cjs']]);
   const result = f.verify('a');
   assert.equal(result.code, 0, result.out);
-  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [JS_OLD], switched_off: [] });
+  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [JS_OLD], switched_off: [], guarded: [] });
 });
 
 test('a copy whose source still stands is no move: each switch-off it carries is new', (t) => {
@@ -209,7 +209,7 @@ test('a test file deleted and another added that git does not pair read as befor
   const result = f.verify('a');
   assert.equal(result.code, 2, result.out);
   assert.deepEqual(result.data.tests_changed, {
-    modified: [], deleted: [JS_OLD], switched_off: [
+    modified: [], deleted: [JS_OLD], guarded: [], switched_off: [
       { file: JS_NEW, line: 6, text: "test('grows on a top-up', { skip: 'needs the ledger' }, () => {});" },
       { file: JS_NEW, line: 7, text: "test.skip('shrinks on a spend', () => {});" },
     ],
@@ -241,7 +241,7 @@ test('a host config that turns rename detection off or limits it low changes not
   });
   const result = f.verify('a');
   assert.equal(result.code, 0, result.out);
-  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [RS_OLD, refunds], switched_off: [] });
+  assert.deepEqual(result.data.tests_changed, { modified: [], deleted: [RS_OLD, refunds], switched_off: [], guarded: [] });
 });
 
 /**

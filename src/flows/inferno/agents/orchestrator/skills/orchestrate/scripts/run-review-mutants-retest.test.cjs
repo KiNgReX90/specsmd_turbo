@@ -89,7 +89,7 @@ test("a carried survivor given another test runs with it, reads caught yes and k
   assert.deepEqual(runs(fixture), ["checks/new.expect"], "only the survivor ran, with its new test");
   assert.match(result.out, /mutants: 1 ran, 1 caught, 0 survived/);
   const written = read(tree, INTENT_REVIEW);
-  assert.match(written, new RegExp(`criterion: a-one:2\\n(?:.*\\n){3} {4}replace: "a2 = 8"\\n {4}test: ${NEW_TEST}\\n {4}was: ${OLD_TEST}\\n {4}caught: yes\\n`));
+  assert.match(written, new RegExp(`criterion: a-one:2\\n {4}says: a2 reads two\\n(?:.*\\n){3} {4}replace: "a2 = 8"\\n {4}test: ${NEW_TEST}\\n {4}was: ${OLD_TEST}\\n {4}caught: yes\\n`));
   assert.doesNotMatch(written, /mutant: a-one:2/, "the survivor's finding is gone");
 
   write(tree, "docs/b.md", "a-two is done\n");

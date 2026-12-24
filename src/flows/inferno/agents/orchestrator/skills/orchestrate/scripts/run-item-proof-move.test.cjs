@@ -113,7 +113,7 @@ test('a moved test file reads as its old path deleted, as a move without git mv 
 
   const written = JSON.parse(fs.readFileSync(proofPath(f.root, 'alpha', 'a'), 'utf8'));
   assert.deepEqual(written.diff.paths, [OLD_TEST, NEW_TEST]);
-  assert.deepEqual(written.tests_changed, { modified: [], deleted: [OLD_TEST], switched_off: [] });
+  assert.deepEqual(written.tests_changed, { modified: [], deleted: [OLD_TEST], switched_off: [], guarded: [] });
   assert.equal(proofAtHead(f.root, 'alpha', 'a').state, 'current');
 });
 

@@ -6,7 +6,8 @@
  *
  * A review file is a delta when HEAD holds a recorded version of it, one that carries the commit
  * its review read. The range is `git diff --name-only <that commit>..HEAD`, which is the fix,
- * because INFERNO commits every correction. Each finding of the file being recorded is one of:
+ * because INFERNO commits every correction, and with it the files a merge in that range left to a
+ * person (`rangeFiles`). Each finding of the file being recorded is one of:
  *
  * - The runner's: it carries `mutant`, and the runner writes it again while that mutant survives.
  *   It is left alone.
@@ -31,7 +32,7 @@
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { carried, hunksOf } = require('./run-fold.cjs');
+const { carried, handFolds, hunksOf } = require('./run-fold.cjs');
 const { parseAddedLines } = require('./run-test-files.cjs');
 
 /** The fields that make a finding the one an earlier review held, per kind of review. */
@@ -74,10 +75,15 @@ function listedIn(docs) {
   return [...new Set(named.filter((file) => typeof file === 'string').map((file) => path.posix.normalize(file)))];
 }
 
-/** The files the range changed, or null when the commit the previous review read is not in this history. */
+/**
+ * The files the range changed, or null when the commit the previous review read is not in this history. A file
+ * a merge in the range left to a person is one of them, also where the resolution kept our side whole
+ * and the diff shows nothing: what it dropped is a change (run-fold-hand.cjs).
+ */
 function rangeFiles(tree, commit) {
   if (lib.git(tree, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], { tolerate: true }) === null) return null;
-  return lib.gitLines(tree, ['diff', '--name-only', `${commit}..HEAD`]);
+  const changed = lib.gitLines(tree, ['diff', '--name-only', `${commit}..HEAD`]);
+  return [...new Set([...changed, ...handFolds(tree, commit).flatMap(({ files }) => files)])];
 }
 
 /**

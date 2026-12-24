@@ -11,7 +11,7 @@
  */
 
 const lib = require('./run-lib.cjs');
-const { autoMerge } = require('./run-review-hash.cjs');
+const { autoMerge } = require('./run-fold.cjs');
 
 /** The paths a line names before it counts the rest. */
 const SHOWN = 10;
