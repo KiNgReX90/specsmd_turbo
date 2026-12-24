@@ -125,7 +125,7 @@ function startOneLane(tree, options, config, restored) {
   const gate = jobs.readJson(paths.job);
   refuseOneLane(tree, lane.name, gate, options.config || DEFAULT_CONFIG);
   const started = new Date().toISOString();
-  const job = lanes.startLane(tree, options, lane, lib.git(tree, ['rev-parse', 'HEAD']));
+  const job = lanes.startLane(tree, options, config, lane, lib.git(tree, ['rev-parse', 'HEAD']));
   if (!gate) lanesOnlyJob(tree, options, config, started, [lane.name]);
   else if (!(gate.lanes || []).includes(lane.name)) atomicWrite(paths.job, `${JSON.stringify({ ...gate, lanes: [...(gate.lanes || []), lane.name] })}\n`);
   return {

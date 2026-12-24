@@ -54,6 +54,7 @@ const { asideLines } = require('./run-review-aside.cjs');
 const { owedLine } = require('./run-after-ship.cjs');
 const { clearPlan } = require('./run-scan-rounds.cjs');
 const { removeCopies } = require('./run-review-copy.cjs');
+const { removeSides } = require('./run-side-tree.cjs');
 const { dispatchDirectory } = require('./run-snapshot.cjs');
 const { removeRecords } = require('./run-dispatch-cleanup.cjs');
 
@@ -196,7 +197,7 @@ function removeWorktree(primary, tree, branch, base, out, left, options, command
   if (command) left.push(`INFERNO_BRANCH=${branch} INFERNO_TREE=${tree} ${command} (in ${primary})`);
   const killed = stopOwnedProcesses(loadOwnership(tree), options.processTransport);
   if (killed.length > 0) out.push(`stopped ${killed.length} process(es) in the worktree`);
-  out.push(...removeCopies(tree));
+  out.push(...removeCopies(tree), ...removeSides(tree));
   // Named by the tree's real path, which is gone with the tree.
   const records = dispatchDirectory(tree);
   lib.git(primary, ['worktree', 'remove', tree]);
