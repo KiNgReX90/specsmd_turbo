@@ -19,6 +19,7 @@
  * - The planner writes the marks, checks and edges the runner reads, and the oracle has one route and no
  *   harder one above it.
  * - No role that runs commands waits past its own return.
+ * - Each wizard says what the runner does with the keys of a host's checks.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -411,5 +412,26 @@ describe('a subagent never waits past its own return', () => {
 
   it.each([...CLAUDE_BUILDERS, 'codex/skills/specsmd-inferno-builder/references/procedure.md'])('%s hands on the Case-words line and leaves the case as it is', (rel) => {
     expect(read(rel)).toContain('A stale case that only shares a removed label\'s words is not reworded: put the `Case-words:` line the check printed in `notes`');
+  });
+});
+
+describe('each host\'s wizard names the keys a host sets for its checks', () => {
+  it.each([
+    'commands/inferno-config.md',
+    'codex/skills/specsmd-inferno-config/references/procedure.md',
+  ])('%s says what the runner does with each', (rel) => {
+    const text = read(rel);
+    for (const key of ['verification.item_checks', 'verification.groups']) expect(text.split(`\`${key}\``), key).toHaveLength(2);
+    for (const words of [
+      'run for every item whose change reaches one of its paths',
+      'side by side after every command no group names',
+      'whose commands also get `INFERNO_GROUP`',
+      'an entry of its own with `reseal: "true"`, apart from the files it seals',
+      'an entry may read `exit: true` in place of that line',
+      'last, not beside a failed check or a path its dispatch claimed outside the ownership',
+      'the item\'s clean record and its landing wait for it',
+      '`INFERNO_SINCE` holds the commit the item\'s work starts from',
+      'default for an intent that names no `base_branch` of its own',
+    ]) expect(text, words).toContain(words);
   });
 });
