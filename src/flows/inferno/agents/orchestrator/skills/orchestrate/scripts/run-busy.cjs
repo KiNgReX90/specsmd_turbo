@@ -14,7 +14,13 @@
  * in the foreground and a verify-item have none, so `begin` writes a mark of the process beside
  * those, one file per process since two integrates may run in one tree, with what its checks read,
  * and `end` removes it. A mark whose process is gone is of a killed run: it counts for nothing and
- * the next look removes it.
+ * the next look removes it. A mark is written whole under a name of its own and then named, so a look
+ * never reads half of one, and that name goes the same way when its writer was killed.
+ *
+ * A step looks for a record before it starts, and an integrate and a gate then fold their base, which
+ * may fetch for seconds, before they mark the tree. So `begin` looks once more, after the mark. A
+ * record looks for marks once its job file stands, just before it plants (run-mutant-runs.cjs), so
+ * whichever of the two comes second sees the other.
  *
  * A dispatch is never refused beside a running check: with one check that reads the whole tree a
  * refusal would put builders and integrates one after another. Its log says which run it meets
@@ -28,7 +34,8 @@ const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const { alive, journalPath, owner } = require('./run-mutate-journal.cjs');
-const { gateWaitCall } = require('./run-call.cjs');
+const { gateWaitCall, recordWaitCall } = require('./run-call.cjs');
+const { atomicWrite } = require('./state-store.cjs');
 
 /** Per step that runs in a tree, the calls it keeps out. A `record` call is one that has a mutant to run. */
 const KEEPS_OUT = {
@@ -42,18 +49,19 @@ const KEEPS_OUT = {
 /** Whether the running step `step` keeps the call `call` out of its tree. */
 const keepsOut = (step, call) => KEEPS_OUT[step].includes(call);
 
-const MARK = /^(integrate|gate|verify-item)-run-\d+\.json$/;
+/** A mark, or the temporary name `atomicWrite` gives one before it stands: the pid that wrote it, and what follows the mark's name. */
+const MARK = /^(?:integrate|gate|verify-item)-run-(\d+)\.json(\..+\.tmp)?$/;
 const RECORD = /^review-.+-job\.json$/;
 const markFile = (tree, step) => path.join(stateDir(tree), `${step}-run-${process.pid}.json`);
 
 /**
  * Mark the tree as read by this process until `end`: `step`, the items it is for, and `reads`, the
- * globs its checks read, null for the whole tree.
+ * globs its checks read, null for the whole tree. A record that started since the step looked refuses
+ * it here, in the same words; the step's own way out removes the mark.
  */
 function begin(tree, step, { items = [], reads = null } = {}) {
-  const file = markFile(tree, step);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify({ step, ...owner(), started: new Date().toISOString(), items, reads })}\n`);
+  atomicWrite(markFile(tree, step), `${JSON.stringify({ step, ...owner(), started: new Date().toISOString(), items, reads })}\n`);
+  refuseRacing(tree);
 }
 
 /** Remove this process's mark of `step`, on every exit of the step. */
@@ -67,14 +75,28 @@ function named(tree, pattern) {
   return fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => pattern.test(name)).map((name) => path.join(dir, name)) : [];
 }
 
-/** The marks of the steps that run now; one a killed run left is removed. */
+/** Whether no process has the pid; one that took it since reads as there, and its end is waited for. */
+function gone(pid) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error.code === 'ESRCH';
+  }
+}
+
+/**
+ * The marks of the steps that run now; what a killed run left is removed, half written or whole. A
+ * file that reads as no mark while the process in its name lives is that process's to finish or remove.
+ */
 function marks(tree) {
-  return named(tree, MARK).map((file) => {
-    const mark = jobs.readJson(file);
-    if (mark && alive(mark)) return mark;
-    fs.rmSync(file, { force: true });
-    return null;
-  }).filter(Boolean);
+  return named(tree, MARK).flatMap((file) => {
+    const [, pid, temporary] = MARK.exec(path.basename(file));
+    const mark = temporary ? null : jobs.readJson(file);
+    if (mark && alive(mark)) return [mark];
+    if (mark || gone(Number(pid))) fs.rmSync(file, { force: true });
+    return [];
+  });
 }
 
 /** The record jobs that run in the tree now. */
@@ -101,6 +123,15 @@ function say({ step, items, lane, pid, started }) {
   const of = items.length > 0 ? ` of ${items.join(', ')}` : '';
   const what = { record: items.length > 0 ? `a record${of}` : 'a record of the intent review', gate: 'a gate', lane: `the ${lane} lane`, integrate: `an integrate${of}`, 'verify-item': `a verify-item${of}` };
   return `${what[step]} (pid ${pid}, started ${started})`;
+}
+
+/** Refuse, with the wait on it, a call that would race the record job running in `tree`. */
+function refuseRacing(tree) {
+  const job = running(tree).find((entry) => entry.step === 'record');
+  if (!job) return;
+  const [id] = job.items;
+  throw new lib.RunError(`a record of ${id ? `item ${id}` : 'the intent review'} is running in this tree (pid ${job.pid}, started ${job.started}); ` +
+    `wait for it: ${recordWaitCall(tree, id)}`, 'RECORD_RUNNING');
 }
 
 /** Refuse `call`, a record with a mutant to run or a mutate, while a step that keeps it out runs in the tree: what runs, and how to wait for it. */
@@ -144,4 +175,4 @@ function mutating(tree) {
   return journal && Number.isInteger(journal.pid) && journal.pid !== process.pid && alive(journal) ? journal : null;
 }
 
-module.exports = { KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, records, refuseBusy, running, say };
+module.exports = { KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, records, refuseBusy, refuseRacing, running, say };
