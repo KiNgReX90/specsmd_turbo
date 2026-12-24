@@ -93,12 +93,12 @@ function changedPaths(tree, from, editable) {
 }
 
 /**
- * Whether a review of the item owes the quality lens: its change since `fork` holds production
+ * Whether a review of the item owes the quality lens: its change since `start` holds production
  * code, or the lens read it before, so the lens re-reads its own findings in every delta, a
  * clean one too, since the fix is production code only this lens judges for soundness.
  */
-function qualityOwed(tree, context, fork) {
-  return qualityLens(context.item.kind, changedPaths(tree, fork, itemFiles(context))) ||
+function qualityOwed(tree, context, start) {
+  return qualityLens(context.item.kind, changedPaths(tree, start, itemFiles(context))) ||
     fs.existsSync(path.join(tree, context.qualityRel));
 }
 
@@ -184,16 +184,16 @@ function dispatchedLenses(tree, intentId, itemId) {
  * The refusal of a record that waits on a lens, or null when every lens the dispatch printed
  * (`context.dispatched`) has written its file since. Nothing reaches the ledger before. The
  * refusal names each missing file and its dispatch again, through `dispatch(lens, span)`, over the
- * range that dispatch read: the fix since the review on record, else the item from `fork()`. The
+ * range that dispatch read: the fix since the review on record, else the item from `start()`. The
  * range sent again is noted beside the first, since its reviewer may read either.
  */
-function lensesWaiting(tree, context, { fork, dispatch }) {
+function lensesWaiting(tree, context, { start, dispatch }) {
   const { item, rel, qualityRel, dispatched } = context;
   const fileOf = (lens) => (lens === 'quality' ? qualityRel : rel);
   const missing = dispatched.filter((lens) => !context.isPending(fileOf(lens)));
   if (missing.length === 0) return null;
   const recorded = item.review ? [rel, qualityRel].map((file) => previousReview(tree, file)).filter(Boolean) : [];
-  let span = { from: fork(), paths: itemFiles(context) };
+  let span = { from: start(), paths: itemFiles(context) };
   if (recorded.length > 0) {
     const from = recorded[0].commit.trim();
     const listed = recorded.flatMap((doc) => (Array.isArray(doc.files) ? doc.files : []));
