@@ -1,6 +1,6 @@
 # Codex INFERNO orchestration procedure
 
-This procedure adapts the canonical INFERNO lifecycle to Codex. The canonical scripts, templates, state and work-item formats remain the source of truth.
+The canonical scripts, templates, state and work-item formats are the source of truth.
 
 ## Paths and invariants
 
@@ -15,27 +15,25 @@ This procedure adapts the canonical INFERNO lifecycle to Codex. The canonical sc
 
 Do not read `.specsmd/inferno/memory-bank.yaml` and never edit a canonical flow resource during a run. Read applicable `AGENTS.md` instructions before work and again in a nested scope.
 
-The session's main thread is the orchestrator: it owns interactive intent selection and then the selected run, on the session's own model and effort. Builders never commit, update state, spawn nested agents or choose extra work. One intent uses one dedicated worktree; never create per-item worktrees.
+Builders never commit, update state, spawn nested agents or choose extra work. One intent uses one dedicated worktree; never create per-item worktrees.
 
 ## Phase A: discovery and selection
 
 Complete this phase before claiming anything.
 
 1. Confirm state exists. If it does not, tell the user to plan with `$specsmd-inferno-planner` and stop.
-2. Read state and scan all work-item specs with `rg --files .specs-inferno/intents`.
-3. In the same batch run `run.cjs select --config .specs-inferno/config.codex.yaml`: it prints the claimable intents, the blocked ones with their unmet prerequisites, and the running, busy, parked and recoverable ones.
-4. Report intent-level dependency cycles. Run the teardown each `leftover` line prints before the menu. The scripts print their own refusals; report one, never work around it.
-5. A user-named intent passes the same prerequisite gate; naming it never bypasses dependencies.
-6. For a named `in_progress` intent, a live process or a branch advancing since this session began is running elsewhere, a stale branch or worktree without a process is recoverable, and a stale claim with neither can be reclaimed.
-7. If no intent was named, render a numbered menu: for one entry ask for yes or no, for several ask for the number. Show running and blocked intents for context, never offer them.
-8. Stop the turn and wait. Never auto-select, and never claim, create a worktree or dispatch before the user confirms.
-9. After confirmation, continue in this thread at Phase B with the selected intent id, the relevant user constraints and authorization, and whether recovery evidence was found. Never spawn a subagent to run Phase B in your place.
+2. Run `run.cjs select --config .specs-inferno/config.codex.yaml`: it prints the claimable intents, the blocked ones with their unmet prerequisites, and the running, busy, parked and recoverable ones.
+3. Report intent-level dependency cycles. Run the teardown each `leftover` line prints before the menu. The scripts print their own refusals; report one, never work around it.
+4. For a named `in_progress` intent follow the line `select` prints: `running` and `busy` are at work elsewhere, `recover` can be resumed.
+5. If no intent was named, render a numbered menu: for one entry ask for yes or no, for several ask for the number. Show running and blocked intents for context, never offer them.
+6. Stop the turn and wait for the answer.
+7. After confirmation, continue in this thread at Phase B.
 
 ## Phase B: activate and claim
 
-1. In one batched read, load the applicable `AGENTS.md` files, state, Codex config, every pending work-item spec for this intent, the halt flag, UTC time, the worktree list and branch status.
-2. Read configuration once. Missing keys use canonical behavior: `delivery.mode: auto-close` and the discovered build and full tests at the gate. `verification.finalize_scopes` narrows a gate command to the paths worth running it on, `worktree.bootstrap` runs in a fresh worktree, and `dispatch.constraints` is pasted verbatim into every dispatch.
-3. Validate every pending work item before creating a worktree with `run.cjs frontier <intent-id> --tree <path> --config .specs-inferno/config.codex.yaml`. It names the exact missing manifest field or graph defect; hand a manifest defect to the planner skill for a bounded repair and never claim or dispatch an invalid item. An `INVALID` line beside ready items names an unbuilt item whose diagnosis probe went stale: dispatch the ready items and repair that one.
+1. In one batched read, load every pending work-item spec for this intent, the halt flag, UTC time, the worktree list and branch status.
+2. Read configuration once. Missing keys use canonical behavior: `delivery.mode: auto-close` and the discovered build and full tests at the gate.
+3. Validate every pending work item before creating a worktree with `run.cjs frontier <intent-id> --tree <path> --config .specs-inferno/config.codex.yaml`. It names the exact missing manifest field or graph defect; hand a manifest defect to the planner skill for a bounded repair and never claim or dispatch an invalid item. An `INVALID` line beside ready items names an unbuilt item whose diagnosis probe went stale: dispatch the ready items and repair that one. A new item for the claimed intent goes through the planner skill in the run tree, its plan-lint and `scan --plan` run there too, and is committed on the run branch before `frontier`.
 4. For recovery, inspect the branch's commits and run:
 
    ```sh
@@ -43,7 +41,7 @@ Complete this phase before claiming anything.
    ```
 
    Integrate landed work the ledger lacks with `run.cjs integrate --item <item-id> --tree <path> --config .specs-inferno/config.codex.yaml`; never redispatch it.
-5. For a fresh or stale-claim run, claim on the default branch before the worktree with `run.cjs claim <intent-id> --config .specs-inferno/config.codex.yaml`: it records the claim and its branch and commits it.
+5. For a fresh or stale-claim run, claim before the worktree with `run.cjs claim <intent-id> --config .specs-inferno/config.codex.yaml`: it records the claim and its branch and commits it.
 6. Choose an explicit `<path>` inside the current writable roots, then create one clean worktree from that claim commit on branch `inferno-intent/<id>-<timestamp>` with `run.cjs worktree <intent-id> --config .specs-inferno/config.codex.yaml --path <path>`. An in-place run needs an explicit user override.
 
 If a fresh run is abandoned before any item integrates, run `run.cjs unclaim <intent-id> --config .specs-inferno/config.codex.yaml`. A halted run retains its claim.
@@ -66,11 +64,11 @@ Repeat until all items are completed or the run blocks or halts.
    - the item's `context` manifest and `ownership.editable` verbatim, and `design_contract` verbatim when present;
    - the exact verification command, as the whole verification budget;
    - `dispatch.constraints` pasted verbatim;
-   - every `standards` line `dispatch-log` prints, verbatim: the rule files under `.specs-inferno/standards/` that apply to the item's `ownership.editable`. A rule the item's own criterion asks to break is no fault of the builder: it goes to the oracle;
+   - every `standards` line `dispatch-log` prints, verbatim. A rule the item's own criterion asks to break is no fault of the builder: it goes to the oracle;
    - firewall files by name with the sanctioned alternative for each;
    - already-landed dependency outputs, semantics that must survive, deferred items and known hazards;
-   - every `drift` and `real-app` line from `run.cjs probes <item-id> --tree <path> --config .specs-inferno/config.codex.yaml`, run in the dispatching round and again after every base fold, and every `SLICE` line from `run.cjs scan --item <item-id> --tree <path> --config .specs-inferno/config.codex.yaml` and the collect it prints, run once per item, a `conflict` line sent to the planner once instead.
-   Pass pointers, not file bodies or broad search instructions. Never ask for residual risks: that slot is how a builder parks a defect it could have fixed.
+   - every line `dispatch-log` prints under `paste these`. It refuses a builder until `run.cjs probes <item-id> --tree <path> --config .specs-inferno/config.codex.yaml` ran, again after every base fold, and `run.cjs scan --item <item-id> --tree <path> --config .specs-inferno/config.codex.yaml` with the collect it prints, once per item. A `conflict` line goes to the planner once instead.
+   Pass pointers, not file bodies or broad search instructions. Never ask for residual risks, where a builder parks a defect.
 7. Use `wait_agent` until every dispatched builder returns, tracking each outstanding worker by id.
 
 ## Recovery
@@ -99,24 +97,24 @@ A single item returns the envelope in the builder procedure. Allowed statuses ar
 - Malformed output (empty, prose-only, missing keys) gets one `followup_task` with the result contract and the missing fields; a second malformed result blocks the run.
 - A blocked result beginning `tool_failure:` gets one evidence-based retry: a missing path located with `rg`, a fresh read for a stale edit fingerprint, or a bounded error line for a shell failure. A permission denial is answered once with the sandboxed form of the command; only a genuinely missing authorization goes to the user. A second failure blocks.
 - A blocked result whose failing line comes from the build wrapper (a run cap kill, a queue refusal) or from the sandbox (`EPERM`, a read-only path) is an environment failure and never a code defect: it goes to the oracle once with that line and what the tree holds, and its decision rides in one fresh dispatch or ends the item in two sentences. No such result waits for a person.
-- Every oracle ask carries two grades, each `high <clause>` or `low` with one line its `bears on` paths prove. `impact` is high for lost user `data`, weakened `security` or privacy, changed `money`, licensing or legal text, a changed public `contract` (schema, file format, API, CLI), or a `reach` past one item or intent; `complexity` for three or more `readings` defensible after measuring, a call across `subsystems`, an `earlier` decision on it blocked, rejected or repeated, or an `asker` on the oracle's own tier. Run `run.cjs dispatch-log <intent-id> --tier oracle --item <item-id> --impact "<grade>: <line>" --complexity "<grade>: <line>" --tree <path> --config .specs-inferno/config.codex.yaml` and spawn the agent it prints, both grades in the ask. An oracle `blocked` because the artifact does not settle the call holds that item, its question in `.specs-inferno/halt-notes/<item-id>.md`; then run recovery's `check`.
+- Every judgment call you cannot ground goes to the oracle, also when your own thread runs on its model and effort: the fresh context is what it adds. Run `run.cjs dispatch-log <intent-id> --tier oracle --item <item-id> --tree <path> --config .specs-inferno/config.codex.yaml` and spawn the agent it prints. The same question once more, after a `blocked` or an answer that did not hold, takes `--again <dispatch_id>`, another question about that item `--new "<what differs>"`. A third ask is refused: the question goes with both answers to the user, or to the session the host puts above this one, and the item is held, its question in `.specs-inferno/halt-notes/<item-id>.md`; then run recovery's `check`.
 - A normal blocked result stops dependent dispatch, preserves the worktree and reports the reason, changed files, failing command and next step. A halted one is not retried.
 - Preserve a halted item's partial edits and proceed to halt finalization.
 
 ## Serialized integration
 
-Run `run.cjs dispatch-log <intent-id> --item <item-id> --tier <tier> --agent <name> --tree <path> --config .specs-inferno/config.codex.yaml` right before each builder starts, `--items <a,b>` for a batch, keeping its `dispatch_id`. Run `run.cjs accept-dispatch <dispatch_id> --changed-paths '<changed_files as JSON>' --tree <path> --config .specs-inferno/config.codex.yaml` for each `ready` item before `verify-item`, then process the results one at a time.
+Run `run.cjs dispatch-log <intent-id> --item <item-id> --tier <tier> --agent <name> --tree <path> --config .specs-inferno/config.codex.yaml` right before each builder starts, `--items <a,b>` for a batch, keeping its `dispatch_id`. Log every correction, of a review or scan finding or a red integrate, with `--owns` naming the files its findings name and the tests that prove them; a first dispatch goes without. Run `run.cjs accept-dispatch <dispatch_id> --changed-paths '<changed_files as JSON>' --tree <path> --config .specs-inferno/config.codex.yaml` for each `ready` item before `verify-item`, then process the results one at a time.
 
-1. Reject noisy output. Review from the result block, `run.cjs verify-item <item-id> --tree <path> --config .specs-inferno/config.codex.yaml` and `git diff --stat`, and open a changed file only when one of those raises a question. Check `changed_files` against `ownership.editable`; accept an extra file only on evidence that the assigned change requires it.
+1. Reject noisy output. Review from the result block, `run.cjs verify-item <item-id> --detach --tree <path> --config .specs-inferno/config.codex.yaml`, then the same call with `--wait` until the exit is not 4, and `git diff --stat`, and open a changed file only when one of those raises a question. On a host with `real_app.prove`, an item that owns a path under `real_app.paths` takes `--no-prove` too: its reviews go first, and later calls print when the prove is owed. Grant a file outside the ownership only on evidence that the assigned change requires it.
 2. `verify-item` and `integrate` confirm the builder's checks; do not replay a focused check by hand. For a `design_contract`, require verification against the cited source. A note naming a defect the builder saw and left, a residual or a product call is postponed work: send it back with `followup_task`, and the minimal ownership extension granted with `run.cjs grant` on the correction's fresh `dispatch-log`, before integrating, never into the ledger, the report or the user's lap.
-3. Stage only that item's changed files and commit directly on the intent branch for `auto-close`. The commit message carries the builder's `cases:` value as its `Cases:` line, which integrate checks. The message's last paragraph holds the `Cases:` line and one `Item: <item-id>` line per item it lands. Then `run.cjs review --item <item-id> --tree <path> --config .specs-inferno/config.codex.yaml` prints the reviewer dispatch, plus the quality lens's for production code: spawn both in one turn (exit 3); after they write, run the printed `then` line with each reviewer's agent id: 0 clean or settled, 2 findings and the `next` builder, who fixes before you commit and review again. `next user` holds that item as its line says, its two sentences in `Needs you:`. To mark a criterion a reviewer named unreachable by any mutant, add its `(gate: <name>)` in one commit that changes that spec alone, then record the review again.
+3. Stage only that item's changed files and commit directly on the intent branch for `auto-close`. The commit message carries the builder's `cases:` value as its `Cases:` line, which integrate checks. The message's last paragraph holds the `Cases:` line and one `Item: <item-id>` line per item it lands. A `Case-words: <id> "<label>"` line, for a stale case that only shares a removed label's words, stands in that same paragraph. Then `run.cjs review --item <item-id> --tree <path> --config .specs-inferno/config.codex.yaml` prints the reviewer dispatch, plus the quality lens's for production code: spawn both in one turn (exit 3); after they write, run the printed `then` line with each reviewer's agent id: 0 clean or settled, 2 findings and the `next` builder, who fixes before you commit and review again. Every round takes a fresh reviewer; an earlier one gets back only its own refused file. `next user` holds that item as its line says, its two sentences in `Needs you:`. To mark a criterion a reviewer named unreachable by any mutant, add its `(gate: <name>)` in one commit that changes specs of its intent alone, then record the review again.
 4. Then run:
 
    ```sh
-   node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs integrate --item <item-id> --tree <path> --config .specs-inferno/config.codex.yaml
+   node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs integrate --item <item-id> --detach --tree <path> --config .specs-inferno/config.codex.yaml
    ```
 
-   Non-zero names the failing command, and every failure goes to the still-warm builder in one correction. Never mark an item completed by hand.
+   and the same call with `--wait` until the exit is not 4. Non-zero names the failing command, and every failure goes to the still-warm builder in one correction. Never mark an item completed by hand.
 5. For `merge-request`, commit the same exact paths on an item branch off the current intent head, push, open a non-blocking item-to-intent request, merge it serially and return to the intent branch. Without a forge, push and report the request details.
 6. For a batch, commit once and pass every id to one `integrate --items <a,b> --tree <path> --config .specs-inferno/config.codex.yaml`. Recompute the frontier immediately after.
 
@@ -130,11 +128,11 @@ On resume, read that note where `check` puts it, reconcile state from disk, and 
 
 Finalize automatically once no work remains.
 
-1. Fold the base branch into the intent branch first (`git fetch origin <base>` then `git merge --no-edit origin/<base>`), resolving any conflict there so both goals survive. Then `run.cjs review --tree <path> --config .specs-inferno/config.codex.yaml` reviews the intent cold: exit 3 prints the reviewer dispatch; 2 sends each finding to its owner item's builder, then review again. A finding the user puts after the release leaves through `state-transition.cjs defer-finding --intent <intent-id> --entry <n> --to <file> --reason <why> --config .specs-inferno/config.codex.yaml`: do what it prints. Gate that folded tree once: `run.cjs gate --detach --tree <path> --config .specs-inferno/config.codex.yaml`, then `run.cjs gate --wait --tree <path> --config .specs-inferno/config.codex.yaml`. That list is the gate and it runs once per intent. Run a work-item `finalize_check` only for a scoped invariant the list does not cover. A run tests a binary only through the configured lanes the gate starts and waits on; nothing else in a run builds a binary for testing or dispatches a tester. Non-zero blocks close. On a red integrate or gate whose cause is not the branch's work, run it again on the unchanged code with the `--cause` call it prints; ship writes that cause into the merge commit. Never de-parallelize the gate, regate to mask flake, or poll in a loop.
+1. Start `run.cjs gate --detach --early --tree <path> --config .specs-inferno/config.codex.yaml`: it folds the base, where you resolve any conflict so both goals survive, and checks beside the review. Meanwhile `run.cjs review --tree <path> --config .specs-inferno/config.codex.yaml` reviews the intent cold: exit 3 prints the reviewer dispatch; 2 sends each finding to its owner item's builder, then review again. A finding the user puts after the release leaves through `state-transition.cjs defer-finding --intent <intent-id> --entry <n> --to <file> --reason <why> --config .specs-inferno/config.codex.yaml`: do what it prints. Then gate: `run.cjs gate --detach --tree <path> --config .specs-inferno/config.codex.yaml`, then `run.cjs gate --wait --tree <path> --config .specs-inferno/config.codex.yaml`. A run tests a binary only through the configured lanes the gate starts and waits on; nothing else in a run builds a binary for testing or dispatches a tester. Non-zero blocks close. On a red integrate or gate whose cause is not the branch's work, run it again on the unchanged code with the `--cause` call it prints; ship writes that cause into the merge commit. Never de-parallelize the gate, regate to mask flake, or poll in a loop.
 
-   On exit 4, running or queued in the merge slot, call the same wait again. Exit 5, from integrate or the gate, is no verdict, since the host ran nothing twice: run the printed step again and send nothing to the builder.
+   On exit 4, running or queued in the merge slot, call the same wait again. Exit 5, from verify-item, integrate or the gate, is no verdict, since the host ran nothing twice or the job died: run the printed step again and send nothing to the builder.
 
-   A log line matching a lane's `red_line` turns the wait red at once, while the lane walks on. While a lane walks, a committed fix gates through `run.cjs gate --detach --supersede --tree <path> --config .specs-inferno/config.codex.yaml`.
+   A log line matching a lane's `red_line` turns the wait red at once, while the lane walks on. While a lane walks, a committed fix gates through `run.cjs gate --detach --supersede --tree <path> --config .specs-inferno/config.codex.yaml`. For a tree stacked on the intent ahead, give `--base <its head>` to scan, review and gate; a merge onto a base without that head owes the whole review again.
 
    A lane red passes only through the step `gate --wait` prints: an instrument red against a harness fix on the base branch, a product red the lane's `verdicts` prove intermittent.
 2. Run ledger reconciliation:
@@ -157,13 +155,13 @@ Finalize automatically once no work remains.
    ```
 
    Commit both as `specsmd(<intent-id>): close intent`, staging only the ledger, the archive and this intent's directory.
-4. Before delivery, run `run.cjs green --tree <path> --config .specs-inferno/config.codex.yaml` and require exit zero. In `auto-close`, resolve the primary working tree, verify it is on the base branch, then absorb the remote base and merge the intent branch from there, both merges with `--autostash`. Compare `HEAD^{tree}` on the base with the intent branch's tree: equal means the base holds the tree the gate passed, so push; unequal means the base moved, so fold it in, gate once more, merge and compare again. That loop is the only post-merge rerun. Once the push has landed, tear the worktree down:
+4. Before delivery, run `run.cjs green --tree <path> --config .specs-inferno/config.codex.yaml` and require exit zero. In `auto-close`, resolve the primary working tree, verify it is on the base branch, then absorb the remote base and merge the intent branch from there, both merges with `--autostash`. Compare `HEAD^{tree}` on the base with the intent branch's tree: equal means the base holds the tree the gate passed, so push; unequal means the base moved, so fold it in, gate once more, merge and compare again. Once the push has landed, tear the worktree down:
 
    ```sh
    node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs teardown --tree <worktree> --config .specs-inferno/config.codex.yaml
    ```
 
-   The intent is not finished while its worktree stands.
+   The intent is not finished while its worktree stands. An intent's own `base_branch` wins over `delivery.base_branch`; when the primary checkout is on another branch, `run.cjs ship <intent-id> --tree <path> --config .specs-inferno/config.codex.yaml` does this whole step on origin's copy of that base.
 5. In `merge-request`, keep the worktree and branch, push it, and open one intent-to-base request as the review gate, stopping only processes spawned in the worktree. Without a forge, report the head, base and title.
 6. Report the run in one shape. For an actually finished, verified and delivered intent the exact first line is `INTENT FINISHED {intent-id}`, with the full actual intent id substituted, emitted once and preserved verbatim. A blocked, halted, failed or delivery-pending intent, including one with an open merge request, uses `Intent HALTED <id>`, `Intent BLOCKED <id>`, `Intent FAILED <id>` or `Intent PENDING <id>` instead. Then a small block in plain language: what changed for the user of the product, what was verified, what shipped and its sha or why it did not, and only when something genuinely needs the user a last line starting `Needs you:`. No headers, no inventories, no process narration.
 

@@ -15,10 +15,11 @@
  * - The orchestrator gates a red that is not the branch's work again, on the same code, with the
  *   cause call the red gate prints.
  * - The orchestrator lands an item with one `Item:` trailer per item, beside its `Cases:` line.
+ * - The orchestrator starts each step, asks the oracle and logs each dispatch with the calls the runner takes.
  */
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import path from 'path';
 
 // src/ is the package root that vitest runs from.
@@ -235,5 +236,98 @@ describe('the orchestrator lands an item with its Item trailer', () => {
     expect(read(rel)).toContain(
       `The message's last paragraph holds the \`Cases:\` line and one \`Item: ${id}\` line per item it lands.`
     );
+  });
+});
+
+describe('the orchestrator takes each step the way the runner takes it', () => {
+  const CLAUDE = 'agents/orchestrator/agent.md';
+  const CODEX = 'codex/skills/specsmd-inferno/references/procedure.md';
+
+  /** A rule, and the words that carry it for Claude and for Codex; the same words on both where only one is given. */
+  const RULES: Array<[string, string, string?]> = [
+    ['a new item for the claimed intent goes through the planner, in the run tree',
+      'A new item for the claimed intent goes through the planner launcher in the run tree',
+      'A new item for the claimed intent goes through the planner skill in the run tree'],
+    ['a builder waits for the probes and the slice check of its items',
+      '`dispatch-log` refuses a builder until both ran for each of its items',
+      `It refuses a builder until \`run.cjs probes <item-id> --tree <path> ${CODEX_CONFIG}\` ran, again after every base fold`],
+    ['a correction owns the files its builder edits', 'with `--owns` naming the files its findings name and the tests that prove them'],
+    ['verify-item runs as a job and is waited on',
+      '`run.cjs verify-item {item-id} --tree {path} --detach` and then the same call with `--wait` until the exit is not 4',
+      `\`run.cjs verify-item <item-id> --detach --tree <path> ${CODEX_CONFIG}\`, then the same call with \`--wait\` until the exit is not 4`],
+    ['integrate runs as a job and is waited on',
+      'for a chain you dispatched as one, then the same call with `--wait` until the exit is not 4',
+      'and the same call with `--wait` until the exit is not 4'],
+    ['the first check of a real-app item leaves the prove out', 'an item that owns a path under `real_app.paths` takes `--no-prove` too'],
+    ['a Case-words line stands in the message\'s last paragraph',
+      'A `Case-words: <id> "<label>"` line, for a stale case that only shares a removed label\'s words, stands in that same paragraph.'],
+    ['every review round takes a fresh reviewer', 'Every round takes a fresh reviewer; an earlier one gets back only its own refused file.'],
+    ['a late gate mark comes in a commit of its intent\'s specs', 'in one commit that changes specs of its intent alone, then record the review again'],
+    ['exit 5 of verify-item is no verdict either', 'Exit 5, from verify-item, integrate or the gate, is no verdict'],
+    ['the oracle is asked for its fresh context', 'model and effort: the fresh context is what'],
+    ['the same question once more names the first ask, another one says what differs',
+      'takes `--again {dispatch_id}`, another question about that item `--new "{what differs}"`',
+      'takes `--again <dispatch_id>`, another question about that item `--new "<what differs>"`'],
+    ['a third ask goes to the user with both answers',
+      'When a third ask is refused, write the question with both answers to `.specs-inferno/halt-notes/{item-id}.md`',
+      'A third ask is refused: the question goes with both answers to the user'],
+    ['a stacked tree is read against the head it stands on',
+      'For a tree stacked on the intent ahead, give `--base {its head}` to scan, review and gate',
+      'For a tree stacked on the intent ahead, give `--base <its head>` to scan, review and gate'],
+    ['an intent\'s own base wins over the config', 'An intent\'s own `base_branch` wins over `delivery.base_branch`'],
+  ];
+
+  it.each(RULES)('%s, on both hosts', (_rule, claude, codex) => {
+    expect(read(CLAUDE)).toContain(claude);
+    expect(read(CODEX)).toContain(codex ?? claude);
+  });
+
+  it.each([
+    [CLAUDE, 'Start `run.cjs gate --tree {path} --detach --early`', 'Meanwhile `run.cjs review --tree {path}`'],
+    [CODEX, `Start \`run.cjs gate --detach --early --tree <path> ${CODEX_CONFIG}\``, `Meanwhile \`run.cjs review --tree <path> ${CODEX_CONFIG}\``],
+  ])('%s starts the gate\'s checks before the intent review and gates after it', (rel, early, review) => {
+    const step = read(rel).split('\n').find((line) => line.includes(early)) ?? '';
+    const gate = step.search(/`run\.cjs gate (?:--tree \{path\} --detach`|--detach --tree <path> )/);
+    expect(step.indexOf(review)).toBeGreaterThan(step.indexOf(early));
+    expect(gate).toBeGreaterThan(step.indexOf(review));
+  });
+
+  // Codex spawns by an agent type alone and waits with its own wait_agent, and its text has no room for the strike.
+  it.each([
+    ['a spawn is tied to its item', 'Each spawn\'s description opens with the `describe` line its dispatch printed'],
+    ['a resumed builder is waited on through the runner',
+      'After a message or a background start, wait with `run.cjs wait-agent {agent-id}:{line}`, the line from `--mark` before the message, again while it exits 4.'],
+    ['no wait reads the transcript', 'Never a pipe over the transcript.'],
+    ['a hand-back that wakes the thread needs no wait', 'Where the runtime wakes you at a hand-back, ending the turn is the wait.'],
+    ['a criterion whose limb went is struck and never deleted', 'strike that criterion in place, `~~<text>~~`, and never delete it'],
+    ['surfaces with sources of their own are not joined again', 'unless each surface has its own sources to read'],
+    ['the model and effort of an oracle ask are the printed ones', 'prints the agent, the model and the effort: pass both on the spawn'],
+  ])('%s, on Claude', (_rule, words) => {
+    expect(read(CLAUDE)).toContain(words);
+  });
+
+  it('the skill that indexes the runner names the jobs, the wait for a subagent and what exit 5 means', () => {
+    const skill = read('agents/orchestrator/skills/orchestrate/SKILL.md');
+    for (const words of [
+      '`--no-prove` leaves `real_app.prove` to the item\'s clean record; `--detach` and `--wait` as `gate` takes them',
+      '`wait-agent` (blocks until a subagent it names hands back, from the line `--mark` gave)',
+      '5 `verify-item`, `integrate` or the gate got no verdict',
+    ]) expect(skill).toContain(words);
+  });
+
+  it('the runner takes every call these texts name', () => {
+    for (const call of [
+      'node run.cjs verify-item <item-id> | --items <a,b> --detach [--tree <dir>]',
+      'node run.cjs verify-item <item-id> | --items <a,b> --wait ',
+      'node run.cjs verify-item <item-id> | --items <a,b> --no-prove [--tree <dir>]',
+      'node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --detach [--tree <dir>]',
+      'node run.cjs integrate [--item <id> | --items <a,b>] --wait ',
+      'node run.cjs gate --detach --early ',
+      '--agent <name> [--owns <a,b>]',
+      'node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] [--again <dispatch-id> | --new "<what differs>"]',
+      'node run.cjs wait-agent <agent-id>[:<line>] ',
+      'node run.cjs wait-agent --mark <agent-id>',
+      '--base <branch>   integrate, doubles, scan, review, gate, green, ship and teardown:',
+    ]) expect(USAGE).toContain(call);
   });
 });
