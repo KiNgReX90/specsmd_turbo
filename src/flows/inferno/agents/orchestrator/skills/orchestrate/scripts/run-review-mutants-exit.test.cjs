@@ -75,7 +75,7 @@ for (const [host, session, why, other] of [
   test(`a named check's mutant whose host is ${host} stays owed in the record, and the intent record runs it`, () => {
     const { fixture, tree, first } = reviewed(host, session);
     assert.equal(first.code, 0, shown(first));
-    assert.match(first.out, new RegExp(`^MUTANT 1 ${why}, so it stays owed to the intent review$`, "m"));
+    assert.match(first.out, new RegExp(`^MUTANT 1 ${why}, so it stays owed to the intent review only once this item records no more: its next record runs it$`, "m"));
     assert.deepEqual(caughtIn(tree), [undefined, other], "a test the wrapper refused too is owed beside it");
     wrapped(fixture);
     const closing = intentReview(fixture, tree);

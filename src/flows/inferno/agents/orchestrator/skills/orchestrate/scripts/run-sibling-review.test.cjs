@@ -9,9 +9,10 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { git, repo, run, write } = require("./review-fixture.cjs");
+const { STATE, git, repo, run, write } = require("./review-fixture.cjs");
 
 const REVIEW = ".specs-inferno/intents/alpha/reviews/a-one.yaml";
+const QUALITY = ".specs-inferno/intents/alpha/reviews/quality/a-one.yaml";
 const SHARED = "docs/b.md";
 const CLEAN = `item: a-one\nverdict: clean\nfiles: [src/a.ts, ${SHARED}]\n`;
 const fix = (severity) => `item: a-one
@@ -48,12 +49,15 @@ const verified = (host) => {
   return result;
 };
 
+/** The plan with a-two waiting on nothing, so its builder may start while a-one is not integrated. */
+const SIDE_BY_SIDE = STATE.replace("depends_on: [a-one]", "depends_on: []");
+
 /**
  * Item a-one, which owns the shared file beside a-two, built, proved, landed, and its first review
  * recorded from `body`, after `before` ran on the landed host.
  */
 function reviewed(body, code, before = () => {}) {
-  const fixture = repo({ editable: ["src/a.ts", SHARED] });
+  const fixture = repo({ state: SIDE_BY_SIDE, editable: ["src/a.ts", SHARED] });
   const host = { fixture, tree: fixture.root, at: (...args) => run(fixture, [...args, "--tree", fixture.root]) };
   turn(host, "a-one", { "src/a.ts": "export const a = 1; // built\n", [SHARED]: "docs\nby a-one\n" });
   verified(host);
@@ -90,8 +94,11 @@ function owedUntilReviewed(host, sibling, reason) {
   const refused = host.at("integrate", "--item", "a-one");
   assert.equal(refused.code, 3, refused.out + refused.err);
   assert.match(refused.err, /ERROR \[ITEM_REVIEW_OWED\]/);
+  // The item's own change holds production code, so the review owed is both lenses'.
+  assert.equal(payload.quality.write, QUALITY);
   write(host.tree, REVIEW, CLEAN);
-  const recorded = host.at("review", "--item", "a-one", "--reviewer", "rev-2");
+  write(host.tree, QUALITY, CLEAN);
+  const recorded = host.at("review", "--item", "a-one", "--reviewer", "rev-2", "--quality-reviewer", "rev-q");
   assert.equal(recorded.code, 0, recorded.out + recorded.err);
   const landed = host.at("integrate", "--item", "a-one");
   assert.equal(landed.code, 0, landed.out + landed.err);

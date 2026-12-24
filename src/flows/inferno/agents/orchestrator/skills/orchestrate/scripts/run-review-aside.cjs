@@ -1,12 +1,15 @@
 'use strict';
 
 /**
- * The two lists of an intent review whose entries are set aside.
+ * The two lists of an intent review whose entries are set aside, and the first of them in an item's delta review.
  *
  * `withdrawn` holds a mutant its reviewer proposed by mistake, such as one that changes a line no
  * test can read: the entry as it was recorded, its `says` included when it has one, plus `reason`. The intent reviewer writes it. The
  * runner stops running it and writes no finding for it, and it never counts for its criterion, so
  * a withdrawal never closes a gap: a clean review still needs another caught mutant or a checked pin.
+ * An item's delta review withdraws a mutant its last record holds the same way (itemWithdrawn), such as
+ * a survivor filed under a criterion whose command should not read its line: the item may go clean, and
+ * the intent review owes that criterion a caught mutant or a checked pin (run-mutant-coverage.cjs).
  *
  * `deferred` holds a finding the user put after the release: the finding as recorded, plus `to`, a
  * file in the intent folder that names the finding's file and line for the next plan, and `reason`.
@@ -38,7 +41,7 @@ const sameWherever = (a, b) => sameMutant({ ...a, file: b.file }, b);
 
 /** The withdrawn mutants of a review: each a mutant as recorded, plus reason. */
 function withdrawnOf(rel, doc) {
-  return entries(rel, doc, 'withdrawn', [...MUTANT_KEYS, 'reason'], ['says', 'check', 'caught', 'why'], ['replace']).map((entry, index) => {
+  return entries(rel, doc, 'withdrawn', [...MUTANT_KEYS, 'reason'], ['says', 'check', 'was', 'caught', 'why'], ['replace']).map((entry, index) => {
     if (typeof entry.replace !== 'string') throw bad(rel, `withdrawn entry ${index + 1} has no replace: copy the mutant as recorded, then add reason`);
     return entry;
   });
@@ -96,6 +99,38 @@ function lastRecorded(tree, rel) {
 const sameEntry = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((key) => String(a[key]) === String(b[key]));
 
 /**
+ * The withdrawn list the record of `rel` writes: `withdrawn`, the last record's, with each entry its pending
+ * file `doc` adds. An added one is a mutant of `known`, else it is refused with `lesson`, and none stands under
+ * mutants as well. One of `caught`, which an item review caught, is never withdrawn: it takes another test.
+ */
+function withdrawnList(rel, doc, withdrawn, known, caught, lesson) {
+  const list = [...withdrawn];
+  withdrawnOf(rel, doc).forEach((entry, index) => {
+    const among = (some) => some.some((one) => sameWherever(one, entry));
+    if (!among([...known, ...withdrawn])) {
+      throw bad(rel, `withdrawn entry ${index + 1} names ${among(caught) ? 'a mutant its item review caught, which is never withdrawn: to give it another test, ' +
+        'as when a correction renamed the case its test selects, write that entry again under mutants with only test changed'
+        : `no mutant of ${lesson}, then add reason`}`);
+    }
+    if (!list.some((one) => sameWherever(one, entry))) list.push(entry);
+  });
+  mutantsOf(rel, doc).forEach((mutant, index) => {
+    if (list.some((one) => sameWherever(one, mutant))) throw bad(rel, `mutants entry ${index + 1} is withdrawn: leave it out of mutants`);
+  });
+  return list;
+}
+
+/** The withdrawn mutants an item's record writes, held to its last record; a first review has none to withdraw. */
+function itemWithdrawn(tree, rel, doc) {
+  const last = lastRecorded(tree, rel);
+  const [caught, known] = [true, false].map((yes) => maps(last.mutants).filter((one) => (one.caught === 'yes') === yes));
+  return withdrawnList(rel, doc, maps(last.withdrawn), known, caught, 'this item: copy one as its last review recorded it');
+}
+
+/** `list` without every mutant of `aside`, wherever its line went. */
+const without = (list, aside) => list.filter((entry) => !aside.some((one) => sameWherever(one, entry)));
+
+/**
  * Before the intent review's record runs anything: hold the reviewer's lists to the last recorded
  * review, write both lists of that review into the pending file, and return `keep`, which leaves
  * every set-aside mutant out of a list of entries, `entries`, the set-aside mutants themselves, and
@@ -113,24 +148,10 @@ function carryAside(tree, rel, intent, items) {
       'defer-finding does. Leave deferred out: the runner carries the recorded entries over');
   });
   const owed = owedProposals(tree, intent, items).map(({ item, entry }) => ({ ...entry, criterion: `${item}:${entry.criterion}` }));
-  const withdrawn = maps(last.withdrawn);
-  const held = [...maps(last.mutants), ...withdrawn, ...owed];
-  withdrawnOf(rel, doc).forEach((entry, index) => {
-    if (!held.some((one) => sameWherever(one, entry))) {
-      const caught = items.some((item) => recordedMutants(tree, intent, item)
-        .some((one) => one.caught === 'yes' && sameWherever({ ...one, criterion: `${item}:${one.criterion}` }, entry)));
-      if (caught) {
-        throw bad(rel, `withdrawn entry ${index + 1} names a mutant its item review caught, which is never withdrawn: to give it another test, ` +
-          'as when a correction renamed the case its test selects, write that entry again under mutants with only test changed');
-      }
-      throw bad(rel, `withdrawn entry ${index + 1} names no mutant of this intent: copy one as the last intent review or an item review ` +
-        'recorded it, then add reason');
-    }
-    if (!withdrawn.some((one) => sameWherever(one, entry))) withdrawn.push(entry);
-  });
-  mutantsOf(rel, doc).forEach((mutant, index) => {
-    if (withdrawn.some((one) => sameWherever(one, mutant))) throw bad(rel, `mutants entry ${index + 1} is withdrawn: leave it out of mutants`);
-  });
+  const caught = items.flatMap((item) => recordedMutants(tree, intent, item).map((one) => ({ ...one, criterion: `${item}:${one.criterion}` })))
+    .filter((one) => one.caught === 'yes');
+  const withdrawn = withdrawnList(rel, doc, maps(last.withdrawn), [...maps(last.mutants), ...owed], caught,
+    'this intent: copy one as the last intent review or an item review recorded it');
   const lists = { withdrawn: withdrawn.length > 0 ? withdrawn : undefined, deferred: deferred.length > 0 ? deferred : undefined };
   if (JSON.stringify([doc.withdrawn, doc.deferred]) !== JSON.stringify([lists.withdrawn, lists.deferred])) {
     const next = { ...doc, ...lists };
@@ -140,7 +161,7 @@ function carryAside(tree, rel, intent, items) {
   const aside = [...withdrawn, ...deferred];
   return {
     entries: aside,
-    keep: (list) => list.filter((entry) => !aside.some((one) => sameWherever(one, entry))),
+    keep: (list) => without(list, aside),
     answer: (proofs) => answered(proofs, deferred, withdrawn),
   };
 }
@@ -191,4 +212,4 @@ function proofOwed(tree, intentId, review, config) {
   return gaps.length > 0 ? `every open finding is deferred, and ${gaps.join('; ')}; propose a mutant or a pin for each` : null;
 }
 
-module.exports = { answered, asideLines, carryAside, deferredOf, proofGaps, proofOwed, toProblem, withdrawnOf };
+module.exports = { answered, asideLines, carryAside, deferredOf, itemWithdrawn, proofGaps, proofOwed, toProblem, withdrawnOf, without };

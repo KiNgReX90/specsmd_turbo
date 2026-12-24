@@ -6,7 +6,8 @@
  *
  * The item's manifest decides by its test paths. An item with any test path owes, for every
  * criterion, a caught mutant or a checked pin that names it, whatever language the tests are in:
- * the batch mutate builds every Rust mutant of a review once. An item with no test path owes none.
+ * the batch mutate builds every Rust mutant of a review once. An item with no test path owes none, but
+ * for a criterion whose mutant nothing judged or its review withdrew (run-review-aside.cjs): neither closes a gap.
  * A mutant counts from the item's own review or from the intent review, and only when it reads
  * caught yes, so an entry the batch gave no verdict never counts. A proposal an item review
  * recorded without `caught` never ran: the intent review's record runs it (run-review-mutants.cjs).
@@ -42,7 +43,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { pinProblem, testPaths } = require('./run-review-pins.cjs');
-const { gateMark, lateMarks, markGap, proofMark } = require('./run-criterion-marks.cjs');
+const { gateMark, lateMarks, lookedUnder, markGap, proofMark } = require('./run-criterion-marks.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 const { changedSince, locate } = require('./run-mutant-runs.cjs');
 
@@ -129,14 +130,17 @@ function placed(tree, intentId, itemId, spec) {
   return (entry) => (typeof entry.find === 'string' ? locate(tree, entry, elsewhere) : {});
 }
 
-/** The 0-based indexes of the criteria whose mark, not late, counts for nothing on the tree, under `unheld` or `unproven` (markGap). */
+/**
+ * The 0-based indexes of the criteria whose mark, not late, counts for nothing on the tree, under `unheld`
+ * or `unproven` (markGap), and with one unproven, `under`: the config its proof was looked for under.
+ */
 function markGaps(tree, criteria, late, configOf) {
   const gaps = { unheld: [], unproven: [] };
   criteria.forEach((text, index) => {
     const gap = !late.includes(index) && gateMark(text) !== null ? markGap(tree, configOf(), gateMark(text)) : null;
     if (gap) gaps[gap].push(index);
   });
-  return gaps;
+  return gaps.unproven.length > 0 ? { ...gaps, under: lookedUnder(tree, configOf()) } : gaps;
 }
 
 /**
@@ -164,6 +168,7 @@ function itemProofs(tree, intentId, ids, config) {
       tested: tests.length > 0,
       unread: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'none'),
       tests,
+      withdrawn: recorded(tree, intentId, id, 'withdrawn'),
       mutants: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes')
         .map((entry) => ({ ...entry, ...where(entry) })).filter((entry) => !entry.why),
       pins: recorded(tree, intentId, id, 'pins').filter((pin) => pinProblem(tree, pin, { item: id, tests }) === null),
@@ -201,7 +206,7 @@ const RECORD = {
 };
 const UNHELD = (name) => ` (its gate mark names ${name}, which the config's verification block does not hold: ` +
   'correct the mark in a commit of its spec alone, or prove the criterion)';
-const UNPROVEN = (name, call) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree: ` +
+const UNPROVEN = (name, call, under) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree under ${under}: ` +
   `run ${call} to prove it, or prove the criterion)`;
 
 /**
@@ -233,11 +238,11 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
     const why = (index) => {
       if (late(index)) return LATE(kind(index) === null ? 'gate' : 'proof');
       if (unheld(index)) return UNHELD(gateMark(item.criteria[index]));
-      if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate);
+      if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate, item.under);
       return kind(index) === null ? '' : marked(index);
     };
-    // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged.
-    const asked = (index) => item.tested || (item.unread || []).some((entry) => names(entry, item, index, true)) ||
+    // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged, or that was withdrawn.
+    const asked = (index) => item.tested || [...(item.unread || []), ...(item.withdrawn || [])].some((entry) => names(entry, item, index, true)) ||
       intentMutants.some((entry) => entry.caught !== 'yes' && names(entry, item, index, false));
     const owed = item.criteria
       .map((text, index) => (!asked(index) || gated(index) || proven(index) || named(index) ? null : `${index + 1} "${text}"${why(index)}`))

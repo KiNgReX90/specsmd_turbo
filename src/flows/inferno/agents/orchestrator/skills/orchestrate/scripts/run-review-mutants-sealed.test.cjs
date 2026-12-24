@@ -216,3 +216,24 @@ test("a delta review's answer to an entry without a verdict is held to the seal 
   const taken = answer(CONTENT);
   assert.match(taken.out, /mutants: 1 ran, 1 caught/, shown(taken));
 });
+
+test("a delta review's new entry on a line its correction changed is held to the seal of the config the call selected", () => {
+  const { fixture, tree } = intentTree([CAUGHT_ONE], CONFIG);
+  write(tree, VALUE, "3\n");
+  write(tree, SEAL, MANIFEST.replace(sha("1\n"), sha("3\n")));
+  write(tree, "checks/value.expect", `${VALUE} 3\n`);
+  git(tree, ["commit", "-qam", "the correction"]);
+  const head = git(tree, ["rev-parse", "HEAD"]);
+  const entry = (command, check) => {
+    write(tree, REVIEW, withMutants(onTest(2, { file: VALUE, find: "3", replace: "2" }, command, check)).replace("files: [", `files: [${VALUE}, `));
+    return record(fixture, SELECTED, tree);
+  };
+  const refused = entry("node seal.cjs", true);
+  assert.equal(refused.code, 2, shown(refused));
+  assert.ok(refused.err.includes(`mutants entry 1 breaks ${VALUE}, ${ONLY_SEAL.replace("%s", "node seal.cjs")}`), refused.err);
+  assert.equal(git(tree, ["rev-parse", "HEAD"]), head, "nothing is recorded");
+  const taken = entry(CONTENT);
+  assert.equal(taken.code, 0, shown(taken));
+  assert.match(taken.out, /mutants: 1 ran, 1 caught/);
+  assert.deepEqual(recorded(tree).mutants.map((one) => [one.criterion, one.caught]), [["1", "yes"], ["2", "yes"]]);
+});

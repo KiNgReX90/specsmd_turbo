@@ -32,8 +32,15 @@ const VERSION = 1;
 /** The steps whose calls name the config that becomes the branch's record. */
 const WRITERS = new Set(['claim', 'worktree', 'integrate', 'gate']);
 
-/** The steps that run or prove configured commands, so a call without `--config` reads the record. */
-const READERS = new Set(['worktree', 'integrate', 'gate', 'green', 'ship', ...LANES]);
+/**
+ * The steps that run or prove configured commands, so a call without `--config` reads the record. A
+ * review holds a gate mark to the proof integrate minted under the recorded config and an item's proof
+ * to the `real_app.prove` verify-item ran, so the three read the one config, and each call a review
+ * prints carries it (run-call.cjs).
+ */
+const READERS = new Set(['worktree', 'integrate', 'gate', 'green', 'ship', ...LANES,
+  'review', 'mutate', 'verify-item',
+]);
 
 function recordFile(tree, branch) {
   return path.join(branchDir(tree, branch), 'run-config.json');

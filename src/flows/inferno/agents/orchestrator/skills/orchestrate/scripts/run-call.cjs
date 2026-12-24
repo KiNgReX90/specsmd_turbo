@@ -128,14 +128,11 @@ function itemScanCall(tree, id, collect = false) {
 }
 
 /**
- * The oracle ask of a cross-check finding still open after both fix rounds: complexity high
- * earlier by the rubric, the impact the asker grades. The plan's intent is the positional one,
- * so the call carries no other.
+ * The oracle ask of a cross-check finding still open after both fix rounds. The plan's intent is
+ * the positional one, so the call carries no other.
  */
 function planOracleCall(tree, plan) {
-  const complexity = '"high earlier: <GAP id> stayed open through both fix rounds of the cross-check"';
-  return `${RUNNER} dispatch-log ${plan} --tier oracle --impact "<grade>: <line>" --complexity ${complexity} --tree ${tree}` +
-    flag('config', called.config);
+  return `${RUNNER} dispatch-log ${plan} --tier oracle --tree ${tree}${flag('config', called.config)}`;
 }
 
 /**
