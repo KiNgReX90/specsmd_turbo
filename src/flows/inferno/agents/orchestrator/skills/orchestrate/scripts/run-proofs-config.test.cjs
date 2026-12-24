@@ -37,7 +37,7 @@ function host(t, scopes = { [PARITY]: NAMED, [BLIND]: ['scripts/**', '**/*.yaml'
   write(f.tree, 'scripts/parity.cjs', PARITY_JS);
   write(f.tree, 'scripts/blind.cjs', '');
   write(f.tree, CODEX, body);
-  write(f.tree, STATE, 'intents: []\n');
+  write(f.tree, STATE, 'intents:\n');
   commit(f.tree);
   const before = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = f.cache;
