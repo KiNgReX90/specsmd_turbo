@@ -298,6 +298,7 @@ function review(options) {
     intent, item, config, rel, qualityRel, editable, claimed: dispatchClaims(tree, intent.id, item.id), isPending, dispatched,
     reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config,
   };
+  if (lens.qualityStands(tree, context)) context.dispatched = ['contract'];
 
   const exists = fs.existsSync(path.join(tree, rel)) || isPending(qualityRel);
   const pending = isPending(rel) || isPending(qualityRel);

@@ -89,13 +89,13 @@ test("mutate refuses a line that does not change, a line past the end and an unt
   assert.equal(outside.status, 2, outside.stderr);
 });
 
-/** Start a mutate on line 1 of `file` whose test holds until `release` exists; resolves once the mutant is in place. */
+/** Start a mutate on line 1 of `file` whose test holds on the mutant until `release` exists; resolves once it is in place. */
 // A hold also ends once its fixture dir is gone, so a hold that only starts after its test let go never outlives the test.
 async function held(f, file = FILE, replace = "module.exports = 2;") {
   const release = path.join(f.dir, "release");
   const landing = untilMutant(path.join(f.tree, file), replace);
   const child = spawn(process.execPath, [RUN, "mutate", "--tree", f.tree, "--file", file, "--line", "1", "--replace", replace,
-    "--test", `until [ -f ${release} ] || [ ! -d ${f.dir} ]; do sleep 0.05; done; true`], { cwd: f.tree, env: env(f), stdio: "ignore" });
+    "--test", `git diff --quiet HEAD || until [ -f ${release} ] || [ ! -d ${f.dir} ]; do sleep 0.05; done; true`], { cwd: f.tree, env: env(f), stdio: "ignore" });
   const done = new Promise((resolve) => child.on("close", (code, signal) => resolve({ code, signal })));
   assert.ok(await landing, "the mutant never landed");
   return { child, done, release: () => writeFile(release, "") };
@@ -135,30 +135,39 @@ test("a run killed outright is restored by the next mutate before it starts", as
 
 test("a restore that fails exits 2 and names the file", (t) => {
   const f = fixture(t);
-  const result = mutate(f, "chmod a-w src/m.js src");
+  const result = mutate(f, "git diff --quiet HEAD || chmod a-w src/m.js src");
   assert.equal(result.code, 2, result.out + result.err);
   assert.match(result.out + result.err, /restore.*src\/m\.js|src\/m\.js.*restore/);
 });
 
-test("a second mutate refuses while a live run holds its mutant, and the live run keeps its verdict", async (t) => {
+test("a second mutate refuses while a live run's test runs, on the tree as it is or on its mutant, and the live run keeps its verdict", async (t) => {
   const f = fixture(t);
   writeFile(path.join(f.tree, "src/n.js"), "module.exports = 3;\n");
   git(f.tree, "add", "-A");
   git(f.tree, "commit", "-qm", "n");
   const release = path.join(f.dir, "release");
-  const holdThenCheck = `until [ -f ${release} ] || [ ! -d ${f.dir} ]; do sleep 0.05; done; ${CHECK}`;
+  const started = path.join(f.dir, "started");
+  const holdThenCheck = `git diff --quiet HEAD && touch ${started}; until [ -f ${release} ] || [ ! -d ${f.dir} ]; do sleep 0.05; done; ` +
+    `git diff --quiet HEAD && rm ${release}; ${CHECK}`;
   const child = spawn(process.execPath, args(f, holdThenCheck), { cwd: f.tree, env: env(f), stdio: ["ignore", "pipe", "ignore"] });
   let out = "";
   child.stdout.on("data", (chunk) => { out += chunk; });
   const done = new Promise((resolve) => child.on("close", resolve));
-  for (let i = 0; i < 200 && content(f) === ORIGINAL; i += 1) await new Promise((r) => setTimeout(r, 25));
-  const second = spawnSync(process.execPath, [RUN, "mutate", "--tree", f.tree, "--file", "src/n.js", "--line", "1",
-    "--replace", "module.exports = 4;", "--test", "true"], { cwd: f.tree, encoding: "utf8", env: env(f) });
-  writeFile(release, "");
+  const second = () => {
+    const result = spawnSync(process.execPath, [RUN, "mutate", "--tree", f.tree, "--file", "src/n.js", "--line", "1",
+      "--replace", "module.exports = 4;", "--test", "true"], { cwd: f.tree, encoding: "utf8", env: env(f) });
+    writeFile(release, "");
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.match(result.stderr, /another mutate/);
+    assert.match(result.stderr, /if no mutate is running, delete \S+mutate-journal\.json/);
+  };
+  for (let i = 0; i < 400 && !fs.existsSync(started); i += 1) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(content(f), ORIGINAL);
+  second();
+  for (let i = 0; i < 400 && content(f) === ORIGINAL; i += 1) await new Promise((r) => setTimeout(r, 25));
+  assert.notEqual(content(f), ORIGINAL, "the mutant never landed");
+  second();
   await done;
-  assert.equal(second.status, 2, second.stdout + second.stderr);
-  assert.match(second.stderr, /another mutate/);
-  assert.match(second.stderr, /if no mutate is running, delete \S+mutate-journal\.json/);
   assert.match(out, /^caught yes$/m);
   assert.equal(content(f), ORIGINAL);
 });

@@ -29,10 +29,10 @@ const STRONG_TWO = proposal(2, { line: 2, find: "a2 = 2", replace: "a2 = 8", exp
 const releaseOf = (fixture) => path.join(path.dirname(fixture.root), "release");
 const holdingOf = (fixture) => path.join(path.dirname(fixture.root), "holding");
 
-/** Criterion 1's proposal, its test held until the release file appears or its fixture dir is gone. */
+/** Criterion 1's proposal, its test held on the mutant until the release file appears or its fixture dir is gone. */
 function held(fixture, prefix = "") {
   const release = releaseOf(fixture);
-  const hold = `touch ${holdingOf(fixture)}; until [ -f ${release} ] || [ ! -d ${path.dirname(release)} ]; do sleep 0.05; done; `;
+  const hold = `git diff --quiet HEAD -- src || { touch ${holdingOf(fixture)}; until [ -f ${release} ] || [ ! -d ${path.dirname(release)} ]; do sleep 0.05; done; }; `;
   return CAUGHT_ONE.replace(/test: (.*)\n/, (line, test) => `test: "${prefix}${hold}${test}"\n`);
 }
 

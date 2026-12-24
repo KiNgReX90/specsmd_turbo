@@ -72,7 +72,7 @@ test("a path a sibling's open dispatch owns, changed during the batch, leaves th
   assert.equal(result.code, 0, shown(result));
   assert.match(result.out, /^WARNING moved during the batch: docs\/b\.md \(owned by dispatch build-a-two of a-two\)/m);
   assert.deepEqual(recorded(fixture), [["1", "yes"]]);
-  assert.equal(read(fixture.root, "docs/b.md"), "docs\nmid-build\n", "the sibling's work is left as it is");
+  assert.equal(read(fixture.root, "docs/b.md"), "docs\nmid-build\nmid-build\n", "the sibling's work is left as it is");
 });
 
 test("a sibling's dispatch open at the start and accepted during the batch still owns what it changed: the verdicts are recorded", () => {
@@ -87,7 +87,7 @@ test("a sibling's dispatch open at the start and accepted during the batch still
   assert.equal(result.code, 0, shown(result));
   assert.match(result.out, /^WARNING moved during the batch: docs\/b\.md \(claimed by dispatch build-a-two of a-two\)/m);
   assert.deepEqual(recorded(fixture), [["1", "yes"]]);
-  assert.equal(read(fixture.root, "docs/b.md"), "docs\nmid-build\n", "the sibling's work is left as it is");
+  assert.equal(read(fixture.root, "docs/b.md"), "docs\nmid-build\nmid-build\n", "the sibling's work is left as it is");
 });
 
 test("beside a sibling's open dispatch, a path nobody owns leaves the verdicts recorded, with the warning and the hint", () => {
@@ -132,7 +132,7 @@ test("a path the reseal changed that is not back records nothing, beside a sibli
     files: { "defs/value.txt": "1\n", "manifest.txt": "seal\n", "seal.cjs": seal, ".specs-inferno/config.sealed.yaml": sealed },
   });
   openDispatch(fixture);
-  const value = proposal(1, { file: "defs/value.txt", find: "1", replace: "2" }).replace(/test: .*\n/, "test: chmod a-w manifest.txt && false\n");
+  const value = proposal(1, { file: "defs/value.txt", find: "1", replace: "2" }).replace(/test: .*\n/, "test: git diff --quiet HEAD -- defs || { chmod a-w manifest.txt; false; }\n");
   const result = refused(fixture, withMutants(value), ["--config", ".specs-inferno/config.sealed.yaml"]);
   assert.match(result.err, /manifest\.txt, which a reseal changed/);
 });

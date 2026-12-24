@@ -22,7 +22,7 @@ const THREE = [
   { criterion: "AC3", file: "src/m.txt", line: 3, find: "3", replace: "9", test: SHARED },
 ];
 
-/** Start a batch of `entries` whose wrapper holds at `act`; resolves once the held call is logged. */
+/** Start a batch of `entries` whose wrapper holds at `act`, the first run being the tree as it is; resolves once the held call is logged. */
 async function held(t, f, act, entries = THREE) {
   const child = spawn(process.execPath, batchArgs(f, entries, { config: outsideConfig(f, CONFIG) }),
     { cwd: f.tree, env: sessionEnv(f, { FAKE_ACT: act }), stdio: ["ignore", "pipe", "pipe"] });
@@ -33,7 +33,7 @@ async function held(t, f, act, entries = THREE) {
   child.stdout.on("data", (chunk) => { out += chunk; });
   const done = new Promise((resolve) => child.on("close", (code) => resolve(code)));
   const mode = act.split("@")[0];
-  assert.ok(await until(() => calls(f, mode).length > 0), `the ${mode} never started`);
+  assert.ok(await until(() => calls(f, mode, null).some((call) => call.action === "hold")), `the ${mode} never started`);
   return { child, done, release, out: () => out };
 }
 
@@ -44,7 +44,7 @@ function single(f, act = "") {
   return { code: result.status, out: result.stdout, err: result.stderr };
 }
 
-for (const [act, holding] of [["open@1=hold", LINES], ["run@1=hold", mutated(1, "1", "7")]]) {
+for (const [act, holding] of [["open@1=hold", LINES], ["run@2=hold", mutated(1, "1", "7")]]) {
   test(`a batch killed while its session is open (${act}) has that session closed by the next batch, before its files are restored`, async (t) => {
     const f = sessionTree(t);
     const run = await held(t, f, act);
@@ -77,7 +77,7 @@ test("the step after the kill says it closed the session, and a close that fails
     ["close@1=fail", /^the close of the host session an interrupted mutate left open failed \(exit 3 -> \S+\.log\); close it on the host by hand$/m],
   ]) {
     const f = sessionTree(t);
-    const run = await held(t, f, "run@1=hold");
+    const run = await held(t, f, "run@2=hold");
     run.child.kill("SIGKILL");
     await run.done;
     const next = single(f, act);
@@ -93,7 +93,7 @@ test("the step after the kill says it closed the session, and a close that fails
 
 test("a killed batch's file edited since is refused, and its session is still closed and dropped from the journal", async (t) => {
   const f = sessionTree(t);
-  const run = await held(t, f, "run@1=hold");
+  const run = await held(t, f, "run@2=hold");
   run.child.kill("SIGKILL");
   await run.done;
   const edited = `${readIn(f, "src/m.txt")}delta = 4\n`;
@@ -113,7 +113,7 @@ test("a killed batch's file edited since is refused, and its session is still cl
 
 test("a SIGTERM to the batch while a session runs its first mutant stops it before the second, closes the session and restores the tree", async (t) => {
   const f = sessionTree(t);
-  const run = await held(t, f, "run@1=hold");
+  const run = await held(t, f, "run@2=hold");
   run.child.kill("SIGTERM");
   await new Promise((resolve) => setTimeout(resolve, 100));
   run.release();
@@ -132,7 +132,7 @@ test("a SIGTERM to the batch while a session runs its first mutant stops it befo
 
 test("a SIGTERM held during a mutant stops the batch before the next one, whatever its test, and the one session closes", async (t) => {
   const f = sessionTree(t);
-  const run = await held(t, f, "run@1=hold", [THREE[0], { ...THREE[1], test: wrapped(checks("beta = 2")) }]);
+  const run = await held(t, f, "run@2=hold", [THREE[0], { ...THREE[1], test: wrapped(checks("beta = 2")) }]);
   run.child.kill("SIGTERM");
   await new Promise((resolve) => setTimeout(resolve, 100));
   run.release();
@@ -140,6 +140,20 @@ test("a SIGTERM held during a mutant stops the batch before the next one, whatev
   assert.match(run.out(), /^caught yes \| src\/m\.txt:1 \| AC1$/m);
   assert.match(run.out(), /^no verdict: not run \| src\/m\.txt:2 \| AC2$/m);
   assert.deepEqual([calls(f, "open").length, calls(f, "close").length, calls(f, "run").length], [1, 1, 1], "no run starts after the signal");
+  assert.equal(readIn(f, "src/m.txt"), LINES);
+  assert.equal(journalOf(f), null);
+});
+
+test("a SIGTERM held while the session runs a test on the tree as it is stops the batch before any mutant is written", async (t) => {
+  const f = sessionTree(t);
+  const run = await held(t, f, "run@1=hold");
+  run.child.kill("SIGTERM");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  run.release();
+  assert.equal(await run.done, 2, run.out());
+  assert.match(run.out(), /^the batch stopped on SIGTERM, so every entry still to run reads not run$/m);
+  assert.match(run.out(), /^no verdict: not run \| src\/m\.txt:1 \| AC1$/m);
+  assert.deepEqual([calls(f, "run", true).length, calls(f, "run").length, calls(f, "send").length, calls(f, "close").length], [1, 0, 0, 1]);
   assert.equal(readIn(f, "src/m.txt"), LINES);
   assert.equal(journalOf(f), null);
 });
