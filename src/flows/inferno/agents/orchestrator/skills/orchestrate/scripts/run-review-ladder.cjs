@@ -135,7 +135,9 @@ function nextLine(id, item, config, at) {
     // A kind that came back ends with a rule, and only a set built from that rule shows that it does (agents/oracle/agent.md).
     const repeat = item.review_weight === 'repeat';
     const rule = repeat ? ', for the rule that ends the repeated kind and the set that proves it' : '';
-    const send = repeat ? 'a clause of that rule with no row in the set goes back to the same oracle, then its' : 'its';
+    const send = repeat
+      ? 'a clause of that rule with no row in the set, or resting on a value from outside that was not read there, goes back to the same oracle, then its'
+      : 'its';
     return `next ${label}: ${why}ask it about ${id} with every finding so far${rule}${at ? askedBefore(at.tree, at.intent, id) : ''}; ` +
       `${send} decision goes to ${to}, ${loop}`;
   }

@@ -49,6 +49,8 @@ When the question says that a finding repeats an earlier round, your decision is
 - **Every value.** Take each name the rule reads and each thing it keeps from one event to the next, with every value it can hold. A clause or an exemption that your own decision adds is one of them.
 - **In time.** Where the rule keeps something, or where what it guards can be interrupted, a row is a sequence of events. Each event runs over all its values, up to the length where one more event brings no new state.
 - **The outcome.** What must hold after a row is computed from the rule, never from the code it judges, and it is read where the case ends, never at one call on the way.
+- **From outside.** What the rule takes from another system, such as a status, an exit code or an answer of a service, is read there: in a real answer, or in that system's source. A value you could not read there is a hole, as a clause without a row is, so read it or word the rule so that it does not turn on it.
+- **Stand-ins.** A double for an outside command knows each call of the rule word for word and fails the row on any other. One that answers every call stays green when a call changes.
 - **The walk.** One command walks every row, and each finding so far is a row that is red on today's code.
 
 Before you return, read your decision clause by clause and point at its rows. A clause without a row is a hole: add the row, or drop the clause. The set binds the builder's proof and never the reviewer: a case that breaks the rule is a finding, whether the set holds it or not.
@@ -72,7 +74,7 @@ oracle:
   because: two sentences, grounded in named files or measurements
   read: paths you read, comma separated
   measured: the command and what it showed, or none
-  set: only when a finding came back: the command that walks it, its row count, and what it leaves out and why that cannot break the rule
+  set: only when a finding came back: the command that walks it, its row count, each value from outside with the place you read it, and what it leaves out and why that cannot break the rule
   rejected:
     - the other reading, and why not, one line each
   send_to_user: only when verdict is user, the two sentences to send the user

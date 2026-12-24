@@ -102,7 +102,7 @@ test("a repeated finding asks the oracle for the rule that ends its kind and the
   const item = (misses, weight) => ({ complexity: "medium", review: "fix", review_tier: "escalate", review_misses: misses, review_weight: weight });
   for (const misses of [0, 1, 2, 3]) {
     const line = nextLine("a-one", item(misses, "repeat"), {});
-    assert.match(line, /ask it about a-one with every finding so far, for the rule that ends the repeated kind and the set that proves it; a clause of that rule with no row in the set goes back to the same oracle, then its decision goes to the warm escalate builder as a correction, then commit/);
+    assert.match(line, /ask it about a-one with every finding so far, for the rule that ends the repeated kind and the set that proves it; a clause of that rule with no row in the set, or resting on a value from outside that was not read there, goes back to the same oracle, then its decision goes to the warm escalate builder as a correction, then commit/);
   }
   const missed = nextLine("a-one", item(3, "serious"), {});
   assert.match(missed, /ask it about a-one with every finding so far; its decision goes to/);

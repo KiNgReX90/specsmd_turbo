@@ -252,6 +252,14 @@ describe('inferno flow', () => {
     expect(agent).toMatch(/^ {2}set: only when a finding came back: /m);
   });
 
+  // A proof that rests on a guess about another system, or on a double that answers every call, proves nothing.
+  it.each(['agents/oracle/agent.md', 'commands/inferno-oracle.md'])('%s has an outside value read where it comes from, and a double refuse a call it does not know', (file) => {
+    const text = readFileSync(path.join(INFERNO, file), 'utf8');
+    expect(text).toMatch(/^- \*\*From outside\.\*\* .*is read there: in a real answer, or in that system's source\./m);
+    expect(text).toMatch(/^- \*\*Stand-ins\.\*\* .*fails the row on any other\./m);
+    expect(text).toMatch(/^ {2}set: .*each value from outside with the place you read it/m);
+  });
+
   // It never edits: a fix-now block goes to the builder tier, after the oracle's
   // decision when the block says hard (2026-09-10). No editing tool is on the
   // list, and the constraint fences the rest.
