@@ -16,6 +16,8 @@
  *   cause call the red gate prints.
  * - The orchestrator lands an item with one `Item:` trailer per item, beside its `Cases:` line.
  * - The orchestrator starts each step, asks the oracle and logs each dispatch with the calls the runner takes.
+ * - The planner writes the marks, checks and edges the runner reads, and the oracle has one route and no
+ *   harder one above it.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -329,5 +331,61 @@ describe('the orchestrator takes each step the way the runner takes it', () => {
       'node run.cjs wait-agent --mark <agent-id>',
       '--base <branch>   integrate, doubles, scan, review, gate, green, ship and teardown:',
     ]) expect(USAGE).toContain(call);
+  });
+});
+
+describe('the planner writes what the runner and the ledger take', () => {
+  const CLAUDE_PLANNERS = ['agents/planner/agent.md', 'commands/inferno-planner.md'];
+
+  it.each(PLANNERS)('%s folds the same work into a claimed intent on its run branch, and drops an edge there through the writer', (rel) => {
+    const text = read(rel);
+    expect(text).toMatch(/\*\*integrate\*\*:? .*(?:an `in_progress` one|a claimed one) on its run branch/);
+    expect(text).toContain('In a claimed intent only `state-transition.cjs rewire-item` drops');
+    expect(text).toMatch(/the branch it ships into, (?:which )?wins over the config/);
+    expect(readFileSync(path.join(SCRIPTS, 'state-cli.cjs'), 'utf8')).toContain('rewire-item --intent <id> --item <id> --depends-on <b,c|none> --reason');
+  });
+
+  it.each(PLANNERS)('%s marks what a build alone proves, and makes no look a criterion', (rel) => {
+    const text = read(rel);
+    expect(text).toContain('A criterion no mutant can turn red (a build, another lane, a lint, a size cap) ends its line with `(gate: <name>)`');
+    expect(text).toContain('A look only a person can judge is no criterion: a test measures its values');
+  });
+
+  // plan-lint refuses a finalize_check whose exit code cannot mean what it says (run-plan-lint-check.cjs).
+  it.each(CLAUDE_PLANNERS)('%s shows a finalize_check whose exit code is the answer', (rel) => {
+    const text = read(rel);
+    expect(text).toMatch(/^finalize_check: "! git grep --untracked -n OldName -- src" {3}# optional$/m);
+    expect(text).toContain('with a criterion that a test measures every value against it');
+  });
+
+  it('the planner launcher asks the oracle once more by the first ask, and takes a refused third to the user', () => {
+    const launcher = read('claude/commands/inferno-planner.md');
+    const oracle = section(launcher, '2. The `oracle:` paragraphs');
+    expect(oracle).toContain('on the model and effort it prints');
+    expect(oracle).toContain('run the call again with `--again <dispatch_id>`');
+    expect(oracle).toContain('When a third ask is refused, write the question, its readings and both answers to `.specs-inferno/halt-notes/<intent-id>.md`, pass it to the user');
+    expect(section(launcher, '6. Hand the readout over')).toContain('An item added to a claimed intent is built by the session that holds the claim.');
+  });
+});
+
+describe('the oracle has one route', () => {
+  /** Every text and script under the flow, its suites left out: a suite may hold what it refuses. */
+  const FILES = (readdirSync(INFERNO, { recursive: true, encoding: 'utf8' }) as string[])
+    .filter((rel) => /\.(?:md|yaml|toml|hbs|cjs|json)$/.test(rel) && !rel.endsWith('.test.cjs') && !rel.includes('fixture'))
+    .sort();
+
+  // The first ask runs on the pin of the role, the second at effort max, and no ask is graded into a harder model.
+  it('no text or script names a grade, a hard route or a model above the pin', () => {
+    expect(FILES.length).toBeGreaterThan(100);
+    const retired = /oracle_hard|hard route|both grades|two grades|--impact\b|--complexity\b|--blocked\b|\bfable\b/i;
+    expect(FILES.filter((rel) => retired.test(read(rel)))).toEqual([]);
+  });
+
+  // A text that repeats the effort goes stale when a host pins another. The example config and the Codex
+  // defaults table show the pin itself, beside the frontmatter, the toml key and the route's own default.
+  it('only the config example and the Codex table of defaults name the effort of the oracle', () => {
+    const named = /oracle\b[^.\n]{0,80}\bxhigh\b/i;
+    const texts = FILES.filter((rel) => !rel.endsWith('.cjs'));
+    expect(texts.filter((rel) => named.test(read(rel)))).toEqual(['README.codex.md', 'agents/orchestrator/config.example.yaml']);
   });
 });
