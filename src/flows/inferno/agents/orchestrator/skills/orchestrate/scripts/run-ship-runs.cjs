@@ -37,10 +37,14 @@ const { gateStartCall } = require('./run-call.cjs');
 const { readBy } = require('./run-tree-read.cjs');
 const slot = require('./run-slot.cjs');
 
-/** The tree right before ship's fold: its commit and the finalize commands proven on it, or null without the key. */
+/**
+ * The tree right before ship's fold: its commit and the finalize commands proven on it, or null without the key.
+ * A record running then is waited for here, since one refused after the fold would leave the next ship nothing to answer.
+ */
 function beforeFold(tree, selected) {
   const config = lib.readConfig(tree, selected);
   if (shipRuns(config).length === 0) return null;
+  busy.refuseRacing(tree);
   const proven = (config.verification.finalize || [])
     .filter((command) => proofs.readProof(proofs.commandProof(tree, config, selected, command)));
   return { head: lib.git(tree, ['rev-parse', 'HEAD']), proven };
@@ -108,9 +112,9 @@ function answerFold(base, asked, before) {
   if (!turn.head) return { ...asBefore, lines: [...turn.out, `queued behind ${turn.ahead[0]} (${turn.ahead.length} ahead), so ship ran nothing`] };
 
   // Marked while they run, so no mutate and no record plants a mistake under them.
-  busy.begin(tree, 'ship');
   let ran;
   try {
+    busy.begin(tree, 'ship');
     ran = runMoved(tree, config, selected, missing);
   } finally {
     busy.end(tree, 'ship');

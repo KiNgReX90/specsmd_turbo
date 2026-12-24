@@ -2,13 +2,14 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
 const { CONFIG, closed, git, repo, run, write } = require("./run-fixture.cjs");
 const { intentReviewed } = require("./review-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 const lib = require("./run-lib.cjs");
 const busy = require("./run-busy.cjs");
 const slot = require("./run-slot.cjs");
-const { beforeFold } = require("./run-ship-runs.cjs");
+const { answerFold, beforeFold } = require("./run-ship-runs.cjs");
 
 // verification.ship_runs names the paths whose fold ship answers itself. A base that moved by only
 // such paths since the gate used to cost a whole gate round, since the fold moves the proof of every
@@ -382,6 +383,33 @@ test("ship marks the tree while it runs the commands, so a mutate started then p
     assert.deepEqual(left.filter((name) => /-run-\d+\.json$/.test(name)), []);
   }
   assert.deepEqual(busy.KEEPS_OUT.ship, ["record", "mutate"]);
+});
+
+test("a record that runs keeps ship out before the fold, and one that starts during it before a command runs, with no mark left", (t) => {
+  const { fixture, tree, branch } = gated();
+  baseCommits(fixture, "kb/note.md");
+  const dir = path.join(fixture.cache, "specsmd-inferno", "app", branch);
+  const job = path.join(dir, "review-item-a-one-job.json");
+  const record = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)", require.resolve("./run.cjs")], { stdio: "ignore" });
+  t.after(() => record.kill());
+  const starts = () => writeFile(job, JSON.stringify({ pid: record.pid, item: "a-one", started: "just now" }));
+  const stood = [main(fixture), git(tree, ["rev-parse", "HEAD"])];
+  starts();
+  const refused = ship(fixture, tree);
+  assert.equal(refused.code, 2, refused.out + refused.err);
+  assert.match(refused.err, /^ERROR \[RECORD_RUNNING\] a record of item a-one is running in this tree \(pid \d+, started just now\); wait for it: /m);
+  assert.deepEqual([main(fixture), git(tree, ["rev-parse", "HEAD"])], stood, "the base is not folded, so the ship after the record answers it");
+
+  const cache = process.env.XDG_CACHE_HOME;
+  t.after(() => (cache === undefined ? delete process.env.XDG_CACHE_HOME : Object.assign(process.env, { XDG_CACHE_HOME: cache })));
+  process.env.XDG_CACHE_HOME = fixture.cache;
+  fs.rmSync(job);
+  const before = beforeFold(tree);
+  git(tree, ["merge", "-q", "--no-edit", "main"]);
+  starts();
+  assert.throws(() => answerFold("main", { tree, intent: "alpha" }, before), { code: "RECORD_RUNNING" });
+  assert.deepEqual(ranSince(fixture), []);
+  assert.deepEqual(fs.readdirSync(dir).filter((name) => /-run-\d+\.json$/.test(name)), []);
 });
 
 test("with the merge slot on ship runs them only at its head, and a red gives the ticket up", () => {

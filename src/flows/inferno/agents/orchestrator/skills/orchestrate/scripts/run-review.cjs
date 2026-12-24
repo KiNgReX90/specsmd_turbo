@@ -41,7 +41,7 @@ const lens = require('./run-review-quality.cjs');
 const { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, splitGone } = require('./run-review-span.cjs');
 const { afterRecord, heldRanges, readLine, stampOf } = require('./run-review-read.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
-const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
 const { builtBy, hostActor, nextActor, nextLine } = ladder;
 
@@ -261,7 +261,8 @@ async function record(tree, context, ledger) {
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent.id}): review ${item.id} ${review.verdict}`, '--', ...paths]);
   lens.noteDispatched(tree, intent.id, item.id, null, [], true);
-  ran.push(...removeCopies(tree, ['contract', 'quality'].map((which) => copyName(item.id, which))));
+  // A contract reviewer asked for an answer now breaks and runs in its copy once more, so that one stays until the answer's record.
+  ran.push(...removeCopies(tree, (asksAnswer(ran) ? ['quality'] : ['contract', 'quality']).map((which) => copyName(item.id, which))));
   const updated = itemOf(lib.readLedger(tree), item.id, { intent: intent.id }).item;
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
     `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})`;
