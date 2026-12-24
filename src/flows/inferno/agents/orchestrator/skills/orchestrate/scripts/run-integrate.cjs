@@ -286,7 +286,7 @@ function checkAndLand(tree, options, initial) {
       : checkDoubles({ ...options, tree, base, since: landing ? landing.ref : undefined }, config);
   if (doubles && doubles.exit !== 0) return red([...lead, ...doubles.out]);
   // The tester cases the branch changes the truth of are edited or answered before any command runs.
-  const stale = cases.refusal(tree, config, `${since || gate.mergeBase(tree, base)}..HEAD`);
+  const stale = cases.refusal(tree, config, `${since || gate.mergeBase(tree, base)}..HEAD`, null, base);
   if (stale) return red([...lead, ...stale.out]);
   // An integrate on the code a command it runs was red on runs that red again: with its cause, or the line that says it records none.
   const codeHash = lib.codeTreeHash(tree);

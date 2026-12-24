@@ -163,7 +163,7 @@ function ignoredKeys(config) {
  */
 function casesRefusal(tree, config, base, intent, folded, shown) {
   const brief = path.join(tree, lib.SPECS_DIR, 'intents', intent, 'brief.md');
-  const stale = cases.refusal(tree, config, `${mergeBase(tree, base)}..HEAD`, brief);
+  const stale = cases.refusal(tree, config, `${mergeBase(tree, base)}..HEAD`, brief, base);
   if (!stale) return null;
   return { exit: 2, payload: { ok: false, tree, branch: lib.currentBranch(tree), folded, results: [], cases: stale.payload }, out: [...shown, ...stale.out] };
 }

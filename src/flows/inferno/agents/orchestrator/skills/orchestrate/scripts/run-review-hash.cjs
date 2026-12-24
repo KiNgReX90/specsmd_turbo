@@ -7,8 +7,8 @@
  * recorded by, so a review on record reads the same after an upgrade. While that hash holds, the
  * review is current. When it does not, the review stays current only when every commit since
  * the review commit that changed a listed file did so in one of two ways:
- * - a fold of the base, whose merge holds that file exactly as the clean merge of both sides, so
- *   every hunk it changed came from the base and none from a resolution;
+ * - a fold of the base or of a landing (run-landing.cjs), whose merge holds that file exactly as the
+ *   clean merge of both sides, so every hunk it changed came from there and none from a resolution;
  * - a change to a case registry (config `cases.files`) confined to case blocks a sibling item of
  *   the intent names in its spec and this item does not, or to blocks a fold brought in.
  * Every other change re-owes the review: the branch's own change to a listed file, a fold that
@@ -30,6 +30,7 @@ const proofs = require('./run-proofs.cjs');
 const { blobs } = require('./run-real-app.cjs');
 const { casesConfig } = require('./run-cases.cjs');
 const { caseBlocks, namesId } = require('./run-cases-blocks.cjs');
+const { onLanding } = require('./run-landing.cjs');
 
 /** The largest text read from history. A larger registry reads as unreadable, which re-owes. */
 const MAX_TEXT = 64 * 1024 * 1024;
@@ -162,7 +163,7 @@ function autoMerge(tree, ours, theirs) {
 
 /** Whether every change `commit` made to the listed files `changed` leaves the item's review standing. */
 function foreign(scope, commit, parents, changed) {
-  const fold = parents.length === 2 && onBaseLine(scope, parents[1]);
+  const fold = parents.length === 2 && (onBaseLine(scope, parents[1]) || onLanding(scope.tree, parents[1], commit));
   let rest = changed;
   const merge = fold ? autoMerge(scope.tree, parents[0], parents[1]) : null;
   if (merge) {
