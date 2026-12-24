@@ -311,6 +311,10 @@ test('the early checks keep nobody out: no other intent waits behind them, and t
   assert.deepEqual(busy.running(f.tree), []);
   assert.deepEqual(busy.running(f.lanes).map((entry) => entry.lane), ['smoke']);
   assert.equal(job(f, 'lane-smoke-job').branch, BRANCH, 'the job names the branch it proves');
+  // A step's job is told apart the same way: this one, played by the lane's process, works in the tree beside.
+  const { lane, ...step } = job(f, 'lane-smoke-job');
+  writeFile(path.join(cacheOf(f), 'integrate-job.json'), JSON.stringify({ ...step, step: 'integrate', items: [] }));
+  assert.deepEqual([busy.running(f.tree), busy.running(f.lanes).map((entry) => entry.step)], [[], ['lane', 'integrate']]);
   assert.equal(homeOf(f.lanes), fs.realpathSync(f.tree));
 });
 

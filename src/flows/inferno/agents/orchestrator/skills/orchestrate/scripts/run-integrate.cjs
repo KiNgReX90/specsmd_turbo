@@ -237,7 +237,7 @@ function checkAndLand(tree, options, initial) {
   // Preserve the branch position before folding the base. Only the browser selection reads it,
   // so a project that configures none reads no git history for it.
   const anchor = impact.section(initial) ? impact.anchorFor(tree, base) : null;
-  const folded = gate.foldBase(tree, base);
+  const folded = gate.foldBase(tree, base, { beside: true });
   // origin/<base> is read after the fold, which merged it: on the base branch the diff from it
   // is then exactly the unpushed commits. Off the base the merge base stays the anchor.
   const landing = landingSince(tree, base, named);

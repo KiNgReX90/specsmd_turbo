@@ -81,15 +81,18 @@ function mergeBase(tree, base) {
  * Commits that reached origin but not the local base are folded too. A conflict stops here with
  * the files named and the merge left in the worktree to resolve. A merge git refuses before it
  * starts, over an uncommitted file the incoming commits change or a staged file, names that file
- * instead, and one that failed with neither never claims a conflict.
+ * instead, and one that failed with neither never claims a conflict. A base that moved is not folded under
+ * the checks of a step that runs in the tree (run-busy.cjs), but by an integrate, which passes `beside`.
  */
-function foldBase(tree, base) {
+function foldBase(tree, base, { beside = false } = {}) {
   const branch = lib.currentBranch(tree);
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
   if (lib.git(tree, ['remote'], { tolerate: true })) lib.git(tree, ['fetch', '--quiet', 'origin', base], { tolerate: true });
   const refs = [base, `origin/${base}`].filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }));
   // Neither here nor on origin: git's own refusal of the name, as FOLD_FAILED below.
   if (refs.length === 0) refs.push(base);
+  const moves = (ref) => lib.git(tree, ['merge-base', '--is-ancestor', ref, 'HEAD'], { tolerate: true }) === null;
+  if (!beside && refs.some(moves)) busy.refuseFold(tree, base);
   for (const ref of refs) {
     if (lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) === null) {
       const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
