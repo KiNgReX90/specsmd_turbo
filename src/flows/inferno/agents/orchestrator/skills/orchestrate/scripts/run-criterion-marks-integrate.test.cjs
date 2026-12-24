@@ -25,7 +25,7 @@ const CRITERION = (name) => `the check exits 0 on this branch (gate: ${name})`;
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The gap line of criterion 2 marked with `name` while integrate has no green proof for the tree, as a pattern. */
 const pattern = (name) => escaped(`a-one owes a caught mutant or a checked pin for criteria 2 "${CRITERION(name)}" (its gate mark names ${name}, ` +
-  "a command of verification.integrate with no green proof for this tree: run ") + "\\S*run\\.cjs integrate --tree \\S+" +
+  "a command of verification.integrate with no green proof for this tree under .specs-inferno/config.yaml: run ") + "\\S*run\\.cjs integrate --tree \\S+" +
   escaped(" to prove it, or prove the criterion)");
 const integrate = (fixture, tree, ...flags) => run(fixture, ["integrate", "--tree", tree, ...flags]);
 const record = (fixture, tree) => run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);

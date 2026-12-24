@@ -7,9 +7,12 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const RUN = path.join(__dirname, 'run.cjs');
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
-const { reviewBefore } = require('./review-fixture.cjs');
+const host = require('./review-fixture.cjs');
+const { INTENT_REVIEW } = require('./run-review-mutants-fixture.cjs');
+const attributed = require('./run-attribution-fixture.cjs');
 const fixtures = require('./run-fixture.cjs');
 const lanes = require('./run-lanes-fixture.cjs');
+const marks = require('./run-criterion-marks-fixture.cjs');
 
 // An intent run branch, the only kind of branch that keeps a run config.
 const BRANCH = 'inferno-intent/demo-00000000T000000Z';
@@ -52,7 +55,7 @@ function fixture(t) {
 }
 
 function run(f, ...args) {
-  reviewBefore(args, f.tree);
+  host.reviewBefore(args, f.tree);
   // CLAUDE_BUILD_WRAPPED is claude-build's nested-call marker: a fake command runs as is and never queues on the machine-wide build lock.
   const result = spawnSync(process.execPath, [RUN, ...args], {
     cwd: f.tree, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: f.cache },
@@ -274,4 +277,92 @@ test("a bare lane accept reads the recorded config's lane", (t) => {
   const verdict = lanes.run(f, 'green', '--config', RUN_CONFIG);
   lanes.passed(verdict);
   assert.match(verdict.out, /ACCEPTED smoke instrument red, harness fix [0-9a-f]{7}/);
+});
+
+const CHECK = 'echo integrate ran';
+const recordReview = (fixture, tree, ...flags) => host.run(fixture, ['review', '--tree', tree, '--reviewer', 'rev-1', ...flags]);
+
+/** The intent tree of a plan whose a-one criterion 2 ends in a gate mark on an integrate command, proven under the config `under`. */
+function markProven(under = RUN_CONFIG) {
+  const { fixture, tree } = marks.planned(`the check exits 0 on this branch (gate: ${CHECK})`);
+  marks.itemReviewed(fixture, tree);
+  write(tree, RUN_CONFIG, fs.readFileSync(path.join(tree, DEFAULT), 'utf8'));
+  git(tree, 'add', '-A');
+  git(tree, 'commit', '-qm', 'a run config');
+  const landed = host.run(fixture, ['integrate', '--tree', tree, '--config', under]);
+  passed(landed);
+  assert.match(landed.out, new RegExp(`^PASS \\S+ ${CHECK}$`, 'm'));
+  return { fixture, tree };
+}
+
+test("the intent review reads the recorded config, so a mark integrate proved under it records clean and every printed call carries it", () => {
+  const { fixture, tree } = markProven();
+  const dispatched = host.run(fixture, ['review', '--tree', tree]);
+  assert.equal(dispatched.code, 3, dispatched.out + dispatched.err);
+  const calls = host.printed(dispatched.out, 'review');
+  assert.ok(calls.length >= 2, dispatched.out);
+  for (const call of calls) assert.equal(call[call.indexOf('--config') + 1], RUN_CONFIG, call.join(' '));
+
+  write(tree, INTENT_REVIEW, marks.FIRST_AND_THIRD);
+  const recorded = recordReview(fixture, tree);
+  passed(recorded);
+  assert.match(recorded.out, /intent review clean, recorded/);
+  assert.match(recorded.out, new RegExp(`^then run\\.cjs gate --detach --tree \\S+ --config ${RUN_CONFIG}$`, 'm'));
+});
+
+test("the line of a mark with no green proof names the config it looked under, and the integrate it prints proves it there", () => {
+  const { fixture, tree } = markProven(DEFAULT);
+  const at = ['--config', RUN_CONFIG];
+  assert.equal(host.run(fixture, ['review', '--tree', tree, ...at]).code, 3);
+  write(tree, INTENT_REVIEW, marks.FIRST_AND_THIRD);
+  const refused = recordReview(fixture, tree, ...at);
+  assert.equal(refused.code, 2, refused.out + refused.err);
+  assert.ok(refused.err.includes(`a command of verification.integrate with no green proof for this tree under ${RUN_CONFIG}: ` +
+    `run run.cjs integrate --tree ${tree} --config ${RUN_CONFIG} to prove it`), refused.err);
+  for (const landed of host.asPrinted(fixture, refused.err, 'integrate')) passed(landed);
+  passed(recordReview(fixture, tree, ...at));
+});
+
+test('mutate without --config runs its test through the recorded config', (t) => {
+  const f = fixture(t);
+  const wrapped = (name) => `${config(name)}mutate:\n  run: "node through.cjs ${name} {tree} {test}"\n`;
+  write(f.tree, 'through.cjs', "require('fs').appendFileSync('.runs', `${process.argv[2]}\\n`);\n" +
+    "process.exit(require('child_process').spawnSync('sh', ['-c', process.argv[4]], { stdio: 'inherit' }).status);\n");
+  write(f.tree, DEFAULT, wrapped('repo'));
+  write(f.tree, RUN_CONFIG, wrapped('run'));
+  git(f.tree, 'add', '-A');
+  git(f.tree, 'commit', '-qm', 'the wrapper of a mutant test');
+  passed(run(f, 'integrate', '--config', RUN_CONFIG));
+  const caught = run(f, 'mutate', '--file', 'src/input.txt', '--line', '1', '--replace', 'two', '--test', 'grep -q one src/input.txt || { echo "# fail 1"; exit 1; }');
+  passed(caught);
+  assert.match(caught.out, /caught yes/);
+  assert.deepEqual(ran(f), ['run-integrate', 'run', 'run'], 'its test on the tree as it is, then on the mutant');
+});
+
+test('verify-item and the review of an item without --config read one real_app.prove, the recorded one', (t) => {
+  const f = attributed.fixture(t, { a: { editable: ['a.cjs', 'integration/a.journey.mjs'], check: 'node -e "0"' } });
+  const ledger = path.join(path.dirname(f.root), 'proved.txt');
+  const proving = (name) => `delivery:\n  base_branch: main\nreal_app:\n  paths: ["integration/**"]\n  prove: "echo ${name} >> ${ledger}"\n`;
+  f.write(DEFAULT, proving('repo'));
+  f.write(RUN_CONFIG, proving('run'));
+  f.write('.specsmd/inferno/flow.lock', host.hostLock());
+  f.land('.specs-inferno', '.specsmd');
+  f.git('branch', '-m', 'inferno-intent/alpha-00000000T000000Z');
+  const landed = f.human('integrate', '--tree', f.root, '--config', RUN_CONFIG);
+  assert.equal(landed.code, 0, landed.out);
+
+  const dispatch = f.start('--item', 'a');
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.write('integration/a.journey.mjs', "await open('panel');\n");
+  f.accepted(dispatch, ['a.cjs', 'integration/a.journey.mjs']);
+  f.land('a.cjs', 'integration/a.journey.mjs');
+  const verified = f.human('verify-item', 'a', '--tree', f.root);
+  assert.equal(verified.code, 0, verified.out);
+  assert.equal(fs.readFileSync(ledger, 'utf8'), 'run\n');
+
+  const review = f.human('review', '--item', 'a', '--tree', f.root);
+  assert.equal(review.code, 3, review.out);
+  assert.doesNotMatch(review.out, /verify-item owed/);
+  assert.match(review.out, /^dispatch specsmd-inferno-reviewer item a$/m);
+  assert.match(review.out, new RegExp(`review --item a --reviewer \\S+ .*--config ${RUN_CONFIG} records`));
 });
