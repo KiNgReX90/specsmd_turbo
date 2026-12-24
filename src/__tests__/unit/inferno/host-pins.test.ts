@@ -202,7 +202,7 @@ describe('the reviewer gives a check-only criterion its check as the test', () =
   // the runner reads the check's exit code (run-mutate-check.cjs), so the reviewer never wraps it.
   it.each(['agents/reviewer/agent.md', 'commands/inferno-reviewer.md'])('%s gives a check-only criterion its check as the test', (rel) => {
     const text = readFileSync(path.join(INFERNO, rel), 'utf8');
-    expect(text).toContain('a criterion only a check proves takes that check, with `check: true`.');
+    expect(text).toContain('a criterion only a check proves takes that check, with `check: true`. Never mark a test runner so.');
     expect(text).toContain('name a criterion no mutant can reach in your review, for the orchestrator.');
     expect(text).not.toMatch(/or only a check proves/);
   });
