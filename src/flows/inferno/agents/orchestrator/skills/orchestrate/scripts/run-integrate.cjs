@@ -317,7 +317,7 @@ function checkAndLand(tree, options, initial) {
   }
   out.push(...checked.notes);
 
-  if (proofs.scopeHash(tree, read) !== started ||
+  if (proofs.movedUnder(tree, config, options.config, { scope: read, started }, results) ||
       JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition) {
     return red([...out, 'the code changed while integrate ran. Re-run integrate.']);
   }
