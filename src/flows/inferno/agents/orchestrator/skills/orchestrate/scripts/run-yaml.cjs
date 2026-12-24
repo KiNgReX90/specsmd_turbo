@@ -23,6 +23,8 @@ const ESCAPES = new Map([
   ['0', '\0'],
   [' ', ' '],
 ]);
+/** YAML's code point escapes, each with exactly the hex digits it takes. */
+const HEX_DIGITS = new Map([['x', 2], ['u', 4], ['U', 8]]);
 
 /**
  * Where the quoted run opening at `start` closes, or -1 when it never does. A backslash
@@ -61,6 +63,17 @@ function stripComment(value) {
 }
 
 /**
+ * The character the code point escape at `body[at]` names, or null for one with too few digits, a digit
+ * that is not hex, a number past U+10FFFF, or half a surrogate pair, which no write to disk keeps.
+ */
+function codePointAt(body, at) {
+  const digits = body.slice(at + 1, at + 1 + HEX_DIGITS.get(body[at]));
+  if (digits.length !== HEX_DIGITS.get(body[at]) || !/^[0-9a-fA-F]+$/.test(digits)) return null;
+  const code = parseInt(digits, 16);
+  return code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? null : String.fromCodePoint(code);
+}
+
+/**
  * Decode the body of a double-quoted scalar. An escape this parser does not implement
  * stops the run: passing it through hands bash a backslash its author never wrote, and a
  * finalize_check that reads a literal quote is red forever or green for nothing.
@@ -73,10 +86,17 @@ function unescapeDouble(body, label) {
       continue;
     }
     const next = body[i + 1];
+    const named = HEX_DIGITS.has(next) ? codePointAt(body, i + 1) : null;
+    if (named !== null) {
+      out += named;
+      i += 1 + HEX_DIGITS.get(next);
+      continue;
+    }
     if (next === undefined || !ESCAPES.has(next)) {
       throw new RunError(
         `unsupported escape \\${next === undefined ? '' : next} in the double-quoted value of ${label}. ` +
-          `This parser reads \\" \\\\ \\/ \\' \\n \\t \\r \\0 and an escaped space.`,
+          `This parser reads \\" \\\\ \\/ \\' \\n \\t \\r \\0 and an escaped space, and a character by its code point as \\xXX, \\uXXXX or ` +
+          '\\UXXXXXXXX with exactly that many hex digits, up to 0010FFFF and never half a surrogate pair.',
         'BAD_MANIFEST'
       );
     }
@@ -95,6 +115,23 @@ function unquote(value, label) {
     return trimmed[0] === '"' ? unescapeDouble(body, label || 'a value') : body.replace(/''/g, "'");
   }
   return trimmed;
+}
+
+/** The escapes `quoted` writes by name; it writes any other character outside printable ASCII by its code point. */
+const NAMED_ESCAPES = new Map([['\\', '\\\\'], ['"', '\\"'], ['\n', '\\n'], ['\r', '\\r'], ['\t', '\\t']]);
+
+/**
+ * `text` as a double-quoted scalar in printable ASCII alone, which `unescapeDouble` reads back as the same
+ * text: a file the flow writes into a host then carries no character the host's commit hook refuses.
+ */
+function quoted(text) {
+  const written = Array.from(String(text), (char) => {
+    if (NAMED_ESCAPES.has(char)) return NAMED_ESCAPES.get(char);
+    if (/^[ -~]$/.test(char)) return char;
+    const code = char.codePointAt(0);
+    return code > 0xffff ? `\\U${code.toString(16).padStart(8, '0')}` : `\\u${code.toString(16).padStart(4, '0')}`;
+  });
+  return `"${written.join('')}"`;
 }
 
 /** Outer quotes only, for git's own quoting, whose C escapes this parser does not read. */
@@ -313,4 +350,4 @@ function parseYaml(text) {
   return value;
 }
 
-module.exports = { parseYaml, stripQuotes };
+module.exports = { parseYaml, quoted, stripQuotes };

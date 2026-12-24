@@ -34,6 +34,7 @@ const { notices, reviewedBy } = require('./run-mutate-left.cjs');
 const { sealOf } = require('./run-mutate-seal.cjs');
 const { MUTANT_KEYS, bad, isMap } = require('./run-review-file.cjs');
 const { refuseBusy } = require('./run-busy.cjs');
+const { quoted } = require('./run-yaml.cjs');
 
 const { RunError } = lib;
 
@@ -266,12 +267,12 @@ function survivorFinding(entry, extra = {}) {
   };
 }
 
-/** A scalar this runner's YAML reads back as the same text: plain when it plainly can, else double-quoted. */
+/** A scalar this runner's YAML reads back as the same text: plain when it plainly can, else double-quoted in ASCII. */
 function scalar(value) {
   const text = String(value);
   // A colon reads plain unless a space or the end follows it, which would read as a key.
   if (/^[\w./@+:-]+(?: [\w./@+:-]+)*$/.test(text) && !/:(?: |$)/.test(text)) return text;
-  return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t')}"`;
+  return quoted(text);
 }
 
 /** A review document as text: scalars, lists of scalars and lists of flat maps, in key order. */

@@ -60,6 +60,7 @@ const {
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
 const { CHECK_READ, baselines, leaveUnrun, placed, redAsIs, unproven } = require('./run-mutate-check.cjs');
+const { quoted } = require('./run-yaml.cjs');
 
 const { RunError } = lib;
 const OFF = 'unset INFERNO_MUTANT; ';
@@ -294,7 +295,6 @@ async function runAll(session, sealed, entries, plans, groups) {
   };
 }
 
-const yamlText = (text) => `"${String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 function rowOf(e, plan, verdict) {
@@ -337,7 +337,7 @@ function report(session, recovered, entries, plans, result) {
   const skips = [...new Set(rows.map((row) => row.skipped).filter(Boolean))].map((k) =>
     `${plural(rows.filter((row) => row.skipped === k).length, 'entry', 'entries')} did not run, as the test of criterion ${rows[k - 1].criterion} found no command`);
   const paste = rows.filter((row) => row.caught !== null)
-    .flatMap((row) => [`  - criterion: ${yamlText(row.criterion)}`, `    test: ${yamlText(row.test)}`, `    caught: ${row.caught ? 'yes' : 'no'}`]);
+    .flatMap((row) => [`  - criterion: ${quoted(row.criterion)}`, `    test: ${quoted(row.test)}`, `    caught: ${row.caught ? 'yes' : 'no'}`]);
   const file = session.log('mutants').replace(/\.log$/, '.yaml');
   fs.writeFileSync(file, paste.length > 0 ? `${paste.join('\n')}\n` : '');
   const out = [...recovered, ...rows.map(lineOf), counted, ...notes, ...skips, ...(result.stopped ? [result.stopped] : [])];
