@@ -37,6 +37,7 @@ const { TransitionError } = require('./state-transition.cjs');
 const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const busy = require('./run-busy.cjs');
 const { mutantsDue } = require('./run-review-due.cjs');
+const { greenNow } = require('./run-green.cjs');
 
 const { RunError } = lib;
 
@@ -138,6 +139,8 @@ function wait(options) {
 
 /** `run.cjs review`: misuse refused first, then the job's own run, the wait, the start, or the call as it always ran. */
 function reviewCall(options) {
+  // A reviewer's read, which runs beside a live record: answered before anything puts a mutant back or notes a print (run-green.cjs).
+  if (options.green) return greenNow(options);
   if (options.detach && options.wait) throw new RunError('review takes --detach or --wait, not both', 'BAD_ARGS', 1);
   if (options.wait && (options.reviewer || options.quality_reviewer || options.rerun)) {
     throw new RunError('review takes --wait without --reviewer, --quality-reviewer or --rerun: it waits on the record --detach started', 'BAD_ARGS', 1);

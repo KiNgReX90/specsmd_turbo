@@ -153,6 +153,9 @@ function detachRerun(tree, config, options) {
 /** Where the rerun record of `command` sits: beside its proof as the tree stands. */
 const recordFile = (tree, config, selected, command) => `${proofs.commandProof(tree, config, selected, command).file}${RECORD}`;
 
+/** The rerun record beside `proof`, a command's as `commandProof` names it, or null: the red its green came after, with the cause given. */
+const rerunOn = (proof) => jobs.readJson(`${proof.file}${RECORD}`);
+
 /**
  * Each rerun record beside a proof that stands, of a finalize or an integrate command or of integrate's
  * browser step, whose command only its landing knows, in that order: the causes the greens hold. Only
@@ -242,4 +245,4 @@ function shipReruns(primary, base, tree, selected, out) {
   return { lines, spend: () => files.forEach((file) => fs.rmSync(file, { force: true })) };
 }
 
-module.exports = { causeUsage, detachRerun, pend, rerunOf, settle, shipReruns };
+module.exports = { causeUsage, detachRerun, pend, rerunOf, rerunOn, settle, shipReruns };

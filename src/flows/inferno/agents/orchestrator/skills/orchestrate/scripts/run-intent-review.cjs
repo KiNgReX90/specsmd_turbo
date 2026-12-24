@@ -38,6 +38,7 @@ const { proofOwed } = require('./run-review-aside.cjs');
 const { dispatchHolds, dropIntentDispatch, holdIntentRead, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { readerHandle } = require('./run-describe.cjs');
+const { greenLines } = require('./run-green.cjs');
 
 const { RunError } = lib;
 
@@ -94,11 +95,12 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   });
   const copy = reviewerCopy(tree, config, 'intent');
   const describe = readerHandle(tree, intent, null, agent);
+  const proven = greenLines(tree, config, from, copy.dir);
   return {
     exit: 3,
     whole: true,
     payload: {
-      ok: false, intent, owed: reasons, agent, model, describe, range, previous, brief,
+      ok: false, intent, owed: reasons, agent, model, describe, green: proven.green, range, previous, brief,
       specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, write: rel, copy: copy.dir,
     },
     out: [
@@ -114,6 +116,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...(scanned ? [`  scan ${scan}`] : []),
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
         ...caseWordsLines(tree, base, from),
+        ...proven.lines,
         `  describe ${describe}`,
         copy.line,
         `  write ${path.join(tree, rel)}`,

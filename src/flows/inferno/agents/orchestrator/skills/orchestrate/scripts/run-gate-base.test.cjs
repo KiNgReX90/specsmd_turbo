@@ -108,7 +108,8 @@ test("a review given a base names it in the record call, and a record that names
     const sent = at(fixture, tree, ["review", "--base", "ahead"]);
     assert.equal(sent.code, 3, shown(sent));
     const calls = printed(sent.out, "review");
-    assert.ok(calls.length === 2 && calls.every((argv) => argv.join(" ").includes("--base ahead")), sent.out);
+    assert.deepEqual(calls.map((argv) => argv[1]), ["--green", "--reviewer", "--wait"], sent.out);
+    assert.ok(calls.every((argv) => argv.join(" ").includes("--base ahead")), sent.out);
 
     const kept = records(fixture, tree, named);
     assert.equal(kept.code, 0, shown(kept));
@@ -243,7 +244,8 @@ test("the gate and the record started as their own processes keep the base, and 
   ahead(fixture);
   const sent = at(fixture, tree, ["review", "--base", "ahead"]);
   write(tree, REVIEW, "verdict: clean\n");
-  const [record, wait] = asPrinted(fixture, sent.out.replace("<agent-id>", "rev-1"), "review");
+  const [green, record, wait] = asPrinted(fixture, sent.out.replace("<agent-id>", "rev-1"), "review");
+  assert.equal(green.code, 0, shown(green));
   assert.equal(record.code, 0, shown(record));
   assert.equal(wait.code, 0, shown(wait));
   const [started] = asPrinted(fixture, wait.out, "gate");

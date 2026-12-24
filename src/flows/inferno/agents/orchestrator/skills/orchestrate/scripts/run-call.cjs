@@ -99,6 +99,9 @@ const recordStartCall = (tree, id = null, quality = false) => runCall('review', 
 /** Wait on the record started for item `id`, or for the intent review without one, by the runner's own path. */
 const recordWaitCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--wait']);
 
+/** The green lines of the open review dispatch of item `id`, or of the intent review without one, by the runner's own path: a reviewer calls it from its copy. */
+const greenCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--green']);
+
 /** One word for a POSIX shell, whatever quotes or dollar signs a test name carries. */
 const shellWord = (text) => `'${text.replace(/'/g, "'\\''")}'`;
 
@@ -260,4 +263,5 @@ module.exports = {
   agentWaitCall,
   shellPath,
   probesCall,
+  greenCall,
 };

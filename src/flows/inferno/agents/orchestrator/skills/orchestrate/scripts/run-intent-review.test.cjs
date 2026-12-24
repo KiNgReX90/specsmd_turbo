@@ -50,6 +50,35 @@ test("review without --item dispatches the intent reviewer with the range, the b
   assert.ok(result.out.includes(`\n  write ${path.join(tree, ".specs-inferno/intents/alpha/review.yaml")}\n`), result.out);
 });
 
+test("the intent dispatch names each integrate command green on its tree, and after a fold not the one whose scope moved", () => {
+  const scoped = '    - echo held\n    - echo moved\n  finalize_scopes:\n    "echo held": ["src/**"]\n    "echo moved": ["docs/**"]\n';
+  const { fixture, tree } = started({ config: CONFIG.replace("    - echo integrate ran\n", scoped) });
+  write(tree, "docs/gift-cards.md", "how a gift card is paid\n");
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "the guide"]);
+  const integrated = run(fixture, ["integrate", "--tree", tree]);
+  assert.equal(integrated.code, 0, integrated.out + integrated.err);
+  const greens = (out) => [...out.matchAll(/^ {2}green (.+) (\/\S+\.log)$/gm)].map(([, command, log]) => ({ command, log }));
+  const first = review(fixture, tree).out;
+  assert.deepEqual(greens(first).map(({ command }) => command), ["echo held", "echo moved"], first);
+  assert.equal(fs.readFileSync(greens(first)[0].log, "utf8"), "held\n");
+  assert.ok(first.indexOf("\n  green ") < first.indexOf("\n  write "), first);
+  assert.deepEqual(JSON.parse(review(fixture, tree, ["--json"]).out).green, greens(first));
+
+  write(fixture.root, "docs/moved.md", "main moved\n");
+  git(fixture.root, ["add", "-A"]);
+  git(fixture.root, ["commit", "-qm", "main moved"]);
+  const folded = review(fixture, tree).out;
+  assert.match(folded, /folded main into/);
+  assert.deepEqual(greens(folded).map(({ command }) => command), ["echo held"], folded);
+  const [, asked] = /^ {2}before you run a test: node \S+ review --green --tree (\S+) prints the green lines as they stand by then$/m.exec(folded) || [];
+  assert.equal(asked, `${tree}-review-intent`, folded);
+  // A commit after the dispatch is in no copy of it, so the lines stay those of the commit under review.
+  write(tree, "src/a.ts", "export const a = 9;\n");
+  git(tree, ["commit", "-qam", "a later commit"]);
+  for (const from of [asked, tree]) assert.deepEqual(greens(run(fixture, ["review", "--green", "--tree", from]).out), greens(folded));
+});
+
 test("review folds the base in before it dispatches", () => {
   const { fixture, tree } = opened();
   write(fixture.root, "docs/moved.md", "main moved\n");

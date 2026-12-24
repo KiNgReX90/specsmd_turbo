@@ -47,6 +47,7 @@ const { caseWordsLines } = require('./run-case-words.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { readerHandle } = require('./run-describe.cjs');
+const { greenLines } = require('./run-green.cjs');
 
 const { builtBy, hostActor, nextActor, nextLines } = ladder;
 
@@ -121,8 +122,7 @@ function owed(tree, context, reason, from, paths) {
   lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range, [contract, quality][at].payload.standards]));
   const named = contract.payload.proof;
   return {
-    exit: 3,
-    whole: true,
+    exit: 3, whole: true,
     payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,
@@ -173,11 +173,11 @@ function lensDispatch(tree, context, which, span, proof) {
   const ranged = rangeLines(tree, context, which, range, paths, gone);
   const lines = [...ranged.lines, ...goneLine(gone)];
   const copy = reviewerCopy(tree, config, copyName(item.id, which));
-  const describe = readerHandle(tree, intent.id, item.id, agent);
-  const payload = { agent, model, describe, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
-  const last = [`  describe ${describe}`, copy.line, `  write ${path.join(tree, rel)}`];
+  const proven = greenLines(tree, config, start, copy.dir, item.id);
+  const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
+  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`];
   if (quality) {
-    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last });
+    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...proven.lines, ...last] });
     return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality') };
   }
   return {
@@ -185,6 +185,7 @@ function lensDispatch(tree, context, which, span, proof) {
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
       ...(named ? [`  proof ${named}`, ...redPast(tree, context).map((line) => `  ${line}`)] : []),
+      ...proven.lines,
       ...realAppLine(copy.dir || tree, config, range, item.id),
       ...caseWordsLines(tree, resolveBase(config, intent, tree), start),
       `  spec ${spec}`,
