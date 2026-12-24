@@ -122,8 +122,10 @@ wiring:                           # optional: per kind (command, table or event)
 # mutate:                         # optional: how run.cjs mutate runs a mutant on this host; a --config file inherits it
 #   reseal_seconds: 300           # optional: the most seconds one reseal may run; past it, mutate ends the reseal and every process it started (default 300)
 #   sealed:                       # optional: files the host seals with a manifest of their digests; run.cjs mutate runs the reseal after a mutant lands in one, so the test sees a valid seal; every other path the reseal changed gets its bytes from before back after the revert, on every exit; a reseal that exits non-zero reads no verdict, and one that a signal ended or that ran past reseal_seconds reads no verdict and stops the run
-#     - paths: ["definitions/**"]                          # globs of the sealed files and of the seal; a seal git ignores goes back only when these globs cover it
-#       reseal: "node scripts/lib/definitions/pack.mjs --write"   # the command that rewrites the seal, run in the tree
+#     - paths: ["definitions/*/**"]                        # globs of the sealed files; a seal git ignores goes back only when these globs cover it
+#       reseal: "node scripts/lib/definitions/pack.mjs --write"   # the command that rewrites the seal, run in the tree; a review's mutant in these files whose test is this command with other options is refused, since the reseal keeps it green
+#     - paths: ["definitions/pack-manifest.json"]          # the seal gets an entry of its own, whose reseal changes nothing, so a mutant in the seal stays broken for its test; under the entry above the reseal would write it whole again and it would read no verdict
+#       reseal: "true"
 #   session:                      # optional: for tests that run through a wrapper which syncs the tree to another machine and waits there for a slot; every mutant of a batch whose test command goes through it shares one session of the wrapper, whatever its test, so the tree is synced and the slot taken once per batch, not once per mutant; per mutant the changed file (and every path its reseal changed) is sent, its own test runs, and the file is put back and sent again, and a shared Rust build sends its switched files once and runs its control and its switched runs there; each command runs in the tree under bash with INFERNO_TREE and INFERNO_SESSION, an empty directory of this session outside the tree for the wrapper's own state; a session that does not open, or a send that fails, reads no verdict, a send back that fails leaves the session's remaining mutants with no verdict, and a command a signal ended stops the run
 #     match: '^tools/remote-test\.sh \S+ '    # a regex in single quotes that marks a test command as going through the wrapper when it matches at its start; the rest of the command is the test the session runs
 #     open: "tools/remote-test.sh open"        # copies the whole tree as it stands into a fresh session and takes the slot
@@ -137,6 +139,8 @@ wiring:                           # optional: per kind (command, table or event)
 #   checks:                       # optional: the host's checks (a contract script, a lint), which print no test runner's summary; a red run of a listed check that printed its finding line reads caught, and one that printed no such line (a wrapper error) reads no verdict; a package script named test (npm run test:contracts) that starts no test runner belongs here too, since check: true never reads its exit code
 #     - match: '^npm run check:wire\b'     # a regex in single quotes that marks a test command, as the reviewer wrote it, as this check
 #       finding: '^WIRE MISMATCH: '         # a regex in single quotes of the line the check prints on a finding
+#     - match: '^npm run lint:copy\b|playwright'   # a heavy check:true mutant, or an item's diagnosis probe, that must not run on the session's own machine
+#       exit: true                          # in place of finding, beside run: the check goes through run (and session, where its match reaches the wrapped command) and the probe through verification.run (run without it), and its own exit and output stay its verdict; a wrapper that ended before the command did gives none; every other check and probe runs on the session's machine, and one that took over 60 s there is named in a line
 
 # standards:                      # optional: the project's rule files under .specs-inferno/standards/, each with the path globs it applies to; dispatch-log prints every file that applies to a builder's ownership.editable, and a listed file that does not exist refuses the dispatch; /specsmd-inferno-standards drafts them; a --config file without the block takes this one
 #   - file: typescript.md
@@ -163,7 +167,7 @@ dispatch:
 #                 branch as the single human review gate. Uses gh or glab.
 # delivery:
 #   mode: auto-close              # auto-close or merge-request
-#   base_branch: main             # the branch an intent merges into; omit to have the orchestrator propose and confirm
+#   base_branch: main             # the branch an intent merges into when its own base_branch in the ledger names none; omit to have the orchestrator propose and confirm
 
 # recovery:
 #   idle_minutes: 60                                     # an in_progress intent is offered for recovery only after this long with no process, edit or commit in its worktree

@@ -64,6 +64,7 @@ const lib = require('./run-lib.cjs');
 const { attribute } = require('./run-attribute.cjs');
 const { baseLines, foldRanges } = require('./run-fold.cjs');
 const { resolveBase } = require('./run-intents.cjs');
+const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { isSwitchOff, isTestFile, parseAddedLines } = require('./run-test-files.cjs');
 const { movedSwitchOffs } = require('./run-test-moves.cjs');
@@ -73,6 +74,7 @@ const { checksRead, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { verifyItemCall } = require('./run-call.cjs');
+const { PREFLIGHT } = require('./run-jobs.cjs');
 const { movedPaths, namePaths, readTree, rewriteLine } = require('./run-tree-read.cjs');
 const { rewritesOf } = require('./run-config-gates.cjs');
 const busy = require('./run-busy.cjs');
@@ -158,7 +160,8 @@ function proofAtHead(tree, intent, item, config = null) {
   const stale = { state: 'stale', file, items };
   if (!lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true })) return stale;
   // Each item's files as its review reads them: its spec's, and every path a dispatch of it claimed or was granted.
-  const files = (id) => [...editable(id), ...dispatchClaims(tree, intent, id)];
+  const known = new Map();
+  const files = (id) => known.get(id) || known.set(id, [...editable(id), ...dispatchClaims(tree, intent, id)]).get(id);
   const owned = items.flatMap(files);
   const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
     .filter((entry) => !inLedger(entry) && lib.ownedBy(entry, owned, tree));
@@ -365,7 +368,11 @@ function verifyItem(itemId, options) {
 /** The step itself, marked in the tree from its first check to the end of its real-app run (run-busy.cjs). */
 function verified(tree, itemId, options) {
   const ledger = lib.readLedger(tree);
-  const items = reviewed(ledger, itemId, options).map((entry) => ({
+  const named = reviewed(ledger, itemId, options);
+  for (const { intent } of named) {
+    refuseOtherTree(tree, intent, `verify-item ${named.map((entry) => entry.id).join(', ')}`, `a proof taken in ${tree} leaves the grants out and reads stale there`);
+  }
+  const items = named.map((entry) => ({
     ...entry,
     spec: lib.readItemSpec(tree, entry.intent, entry.id),
   }));
@@ -392,11 +399,12 @@ function verified(tree, itemId, options) {
   const attributed = attribution ? attribution.attributed : [];
   if (attribution) out.push(...attribution.lines);
   let failed = outside.length > 0;
+  if (options[PREFLIGHT]) return { exit: 0, payload: null, out: [] };
   const checks = [];
   const commands = [];
   // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.
-  const claimed = new Set([...attributed.flatMap((entry) => entry.changed || []),
-    ...items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id))]);
+  // A path of another item of their chain is that item's, and its own proof holds it.
+  const claimed = new Set(items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id)));
   busy.begin(tree, 'verify-item', {
     items: items.map((entry) => entry.id), reads: checksRead(config, items, itemFiles(tree, since, editable, claimed), [...editable, ...claimed]),
   });

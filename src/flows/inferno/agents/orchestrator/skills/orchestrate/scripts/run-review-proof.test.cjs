@@ -77,14 +77,16 @@ function block(out) {
 
 /** The verify-item call a review printed, run as printed from the project root. */
 function runPrintedVerify(f, out) {
-  const match = /\brun\.cjs (verify-item [^\n,]*?)(?:, then|$)/m.exec(out);
-  assert.ok(match, out);
-  const argv = match[1].split(' ');
-  const result = spawnSync(process.execPath, [RUN, ...argv], {
-    cwd: f.root, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: f.cache },
-  });
-  assert.equal(result.status, 0, `${argv.join(' ')}\n${result.stdout}${result.stderr}`);
-  return argv;
+  // The start, then the wait, as the line names them.
+  const calls = [...out.matchAll(/\brun\.cjs (verify-item (?:--items \S+|\S+) --(?:detach|wait) --tree [^\s,]+)/g)].map((match) => match[1].split(' '));
+  assert.equal(calls.length, 2, out);
+  for (const argv of calls) {
+    const result = spawnSync(process.execPath, [RUN, ...argv], {
+      cwd: f.root, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: f.cache },
+    });
+    assert.equal(result.status, 0, `${argv.join(' ')}\n${result.stdout}${result.stderr}`);
+  }
+  return calls[0];
 }
 
 function writeProof(f, id, proof) {
@@ -119,13 +121,13 @@ test('a proof of an older state is never named: the review stops on the verify-i
   assert.equal(stale.code, 3, stale.out);
   assert.doesNotMatch(stale.out, /^dispatch |^ {2}proof /m);
   assert.match(stale.out, new RegExp(`^verify-item owed for a before its review: its proof ${file} was taken over an older state`, 'm'));
-  assert.match(stale.out, new RegExp(`^then run\\.cjs verify-item a --tree ${f.root}, then run\\.cjs review --item a --tree ${f.root}$`, 'm'));
+  assert.match(stale.out, new RegExp(`^then run\\.cjs verify-item a --detach --tree ${f.root}, then node \\S+/run\\.cjs verify-item a --wait --tree ${f.root}, then run\\.cjs review --item a --tree ${f.root}$`, 'm'));
   const data = payload(f);
   assert.equal(data.ok, false);
   assert.equal(data.owed, 'verify-item');
   assert.equal(data.proof, null);
   assert.equal(data.stale, file);
-  assert.equal(data.verify, `run.cjs verify-item a --tree ${f.root}`);
+  assert.equal(data.verify, `run.cjs verify-item a --detach --tree ${f.root}, then node ${RUN} verify-item a --wait --tree ${f.root}`);
 
   runPrintedVerify(f, stale.out);
   const named = review(f);
@@ -177,7 +179,7 @@ test("without a proof the dispatch names none, reads from the item's dispatch ba
     const lines = block(result.out);
     assert.equal(lines[1], `  range ${short(f, baseline)}..${short(f, 'HEAD')} paths a.cjs a.test.cjs a2.cjs`, label);
     assert.ok(!lines.some((line) => line.startsWith('  proof ')), `${label}\n${result.out}`);
-    assert.match(result.out, new RegExp(`^no proof for a, so its reviewer runs the item's tests itself: run\\.cjs verify-item a --tree ${f.root} writes one, and review again names it$`, 'm'), label);
+    assert.match(result.out, new RegExp(`^no proof for a, so its reviewer runs the item's tests itself: run\\.cjs verify-item a --detach --tree ${f.root}, then node \\S+/run\\.cjs verify-item a --wait --tree ${f.root} writes one, and review again names it$`, 'm'), label);
     assert.equal(payload(f).proof, null, label);
   };
   check('no proof file');
@@ -323,10 +325,11 @@ test("an item no signed dispatch names, or whose lineage the cache lost, reads f
   f.write('a.cjs', 'module.exports = 2;\n');
   f.land('a.cjs');
   assert.equal(startOf(f, block(review(f).out)), fork, 'never dispatched');
-  const first = build(f, ['--item', 'a', ...OVER], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
-  build(f, ['--item', 'a', ...OVER], { 'a.cjs': 'module.exports = 4;\n' }, { verify: false });
-  fs.rmSync(recordFile(f.root, first));
-  assert.equal(startOf(f, block(review(f).out)), fork, 'the first attempt left the cache');
+  const lost = afterEarlier(t);
+  const first = build(lost, ['--item', 'a'], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
+  build(lost, ['--item', 'a'], { 'a.cjs': 'module.exports = 4;\n' }, { verify: false });
+  fs.rmSync(recordFile(lost.root, first));
+  assert.equal(startOf(lost, block(review(lost).out)), lost.git('merge-base', 'HEAD', 'main'), 'the first attempt left the cache');
 });
 
 test('a delta review keeps the range from the commit the last review read and its paths, and names the proof of the fix', (t) => {
@@ -372,7 +375,7 @@ test("a batch's proof gives each item's review only that item's paths, and its s
   f.land('b.cjs');
   const stale = review(f);
   assert.equal(stale.code, 3, stale.out);
-  assert.match(stale.out, new RegExp(`^then run\\.cjs verify-item --items a,b --tree ${f.root}, then run\\.cjs review --item a --tree `, 'm'));
+  assert.match(stale.out, new RegExp(`^then run\\.cjs verify-item --items a,b --detach --tree ${f.root}, then node \\S+/run\\.cjs verify-item --items a,b --wait --tree ${f.root}, then run\\.cjs review --item a --tree `, 'm'));
 });
 
 test('an item that owns a host config under .specs-inferno/ is reviewed: the config is outside its proof and its review, its code is not', (t) => {

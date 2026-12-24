@@ -27,16 +27,21 @@ const RUNNER_PATH = path.join(__dirname, RUNNER);
 const WRITER_SCRIPT = 'state-transition.cjs';
 
 /** The flags this process was called with, recorded once by `caller`. */
-const called = { config: null, intent: null, tree: null };
+const called = { config: null, intent: null, tree: null, base: null };
 
 /** Record the flags the runner or the writer was called with, right after it parses them. */
 function caller(options) {
   called.config = options.config || null;
   called.intent = options.intent || null;
   called.tree = options.tree || null;
+  called.base = options.base || null;
 }
 
 const flag = (name, value) => (value ? ` --${name} ${value}` : '');
+
+/** The steps that fold or read the `--base` a call names, so the next call of one names it too; an item's review reads its own base. */
+const FOLDS = new Set(['gate', 'integrate', 'review', 'scan']);
+const baseFlag = (step, flags) => (FOLDS.has(step) && !(step === 'review' && flags.includes('--item')) ? flag('base', called.base) : '');
 
 /**
  * A runner call: the step, its own flags, the tree it names, then the intent and the host
@@ -44,7 +49,7 @@ const flag = (name, value) => (value ? ` --${name} ${value}` : '');
  * positional one does; else the call carries the caller's.
  */
 function runCall(step, tree, intent, flags = []) {
-  return `${RUNNER} ${[step, ...flags].join(' ')} --tree ${tree}${flag('intent', intent || called.intent)}${flag('config', called.config)}`;
+  return `${RUNNER} ${[step, ...flags].join(' ')} --tree ${tree}${flag('intent', intent || called.intent)}${baseFlag(step, flags)}${flag('config', called.config)}`;
 }
 
 /** The same call by the runner's own path, for a line the caller runs from anywhere. */
@@ -100,16 +105,50 @@ const recordStartCall = (tree, id = null, quality = false) => runCall('review', 
 /** Wait on the record started for item `id`, or for the intent review without one, by the runner's own path. */
 const recordWaitCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--wait']);
 
+/** One word for a POSIX shell, whatever quotes or dollar signs a test name carries. */
+const shellWord = (text) => `'${text.replace(/'/g, "'\\''")}'`;
+
+/** The same, bare where the shell reads it as one plain word. */
+const plainWord = (text) => (/^[\w./~^@:,=+-]+$/.test(text) ? text : shellWord(text));
+
+const verifyNames = (ids) => (ids.length > 1 ? ['--items', ids.join(',')] : ids);
+const landNames = (ids) => (ids.length > 1 ? ['--items', ids.join(',')] : ids.flatMap((id) => ['--item', id]));
+const ownFlags = (own) => own.flatMap(([name, value]) => [name, plainWord(value)]);
+
+/** Start the check and the proof of one item, or of the batch `ids` names, as its own process, with the flags in `own`, each a name and its value. */
+const verifyItemStartCall = (tree, ids, own = []) => runCall('verify-item', tree, null, [...verifyNames(ids), ...ownFlags(own), '--detach']);
+
+/** Wait on that check, by the runner's own path. */
+const verifyItemWaitCall = (tree, ids) => nodeCall('verify-item', tree, null, [...verifyNames(ids), '--wait']);
+
+/**
+ * Start the landing of the items `ids` names, or of none, as its own process, with the flags in
+ * `own`, and `more` words as they stand; of `intent` when it is not the caller's.
+ */
+const integrateStartCall = (tree, ids, own = [], intent = null, more = []) =>
+  runCall('integrate', tree, intent, [...landNames(ids), ...ownFlags(own), ...more, '--detach']);
+
+/** Wait on that landing, by the runner's own path. */
+const integrateWaitCall = (tree, ids, intent = null) => nodeCall('integrate', tree, intent, [...landNames(ids), '--wait']);
+
+/**
+ * A step whose checks may outlast the cap a host puts on one tool call, as its caller runs it: the
+ * start, then the wait, which prints itself again while the step runs (run-step-job.cjs).
+ */
+const inTwo = (startCall, waitCall) => `${startCall}, then ${waitCall}`;
+
 /** The check and the proof of one item, or of the batch `ids` names, as verify-item checks it. */
-const verifyItemCall = (tree, ids) => runCall('verify-item', tree, null, ids.length > 1 ? ['--items', ids.join(',')] : [ids[0]]);
+const verifyItemCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids), verifyItemWaitCall(tree, ids));
 
 /** Land one item: fold, the cheap checks, then its completion; of `intent` when it is not the caller's. */
-const integrateCall = (tree, id, intent = null) => runCall('integrate', tree, intent, ['--item', id]);
+const integrateCall = (tree, id, intent = null) => inTwo(integrateStartCall(tree, [id], [], intent), integrateWaitCall(tree, [id], intent));
 
 /** Run integrate again as it was called: the one item, the chain or no item, with the --since it named, and `more` flags after them. */
-const integrateAgainCall = (tree, ids, since = null, more = []) => runCall('integrate', tree, null, [
-  ...(ids.length > 1 ? ['--items', ids.join(',')] : ids.map((id) => `--item ${id}`)), ...(since ? ['--since', since] : []), ...more,
-]);
+const integrateAgainCall = (tree, ids, since = null, more = []) => inTwo(
+  integrateStartCall(tree, ids, since ? [['--since', since]] : [], null, more), integrateWaitCall(tree, ids));
+
+/** Wait on for the subagents `words` names, each with the line its wait reads from, for the minutes the call gave. */
+const agentWaitCall = (words, minutes) => `node ${RUNNER_PATH} wait-agent ${words.join(' ')}${flag('minutes', minutes)}`;
 
 /** Run integrate again as it was called on the code a command of it was red on, with the red's cause and its signer. */
 const integrateCauseCall = (tree, ids, since = null) => integrateAgainCall(tree, ids, since, ['--cause', '"<why>"', '--by', '<who>']);
@@ -164,9 +203,6 @@ const teardownCall = (tree) => runCall('teardown', tree, null);
 /** Accept a lane's instrument red against a harness fix, by the runner's own path. */
 const laneAcceptCall = (lane, tree) => nodeCall(lane, tree, null, ['--accept', '--harness-fix', '<sha>']);
 
-/** One word for a POSIX shell, whatever quotes or dollar signs a test name carries. */
-const shellWord = (text) => `'${text.replace(/'/g, "'\\''")}'`;
-
 /** Accept a lane's product red its verdicts proved intermittent, naming each red test, by the runner's own path. */
 const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
   ['--accept-intermittent', ...tests.flatMap((test) => ['--test', shellWord(test)]), '--reason', '"<why>"', '--by', '<who>']);
@@ -217,5 +253,10 @@ module.exports = {
   itemDispatchCall,
   recordStartCall,
   recordWaitCall,
+  verifyItemStartCall,
+  verifyItemWaitCall,
+  integrateStartCall,
+  integrateWaitCall,
+  agentWaitCall,
   shellPath,
 };

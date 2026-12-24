@@ -18,16 +18,16 @@ const { writeFile } = require('./test-write.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
 const LEDGER = '.specs-inferno/state.yaml';
-const ledger = (status) => `project:\n  name: demo\nintents:\n  - id: demo\n    title: "Demo"\n    status: in_progress\n    base_branch: main\n    depends_on_intents: []\n` +
+const ledger = (status, base = 'main') => `project:\n  name: demo\nintents:\n  - id: demo\n    title: "Demo"\n    status: in_progress\n    base_branch: ${base}\n    depends_on_intents: []\n` +
   `    work_items:\n      - id: gift-card\n        title: "Gift card"\n        kind: behavior\n        complexity: low\n        status: ${status}\n        depends_on: []\n`;
 
-/** The lanes fixture with a ledger whose one item has landed, and one commit in the lanes' scope. */
-function landed(t, source = config({ smoke: '0' }), status = 'completed') {
+/** The lanes fixture with a ledger whose one item has landed, and one commit, in the lanes' scope unless `file` is out of it. */
+function landed(t, source = config({ smoke: '0' }), status = 'completed', { base, file } = {}) {
   const f = fixture(t, source);
   f.lanes = `${fs.realpathSync(f.tree)}.lanes`;
   f.trees.push(f.lanes);
-  write(f.tree, LEDGER, ledger(status));
-  touch(f);
+  write(f.tree, LEDGER, ledger(status, base));
+  touch(f, file);
   return f;
 }
 
@@ -87,6 +87,26 @@ test('the early step folds the base, runs the commands and then the lanes beside
   assert.deepEqual(ranIn(f.tree), []);
 });
 
+test('the early checks fold and read the base the gate does: the intent\'s own before the config\'s, and a --base before both', (t) => {
+  for (const [own, named] of [['release', []], ['main', ['--base', 'release']]]) {
+    const f = landed(t, `${config({ smoke: '0' })}  base_scoped: ["${whole}"]\n`, 'completed', { base: own, file: 'docs/readme.txt' });
+    git(f.tree, 'checkout', '-q', '-b', 'release', 'main');
+    touch(f);
+    git(f.tree, 'checkout', '-q', BRANCH);
+    const started = early(f, ...named);
+    passed(started);
+    assert.match(started.out, /^folded release into /m);
+    assert.match(started.out, new RegExp(`^wait with: node \\S+run\\.cjs gate --wait --tree ${f.tree}${['', ...named].join(' ')}$`, 'm'));
+    const ended = wait(f, '1', ...named);
+    passed(ended);
+    assert.match(ended.out, /^SKIP smoke \(no path in scope changed\)$/m, 'what the base brought is not this branch\'s to walk a lane for');
+    const gate = gated(f, 'gate', ...named);
+    passed(gate);
+    assert.match(gate.out, new RegExp(`^GREEN \\d+s ${whole} \\(unchanged since `, 'm'), 'a proof that names the merge base names the gate\'s');
+    assert.deepEqual(ranIn(f.tree), []);
+  }
+});
+
 test('with an item that has not landed the early step is refused before anything folds or runs', (t) => {
   for (const status of ['pending', 'in_progress']) {
     const f = landed(t, config(), status);
@@ -105,6 +125,7 @@ test('no lane starts before every command is green, and a red one starts none an
   assert.ok(until(() => ranIn(f.lanes).includes('hold')));
   const running = wait(f, '0.02');
   assert.equal(running.code, 4, running.out + running.err);
+  assert.match(running.out, new RegExp(`^call node \\S+run\\.cjs gate --wait --tree ${f.tree} again$`, 'm'), 'the wait is on the intent tree, whose job it is');
   // A gate would run beside a job that may still start lanes, so it is refused until that job ends.
   const beside = gated(f, 'gate', '--detach');
   assert.equal(beside.code, 2, beside.out + beside.err);

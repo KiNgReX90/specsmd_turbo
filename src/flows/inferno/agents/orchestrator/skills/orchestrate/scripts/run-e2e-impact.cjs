@@ -16,6 +16,7 @@
 
 const lib = require('./run-lib.cjs');
 const { resolveBase } = require('./run-intents.cjs');
+const { newestBase } = require('./run-intent-fold.cjs');
 
 const SPEC = /\.spec\.[tj]s$/;
 
@@ -120,12 +121,9 @@ function committedSince(tree, since) {
   if (anchor.direct) {
     committed = committedPaths(tree, anchor.since, anchor.head, [anchor.since], true);
   } else {
-    const bases = [anchor.base];
-    const remote = `origin/${anchor.base}`;
-    if (lib.git(tree, ['rev-parse', '--verify', '--quiet', `${remote}^{commit}`], { tolerate: true })) {
-      bases.push(remote);
-    }
-    const fork = lib.git(tree, ['merge-base', anchor.base, 'HEAD']);
+    const bases = [anchor.base, `origin/${anchor.base}`]
+      .filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { tolerate: true }));
+    const fork = lib.git(tree, ['merge-base', newestBase(tree, anchor.base), 'HEAD']);
     committed = committedPaths(tree, fork, 'HEAD', bases);
   }
   return [...new Set(committed)].sort();
@@ -164,7 +162,7 @@ function anchorFor(tree, base) {
   const direct = lib.currentBranch(tree) === selectedBase;
   const since = direct
     ? lib.git(tree, ['rev-parse', '--verify', '--quiet', 'HEAD~1'], { tolerate: true }) || head
-    : lib.git(tree, ['merge-base', 'HEAD', selectedBase]);
+    : lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, selectedBase)]);
   return { base: selectedBase, head, since, direct };
 }
 

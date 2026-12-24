@@ -318,9 +318,21 @@ test("the line of a mark with no green proof names the config it looked under, a
   const refused = recordReview(fixture, tree, ...at);
   assert.equal(refused.code, 2, refused.out + refused.err);
   assert.ok(refused.err.includes(`a command of verification.integrate with no green proof for this tree under ${RUN_CONFIG}: ` +
-    `run run.cjs integrate --tree ${tree} --config ${RUN_CONFIG} to prove it`), refused.err);
+    `run run.cjs integrate --detach --tree ${tree} --config ${RUN_CONFIG}, ` +
+    `then node ${RUN} integrate --wait --tree ${tree} --config ${RUN_CONFIG} to prove it`), refused.err);
   for (const landed of host.asPrinted(fixture, refused.err, 'integrate')) passed(landed);
   passed(recordReview(fixture, tree, ...at));
+});
+
+test('a detached integrate records the config it names, and one that names none runs under the record', (t) => {
+  const f = fixture(t);
+  passed(run(f, 'integrate', '--detach', '--config', RUN_CONFIG));
+  passed(run(f, 'integrate', '--wait', '--minutes', '2'));
+  write(f.tree, 'src/input.txt', 'two\n');
+  git(f.tree, 'commit', '-qam', 'the next change');
+  passed(run(f, 'integrate', '--detach'));
+  passed(run(f, 'integrate', '--wait', '--minutes', '2'));
+  assert.deepEqual(ran(f), ['run-integrate', 'run-integrate']);
 });
 
 test('mutate without --config runs its test through the recorded config', (t) => {
@@ -359,6 +371,14 @@ test('verify-item and the review of an item without --config read one real_app.p
   const verified = f.human('verify-item', 'a', '--tree', f.root);
   assert.equal(verified.code, 0, verified.out);
   assert.equal(fs.readFileSync(ledger, 'utf8'), 'run\n');
+
+  // Detached, the job of a call that named no config runs under the recorded one too, and the wait it prints names it.
+  const started = f.human('verify-item', 'a', '--tree', f.root, '--detach');
+  assert.equal(started.code, 0, started.out);
+  assert.match(started.out, new RegExp(`^wait with: node \\S+ verify-item a --wait --tree \\S+ --config ${RUN_CONFIG}$`, 'm'));
+  const waited = f.human('verify-item', 'a', '--tree', f.root, '--wait', '--minutes', '2');
+  assert.equal(waited.code, 0, waited.out);
+  assert.equal(fs.readFileSync(ledger, 'utf8'), 'run\nrun\n');
 
   const review = f.human('review', '--item', 'a', '--tree', f.root);
   assert.equal(review.code, 3, review.out);

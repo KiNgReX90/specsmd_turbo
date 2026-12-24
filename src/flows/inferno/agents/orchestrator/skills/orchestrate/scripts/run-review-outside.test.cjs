@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { CONFIG, INTENT_TREE, git, intentReviewed, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { CONFIG, INTENT_TREE, STATE, git, intentReviewed, repo, run, worktree, write } = require("./review-fixture.cjs");
 const lib = require("./run-lib.cjs");
 
 // A kb sync the base brings in (review.outside) keeps the intent review current; the intent's
@@ -14,8 +14,8 @@ const OUTSIDE = GATED.replace("  model: model-review\n", '  model: model-review\
 const REVIEW = ".specs-inferno/intents/alpha/review.yaml";
 const SCAN = ".specs-inferno/intents/alpha/scan.yaml";
 
-function opened(config = OUTSIDE) {
-  const fixture = repo({ config });
+function opened(config = OUTSIDE, state = STATE) {
+  const fixture = repo({ config, state });
   const tree = worktree(fixture, INTENT_TREE);
   write(tree, "src/a.ts", "export const a = 3;\n");
   git(tree, ["commit", "-qam", "the work"]);
@@ -113,7 +113,7 @@ test("the intent's second edit of its own kb page after the review voids it", ()
 });
 
 test("a tree whose base resolves to its own branch judges the kb with the code", () => {
-  const { fixture, tree } = opened(OUTSIDE.replace("delivery:\n  base_branch: main\n", ""));
+  const { fixture, tree } = opened(OUTSIDE.replace("delivery:\n  base_branch: main\n", ""), STATE.replace("    base_branch: main\n", ""));
   intentReviewed(tree, "alpha", "verdict: clean\n", lib.readConfig(tree));
   write(tree, "wiki/own.md", "the intent's own page\n");
   git(tree, ["add", "-A"]);

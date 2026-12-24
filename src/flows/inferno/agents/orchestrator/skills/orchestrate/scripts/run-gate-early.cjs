@@ -4,10 +4,11 @@
  * `gate --detach --early`: the gate's checks started once the last item integrates, beside the scan and
  * the intent review, so a red only the full suite or a lane can find is met then and not after them.
  *
- * It folds the base as the gate does, stands `<tree>.lanes` at that commit (run-side-tree.cjs) and starts
- * one job there. The job runs the finalize commands to their verdicts, cheapest first: it starts the
- * lanes the branch touched only when every command is green, so a lane of hours never holds the machine
- * a suite of minutes waits for, and no fix the suite asks for voids a walk. A red starts no lane.
+ * It folds the base the gate folds, a `--base` before the intent's own, stands `<tree>.lanes` at that
+ * commit (run-side-tree.cjs) and starts one job there. The job runs the finalize commands to their
+ * verdicts, cheapest first: it starts the lanes the branch touched only when every command is green, so a
+ * lane of hours never holds the machine a suite of minutes waits for, and no fix the suite asks for voids
+ * a walk. A red starts no lane.
  *
  * Nothing is proven here that the gate would not prove itself. Each command and lane files the proof a
  * gate files, keyed by the bytes it read, and the gate runs again whatever a later commit or fold
@@ -26,7 +27,7 @@ const lanes = require('./run-lanes.cjs');
 const rerun = require('./run-gate-rerun.cjs');
 const busy = require('./run-busy.cjs');
 const { configuredLanes } = require('./run-lane-config.cjs');
-const { resolveBase } = require('./run-intents.cjs');
+const { resolveBase } = require('./run-base.cjs');
 const { intentFor } = require('./run-intent-owed.cjs');
 const { homeOf } = require('./run-state-dir.cjs');
 const { bootstrapSide, sideTree } = require('./run-side-tree.cjs');
@@ -64,7 +65,7 @@ function earlyDetach(options) {
   // A side tree a lane still walks in is never moved to another commit under it, so any live job refuses this step.
   if (options.supersede) shown.push(...supersede(tree, config, options.config, { lanesOnly: true }));
   else refusePlain(tree);
-  const base = options.base || resolveBase(config, null, tree);
+  const base = options.base || resolveBase(config, intent, tree);
   const folded = gate.foldBase(tree, base);
   busy.refuseRacing(tree);
   shown.push(...folded);
@@ -102,7 +103,7 @@ function earlyNow(options) {
   const ended = gate.verify(side, options, { config, commands, shown: left, folded: false });
   const payload = { ...ended.payload, tree: home, branch: lib.currentBranch(home), early: true };
   if (ended.exit !== 0) return { ...ended, payload };
-  const base = options.base || resolveBase(config, null, side);
+  const base = options.base || resolveBase(config, options.intent, side);
   const { started, out } = lanes.startLanes(side, options, config, gate.changedPaths(side, gate.mergeBase(side, base)));
   return { exit: 0, payload: { ...payload, started, notes: [...(payload.notes || []), ...out] }, out: [...ended.out, ...out] };
 }

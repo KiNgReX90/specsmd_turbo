@@ -18,6 +18,12 @@ const { LANES } = require('./run-lane-config.cjs');
 const { RUNNER, RUNNER_PATH, gateStartCall } = require('./run-call.cjs');
 const { jobEnv } = require('./run-journal.cjs');
 
+/** The option of a step called for its refusals alone: it stops before its first command (run-step-job.cjs). */
+const PREFLIGHT = Symbol('preflight');
+
+/** How often a wait that may last looks again: one queued behind another ticket, and a gate --wait past its first seconds. */
+const QUEUE_POLL_MS = 5000;
+
 /** The gate's files, or a lane's when `lane` names one; `run` is where a running lane names its own log. */
 function jobPaths(tree, lane) {
   const dir = homeDir(tree);
@@ -103,4 +109,4 @@ function detach(tree, args, paths, fields) {
   return job;
 }
 
-module.exports = { alive, detach, everyJob, jobPaths, readJson, refuseOtherTree, sleepSync };
+module.exports = { PREFLIGHT, QUEUE_POLL_MS, alive, detach, everyJob, jobPaths, readJson, refuseOtherTree, sleepSync };

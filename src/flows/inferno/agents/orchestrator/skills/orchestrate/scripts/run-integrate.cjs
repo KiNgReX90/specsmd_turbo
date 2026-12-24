@@ -37,6 +37,7 @@ const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
+const { PREFLIGHT } = require('./run-jobs.cjs');
 const busy = require('./run-busy.cjs');
 
 const { RunError } = lib;
@@ -220,7 +221,7 @@ function readLanding(tree, options) {
 }
 
 function checkAndLand(tree, options, initial) {
-  const base = options.base || resolveBase(initial, null, tree);
+  const base = options.base || resolveBase(initial, options.intent, tree);
   const ids = itemIds(options);
   // Every id first, before the fold and before any write: an item lands only over a clean
   // review of the files as they stand, and a batch never lands half.
@@ -231,6 +232,8 @@ function checkAndLand(tree, options, initial) {
   // A --since is read before the fold moves HEAD, so `HEAD~1` names the commit before the edit
   // and a typo is refused before anything merges.
   const named = options.since ? sinceCommit(tree, options.since) : null;
+  // A detach asks for the refusals above alone: the fold and all after it are the job's, which then reads the --since and the anchor before its own fold.
+  if (options[PREFLIGHT]) return { exit: 0, payload: null, out: [] };
   // Preserve the branch position before folding the base. Only the browser selection reads it,
   // so a project that configures none reads no git history for it.
   const anchor = impact.section(initial) ? impact.anchorFor(tree, base) : null;

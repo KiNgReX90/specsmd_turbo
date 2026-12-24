@@ -28,6 +28,7 @@ const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
+const { foldedOn } = require('./run-base.cjs');
 const busy = require('./run-busy.cjs');
 
 const { RunError } = lib;
@@ -85,11 +86,10 @@ function mergeBase(tree, base) {
 function foldBase(tree, base) {
   const branch = lib.currentBranch(tree);
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
-  const refs = [base];
-  if (lib.git(tree, ['remote'], { tolerate: true })) {
-    lib.git(tree, ['fetch', '--quiet', 'origin', base], { tolerate: true });
-    if (lib.git(tree, ['rev-parse', '--verify', '--quiet', `origin/${base}`], { tolerate: true })) refs.push(`origin/${base}`);
-  }
+  if (lib.git(tree, ['remote'], { tolerate: true })) lib.git(tree, ['fetch', '--quiet', 'origin', base], { tolerate: true });
+  const refs = [base, `origin/${base}`].filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }));
+  // Neither here nor on origin: git's own refusal of the name, as FOLD_FAILED below.
+  if (refs.length === 0) refs.push(base);
   for (const ref of refs) {
     if (lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) === null) {
       const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
@@ -170,7 +170,7 @@ function gateNow(options) {
   const tree = treeOf(options);
   const restored = refuseDirty(tree);
   const initial = gateCommands(tree, options.config);
-  const base = options.base || resolveBase(initial.config, null, tree);
+  const base = options.base || resolveBase(initial.config, options.intent, tree);
   const intent = intentReview.intentFor(tree, options);
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
   const folded = foldBase(tree, base);
@@ -182,7 +182,7 @@ function gateNow(options) {
   const shown = [...restored, ...folded, ...ignoredKeys(config)];
   const stale = casesRefusal(tree, config, base, intent, folded.length > 0, shown);
   if (stale) return stale;
-  const unreviewed = intentReview.gateRefusal(tree, config, intent, before, shown);
+  const unreviewed = intentReview.gateRefusal(tree, foldedOn(config, base), intent, before, shown);
   if (unreviewed) return unreviewed;
   shown.push(...asideLines(tree, intent, { withdrawn: true }));
   return verify(tree, options, { config, commands, shown, folded: folded.length > 0 });
@@ -250,8 +250,6 @@ function verify(tree, options, { config, commands, shown, folded }) {
 // A queued detach exits 4 too, and its `--wait` starts the gate once the ticket is at the head.
 // ---------------------------------------------------------------------------
 
-const QUEUE_POLL_MS = 5000;
-
 const queuedLine = (ahead) => `queued behind ${ahead[0]} (${ahead.length} ahead); nothing folded`;
 
 function queued(tree, ahead, out, next) {
@@ -281,7 +279,7 @@ function gateDetach(options) {
     }
   }
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
-  const base = options.base || resolveBase(config, null, tree);
+  const base = options.base || resolveBase(config, options.intent, tree);
   const foldLines = foldBase(tree, base);
   // A record that started during the fold, refused here too: its mutant would read as a change, and the child would die of it.
   busy.refuseRacing(tree);
@@ -292,7 +290,7 @@ function gateDetach(options) {
   const stale = casesRefusal(tree, current, base, intent, foldLines.length > 0, folded);
   if (stale && mergeSlot(current)) slot.release(tree);
   if (stale) return stale;
-  const unreviewed = intentReview.gateRefusal(tree, current, intent, before, folded);
+  const unreviewed = intentReview.gateRefusal(tree, foldedOn(current, base), intent, before, folded);
   if (unreviewed) return unreviewed;
   folded.push(...asideLines(tree, intent, { withdrawn: true }));
   // Refused here, past the fold, before a lane starts: a cause on no rerun, or one the base holds the limit for.
@@ -349,7 +347,7 @@ function slotWait(tree, options, deadline) {
   for (; turn.ticket && turn.ahead.length > 0; turn = slot.standing(tree)) {
     out.push(...turn.out);
     if (Date.now() >= deadline) return { result: queued(tree, turn.ahead, out, `call ${gateWaitCall(tree)} again`) };
-    jobs.sleepSync(Math.min(QUEUE_POLL_MS, Math.max(1, deadline - Date.now())));
+    jobs.sleepSync(Math.min(jobs.QUEUE_POLL_MS, Math.max(1, deadline - Date.now())));
   }
   out.push(...turn.out);
   if (!turn.ticket) return { lead: out };
@@ -423,8 +421,8 @@ function green(options) {
   const { config, commands } = gateCommands(tree, options.config);
   const hash = lib.codeTreeHash(tree);
   const missing = commands.filter((command) => !proofs.readProof(proofs.commandProof(tree, config, options.config, command)));
-  const merge = intentReview.mergeOwed(tree, config, intentReview.intentFor(tree, options));
-  const base = options.base || resolveBase(config, null, tree);
+  const base = options.base || resolveBase(config, options.intent, tree);
+  const merge = intentReview.mergeOwed(tree, foldedOn(config, base), intentReview.intentFor(tree, options));
   const smoke = lanes.smokeOwed(tree, config, options.config, changedPaths(tree, mergeBase(tree, base)));
   const owed = [...merge.owed, ...smoke.owed];
   const out = [...restored, ...merge.out, ...smoke.out];

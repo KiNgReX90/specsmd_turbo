@@ -18,6 +18,12 @@ const GROUPS = { rust: [HOLD_ONE, step('three')], node: [HOLD_TWO] };
 const LISTED = [HOLD_ONE, HOLD_TWO, step('three')];
 const pids = (f) => steps(f).filter((entry) => entry.at === 'start').map((entry) => entry.pid);
 const running = (f, count = 2) => until(() => started(f).length >= count);
+/** Start the integrate as a job of its own; returns the job. */
+function detached(f) {
+  const result = run(f, 'integrate', '--detach', '--json', '--tree', f.tree);
+  assert.equal(result.code, 0, result.out + result.err);
+  return JSON.parse(result.out);
+}
 const allGone = (f) => until(() => pids(f).every((pid) => !lives(pid)));
 
 for (const [name, target, signal] of [
@@ -39,6 +45,30 @@ for (const [name, target, signal] of [
     assert.ok(!fs.existsSync(branchFile(f, 'gate-verdict.json')), 'a killed step writes no verdict');
   });
 }
+
+for (const signal of ['SIGTERM', 'SIGKILL']) {
+  test(`a detached integrate that gets ${signal}, as a teardown sends its process, takes its groups with it and reads as no verdict`, async (t) => {
+    const f = host(t, { integrate: LISTED, groups: GROUPS });
+    const job = detached(f);
+    assert.ok(await running(f), 'both groups are at work');
+    process.kill(job.pid, signal);
+    assert.ok(await allGone(f), 'both commands ended');
+    const waited = run(f, 'integrate', '--wait', '--minutes', '1', '--tree', f.tree);
+    assert.equal(waited.code, 5, waited.out + waited.err);
+    assert.match(waited.out, /^integrate of this tree ended without a result, so it reached no verdict: /m);
+    assert.deepEqual([started(f).sort(), proven(f)], [['one', 'two'], []]);
+  });
+}
+
+test('the wait on a detached integrate names the red of every group, as the call in the foreground does', (t) => {
+  const reds = [step('one', 'red', 'two'), step('two', 'red', 'one')];
+  const f = host(t, { integrate: reds, groups: { rust: [reds[0]], node: [reds[1]] } });
+  detached(f);
+  const waited = run(f, 'integrate', '--wait', '--minutes', '2', '--tree', f.tree);
+  assert.equal(waited.code, 2, waited.out + waited.err);
+  for (const [at, name] of ['one', 'two'].entries()) assert.match(waited.out, new RegExp(`^FAIL \\d+s ${reds[at]} -> \\S+\\.log\\n${name} found a mistake$`, 'm'));
+  assert.match(waited.out, /^2 of 2 integrate command\(s\) failed; send every failure above to the builder in one correction\.$/m);
+});
 
 test('a command that shrugs off the signal is ended all the same', async (t) => {
   const stubborn = `for i in 1 2 3 4; do ${step('one', 'daemon')} & done; wait`;
