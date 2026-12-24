@@ -25,6 +25,7 @@ const { checkRounds, closeLeft } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
+const { newestBase } = require('./run-intent-fold.cjs');
 
 const { RunError } = lib;
 
@@ -64,8 +65,9 @@ function changedPaths(tree, since) {
   return [...new Set([...tracked, ...untracked])];
 }
 
+/** Where the branch starts: its merge base with the newest base the tree knows, so no other landing counts as its own. */
 function mergeBase(tree, base) {
-  return lib.git(tree, ['merge-base', 'HEAD', base], { tolerate: true }) || base;
+  return lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true }) || base;
 }
 
 /**
