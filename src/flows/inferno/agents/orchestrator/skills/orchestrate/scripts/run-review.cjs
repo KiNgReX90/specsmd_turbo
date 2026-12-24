@@ -46,7 +46,9 @@ const { answer, attempted, binds, bound, listedBy, unreadFiles, unreadWhy } = re
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
+const { caseWordsLines } = require('./run-case-words.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { resolveBase } = require('./run-base.cjs');
 
 const { builtBy, hostActor, nextStep } = ladder;
 
@@ -183,6 +185,7 @@ function lensDispatch(tree, context, which, span, proof) {
       ...lines,
       ...(named ? [`  proof ${named}`] : []),
       ...realAppLine(copy.dir || tree, config, range, item.id),
+      ...caseWordsLines(tree, resolveBase(config, intent, tree), start),
       `  spec ${spec}`,
       // A first review numbers its mutants and pins by these, and repeats their words (run-criterion-says.cjs).
       ...(item.review ? [] : criteriaLines(acceptanceCriteria(fs.readFileSync(specFile, 'utf8')))),

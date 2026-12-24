@@ -28,6 +28,7 @@ const { resolveBase, unmetPrerequisites } = require('./run-intents.cjs');
 const { hostActor } = require('./run-review.cjs');
 const owed = require('./run-intent-owed.cjs');
 const { dispatchHolds, dispatchedTree } = require('./run-intent-read.cjs');
+const { foldedOn } = require('./run-base.cjs');
 const { intentReviewCall, itemScanCall, scanCall } = require('./run-call.cjs');
 const { IDS, PLAN_ID, QUESTIONS, SLICE_ID, SLICE_KINDS, readResult, renderScan } = require('./run-scan-file.cjs');
 const { planItems } = require('./run-scan-slices.cjs');
@@ -121,7 +122,7 @@ function dispatch(tree, context) {
     // A fresh plan-time dispatch drops the last one's briefs and results, whatever its cuts were.
     fs.rmSync(dir, { recursive: true, force: true });
   } else {
-    const base = options.base || resolveBase(config, null, tree);
+    const base = options.base || resolveBase(config, intent, tree);
     range = `${short(tree, gate.mergeBase(tree, base))}..${short(tree, 'HEAD')}`;
     lead = `scan of ${intent} over ${range}`;
     entries = ids.map((id) => ({ id, question: id, items: null, brief: path.join(dir, `${id}.md`), result: path.join(dir, `${id}.yaml`) }));
@@ -134,7 +135,7 @@ function dispatch(tree, context) {
   }
   // A plan's cross-check and a slice check are held to no tree at their collect, so neither notes what review.outside leaves out.
   const at = {
-    intent, plan: Boolean(options.plan), ids, range, round, ...dispatchedTree(tree, options.plan || options.item ? {} : config),
+    intent, plan: Boolean(options.plan), ids, range, round, ...dispatchedTree(tree, options.plan || options.item ? {} : config, options.base),
     slices: entries.map(({ id, question, items }) => ({ id, question, items })),
   };
   fs.writeFileSync(path.join(dir, 'dispatch.json'), `${JSON.stringify(at)}\n`);
@@ -249,9 +250,11 @@ const scanRoot = (tree) => path.join(stateDir(tree), 'scan');
 
 function scan(options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
-  const config = lib.readConfig(tree, options.config);
+  const read = lib.readConfig(tree, options.config);
   const ids = questions(tree, options);
   const intent = options.plan || owed.intentFor(tree, options);
+  // The intent's own base, also on a branch that does not name the intent; a plan is read against none.
+  const config = options.plan ? read : foldedOn(read, resolveBase(read, intent, tree));
   if (options.plan && !fs.existsSync(path.join(tree, lib.SPECS_DIR, 'intents', intent))) {
     throw new RunError(`no plan of ${intent} in ${path.join(tree, lib.SPECS_DIR, 'intents')}: capture the intent first, then run this again`, 'NO_PLAN');
   }

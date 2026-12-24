@@ -228,10 +228,10 @@ function field(lines, entry, key) {
   return writer.unquote(lines[idx].slice(entry.keyIndent + key.length + 1));
 }
 
-/** The live ledger as plain data. Reading only; every write goes through the writer. */
-function readLedger(root) {
+/** The live ledger as plain data, or the ledger `text` holds, as git shows one. Reading only; every write goes through the writer. */
+function readLedger(root, text) {
   const file = statePath(root);
-  const lines = writer.loadState(file);
+  const lines = text === undefined ? writer.loadState(file) : text.split('\n');
   const intents = writer.locateIntents(lines).map((entry) => ({
     id: entry.id,
     title: field(lines, entry, 'title') || entry.id,

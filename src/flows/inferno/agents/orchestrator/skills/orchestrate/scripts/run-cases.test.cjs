@@ -215,6 +215,114 @@ test("a runbook hand check joins the stale rule only, so a changed label it name
   assert.equal(result.out, "");
 });
 
+const WATCH = (entries) => `export default {\n${entries.map(([key, text]) => `\t'${key}': '${text}',\n`).join("")}};\n`;
+const QUOTES = `${CASES}
+### TC-104 The coverage count
+Open Watch and read the row under the head.
+
+**Expected:** the row says 1 cannot be checked.
+`;
+
+test("a case quoting a live sentence that holds a removed label's words reads stale, and neither a Cases line nor an edit elsewhere clears it", () => {
+  const fixture = repo(CONFIG, {
+    "integration/TEST-CASES.md": QUOTES,
+    "src/lib/i18n/en.watch.ts": WATCH([["watch.filter.unchecked", "Cannot be checked"], ["watch.coverage.cannot.one", "1 cannot be checked."]]),
+  });
+  land(fixture, { "src/lib/i18n/en.watch.ts": WATCH([["watch.coverage.cannot.one", "1 cannot be checked."]]) }, "Cases: TC-104");
+  const red = check(fixture);
+  assert.equal(red.code, 2, red.out + red.err);
+  assert.match(red.out, /^stale TC-104 in integration\/TEST-CASES\.md names label "Cannot be checked" that the range removed$/m);
+  assert.deepEqual(payload(fixture).stale, [{ case: "TC-104", file: "integration/TEST-CASES.md", key: "Cannot be checked" }]);
+
+  land(fixture, { "integration/TEST-CASES.md": QUOTES.replace("read the row under the head", "read the coverage row under the head") }, "Cases: TC-104");
+  assert.deepEqual(ids(payload(fixture).stale), ["TC-104"], "an edit elsewhere in the block keeps it stale");
+});
+
+test("a Case-words line answers a stale hit for its one id and label, and a Cases line still never does", () => {
+  const live = { "src/lib/i18n/en.watch.ts": WATCH([["watch.coverage.cannot.one", "1 cannot be checked."]]) };
+  const landed = (files, body) => {
+    const fixture = repo(CONFIG, {
+      "integration/TEST-CASES.md": QUOTES,
+      "src/lib/i18n/en.watch.ts": WATCH([["watch.filter.unchecked", "Cannot be checked"], ["watch.coverage.cannot.one", "1 cannot be checked."]]),
+    });
+    land(fixture, { ...live, ...files }, body);
+    return check(fixture);
+  };
+  const line = 'Case-words: TC-104 "Cannot be checked"';
+  const alone = landed({}, line);
+  assert.equal(alone.code, 0, alone.out + alone.err);
+  for (const body of ["Cases: TC-104", 'Case-words: TC-104 "Something else"\nCases: TC-104', 'Case-words: TC-101 "Cannot be checked"']) {
+    const red = landed({}, body);
+    assert.equal(red.code, 2, body);
+    assert.match(red.out, /^stale TC-104 /m, body);
+  }
+  const own = landed({ "integration/settings.test.mjs": `${PROVING}\ntest('TC-104 the count', async () => {\n\tawait read('x');\n});\n` }, line);
+  assert.equal(own.code, 2, own.out);
+  assert.match(own.out, /^unanswered TC-104 .*its test block in integration\/settings\.test\.mjs changed$/m);
+  // A trailer git reads: beside it in the last paragraph the commit keeps its item (run-sibling.cjs).
+  const fixture = repo();
+  land(fixture, {}, `Cases: TC-104\n${line}\nItem: a-one`);
+  assert.equal(git(fixture.root, ["log", "-1", "--format=%(trailers:key=Item,valueonly)"]), "a-one");
+});
+
+/** A host whose catalogue drops the label "Cannot be checked" and keeps a sentence that holds its words, with `cases` as its case file. */
+function shares(cases, body) {
+  const fixture = repo(CONFIG, {
+    "integration/TEST-CASES.md": cases,
+    "src/lib/i18n/en.watch.ts": WATCH([["watch.filter.unchecked", "Cannot be checked"], ["watch.coverage.cannot.one", "1 cannot be checked."]]),
+  });
+  land(fixture, { "src/lib/i18n/en.watch.ts": WATCH([["watch.coverage.cannot.one", "1 cannot be checked."]]) }, body);
+  return fixture;
+}
+
+test("a stale case prints the string that still holds its words and the line that answers it, and names no string where none does", () => {
+  const red = check(shares(QUOTES, ""));
+  assert.match(red.out, new RegExp('^stale TC-104 .*\\n  which src/lib/i18n/en\\.watch\\.ts:2 still holds\\n' +
+    '  edit the case, or when it only shares these words, answer: Case-words: TC-104 "Cannot be checked"$', "m"));
+  assert.match(red.out, /^answer: edit each stale case .*Case-words line .*a Cases line never answers a stale case\.$/m);
+
+  // An element text is a string of the screen too.
+  const element = repo(CONFIG, { "src/lib/Budget.svelte": "<h3>Budget</h3>\n<p>The requests per run are counted.</p>\n" });
+  land(element, { "src/lib/i18n/en.settings.ts": CATALOGUE("Minutes a check may spend", "Paste the key") });
+  assert.match(check(element).out, /^ {2}which src\/lib\/Budget\.svelte:2 still holds$/m);
+
+  // A comment is no string of the screen, and a test file is no source.
+  const none = repo(CONFIG, { "src/lib/Budget.svelte": "<!-- requests per run -->\n<h3>Budget</h3>\n", "src/lib/budget.test.ts": "const kept = 'requests per run';\n" });
+  land(none, { "src/lib/i18n/en.settings.ts": CATALOGUE("Minutes a check may spend", "Paste the key") });
+  const bare = check(none);
+  assert.match(bare.out, /^stale TC-101 .*\n {2}edit the case, or /m);
+  assert.doesNotMatch(bare.out, /still holds/);
+});
+
+test("a case that quotes the label itself names the control, so only an edit answers it", () => {
+  for (const quoted of ['"Cannot be checked"', "`Cannot be checked`", "**Cannot be checked**", "\u201cCannot be\nchecked\u201d"]) {
+    const cases = QUOTES.replace("read the row under the head", `press ${quoted}`);
+    const fixture = shares(cases, 'Case-words: TC-104 "Cannot be checked"');
+    const red = check(fixture);
+    assert.equal(red.code, 2, quoted);
+    assert.match(red.out, /^stale TC-104 .*\n.*\n {2}it quotes the label itself, so only an edit of the case answers it$/m, quoted);
+    land(fixture, { "integration/TEST-CASES.md": QUOTES });
+    assert.equal(check(fixture).code, 0, `${quoted} edited out`);
+  }
+  // The label in another letter case, or a longer quote that holds it, is no name of the control.
+  const longer = QUOTES.replace("says 1 cannot be checked.", 'says "1 Cannot be checked" and "cannot be checked"');
+  assert.equal(check(shares(longer, 'Case-words: TC-104 "Cannot be checked"')).code, 0);
+});
+
+test("a Case-words line answers a runbook hand check, and no case whose label is still on the screen", () => {
+  const tray = repo(CONFIG, { "docs/RELEASE-RUNBOOK.md": RUNBOOK.replace("read Open Watch", "read that you may open watch") });
+  land(tray, { "src/lib/TrayMenu.svelte": '<button data-testid="tray-open">Show Watch</button>\n' }, 'Case-words: HC-tray "Open Watch"');
+  assert.equal(check(tray).code, 0);
+  // The label stands in quotation marks, so a line that forgets them answers nothing.
+  assert.equal(check(shares(QUOTES, "Case-words: TC-104 Cannot be checked")).code, 2);
+
+  const live = repo();
+  land(live, { "src/lib/i18n/en.settings.ts": CATALOGUE("Requests per run", "Paste the key").replace("budget.name", "budget.title") }, 'Case-words: TC-101 "Requests per run"');
+  const reached = check(live);
+  assert.equal(reached.code, 2, reached.out);
+  assert.match(reached.out, /^unanswered TC-101 .*names label "Requests per run" a changed source line declares$/m);
+});
+
 // --- rule 2: the cases a change reaches are read and answered ---------------------------
 
 test("a changed proving test block makes its own case a candidate, not every case in the file", () => {

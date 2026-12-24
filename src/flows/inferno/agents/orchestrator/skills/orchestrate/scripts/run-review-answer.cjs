@@ -20,6 +20,8 @@
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
+const { resolveBase } = require('./run-base.cjs');
+const { baseRefs } = require('./run-intent-fold.cjs');
 const { listedIn } = require('./run-review-delta.cjs');
 const { attemptsBehind, changedSince } = require('./run-review-span.cjs');
 const { filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
@@ -131,11 +133,8 @@ function unreadFiles(tree, context, listed) {
   if (!from || !lib.gitLines(tree, ['diff', '--name-only', '--no-renames', `${from}..HEAD`], { tolerate: true }).some(outside)) return [];
   const late = changedSince(tree, context, from, []).filter(outside);
   if (late.length === 0) return [];
-  // Required here, not at the top: run-intents loads run-frontier, which loads run-review and so this file.
-  const { resolveBase } = require('./run-intents.cjs');
   const base = resolveBase(config, intent, tree);
-  const held = base === lib.currentBranch(tree) ? [] : [base, `origin/${base}`]
-    .filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { tolerate: true }));
+  const held = base === lib.currentBranch(tree) ? [] : baseRefs(tree, base);
   const own = commitsOf(tree, [`${from}..HEAD`, ...held.map((ref) => `^${ref}`)], late)
     .filter(({ items }) => items.length === 0 || items.includes(item.id));
   const changed = new Set(own.flatMap(({ commit }) => lib.gitLines(tree, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--no-renames', commit])));

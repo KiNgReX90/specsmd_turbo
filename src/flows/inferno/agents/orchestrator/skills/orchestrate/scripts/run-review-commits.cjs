@@ -17,15 +17,19 @@
  */
 
 const lib = require('./run-lib.cjs');
+const { resolveBase } = require('./run-base.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 
-/** Where the intent forked: the merge base with the newest base the tree knows (run-intent-fold.cjs). */
+/**
+ * Where the intent forked: the merge base with the newest base the tree knows (run-intent-fold.cjs). With none it
+ * refuses: a range from HEAD holds nothing, so the quality lens would never be owed and nobody would hear why.
+ */
 function forkPoint(tree, config, intent) {
-  // Required here, not at the top: run-intents loads run-frontier, which loads run-review and so this file.
-  const { resolveBase } = require('./run-intents.cjs');
   const base = resolveBase(config, intent, tree);
-  return lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true }) || 'HEAD';
+  const fork = lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true });
+  if (fork) return fork;
+  throw new lib.RunError(`no merge base between HEAD and ${base}, here or on origin, so the review has no range to read: fetch ${base}, then run the step again.`, 'NO_MERGE_BASE');
 }
 
 /** The commits from `from` to HEAD that name `id` in an `Item:` trailer, as git reads trailers: `{ sha, items, files }`. git names no file of a merge. */

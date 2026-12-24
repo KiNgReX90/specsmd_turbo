@@ -27,16 +27,21 @@ const RUNNER_PATH = path.join(__dirname, RUNNER);
 const WRITER_SCRIPT = 'state-transition.cjs';
 
 /** The flags this process was called with, recorded once by `caller`. */
-const called = { config: null, intent: null, tree: null };
+const called = { config: null, intent: null, tree: null, base: null };
 
 /** Record the flags the runner or the writer was called with, right after it parses them. */
 function caller(options) {
   called.config = options.config || null;
   called.intent = options.intent || null;
   called.tree = options.tree || null;
+  called.base = options.base || null;
 }
 
 const flag = (name, value) => (value ? ` --${name} ${value}` : '');
+
+/** The steps that fold or read the `--base` a call names, so the next call of one names it too; an item's review reads its own base. */
+const FOLDS = new Set(['gate', 'integrate', 'review', 'scan']);
+const baseFlag = (step, flags) => (FOLDS.has(step) && !(step === 'review' && flags.includes('--item')) ? flag('base', called.base) : '');
 
 /**
  * A runner call: the step, its own flags, the tree it names, then the intent and the host
@@ -44,7 +49,7 @@ const flag = (name, value) => (value ? ` --${name} ${value}` : '');
  * positional one does; else the call carries the caller's.
  */
 function runCall(step, tree, intent, flags = []) {
-  return `${RUNNER} ${[step, ...flags].join(' ')} --tree ${tree}${flag('intent', intent || called.intent)}${flag('config', called.config)}`;
+  return `${RUNNER} ${[step, ...flags].join(' ')} --tree ${tree}${flag('intent', intent || called.intent)}${baseFlag(step, flags)}${flag('config', called.config)}`;
 }
 
 /** The same call by the runner's own path, for a line the caller runs from anywhere. */

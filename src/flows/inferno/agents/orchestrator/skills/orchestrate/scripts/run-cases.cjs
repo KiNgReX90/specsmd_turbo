@@ -8,7 +8,10 @@
  *
  * Three rules over the range, printed together, exit 2 on any:
  * 1. stale: a case at the range end names a label a removed source line declared and no source
- *    declares any more. Only an edit of the case answers it.
+ *    declares any more. An edit of the case answers it, or a `Case-words: <id> "<label>"` line of one of
+ *    the range's commits, which claims that this case only shares the label's words, for that id and that
+ *    label alone; its reviewers read the claim (run-case-words.cjs). A case that quotes the label itself
+ *    names the control, so only an edit answers it. A `Cases:` line never does.
  * 2. unanswered: a case the range reaches, neither edited in the range nor named on a `Cases:`
  *    line of one of its commits. A case is reached when a changed `test(` block of a proving test
  *    names its id, when its text names a label a changed source line declares, or when a test id,
@@ -30,7 +33,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { declared, finder, names } = require('./run-real-app-keys.cjs');
 const realApp = require('./run-real-app.cjs');
-const { blockAt, caseBlocks, labelPattern, namesId, testBlocks, trailers } = require('./run-cases-blocks.cjs');
+const { blockAt, caseBlocks, labelPattern, namesId, pair, quotesLabel, testBlocks, trailers } = require('./run-cases-blocks.cjs');
 const { idShape, otherTokens, testerProves, tokens } = require('./run-cases-proves.cjs');
 
 const { RunError } = lib;
@@ -114,21 +117,58 @@ function caseState(tree, from, to, settings, diff) {
   return { files, full, ids, edited };
 }
 
-/** Rule 1: every case at the range end naming a label the range took away. */
+/** Rule 1: every case at the range end naming a label the range took away, and whether it quotes the label itself. */
 function staleCases(state, gone) {
   const labels = gone.filter((entry) => entry.kind === 'label').map((entry) => ({ key: entry.key, pattern: labelPattern(entry.key) }))
     .filter((entry) => entry.pattern);
   const stale = [];
   for (const file of state.files) {
     for (const block of file.now) {
-      for (const label of labels) if (label.pattern.test(block.text)) stale.push({ case: block.id, file: file.path, key: label.key });
+      for (const label of labels) if (label.pattern.test(block.text)) stale.push({ case: block.id, file: file.path, key: label.key, quoted: quotesLabel(block.text, label.key) });
     }
   }
   return stale;
 }
 
-/** Rule 2: each case the range reaches, with the first reason it was reached. */
-function reachedCases(tree, from, to, settings, diff, state, isSource) {
+/**
+ * The first line of a source at `to` one of whose strings still holds each label's words, as `file:line` by
+ * label. A string is a quoted one or an element text, the parts `finder` splits a line into. It says why a
+ * case may only share the words, and decides nothing.
+ */
+function stringsHolding(tree, to, sources, keys) {
+  const found = new Map();
+  const open = new Map(keys.map((key) => [key, labelPattern(key)]));
+  if (open.size === 0) return found;
+  for (const [file, text] of textsAt(tree, to, sources)) {
+    text.split('\n').forEach((row, index) => {
+      const parts = [...row.split(/["'`]/).slice(1, -1), ...[...row.matchAll(/>([^<>{}]+)</g)].map((match) => match[1])];
+      for (const [key, pattern] of open) {
+        if (!parts.some((part) => pattern.test(part))) continue;
+        found.set(key, `${file}:${index + 1}`);
+        open.delete(key);
+      }
+    });
+    if (open.size === 0) break;
+  }
+  return found;
+}
+
+/** A stale case as the refusal prints it: the label, the string that still holds its words, and what answers it. */
+function staleLines(entry, held) {
+  return [
+    `stale ${entry.case} in ${entry.file} names label "${entry.key}" that the range removed`,
+    ...(held ? [`  which ${held} still holds`] : []),
+    entry.quoted
+      ? '  it quotes the label itself, so only an edit of the case answers it'
+      : `  edit the case, or when it only shares these words, answer: Case-words: ${entry.case} "${entry.key}"`,
+  ];
+}
+
+/**
+ * Rule 2: each case the range reaches, with the first reason it was reached. A pair of `shared`, a stale
+ * hit a `Case-words:` line answered, is no reason; any other one still is.
+ */
+function reachedCases(tree, from, to, settings, diff, state, isSource, shared) {
   const reached = new Map();
   const reach = (id, why) => {
     if (state.ids.has(id) && !reached.has(id)) reached.set(id, why);
@@ -162,7 +202,9 @@ function reachedCases(tree, from, to, settings, diff, state, isSource) {
   }
   for (const file of state.full) {
     for (const block of file.now) {
-      for (const [key, pattern] of labels) if (pattern && pattern.test(block.text)) reach(block.id, `names label "${key}" a changed source line declares`);
+      for (const [key, pattern] of labels) {
+        if (pattern && !shared.has(pair(block.id, key)) && pattern.test(block.text)) reach(block.id, `names label "${key}" a changed source line declares`);
+      }
     }
   }
   if (keys.size === 0) return reached;
@@ -229,11 +271,14 @@ function cases(options, config) {
   const state = caseState(tree, from, to, settings, diff);
   const listed = lib.gitLines(tree, ['ls-tree', '-r', '--name-only', to]);
   const gone = realApp.goneKeys(tree, to, listed, diff, (file) => !isSource(file), isSource);
-  const stale = staleCases(state, gone);
   const answers = trailers(lib.git(tree, ['log', '--format=%B%x00', `${from}..${to}`]).split('\0'));
+  const hits = staleCases(state, gone);
+  const claimed = (entry) => !entry.quoted && answers.words.has(pair(entry.case, entry.key));
+  const stale = hits.filter((entry) => !claimed(entry));
+  const shared = new Set(hits.filter(claimed).map((entry) => pair(entry.case, entry.key)));
   const answered = (id) => state.edited.has(id) || answers.ids.has(id);
   const staleIds = new Set(stale.map((entry) => entry.case));
-  const reached = reachedCases(tree, from, to, settings, diff, state, isSource);
+  const reached = reachedCases(tree, from, to, settings, diff, state, isSource, shared);
   // A case the brief names and the branch never wrote is unanswered too, so it is reached whether or not it exists.
   for (const id of options.proves || []) if (!reached.has(id)) reached.set(id, "the brief's Tester proves line names it");
   const fileOf = (id) => (state.full.find((file) => [...file.now, ...file.old].some((block) => block.id === id)) || state.full[0] || {}).path;
@@ -242,8 +287,9 @@ function cases(options, config) {
   const expectations = changedExpectations(tree, from, settings, diff);
   const refused = expectations.length > 0 && state.edited.size === 0 && !answers.any;
 
+  const held = stringsHolding(tree, to, stale.length > 0 ? listed.filter(isSource) : [], stale.map((entry) => entry.key));
   const out = [
-    ...stale.map((entry) => `stale ${entry.case} in ${entry.file} names label "${entry.key}" that the range removed`),
+    ...stale.flatMap((entry) => staleLines(entry, held.get(entry.key))),
     ...unanswered.map((entry) => `unanswered ${entry.case} in ${entry.file}: ${entry.why}`),
   ];
   if (refused) {
@@ -251,13 +297,16 @@ function cases(options, config) {
     out.push(...expectations.slice(0, SHOWN_TITLES).map((entry) => `  ${entry.file}: ${entry.title === null ? '(its shared setup, outside any test)' : entry.title}`));
     if (expectations.length > SHOWN_TITLES) out.push(`  and ${expectations.length - SHOWN_TITLES} more`);
   }
-  if (stale.length > 0) out.push('answer: edit each stale case so it names what the screen shows now; a Cases line never answers one.');
+  if (stale.length > 0) {
+    out.push('answer: edit each stale case so it names what the screen shows now, or put its Case-words line on an unpushed commit, ' +
+      'beside the other trailers of its last paragraph; a reviewer reads that claim, and a Cases line never answers a stale case.');
+  }
   if (unanswered.length > 0 || refused) {
     out.push('answer: edit each case the change alters, or put a "Cases: <ids>" line on the unpushed commit naming the cases ' +
       `you read that still hold${refused ? ' ("Cases: none" when the change alters no case)' : ''}.`);
   }
   const ok = out.length === 0;
-  return { exit: ok ? 0 : 2, payload: { ok, range: options.range, stale, unanswered, expectations, refused }, out };
+  return { exit: ok ? 0 : 2, payload: { ok, range: options.range, stale: stale.map(({ quoted, ...entry }) => entry), unanswered, expectations, refused }, out };
 }
 
 /**
