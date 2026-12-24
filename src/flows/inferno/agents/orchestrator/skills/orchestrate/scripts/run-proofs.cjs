@@ -136,10 +136,13 @@ function readProof(proof) {
   }
 }
 
-/** File `proof` as earned in `seconds`: only for a run that exited 0 on exactly the bytes the proof is keyed by. */
-function mint(tree, proof, seconds) {
+/**
+ * File `proof` as earned in `seconds`: only for a run that exited 0 on exactly the bytes the proof is keyed by. A command's
+ * holds its `log` too, which a review dispatch names (run-green.cjs); one the released flow wrote holds none.
+ */
+function mint(tree, proof, seconds, log) {
   const { file, rerun, ...identity } = proof;
-  writeJson(file, { ...identity, read: READ, stamp: new Date().toISOString(), seconds, branch: lib.currentBranch(tree) });
+  writeJson(file, { ...identity, read: READ, stamp: new Date().toISOString(), seconds, log, branch: lib.currentBranch(tree) });
 }
 
 /** Whose work wrote `paths` while a command ran, as the field a failed result carries when somebody else's did. */
@@ -232,7 +235,7 @@ function runCommand(tree, config, selected, command, log, force = false, shell =
         'verification inputs changed while the command ran. Run it again.');
     }
   }
-  mint(tree, proof, run.seconds);
+  mint(tree, proof, run.seconds, run.log);
   return { command, result: 'pass', seconds: run.seconds };
 }
 

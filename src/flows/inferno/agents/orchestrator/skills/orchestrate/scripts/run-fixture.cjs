@@ -10,6 +10,7 @@ const RUN = path.join(__dirname, "run.cjs");
 const WRITER = path.join(__dirname, "state-transition.cjs");
 const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
+const { measuredBefore } = require("./run-measured-fixture.cjs");
 const { LOCK_PATH, codexStub, hostLock, markReviewed, reviewBefore } = require("./review-fixture.cjs");
 
 const STATE = `project:
@@ -182,6 +183,7 @@ function repo(options = {}) {
 /** Drive the CLI the way the orchestrator does: a process, an exit code, stdout. */
 function run(fixture, args, options = {}) {
   reviewBefore(args, options.cwd || fixture.root);
+  measuredBefore(args, options.cwd || fixture.root, fixture.cache);
   // CLAUDE_BUILD_WRAPPED is claude-build's nested-call marker: a fake command runs as is and never queues on the machine-wide build lock.
   const result = spawnSync(process.execPath, [RUN, ...args], {
     cwd: options.cwd || fixture.root,
