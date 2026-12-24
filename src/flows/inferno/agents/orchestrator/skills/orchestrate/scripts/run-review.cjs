@@ -50,6 +50,8 @@ const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs
 const { caseWordsLines } = require('./run-case-words.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
+const { proofProblem } = require('./run-settle-proof.cjs');
+const { guardLines } = require('./run-test-changes.cjs');
 
 const { builtBy, hostActor, nextStep } = ladder;
 
@@ -177,6 +179,7 @@ function lensDispatch(tree, context, which, span, proof) {
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
       ...(named ? [`  proof ${named}`, ...redPast(tree, context).map((line) => `  ${line}`)] : []),
+      ...guardLines(proof),
       ...realAppLine(copy.dir || tree, config, range, item.id),
       ...caseWordsLines(tree, resolveBase(config, intent, tree), start),
       `  spec ${spec}`,
@@ -402,40 +405,22 @@ function settledResult(tree, context, head) {
 }
 
 /**
- * Why the item's verify-item proof does not prove its corrected state, or null when it does: it
- * passed, it was written on a commit after the one the fix review read, and proofAtHead finds it
- * taken over the item's paths as HEAD holds them, with the real-app run its journeys owe.
- */
-function proofProblem(tree, intentId, item, config) {
-  // Required here, not at the top: run-item-proof loads run-intents, which loads run-frontier, which loads this file.
-  const { proofAtHead, readItemProof } = require('./run-item-proof.cjs');
-  const proof = readItemProof(tree, intentId, item.id);
-  if (!proof) return 'no verify-item proof of the correction is on record';
-  const head = typeof proof.head === 'string' ? proof.head : '';
-  const after = head !== '' && head !== item.review_commit &&
-    lib.git(tree, ['merge-base', '--is-ancestor', item.review_commit, head], { tolerate: true }) !== null;
-  if (!after) return 'its verify-item proof predates the fix review';
-  if (proof.passed !== true) return 'its verify-item proof failed';
-  const at = proofAtHead(tree, intentId, item.id, config);
-  return at.state === 'stale' ? 'the item changed since its verify-item proof' : at.prove || null;
-}
-
-/**
  * Settle a minor-only fix: the correction stayed inside the files the review lists or its findings
- * name, so no second review reads it. It needs verify-item's proof of the corrected state. The ledger
+ * name, so no second review reads it. It needs verify-item's proof of the corrected state (run-settle-proof.cjs). The ledger
  * records `settled` at HEAD under the hash of those files, and the intent review is told the range.
  */
 function settle(tree, context, ledger, current, touched) {
   const { intent, item } = context;
-  const problem = proofProblem(tree, intent.id, item, context.config);
-  if (problem) {
+  const unproven = proofProblem(tree, context, touched);
+  if (unproven) {
+    const { problem, items } = unproven;
     refuseWalking(tree, item.id, itemReviewCall(tree, item.id));
     return {
       exit: 3,
       payload: { ok: false, item: item.id, owed: 'proof', problem },
       out: [
         `settle owed for ${item.id}: every finding was minor and the correction stays inside the files the review lists, but ${problem}`,
-        `run ${verifyItemCall(tree, [item.id])}, then ${itemReviewCall(tree, item.id)} again`,
+        `run ${verifyItemCall(tree, items)}, then ${itemReviewCall(tree, item.id)} again`,
       ],
     };
   }
