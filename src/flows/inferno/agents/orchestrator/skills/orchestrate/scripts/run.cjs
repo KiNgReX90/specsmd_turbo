@@ -51,6 +51,7 @@ const { RunError } = lib;
 const USAGE = `INFERNO orchestrator runner
 
   node run.cjs select [--config <file>]                  running, busy and recovery candidates, then claimable intents
+  node run.cjs intents [--tree <dir>]                    every intent of the ledger, one line each: its first and last line in state.yaml, id, status, title and what it waits on
   node run.cjs claim <intent-id> [--run <branch>] [--config <file>] take the intent on the base branch and commit it
   node run.cjs unclaim <intent-id> [--config <file>]     give back a claim nothing was built on
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it
@@ -162,6 +163,7 @@ function registerProcess(pid, tree, runId) {
 
 const COMMANDS = {
   select: (args, options) => intents.select(options),
+  intents: (args, options) => require('./run-outline.cjs').outline(options),
   claim: (args, options) => intents.claim(required(args[0], 'claim <intent-id>'), options),
   unclaim: (args, options) => intents.unclaim(required(args[0], 'unclaim <intent-id>'), options),
   worktree: (args, options) => intents.worktree(required(args[0], 'worktree <intent-id>'), options),
@@ -274,8 +276,8 @@ function finish(command, options, result) {
   journal.answered(result);
   if (command === 'worktree' && result.payload && result.payload.path) recordOwner(result.payload.path, command);
   if (options.json) process.stdout.write(`${JSON.stringify(result.payload)}\n`);
-  // A step whose every line is a finding prints nothing when it has none.
-  else if (result.out.length > 0) process.stdout.write(`${lib.capLines(result.out).join('\n')}\n`);
+  // A step whose every line is a finding prints nothing when it has none, and only one that says so prints past the cap.
+  else if (result.out.length > 0) process.stdout.write(`${(result.full ? result.out : lib.capLines(result.out)).join('\n')}\n`);
   return result.exit;
 }
 

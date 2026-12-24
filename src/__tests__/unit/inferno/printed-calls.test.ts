@@ -25,7 +25,7 @@ const CODEX_CONFIG = '--config .specs-inferno/config.codex.yaml';
 
 const WRITER = ['claim-intent', 'unclaim-intent', 'block-intent', 'unblock-intent', 'complete-item', 'close-intent', 'review-item', 'defer-item', 'rewire-item', 'archive-intent', 'check'];
 const STEPS = [
-  'select', 'claim', 'unclaim', 'worktree', 'frontier', 'probes', 'verify-item', 'review', 'scan', 'mutate', 'integrate',
+  'select', 'intents', 'claim', 'unclaim', 'worktree', 'frontier', 'probes', 'verify-item', 'review', 'scan', 'mutate', 'integrate',
   'doubles', 'real-app', 'gate', 'green', 'smoke', 'windows', 'slot', 'ship', 'teardown', 'register-process', 'dispatch-log', 'accept-dispatch', 'tools', ...WRITER,
 ];
 /** A script file name, or a constant run-call.cjs exports that holds one. */
