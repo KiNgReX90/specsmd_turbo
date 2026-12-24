@@ -27,7 +27,7 @@ const CAUSE = 'the "shared" port {8080} was taken\nby another suite';
 const SAID = JSON.stringify(CAUSE);
 const SIGNED = ['--cause', CAUSE, '--by', 'lead'];
 const CALL = 'run\\.cjs integrate --cause "<why>" --by <who> --tree \\S+';
-const RED_LINE = new RegExp(`^if this red is not this branch's work, integrate the same code again with its cause: ${CALL}$`, 'm');
+const RERUN_LINE = new RegExp(`^if this red is not this branch's work, integrate the same code again with its cause: ${CALL}$`, 'm');
 const noCause = (...commands) => `no --cause on a rerun of the red ${commands.join(', ')} on unchanged code: its green records no cause, and ship writes no exception line`;
 const rerunSaid = (command, cause = SAID) => `rerun of the red ${command} on unchanged code, cause by lead: ${cause}`;
 
@@ -118,7 +118,7 @@ test('a red integrate prints its cause call, and the green of the rerun carries 
   const said = lines(first);
   const builder = said.indexOf('2 of 2 integrate command(s) failed; send every failure above to the builder in one correction.');
   assert.notEqual(builder, -1, first.out);
-  assert.match(said[builder + 1], RED_LINE);
+  assert.match(said[builder + 1], RERUN_LINE);
   const log = (name) => new RegExp(`^FAIL \\d+s node flaky\\.cjs ${name} -> (\\S+/(integrate-\\d{8}T\\d{6}Z)/\\d\\.log)$`, 'm').exec(first.out);
 
   const again = passed(run(f, ['integrate', ...SIGNED]));
@@ -240,7 +240,7 @@ test('a command whose inputs moved is no red, and an integrate with no verdict l
   unproven(f);
   mode(f, 'both', 'only:src/input.txt');
   const mixed = run(f, ['integrate']);
-  assert.match(mixed.out, RED_LINE);
+  assert.match(mixed.out, RERUN_LINE);
   assert.deepEqual(reds(f), [LAST, BOTH]);
   git(f, 'checkout', '--', '.');
 
@@ -301,7 +301,7 @@ test('a red browser step of integrate prints the call too, and its cause reaches
   write(f.tree, 'src/input.txt', 'two\n');
   commit(f.tree, 'source');
   const first = red(f, 'integrate', 'e2e');
-  assert.match(first.out, RED_LINE);
+  assert.match(first.out, RERUN_LINE);
   assert.deepEqual(reds(f), [E2E]);
   const again = passed(run(f, ['integrate', ...SIGNED]));
   assert.ok(lines(again).includes(rerunSaid(E2E)), again.out);
