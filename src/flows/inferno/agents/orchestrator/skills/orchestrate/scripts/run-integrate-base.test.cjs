@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { CONFIG, git, repo, run, write } = require("./run-fixture.cjs");
+const { CONFIG, git, opened, repo, run, write } = require("./run-fixture.cjs");
 
 // A direct build commits on the base branch of the primary checkout and runs integrate there.
 // The merge base with the base is HEAD on that branch, so a selection anchored on it skipped
@@ -138,4 +138,28 @@ test("a commit on the base answers for the tester cases it changes", () => {
   assert.equal(result.code, 2, result.out + result.err);
   assert.match(result.out, /expectations changed while no case was edited or answered/);
   assert.doesNotMatch(result.out, /echo scoped/);
+});
+
+// A landing on origin's main that the local main lacks is no change of the branch: its own gate
+// proved it, and the branch's gate runs every finalize command on the folded tree all the same.
+test("while the local base lags its origin, a scoped check runs for the branch's own files and not for a landing's", () => {
+  const fixture = repo({ config: BASE.replace('["src/**"]', '["docs/**"]') });
+  const { tree } = opened(fixture);
+  commit(fixture, "docs/b.md", "another landing\n");
+  git(fixture.root, ["push", "-q", "origin", "main"]);
+  git(fixture.root, ["reset", "-q", "--hard", "HEAD~1"]);
+  const asked = () => run(fixture, ["integrate", "--tree", tree]);
+
+  const landed = asked();
+  assert.equal(landed.code, 0, landed.out + landed.err);
+  assert.match(landed.out, /^folded main into /m);
+  assert.match(git(tree, ["show", "HEAD:docs/b.md"]), /another landing/);
+  assert.match(landed.out, /SKIP echo scoped \(no path in scope changed\)/);
+
+  write(tree, "docs/own.md", "the branch's own page\n");
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "own page"]);
+  const own = asked();
+  assert.equal(own.code, 0, own.out + own.err);
+  assert.match(own.out, /PASS \d+s echo scoped/);
 });

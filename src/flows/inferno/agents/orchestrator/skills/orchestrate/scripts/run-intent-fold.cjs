@@ -28,6 +28,14 @@ function baseRefs(tree, base) {
   return newer ? [newer] : refs;
 }
 
+/**
+ * The one base ref a branch is measured from: the newest the tree knows, and origin's when the two
+ * diverged, since a push sends `origin/<base>..HEAD`. A local base that lags origin's leaves every
+ * landing since in a range that starts at it, so another landing's `Cases:` line would answer for the
+ * branch, and its files would read as the branch's.
+ */
+const newestBase = (tree, base) => baseRefs(tree, base).pop();
+
 /** The diffs that name a file as the intent's own at `at`: against the base refs, then the dirty tree for HEAD. */
 function ownReads(refs, at) {
   const dirty = at === 'HEAD'
@@ -104,4 +112,4 @@ function foldLines(tree, config, from, base) {
     'and what calls them, not the rest of the base delta'];
 }
 
-module.exports = { foldBound, foldLines, isLedger, ownFiles };
+module.exports = { foldBound, foldLines, isLedger, newestBase, ownFiles };

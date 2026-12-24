@@ -129,7 +129,7 @@ const noVerdict = (hs) => hs.lost || hs.missed;
 /** Run entry `e`'s test in the session, behind `prefix`. */
 function runIn(hs, e, prefix, label) {
   const test = exported({ ...hs.env, INFERNO_TEST: hs.tests.get(e.k) });
-  return lib.runShell(prefix + test + hs.hosted.run, hs.session.tree, hs.session.log(label), { wrap: false });
+  return lib.runShell(prefix + test + hs.hosted.run, hs.session.tree, hs.session.log(label), { wrap: false, check: prefix + (e.command || e.test) });
 }
 
 /** Send each of `paths`; the first send that failed, with the path, or null. */

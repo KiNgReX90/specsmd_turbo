@@ -5,7 +5,8 @@ const path = require("node:path");
 
 const { CONFIG, INTENT_TREE, git, intentReviewed, repo, run, worktree, write } = require("./review-fixture.cjs");
 const lib = require("./run-lib.cjs");
-const { foldBound, ownFiles } = require("./run-intent-fold.cjs");
+const { mergeBase } = require("./run-gate.cjs");
+const { foldBound, newestBase, ownFiles } = require("./run-intent-fold.cjs");
 const { parseFor, reviewCurrent } = require("./run-intent-owed.cjs");
 
 // The intent's own files are read against the base. When the local base and origin's base differ
@@ -109,6 +110,44 @@ test("the files the intent changed at a commit are read against the newer base t
   git(tree, ["commit", "-qam", "own change"]);
   assert.deepEqual(own(tree, "main", at), ["src/a.ts"]);
   assert.deepEqual(own(tree), ["src/a.ts", "src/b.ts"]);
+});
+
+// A branch is measured from one base ref: the newest the tree knows, and origin's when the two
+// diverged, since a push sends origin's base to HEAD. The merge base integrate, the gate, the scans
+// and the first intent review read, and where an item's first review starts, all take it.
+test("the branch starts at the newest base the tree knows, and at origin's when the two diverged", () => {
+  const states = {
+    "no origin": [["main"], null, "main"],
+    "origin ahead": [[], "synced", "origin/main"],
+    "local ahead": [["main"], "start", "main"],
+    "level": [["main"], "synced", "main"],
+    "diverged": [["main"], "other", "origin/main"],
+  };
+  for (const [name, [forwarded, at, want]] of Object.entries(states)) {
+    const { fixture, tree } = opened();
+    const start = git(fixture.root, ["rev-parse", "main"]);
+    const synced = commitOn(fixture, "main", KB);
+    const other = commitOn(fixture, "main", { "kb/y.md": "a page origin synced\n" });
+    if (at) origin(fixture, { start, synced, other }[at]);
+    if (forwarded.length > 0) forward(fixture, synced);
+    for (const ref of ["main", ...(at ? ["origin/main"] : [])]) fold(tree, ref);
+    assert.equal(newestBase(tree, "main"), want, name);
+    assert.equal(mergeBase(tree, "main"), git(fixture.root, ["rev-parse", want]), name);
+  }
+  const { tree } = opened();
+  assert.equal(newestBase(tree, "nowhere"), "nowhere");
+  assert.equal(mergeBase(tree, "nowhere"), "nowhere");
+});
+
+test("an item's first review reads from origin's base while the local one lags, so no landed commit is in its range", () => {
+  const { fixture, tree } = opened();
+  const landed = commitOn(fixture, "main", KB);
+  origin(fixture, landed);
+  fold(tree, "origin/main");
+  const review = run(fixture, ["review", "--item", "a-one", "--tree", tree]);
+  assert.equal(review.code, 3, review.out + review.err);
+  const from = /^ {2}range (\w+)\.\.\w+ /m.exec(review.out)[1];
+  assert.equal(git(tree, ["rev-parse", from]), landed, review.out);
 });
 
 /** A bare origin the primary checkout pushes main to, and a second clone that pushes to it as another host would. */

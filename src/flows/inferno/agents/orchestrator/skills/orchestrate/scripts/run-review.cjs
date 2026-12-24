@@ -40,6 +40,7 @@ const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
 const { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, splitGone } = require('./run-review-span.cjs');
 const { afterRecord, heldRanges, readLine, stampOf } = require('./run-review-read.cjs');
+const { newestBase } = require('./run-intent-fold.cjs');
 
 const { builtBy, hostActor, nextActor, nextLine } = ladder;
 
@@ -71,12 +72,12 @@ function itemOf(ledger, id, options) {
 
 const short = (tree, ref) => lib.git(tree, ['rev-parse', '--short', ref]);
 
-/** Where the item's work starts: the merge base with the base branch. */
+/** Where the item's work starts: the merge base with the newest base the tree knows (run-intent-fold.cjs). */
 function forkPoint(tree, config, intent) {
   // Required here, not at the top: run-intents loads run-frontier, which loads this file.
   const { resolveBase } = require('./run-intents.cjs');
   const base = resolveBase(config, intent, tree);
-  return lib.git(tree, ['merge-base', 'HEAD', base], { tolerate: true }) || 'HEAD';
+  return lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true }) || 'HEAD';
 }
 
 /** The real-app check a reviewer runs, on a host that names its real-app helpers. */

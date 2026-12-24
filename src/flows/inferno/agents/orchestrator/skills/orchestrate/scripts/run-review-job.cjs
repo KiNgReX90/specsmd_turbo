@@ -91,8 +91,8 @@ function start(options) {
   };
 }
 
-/** What a job prints: one JSON line, and the same JSON as its payload. */
-const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)] });
+/** What a job prints: one JSON line, and the same JSON as its payload; `record` is what the journal reads as its end. */
+const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)], record: record.refused || record });
 
 /**
  * The job's own run: the record as the call runs it, or its refusal, as one JSON line on its
@@ -105,7 +105,7 @@ async function asJob(options) {
     return jobResult({ exit, payload, out });
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof TransitionError)) throw error;
-    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit } });
+    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 } });
   }
 }
 

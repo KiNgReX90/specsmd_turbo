@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, readFileSync, readdirSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import path from 'path';
 import { SRC, openSandbox, readLock, sha256, snapshot, write } from './sandbox';
 
@@ -7,34 +7,28 @@ const { installFlow } = require('../../../lib/installer');
 
 const CLAUDE_ROLE_FILES: Record<string, string[]> = {
   builder: [
-    '.claude/commands/specsmd-inferno-builder.md',
     '.claude/agents/specsmd-inferno-builder.md',
     '.specsmd/inferno/agents/builder/agent.md',
   ],
   'builder-cheap': [
-    '.claude/commands/specsmd-inferno-builder-cheap.md',
     '.claude/agents/specsmd-inferno-builder-cheap.md',
     '.specsmd/inferno/agents/builder-cheap/agent.md',
   ],
-  config: ['.claude/commands/specsmd-inferno-config.md', '.claude/agents/specsmd-inferno-config.md'],
+  config: ['.claude/commands/specsmd-inferno-config.md'],
   oracle: [
-    '.claude/commands/specsmd-inferno-oracle.md',
     '.claude/agents/specsmd-inferno-oracle.md',
     '.specsmd/inferno/agents/oracle/agent.md',
   ],
   planner: ['.claude/agents/specsmd-inferno-planner.md', '.specsmd/inferno/agents/planner/agent.md'],
   reviewer: [
-    '.claude/commands/specsmd-inferno-reviewer.md',
     '.claude/agents/specsmd-inferno-reviewer.md',
     '.specsmd/inferno/agents/reviewer/agent.md',
   ],
   'reviewer-quality': [
-    '.claude/commands/specsmd-inferno-reviewer-quality.md',
     '.claude/agents/specsmd-inferno-reviewer-quality.md',
     '.specsmd/inferno/agents/reviewer-quality/agent.md',
   ],
   scanner: [
-    '.claude/commands/specsmd-inferno-scanner.md',
     '.claude/agents/specsmd-inferno-scanner.md',
     '.specsmd/inferno/agents/scanner/agent.md',
   ],
@@ -55,8 +49,9 @@ function cacheTtl(rel: string) {
   return fm.match(/^experimental:\n {2}cacheTtl: (\S+)$/m)?.[1];
 }
 
+/** Where Claude Code reads a role: its agent file, and for the config role, which a person types, its command. */
 function installed(role: string) {
-  return [`.claude/commands/specsmd-inferno-${role}.md`, `.claude/agents/specsmd-inferno-${role}.md`];
+  return `.claude/${role === 'config' ? 'commands' : 'agents'}/specsmd-inferno-${role}.md`;
 }
 
 function tomlPins(rel: string) {
@@ -96,22 +91,16 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
 
   it('asks for the 1 hour cache on the builders and the contract reviewer only', async () => {
     await installFlow('inferno', ['claude']);
-    for (const role of CACHE_1H_ROLES) for (const rel of installed(role)) expect(cacheTtl(rel), rel).toBe('1h');
-    for (const role of CACHE_5M_ROLES) {
-      for (const rel of installed(role)) {
-        if (existsSync(rel)) expect(readFileSync(rel, 'utf8'), rel).not.toMatch(/^experimental:/m);
-      }
-    }
+    for (const role of CACHE_1H_ROLES) expect(cacheTtl(installed(role)), role).toBe('1h');
+    for (const role of CACHE_5M_ROLES) expect(readFileSync(installed(role), 'utf8'), role).not.toMatch(/^experimental:/m);
   });
 
   it('keeps the 1 hour cache when a role pins its model and effort', async () => {
     write('.specs-inferno/config.yaml', 'roles:\n  builder: {model: claude-test-model, effort: low}\n  reviewer: {effort: max}\n');
     await installFlow('inferno', ['claude']);
-    for (const rel of installed('builder')) {
-      expect(pins(rel), rel).toEqual(['claude-test-model', 'low']);
-      expect(cacheTtl(rel), rel).toBe('1h');
-    }
-    for (const rel of installed('reviewer')) expect(cacheTtl(rel), rel).toBe('1h');
+    expect(pins(installed('builder'))).toEqual(['claude-test-model', 'low']);
+    expect(cacheTtl(installed('builder'))).toBe('1h');
+    expect(cacheTtl(installed('reviewer'))).toBe('1h');
   });
 
   it('renders a Claude role entry into every file of that role and records the rendered bytes', async () => {
