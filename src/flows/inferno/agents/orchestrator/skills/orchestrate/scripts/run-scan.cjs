@@ -23,11 +23,11 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
-const proofs = require('./run-proofs.cjs');
 const gate = require('./run-gate.cjs');
 const { resolveBase, unmetPrerequisites } = require('./run-intents.cjs');
 const { hostActor } = require('./run-review.cjs');
 const owed = require('./run-intent-owed.cjs');
+const { dispatchHolds, dispatchedTree } = require('./run-intent-read.cjs');
 const { intentReviewCall, itemScanCall, scanCall } = require('./run-call.cjs');
 const { IDS, PLAN_ID, QUESTIONS, SLICE_ID, SLICE_KINDS, readResult, renderScan } = require('./run-scan-file.cjs');
 const { planItems } = require('./run-scan-slices.cjs');
@@ -132,8 +132,9 @@ function dispatch(tree, context) {
     fs.rmSync(entry.result, { force: true });
     fs.writeFileSync(entry.brief, entry.text);
   }
+  // A plan's cross-check and a slice check are held to no tree at their collect, so neither notes what review.outside leaves out.
   const at = {
-    intent, plan: Boolean(options.plan), ids, range, round, head: lib.git(tree, ['rev-parse', 'HEAD']), hash: proofs.scopeHash(tree),
+    intent, plan: Boolean(options.plan), ids, range, round, ...dispatchedTree(tree, options.plan || options.item ? {} : config),
     slices: entries.map(({ id, question, items }) => ({ id, question, items })),
   };
   fs.writeFileSync(path.join(dir, 'dispatch.json'), `${JSON.stringify(at)}\n`);
@@ -196,7 +197,7 @@ function collect(tree, context) {
   const owing = (out) => ({ exit: 3, payload: { ok: false, intent, owed: 'scan' }, out });
   if (!sent) return owing([`no scan of ${intent} is on record: run ${again}, spawn the dispatch lines it prints, then collect`]);
   // A slice check reads one item's claims, so a sibling landing meanwhile does not void it.
-  if (!options.plan && !options.item && sent.hash !== proofs.scopeHash(tree)) {
+  if (!options.plan && !options.item && !dispatchHolds(tree, context.config, sent)) {
     return owing([
       `the code moved since the scan dispatch at ${sent.head.slice(0, 7)}, so the results read another tree; nothing recorded`,
       `run ${again} for a fresh dispatch, spawn the lines it prints, then collect`,
