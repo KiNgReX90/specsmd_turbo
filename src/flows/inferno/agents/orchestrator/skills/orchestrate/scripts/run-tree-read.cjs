@@ -52,6 +52,12 @@ function ledgerRead(config) {
   return ledgerGlobs([...scopes, ...configuredLanes(config).map((lane) => lane.scope)].flat());
 }
 
+/** Whether some check of `config` may read a path: each outside the ledger, and in it only one a scope names. */
+function readBy(config) {
+  const named = ledgerRead(config);
+  return (file) => takes(null, file) || takes(named, file);
+}
+
 const gone = (error) => error.code === 'ENOENT' || error.code === 'ENOTDIR';
 
 /** Each path `included` takes, as `mode type object`: HEAD's with the working tree on top, or those of `ref` as committed. */
@@ -121,8 +127,7 @@ function readsBase(tree, config) {
  * is in the next reading as a move, never lost.
  */
 function readTree(tree, config = {}) {
-  const named = ledgerRead(config);
-  const entries = entriesOf(tree, (file) => takes(null, file) || takes(named, file));
+  const entries = entriesOf(tree, readBy(config));
   const stamps = new Map([...entries.keys()].map((file) => [file, stampOf(path.join(tree, file))]));
   return { entries, stamps, bound: baseScoped(config).length > 0 ? readsBase(tree, config) : null };
 }
@@ -147,13 +152,13 @@ const namePaths = (paths) => `${paths.slice(0, NAMED).join(', ')}${paths.length 
 /**
  * The line that names `verification.rewrites` for those of `paths` that were written with the bytes
  * they held, or null: a command that writes its own input anew on each run would never prove a thing.
- * `command` is the key to list them under, left out where more than one ran.
+ * `command` is the key to list them under, left out where more than one ran, and `who` what wrote them.
  */
-function rewriteLine(before, after, paths, command) {
+function rewriteLine(before, after, paths, command, who = 'a check') {
   const same = paths.filter((file) => sameBytes(before, after, file));
   return same.length === 0 ? null
-    : `written with the bytes it held: ${namePaths(same)}; when a check does that itself on every run, list the path under verification.rewrites ` +
+    : `written with the bytes it held: ${namePaths(same)}; when ${who} does that itself on every run, list the path under verification.rewrites ` +
       (command ? `"${command}"` : 'by that check\'s command');
 }
 
-module.exports = { entriesOf, ledgerGlobs, movedPaths, namePaths, readTree, readsBase, rewriteLine, takes };
+module.exports = { entriesOf, ledgerGlobs, movedPaths, namePaths, readBy, readTree, readsBase, rewriteLine, takes };

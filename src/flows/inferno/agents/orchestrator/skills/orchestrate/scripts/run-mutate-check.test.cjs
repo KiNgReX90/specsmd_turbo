@@ -213,6 +213,35 @@ test("a check that starts a test runner reads no verdict, so it runs through mut
   assert.equal(result.payload.entries[1].caught, true, "a plain check still reads its exit code");
 });
 
+test("a package script named test that is a plain check gets its verdict by each way out both messages name, and by no other", (t) => {
+  const f = sessionTree(t, { "tools/contracts.sh": "#!/bin/sh\nif grep -q FORBIDDEN src/m.txt; then echo 'CONTRACT BROKEN: src/m.txt'; exit 1; fi\n" });
+  const bin = path.join(f.dir, "bin");
+  fs.mkdirSync(bin, { recursive: true });
+  // npm in short: `npm run test:contracts` runs the script.
+  writeFile(path.join(bin, "npm"), '#!/bin/sh\n[ "$*" = "run test:contracts" ] && exec sh tools/contracts.sh\nexit 9\n', { mode: 0o755 });
+  const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  const SCRIPT = "npm run test:contracts";
+  const read = (entry, config = null) => {
+    const result = sessionBatch(f, [{ ...ADDS, ...entry }], { config, json: true, env });
+    assert.equal(result.code, 0, shown(result));
+    return rows(result)[0];
+  };
+  const listed = outsideConfig(f, "mutate:\n  checks:\n    - match: '^npm run test:contracts\\b'\n      finding: '^CONTRACT BROKEN: '\n");
+
+  const [marked, refused] = read({ test: SCRIPT, check: true });
+  assert.equal(marked, null, "its exit code is never read, since it may start a runner");
+  assert.match(refused, /^a package script named test may start a test runner, .*write the bare command it runs in its place, or leave check: true out and have the host list .*mutate\.checks/);
+  const [bare, unread] = read({ test: SCRIPT });
+  assert.equal(bare, null);
+  assert.match(unread, /the bare command it runs, in an entry that says check: true, or by having the host list .*mutate\.checks/);
+
+  assert.deepEqual(read({ test: "sh tools/contracts.sh", check: true }), [true, undefined], "the bare command");
+  assert.deepEqual(read({ test: SCRIPT }, listed), [true, undefined], "the host's entry");
+  assert.equal(read({ test: SCRIPT, check: true }, listed)[0], null, "which is why the refusal says to leave the mark out");
+  assert.equal(read({ test: "sh tools/contracts.sh" })[0], null, "and the bare command needs it");
+  assert.match(read({ test: `${SCRIPT} && npx vitest run a.test.ts`, check: true })[1], /^this test starts a test runner/, "beside a runner it names there is nothing to doubt");
+});
+
 test("a command starts a runner only where one is the first word of a part of it", () => {
   const starts = ["npx vitest run a.test.ts", "node --test test/a.test.cjs", "cd app && cargo test alpha", "CI=1 npx playwright test a.spec.ts", "timeout 60 npm test",
     "bash tools/build.sh; node --test a.cjs", "cargo test alpha | grep -q ok", "(cd app; ./node_modules/.bin/jest)", "! pnpm run test", "env CI=1 npm test", "nice -n 10 node --test a.cjs",
