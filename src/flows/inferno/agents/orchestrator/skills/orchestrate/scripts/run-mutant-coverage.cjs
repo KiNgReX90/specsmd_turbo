@@ -160,6 +160,7 @@ function itemProofs(tree, intentId, ids, config) {
       ...markGaps(tree, criteria, late, configOf),
       integrate: integrateAgainCall(tree, []),
       tested: tests.length > 0,
+      unread: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'none'),
       tests,
       mutants: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes' && !where(entry).why),
       pins: recorded(tree, intentId, id, 'pins').filter((pin) => pinProblem(tree, pin, { item: id, tests }) === null),
@@ -225,9 +226,11 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
       if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate);
       return kind(index) === null ? '' : marked(index);
     };
-    if (!item.tested) continue;
+    // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged.
+    const asked = (index) => item.tested || (item.unread || []).some((entry) => names(entry, item, index, true)) ||
+      intentMutants.some((entry) => entry.caught !== 'yes' && names(entry, item, index, false));
     const owed = item.criteria
-      .map((text, index) => (gated(index) || proven(index) || named(index) ? null : `${index + 1} "${text}"${why(index)}`))
+      .map((text, index) => (!asked(index) || gated(index) || proven(index) || named(index) ? null : `${index + 1} "${text}"${why(index)}`))
       .filter(Boolean);
     if (owed.length > 0) lines.push(`${item.id} owes a caught mutant or a checked pin for criteria ${owed.join(', ')}`);
   }

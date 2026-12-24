@@ -199,7 +199,7 @@ test("a control run that exits 127 stops the batch with the reason, before any s
   const config = path.join(f.dir, "refused.yaml");
   writeFile(config, "verification:\n  refused: \"^wrapper: no machine free\"\n");
   const refused = batch({ ...f, tree: f.root }, [on("AC1", "src/lib.rs", 1, "1", "7", refusing)], { config });
-  assert.match(refused.payload.stopped, /^the control run of .* has no verdict, no test summary reports a failure \(exit 127\)/, "a refusal reads as before");
+  assert.match(refused.payload.stopped, /^the run of .* with every switch off reads refused by the host's wrapper \(exit 127\): wrapper: no machine free, refusing /, "a refusal is the machine's, so the batch runs again");
 });
 
 test("a switched run that exits 127 reads the reason, and the control proved the command, so a switched entry with that test still runs", (t) => {
@@ -261,7 +261,7 @@ test("a check proven on the tree as it is neither skips an entry with its comman
 // nothing, so it reads as before and skips nothing, in place and in a session alike.
 const REFUSING = "echo ran >> ../ran.log; echo 'wrapper: no machine free, refusing'; exit 127";
 
-test("a refusal of the host's wrapper that exits 127 reads as before and skips no entry, in place and in a session", (t) => {
+test("a refusal of the host's wrapper that exits 127 is no missing command and skips no entry, in place and in a session", (t) => {
   const f = sessionTree(t);
   const config = outsideConfig(f, `verification:\n  refused: "^wrapper: no machine free"\nmutate:\n${sessionBlock()}`);
   const result = batch(f, [
@@ -272,23 +272,23 @@ test("a refusal of the host's wrapper that exits 127 reads as before and skips n
   assert.equal(result.code, 0, result.out + result.err);
   assert.deepEqual(result.payload.entries.map((row) => row.form), ["classic", "classic", "session"]);
   for (const row of result.payload.entries) {
-    assert.match(row.why, /^no test summary reports a failure \(exit 127\)/);
-    assert.equal(row.skipped, undefined);
+    assert.match(row.why, /^refused by the host's wrapper \(exit 127\): wrapper: no machine free, refusing$/);
+    assert.deepEqual([row.skipped, row.unrun], [undefined, true]);
   }
   assert.equal(ran(f), 3);
 });
 
-test("a single mutant whose test exits 127 reads the reason, and a refusal of the host's wrapper reads as before", (t) => {
+test("a single mutant whose test exits 127 reads the reason, and a refusal of the host's wrapper exits 2", (t) => {
   const f = sessionTree(t);
-  const single = (test, extra = []) => {
+  const single = (test, extra = [], exit = 0) => {
     const args = [RUN, "mutate", "--tree", f.tree, "--file", "src/m.txt", "--line", "1", "--replace", "alpha = 7", "--test", test, "--json", ...extra];
     const result = spawnSync(process.execPath, args, { cwd: f.tree, encoding: "utf8", env: sessionEnv(f) });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.status, exit, result.stdout + result.stderr);
     return JSON.parse(result.stdout);
   };
   const missing = single(SHOPGEN);
   assert.equal(missing.caught, null);
   assert.match(missing.why, MISSING);
   const config = outsideConfig(f, "verification:\n  refused: \"^wrapper: no machine free\"\n");
-  assert.match(single(REFUSING, ["--config", config]).why, /^no test summary reports a failure \(exit 127\)/);
+  assert.match(single(REFUSING, ["--config", config], 2).why, /^refused by the host's wrapper \(exit 127\): wrapper: no machine free, refusing$/);
 });

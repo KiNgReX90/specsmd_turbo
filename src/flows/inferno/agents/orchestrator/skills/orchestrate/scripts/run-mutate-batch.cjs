@@ -46,6 +46,7 @@ const { afterRecovery, openSession, recoverInterrupted } = require('./run-mutate
 const { readBatch } = require('./run-mutate-entries.cjs');
 const { applySwitches, blame, planRust, runsCompiled } = require('./run-mutate-rust.cjs');
 const { readLog, verdictOf } = require('./run-mutate-verdict.cjs');
+const { runHere } = require('./run-mutate-oom.cjs');
 const { reseal, sealOf } = require('./run-mutate-seal.cjs');
 const {
   closeOnce, hostSession, inSession, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
@@ -98,7 +99,9 @@ async function signalled(session) {
  * A test the host's `mutate.run` carries takes no seat on this machine's build wrapper (run-mutate-host.cjs).
  */
 function runOf(hs, e, prefix, label) {
-  if (!hs.tests.has(e.k)) return lib.runShell(prefix + e.command, hs.session.tree, hs.session.log(label), { wrap: !e.check && !hs.carried });
+  // A check runs here even where a wrapper carries every other test.
+  const shell = hs.carried && !e.check ? lib.runShell : runHere;
+  if (!hs.tests.has(e.k)) return shell(prefix + e.command, hs.session.tree, hs.session.log(label), { wrap: !e.check && !hs.carried });
   return noVerdict(hs) ? null : runIn(hs, e, prefix, label);
 }
 
@@ -119,7 +122,7 @@ async function control(hs, switched, round) {
     const text = readLog(run.log);
     const verdict = verdictOf(run, text, null, { files, test, checks, config: hs.config });
     if (verdict.why === 'did not build') return { text };
-    if (/^(?:killed|ended on)\b/.test(verdict.why || '')) {
+    if (/^(?:killed|ended on|refused)\b/.test(verdict.why || '')) {
       return {
         killed: true,
         stop: `the run of ${test} with every switch off reads ${verdict.why} (-> ${run.log}): the machine ended it, so the batch stopped before it built any mutant alone`,
@@ -137,8 +140,8 @@ function execute(hs, e, prefix, label) {
   const why = unproven(hs.base, e);
   if (why) return { caught: null, why };
   const run = runOf(hs, e, prefix, label);
-  if (!run) return { caught: null, ...noVerdict(hs) };
-  const verdict = verdictOf(run, readLog(run.log), e.abs, { test: e.test, checks: hs.checks, check: e.check, config: hs.config });
+  if (!run) return { caught: null, ...noVerdict(hs), unrun: true };
+  const verdict = verdictOf(run, readLog(run.log), e.abs, { rel: e.rel, test: e.test, checks: hs.checks, check: e.check, config: hs.config });
   return { ...verdict, code: run.code, log: run.log, signal: run.signal };
 }
 
@@ -277,7 +280,7 @@ function rowOf(e, plan, verdict) {
   const own = e.rust && plan.form === 'classic' ? plan.why : undefined;
   const base = { criterion: e.criterion, file: e.rel, line: e.n, test: e.test, form: plan.form, own };
   if (!verdict) return { ...base, caught: null, why: 'not run' };
-  return { ...base, caught: verdict.caught, why: verdict.why, code: verdict.code, log: verdict.log, skipped: verdict.skipped };
+  return { ...base, caught: verdict.caught, why: verdict.why, code: verdict.code, log: verdict.log, skipped: verdict.skipped, unrun: verdict.unrun };
 }
 
 function lineOf(row) {

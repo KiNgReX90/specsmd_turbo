@@ -178,10 +178,10 @@ function mutant(hs, e, prefix) {
   const paths = [e.rel, ...session.seal.paths.map((record) => record.file)];
   const sent = send(hs, paths, `send-${e.k}`);
   if (sent && sent.signal) return stopOn(`send of ${sent.rel}`, sent.signal);
-  let verdict = sent ? { caught: null, why: `the send of ${sent.rel} into the session failed (exit ${sent.code} -> ${sent.log})`, code: sent.code, log: sent.log } : null;
+  let verdict = sent ? { caught: null, why: `the send of ${sent.rel} into the session failed (exit ${sent.code} -> ${sent.log})`, code: sent.code, log: sent.log, unrun: true } : null;
   if (!verdict) {
     const run = runIn(hs, e, prefix, `session-${e.k}`);
-    const read = verdictOf(run, readLog(run.log), e.abs, { test: e.test, checks: hs.checks || [], config: hs.config });
+    const read = verdictOf(run, readLog(run.log), e.abs, { rel: e.rel, test: e.test, checks: hs.checks || [], config: hs.config });
     verdict = { ...read, code: run.code, log: run.log, signal: run.signal };
   }
   verdicts.set(e.k, verdict);
@@ -207,7 +207,7 @@ async function inSession(hs, e, prefix = '') {
   const opened = openOnce(hs);
   if (opened.stopped) return opened;
   if (hs.lost) {
-    hs.verdicts.set(e.k, { caught: null, ...hs.lost });
+    hs.verdicts.set(e.k, { caught: null, ...hs.lost, unrun: true });
     return {};
   }
   return { ...mutant(hs, e, prefix), ran: true };

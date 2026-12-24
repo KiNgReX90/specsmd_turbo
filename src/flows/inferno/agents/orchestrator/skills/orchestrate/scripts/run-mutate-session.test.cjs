@@ -128,6 +128,7 @@ test("a send of the mutant that fails reads no verdict for it, the file still go
   const rows = result.payload.entries;
   assert.equal(rows[0].caught, null);
   assert.match(rows[0].why, /^the send of src\/m\.txt into the session failed \(exit 3 -> \S+\.log\)$/);
+  assert.deepEqual(rows.map((e) => e.unrun), [true, undefined, undefined], "its test never ran, so the record leaves it owed");
   assert.deepEqual(rows.slice(1).map((e) => e.caught), [false, true]);
   assert.deepEqual(calls(f, "run").map((run) => run.held["src/m.txt"]), [HELD[1], HELD[2]]);
   assert.equal(count(f, "send"), 6, "the failed send, its send back, and two of each for the others");

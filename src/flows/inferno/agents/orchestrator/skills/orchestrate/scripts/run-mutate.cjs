@@ -24,6 +24,7 @@ const journals = require('./run-mutate-journal.cjs');
 const { batch } = require('./run-mutate-batch.cjs');
 const { committedFile } = require('./run-mutate-entries.cjs');
 const { readLog, verdictOf } = require('./run-mutate-verdict.cjs');
+const { runHere } = require('./run-mutate-oom.cjs');
 const seals = require('./run-mutate-seal.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
@@ -83,7 +84,7 @@ function single(options) {
   try {
     fs.writeFileSync(abs, mutant);
     unsealed = seals.reseal(ctx, sealed, [rel], 'mutant');
-    if (!unsealed) run = lib.runShell(commandOf(host, tree, options.test), tree, path.join(path.dirname(journal), `${logs}.log`), { wrap: !host.run });
+    if (!unsealed) run = (host.run ? lib.runShell : runHere)(commandOf(host, tree, options.test), tree, path.join(path.dirname(journal), `${logs}.log`), { wrap: !host.run });
   } finally {
     failed = [journals.restore(tree, rel, abs, original), ...seals.unseal(ctx)].filter(Boolean);
     if (failed.length === 0) fs.rmSync(journal, { force: true });
@@ -108,11 +109,11 @@ function outcome(out, options, { rel, abs, n, checks, config }, unsealed, run) {
     const how = run ? `ended on ${run.signal}` : 'never ran';
     return { exit: 2, payload: { file: rel, line: n, signal: run && run.signal }, out: [...out, `the test ${how}, so there is no verdict; ${at} is restored`] };
   }
-  const verdict = verdictOf(run, readLog(run.log), abs, { test: options.test, checks, config });
+  const verdict = verdictOf(run, readLog(run.log), abs, { rel, test: options.test, checks, config });
   const said = verdict.caught === null ? `no verdict: ${verdict.why}` : `caught ${verdict.caught ? 'yes' : 'no'}`;
   return {
-    // A killed run is this machine's failure, not the mutant's; a build that failed is the mutant's.
-    exit: verdict.caught === null && /^killed/.test(verdict.why) ? 2 : 0,
+    // A killed or refused run is the machine's failure, not the mutant's; a build that failed is the mutant's.
+    exit: verdict.caught === null && /^(?:killed|refused)\b/.test(verdict.why) ? 2 : 0,
     payload: { caught: verdict.caught, why: verdict.why, file: rel, line: n, test: options.test, code: run.code, log: run.log },
     out: [...out, said, `  mutant ${at}`, `  test exit ${run.code} -> ${run.log}`],
   };

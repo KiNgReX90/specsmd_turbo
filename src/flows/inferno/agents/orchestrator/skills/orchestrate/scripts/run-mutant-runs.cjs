@@ -218,12 +218,13 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
     throw new RunError(`the runner's mutants stopped: ${payload.stopped}. Every file is back and nothing is recorded: run the same command again`,
       'MUTATE_STOPPED', 2);
   }
-  // An entry the batch skipped, as an earlier run of its test found no command, never ran: it keeps no caught and stays owed.
+  // An entry whose test never ran keeps no caught and stays owed: the batch skipped it, as an earlier run of its
+  // test found no command, or the host lost its session or refused its run (`unrun`).
   runnable.forEach((entry, index) => {
     const row = payload.entries[index];
-    if (!row.skipped) return Object.assign(entry, verdictOf(row), { ran: true });
+    if (!row.skipped && !row.unrun) return Object.assign(entry, verdictOf(row), { ran: true });
     clear(entry);
-    return Object.assign(entry, { skipped: row.why });
+    return Object.assign(entry, { skipped: row.why, unrun: row.unrun });
   });
   return { ran: runnable.length, builds: payload.builds, warned: notices(payload) };
 }

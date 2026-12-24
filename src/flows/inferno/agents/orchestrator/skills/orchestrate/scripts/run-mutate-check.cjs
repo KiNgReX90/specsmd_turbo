@@ -20,17 +20,15 @@
  * entry is another way: its check runs through the wrapper and reads caught on its finding line.
  */
 
-const lib = require('./run-lib.cjs');
+const { runHere } = require('./run-mutate-oom.cjs');
 const { startsWrapped } = require('./run-mutate-host.cjs');
-const { commandMissing, readLog } = require('./run-mutate-verdict.cjs');
+const { KILLED, commandMissing, readLog } = require('./run-mutate-verdict.cjs');
 
 const CHECK_HOW = 'write check: true for a test that is a plain check, or leave it out';
 /** Why a Rust check takes no switch: it runs as written, so it never reads one. */
 const CHECK_READ = 'a check runs as written, in place';
 const WRAPPED = 'a check runs as written in the tree, never through the host\'s wrapper, whose own failure would read as caught; ' +
   'write the bare check';
-/** Exit codes of a run whose child a signal ended: SIGINT, SIGKILL, SIGTERM. */
-const KILLED = new Set([130, 137, 143]);
 
 /** The command `e` runs as: a check as written, any other test as `commandOf` places it; `refused` when a check would go through the wrapper. */
 function placed(host, e, commandOf) {
@@ -41,7 +39,7 @@ function placed(host, e, commandOf) {
 /** What an unmutated run of a check says: null when it is green, else why its entries read no verdict. */
 function unmutated(run) {
   if (run.code === 0) return null;
-  if (KILLED.has(run.code)) return `the unmutated run of the check was killed (exit ${run.code} -> ${run.log})`;
+  if (KILLED.has(run.code) || run.oom) return `the unmutated run of the check was killed (exit ${run.code} -> ${run.log})`;
   const missing = commandMissing(run, readLog(run.log));
   if (missing) return missing.why;
   return `the check is red on the tree as it is (exit ${run.code} -> ${run.log}), so its red on the mutant would prove nothing`;
@@ -57,7 +55,7 @@ async function baselines(session, entries, signalled) {
     if (!e.check || e.refused || base.has(e.test)) continue;
     const signal = await signalled(session);
     if (signal) return { stopped: signal };
-    const run = lib.runShell(e.test, session.tree, session.log(`unmutated-${base.size + 1}`), { wrap: false });
+    const run = runHere(e.test, session.tree, session.log(`unmutated-${base.size + 1}`), { wrap: false });
     if (run.signal) return { stopped: `the unmutated run of ${e.test} ended on ${run.signal}, so the batch stopped` };
     base.set(e.test, unmutated(run));
   }

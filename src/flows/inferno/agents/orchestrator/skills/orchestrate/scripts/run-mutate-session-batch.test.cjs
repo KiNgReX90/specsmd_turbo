@@ -107,7 +107,7 @@ test("a session that does not open leaves every entry it serves with no verdict,
   const result = sessionBatch(f, [...mixed(f), reader], { config: outsideConfig(f, CONFIG), act: "open@1=fail", json: true });
   assert.equal(result.code, 0, result.out + result.err);
   for (const row of result.payload.entries) {
-    assert.equal(row.caught, null);
+    assert.deepEqual([row.caught, row.unrun], [null, true], "no test ran, so the record leaves each owed");
     assert.match(row.why, /^the session did not open \(exit 3 -> \S+\.log\)$/);
   }
   assert.deepEqual([count(f, "open"), count(f, "send"), count(f, "run"), count(f, "close"), builds(f)], [1, 0, 0, 1, 0]);
