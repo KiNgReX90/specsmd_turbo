@@ -50,6 +50,35 @@ function newTest(tree) {
 
 const retest = (changes = {}) => proposal("a-one:2", { line: 2, find: "a2 = 2", replace: "a2 = 8", expect: "checks/new.expect", ...changes });
 
+test("a survivor written again as the record writes it, its old test under was, runs with its new test too", () => {
+  const { fixture, tree } = survivor();
+  newTest(tree);
+
+  const result = intentReview(fixture, tree, `verdict: clean\nmutants:\n${retest()}    was: ${OLD_TEST}\n`);
+
+  assert.equal(result.code, 0, shown(result));
+  assert.deepEqual(runs(fixture), ["checks/new.expect"], "the entry's own test is the one read, whatever it holds under was");
+  assert.match(read(tree, INTENT_REVIEW), new RegExp(`test: ${NEW_TEST}\\n {4}was: ${OLD_TEST}\\n {4}caught: yes\\n`));
+});
+
+test("a survivor whose line a correction moved takes another test on the line its find stands on now", () => {
+  const { fixture, tree } = survivor();
+  write(tree, "src/a.ts", "// the values\nexport const a = 1;\nexport const a2 = 2;\n");
+  newTest(tree);
+  for (const was of ["", `    was: ${OLD_TEST}\n`]) {
+    const refused = intentReview(fixture, tree, `verdict: clean\nmutants:\n${retest()}${was}`);
+    assert.equal(refused.code, 2, shown(refused));
+    assert.match(refused.err, /To give its survivor another test, write that entry again \(src\/a\.ts:3, find "a2 = 2"/);
+    assert.deepEqual(runs(fixture), [], "the entry on the old line is told, never dropped");
+    git(tree, ["checkout", "--", INTENT_REVIEW]);
+  }
+
+  const result = intentReview(fixture, tree, `verdict: clean\nmutants:\n${retest({ line: 3 })}`);
+
+  assert.equal(result.code, 0, shown(result));
+  assert.deepEqual(runs(fixture), ["checks/new.expect"]);
+});
+
 test("a carried survivor given another test runs with it, reads caught yes and keeps its old test as was", () => {
   const { fixture, tree } = survivor();
   newTest(tree);

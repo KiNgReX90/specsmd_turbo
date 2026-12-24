@@ -230,11 +230,16 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
 
 const listed = (items) => items.slice(0, 5).join(', ') + (items.length > 5 ? ` and ${items.length - 5} more` : '');
 
-/** The lines that say what a run did, at most one per entry without a verdict. */
-function ranLines(result, entries, owes) {
+/**
+ * The lines that say what a run did, at most one per entry without a verdict. An entry that never ran is owed to the
+ * intent review; in an `item`'s record its next record comes first, so its delta reviewer can still give it another test.
+ */
+function ranLines(result, entries, owes, item = false) {
+  const first = (them) => (item ? ` only once this item records no more: its next record runs ${them}` : '');
   if (result.busy) {
     const count = entries.filter((entry) => entry.caught === undefined && entry.find !== undefined).length;
-    return [`no mutant ran: ${result.busy}, so ${count} ${count === 1 ? 'proposal stays' : 'proposals stay'} owed to the intent review`];
+    return [`no mutant ran: ${result.busy}, so ${count} ${count === 1 ? 'proposal stays' : 'proposals stay'} owed to the intent review` +
+      first(count === 1 ? 'it' : 'them')];
   }
   const tried = entries.filter((entry) => entry.tried);
   const count = (caught) => tried.filter((entry) => entry.caught === caught).length;
@@ -243,7 +248,7 @@ function ranLines(result, entries, owes) {
   for (const entry of tried.filter((item) => item.caught === 'none')) {
     out.push(`MUTANT ${entry.criterion} no verdict: ${entry.why}; ${owes(entry)}`);
   }
-  for (const entry of tried.filter((item) => item.skipped)) out.push(`MUTANT ${entry.criterion} ${entry.skipped}, so it stays owed to the intent review`);
+  for (const entry of tried.filter((item) => item.skipped)) out.push(`MUTANT ${entry.criterion} ${entry.skipped}, so it stays owed to the intent review${first('it')}`);
   return [...out, ...(result.warned || [])];
 }
 
@@ -255,7 +260,8 @@ function survivorFinding(entry, extra = {}) {
     line: String(entry.line),
     evidence: `the runner broke ${entry.file}:${entry.line} from \`${entry.find}\` to \`${entry.replace}\`, and \`${entry.test}\` ` +
       `stayed green, so criterion ${entry.criterion} is not really covered`,
-    fix: 'make that test turn red on that change; leave the production line as it is',
+    fix: 'make that test turn red on that change; leave the production line as it is. When a renamed or moved case turns red on it ' +
+      'already, name that case: the next review gives the mutant that test',
     severity: 'major',
     ...extra,
     mutant: entry.criterion,

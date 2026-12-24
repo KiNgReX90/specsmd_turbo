@@ -6,7 +6,8 @@
  *
  * The item's manifest decides by its test paths. An item with any test path owes, for every
  * criterion, a caught mutant or a checked pin that names it, whatever language the tests are in:
- * the batch mutate builds every Rust mutant of a review once. An item with no test path owes none.
+ * the batch mutate builds every Rust mutant of a review once. An item with no test path owes none, but
+ * for a criterion whose mutant its review withdrew (run-review-aside.cjs): a withdrawal closes no gap.
  * A mutant counts from the item's own review or from the intent review, and only when it reads
  * caught yes, so an entry the batch gave no verdict never counts. A proposal an item review
  * recorded without `caught` never ran: the intent review's record runs it (run-review-mutants.cjs).
@@ -161,6 +162,7 @@ function itemProofs(tree, intentId, ids, config) {
       integrate: integrateAgainCall(tree, []),
       tested: tests.length > 0,
       tests,
+      withdrawn: recorded(tree, intentId, id, 'withdrawn'),
       mutants: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes' && !where(entry).why),
       pins: recorded(tree, intentId, id, 'pins').filter((pin) => pinProblem(tree, pin, { item: id, tests }) === null),
     };
@@ -225,9 +227,9 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
       if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate);
       return kind(index) === null ? '' : marked(index);
     };
-    if (!item.tested) continue;
+    const asked = (index) => item.tested || (item.withdrawn || []).some((entry) => names(entry, item, index, true));
     const owed = item.criteria
-      .map((text, index) => (gated(index) || proven(index) || named(index) ? null : `${index + 1} "${text}"${why(index)}`))
+      .map((text, index) => (!asked(index) || gated(index) || proven(index) || named(index) ? null : `${index + 1} "${text}"${why(index)}`))
       .filter(Boolean);
     if (owed.length > 0) lines.push(`${item.id} owes a caught mutant or a checked pin for criteria ${owed.join(', ')}`);
   }

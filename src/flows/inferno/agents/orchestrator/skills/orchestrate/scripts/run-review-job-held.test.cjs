@@ -190,7 +190,7 @@ test("the intent review's record runs detached too, and while it runs it keeps a
   // Recorded beside a sibling's uncommitted work, so both proposals stay owed to the intent review.
   write(tree, "docs/b.md", "a-two is mid-build\n");
   write(tree, REVIEW, withMutants(held(fixture), SURVIVES_TWO));
-  assert.match(record(fixture, [], tree).out, /2 proposals stay owed to the intent review/);
+  assert.match(record(fixture, [], tree).out, /so 2 proposals stay owed to the intent review only once this item records no more: its next record runs them$/m);
   git(tree, ["checkout", "--", "docs/b.md"]);
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, "verdict: clean\n");

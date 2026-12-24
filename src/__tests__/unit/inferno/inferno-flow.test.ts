@@ -217,7 +217,13 @@ describe('inferno flow', () => {
       'A criterion whose test pins reader-facing copy verbatim gets no mutant: read the pin and list it under `pins`; the runner checks its text.',
       'A pattern, a count or a computed value keeps its mutant.',
       'Every criterion with a test needs a caught mutant or a checked pin, in its item review or the intent review.',
-      'In item mode propose no mutant or pin and leave both out',
+      // An item's delta review proposes where its fix worked, and repairs a survivor by its test or by withdrawing it (row 0bt).
+      "In item mode write no pin, and propose one new mutant for each criterion whose code the range changed, with its number and opening words from " +
+        "the spec: on a line of that range's diff, or on the line a finding of the last review names when the fix answered it with a test alone. " +
+        "Leave every other out: the runner carries the last review's over and reruns its survivors",
+      'A survivor, or an entry no run has judged, whose `test` no longer selects the case that should catch it is written again with only `test` changed.',
+      "A survivor whose criterion's command should not read the line it breaks was filed by mistake: copy it under `withdrawn`, with a reason that " +
+        'names the criterion whose test catches it. A survivor whose command should read its line is a gap in that command, never a withdrawal.',
       'Propose a mutant or a pin as in item mode',
     ]) expect(text).toContain(sentence);
     expect(text).not.toMatch(/needs a caught mutant, in its item review/);

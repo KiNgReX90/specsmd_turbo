@@ -20,7 +20,7 @@ const { readsNone } = require('./run-review-span.cjs');
 
 const { RunError } = lib;
 
-const ITEM_KEYS = ['item', 'verdict', 'files', 'findings', 'mutants', 'pins'];
+const ITEM_KEYS = ['item', 'verdict', 'files', 'findings', 'mutants', 'pins', 'withdrawn'];
 /** What run.cjs adds when it records a review. A reviewer that writes them is refused, save the runner's own (runnerKeys). */
 const RECORDED_KEYS = ['tree', 'commit', 'reviewer'];
 /** The range a reviewer names as read, an optional key its delta dispatch teaches and the record holds (run-review-read.cjs). */
@@ -318,6 +318,8 @@ const samePin = (a, b) => PIN_KEYS.every((key) => (a[key] || '') === (b[key] || 
 const testsOf = (mutant) => [mutant.test || '', ...(mutant.was ? [mutant.was] : [])];
 const sameMutant = (a, b) => ['criterion', 'file', 'find', 'replace'].every((key) => (a[key] || '') === (b[key] || '')) &&
   testsOf(a).some((test) => testsOf(b).includes(test));
+/** Whether `entry`, as a reviewer wrote it, is `one`, an entry the runner carries: by its own test, never by a `was` it copied. */
+const isCarried = (one, entry) => sameMutant(one, { ...entry, was: undefined });
 
 /**
  * The proposals of a review as it is recorded: whole mistakes on code, each named by
@@ -392,12 +394,16 @@ const itemCriterion = (itemId, criteria) => (text, entry) => {
   return entry.says === undefined ? NO_SAYS : saysProblem(itemId, criteria, n, entry.says);
 };
 
-/** A delta review holds no mutant the last review did not hold: the runner carries those over itself. */
-function refuseNew(rel, doc, previous) {
+/**
+ * A delta review holds no mutant but the last review's, which the runner carries over itself, and those on its
+ * correction's lines (run-review-mutants.cjs), both under `previous`. `how` names what the entry may be instead.
+ */
+function refuseNew(rel, doc, previous, how = () => '') {
   mutantsOf(rel, doc).forEach((mutant, index) => {
-    if (previous.some((entry) => sameMutant(entry, mutant))) return;
-    throw bad(rel, `mutants entry ${index + 1} is new: a delta review proposes no mutant. Leave mutants out: the runner carries ` +
-      'the last review\'s over and reruns its survivors, and a criterion still without a caught mutant or a checked pin is the intent review\'s');
+    if (previous.some((entry) => isCarried(entry, mutant))) return;
+    throw bad(rel, `mutants entry ${index + 1} is new: a delta review proposes no mutant but on a line its correction changed, or on the ` +
+      'line a finding of the last review names. Leave any other out: the runner carries the last review\'s over and reruns its survivors, ' +
+      `and a criterion still without a caught mutant or a checked pin is the intent review's${how(mutant)}`);
   });
 }
 
@@ -436,4 +442,5 @@ module.exports = {
   parseItemReview, pinsOf, proposalsOf, readDoc, recordedReviewer, refuseComments, refuseNew, relativePath, reviewPath, reviewerId, runnerKeys, sameMutant, samePin, sentBack,
   verdictParts, weightOf, withSays, withoutRunnerKeys,
   READ_KEY,
+  isCarried,
 };
