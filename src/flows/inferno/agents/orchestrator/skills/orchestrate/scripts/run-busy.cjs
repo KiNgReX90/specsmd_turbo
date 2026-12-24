@@ -1,0 +1,147 @@
+'use strict';
+
+/**
+ * What runs in a tree now, and which running step keeps which call out of it.
+ *
+ * A review's record and a mutate plant mistakes in the tree, and an integrate, a gate, a lane and a
+ * verify-item read it for as long as they run. Two of them at once lose the reader's time, since a
+ * file written while a check ran voids its green (run-proofs.cjs), or turn it red on a mistake
+ * nobody made. So neither starts beside the other: `KEEPS_OUT` is the one table both directions
+ * read. A record keeps the readers out before each step (run-review-job.cjs `keepOut`), and a reader
+ * keeps out a mutate, and a record that has a mutant to run (run-mutant-runs.cjs), with TREE_BUSY.
+ *
+ * A detached gate, a lane and a detached record have a job file (run-jobs.cjs). An integrate, a gate
+ * in the foreground and a verify-item have none, so `begin` writes a mark of the process beside
+ * those, one file per process since two integrates may run in one tree, with what its checks read,
+ * and `end` removes it. A mark whose process is gone is of a killed run: it counts for nothing and
+ * the next look removes it.
+ *
+ * A dispatch is never refused beside a running check: with one check that reads the whole tree a
+ * refusal would put builders and integrates one after another. Its log says which run it meets
+ * (`meetLines`).
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const lib = require('./run-lib.cjs');
+const jobs = require('./run-jobs.cjs');
+const { stateDir } = require('./run-state-dir.cjs');
+const { alive, journalPath, owner } = require('./run-mutate-journal.cjs');
+const { gateWaitCall } = require('./run-call.cjs');
+
+/** Per step that runs in a tree, the calls it keeps out. A `record` call is one that has a mutant to run. */
+const KEEPS_OUT = {
+  record: ['verify-item', 'integrate', 'gate', 'record'],
+  integrate: ['record', 'mutate'],
+  gate: ['record', 'mutate'],
+  lane: ['record', 'mutate'],
+  'verify-item': ['record', 'mutate'],
+};
+
+/** Whether the running step `step` keeps the call `call` out of its tree. */
+const keepsOut = (step, call) => KEEPS_OUT[step].includes(call);
+
+const MARK = /^(integrate|gate|verify-item)-run-\d+\.json$/;
+const RECORD = /^review-.+-job\.json$/;
+const markFile = (tree, step) => path.join(stateDir(tree), `${step}-run-${process.pid}.json`);
+
+/**
+ * Mark the tree as read by this process until `end`: `step`, the items it is for, and `reads`, the
+ * globs its checks read, null for the whole tree.
+ */
+function begin(tree, step, { items = [], reads = null } = {}) {
+  const file = markFile(tree, step);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ step, ...owner(), started: new Date().toISOString(), items, reads })}\n`);
+}
+
+/** Remove this process's mark of `step`, on every exit of the step. */
+function end(tree, step) {
+  fs.rmSync(markFile(tree, step), { force: true });
+}
+
+/** The names of the files in the tree's folder that `pattern` matches. */
+function named(tree, pattern) {
+  const dir = stateDir(tree);
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => pattern.test(name)).map((name) => path.join(dir, name)) : [];
+}
+
+/** The marks of the steps that run now; one a killed run left is removed. */
+function marks(tree) {
+  return named(tree, MARK).map((file) => {
+    const mark = jobs.readJson(file);
+    if (mark && alive(mark)) return mark;
+    fs.rmSync(file, { force: true });
+    return null;
+  }).filter(Boolean);
+}
+
+/** The record jobs that run in the tree now. */
+const records = (tree) => named(tree, RECORD).map(jobs.readJson).filter((job) => jobs.alive(job))
+  .map((job) => ({ step: 'record', items: job.item ? [job.item] : [], pid: job.pid, started: job.started }));
+
+/**
+ * Every step that runs in the tree now, this process's own left out: `{ step, pid, started, items }`,
+ * with the `lane` it walks, `job` when a gate --wait waits on it, and `reads` when it marked what it
+ * reads. A detached gate has both a job and a mark, and is one.
+ */
+function running(tree) {
+  const marked = marks(tree);
+  const started = jobs.everyJob(tree).filter((job) => jobs.alive(job)).map((job) => ({
+    step: job.lane ? 'lane' : 'gate', items: [], ...marked.find((mark) => mark.pid === job.pid),
+    pid: job.pid, started: job.started, lane: job.lane, job: true,
+  }));
+  return [...records(tree), ...started, ...marked.filter((mark) => !started.some((job) => job.pid === mark.pid))]
+    .filter((entry) => entry.pid !== process.pid);
+}
+
+/** A running step for a line. */
+function say({ step, items, lane, pid, started }) {
+  const of = items.length > 0 ? ` of ${items.join(', ')}` : '';
+  const what = { record: items.length > 0 ? `a record${of}` : 'a record of the intent review', gate: 'a gate', lane: `the ${lane} lane`, integrate: `an integrate${of}`, 'verify-item': `a verify-item${of}` };
+  return `${what[step]} (pid ${pid}, started ${started})`;
+}
+
+/** Refuse `call`, a record with a mutant to run or a mutate, while a step that keeps it out runs in the tree: what runs, and how to wait for it. */
+function refuseBusy(tree, call) {
+  const found = running(tree).filter((entry) => keepsOut(entry.step, call));
+  if (found.length === 0) return;
+  const wait = found.some((entry) => entry.job) ? `wait for it with ${gateWaitCall(tree)}` : 'wait until that process has ended';
+  const both = found.some((entry) => entry.job) && found.some((entry) => !entry.job) ? ' and until every other process named has ended' : '';
+  throw new lib.RunError(`${found.map(say).join(' and ')} ${found.length === 1 ? 'reads' : 'read'} this tree now, and a mutant planted under a check voids it ` +
+    `or turns it red, so nothing was planted: ${wait}${both}, then run this again`, 'TREE_BUSY');
+}
+
+/** Whether an ownership entry is one file, there or not yet: no glob and no folder. */
+function isFile(tree, entry) {
+  if (/[*?[]|\/$/.test(entry)) return false;
+  const stat = fs.statSync(path.join(tree, entry), { throwIfNoEntry: false });
+  return !stat || !stat.isDirectory();
+}
+
+/**
+ * The first entry of `editable` that names a file `reads` takes, globs or null for the whole tree,
+ * else null. An entry that is one file is held to the globs themselves, since as an ownership entry
+ * it owns everything below it too, which any glob of a bare name would meet.
+ */
+function metBy(tree, reads, editable) {
+  const globs = reads && reads.map((glob) => (glob.includes('/') ? glob : `**/${glob}`));
+  const met = (entry) => (isFile(tree, entry) ? lib.matchesAny(path.posix.normalize(entry), reads) : globs.some((glob) => lib.overlaps(entry, glob, tree)));
+  return editable.find((entry) => !lib.inLedger(entry) && (reads === null || met(entry))) || null;
+}
+
+/** One line per step running in the tree whose checks read a path of `editable`, for the dispatch-log of the builder that will write there. */
+function meetLines(tree, editable) {
+  return running(tree).filter((entry) => entry.reads !== undefined).map((entry) => [entry, metBy(tree, entry.reads, editable)])
+    .filter(([, met]) => met)
+    .map(([entry, met]) => `${say(entry)} reads ${met}, which this dispatch owns: an edit there before it ends can void that run or turn it red`);
+}
+
+/** The mutate whose mutants stand in the tree now, by its journal: this process's own is none. */
+function mutating(tree) {
+  const journal = jobs.readJson(journalPath(tree));
+  return journal && Number.isInteger(journal.pid) && journal.pid !== process.pid && alive(journal) ? journal : null;
+}
+
+module.exports = { KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, records, refuseBusy, running, say };

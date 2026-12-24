@@ -33,6 +33,7 @@ const { journalPath } = require('./run-mutate-journal.cjs');
 const { notices, reviewedBy } = require('./run-mutate-left.cjs');
 const { sealOf } = require('./run-mutate-seal.cjs');
 const { MUTANT_KEYS, bad, isMap } = require('./run-review-file.cjs');
+const { refuseBusy } = require('./run-busy.cjs');
 
 const { RunError } = lib;
 
@@ -192,6 +193,8 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
     else runnable.push(Object.assign(entry, at, { tried: true }));
   }
   if (runnable.length === 0) return { ran: 0, builds: 0 };
+  // Nothing is planted under a check that reads the tree now, and nothing is recorded (run-busy.cjs).
+  refuseBusy(tree, 'record');
   const file = batchFile(tree, runnable);
   let result;
   try {

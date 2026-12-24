@@ -286,3 +286,13 @@ test('a file a dispatch of the item was granted is the item\'s too, so an edit o
   const { data } = f.verify('a');
   assert.deepEqual([data.proof, data.moved], [null, ['other.cjs']]);
 });
+
+test('a verify-item reads its checks\' scopes, its item\'s own files for a check without one, and the whole tree once its diff holds a journey the real app is built for', () => {
+  const { checksRead } = require('./run-item-check.cjs');
+  const items = [{ spec: { manifest: { finalize_check: 'npm run a' } } }, { spec: { manifest: { finalize_check: 'npm run b' } } }];
+  const verification = { finalize_scopes: { 'npm run a': ['src/**'] } };
+  const real_app = { paths: ['e2e/**'], prove: 'npm run prove' };
+  assert.deepEqual(checksRead({ verification }, items, ['e2e/a.mjs'], ['b.cjs', 'e2e/']), ['src/**', 'b.cjs', 'e2e/']);
+  assert.deepEqual(checksRead({ verification, real_app }, items, ['b.cjs'], ['b.cjs']), ['src/**', 'b.cjs'], 'no journey, no build of the app');
+  assert.equal(checksRead({ verification, real_app }, items, ['b.cjs', 'e2e/a.mjs'], ['b.cjs']), null);
+});
