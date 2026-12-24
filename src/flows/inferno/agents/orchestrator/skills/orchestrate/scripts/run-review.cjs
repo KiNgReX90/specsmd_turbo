@@ -42,7 +42,9 @@ const { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, splitGone
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { committedFiles, mixedLine } = require('./run-review-commits.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
+const { caseWordsLines } = require('./run-case-words.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { resolveBase } = require('./run-base.cjs');
 
 const { builtBy, hostActor, nextActor, nextLines } = ladder;
 
@@ -74,12 +76,15 @@ function itemOf(ledger, id, options) {
 
 const short = (tree, ref) => lib.git(tree, ['rev-parse', '--short', ref]);
 
-/** Where the intent forked: the merge base with the newest base the tree knows (run-intent-fold.cjs). */
+/**
+ * Where the intent forked: the merge base with the newest base the tree knows (run-intent-fold.cjs). With none it
+ * refuses: a range from HEAD holds nothing, so the quality lens would never be owed and nobody would hear why.
+ */
 function forkPoint(tree, config, intent) {
-  // Required here, not at the top: run-intents loads run-frontier, which loads this file.
-  const { resolveBase } = require('./run-intents.cjs');
   const base = resolveBase(config, intent, tree);
-  return lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true }) || 'HEAD';
+  const fork = lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true });
+  if (fork) return fork;
+  throw new RunError(`no merge base between HEAD and ${base}, here or on origin, so the review has no range to read: fetch ${base}, then run the step again.`, 'NO_MERGE_BASE');
 }
 
 /** Where the item's work starts (run-review-read.cjs): the intent's fork only for an item no signed dispatch names. */
@@ -185,6 +190,7 @@ function lensDispatch(tree, context, which, span, proof) {
       ...lines,
       ...(named ? [`  proof ${named}`] : []),
       ...realAppLine(copy.dir || tree, config, range, item.id),
+      ...caseWordsLines(tree, resolveBase(config, intent, tree), start),
       `  spec ${spec}`,
       // A first review numbers its mutants and pins by these, and repeats their words (run-criterion-says.cjs).
       ...(item.review ? [] : criteriaLines(acceptanceCriteria(fs.readFileSync(specFile, 'utf8')))),

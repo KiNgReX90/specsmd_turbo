@@ -220,7 +220,7 @@ function readLanding(tree, options) {
 }
 
 function checkAndLand(tree, options, initial) {
-  const base = options.base || resolveBase(initial, null, tree);
+  const base = options.base || resolveBase(initial, options.intent, tree);
   const ids = itemIds(options);
   // Every id first, before the fold and before any write: an item lands only over a clean
   // review of the files as they stand, and a batch never lands half.
