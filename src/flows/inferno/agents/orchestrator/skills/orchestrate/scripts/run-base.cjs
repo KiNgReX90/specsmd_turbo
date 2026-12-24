@@ -18,6 +18,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { archivePaths } = require('./state-archive.cjs');
 const { loadState, locateIntents } = require('./state-ledger.cjs');
+const { configWith } = require('./run-config-gates.cjs');
 const { baseRefs } = require('./run-intent-fold.cjs');
 const { intentOf } = require('./run-worktrees.cjs');
 
@@ -57,7 +58,7 @@ function resolveBase(config, intent, root) {
 const FOLDED = Symbol('the base the call folded');
 
 /** `config` for the readers of the intent review, which hold it to the base the call folded: a `--base` outranks both names above. */
-const foldedOn = (config, base) => ({ ...config, [FOLDED]: base });
+const foldedOn = (config, base) => configWith(config, { [FOLDED]: base });
 
 /** The base the intent review of `tree` is read against: the one the call folded, else the intent's own. */
 const reviewBase = (config, tree) => (config && config[FOLDED]) || resolveBase(config || {}, null, tree);

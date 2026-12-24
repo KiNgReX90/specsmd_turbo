@@ -163,6 +163,13 @@ function rewritesOf(config, name) {
 /** The file `config` was read from (lib.readConfig validates it here), or undefined for one built in code. */
 const configFile = (config) => sources.get(config);
 
+/** A copy of `config` with the keys of `extra` beside its own, still the config of the file it was read from. */
+function configWith(config, extra) {
+  const copy = { ...config, ...extra };
+  if (sources.has(config)) sources.set(copy, sources.get(config));
+  return copy;
+}
+
 /** True only when the config turns the merge slot on. */
 function mergeSlot(config) {
   const value = isMap(config.verification) ? config.verification.merge_slot : undefined;
@@ -193,4 +200,4 @@ function reviewExternal(config) {
   return { scope: [...value.scope], except: globList(value.except) ? [...value.except] : [] };
 }
 
-module.exports = { baseScoped, configFile, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates };
+module.exports = { baseScoped, configFile, configWith, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates };
