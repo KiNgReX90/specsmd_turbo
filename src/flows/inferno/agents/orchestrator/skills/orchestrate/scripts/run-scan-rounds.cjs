@@ -14,13 +14,16 @@
  * holds each collected round's findings, and `<dir>-rounds/<n>/` the plan files as round n was
  * sent them, so the next round diffs the repair against the text its reader saw. A round counts
  * when its collect finds something, once however often it is dispatched or collected, and a
- * clean collect removes the record, so the next call is a pass over a new plan.
+ * clean collect removes the record, so the next call is a pass over a new plan. The folder is the
+ * intent's in every tree (planDir), so a plan read whole on the base and repaired in its intent's
+ * tree has its fix round there, and the ship or teardown of a finished intent clears it.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { planDir } = require('./run-state-dir.cjs');
 
 /** The pass and its two fix rounds. */
 const FIX_ROUNDS = 2;
@@ -71,6 +74,16 @@ function clearRounds(dir) {
   fs.rmSync(`${dir}-rounds`, { recursive: true, force: true });
 }
 
+/**
+ * Its tree is gone: remove all there is of the cross-check of `intent`, unless `ledger`, each intent as
+ * its own base holds it (`ledgerOnBases`, run-base.cjs), still holds the intent open. One given back as
+ * pending keeps its rounds, since its plan still stands.
+ */
+function clearPlan(root, intent, ledger) {
+  const held = ledger.intents.find((entry) => entry.id === intent);
+  if (!held || held.status === 'completed') fs.rmSync(path.dirname(planDir(root, intent)), { recursive: true, force: true });
+}
+
 /** Keep the plan files as round `round` is sent them, for the next round's diff. */
 function snapshot(tree, intent, dir, round) {
   const to = snapshotDir(dir, round);
@@ -100,4 +113,4 @@ function repairChanges(tree, intent, dir, round) {
   };
 }
 
-module.exports = { FIX_ROUNDS, MAX_ROUNDS, clearRounds, recordFile, nextRound, readRounds, recordRound, repairChanges, roundName, snapshot };
+module.exports = { FIX_ROUNDS, MAX_ROUNDS, clearPlan, clearRounds, recordFile, nextRound, readRounds, recordRound, repairChanges, roundName, snapshot };

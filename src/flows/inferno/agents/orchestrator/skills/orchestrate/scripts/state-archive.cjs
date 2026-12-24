@@ -5,9 +5,9 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const {
   TransitionError, indentOf, stripInlineComment, unquote, findKeyLine, loadState,
-  locateIntents, getIntent, statusOf, isComplete, nowIso, writeState,
+  locateIntents, locateWorkItems, getIntent, statusOf, isComplete, isClosed, nowIso, writeState,
 } = require('./state-ledger.cjs');
-const { readList, removeListValues } = require('./state-lists.cjs');
+const { addListValues, readList, removeListValues } = require('./state-lists.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 const { closeIntentCall } = require('./run-call.cjs');
 const DEFAULT_STATE_PATH = '.specs-inferno/state.yaml';
@@ -65,9 +65,26 @@ function shippingIds(stateFile) {
   return ids;
 }
 
-/** Remove archived ids through the same list parser used by claims and scheduling. */
+/**
+ * Where a path of the tree stands now, or null when nothing holds it: as written, or, for a path into
+ * an intent's folder, where the archive put that folder. A live file wins over an archived one.
+ */
+function standsAt(tree, rel) {
+  const live = '.specs-inferno/intents/';
+  const moved = rel.startsWith(live) ? `.specs-inferno/archive/intents/${rel.slice(live.length)}` : null;
+  return [rel, moved].find((candidate) => candidate && fs.existsSync(path.join(tree, candidate))) || null;
+}
+
+/**
+ * Remove archived ids through the same list parser used by claims and scheduling, and keep each under
+ * `shipped_prerequisites` of the same intent. The claim and select never read that list: the edge is
+ * met. The frontier's wiring check does (run-prerequisites.cjs), since what the prerequisite provides
+ * is what this intent's items may consume.
+ */
 function freeDependencies(lines, intent, ids) {
-  return removeListValues(lines, intent, 'depends_on_intents', ids);
+  const freed = removeListValues(lines, intent, 'depends_on_intents', ids);
+  if (freed.length > 0) addListValues(lines, getIntent(lines, intent.id), 'shipped_prerequisites', freed);
+  return freed;
 }
 
 /**
@@ -137,6 +154,29 @@ function moveIntentDirectory(paths, id) {
   return 'moved';
 }
 
+/**
+ * The lines of the open plans that still name a path into a moved folder, as `{ file, line }`: the
+ * brief of every intent that is not complete, and the spec of each of its items that is not closed.
+ * The path check finds such a file in the archive, so nothing is refused; the planner repoints the
+ * line in its next spec commit.
+ */
+function stillNaming(paths, lines, ids) {
+  const into = (text) => [...text.matchAll(/\.specs-inferno\/intents\/([\w-]+(?:\.[\w-]+)*)/g)].some((match) => ids.has(match[1]));
+  const found = [];
+  for (const intent of locateIntents(lines)) {
+    if (isComplete(statusOf(lines, intent))) continue;
+    const open = locateWorkItems(lines, intent).filter((item) => !isClosed(statusOf(lines, item)));
+    for (const rel of ['brief.md', ...open.map((item) => `work-items/${item.id}.md`)]) {
+      const file = path.join(paths.intentsDir, intent.id, rel);
+      if (!fs.existsSync(file)) continue;
+      fs.readFileSync(file, 'utf8').split('\n').forEach((text, index) => {
+        if (into(text)) found.push({ file: path.relative(path.dirname(paths.specsDir), file), line: index + 1 });
+      });
+    }
+  }
+  return found;
+}
+
 /** Append blocks under the archive's `intents:` key, creating the file when absent. */
 function appendToArchive(archiveFile, blocks) {
   fs.mkdirSync(path.dirname(archiveFile), { recursive: true });
@@ -182,6 +222,7 @@ function archiveIntent(options) {
         return {
           changed: repaired === 'moved', archived: [], skipped, freed: [],
           directories: [{ intent: options.intent, result: repaired }],
+          named: stillNaming(paths, lines, new Set([options.intent])),
           archive: path.relative(path.dirname(paths.specsDir), paths.archiveFile),
           note: `${options.intent} already archived`,
         };
@@ -309,8 +350,9 @@ function recoverArchive(file, options = {}) {
     skipped: journal.skipped,
     freed,
     directories,
+    named: stillNaming(paths, lines, ids),
     archive: path.relative(path.dirname(paths.specsDir), paths.archiveFile),
   };
 }
 
-module.exports = { archiveIntent, archivePaths, archivedIds, recoverArchive };
+module.exports = { archiveIntent, archivePaths, archivedIds, recoverArchive, standsAt };

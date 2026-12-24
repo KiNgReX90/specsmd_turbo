@@ -77,6 +77,18 @@ test("ship of an intent on another base removes its dispatch records, which only
   assert.equal(fs.existsSync(folder), false);
 });
 
+test("ship of an intent on another base clears its plan's cross-check rounds, which only that base's ledger calls closed", () => {
+  const fixture = releaseLine();
+  const { tree } = gated(fixture);
+  const plan = path.join(fixture.cache, "specsmd-inferno", path.basename(fixture.root), ".plans", "alpha");
+  write(plan, "plan-rounds.json", "{}\n");
+
+  const result = run(fixture, ["ship", "alpha", "--tree", tree]);
+
+  assert.equal(result.code, 0, shown(result));
+  assert.equal(fs.existsSync(plan), false);
+});
+
 test("a ship whose push origin refuses merged nothing, and the same call ships it later", () => {
   const fixture = releaseLine();
   const { tree, branch } = gated(fixture);
