@@ -30,6 +30,7 @@ const { reviewPath, sentBack } = require('./run-review-file.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { evidenceExists, openAfterShip } = require('./run-after-ship.cjs');
+const { walkProblem } = require('./run-criterion-proofs.cjs');
 
 const { RunError } = lib;
 
@@ -238,7 +239,8 @@ function settledItems(tree, intentId, from) {
 
 /**
  * What a merge still owes beyond the command proofs: the review for this tree and the
- * evidence of every external criterion. `after` lists the after_ship entries whose path is
+ * evidence of every external criterion, held to the tree as it is where the entry names the commit
+ * it was taken on. `after` lists the after_ship entries whose path is
  * missing, which the merge does not wait for and the ship prints as owed (run-after-ship.cjs).
  * The smoke lane's proof joins this list when the flow gains one.
  */
@@ -250,12 +252,13 @@ function mergeOwed(tree, config, intentId) {
     owed.push('review');
     out.push(...state.owed.map((reason) => `intent review owed: ${reason}`));
   }
-  const missing = state.review
-    ? state.review.criteria.filter((entry) => entry.proof === 'external' && !evidenceExists(tree, intentId, entry.evidence))
-    : [];
+  // A walk taken on a named commit is asked again whether it still proves its criterion on the tree as it is.
+  const missing = (state.review ? state.review.criteria : []).filter((entry) => entry.proof === 'external')
+    .map((entry) => ({ ...entry, stale: walkProblem(tree, intentId, config, entry) }))
+    .filter((entry) => entry.stale || !evidenceExists(tree, intentId, entry.evidence));
   if (missing.length > 0) {
     owed.push('evidence');
-    out.push(...missing.map((entry) => `evidence owed: ${entry.evidence} for ${entry.criterion}`));
+    out.push(...missing.map((entry) => `evidence owed: ${entry.evidence} for ${entry.criterion}${entry.stale ? `: ${entry.stale}` : ''}`));
   }
   return { owed, out, after: state.review ? openAfterShip(tree, intentId, state.review.criteria) : [] };
 }
