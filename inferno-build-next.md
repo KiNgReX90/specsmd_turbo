@@ -175,15 +175,15 @@ On 2026-12-24 every handoff was read again against the code at `1eb4a145`. All n
 | --- | --- | --- | --- |
 | 1 | A green stands only for the bytes its command read | 0cb, 0do, 0dp + 0ci, 0dk + point 7 of 0at, the other points of 0at, 0bf (point 3 only), 0bg + 0ai | building since 2026-12-24 |
 | 2 | A mutant counts as caught only when its test ran and judged it | 0du + 0ds + 0dw + 0bx, 0dr + 0dg, 0be, 0bl, 0bt, 0dj, 0ca | building since 2026-12-24 |
-| 3 | A round is recorded before the next one, and the ladder counts it | 0ea, 0dq, 0am, 0cs + 0ec | open |
+| 3 | A round is recorded before the next one, and the ladder counts it | 0ea, 0dq, 0am, 0cs + 0ec | building since 2026-12-24 |
 | 4 | Every change in the tree belongs to one item | 0cn, 0aw, 0cp + 0cw, 0dz + points 2 to 5 of 0ah, 0av + 0cz + point 1 of 0ah, 0co, point 6 of 0ah | building since 2026-12-24 |
-| 5 | An item is proven once, where the proof is used | 0cc, 0da, 0by, 0dv + 0cq, 0bz, 0dn, 0as, 0bq, 0dm | open |
-| 6 | Integrate and the gate start work as soon as it can run | 0bo, 0bv, 0bd, 0bu, 0bw, 0ax + 0cr | open |
-| 7 | A review settles only what was corrected and reads every change | 0di + 0bh + 0bs + 0au + the item half of 0cx + 0eb, the intent half of 0cx, 0cv, 0ct, 0ck + 0cj + 0bb | open |
-| 8 | A role gets all it needs and repeats no proven work | 0bn, 0cg, 0cu, 0aq, 0ak + 0ay, 0az | open |
-| 9 | A criterion keeps its own proof | 0dx + 0al, 0dd, 0aj + 0dy, 0an, 0cf, 0de, 0ce, 0db + 0br | open |
-| 10 | An intent lands on its own base | 0ao, 0dh, 0cd, 0bc + 0ar, 0dc, 0ap | open |
-| 11 | An intent is found, planned and cleaned up whole | 0ag + 0cm, 0cl, 0df, 0dt, 0dl + 0bp, 0ba + 0bi + 0bj | open |
+| 5 | An item is proven once, where the proof is used | 0cc, 0da, 0by, 0dv + 0cq, 0bz, 0dn, 0as, 0bq, 0dm | building since 2026-12-24 |
+| 6 | Integrate and the gate start work as soon as it can run | 0bo, 0bv, 0bd, 0bu, 0bw, 0ax + 0cr | building since 2026-12-24 |
+| 7 | A review settles only what was corrected and reads every change | 0di + 0bh + 0bs + 0au + the item half of 0cx + 0eb, the intent half of 0cx, 0cv, 0ct, 0ck + 0cj + 0bb | building since 2026-12-24 |
+| 8 | A role gets all it needs and repeats no proven work | 0bn, 0cg, 0cu, 0aq, 0ak + 0ay, 0az | building since 2026-12-24 |
+| 9 | A criterion keeps its own proof | 0dx + 0al, 0dd, 0aj + 0dy, 0an, 0cf, 0de, 0ce, 0db + 0br | building since 2026-12-24 |
+| 10 | An intent lands on its own base | 0ao, 0dh, 0cd, 0bc + 0ar, 0dc, 0ap | building since 2026-12-24 |
+| 11 | An intent is found, planned and cleaned up whole | 0ag + 0cm, 0cl, 0df, 0dt, 0dl + 0bp, 0ba + 0bi + 0bj | building since 2026-12-24 |
 
 **Not ready: rows 0bk, 0bm and 0cy.** They stand in no group, and nobody builds them yet. The defects stand, but the handoffs of 0bk and 0bm were not corrected in the check of 2026-12-24, and 0cy comes after 0bk. What is known to be off:
 
