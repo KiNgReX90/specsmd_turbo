@@ -19,6 +19,7 @@ const USAGE = `INFERNO state.yaml single-writer
   node state-transition.cjs close-intent  --intent <id>
   node state-transition.cjs review-item --intent <id> --item <id> --verdict clean|fix|settled --files-hash <hex> --tier cheap|strong|escalate --commit <sha>
   node state-transition.cjs defer-item --intent <id> --item <id> --reason "<why>" [--rewire <item>=<new-dep>]...
+  node state-transition.cjs rewire-item --intent <id> --item <id> --depends-on <b,c|none> --reason "<why>"
   node state-transition.cjs defer-finding --intent <id> --entry <n> --to <file> --reason "<why>"
   node state-transition.cjs archive-intent [--intent <id>] [--sweep]
   node state-transition.cjs check [--intent <id>]
@@ -30,6 +31,7 @@ Options
   --proof <sha>   the integrated tree run.cjs integrate ran the checks on (complete-item)
   --rewire <a>=<b> give dependent a an edge on b in place of its edge on the deferred item, or
                   drop that edge with <a>=none; once per open dependent (defer-item)
+  --depends-on <b,c> every item it waits on from now, or none (rewire-item)
   --tree <dir>    the worktree a complete-item refusal prints into the call it names, or one more
                   tree check takes halt notes out of
   --config <file> the host config that call carries, so it runs on the caller's host
@@ -71,6 +73,12 @@ on it needs a --rewire, which changes the edge in the ledger and the spec front 
 a Test Plan line that integrates with the deferred item is the planner's to repair, and plan-lint
 names it. The caller commits what it wrote.
 
+rewire-item gives one waiting item the edges a repair of the plan leaves it, on a claimed intent too:
+the whole list, in the ledger and the spec front matter together, with rewired_at and rewired_reason
+on the ledger item. It refuses an item that is closed, that a builder was dispatched on or that is
+reviewed, an id outside the intent, a deferred one and a cycle. The caller commits what it wrote,
+then runs plan-lint and frontier as after any repair.
+
 defer-finding moves one finding of the recorded intent review, numbered from 1 as its findings list
 them, into its deferred list with --to, a file in the intent folder that names the finding's file:line
 for the next plan, and the reason. Only the orchestrator defers, on a rule the user gave, and only what
@@ -105,7 +113,7 @@ function parseArgs(argv) {
 function main(argv, commands) {
   const {
     claimIntent, unclaimIntent, blockIntent, unblockIntent, completeItem, closeIntent,
-    archiveIntent, check, reviewItem, deferItem, deferFinding,
+    archiveIntent, check, reviewItem, deferItem, rewireItem, deferFinding,
   } = commands;
   const { command, options } = parseArgs(argv);
   caller(options);
@@ -209,6 +217,20 @@ function main(argv, commands) {
           : `  dropped ${edge.item}'s edge on ${edge.from}\n`);
       }
       process.stdout.write(`  wrote ${[options.file, ...result.markdown].join(', ')}: commit them\n`);
+    } else process.stdout.write(`${result.item} ${result.note}. no change\n`);
+    return 0;
+  }
+
+  if (command === 'rewire-item') {
+    for (const flag of ['intent', 'item', 'depends-on', 'reason']) {
+      if (!options[flag.replace('-', '_')]) throw new TransitionError(`rewire-item requires --${flag}`, 'BAD_ARGS');
+    }
+    const result = rewireItem(options);
+    const list = (ids) => ids.join(', ') || 'nothing';
+    if (options.json) process.stdout.write(`${JSON.stringify(result)}\n`);
+    else if (result.changed) {
+      process.stdout.write(`rewired ${result.item} at ${result.rewired_at}: it waited on ${list(result.from)} and waits on ` +
+        `${list(result.depends_on)} now: ${result.reason}\n  wrote ${[options.file, ...result.markdown].join(', ')}: commit them\n`);
     } else process.stdout.write(`${result.item} ${result.note}. no change\n`);
     return 0;
   }

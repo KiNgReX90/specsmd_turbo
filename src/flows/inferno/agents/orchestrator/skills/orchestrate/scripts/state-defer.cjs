@@ -192,6 +192,22 @@ function specEdits(specsDir, context, pairs) {
   return edits;
 }
 
+/** Write the changed specs, then the ledger, and put the specs back when the ledger write is refused. The specs written. */
+function writeTogether(file, lines, specs) {
+  const written = [];
+  try {
+    for (const [spec, { after }] of specs) {
+      atomicWrite(spec, after);
+      written.push(spec);
+    }
+    writeState(file, lines);
+  } catch (error) {
+    for (const spec of written) atomicWrite(spec, specs.get(spec).before);
+    throw error;
+  }
+  return written;
+}
+
 /**
  * Defer one work item out of its intent. `options.rewire` is one `<item>=<new-dep>` or a list
  * of them; `options.config` is the host config the work check reads the base branch from.
@@ -267,18 +283,7 @@ function deferItem(options) {
     else rewireList(lines, entry, 'depends_on', item.id, rewires.get(entry.id));
   }
 
-  const written = [];
-  try {
-    for (const [spec, { after }] of specs) {
-      atomicWrite(spec, after);
-      written.push(spec);
-    }
-    writeState(file, lines);
-  } catch (error) {
-    for (const spec of written) atomicWrite(spec, specs.get(spec).before);
-    throw error;
-  }
-
+  const written = writeTogether(file, lines, specs);
   return {
     changed: true,
     item: item.id,
@@ -317,4 +322,4 @@ function deferredItems(stateFile, intentId) {
   return new Map();
 }
 
-module.exports = { NONE, deferItem, deferredItems };
+module.exports = { DEFERRABLE, NONE, deferItem, deferredItems, field, frontMatter, pathTo, setFields, writeTogether };

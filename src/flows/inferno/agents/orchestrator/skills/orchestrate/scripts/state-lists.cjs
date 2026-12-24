@@ -118,4 +118,12 @@ function addListValues(lines, entry, key, ids) {
   return added;
 }
 
-module.exports = { addListValues, readList, listValues, removeListValues, scalar };
+/** Make the list hold exactly `ids`, by the removal and the addition above. True when it changed. */
+function setListValues(lines, entry, key, ids) {
+  const wanted = new Set(ids);
+  const removed = removeListValues(lines, entry, key, new Set(listValues(lines, entry, key).filter(id => !wanted.has(id))));
+  const added = addListValues(lines, entry, key, ids);
+  return removed.length + added.length > 0;
+}
+
+module.exports = { addListValues, readList, listValues, removeListValues, scalar, setListValues };
