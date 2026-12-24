@@ -51,7 +51,7 @@ const { RunError } = lib;
 const USAGE = `INFERNO orchestrator runner
 
   node run.cjs select [--config <file>]                  running, busy and recovery candidates, then claimable intents
-  node run.cjs claim <intent-id> [--run <branch>] [--config <file>] take the intent on the base branch and commit it
+  node run.cjs claim <intent-id> [--run <branch>] [--config <file>] take the intent on its base branch and commit it; on a base the primary checkout is not on, commit and push it on origin's
   node run.cjs unclaim <intent-id> [--config <file>]     give back a claim nothing was built on
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it
   node run.cjs frontier <intent-id> [--tree <dir>] [--config <file>] validate the contracts, print the ready items, who builds each, and where each item a builder took stands
@@ -64,7 +64,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs scan --collect [--tree <dir>]            record and commit scan.yaml: 0 recorded, 3 a result missing, 2 a line without its proof
   node run.cjs scan [--collect] --item <id> [--tree <dir>] the slice check of one item before its dispatch, once and only after a predecessor: 3 spawn, then 0 the lines for the dispatch, 2 a conflict for the planner
   node run.cjs scan [--collect] --plan <intent-id>       the plan-time cross-check, a pass and at most two fix rounds: 3 spawn, wait on an unmerged intent or ask the oracle, then 0 no finding, 2 every finding for the planner or the oracle
-  node run.cjs review --tree <dir> [--intent <id>] [--reviewer <agent-id>] the intent's cold review before the gate: 3 dispatch or owed, 0 clean, 2 fix
+  node run.cjs review --tree <dir> [--intent <id>] [--base <branch>] [--reviewer <agent-id>] the intent's cold review before the gate: 3 dispatch or owed, 0 clean, 2 fix
   node run.cjs review [--item <id>] --tree <dir> --reviewer <agent-id> [--quality-reviewer <agent-id>] --detach start that record, its mutants first, as its own process: 2 while another record runs in the tree
   node run.cjs review [--item <id>] --tree <dir> --wait [--minutes <n>] block on the record started for the item, or for the intent without --item: its exit code and output, 4 still running (default 9 min)
   node run.cjs mutate --file <f> --line <n> --replace <text> --test <cmd> [--tree <dir>] [--config <file>] break one line, run the test, restore: caught yes|no
@@ -83,7 +83,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs gate --detach --lane <name> [--tree <dir>] walk that one lane again, also while the gate job runs, and make gate --wait wait on it: 2 while that lane still runs
   node run.cjs gate --detach --cause "<why>" --by <who> [--tree <dir>] run the gate again on the code a finalize command was red on, with why that red is not the branch's work: ship writes it into the merge commit; refused on any other gate, and past two causes under its name on the base since a "Fixes-intermittent: <name>" commit
   node run.cjs gate --wait [--tree <dir>] [--minutes <n>] block on the gate and its lanes: 0 green, 2 red, 3 a lane red to accept, 4 still running or queued behind another intent's ticket, starting the gate at the head (default 9 min)
-  node run.cjs green [--tree <dir>] [--config <file>]    check the proofs for every finalize command and the smoke lane
+  node run.cjs green [--tree <dir>] [--base <branch>] [--config <file>] check the proofs for every finalize command and the smoke lane
   node run.cjs smoke|windows --accept --harness-fix <sha> [--tree <dir>] [--config <file>] accept that lane's instrument red against a harness fix on the base
   node run.cjs smoke|windows --accept-intermittent --test "<name>" [--test "<name>" ...] --reason "<why>" --by <who> [--tree <dir>] [--config <file>] accept that lane's product red when its verdicts file proves every red test intermittent, one --test each; refused past two accepts of a test on the base since a "Fixes-intermittent: <name>" commit
   node run.cjs slot [--tree <dir>] [--config <file>]     the merge slot queue, a worktree running without a ticket first
@@ -106,7 +106,8 @@ Options
   --config <file>   select, claim, unclaim, worktree, frontier, scan, verify-item, review, mutate, integrate, doubles, real-app, cases, gate, green, slot, ship, teardown and tools: selected host config relative to the command's root (default .specs-inferno/config.yaml);
                     on an intent run branch, worktree, verify-item, review, mutate, integrate, gate, green, ship and the lane accepts default to the config
                     claim, worktree, integrate or gate last recorded for that branch
-  --base <branch>   integrate, doubles, gate, ship and teardown: the base branch to fold in (default: the config's base)
+  --base <branch>   integrate, doubles, scan, review, gate, green, ship and teardown: the base branch to fold in and read the intent against
+                    (default: the intent's own base_branch, else the config's delivery.base_branch)
   --since <ref>     verify-item: compare against this ref instead of the item's accepted dispatch;
                     gate --detach --lanes-only: pick the lanes from the diff since this ref (default the merge base,
                     or origin/<base> on the base branch);

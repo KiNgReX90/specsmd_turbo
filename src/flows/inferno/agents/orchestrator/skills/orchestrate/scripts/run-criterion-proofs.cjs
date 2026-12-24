@@ -77,8 +77,7 @@ function bound(tree, config, at) {
   const uncommitted = new Set([...dirty, ...untracked]);
   const { scope, except } = reviewExternal(config);
   const outside = reviewOutside(config);
-  // Required here: run-intents loads the review modules, which load this one.
-  const own = outside.length > 0 ? ownFiles(tree, require('./run-intents.cjs').resolveBase(config, null, tree)) : null;
+  const own = outside.length > 0 ? ownFiles(tree, require('./run-base.cjs').reviewBase(config, tree)) : null;
   return [...new Set([...committed, ...uncommitted])]
     .filter((file) => !lib.inLedger(file) && lib.matchesAny(file, scope) && !lib.matchesAny(file, except))
     .filter((file) => own === null || own.has(file) || uncommitted.has(file) || !lib.matchesAny(file, outside))

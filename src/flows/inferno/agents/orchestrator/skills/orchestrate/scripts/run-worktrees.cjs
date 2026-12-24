@@ -45,15 +45,16 @@ function intentOf(branch) {
 /**
  * Intent worktrees a finished run left standing: the branch is reachable from the base, so
  * everything in it shipped, and the ledger no longer has the intent in progress. A tree that
- * is in progress is a run or a recovery, never a leftover, whatever the base holds.
+ * is in progress is a run or a recovery, never a leftover, whatever the base holds. `baseOf` gives
+ * the refs of an intent's own base, by its id.
  */
-function leftoverWorktrees(root, ledger, base) {
+function leftoverWorktrees(root, ledger, baseOf) {
   const live = new Set(ledger.intents.filter((intent) => intent.status === 'in_progress').map((intent) => intent.id));
   const out = [];
   for (const entry of worktreeEntries(root)) {
     const id = intentOf(entry.branch);
     if (!id || live.has(id) || path.resolve(entry.path) === path.resolve(root)) continue;
-    if (lib.git(root, ['merge-base', '--is-ancestor', entry.branch, base], { tolerate: true }) === null) continue;
+    if (!baseOf(id).some((ref) => lib.git(root, ['merge-base', '--is-ancestor', entry.branch, ref], { tolerate: true }) !== null)) continue;
     out.push({ id, path: entry.path, branch: entry.branch });
   }
   return out;

@@ -196,3 +196,17 @@ test("a net-reverted intent path buys no browser run", (t) => {
   commit("src/lib/dashboard/existing.svelte", "original");
   assert.deepEqual(impact.changedSince(tree, impact.anchorFor(tree, "main")), []);
 });
+
+test("a base only origin holds is read there: the intent's own paths count and the fold's do not", (t) => {
+  const { tree, git, commit } = repository(t);
+  git("switch", "-qc", "line");
+  git("update-ref", "refs/remotes/origin/release", "HEAD");
+  git("switch", "-qc", "intent");
+  commit("src/lib/dashboard/own.svelte");
+  const anchor = impact.anchorFor(tree, "release");
+  git("switch", "-q", "line");
+  git("update-ref", "refs/remotes/origin/release", commit("src/unmapped.ts"));
+  git("switch", "-q", "intent");
+  git("merge", "--no-edit", "origin/release");
+  assert.deepEqual(impact.changedSince(tree, anchor), ["src/lib/dashboard/own.svelte"]);
+});

@@ -112,4 +112,7 @@ function foldLines(tree, config, from, base) {
     'and what calls them, not the rest of the base delta'];
 }
 
-module.exports = { foldBound, foldLines, isLedger, newestBase, ownFiles };
+module.exports = {
+  baseRefs,
+  foldBound, foldLines, isLedger, newestBase, ownFiles,
+};

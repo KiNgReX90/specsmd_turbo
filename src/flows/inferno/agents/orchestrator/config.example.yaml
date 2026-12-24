@@ -160,7 +160,7 @@ dispatch:
 #                 branch as the single human review gate. Uses gh or glab.
 # delivery:
 #   mode: auto-close              # auto-close or merge-request
-#   base_branch: main             # the branch an intent merges into; omit to have the orchestrator propose and confirm
+#   base_branch: main             # the branch an intent merges into when its own base_branch in the ledger names none; omit to have the orchestrator propose and confirm
 
 # recovery:
 #   idle_minutes: 60                                     # an in_progress intent is offered for recovery only after this long with no process, edit or commit in its worktree

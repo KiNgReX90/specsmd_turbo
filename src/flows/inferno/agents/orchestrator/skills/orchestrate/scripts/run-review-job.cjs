@@ -41,7 +41,7 @@ const { mutantsDue } = require('./run-review-due.cjs');
 const { RunError } = lib;
 
 /** The flags of the call that started a record that its job runs with, as given. */
-const CARRIED = ['--tree', '--item', '--reviewer', '--quality-reviewer', '--rerun', '--intent', '--config'];
+const CARRIED = ['--tree', '--item', '--reviewer', '--quality-reviewer', '--rerun', '--intent', '--base', '--config'];
 
 const treeOf = (options) => options.tree || lib.repoRoot(options.cwd);
 

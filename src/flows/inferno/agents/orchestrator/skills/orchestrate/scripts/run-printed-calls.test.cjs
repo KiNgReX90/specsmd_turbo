@@ -111,7 +111,7 @@ test("on Codex the gate's start, still-running and wait lines run as printed on 
 });
 
 test("on Codex select's leftover line prints the teardown that reads the Codex base", () => {
-  const state = STATE.replace("status: in_progress", "status: pending");
+  const state = STATE.replace("status: in_progress", "status: pending").replace("    base_branch: main\n", "");
   const fixture = repo({ state, config: CONFIG.replace("base_branch: main", "base_branch: trunk"), files: codex() });
   const tree = worktree(fixture, INTENT_TREE);
   const selected = run(fixture, ["select", "--config", CODEX]);

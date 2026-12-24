@@ -407,7 +407,7 @@ async function intentMutants(tree, context) {
   const owed = require('./run-intent-owed.cjs');
   const { intent, rel } = context;
   const items = owed.intentItems(tree, intent);
-  const { criteria } = parseIntentReview(tree, rel, { recorded: false, items, scanIds: scanIds(tree, intent, owed) });
+  const { criteria } = parseIntentReview(tree, rel, { recorded: false, items, scanIds: scanIds(tree, intent, owed), whole: context.whole });
   const abs = path.join(tree, rel);
   // The withdrawn mutants and the deferred findings, carried over and left out of what runs (run-review-aside.cjs).
   const aside = carryAside(tree, rel, intent, items);

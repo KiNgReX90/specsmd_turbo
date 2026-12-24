@@ -430,8 +430,8 @@ test("dispatch-log appends one line per dispatch", () => {
 });
 
 
-test("selected lifecycle uses host base and project worktree fallback", () => {
-  const fixture = repo({ config: CONFIG.replace("base_branch: main", "base_branch: other-base") });
+test("selected lifecycle uses the host base for an intent that names none, and the project worktree fallback", () => {
+  const fixture = repo({ state: STATE.replace("    base_branch: main\n", ""), config: CONFIG.replace("base_branch: main", "base_branch: other-base") });
   git(fixture.root, ["branch", "other-base"]);
   const config = ".specs-inferno/config.codex.yaml";
   write(fixture.root, config, `verification:

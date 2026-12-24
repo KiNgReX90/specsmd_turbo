@@ -23,9 +23,9 @@ const { parseIntentReview } = require('./run-intent-review-file.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
 const { itemProofs } = require('./run-mutant-coverage.cjs');
 const { intentRecordCall, intentReviewCall, scanCall } = require('./run-call.cjs');
-const { resolveBase } = require('./run-intents.cjs');
+const { reviewBase } = require('./run-base.cjs');
 const { reviewOutside } = require('./run-config-gates.cjs');
-const { foldBound, isLedger, ownFiles } = require('./run-intent-fold.cjs');
+const { baseRefs, foldBound, isLedger, ownFiles } = require('./run-intent-fold.cjs');
 const { reviewPath, sentBack } = require('./run-review-file.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { deferredItems } = require('./state-defer.cjs');
@@ -89,12 +89,13 @@ function scanOwed(tree, intentId) {
 
 /**
  * Validate a review file against the intent as it stands; `owing` false leaves out what each criterion owes.
- * `config` is the one the call runs with, which every gate mark that counts is held to (run-mutant-coverage.cjs).
+ * `config` is the one the call runs with, which every gate mark that counts is held to (run-mutant-coverage.cjs),
+ * and `whole` says the review being recorded read the whole intent, so no earlier one bounds its findings.
  */
-function parseFor(tree, rel, intentId, recorded, owing = true, config) {
+function parseFor(tree, rel, intentId, recorded, owing = true, config, whole = false) {
   const items = intentItems(tree, intentId);
   return parseIntentReview(tree, rel, {
-    recorded, items, scanIds: scanIds(tree, intentId) || [], proofs: owing ? itemProofs(tree, intentId, items, config) : [], config,
+    recorded, items, scanIds: scanIds(tree, intentId) || [], proofs: owing ? itemProofs(tree, intentId, items, config) : [], config, whole,
   });
 }
 
@@ -109,7 +110,7 @@ function parseFor(tree, rel, intentId, recorded, owing = true, config) {
 function outsideHashes(tree, config, released = false) {
   const globs = reviewOutside(config || {});
   if (globs.length === 0) return null;
-  const base = resolveBase(config, null, tree);
+  const base = reviewBase(config, tree);
   // A base that is the tree's own branch moves with it, so no diff tells its kb edits from a sync.
   const own = ownFiles(tree, base);
   if (own === null) return null; // a base it cannot diff leaves the kb in: the review is judged by the whole tree
@@ -156,6 +157,14 @@ function reviewCurrent(tree, config, review) {
   return hashes.includes(review.tree_outside);
 }
 
+/**
+ * Whether the base the call reads against holds the commit a review given another `--base` read from. That
+ * review covers what stands on that base alone: what lies below it, a commit of the intent a base named by
+ * mistake holds or the intent ahead before it landed, is in no review of this one until the base holds it.
+ */
+const baseHolds = (tree, config, review) => !review.base_commit || baseRefs(tree, reviewBase(config, tree))
+  .some((ref) => lib.git(tree, ['merge-base', '--is-ancestor', review.base_commit, ref], { tolerate: true }) !== null);
+
 const changedLine = (review) => `the code changed since the review read it at ${(review.commit || 'an unknown commit').slice(0, 7)}`;
 
 /**
@@ -182,6 +191,11 @@ function intentReviewState(tree, config, intentId) {
   let review;
   try {
     review = parseFor(tree, rel, intentId, true, false);
+    if (!baseHolds(tree, config, review)) {
+      const base = reviewBase(config, tree);
+      return { rel, review: null, owed: [...owed, `the review was given another base and read from ${review.base_commit.slice(0, 7)}, ` +
+        `which ${base} does not hold: land what it was read on into ${base}, or review the intent against ${base}`] };
+    }
     parseFor(tree, rel, intentId, true, true, config);
   } catch (error) {
     if (!(error instanceof RunError)) throw error;
@@ -212,7 +226,7 @@ function gateRefusal(tree, config, intentId, before, shown) {
   if (moved) {
     const from = `the fold moved the tree from ${lib.git(tree, ['rev-parse', '--short', before])}`;
     // Under review.outside the delta dispatch names what of the fold the review binds (run-intent-fold.cjs).
-    const fold = foldBound(tree, config, before, resolveBase(config, null, tree));
+    const fold = foldBound(tree, config, before, reviewBase(config, tree));
     if (!fold) out.push(`${from}; the reviewer reads the base delta from there`);
     else out.push(fold.bound.length ? `${from} and changed what the review binds: ${fold.bound.join(' ')}` : `${from} and changed no file the review binds`);
   }

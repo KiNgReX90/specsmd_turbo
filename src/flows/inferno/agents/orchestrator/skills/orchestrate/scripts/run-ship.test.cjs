@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
-const { CONFIG, closed, git, opened, repo, run, write } = require("./run-fixture.cjs");
+const { CONFIG, STATE, closed, git, opened, repo, run, write } = require("./run-fixture.cjs");
 
 test("ship asks for the gate when the folded tree has no green marker", () => {
   const fixture = repo();
@@ -49,15 +49,22 @@ test("ship refuses an intent that is not closed", () => {
   assert.match(result.out + result.err, /completed/);
 });
 
-test("ship refuses when the primary checkout is not on the base branch", () => {
-  const fixture = repo();
-  const { tree } = closed(fixture);
-  const gate = run(fixture, ["gate", "--tree", tree]);
-  assert.equal(gate.code, 0, gate.out + gate.err);
-  git(fixture.root, ["checkout", "-q", "-b", "sidetrack"]);
-  const result = run(fixture, ["ship", "alpha", "--tree", tree]);
-  assert.equal(result.code, 2);
-  assert.match(result.out + result.err, /main/);
+test("with no remote ship refuses when the primary checkout is not on the base branch, and with one it ships on origin's", () => {
+  for (const remote of [false, true]) {
+    const fixture = repo();
+    if (!remote) git(fixture.root, ["remote", "remove", "origin"]);
+    const { tree } = closed(fixture);
+    const gate = run(fixture, ["gate", "--tree", tree]);
+    assert.equal(gate.code, 0, gate.out + gate.err);
+    git(fixture.root, ["checkout", "-q", "-b", "sidetrack"]);
+    const head = git(fixture.root, ["rev-parse", "HEAD"]);
+    const result = run(fixture, ["ship", "alpha", "--tree", tree]);
+    assert.equal(result.code, remote ? 0 : 2, result.out + result.err);
+    if (remote) assert.match(git(fixture.root, ["show", "origin/main:src/a.ts"]), /a = 7/);
+    else assert.match(result.err, /NOT_ON_BASE.*the primary checkout is on sidetrack, not the base branch main/);
+    assert.equal(git(fixture.root, ["branch", "--show-current"]).trim(), "sidetrack");
+    assert.equal(git(fixture.root, ["rev-parse", "HEAD"]), head);
+  }
 });
 
 // --- teardown ------------------------------------------------------------
@@ -79,8 +86,8 @@ test("teardown removes a merged worktree and its branch", () => {
   assert.equal(git(fixture.root, ["branch", "--list", branch]).trim(), "");
 });
 
-test("teardown resolves its base from the selected host config", () => {
-  const fixture = repo();
+test("teardown resolves the base of an intent that names none from the selected host config", () => {
+  const fixture = repo({ state: STATE.replace("    base_branch: main\n", "") });
   const { tree } = mergedByHand(fixture);
   write(fixture.root, ".specs-inferno/config.yaml", CONFIG.replace("base_branch: main", "base_branch: missing-base"));
   write(fixture.root, ".specs-inferno/config.codex.yaml", "delivery:\n  base_branch: main\n");
