@@ -214,7 +214,7 @@ function layout(tree, own, peers, open, now, editable = []) {
       if (snapshot && seqOf(snapshot) > root) snapshots.set(snapshot.seq, dispatch.checkSnapshot(snapshot));
     }
   }
-  return { runs, timeline: [...[...snapshots.keys()].sort((left, right) => left - right).map((seq) => snapshots.get(seq)), now] };
+  return { runs, attempts, timeline: [...[...snapshots.keys()].sort((left, right) => left - right).map((seq) => snapshots.get(seq)), now] };
 }
 
 /** The peer runs across the stretch between two neighbouring snapshots that claim `file`. A frozen claim yields to a path the item claims. */
@@ -234,20 +234,40 @@ function runAt(runs, before, after, file, claimed, excused) {
 }
 
 /**
- * The paths that nobody's changes since the item's first baseline leave on other bytes. `now`
- * is the tree as verify-item reads it, and `folded` tells whether a fold of the base made a change.
- * `peers` are accepted records, `open` the records still running beside the item, and `excused`
- * the overlaps a sibling's commit explains (run-attribute.cjs). A path of the ledger is skipped.
+ * Whether the stretch from `before` to `after` lies between two of the item's own `attempts`: no attempt
+ * ran across it and one began after it. One was accepted before it, since the timeline starts with the first.
+ */
+function betweenAttempts(attempts, before, after) {
+  return attempts.every((run) => run.end <= before.seq || after.seq <= run.start) && attempts.some((run) => after.seq <= run.start);
+}
+
+/**
+ * The paths that nobody's changes since the item's first baseline leave on other bytes, as
+ * `{ flagged, between }`. `now` is the tree as verify-item reads it, and `folded` tells whether a
+ * fold of the base made a change. `peers` are accepted records, `open` the records still running
+ * beside the item, and `excused` the overlaps a sibling's commit explains (run-attribute.cjs). A path
+ * of the ledger is skipped.
+ *
+ * A run of nobody's changes that a peer's run writes back to the bytes it found is no change. One
+ * made between two of the item's attempts is no work of the item, so a path the item neither owns
+ * nor claims goes to `between`: a dispatch over several items joins an older baseline to its own and
+ * then spans such changes, which no later record can claim. `flagged` maps each other path to the
+ * stretches that changed it, as `{ from, to, during }` on the tree's sequence, `during` true when one
+ * of the item's attempts ran across it.
  */
 function unexplainedChanges(tree, own, editable, peers, now, folded, open, excused) {
-  const { runs, timeline } = layout(tree, own, peers, open, now, editable);
-  const flagged = new Set();
+  const { runs, attempts, timeline } = layout(tree, own, peers, open, now, editable);
+  const [flagged, between] = [new Map(), new Set()];
   const strays = [];
   const stretches = new Map();
-  const close = (file) => {
+  // `by` is what the run that takes the path over leaves there.
+  const close = (file, by = null) => {
     const stretch = stretches.get(file);
-    if (stretch && stretch.found !== stretch.left) flagged.add(file);
     stretches.delete(file);
+    if (!stretch || stretch.found === stretch.left) return;
+    const held = stretch.parts.filter((part) => !part.apart && part.found !== part.left && part.found !== by);
+    if (held.length > 0) flagged.set(file, [...(flagged.get(file) || []), ...held.flatMap((part) => part.changes)]);
+    else if (stretch.parts.some((part) => part.apart)) between.add(file);
   };
   for (let index = 1; index < timeline.length; index += 1) {
     const [before, after] = [timeline[index - 1], timeline[index]];
@@ -261,17 +281,23 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
       const run = runAt(runs, before, after, file, claimed, excused);
       if (run) checkPeerChange(tree, own, run, file, excused, strays);
       if (run || claimed) {
-        close(file);
+        close(file, run ? dispatch.identity(after, file) : null);
         continue;
       }
-      const stretch = stretches.get(file) || { found: dispatch.identity(before, file) };
-      stretch.left = dispatch.identity(after, file);
+      const [found, left] = [before, after].map((snapshot) => dispatch.identity(snapshot, file));
+      const stretch = stretches.get(file) || { found, parts: [] };
+      const apart = betweenAttempts(attempts, before, after) && !lib.ownedBy(file, editable, tree);
+      const last = stretch.parts[stretch.parts.length - 1];
+      const part = last && last.apart === apart ? last : { apart, found, changes: [] };
+      if (part !== last) stretch.parts.push(part);
+      part.changes.push({ from: before.seq, to: after.seq, during: attempts.some((own) => own.start <= before.seq && after.seq <= own.end) });
+      part.left = stretch.left = left;
       stretches.set(file, stretch);
     }
   }
   if (strays.length > 0) throw strayRefusal(tree, own, strays);
   for (const file of [...stretches.keys()]) close(file);
-  return flagged;
+  return { flagged, between };
 }
 
 /**

@@ -236,4 +236,4 @@ function foldReader(tree, base) {
   };
 }
 
-module.exports = { baseLines, carried, foldRanges, foldReader, foldedAlone, heldAt, hunksOf };
+module.exports = { baseLines, carried, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf };

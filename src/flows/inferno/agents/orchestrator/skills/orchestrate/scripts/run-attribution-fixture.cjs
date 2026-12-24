@@ -11,11 +11,11 @@ const { writeFile } = require('./test-write.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
 
-/** The record functions dispatch-log calls for the item it is given, without its door, run with the tree and the item as arguments. */
+/** The record functions dispatch-log calls for the items it is given, without its door, run with the tree and the items as arguments. */
 const PAST_THE_DOOR = `const { scope } = require(${JSON.stringify(path.join(__dirname, 'run-dispatch-overlap.cjs'))});
 const { recordDispatch } = require(${JSON.stringify(path.join(__dirname, 'run-dispatch.cjs'))});
-const [tree, item] = process.argv.slice(1);
-const { items, editable } = scope(tree, 'alpha', [item]);
+const [tree, ...named] = process.argv.slice(1);
+const { items, editable } = scope(tree, 'alpha', named);
 process.stdout.write(recordDispatch(tree, { intent: 'alpha', items, dispatch_id: require('node:crypto').randomUUID(), editable }).dispatchId);`;
 
 /** Each runner call a line prints, in order: the words after `run.cjs`, up to the clause after the call. */
@@ -96,12 +96,13 @@ function fixture(t, items) {
     return result.data.dispatch_id;
   }
   /**
-   * The record dispatch-log signs for `item` and the chain its current record covers, written past
-   * the door that refuses it beside an open record its ownership overlaps: the two side by side
-   * that a case of what verify-item reads afterwards starts on purpose. Returns the dispatch id.
+   * The record dispatch-log signs for `items` and the chains their current records cover, written
+   * past the door that refuses it beside an open record its ownership overlaps, or over a change no
+   * dispatch made: the state a case of what verify-item reads afterwards starts on purpose, and one
+   * from before the door. Returns the dispatch id.
    */
-  function startOverlapping(item) {
-    const result = spawnSync(process.execPath, ['-e', PAST_THE_DOOR, root, item], { encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache } });
+  function startOverlapping(...items) {
+    const result = spawnSync(process.execPath, ['-e', PAST_THE_DOOR, root, ...items], { encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache } });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   }

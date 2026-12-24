@@ -14,6 +14,7 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { foldReader, foldedAlone } = require('./run-fold.cjs');
 const { grantedPaths } = require('./run-grant.cjs');
+const { changedSinceAccept, escapeLines } = require('./run-outside.cjs');
 const { ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
 const { integratedBefore, siblingCommits, siblingLines } = require('./run-sibling.cjs');
 
@@ -68,6 +69,8 @@ function newlyHidden(tree, before, now) {
  * it. Accepted bytes a sibling's commits changed since (run-sibling.cjs) are that sibling's,
  * `siblings` names those commits, and the sibling's run after the accept is no overlap at that
  * path. Nor is a run integrated before the item took the path (`integratedBefore` there).
+ * `between` are the changes nobody claims between two of the item's attempts, which are no work of
+ * the item, and `lines` what clears a path outside it (run-outside.cjs).
  */
 function verifyDispatch(tree, record, specEditable, options = {}) {
   dispatch.validateDispatch(tree, record);
@@ -85,35 +88,38 @@ function verifyDispatch(tree, record, specEditable, options = {}) {
       'make it visible to git, then verify again');
   }
   const siblings = [];
+  const moved = [];
   for (const file of own.claimed) {
     if (!dispatch.same(snapshot, record.acceptedSnapshot, file) && !foldedAlone(tree, options.base, record.acceptedSnapshot, snapshot, file)) {
       const theirs = siblingCommits(tree, record, file, options.base);
-      if (!theirs) {
-        throw refuse(`accepted dispatch bytes changed at ${file}: run dispatch-log before a correction resumes the builder, ` +
-          'then accept-dispatch its result');
-      }
-      siblings.push(...theirs);
+      if (theirs) siblings.push(...theirs);
+      else moved.push(file);
     }
   }
+  if (moved.length > 0) throw changedSinceAccept(tree, own, moved);
   const after = (run, file) => run.start > record.acceptedSnapshot.seq &&
     siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)));
   const excused = (run, file) => after(run, file) || integratedBefore(tree, own, run, file);
   const folded = foldReader(tree, options.base);
   const peers = options.peers || dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
-  const flagged = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], excused);
+  const open = options.open || [];
+  const { flagged, between } = unexplainedChanges(tree, own, editable, peers, snapshot, folded, open, excused);
   const owned = (file) => lib.ownedBy(file, editable, tree) && lib.ownedBy(file, record.assignment.ownership.editable, tree);
   const outside = own.claimed.filter((file) => !owned(file));
   const unreported = [];
-  for (const file of flagged) (owned(file) ? unreported : outside).push(file);
+  for (const file of flagged.keys()) (owned(file) ? unreported : outside).push(file);
   return {
     since: own.before.head_sha,
+    seq: own.before.seq,
     head_sha: record.acceptedSnapshot.head_sha,
     dispatch_id: record.dispatchId,
     changed: own.claimed,
     outside: [...new Set(outside)].sort(),
     unreported: unreported.sort(),
-    unclaimed: [...flagged].sort(),
+    unclaimed: [...flagged.keys()].sort(),
+    between: [...between].sort(),
     siblings,
+    lines: escapeLines(tree, own, [...new Set(outside)].sort(), flagged, { peers, open, now: snapshot }),
   };
 }
 
@@ -212,11 +218,15 @@ function attribute(tree, items, options) {
     if (open.length > 0 && result.unclaimed.some((file) => !ledger(file))) throw stillOpen(open[0]);
     for (const file of result.outside) if (!ledger(file)) outside.add(file);
     for (const file of result.unreported) if (!ledger(file)) unreported.add(file);
-    attributed.push({ items: ids, dispatch_id: result.dispatch_id, since: result.since, changed: result.changed, granted: grantedPaths(record),
-      siblings: result.siblings });
+    attributed.push({ items: ids, dispatch_id: result.dispatch_id, since: result.since, seq: result.seq, changed: result.changed, granted: grantedPaths(record),
+      siblings: result.siblings, between: result.between });
     lines.push(...siblingLines(tree, record, result.siblings));
+    if (result.between.length > 0) lines.push(`changed between dispatches of ${ids.join(', ')}, no dispatch claims: ${result.between.join(', ')}`);
+    lines.push(...result.lines);
   }
-  return { since: attributed[0].since, outside: [...outside].sort(), unreported: [...unreported].sort(), attributed, lines };
+  // The call writes one proof, so it starts where the first of its items did, whatever the order they are named in.
+  const first = attributed.reduce((left, right) => (right.seq < left.seq ? right : left));
+  return { since: first.since, outside: [...outside].sort(), unreported: [...unreported].sort(), attributed, lines };
 }
 
 module.exports = { attribute, openDispatches, verifyDispatch };

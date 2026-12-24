@@ -372,7 +372,7 @@ test('a retry that edits again what a blocked attempt wrote keeps a sibling\'s r
   const fix = g.start('--item', 'a');
   g.write('f.cjs', 'module.exports = 1;\n');
   g.accepted(fix, ['f.cjs']);
-  assert.deepEqual(g.verify('b').data.outside, ['f.cjs']);
+  assert.deepEqual(g.verify('b').data.outside, [], 'the fix writes back the bytes the partial edit found');
   g.accepted(g.start('--item', 'a'), ['a.cjs', 'f.cjs']);
   assert.deepEqual(g.verify('b').data.outside, []);
 });
