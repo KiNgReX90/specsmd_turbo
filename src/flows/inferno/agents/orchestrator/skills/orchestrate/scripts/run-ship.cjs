@@ -18,6 +18,9 @@
  * checkout once the tree and branch are gone. Its failure prints a line and never undoes the ship.
  * Without it, the branch's cache folder outlives the ship, and one line names it and the key.
  *
+ * With `verification.ship_runs`, a fold that brought in only the paths that key names is answered here:
+ * ship runs the finalize commands it left without a proof before the merge (run-ship-runs.cjs).
+ *
  * A lane red accepted as intermittent goes into the ship commit as one `exception:` line per lane,
  * written here so nobody writes it by hand; those lines on the base are the ledger a later accept
  * reads (run-lanes-intermittent.cjs), and ship refuses an accept the base already holds twice.
@@ -37,7 +40,7 @@ const lib = require('./run-lib.cjs');
 const { branchDir } = require('./run-state-dir.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { intentOf, worktreeEntries } = require('./run-worktrees.cjs');
-const { green } = require('./run-gate.cjs');
+const { answerFold, beforeFold } = require('./run-ship-runs.cjs');
 const { intermittentHeld } = require('./run-lanes.cjs');
 const { shipExceptions } = require('./run-lanes-intermittent.cjs');
 const { shipReruns } = require('./run-gate-rerun.cjs');
@@ -102,6 +105,7 @@ function ship(intentId, options) {
     const behind = lib.git(primary, ['rev-list', '--count', `${base}..origin/${base}`], { tolerate: true });
     if (behind && Number(behind) > 0) lib.git(primary, ['merge', '--no-edit', '--autostash', `origin/${base}`]);
   }
+  const before = beforeFold(tree, options.config);
   const fold = lib.git(tree, ['merge', '--no-edit', base], { tolerate: true });
   if (fold === null) {
     const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
@@ -110,12 +114,13 @@ function ship(intentId, options) {
     return { exit: 2, payload: { ok: false, step: 'fold', conflicts }, out };
   }
 
-  // (2) The folded tree has to be the tree that passed the gate.
-  const proof = green({ tree, config: options.config, intent: intentId });
+  // (2) The folded tree has to be the tree that passed the gate, or one ship proved itself (run-ship-runs.cjs).
+  const { proof, lines, results } = answerFold(base, { tree, config: options.config, intent: intentId }, before);
   if (proof.exit !== 0) {
-    out.push(`${branch} is not green after folding ${base} in`, ...proof.out);
-    return { exit: 3, payload: { ok: false, step: 'green', hash: proof.payload.hash, owed: proof.payload.owed }, out };
+    out.push(`${branch} is not green after folding ${base} in`, ...lines, ...proof.out);
+    return { exit: 3, payload: { ok: false, step: 'green', hash: proof.payload.hash, owed: proof.payload.owed, ...(results.length > 0 ? { results } : {}) }, out };
   }
+  out.push(...lines);
   // What ships held by an accept rather than walked, so the ship says so.
   out.push(...proof.out.filter((line) => line.startsWith('ACCEPTED ')));
 
