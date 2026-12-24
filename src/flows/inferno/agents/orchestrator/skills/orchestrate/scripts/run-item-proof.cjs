@@ -44,8 +44,8 @@
  *                    whose red fails verify-item, or null when the diff changed none
  *                    (run-real-app-prove.cjs)
  *
- * A check the host's wrapper refused twice is no verdict: verify-item exits 5 (NO_VERDICT) and
- * leaves the last proof as it was.
+ * A check or a real-app run the host's wrapper refused twice is no verdict: verify-item exits 5
+ * (NO_VERDICT) and leaves the last proof as it was.
  *
  * The proof is of the bytes the item's checks and its journeys read. verify-item reads the item's
  * files before its first command and after its last (run-tree-read.cjs), and one written between,
@@ -440,12 +440,13 @@ function verified(tree, itemId, options) {
     out.push(`owned but not in changed_files: ${unreported.slice(0, 10).join(', ')}. If this item wrote them, run dispatch-log ` +
       'for it again and accept-dispatch its full list, or each sibling\'s review names them outside');
   }
-  const unrun = ran.runs.filter((one) => one.line);
-  if (unrun.length > 0) {
-    // No verdict: the last proof stays as it was, and the step runs again (run-check-refused.cjs).
-    out.push(noVerdictLine('item', unrun.length, ran.runs.length, verifyItemCall(tree, items.map((entry) => entry.id))));
-    return { exit: NO_VERDICT, payload: payloadOf({ proof: null, tests_changed: null, no_verdict: unrun.map((one) => one.command) }), out };
-  }
+  // No verdict: the last proof stays as it was, and the step runs again (run-check-refused.cjs).
+  const noVerdict = (refused, total) => ({
+    exit: NO_VERDICT, payload: payloadOf({ proof: null, tests_changed: null, no_verdict: refused }),
+    out: [...out, noVerdictLine('item', refused.length, total, verifyItemCall(tree, items.map((entry) => entry.id)))],
+  });
+  const unrun = ran.runs.filter((one) => one.line).map((one) => one.command);
+  if (unrun.length > 0) return noVerdict(unrun, ran.runs.length);
 
   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
@@ -458,6 +459,7 @@ function verified(tree, itemId, options) {
   const realApp = proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'),
     read.diff ? read.diff.paths : [], items[0].id, (output) => ({ counts: parseCounts(output), tail: tailLines(output) }));
   if (realApp) out.push(...realApp.out);
+  if (realApp && realApp.refused) return noVerdict([realApp.refused], 1);
   if (realApp && realApp.record && realApp.record.exit !== 0) failed = true;
   const rewrites = [...items.map((entry) => entry.spec.manifest.finalize_check), realApp && realApp.record && realApp.record.command]
     .flatMap((command) => rewritesOf(config, command));

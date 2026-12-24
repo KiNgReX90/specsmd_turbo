@@ -11,7 +11,9 @@
  * INFERNO_TREE, the tree, and INFERNO_JOURNEYS, a file outside the tree listing those paths one
  * per line, relative to the tree, the way a lane's accept_check gets its log in INFERNO_LANE_LOG.
  * It records the run in the item's proof as `real_app`, beside the item's checks, and a red fails
- * verify-item as a failing check does. A diff with no journey records `real_app: null`.
+ * verify-item as a failing check does. A diff with no journey records `real_app: null`. A run the
+ * host's wrapper refused (`verification.refused`, run-check-refused.cjs) ran nothing, so it runs
+ * once more as a refused check does, and refused twice it is no verdict: no record, no proof.
  *
  * On such a host the review waits for that record: `owedProof` names why a proof does not hold
  * the run of the journeys as the host proves them now, and proofAtHead then calls the proof one
@@ -24,6 +26,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const { realAppPaths, realAppProve } = require('./run-real-app.cjs');
+const { readRun } = require('./run-check-refused.cjs');
 
 /** The command and globs of `config`, or null without `real_app.prove`. */
 function proving(config, label = path.join(lib.SPECS_DIR, 'config.yaml')) {
@@ -47,8 +50,9 @@ function journeysOf(tree, paths, globs) {
 
 /**
  * Run the proof over the item's diff `paths`. Returns undefined without the key, `{ record: null }`
- * when the diff changed no journey, else `{ record, out }`. `summarize(output)` gives the
- * `counts` and `tail` the item's checks record. `name` names the log and the journeys file.
+ * when the diff changed no journey, `{ refused, out }` when the wrapper refused it twice, `refused`
+ * naming the run, else `{ record, out }`. `summarize(output)` gives the `counts` and `tail` the
+ * item's checks record. `name` names the log and the journeys file.
  */
 function proveItem(tree, config, label, paths, name, summarize) {
   const host = proving(config, label);
@@ -61,18 +65,18 @@ function proveItem(tree, config, label, paths, name, summarize) {
   fs.writeFileSync(list, `${journeys.join('\n')}\n`);
   // A second run in the same second writes the same log, and its record reads only its own lines.
   fs.rmSync(`${base}.log`, { force: true });
-  const run = lib.runShell(host.command, tree, `${base}.log`, { env: { INFERNO_TREE: path.resolve(tree), INFERNO_JOURNEYS: list } });
-  let output = '';
-  try {
-    output = fs.readFileSync(run.log, 'utf8');
-  } catch (error) {
-    output = '';
-  }
+  const env = { INFERNO_TREE: path.resolve(tree), INFERNO_JOURNEYS: list };
+  const walk = () => readRun(config, lib.runShell, host.command, tree, `${base}.log`, { env });
+  const first = walk();
+  const { run, from, line } = first.line ? walk() : first;
+  const named = `real_app.prove ${host.command}`;
+  if (line) return { refused: named, out: [`NO VERDICT ${named} -> ${run.log}`, line] };
+  const output = fs.readFileSync(run.log).subarray(from).toString('utf8');
   const record = { command: host.command, journeys, exit: run.code, seconds: run.seconds, ...summarize(output), log: run.log };
   const files = `${journeys.length} journey file${journeys.length === 1 ? '' : 's'}`;
   const out = run.code === 0
-    ? [`PASS ${run.seconds}s real_app.prove ${host.command} over ${files}`]
-    : [`FAIL ${run.seconds}s real_app.prove ${host.command} -> ${run.log}`, ...lib.tail(run.log, 5)];
+    ? [`PASS ${run.seconds}s ${named} over ${files}`]
+    : [`FAIL ${run.seconds}s ${named} -> ${run.log}`, ...output.split('\n').filter(Boolean).slice(-5)];
   return { record, out };
 }
 

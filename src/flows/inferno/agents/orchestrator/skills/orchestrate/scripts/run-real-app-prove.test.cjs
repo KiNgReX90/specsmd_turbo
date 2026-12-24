@@ -25,7 +25,9 @@ const ITEMS = {
 };
 
 // The host's prove command: it prints its tree and each journey it was handed, notes every run
-// beside the repository, and exits with the code its argument names.
+// beside the repository, and exits with the code its argument names. A `refuse-<n>` file beside it
+// makes one run end as the host's wrapper does when it ran nothing: the exit on the file's first
+// line, after the lines below it.
 const PROVE = [
   "const fs = require('fs');",
   "const path = require('path');",
@@ -33,6 +35,13 @@ const PROVE = [
   "const journeys = fs.readFileSync(process.env.INFERNO_JOURNEYS, 'utf8').split('\\n').filter(Boolean);",
   'for (const journey of journeys) console.log(`journey ${journey}`);',
   "fs.appendFileSync(path.join(__dirname, 'ran.txt'), `${journeys.join(' ')}\\n`);",
+  "const refusal = fs.readdirSync(__dirname).find((name) => name.startsWith('refuse-'));",
+  'if (refusal) {',
+  "  const [code, ...lines] = fs.readFileSync(path.join(__dirname, refusal), 'utf8').split('\\n');",
+  '  fs.rmSync(path.join(__dirname, refusal));',
+  "  console.log(lines.join('\\n'));",
+  '  process.exit(Number(code));',
+  '}',
   'process.exit(Number(process.argv[2] || 0));',
   '',
 ].join('\n');
@@ -73,6 +82,9 @@ function work(f, files, { removed = [], land = true } = {}) {
     f.git('commit', '-qm', 'item a');
   }
 }
+
+/** `text` as a regex reads it literally. */
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 const review = (f) => f.human('review', '--item', 'a', '--tree', f.root);
 const JOURNEY = { 'a.cjs': 'module.exports = 2;\n', 'integration/a.journey.mjs': "await open('panel');\n" };
@@ -240,4 +252,76 @@ test('an edit of the item\'s file while real_app.prove runs is in no run for cer
   const listed = f.human('verify-item', 'a', '--tree', f.root);
   assert.equal(listed.code, 0, listed.out);
   assert.equal(readItemProof(f.root, 'alpha', 'a').passed, true);
+});
+
+const REFUSAL = 'remote-run: REFUSED [machine] m: the machine lock stayed busy past 1800s, so this ran nothing; no verdict';
+
+/** Item a built on a host whose prove goes through a wrapper that refuses, `refusals` of its next runs ending as each names. */
+function refusing(t) {
+  const f = setup(t, HOST);
+  configure(f, `${HOST}verification:\n  refused: '^remote-run: (REFUSED |.*no verdict$)'\n  refused_exit: 75\n${PATHS}  ${f.prove(0)}`);
+  work(f, JOURNEY, { land: false });
+  const refuse = (...runs) => runs.forEach((text, at) => writeFile(path.join(path.dirname(f.root), `refuse-${at + 1}`), text));
+  return { f, refuse, runs: () => f.ran().split('\n').filter(Boolean).length, verify: () => f.human('verify-item', 'a', '--tree', f.root) };
+}
+
+test('a real-app prove the wrapper refused twice is no verdict: exit 5, two runs, and the last proof as it was', (t) => {
+  const { f, refuse, runs, verify } = refusing(t);
+  assert.equal(verify().code, 0);
+  const file = proofPath(f.root, 'alpha', 'a');
+  const last = fs.readFileSync(file, 'utf8');
+  refuse(`75\n${REFUSAL}`, `75\n${REFUSAL}`);
+  const refused = verify();
+  assert.equal(refused.code, 5, refused.out);
+  assert.ok(new RegExp(`^NO VERDICT real_app\\.prove node \\S+prove\\.cjs 0 -> \\S+real-app-a-\\d{8}T\\d{6}Z\\.log\\n${escaped(REFUSAL)}$`, 'm').test(refused.out), refused.out);
+  assert.match(refused.out, new RegExp(`^1 of 1 item check\\(s\\) got no verdict: the host's wrapper ran nothing, twice, .*; run the step again: run\\.cjs verify-item a --tree ${escaped(f.root)}$`, 'm'));
+  assert.doesNotMatch(refused.out, /^FAIL |^proof /m);
+  assert.equal(runs(), 3, 'the refused prove ran once more, and the green before it once');
+  assert.equal(fs.readFileSync(file, 'utf8'), last, 'the proof before it is as it was');
+
+  refuse(`75\n${REFUSAL}`, `75\n${REFUSAL}`);
+  const { code, data } = f.verify('a');
+  assert.equal(code, 5);
+  assert.deepEqual([data.proof, data.tests_changed, data.no_verdict], [null, null, [`real_app.prove node ${path.join(path.dirname(f.root), 'prove.cjs')} 0`]]);
+  assert.deepEqual(data.checks.map((entry) => entry.code), [0], 'the item\'s own check is in the payload as it ran');
+});
+
+test('a real-app prove refused once runs again, and the proof reads the run that had a verdict', (t) => {
+  const { f, refuse, runs, verify } = refusing(t);
+  refuse(`75\n${REFUSAL}`);
+  const green = verify();
+  assert.equal(green.code, 0, green.out);
+  assert.match(green.out, /^PASS \d+s real_app\.prove /m);
+  assert.doesNotMatch(green.out, /NO VERDICT|REFUSED/);
+  assert.equal(runs(), 2);
+  const run = readItemProof(f.root, 'alpha', 'a').real_app;
+  assert.equal(run.exit, 0);
+  assert.deepEqual(run.tail, [`tree ${f.root}`, 'journey integration/a.journey.mjs'], 'only what the run that counts wrote');
+
+  // Refused once, then red: the red's own lines follow the FAIL.
+  refuse(`75\n${REFUSAL}`, '1\nTC-7 is red');
+  const red = verify();
+  assert.equal(red.code, 2, red.out);
+  assert.match(red.out, /^FAIL \d+s real_app\.prove .*\ntree \S+\njourney integration\/a\.journey\.mjs\nTC-7 is red$/m);
+  assert.doesNotMatch(red.out, /REFUSED/);
+  assert.equal(readItemProof(f.root, 'alpha', 'a').passed, false);
+});
+
+test('a red real-app prove stays red: a refusal line that is not the last, another exit than the refusal\'s, or a host that names no refusal', (t) => {
+  const { f, refuse, runs, verify } = refusing(t);
+  const reds = [`75\n${REFUSAL}\nthe lane ended with exit 75`, `11\n${REFUSAL}`];
+  for (const [at, text] of reds.entries()) {
+    refuse(text);
+    const red = verify();
+    assert.equal(red.code, 2, red.out);
+    assert.match(red.out, /^FAIL \d+s real_app\.prove /m);
+    const proof = readItemProof(f.root, 'alpha', 'a');
+    assert.deepEqual([proof.passed, proof.real_app.exit], [false, Number(text.split('\n')[0])]);
+    assert.equal(runs(), at + 1, 'a red runs once');
+  }
+  configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
+  refuse(`75\n${REFUSAL}`);
+  const unnamed = verify();
+  assert.equal(unnamed.code, 2, unnamed.out);
+  assert.match(unnamed.out, /^FAIL \d+s real_app\.prove /m);
 });

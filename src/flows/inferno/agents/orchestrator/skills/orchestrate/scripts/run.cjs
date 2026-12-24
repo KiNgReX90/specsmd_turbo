@@ -17,7 +17,8 @@
  * 4 gate or a review's record still running, or queued behind another intent's ticket (gate or
  * review --wait: call it again),
  * or a slot --take queued behind another holder (take again), 5 no verdict: the host's wrapper ran
- * nothing for a check of integrate or the gate twice (verification.refused), so the step runs again.
+ * nothing for a check of verify-item, integrate or the gate twice (verification.refused), or for a
+ * verify-item's real-app run, so the step runs again.
  */
 
 const path = require('path');
