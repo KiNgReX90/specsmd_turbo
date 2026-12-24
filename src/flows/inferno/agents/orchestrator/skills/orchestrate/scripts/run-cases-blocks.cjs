@@ -2,8 +2,8 @@
 
 /**
  * The text shapes the case gate reads, as pure functions: the case blocks of a case file, the
- * test blocks of a test file, the `Cases:` lines of a commit message, and whether a case names a
- * label. run-cases.cjs owns the config, git and the three rules.
+ * test blocks of a test file, the `Cases:` and `Case-words:` lines of a commit message, and whether
+ * a case names a label or quotes it. run-cases.cjs owns the config, git and the three rules.
  */
 
 /** A markdown heading, and its level. */
@@ -84,9 +84,10 @@ function blockAt(blocks, line) {
   return found;
 }
 
-/** The ids and the `none` the `Cases:` lines of some commit messages name. */
+/** The ids and the `none` the `Cases:` lines of some commit messages name, and the id and label of each `Case-words:` line, as `pair` joins them. */
 function trailers(messages) {
   const ids = new Set();
+  const words = new Set();
   let none = false;
   let any = false;
   for (const message of messages) {
@@ -97,9 +98,13 @@ function trailers(messages) {
         else ids.add(token);
       }
     }
+    for (const match of message.matchAll(/^Case-words:[ \t]*(\S+)[ \t]+"(.+)"[ \t]*$/gm)) words.add(pair(match[1], match[2]));
   }
-  return { any, none, ids };
+  return { any, none, ids, words };
 }
+
+/** A case id and a label as one key of `trailers`' words. */
+const pair = (id, label) => `${id}\0${label}`;
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -112,9 +117,17 @@ function labelPattern(label) {
   return words.length >= 2 ? new RegExp(`(?<![\\w-])${words.map(escape).join('\\s+')}(?![\\w-])`, 'i') : null;
 }
 
+/**
+ * Whether `text` holds the label alone between quotation marks, backticks or asterisks, in the label's own
+ * letter case: such a case names the control, and no sentence that shares its words.
+ */
+function quotesLabel(text, label) {
+  return new RegExp(`["'\`*\u201c\u2018\u201e\u00ab]${label.trim().split(/\s+/).map(escape).join('\\s+')}["'\`*\u201d\u2019\u201c\u00bb]`).test(text);
+}
+
 /** Whether `text` names case id `id` whole, so TC-10 never matches TC-101. */
 function namesId(text, id) {
   return text.includes(id) && new RegExp(`(?<![\\w-])${escape(id)}(?![\\w-])`).test(text);
 }
 
-module.exports = { blockAt, caseBlocks, labelPattern, namesId, testBlocks, trailers };
+module.exports = { blockAt, caseBlocks, labelPattern, namesId, pair, quotesLabel, testBlocks, trailers };

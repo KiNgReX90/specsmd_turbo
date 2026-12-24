@@ -31,6 +31,7 @@ const { nameDirt } = require('./state-halt-notes.cjs');
 const { intentMutants, reopenIntentReview } = require('./run-review-mutants.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { baseRefs, foldLines } = require('./run-intent-fold.cjs');
+const { caseWordsLines } = require('./run-case-words.cjs');
 const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
@@ -109,6 +110,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...deferred,
         ...(scanned ? [`  scan ${scan}`] : []),
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
+        ...caseWordsLines(tree, base, from),
         copy.line,
         `  write ${path.join(tree, rel)}`,
       ]),

@@ -25,6 +25,7 @@ const { itemProofs } = require('./run-mutant-coverage.cjs');
 const { intentRecordCall, intentReviewCall, scanCall } = require('./run-call.cjs');
 const { reviewBase } = require('./run-base.cjs');
 const { reviewOutside } = require('./run-config-gates.cjs');
+const { caseWords } = require('./run-case-words.cjs');
 const { baseRefs, foldBound, isLedger, ownFiles } = require('./run-intent-fold.cjs');
 const { reviewPath, sentBack } = require('./run-review-file.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
@@ -148,8 +149,15 @@ function rulesHeld(tree, review) {
 const treeHolds = (tree, review) => review.tree === proofs.scopeHash(tree) ||
   (review.tree === proofs.scopeHash(tree, null, { skip: lib.inStandards }) && rulesHeld(tree, review));
 
-/** The review reads the tree as it stands, whole or with the kb the base synced left out. */
-function reviewCurrent(tree, config, review) {
+/**
+ * The review reads the tree as it stands, and every `Case-words:` claim: one in a commit after the one it
+ * read changes no file, and no reviewer saw it.
+ */
+const reviewCurrent = (tree, config, review) => treeCurrent(tree, config, review) &&
+  caseWords(tree, reviewBase(config, tree), review.commit).length === 0;
+
+/** The review's hash is the tree's as it stands, whole or with the kb the base synced left out. */
+function treeCurrent(tree, config, review) {
   if (treeHolds(tree, review)) return true;
   if (typeof review.tree_outside !== 'string') return false;
   const released = rulesHeld(tree, review) && outsideHashes(tree, config, true);
@@ -206,7 +214,9 @@ function intentReviewState(tree, config, intentId) {
     return { rel, review: null, refused: Boolean(error.refused), owed: [...owed, sentBack(error, intentRecordCall(tree))] };
   }
   if (!reviewCurrent(tree, config, review)) {
-    owed.push(changedLine(review));
+    owed.push(treeCurrent(tree, config, review)
+      ? `a Case-words line came after the commit the review read, ${(review.commit || 'an unknown commit').slice(0, 7)}`
+      : changedLine(review));
   } else if (review.verdict !== 'clean') {
     owed.push(proofOwed(tree, intentId, review, config) || 'the review says fix and its findings are not fixed');
   }
