@@ -30,6 +30,8 @@ const { closeLeft } = require('./run-mutate-session.cjs');
 
 const { RunError } = lib;
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+/** How long a signal another thread of the process took may need to reach the listener. */
+const SETTLE_MS = 25;
 
 const sha = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
 
@@ -233,8 +235,8 @@ function restore(tree, rel, abs, original) {
 /**
  * Hold the signals that would end this process, until `release` runs after the restore.
  * `release.received()` names the first one held. Node runs the listener only on its event
- * loop, never inside a spawnSync, so a caller that wants to see it between runs yields a tick
- * first.
+ * loop, never inside a spawnSync, so a caller that wants to see it between runs waits first
+ * (`openSession`'s `received`).
  */
 function holdSignals() {
   let received = null;
@@ -279,9 +281,13 @@ function openSession(tree) {
     tree,
     seal,
     save,
-    /** The first signal held so far, read after a tick of the event loop. */
+    /**
+     * The first signal held so far, at once when there is one. Else it waits `SETTLE_MS` and one tick
+     * of the event loop first, since on a loaded machine the thread that took a signal may hand it
+     * over late, and the next run would start after it.
+     */
     async received() {
-      await new Promise((resolve) => setImmediate(resolve));
+      if (!release.received()) await new Promise((resolve) => setTimeout(() => setImmediate(resolve), SETTLE_MS));
       return release.received();
     },
     log: (label) => path.join(path.dirname(journal), `mutate-batch-${stamp}-${label}.log`),

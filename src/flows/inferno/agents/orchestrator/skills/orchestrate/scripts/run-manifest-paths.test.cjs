@@ -66,7 +66,7 @@ function folded(field, { state = STATE(), before = () => {} } = {}) {
 
 const dispatched = (tree, intent = "gift", item = "fold-harness", how = ["--tier", "strong", "--agent", "builder"]) =>
   assert.equal(run(tree, ["dispatch-log", intent, "--item", item, ...how]).code, 0);
-const ORACLE = ["--tier", "oracle", "--impact", "low: one item", "--complexity", "low: one reading"];
+const ORACLE = ["--tier", "oracle"];
 const lines = (out) => out.split("\n").filter(Boolean);
 // The built item is offered or held by the rules it has, and no line tells the plan to change.
 const kind = (line) => line.split(" ")[0];
@@ -89,7 +89,7 @@ for (const field of ["required", "reads"]) {
 
   test(`a dispatched item whose own commit deleted the file its ${label} names is no plan finding, at plan-lint and at frontier`, () => {
     const named = assertOffered(folded(field, { before: (tree) => dispatched(tree) }));
-    assert.deepEqual(named.map(kind), ["ready", "batch"], named.join("\n"));
+    assert.deepEqual(named.map(kind), ["dispatched"], named.join("\n"));
   });
 
   test(`the same ${label} with no dispatch line and no review is a finding, at plan-lint and at frontier`, () => {
@@ -105,7 +105,7 @@ for (const field of ["required", "reads"]) {
 
 test("a recorded review starts the item as a dispatch line does, and the frontier prints only what the review owes", () => {
   const named = assertOffered(folded("required", { state: STATE("\n        review: fix") }));
-  assert.deepEqual(named.map(kind), ["ready", "next", "batch"], named.join("\n"));
+  assert.deepEqual(named.map(kind), ["first,", "next"], named.join("\n"));
 });
 
 /** fold-harness's review file, written and not yet recorded. */
@@ -154,7 +154,7 @@ test("an oracle ask is no dispatch for the probe replay either: the item's stale
   const tree = fixture();
   dispatched(tree, "kappa", "k-built", ORACLE);
   const payload = JSON.parse(run(tree, ["frontier", "kappa", "--json"]).out);
-  assert.deepEqual(payload.ready.map((item) => item.id).sort(), ["k-fresh", "k-reviewed"]);
+  assert.deepEqual([payload.ready, payload.built].map((items) => items.map((item) => item.id)), [["k-fresh"], ["k-reviewed"]]);
   assert.match(payload.invalid[0], /^k-built: diagnosis probe/);
 });
 

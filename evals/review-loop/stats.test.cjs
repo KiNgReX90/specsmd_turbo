@@ -95,7 +95,7 @@ test('--head stops the walk at that commit', () => {
   assert.equal(cut.totals.grantCommits, 1);
 });
 
-test('oracle dispatches are counted by route, and an entry without one is unrouted', () => {
+test('oracle asks are counted as first and second, in a log of the graded routes too', () => {
   const log = path.join(fixture.cache, 'specsmd-inferno', path.basename(fixture.root), 'dispatch', 'alpha.log');
   assert.equal(readout().oracle.present, false);
   fs.mkdirSync(path.dirname(log), { recursive: true });
@@ -103,15 +103,16 @@ test('oracle dispatches are counted by route, and an entry without one is unrout
     ['t1', 'alpha', 'a-one', 'cheap', 'specsmd-inferno-builder-cheap', ''].join('\t'),
     ['t2', 'alpha', 'a-one', 'strong', 'specsmd-inferno-builder', '', 'd-1'].join('\t'),
     ['t3', 'alpha', 'a-one', 'escalate', 'specsmd-inferno-oracle', '', 'd-2'].join('\t'),
-    ['t4', 'alpha', 'a-two', 'escalate', 'specsmd-inferno-oracle', '', 'd-3', 'route=hard', 'impact=high', 'complexity=high'].join('\t'),
-    ['t5', 'alpha', 'a-two', 'escalate', 'specsmd_inferno_oracle', '', 'd-4', 'route=normal'].join('\t'),
-    ['t6', 'alpha', 'c-three', 'escalate', 'specsmd-inferno-oracle', '', 'd-5', 'route=normal'].join('\t'),
+    ['t4', 'alpha', 'a-two', 'escalate', 'specsmd-inferno-oracle', '', 'd-3', 'again=d-2'].join('\t'),
+    ['t5', 'alpha', 'a-two', 'escalate', 'specsmd_inferno_oracle', '', 'd-4', 'route=normal', 'impact=low', 'complexity=low'].join('\t'),
+    ['t6', 'alpha', 'c-three', 'escalate', 'specsmd-inferno-oracle', '', 'd-5', 'route=hard', 'impact=low', 'complexity=high', 'retry=d-4'].join('\t'),
   ].join('\n') + '\n');
   try {
     const oracle = readout().oracle;
     assert.equal(oracle.present, true);
     assert.equal(oracle.total, 4);
-    assert.deepEqual(oracle.byRoute, { hard: 1, normal: 2, unrouted: 1 });
+    assert.deepEqual(oracle.byAsk, { first: 2, second: 2 });
+    assert.match(stats(['--tree', fixture.root, '--base', fixture.base]).out, /Oracle dispatches\s+4: first 2, second 2/);
   } finally {
     fs.rmSync(log);
   }

@@ -20,15 +20,19 @@ const { standardsFor } = require('./run-standards.cjs');
 const { frontier, tierOf } = require('./run-frontier.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
 const { PARKED_VALUES } = require('./state-ledger.cjs');
-const { bootstrap, branchesFor, intentOf, leftoverWorktrees, worktreeFor } = require('./run-worktrees.cjs');
+const { bootstrap, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, worktreeFor } = require('./run-worktrees.cjs');
 const { recordOwnership } = require('./run-processes.cjs');
+const { sweepRecords } = require('./run-dispatch-cleanup.cjs');
 const { teardownCall } = require('./run-call.cjs');
 const { activity, askedBy, idleMinutes, ownership, processesIn } = require('./run-owner.cjs');
 const { resolveBudget } = require('./run-budget.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
-const { builderOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
+const { builderOf, ownsOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
 const { meetLines } = require('./run-busy.cjs');
+const { refuseRound, refuseWaiting, whyOf } = require('./run-dispatch-round.cjs');
+const { acceptDoor, refuseUndispatched } = require('./run-dispatch-doors.cjs');
+const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -321,7 +325,7 @@ function worktree(intentId, options) {
   }
   recordOwnership(target, { intent: intentId, run_id: intent.claimed_by || branch });
 
-  const out = [`${open ? 'resume' : 'worktree'} ${target}`, `branch ${branch}`];
+  const out = [`${open ? 'resume' : 'worktree'} ${target}`, `branch ${branch}`, ...sweepRecords(root, ledger)];
   const commands = (config.worktree && config.worktree.bootstrap) || [];
   const result = bootstrap(target, intentId, commands, { root, runShell: options.runShell });
   for (const run of result.results) out.push(`bootstrap ${run.code === 0 ? 'PASS' : 'FAIL'} ${run.seconds}s ${run.command}`);
@@ -348,7 +352,7 @@ function worktree(intentId, options) {
  */
 function dispatchLog(intentId, options) {
   const { tier, agent } = builderOf(options);
-  // An oracle ask is graded, routed and logged, and takes no baseline: an oracle edits nothing.
+  // An oracle ask is routed and logged, and takes no baseline: an oracle edits nothing.
   if (isOracleDispatch(options)) return dispatchOracle(intentId, options);
   const requested = options.items ? String(options.items).split(',').map((id) => id.trim()).filter(Boolean) : [options.item].filter(Boolean);
   if (requested.length === 0 || !tier || !agent) {
@@ -356,11 +360,19 @@ function dispatchLog(intentId, options) {
   }
   const root = lib.primaryRoot(options.cwd);
   const tree = options.tree || lib.repoRoot(options.cwd);
+  refuseOtherRecord(tree, intentId, `dispatch-log ${intentId} for ${requested.join(', ')}`);
   // A correction of one item of a chain is logged for the whole chain its current record covers.
   const { items, takenIn, editable } = scope(tree, intentId, requested);
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
-  if (options.no_builder) refuseNoBuilder(tree, intentId, items, editable);
-  refuseOverlap(tree, intentId, items, editable);
+  const owns = ownsOf(options);
+  const plan = dispatch.planned(tree, intentId, items, editable, owns);
+  if (options.no_builder) refuseNoBuilder(tree, items, plan);
+  refuseWaiting(tree, intentId, items, options);
+  refuseRound(root, tree, intentId, items, options);
+  refuseOverlap(tree, intentId, items, plan);
+  const base = foldBase(tree, options);
+  refuseUndispatched(tree, items, plan, base);
+  if (!options.accept_outside) refuseBroughtOutside(tree, intentId, items, plan, editable, base);
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
   const standards = standardsFor(tree, editable, { config: options.config }).map((file) => `standards ${file}`);
   const record = dispatch.recordDispatch(tree, {
@@ -368,14 +380,19 @@ function dispatchLog(intentId, options) {
     items,
     dispatch_id: options.dispatch_id || crypto.randomUUID(),
     editable,
+    owns,
   });
   const log = path.join(lib.cacheDir(root), 'dispatch', `${intentId}.log`);
   const batch = options.batch || (items.length > 1 ? items.join(',') : '');
   // The seventh field, the dispatch id, tells this runner's line from the six of the runner before signed records.
-  const lines = items.map((id) => [new Date().toISOString(), intentId, id, tier, agent, batch, record.dispatchId].join('\t'));
+  const why = whyOf(options);
+  const lines = items.map((id) => [new Date().toISOString(), intentId, id, tier, agent, batch, record.dispatchId,
+    ...(why ? [`why=${why}`] : [])].join('\t'));
   fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.appendFileSync(log, `${lines.join('\n')}\n`, 'utf8');
-  const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch owns its files too`);
+  const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch ` +
+    (owns ? 'answers for it too' : 'owns its files too'));
+  if (owns) taken.push(`owns ${owns.join(', ')} alone, and a grant adds a file`);
   return {
     exit: 0,
     payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn },
@@ -383,7 +400,10 @@ function dispatchLog(intentId, options) {
   };
 }
 
-/** Freeze a builder's result against its dispatch: each reported path has to have changed. */
+/** The branch whose fold is the base's, read as verify-item reads it. */
+const foldBase = (tree, options) => options.base || resolveBase(lib.readConfig(tree, options.config), null, tree);
+
+/** Freeze a builder's result against its dispatch: each reported path has to have changed and to be its own, and each own one that changed reported. */
 function acceptDispatch(dispatchId, options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
   let changed = options.changed_paths;
@@ -395,7 +415,10 @@ function acceptDispatch(dispatchId, options) {
     }
   }
   if (!Array.isArray(changed)) throw new RunError('accept-dispatch requires --changed-paths as a JSON array', 'BAD_ARGS', 1);
-  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed });
+  const held = dispatch.readJson(dispatch.recordFile(tree, dispatchId));
+  if (held) refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
+  const door = acceptDoor(tree, foldBase(tree, options));
+  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door });
   return {
     exit: 0,
     payload: { dispatch_id: record.dispatchId, phase: record.phase, tree },

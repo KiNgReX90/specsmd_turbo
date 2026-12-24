@@ -41,10 +41,11 @@ const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
 const { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, splitGone } = require('./run-review-span.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
+const { committedFiles, mixedLine } = require('./run-review-commits.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
-const { builtBy, hostActor, nextActor, nextLine } = ladder;
+const { builtBy, hostActor, nextActor, nextLines } = ladder;
 
 const { RunError } = lib;
 
@@ -120,6 +121,7 @@ function owed(tree, context, reason, from, paths) {
       `review owed for ${item.id}: ${reason}`,
       ...contract.lines,
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
+      ...mixedLine(tree, item.id, from, itemFiles(context)),
       `then ${recordStartCall(tree, item.id, Boolean(quality))} records ${quality ? 'both files' : 'it'} as its own process, ` +
         `and ${recordWaitCall(tree, item.id)} blocks on it`,
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
@@ -157,7 +159,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const start = own ? proof.from : whole ? startOf(tree, context) : span.from;
   const range = `${short(tree, start)}..${short(tree, 'HEAD')}`;
   // A path the range deleted is gone, never among the paths the reviewer copies into its files.
-  const { paths, gone } = splitGone(tree, start, own ? proof.paths : whole ? itemFiles(context) : span.paths);
+  const { paths, gone } = splitGone(tree, start, own ? [...new Set([...proof.paths, ...context.committed])] : whole ? itemFiles(context) : span.paths);
   const specFile = lib.readItemSpec(tree, intent.id, item.id).file;
   const spec = path.relative(tree, specFile);
   const brief = path.join(lib.SPECS_DIR, 'intents', intent.id, 'brief.md');
@@ -202,7 +204,7 @@ function verdictResult(tree, context, review, head) {
   const told = (mutant) => review.findings.some((finding) => finding.mutant === mutant.criterion);
   for (const mutant of review.survivors.filter((one) => !told(one))) out.push(`MUTANT ${mutant.criterion} survived: ${mutant.test}`);
   const next = nextActor(item, config);
-  out.push(nextLine(item.id, item, config));
+  out.push(...nextLines(tree, context.intent.id, item, config));
   return {
     exit: 2,
     payload: { ok: false, item: item.id, verdict: 'fix', findings: review.findings, survivors: review.survivors, next },
@@ -308,6 +310,9 @@ function review(options) {
     intent, item, config, rel, qualityRel, editable, claimed: dispatchClaims(tree, intent.id, item.id), isPending, dispatched,
     reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config,
   };
+  // A file the item's own commits changed is read too, also where the signed claims give it to a sibling (run-review-commits.cjs).
+  context.committed = committedFiles(tree, item.id, forkPoint(tree, config, intent));
+  context.claimed.push(...context.committed);
   if (lens.qualityStands(tree, context)) context.dispatched = ['contract'];
 
   const exists = fs.existsSync(path.join(tree, rel)) || isPending(qualityRel);

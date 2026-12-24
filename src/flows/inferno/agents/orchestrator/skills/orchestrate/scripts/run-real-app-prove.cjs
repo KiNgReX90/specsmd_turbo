@@ -59,8 +59,8 @@ function journeysOf(tree, paths, globs) {
 
 /**
  * Why the prove over `diff` does not walk now, or null when it does. `door` is what verify-item knows:
- * `cheap` under --no-prove, `failed` once a check before it is red, `base`, the branch a fold comes
- * from, and `verify`, the call that walks. `{ record, out }` holds a run kept: --no-prove keeps the run
+ * `cheap` under --no-prove, `voided`, why the proof is red already (`voidedBy`), `base`, the branch a fold
+ * comes from, and `verify`, the call that walks. `{ record, out }` holds a run kept: --no-prove keeps the run
  * of `door.last`, the proof before it, taken at the same commit `door.head` over the same bytes, and a
  * red one stays that commit's red. `{ out }` alone leaves the proof without a run, and `owed` says that
  * a fold comes first.
@@ -74,7 +74,7 @@ function atDoor(tree, config, diff, files, door) {
       `${last.real_app.exit === 0 ? '' : `: it exited ${last.real_app.exit} -> ${last.real_app.log}`}`] };
     return { out: [`real_app.prove not run over ${files} (--no-prove), so the clean record owes it: ${door.verify}`] };
   }
-  if (door.failed) return { out: [`real_app.prove not run over ${files}: a check above is red, and the prove walks only a green item`] };
+  if (door.voided) return { out: [`SKIP real_app.prove: ${door.voided}, so this proof is red whatever the prove says`] };
   const ahead = foldAhead(tree, door.base, diff.paths);
   if (!ahead) return null;
   return { owed: true, out: [`real_app.prove not run over ${files}: folding ${ahead.ref} into HEAD ${ahead.what}, and the item lands only on the folded tree; ` +
@@ -116,8 +116,9 @@ function proveItem(tree, config, label, diff, name, summarize, door) {
   return { record, out };
 }
 
-/** The journeys a refusal names before it counts the rest. */
+/** The paths a line names before it counts the rest. */
 const SHOWN = 5;
+const named = (files) => `${files.slice(0, SHOWN).join(', ')}${files.length > SHOWN ? ` and ${files.length - SHOWN} more` : ''}`;
 const sameList = (left, right) => left.length === right.length && left.every((entry, index) => entry === right[index]);
 
 /** Whether `owned`, ownership entries, hold a journey HEAD has. */
@@ -137,6 +138,20 @@ function provesItem(tree, config, proof, owned) {
 }
 
 /**
+ * Why a proof read from the signed dispatches `attributed` is red whatever the prove says, or null: a
+ * path one of them claimed is in `outside`, which a grant clears before the next proof, or one of
+ * the `checks` failed. A path no dispatch claims, which no grant clears, and a switched-off line,
+ * which may be a guard, stop nothing.
+ */
+function voidedBy(attributed, outside, checks) {
+  const beyond = outside.filter((file) => attributed.some((entry) => entry.changed.includes(file)));
+  if (beyond.length > 0) return `${named(beyond)} ${beyond.length > 1 ? 'lie' : 'lies'} outside the item's dispatch`;
+  const red = checks.filter((check) => check.code !== 0);
+  // A check the host adds for a path (item_checks) names the items it ran for.
+  return red.length > 0 ? `the check of ${[...new Set(red.flatMap((check) => check.items || [check.item]))].join(', ')} failed` : null;
+}
+
+/**
  * Why `proof` does not hold the run of the journeys the host proves now, or null when it does or
  * no run is owed. `proof` is the item's proof file, read; with none, `owned()`, the item's
  * files, decides: an item owning a journey the tree holds may have changed it, and only
@@ -152,12 +167,11 @@ function owedProof(tree, config, proof, file, owned) {
   const journeys = journeysOf(tree, (proof.diff && proof.diff.paths) || [], host.globs);
   if (journeys.length === 0) return null;
   const run = proof.real_app;
-  const named = `${journeys.slice(0, SHOWN).join(', ')}${journeys.length > SHOWN ? ` and ${journeys.length - SHOWN} more` : ''}`;
-  if (run === undefined || run === null) return `its proof ${file} holds no run of real_app.prove over ${named}`;
+  if (run === undefined || run === null) return `its proof ${file} holds no run of real_app.prove over ${named(journeys)}`;
   if (run.command !== host.command || !Array.isArray(run.journeys) || !sameList(run.journeys, journeys)) {
     return `its proof ${file} ran real_app.prove as another command or over other journeys than its diff changes now`;
   }
   return null;
 }
 
-module.exports = { journeysOf, owedProof, proveItem, provesItem, proving };
+module.exports = { journeysOf, owedProof, proveItem, provesItem, proving, voidedBy };

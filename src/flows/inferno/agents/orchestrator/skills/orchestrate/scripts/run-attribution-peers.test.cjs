@@ -97,7 +97,7 @@ test('an escape into a sibling\'s ownership that nobody reported is named after 
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('b.cjs', 'module.exports = 2;\n');
   f.write('a2.cjs', 'written by the builder of b\n');
-  f.accepted(one, ['a.cjs']);
+  f.acceptedPast(one, ['a.cjs']);
   f.accepted(two, ['b.cjs']);
   assert.deepEqual(f.verify('a').data.unreported, ['a2.cjs']);
   f.land('a.cjs', 'a2.cjs');
@@ -215,7 +215,7 @@ test('re-logging an item and accepting its full list clears a sibling\'s review,
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('a2.cjs', 'written by the builder of a\n');
   f.write('b.cjs', 'module.exports = 2;\n');
-  f.accepted(first, ['a.cjs']);
+  f.acceptedPast(first, ['a.cjs']);
   f.accepted(two, ['b.cjs']);
   assert.deepEqual(f.verify('b').data.outside, ['a2.cjs']);
   f.accepted(f.start('--item', 'a'), ['a.cjs', 'a2.cjs']);
@@ -366,13 +366,13 @@ test('a retry that edits again what a blocked attempt wrote keeps a sibling\'s r
   const other = g.start('--item', 'b');
   g.write('f.cjs', 'partial\n');
   g.write('a.cjs', 'first attempt\n');
-  g.accepted(first, ['a.cjs']);
+  g.acceptedPast(first, ['a.cjs']);
   g.write('b.cjs', 'module.exports = 2;\n');
   g.accepted(other, ['b.cjs']);
   const fix = g.start('--item', 'a');
   g.write('f.cjs', 'module.exports = 1;\n');
   g.accepted(fix, ['f.cjs']);
-  assert.deepEqual(g.verify('b').data.outside, ['f.cjs']);
+  assert.deepEqual(g.verify('b').data.outside, [], 'the fix writes back the bytes the partial edit found');
   g.accepted(g.start('--item', 'a'), ['a.cjs', 'f.cjs']);
   assert.deepEqual(g.verify('b').data.outside, []);
 });

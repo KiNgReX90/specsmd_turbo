@@ -16,11 +16,11 @@ const { fixture, printedCalls, spec } = require('./run-attribution-fixture.cjs')
 const specOf = (id) => `.specs-inferno/intents/alpha/work-items/${id}.md`;
 const amendSpec = (f, id) => f.write(specOf(id), `${fs.readFileSync(path.join(f.root, specOf(id)), 'utf8')}\n- a test moved to a file of its own\n`);
 
-/** Item `id` dispatched, `files` written each with its own bytes, and accepted with `report`. */
-function round(f, id, files, report = files) {
+/** Item `id` dispatched, `files` written each with its own bytes, and accepted with them past the door, which refuses one `id` does not own. */
+function round(f, id, files) {
   const dispatch = f.start('--item', id);
   for (const file of files) f.write(file, `${file} by ${dispatch}\n`);
-  f.accepted(dispatch, report);
+  f.acceptedPast(dispatch, files);
   return dispatch;
 }
 
@@ -111,7 +111,7 @@ test('once the ledger holds the sibling\'s review, or no longer its intent, the 
   const other = g.call('dispatch-log', 'beta', '--item', 'n', '--tier', 'strong', '--agent', 'builder', '--tree', g.root);
   assert.equal(other.code, 0, other.out);
   g.write('x.patch', 'patch\n');
-  g.accepted(other.data.dispatch_id, ['x.patch']);
+  g.acceptedPast(other.data.dispatch_id, ['x.patch']);
   assert.match(refused(g, 'a'), /for n claims x\.patch outside its ownership \(seq 3 to 4\): review that item first/);
   g.write('.specs-inferno/state.yaml', alone);
   assert.match(refused(g, 'a'), /for n claims x\.patch outside its ownership \(seq 3 to 4\): A dispatch no builder takes [^\n]*run\.cjs dispatch-log beta --items n --no-builder /);
@@ -157,7 +157,7 @@ test('a path an earlier attempt of the sibling took is cleared the same way besi
   const fix = f.start('--item', 'a');
   assert.equal(f.call('grant', two, '--path', 'part.cjs', '--tree', f.root).code, 0);
   for (const file of ['b.cjs', 'part.cjs', 'part.test.cjs']) f.write(file, `${file} by b\n`);
-  f.accepted(two, ['b.cjs', 'part.cjs', 'part.test.cjs']);
+  f.acceptedPast(two, ['b.cjs', 'part.cjs', 'part.test.cjs']);
   f.write('a.cjs', 'module.exports = 3;\n');
   f.accepted(fix, ['a.cjs']);
   const correction = round(f, 'b', ['b.cjs']);

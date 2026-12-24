@@ -26,7 +26,8 @@
  * that marks a test command as that check where it matches the command as the reviewer wrote it,
  * and `finding`, a regex of the line the check prints on a finding. A red run of a check that
  * printed that line reads caught (run-mutate-verdict.cjs). A wrapper that refused prints no such
- * line, so it still reads no verdict.
+ * line, so it still reads no verdict. An entry `{match, exit: true}` names a check, or a diagnosis
+ * probe, whose exit is its verdict and that goes through the wrapper all the same (run-check-exit.cjs).
  *
  * `mutate.no_tests` lists regexes of what a runner prints when its command selected no test and it exits
  * 0 all the same. A run whose log one of them matches reads no verdict (run-mutate-verdict.cjs), beside
@@ -40,6 +41,7 @@
 const { RunError } = require('./run-error.cjs');
 
 const PART = /\{(tree|test)\}/g;
+const CHECK_SHAPE = 'a map of match and finding, or of match and exit: true';
 const RUN_SHAPE = 'the wrapper\'s command with {tree} and {test} once each, after its own words';
 
 /** One single-quoted shell word holding `value`, as a session command's variables are exported. */
@@ -89,14 +91,20 @@ function validateHost(mutate, file) {
     });
   }
   if (mutate.checks === undefined) return;
-  if (!Array.isArray(mutate.checks)) throw bad('mutate.checks', 'a list of {match, finding}');
+  if (!Array.isArray(mutate.checks)) throw bad('mutate.checks', 'a list of {match, finding} or {match, exit: true}');
   mutate.checks.forEach((entry, i) => {
     const at = `mutate.checks[${i}]`;
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw bad(at, 'a map of match and finding');
-    const extra = Object.keys(entry).filter((key) => key !== 'match' && key !== 'finding');
-    if (extra.length > 0) throw bad(at, `a map of match and finding only, not ${extra.join(', ')}`);
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw bad(at, CHECK_SHAPE);
+    const extra = Object.keys(entry).filter((key) => !['match', 'finding', 'exit'].includes(key));
+    if (extra.length > 0) throw bad(at, `${CHECK_SHAPE}, not ${extra.join(', ')}`);
     regexOf(bad, `${at}.match`, entry.match);
-    regexOf(bad, `${at}.finding`, entry.finding);
+    if (entry.exit === undefined) {
+      regexOf(bad, `${at}.finding`, entry.finding);
+      return;
+    }
+    if (![true, 'true'].includes(entry.exit)) throw bad(`${at}.exit`, 'true, or left out');
+    if (entry.finding !== undefined) throw bad(at, `${CHECK_SHAPE}, never of both: one check has one verdict`);
+    if (mutate.run === undefined) throw bad(`${at}.exit`, 'set beside mutate.run, the wrapper the check goes through');
   });
 }
 
@@ -114,19 +122,52 @@ function wrapperOf(block) {
   } : null;
 }
 
-/** The host's wrapper and checks a config names: `run` as `wrapperOf` reads `mutate`; `checks` empty without any. */
+/**
+ * The host's wrapper and checks a config names: `run` as `wrapperOf` reads `mutate`; `checks` empty
+ * without any, each with its `finding` line, or `exit` true and a `finding` of null.
+ */
 function hostOf(config) {
   const mutate = (config && config.mutate) || {};
-  const checks = (mutate.checks || []).map((entry) => ({ match: new RegExp(entry.match, 'm'), finding: new RegExp(entry.finding, 'm') }));
+  const checks = (mutate.checks || []).map((entry) => ({
+    match: new RegExp(entry.match, 'm'), finding: entry.finding === undefined ? null : new RegExp(entry.finding, 'm'), exit: entry.exit !== undefined,
+  }));
   return { run: wrapperOf(mutate), checks };
 }
 
-/** Whether `test` already starts with the wrapper's own words, or with a spelling `mutate.wrapped` marks. */
-function startsWrapped(run, test) {
-  const text = test.trimStart();
-  if (text.startsWith(run.words) && (text.length === run.words.length || /\s/.test(text[run.words.length]))) return true;
+/** Where `text` goes on behind the wrapper's own words, or behind a spelling `mutate.wrapped` marks; -1 when it starts with neither. */
+function wrapperEnd(run, text) {
+  if (text.startsWith(run.words) && (text.length === run.words.length || /\s/.test(text[run.words.length]))) return run.words.length;
   const marked = run.wrapped && run.wrapped.exec(text);
-  return Boolean(marked) && marked.index === 0;
+  return marked && marked.index === 0 ? marked[0].length : -1;
+}
+
+/** Whether `test` already starts with the wrapper's own words, or with a spelling `mutate.wrapped` marks. */
+const startsWrapped = (run, test) => wrapperEnd(run, test.trimStart()) >= 0;
+
+/** The first shell word of a command, quotes and all, with no operator in it. */
+const FIRST_WORD = /^(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'";&|])+\s*/;
+
+/**
+ * The commands `test` may run: itself, or behind the host's wrapper what it hands the wrapper. As many
+ * words may stand before that as the template holds before `{test}`, and since a spelling
+ * `mutate.wrapped` marks may end inside those, each place the command can start gives one.
+ */
+function handed(run, test) {
+  const text = test.trim();
+  const end = run ? wrapperEnd(run, text) : -1;
+  if (end < 0) return [text];
+  const from = end === run.words.length ? end : 0;
+  const most = run.text.slice(from, run.text.indexOf('{test}')).split(/\s+/).filter(Boolean).length;
+  const found = [];
+  let rest = text.slice(end).trim();
+  for (let i = 0; i <= most; i += 1) {
+    const quoted = /^(?:'([^']*)'|"([^"\\]*)")$/.exec(rest);
+    found.push(quoted ? quoted[1] || quoted[2] || '' : rest);
+    const word = FIRST_WORD.exec(rest);
+    if (!word) break;
+    rest = rest.slice(word[0].length);
+  }
+  return found;
 }
 
 /** The command `test` runs as on `tree`: through the host's wrapper, or as written. */
@@ -135,4 +176,4 @@ function commandOf(host, tree, test) {
   return host.run.text.replace(PART, (all, part) => quote(part === 'tree' ? tree : test));
 }
 
-module.exports = { commandOf, hostOf, quote, startsWrapped, validateHost, validateWrapper, wrapperOf };
+module.exports = { commandOf, handed, hostOf, quote, startsWrapped, validateHost, validateWrapper, wrapperOf };

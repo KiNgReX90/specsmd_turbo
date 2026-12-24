@@ -271,9 +271,13 @@ test("mutate.run, mutate.wrapped and mutate.checks this runner cannot use fail a
     ["mutate:\n  run: \"tools/w.sh {tree} {test} {test}\"\n", /mutate\.run in \S+ must be the wrapper's command/],
     ["mutate:\n  run: \"{tree} {test}\"\n", /mutate\.run in \S+ must be the wrapper's command/],
     ["mutate:\n  run: [a]\n", /mutate\.run in \S+ must be the wrapper's command/],
-    ["mutate:\n  checks: on\n", /mutate\.checks in \S+ must be a list of \{match, finding\}\./],
-    ["mutate:\n  checks:\n    - lint\n", /mutate\.checks\[0\] in \S+ must be a map of match and finding\./],
-    ["mutate:\n  checks:\n    - match: a\n      finding: b\n      exit: 1\n", /mutate\.checks\[0\] in \S+ must be a map of match and finding only, not exit\./],
+    ["mutate:\n  checks: on\n", /mutate\.checks in \S+ must be a list of \{match, finding\} or \{match, exit: true\}\./],
+    ["mutate:\n  checks:\n    - lint\n", /mutate\.checks\[0\] in \S+ must be a map of match and finding, or of match and exit: true\./],
+    ["mutate:\n  checks:\n    - match: a\n      finding: b\n      only: 1\n", /mutate\.checks\[0\] in \S+ must be a map of match and finding, or of match and exit: true, not only\./],
+    [`mutate:\n${runKey(f)}  checks:\n    - match: a\n      finding: b\n      exit: true\n`, /mutate\.checks\[0\] in \S+ must be a map of match and finding, or of match and exit: true, never of both/],
+    [`mutate:\n${runKey(f)}  checks:\n    - match: a\n      exit: 1\n`, /mutate\.checks\[0\]\.exit in \S+ must be true, or left out\./],
+    ["mutate:\n  checks:\n    - match: a\n      exit: true\n", /mutate\.checks\[0\]\.exit in \S+ must be set beside mutate\.run, the wrapper the check goes through\./],
+    ["mutate:\n  checks:\n    - match: a\n", /mutate\.checks\[0\]\.finding in \S+ must be a non-empty regex\./],
     ["mutate:\n  checks:\n    - finding: b\n", /mutate\.checks\[0\]\.match in \S+ must be a non-empty regex\./],
     ["mutate:\n  checks:\n    - match: a\n      finding: '(b'\n", /mutate\.checks\[0\]\.finding in \S+ must be a regex \(/],
     [`mutate:\n${runKey(f)}  wrapped: ""\n`, /mutate\.wrapped in \S+ must be a non-empty regex\./],
@@ -297,11 +301,11 @@ test("a --config file without a mutate block inherits mutate.run, mutate.wrapped
   const f = hostTree(t);
   const own = path.join(f.tree, ".specs-inferno", "config.yaml");
   fs.mkdirSync(path.dirname(own), { recursive: true });
-  writeFile(own, `mutate:\n${runKey(f)}  wrapped: '^node +~/wrap\\.cjs '\n  checks:\n    - match: lint\n      finding: FINDING\n`);
+  writeFile(own, `mutate:\n${runKey(f)}  wrapped: '^node +~/wrap\\.cjs '\n  checks:\n    - match: lint\n      finding: FINDING\n    - match: probe\n      exit: true\n`);
   const selected = outsideConfig(f, "worker:\n  model: x\n", "selected.yaml");
   const host = hostOf(readConfig(f.tree, selected));
   assert.equal(host.run.text, `node ${f.wrap} auto {tree} {test}`);
-  assert.equal(host.checks.length, 1);
+  assert.deepEqual(host.checks.map((entry) => [entry.match.source, entry.exit, entry.finding && entry.finding.source]), [["lint", false, "FINDING"], ["probe", true, null]]);
   const hand = "node ~/wrap.cjs auto . 'npm test'";
   assert.equal(commandOf(host, f.tree, hand), hand, "the inherited regex marks a test as wrapped");
   writeFile(own, "mutate:\n  run: \"tools/w.sh {test}\"\n");

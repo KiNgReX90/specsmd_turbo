@@ -97,45 +97,46 @@ function lensTotals(lenses) {
 }
 
 /**
- * One dispatch-log line as an oracle dispatch with its route, or null for any other agent.
- * The log is tab separated (time, intent, item, tier, agent, batch, dispatch id); the route
- * rides after those as `route=<name>`. A JSON line is read by its agent, tier and route keys.
+ * One dispatch-log line as an oracle ask, `first` or `second`, or null for any other agent. The
+ * log is tab separated (time, intent, item, tier, agent, batch, dispatch id); the second ask of a
+ * question names the first after those as `again=<dispatch id>`, `retry=` in a log of the graded
+ * routes. A JSON line is read by its agent, tier, again and retry keys.
  */
 function oracleEntry(line) {
   let agent;
   let tier;
-  let route = null;
+  let again = null;
   if (line.trim().startsWith('{')) {
     try {
       const entry = JSON.parse(line);
-      ({ agent, tier, route } = entry);
+      ({ agent, tier } = entry);
+      again = entry.again || entry.retry;
     } catch (error) {
       return null;
     }
   } else {
     const fields = line.split('\t');
     [, , , tier, agent] = fields;
-    const named = fields.slice(7).map((field) => /^route[=:](.+)$/.exec(field.trim())).find(Boolean);
-    route = named ? named[1] : null;
+    again = fields.slice(7).some((field) => /^(?:again|retry)=./.test(field));
   }
   if (!/oracle/i.test(String(agent || '')) && tier !== 'oracle') return null;
-  return { route: route ? String(route).trim() : 'unrouted' };
+  return { ask: again ? 'second' : 'first' };
 }
 
-/** The oracle dispatches by route over the dispatch logs of the measured intents. */
+/** The first and second oracle asks over the dispatch logs of the measured intents. */
 function oracleDispatches(tree, intents, logFile) {
   const lib = require(path.join(S, 'run-lib.cjs'));
   const logs = logFile ? [path.resolve(logFile)] : intents.map((intent) => path.join(lib.cacheDir(tree), 'dispatch', `${intent}.log`));
   const present = logs.filter((file) => fs.existsSync(file));
-  const byRoute = {};
+  const byAsk = {};
   for (const file of present) {
     for (const line of fs.readFileSync(file, 'utf8').split('\n').filter((text) => text.trim() !== '')) {
       const entry = oracleEntry(line);
-      if (entry) byRoute[entry.route] = (byRoute[entry.route] || 0) + 1;
+      if (entry) byAsk[entry.ask] = (byAsk[entry.ask] || 0) + 1;
     }
   }
-  const sorted = Object.fromEntries(Object.entries(byRoute).sort(([a], [b]) => a.localeCompare(b)));
-  return { present: present.length > 0, logs, total: sum(Object.values(byRoute), (value) => value), byRoute: sorted };
+  const sorted = Object.fromEntries(Object.entries(byAsk).sort(([a], [b]) => a.localeCompare(b)));
+  return { present: present.length > 0, logs, total: sum(Object.values(byAsk), (value) => value), byAsk: sorted };
 }
 
 /** The whole readout of one intent tree between two commits. */

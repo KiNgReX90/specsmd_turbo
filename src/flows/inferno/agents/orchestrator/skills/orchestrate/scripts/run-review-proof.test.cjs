@@ -51,6 +51,9 @@ const short = (f, ref) => f.git('rev-parse', '--short', ref);
 const review = (f, id = 'a') => f.human('review', '--item', id, '--tree', f.root);
 const payload = (f, id = 'a') => f.call('review', '--item', id, '--tree', f.root).data;
 
+/** Sends a builder out over a review that was printed and not recorded, which dispatch-log refuses without a why. */
+const OVER = ['--why', 'a red beside the running review'];
+
 /** One build of `id` the way the orchestrator runs it: dispatch-log, the work, accept-dispatch, verify-item unless told not to, the commit. */
 function build(f, selector, files, { verify = true } = {}) {
   const dispatch = f.start(...selector);
@@ -232,7 +235,7 @@ test('a first review printed while the dispatch is open, or after a re-dispatch,
   f.land('a.cjs');
   assert.equal(startOf(f, block(review(f).out)), baseline, 'open');
   f.accepted(first, ['a.cjs']);
-  build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
+  build(f, ['--item', 'a', ...OVER], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
   assert.equal(startOf(f, block(review(f).out)), baseline, 'the second attempt starts at the first');
 });
 
@@ -320,10 +323,11 @@ test("an item no signed dispatch names, or whose lineage the cache lost, reads f
   f.write('a.cjs', 'module.exports = 2;\n');
   f.land('a.cjs');
   assert.equal(startOf(f, block(review(f).out)), fork, 'never dispatched');
-  const first = build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
-  build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 4;\n' }, { verify: false });
-  fs.rmSync(recordFile(f.root, first));
-  assert.equal(startOf(f, block(review(f).out)), fork, 'the first attempt left the cache');
+  const lost = afterEarlier(t);
+  const first = build(lost, ['--item', 'a'], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
+  build(lost, ['--item', 'a'], { 'a.cjs': 'module.exports = 4;\n' }, { verify: false });
+  fs.rmSync(recordFile(lost.root, first));
+  assert.equal(startOf(lost, block(review(lost).out)), lost.git('merge-base', 'HEAD', 'main'), 'the first attempt left the cache');
 });
 
 test('a delta review keeps the range from the commit the last review read and its paths, and names the proof of the fix', (t) => {

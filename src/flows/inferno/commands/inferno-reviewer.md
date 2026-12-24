@@ -34,7 +34,7 @@ Every finding carries a `severity`. `blocker`: the change breaks a criterion or 
 
 ## Delta review
 
-With an earlier review, the dispatch names it under `previous`, and the range, from the commit it recorded, is the fix. Read only that range. Each earlier finding is resolved, and leaves the file, or still open, and stays as it was written: the same criterion, file, evidence and fix, with `line` moved where the fix moved it. A new finding is a `blocker` or a `major` on a line the range changed: never a new `minor`, never a second look at the rest of the change. A fix that changes a test's assertion where no finding said the test was wrong is `major`; a fix that switches a test off is a `blocker`. A finding of a kind an earlier round of this item already reported carries `repeat: true`. In item mode propose no mutant or pin and leave both out, except a mutant to answer one the record names as read without a verdict (`caught: none`): the runner carries the last review's over and reruns its survivors, and a finding that carries `mutant` is the runner's, written again while that mutant survives, so it is neither repeated nor new. When the fix renamed or moved a case that a carried mutant's `test` selects, caught or not, write that entry again with only `test` changed. Write the whole file again.
+With an earlier review, the dispatch names it under `previous`, and the range, from the commit it recorded, is the fix. Read only that range. Each earlier finding is resolved, and leaves the file, or still open, and stays as it was written: the same criterion, file, evidence and fix, with `line` moved where the fix moved it. A new finding is a `blocker` or a `major` on a line the range changed: never a new `minor`, never a second look at the rest of the change. A fix that changes a test's assertion where no finding said the test was wrong is `major`; a fix that switches a test off is a `blocker`. A finding of a kind an earlier round of this item already reported carries `repeat: true`. In item mode propose one new mutant for each criterion whose code the range changed, with its number and opening words from the spec: on a line of that range's diff, or on the line a finding of the last review names when the fix answered it with a test alone. Propose no other mutant and no pin and leave both out, except a mutant to answer one the record names as read without a verdict (`caught: none`): the runner carries the last review's over and reruns its survivors, and a finding that carries `mutant` is the runner's, written again while that mutant survives, so it is neither repeated nor new. When the fix renamed or moved a case that a carried mutant's `test` selects, caught or not, write that entry again with only `test` changed. A survivor whose criterion's command should not read the line it breaks was filed by mistake: copy it under `withdrawn`, with a reason that names the criterion whose test catches it. A survivor whose command should read its line is a gap in that command, never a withdrawal. Write the whole file again.
 
 ## Intent mode
 
@@ -70,6 +70,7 @@ pins:
     file: <the product file>
     test: <the test file>
     text: <the copy both hold verbatim>
+withdrawn: <in a delta review only, as in intent mode>
 ```
 
 In intent mode the file at `write`, `review.yaml`, holds:

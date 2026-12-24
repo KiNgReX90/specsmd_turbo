@@ -10,6 +10,9 @@
  * granted path from one the dispatch started with. The item spec is never edited: the item
  * commit holds only code, and its review binds only code.
  *
+ * An attempt whose builder edits less than its items own is signed with that alone (`narrowed`), and
+ * a grant widens it like any other.
+ *
  * A grant goes on a dispatch that is still running. An accepted dispatch froze its ownership with
  * its result, and a superseded one answers for nothing, so both are refused. A correction starts
  * with a fresh dispatch-log, which carries every grant of the attempts before it. A path another
@@ -22,6 +25,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { refuseOtherRecord } = require('./run-worktrees.cjs');
 
 const { RunError } = lib;
 
@@ -42,6 +46,12 @@ function startedWith(record) {
   return record.assignment.ownership.editable.filter((entry) => !granted.has(entry));
 }
 
+/** Every path a dispatch owned at its dispatch-log, the grants it inherited included and those made on it since left out. */
+function ownedAtStart(record) {
+  const since = new Set(grantsOf(record).filter((entry) => entry.dispatch === record.dispatchId).map((entry) => entry.path));
+  return record.assignment.ownership.editable.filter((entry) => !since.has(entry));
+}
+
 /** `ownership` with each grant entry appended to its editable list and to its grants. Without one it is returned as is. */
 function withGrants(ownership, entries) {
   const editable = [...ownership.editable];
@@ -54,11 +64,27 @@ function withGrants(ownership, entries) {
   return granted.length > 0 ? { ...ownership, editable, granted } : ownership;
 }
 
-/** The grants of the attempts a new dispatch-log supersedes, which the new record carries. */
-const inherited = (previous) => previous.flatMap(grantsOf);
+/** The grants of the attempts a new dispatch-log supersedes, those a narrowed one held back included, which the new record carries. */
+const inherited = (previous) => previous.flatMap((record) => [...grantsOf(record), ...(record.assignment.ownership.withheld || [])]);
 
 /** Whether `file` holds no character of a pattern: a grant takes one exact path. */
 const exactPath = (file) => !/[*?[\]{}]/.test(file);
+
+/**
+ * `ownership` narrowed to `owns`, the files this attempt's builder edits (`dispatch-log --owns`), each
+ * an entry of it word for word or an exact path it holds. The grants left out go to `withheld`, for
+ * the next attempt to carry, and that list, empty or not, tells a narrowed record from a whole one.
+ */
+function narrowed(ownership, owns, tree) {
+  const beyond = owns.filter((entry) => !ownership.editable.includes(entry) && !(exactPath(entry) && lib.ownedBy(entry, ownership.editable, tree)));
+  if (beyond.length > 0) {
+    throw new RunError(`--owns ${beyond.join(', ')}: this dispatch would not own ${beyond.length > 1 ? 'them' : 'it'} without --owns either. ` +
+      'Name files its items own, or an entry of their ownership word for word', 'DISPATCH_PROOF');
+  }
+  const granted = (ownership.granted || []).filter((entry) => owns.includes(entry.path));
+  const withheld = (ownership.granted || []).filter((entry) => !owns.includes(entry.path));
+  return { ...ownership, editable: owns, ...(ownership.granted ? { granted } : {}), withheld };
+}
 
 /**
  * The granted path relative to the tree. run.cjs resolves `--path` from the current directory,
@@ -89,6 +115,7 @@ function grantable(dispatch, tree, id) {
     throw dispatch.refuse(`no dispatch ${id} recorded for ${fs.realpathSync(tree)}: grant on the dispatch_id dispatch-log printed, ` +
       'with the --tree it used');
   }
+  refuseOtherRecord(tree, record.assignment.intent, `grant on ${id}`);
   const named = `dispatch ${id} for ${dispatch.itemsOf(record).join(', ')}`;
   try {
     dispatch.validateDispatch(tree, record, {}, false);
@@ -152,4 +179,4 @@ function grant(id, options) {
   };
 }
 
-module.exports = { exactPath, grant, grantedPaths, grantsOf, inherited, startedWith, withGrants };
+module.exports = { exactPath, grant, grantedPaths, grantsOf, inherited, narrowed, ownedAtStart, startedWith, withGrants };

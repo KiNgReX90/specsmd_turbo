@@ -83,7 +83,7 @@ test('after two joins, a peer beside the first join\'s own attempt is refused at
   const b = f.start('--item', 'b');
   f.write('b.cjs', 'module.exports = 2;\n');
   f.write('extra.cjs', 'b\n');
-  f.accepted(b, ['b.cjs', 'extra.cjs']);
+  f.acceptedPast(b, ['b.cjs', 'extra.cjs']);
   const first = f.start('--items', 'a,b');
   const peer = f.start('--item', 'c');
   f.write('a.cjs', 'module.exports = 2;\n');

@@ -42,15 +42,15 @@ function setup(t) {
   return f;
 }
 
-/** One builder's turn that moves `from` to `to` with git mv, edits what `edits` names, reports `claims` and runs verify-item. */
-function moved(f, moves, { edits = {}, claims = null, since = false } = {}) {
+/** One builder's turn that moves `from` to `to` with git mv, edits what `edits` names, reports `claims`, to `accept` when it is given, and runs verify-item. */
+function moved(f, moves, { edits = {}, claims = null, since = false, accept = f.accepted } = {}) {
   const dispatch = f.start('--item', 'a');
   for (const [from, to] of moves) {
     fs.mkdirSync(path.dirname(path.join(f.root, to)), { recursive: true });
     f.git('mv', from, to);
   }
   for (const [file, body] of Object.entries(edits)) f.write(file, body);
-  f.accepted(dispatch, claims || [...new Set([...moves.flat(), ...Object.keys(edits)])]);
+  accept(dispatch, claims || [...new Set([...moves.flat(), ...Object.keys(edits)])]);
   const verified = since ? f.verify('a', '--since', 'HEAD') : f.verify('a');
   f.git('add', '-A');
   f.git('commit', '-qm', 'the item moved a file');
@@ -85,7 +85,7 @@ test('a move with an edit in the same commit names both paths and its proof is c
 
 test('a move out of the item\'s ownership is outside, and the proof carries the owned path it left beside the claimed one', (t) => {
   const f = setup(t);
-  const verified = moved(f, [[OLD, 'balance.cjs']]);
+  const verified = moved(f, [[OLD, 'balance.cjs']], { accept: f.acceptedPast });
   assert.equal(verified.code, 2, verified.out);
   assert.deepEqual(verified.data.outside, ['balance.cjs']);
 
@@ -96,7 +96,7 @@ test('a move out of the item\'s ownership is outside, and the proof carries the 
 
 test('a move into the item\'s ownership names the path it left outside, under --since too', (t) => {
   const f = setup(t);
-  const verified = moved(f, [['other.cjs', 'wallet/other.cjs']], { since: true });
+  const verified = moved(f, [['other.cjs', 'wallet/other.cjs']], { since: true, accept: f.acceptedPast });
   assert.equal(verified.code, 2, verified.out);
   assert.deepEqual(verified.data.outside, ['other.cjs']);
 

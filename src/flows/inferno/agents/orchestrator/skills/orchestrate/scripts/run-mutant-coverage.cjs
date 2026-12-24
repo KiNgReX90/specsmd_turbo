@@ -6,7 +6,8 @@
  *
  * The item's manifest decides by its test paths. An item with any test path owes, for every
  * criterion, a caught mutant or a checked pin that names it, whatever language the tests are in:
- * the batch mutate builds every Rust mutant of a review once. An item with no test path owes none.
+ * the batch mutate builds every Rust mutant of a review once. An item with no test path owes none, but
+ * for a criterion whose mutant nothing judged or its review withdrew (run-review-aside.cjs): neither closes a gap.
  * A mutant counts from the item's own review or from the intent review, and only when it reads
  * caught yes, so an entry the batch gave no verdict never counts. A proposal an item review
  * recorded without `caught` never ran: the intent review's record runs it (run-review-mutants.cjs).
@@ -167,6 +168,7 @@ function itemProofs(tree, intentId, ids, config) {
       tested: tests.length > 0,
       unread: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'none'),
       tests,
+      withdrawn: recorded(tree, intentId, id, 'withdrawn'),
       mutants: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes')
         .map((entry) => ({ ...entry, ...where(entry) })).filter((entry) => !entry.why),
       pins: recorded(tree, intentId, id, 'pins').filter((pin) => pinProblem(tree, pin, { item: id, tests }) === null),
@@ -239,8 +241,8 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
       if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate, item.under);
       return kind(index) === null ? '' : marked(index);
     };
-    // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged.
-    const asked = (index) => item.tested || (item.unread || []).some((entry) => names(entry, item, index, true)) ||
+    // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged, or that was withdrawn.
+    const asked = (index) => item.tested || [...(item.unread || []), ...(item.withdrawn || [])].some((entry) => names(entry, item, index, true)) ||
       intentMutants.some((entry) => entry.caught !== 'yes' && names(entry, item, index, false));
     const owed = item.criteria
       .map((text, index) => (!asked(index) || gated(index) || proven(index) || named(index) ? null : `${index + 1} "${text}"${why(index)}`))

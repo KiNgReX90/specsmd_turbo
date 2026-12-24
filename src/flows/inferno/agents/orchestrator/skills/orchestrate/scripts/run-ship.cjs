@@ -17,6 +17,7 @@
  * Both end with the host's `verification.ship_cleanup`, when set: one command run from the primary
  * checkout once the tree and branch are gone. Its failure prints a line and never undoes the ship.
  * Without it, the branch's cache folder outlives the ship, and one line names it and the key.
+ * The tree's dispatch records go with the tree, whatever the host set (run-dispatch-cleanup.cjs).
  *
  * With `verification.ship_runs`, a fold that brought in only the paths that key names is answered here:
  * ship runs the finalize commands it left without a proof before the merge (run-ship-runs.cjs).
@@ -49,6 +50,8 @@ const gates = require('./run-config-gates.cjs');
 const { asideLines } = require('./run-review-aside.cjs');
 const { owedLine } = require('./run-after-ship.cjs');
 const { removeCopies } = require('./run-review-copy.cjs');
+const { dispatchDirectory } = require('./run-snapshot.cjs');
+const { removeRecords } = require('./run-dispatch-cleanup.cjs');
 
 const { mergeSlot } = gates;
 const slot = require('./run-slot.cjs');
@@ -175,8 +178,8 @@ function ship(intentId, options) {
 }
 
 /**
- * Stop the processes the run registered in the worktree, remove it, delete its branch, then run
- * the host's ship cleanup when one is set. A process that merely sits in the tree is never
+ * Stop the processes the run registered in the worktree, remove it, delete its branch and its
+ * dispatch records, then run the host's ship cleanup when one is set. A process that merely sits in the tree is never
  * signalled; see run-processes.cjs. `left` names what a failure leaves owed. Returns the
  * cleanup's `{ code, log }`, or null without one; then a branch cache folder that still stands is
  * named, since nothing else would ever remove it.
@@ -189,10 +192,13 @@ function removeWorktree(primary, tree, branch, out, left, options, command) {
   const killed = stopOwnedProcesses(loadOwnership(tree), options.processTransport);
   if (killed.length > 0) out.push(`stopped ${killed.length} process(es) in the worktree`);
   out.push(...removeCopies(tree));
+  // Named by the tree's real path, which is gone with the tree.
+  const records = dispatchDirectory(tree);
   lib.git(primary, ['worktree', 'remove', tree]);
   left.shift();
   lib.git(primary, ['branch', '-d', branch]);
   left.shift();
+  out.push(...removeRecords(primary, tree, records));
   if (!command) {
     const folder = branchDir(primary, branch);
     if (fs.existsSync(folder)) out.push(`left ${folder}: set verification.ship_cleanup to remove it`);

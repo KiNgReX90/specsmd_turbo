@@ -15,7 +15,7 @@ const test = require('node:test');
 
 const { proofPath, readItemProof } = require('./run-item-proof.cjs');
 const { writeFile } = require('./test-write.cjs');
-const { HOST, JOURNEY, PATHS, configure, review, setup, work } = require('./run-real-app-prove-fixture.cjs');
+const { HOST, ITEMS, JOURNEY, PATHS, configure, review, setup, work } = require('./run-real-app-prove-fixture.cjs');
 
 /** `text` as a regex reads it literally. */
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
@@ -275,4 +275,84 @@ test('the prove gets the commit the item\'s work starts from as INFERNO_SINCE: i
   f.write('integration/a.journey.mjs', "await open('list');\n");
   assert.equal(f.verify('a', '--since', 'HEAD~1').code, 0);
   assert.equal(handed().at(-1), f.git('rev-parse', 'HEAD~1'), 'a full sha, whatever the ref is called');
+});
+
+test('a path outside the signed dispatch stops the prove, and one prove walks after its grant', (t) => {
+  const f = setup(t, HOST);
+  configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
+  work(f, { ...JOURNEY, 'b-new.cjs': 'module.exports = 1;\n' }, { land: false, accept: f.acceptedPast });
+  const first = f.verify('a');
+  assert.equal(first.code, 2, first.out);
+  assert.deepEqual(first.data.outside, ['b-new.cjs']);
+  assert.equal(f.ran(), null, 'no prove walks on a proof its ownership check voided');
+  assert.match(f.human('verify-item', 'a', '--tree', f.root).out, /^SKIP real_app\.prove: b-new\.cjs lies outside/m);
+  const route = f.start('--item', 'a');
+  const granted = f.call('grant', route, '--path', 'b-new.cjs', '--tree', f.root);
+  assert.equal(granted.code, 0, granted.out);
+  f.accepted(route, []);
+  const second = f.verify('a');
+  assert.equal(second.code, 0, second.out);
+  assert.equal(f.ran(), 'integration/a.journey.mjs\n', 'one prove');
+});
+
+test('under --since a grant reads outside, so the prove walks and the review goes out on that proof', (t) => {
+  const f = setup(t, HOST);
+  configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
+  const base = f.git('rev-parse', 'HEAD').toString().trim();
+  const one = f.start('--item', 'a');
+  const files = { ...JOURNEY, 'b-new.cjs': 'module.exports = 1;\n' };
+  for (const [file, body] of Object.entries(files)) f.write(file, body);
+  assert.equal(f.call('grant', one, '--path', 'b-new.cjs', '--tree', f.root).code, 0);
+  f.accepted(one, Object.keys(files));
+  f.land(...Object.keys(files));
+  const result = f.verify('a', '--since', base);
+  assert.equal(result.code, 2, result.out);
+  assert.deepEqual(result.data.outside, ['b-new.cjs']);
+  const printed = review(f);
+  assert.doesNotMatch(printed.out, /verify-item owed/, printed.out);
+  assert.match(printed.out, /review owed for a/);
+  assert.equal(f.ran(), 'integration/a.journey.mjs\n');
+});
+
+test('a switched-off line alone does not stop the prove', (t) => {
+  const f = setup(t, HOST);
+  configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
+  work(f, { 'integration/a.test.mjs': "test('needs a display', { skip: await noDisplay() }, async () => {});\n" });
+  const result = f.verify('a');
+  assert.equal(result.code, 2, result.out);
+  assert.equal(result.data.tests_changed.switched_off.length, 1);
+  assert.equal(f.ran(), 'integration/a.test.mjs\n');
+});
+
+test('a path no dispatch claims does not stop the prove, since no grant clears it', (t) => {
+  const f = setup(t, HOST);
+  configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
+  work(f, JOURNEY);
+  f.write('other.cjs', 'by hand\n');
+  f.land('other.cjs');
+  const result = f.verify('a');
+  assert.equal(result.code, 2, result.out);
+  assert.deepEqual(result.data.outside, ['other.cjs']);
+  assert.equal(f.ran(), 'integration/a.journey.mjs\n');
+  assert.match(review(f).out, /review owed for a/);
+});
+
+test('a failed check stops the prove too, a diff with no journey prints no line, and a red under --since walks as before', (t) => {
+  const f = setup(t, HOST, { ...ITEMS, a: { ...ITEMS.a, check: 'grep -q ready a.cjs' } });
+  configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
+  const base = f.git('rev-parse', 'HEAD');
+  work(f, { 'a.cjs': 'module.exports = 2;\n' });
+  assert.doesNotMatch(f.human('verify-item', 'a', '--tree', f.root).out, /real_app\.prove/);
+  assert.equal(readItemProof(f.root, 'alpha', 'a').real_app, null);
+  work(f, JOURNEY);
+  const red = f.human('verify-item', 'a', '--tree', f.root);
+  assert.equal(red.code, 2, red.out);
+  assert.match(red.out, /^SKIP real_app\.prove: the check of a failed, so this proof is red whatever the prove says$/m);
+  assert.equal(f.ran(), null);
+  assert.ok(!('real_app' in readItemProof(f.root, 'alpha', 'a')));
+  assert.equal(f.verify('a', '--since', base).code, 2);
+  assert.equal(f.ran(), 'integration/a.journey.mjs\n');
+  work(f, { 'a.cjs': 'ready\n' });
+  assert.equal(f.verify('a').code, 0);
+  assert.equal(readItemProof(f.root, 'alpha', 'a').real_app.exit, 0);
 });

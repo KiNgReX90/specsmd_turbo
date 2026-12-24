@@ -131,14 +131,11 @@ function itemScanCall(tree, id, collect = false) {
 }
 
 /**
- * The oracle ask of a cross-check finding still open after both fix rounds: complexity high
- * earlier by the rubric, the impact the asker grades. The plan's intent is the positional one,
- * so the call carries no other.
+ * The oracle ask of a cross-check finding still open after both fix rounds. The plan's intent is
+ * the positional one, so the call carries no other.
  */
 function planOracleCall(tree, plan) {
-  const complexity = '"high earlier: <GAP id> stayed open through both fix rounds of the cross-check"';
-  return `${RUNNER} dispatch-log ${plan} --tier oracle --impact "<grade>: <line>" --complexity ${complexity} --tree ${tree}` +
-    flag('config', called.config);
+  return `${RUNNER} dispatch-log ${plan} --tier oracle --tree ${tree}${flag('config', called.config)}`;
 }
 
 /**
@@ -150,6 +147,10 @@ function chainDispatchCall(tree, intent, ids, builder = true) {
   return `${RUNNER} dispatch-log ${intent} --items ${ids.join(',')} ${builder ? '--tier <tier> --agent <agent>' : '--no-builder'} --tree ${tree}` +
     flag('config', called.config);
 }
+
+/** The dispatch-log of item `id` for the builder `agent` of `tier`, for a site that knows them; of the intent the site names, as above. */
+const itemDispatchCall = (tree, intent, id, tier, agent) =>
+  `${RUNNER} dispatch-log ${intent} --item ${id} --tier ${tier} --agent ${agent} --tree ${tree}${flag('config', called.config)}`;
 
 /** The real-app check over a review's range, read from the item's own paths when one is named. */
 const realAppCall = (tree, range, id = null) => runCall('real-app', tree, null, ['--range', range, ...(id ? ['--item', id] : [])]);
@@ -171,8 +172,11 @@ const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
 const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>') => runCall('accept-dispatch', tree, null,
   [id, '--changed-paths', shellWord(changed)]);
 
+/** One path for a POSIX shell: as it is when no character of it needs a quote. */
+const shellPath = (file) => (/^[\w@%+=:,./-]+$/.test(file) ? file : shellWord(file));
+
 /** Add `file` to the ownership of the running dispatch `id`. */
-const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', /^[\w@%+=:,./-]+$/.test(file) ? file : shellWord(file)]);
+const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', shellPath(file)]);
 
 /**
  * A merge slot call for a holder by the runner's own path, for a driver that holds its own
@@ -206,6 +210,8 @@ module.exports = {
   grantCall,
   haltNotesCall,
   integrateCauseCall,
+  itemDispatchCall,
   recordStartCall,
   recordWaitCall,
+  shellPath,
 };

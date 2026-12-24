@@ -31,7 +31,7 @@ const { batch } = require('./run-mutate-batch.cjs');
 const { committedFile, readBatch } = require('./run-mutate-entries.cjs');
 const { journalPath } = require('./run-mutate-journal.cjs');
 const { notices, reviewedBy } = require('./run-mutate-left.cjs');
-const { sealOf } = require('./run-mutate-seal.cjs');
+const { resealed, sealCheck, sealOf } = require('./run-mutate-seal.cjs');
 const { MUTANT_KEYS, bad, isMap } = require('./run-review-file.cjs');
 const { refuseBusy } = require('./run-busy.cjs');
 
@@ -100,8 +100,19 @@ function batchFile(tree, entries) {
   return file;
 }
 
-/** Hold each proposal to the batch's own checks before anything runs; a bad one goes back to the reviewer. */
-function checkTargets(tree, rel, proposals) {
+/** Refuse the first of `entries` that breaks a sealed file on that seal's own check; `named` says which entry it is. */
+function refuseSealChecks(rel, config, entries, named) {
+  entries.forEach((entry, index) => {
+    const why = sealCheck(config, entry.file, entry.test);
+    if (why) throw bad(rel, `mutants ${named(entry, index)} ${why}`);
+  });
+}
+
+/**
+ * Hold each proposal to the batch's own checks before anything runs, and to the seals of the config
+ * the record runs on, `configFile`; a bad one goes back to the reviewer.
+ */
+function checkTargets(tree, rel, proposals, configFile) {
   if (proposals.length === 0) return;
   const file = batchFile(tree, proposals);
   try {
@@ -112,6 +123,7 @@ function checkTargets(tree, rel, proposals) {
   } finally {
     fs.rmSync(file, { force: true });
   }
+  refuseSealChecks(rel, lib.readConfig(tree, configFile), proposals, (entry, index) => `entry ${index + 1}`);
 }
 
 function occurrences(line, find) {
@@ -174,13 +186,16 @@ const verdictOf = (row) => (row.caught === null ? { caught: 'none', why: row.why
  * nothing runs and each entry loses any verdict it had, so it reads owed. Returns `{ busy }` or
  * `{ ran, builds, warned }`, `warned` the lines on paths another item's work may have moved. A
  * batch that could not put back a file of its own, or that stopped before every entry had its
- * run, records nothing: it throws.
+ * run, records nothing: it throws, and so does an entry given another test, its first kept as `was`,
+ * that is the check of the seal its file lies under.
  */
 async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhere }) {
   const clear = (entry) => {
     delete entry.caught;
     delete entry.why;
   };
+  const config = toRun.length > 0 ? lib.readConfig(tree, configFile) : {};
+  refuseSealChecks(rel, config, toRun.filter((entry) => entry.was !== undefined), (entry) => `entry for ${entry.criterion}, given another test,`);
   const state = toRun.length > 0 ? busy(tree, signs.map((file) => file.split(path.sep).join('/'))) : { pending: [] };
   if (state.why) {
     toRun.forEach(clear);
@@ -225,20 +240,25 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
   // test found no command, or the host lost its session or refused its run (`unrun`).
   runnable.forEach((entry, index) => {
     const row = payload.entries[index];
-    if (!row.skipped && !row.unrun) return Object.assign(entry, verdictOf(row), { ran: true });
+    if (!row.skipped && !row.unrun) return Object.assign(entry, verdictOf(row), { ran: true, resealed: resealed(config, entry.file) });
     clear(entry);
     return Object.assign(entry, { skipped: row.why, unrun: row.unrun });
   });
-  return { ran: runnable.length, builds: payload.builds, warned: notices(payload) };
+  return { ran: runnable.length, builds: payload.builds, warned: [...(payload.notes || []), ...notices(payload)] };
 }
 
 const listed = (items) => items.slice(0, 5).join(', ') + (items.length > 5 ? ` and ${items.length - 5} more` : '');
 
-/** The lines that say what a run did, at most one per entry without a verdict. */
-function ranLines(result, entries, owes) {
+/**
+ * The lines that say what a run did, at most one per entry without a verdict. An entry that never ran is owed to the
+ * intent review; in an `item`'s record its next record comes first, so its delta reviewer can still give it another test.
+ */
+function ranLines(result, entries, owes, item = false) {
+  const first = (them) => (item ? ` only once this item records no more: its next record runs ${them}` : '');
   if (result.busy) {
     const count = entries.filter((entry) => entry.caught === undefined && entry.find !== undefined).length;
-    return [`no mutant ran: ${result.busy}, so ${count} ${count === 1 ? 'proposal stays' : 'proposals stay'} owed to the intent review`];
+    return [`no mutant ran: ${result.busy}, so ${count} ${count === 1 ? 'proposal stays' : 'proposals stay'} owed to the intent review` +
+      first(count === 1 ? 'it' : 'them')];
   }
   const tried = entries.filter((entry) => entry.tried);
   const count = (caught) => tried.filter((entry) => entry.caught === caught).length;
@@ -247,7 +267,7 @@ function ranLines(result, entries, owes) {
   for (const entry of tried.filter((item) => item.caught === 'none')) {
     out.push(`MUTANT ${entry.criterion} no verdict: ${entry.why}; ${owes(entry)}`);
   }
-  for (const entry of tried.filter((item) => item.skipped)) out.push(`MUTANT ${entry.criterion} ${entry.skipped}, so it stays owed to the intent review`);
+  for (const entry of tried.filter((item) => item.skipped)) out.push(`MUTANT ${entry.criterion} ${entry.skipped}, so it stays owed to the intent review${first('it')}`);
   return [...out, ...(result.warned || [])];
 }
 
@@ -258,8 +278,10 @@ function survivorFinding(entry, extra = {}) {
     file: entry.file,
     line: String(entry.line),
     evidence: `the runner broke ${entry.file}:${entry.line} from \`${entry.find}\` to \`${entry.replace}\`, and \`${entry.test}\` ` +
-      `stayed green, so criterion ${entry.criterion} is not really covered`,
-    fix: 'make that test turn red on that change; leave the production line as it is',
+      `stayed green, so criterion ${entry.criterion} is not really covered` +
+      (entry.resealed ? '; the file is sealed and was resealed before the test, so a test that only checks the seal stays green' : ''),
+    fix: 'make that test turn red on that change; leave the production line as it is. When a renamed or moved case turns red on it ' +
+      'already, name that case: the next review gives the mutant that test',
     severity: 'major',
     ...extra,
     mutant: entry.criterion,
