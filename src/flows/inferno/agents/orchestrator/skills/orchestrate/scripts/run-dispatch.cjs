@@ -69,10 +69,15 @@ function currentFile(tree, intent, item) {
 }
 const itemsOf = (record) => record.assignment.items;
 
-function saveDispatch(tree, record) {
+/** `record` signed for this process alone: what a dispatch would read as, before anything is written. */
+function signedCopy(tree, record) {
   const body = { ...record };
   delete body.signature;
-  const signed = { ...body, signature: signature(body, key(tree, true)) };
+  return { ...body, signature: signature(body, key(tree, true)) };
+}
+
+function saveDispatch(tree, record) {
+  const signed = signedCopy(tree, record);
   const files = [recordFile(tree, record.dispatchId), ...itemsOf(record).map((item) => currentFile(tree, record.assignment.intent, item))];
   for (const file of files) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -285,5 +290,6 @@ module.exports = {
   recordDispatch,
   recordFile,
   saveDispatch,
+  signedCopy,
   validateDispatch,
 };

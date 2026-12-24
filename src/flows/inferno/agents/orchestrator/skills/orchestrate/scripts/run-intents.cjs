@@ -29,6 +29,7 @@ const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
 const { builderOf, ownsOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
 const { acceptDoor, refuseUndispatched } = require('./run-dispatch-doors.cjs');
+const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -358,7 +359,9 @@ function dispatchLog(intentId, options) {
   const plan = dispatch.planned(tree, intentId, items, editable, owns);
   if (options.no_builder) refuseNoBuilder(tree, items, plan);
   refuseOverlap(tree, intentId, items, plan);
-  refuseUndispatched(tree, items, plan, foldBase(tree, options));
+  const base = foldBase(tree, options);
+  refuseUndispatched(tree, items, plan, base);
+  if (!options.accept_outside) refuseBroughtOutside(tree, intentId, items, plan, editable, base);
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
   const standards = standardsFor(tree, editable, { config: options.config }).map((file) => `standards ${file}`);
   const record = dispatch.recordDispatch(tree, {

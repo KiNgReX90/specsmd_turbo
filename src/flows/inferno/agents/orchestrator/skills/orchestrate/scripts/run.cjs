@@ -92,7 +92,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs teardown --tree <dir> [--base <branch>] [--config <file>] remove a worktree and branch the base already holds
   node run.cjs register-process <pid> --tree <dir> --run-id <id> let teardown stop a process the run launched in the tree
   node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--owns <a,b>] [--tree <dir>] record the builder's baseline, print its dispatch id
-  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
+  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--accept-outside] [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
   node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] --impact <grade> --complexity <grade> [--blocked <dispatch-id>] [--tree <dir>] route and log an oracle ask, print its route, model and dispatch id
   node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--tree <dir>] freeze the result it reported
   node run.cjs grant <dispatch-id> --path <file> [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator
@@ -122,6 +122,7 @@ Options
   --items <a,b>     integrate, verify-item and dispatch-log: the batched chain, treated as one unit
   --impact <grade>  dispatch-log --tier oracle: "high <clause>: <rubric line>" or "low: <rubric line>", as is --complexity
   --owns <a,b>      dispatch-log: the files this builder edits, of those its items own; the dispatch owns these alone
+  --accept-outside  dispatch-log: sign a join also when it reads a path outside that none of its items does on its own
   --blocked <id>    dispatch-log --tier oracle: the normal oracle that returned blocked, asked once more on the hard route
   --intent <id>     verify-item, integrate, review and probes: the intent owning the item, when the id is ambiguous;
                     scan, review, gate and green: the intent a tree on no intent branch builds
@@ -201,6 +202,7 @@ const FLAGS = new Set([
   '--json', '--detach', '--wait', '--force', '--collect', '--accept', '--accept-intermittent', '--take', '--renew', '--release', '--lanes-only', '--supersede',
   '--job',
   '--no-builder',
+  '--accept-outside',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */
 const REPEATED = new Set(['--test']);

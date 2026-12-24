@@ -66,8 +66,9 @@ function newlyHidden(tree, before, now) {
 }
 
 /**
- * The item's claimed paths outside its ownership, and the changes since its first baseline that
- * no dispatch claims (run-peers.cjs), as `unreported` when owned by the spec and the record and
+ * The history `own` of the accepted `record` read against the tree as `snapshot` holds it: its
+ * claimed paths outside its ownership, and the changes since its first baseline that no dispatch
+ * claims (run-peers.cjs), as `unreported` when owned by the spec and the record and
  * as `outside` otherwise; `flagged` holds those changes alone, by path. A change a fold of `options.base`
  * made is the base's. Any other commit since the baseline, a sibling's landing or a
  * builder's own, counts like an uncommitted change, at a path a fold changed too. `options.open`
@@ -77,23 +78,10 @@ function newlyHidden(tree, before, now) {
  * `siblings` names those commits, and the sibling's run after the accept is no overlap at that
  * path. Nor is a run integrated before the item took the path (`integratedBefore` there).
  * `between` are the changes nobody claims between two of the item's attempts, which are no work of
- * the item, and `lines` what clears a path outside it (run-outside.cjs).
+ * the item, and `peers` the accepted records it was read against.
  */
-function verifyDispatch(tree, record, specEditable, options = {}) {
-  dispatch.validateDispatch(tree, record);
+function readHistory(tree, record, own, specEditable, snapshot, options) {
   const editable = [...specEditable, ...inherited([record]).map((entry) => entry.path)];
-  const own = dispatch.effective(tree, record);
-  for (const entry of own.members.filter((member) => member.phase === 'accepted')) {
-    const patch = dispatch.snapshotDelta(entry.beforeSnapshot, entry.acceptedSnapshot);
-    const missing = dispatch.claimedPaths(entry).filter((file) => !patch.includes(file));
-    if (missing.length > 0) throw refuse(`accepted paths have no dispatch patch: ${missing.join(', ')}`);
-  }
-  const snapshot = { ...dispatch.captureSnapshot(tree), seq: Infinity };
-  const hidden = newlyHidden(tree, own.before, snapshot);
-  if (hidden.length > 0) {
-    throw refuse(`${dispatch.excludeFile(tree)} hides ${hidden.slice(0, 5).join(', ')}, new or changed since the dispatch baseline: ` +
-      'make it visible to git, then verify again');
-  }
   const siblings = [];
   const moved = [];
   for (const file of own.claimed) {
@@ -109,25 +97,39 @@ function verifyDispatch(tree, record, specEditable, options = {}) {
   const excused = (run, file) => after(run, file) || integratedBefore(tree, own, run, file);
   const folded = foldReader(tree, options.base);
   const peers = options.peers || dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
-  const open = options.open || [];
-  const { flagged, between } = unexplainedChanges(tree, own, editable, peers, snapshot, folded, open, excused);
+  const { flagged, between } = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], excused);
   const beyond = claimedBeyond(tree, own);
   const outside = own.claimed.filter((file) => beyond.includes(file) || !lib.ownedBy(file, editable, tree));
   const held = (file) => own.members.some((member) => lib.ownedBy(file, member.assignment.ownership.editable, tree));
   const unreported = [];
   for (const file of flagged.keys()) (lib.ownedBy(file, editable, tree) && held(file) ? unreported : outside).push(file);
+  return { outside: [...new Set(outside)].sort(), unreported: unreported.sort(), flagged, between: [...between].sort(), siblings, peers };
+}
+
+/** An item's accepted record read by `readHistory` against the tree now, with what clears each path outside it as `lines` (run-outside.cjs). */
+function verifyDispatch(tree, record, specEditable, options = {}) {
+  dispatch.validateDispatch(tree, record);
+  const own = dispatch.effective(tree, record);
+  for (const entry of own.members.filter((member) => member.phase === 'accepted')) {
+    const patch = dispatch.snapshotDelta(entry.beforeSnapshot, entry.acceptedSnapshot);
+    const missing = dispatch.claimedPaths(entry).filter((file) => !patch.includes(file));
+    if (missing.length > 0) throw refuse(`accepted paths have no dispatch patch: ${missing.join(', ')}`);
+  }
+  const snapshot = { ...dispatch.captureSnapshot(tree), seq: Infinity };
+  const hidden = newlyHidden(tree, own.before, snapshot);
+  if (hidden.length > 0) {
+    throw refuse(`${dispatch.excludeFile(tree)} hides ${hidden.slice(0, 5).join(', ')}, new or changed since the dispatch baseline: ` +
+      'make it visible to git, then verify again');
+  }
+  const read = readHistory(tree, record, own, specEditable, snapshot, options);
   return {
     since: own.before.head_sha,
     seq: own.before.seq,
     head_sha: record.acceptedSnapshot.head_sha,
     dispatch_id: record.dispatchId,
     changed: own.claimed,
-    outside: [...new Set(outside)].sort(),
-    unreported: unreported.sort(),
-    flagged,
-    between: [...between].sort(),
-    siblings,
-    lines: outsideLines(tree, own, [...new Set(outside)].sort(), flagged, { peers, open, now: snapshot }),
+    ...read,
+    lines: outsideLines(tree, own, read.outside, read.flagged, { peers: read.peers, open: options.open || [], now: snapshot }),
   };
 }
 
@@ -238,4 +240,4 @@ function attribute(tree, items, options) {
   return { since: first.since, outside: [...outside].sort(), unreported: [...unreported].sort(), attributed, lines };
 }
 
-module.exports = { attribute, openDispatches, verifyDispatch };
+module.exports = { attribute, editableOf, mayExplain, openDispatches, readHistory, verifyDispatch };
