@@ -20,7 +20,7 @@ process.stdout.write(recordDispatch(tree, { intent: 'alpha', items, dispatch_id:
 
 /** Each runner call a line prints, in order: the words after `run.cjs`, up to the clause after the call. */
 function printedCalls(text) {
-  return [...text.matchAll(/run\.cjs (.+?)(?=; |, or |$)/gm)].map((match) => match[1]);
+  return [...text.matchAll(/run\.cjs (.+?)(?=; |, or |, then |$)/gm)].map((match) => match[1]);
 }
 
 function git(root, ...args) {

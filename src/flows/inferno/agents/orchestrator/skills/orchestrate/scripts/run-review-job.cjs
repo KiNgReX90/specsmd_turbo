@@ -67,9 +67,9 @@ function refuseRacing(tree) {
     `wait for it: ${recordWaitCall(tree, job.item)}`, 'RECORD_RUNNING');
 }
 
-/** run.cjs refuses each call a record job keeps out of its tree before it starts; a --wait only waits. */
+/** run.cjs refuses each call a record job keeps out of its tree before it starts; a --wait only waits, and a step's own job refuses in its result. */
 function keepOut(command, options) {
-  if (KEPT_OUT.has(command) && !options.wait) refuseRacing(treeOf(options));
+  if (KEPT_OUT.has(command) && !options.wait && !options.job) refuseRacing(treeOf(options));
 }
 
 const foreground = (options) => (options.item ? review(options) : reviewIntent(options));
@@ -165,4 +165,4 @@ function reviewCall(options) {
   return foreground(options);
 }
 
-module.exports = { keepOut, reviewCall };
+module.exports = { keepOut, refuseRacing, reviewCall };

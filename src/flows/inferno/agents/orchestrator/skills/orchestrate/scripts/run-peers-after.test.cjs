@@ -168,10 +168,11 @@ test('the overlap refusal prints the calls that join both chains, and run as pri
   const held = f.verify('r2');
   assert.equal(held.code, 2, held.out);
   assert.match(held.out, new RegExp(`overlaps at shared\\.cjs with dispatch ${beside}: [^\\n]*joins the two histories, so the items are one chain from then on`));
-  const [join, accept, again, ...more] = printedCalls(held.out);
+  const [join, accept, again, ends, ...more] = printedCalls(held.out);
   assert.equal(join, `dispatch-log alpha --items r2,r1,l1,l2 --tier <tier> --agent <agent> --tree ${f.root}`);
   assert.equal(accept, `accept-dispatch <dispatch_id> --changed-paths '[]' --tree ${f.root}`);
-  assert.equal(again, `verify-item --items r2,r1 --tree ${f.root}`);
+  assert.equal(again, `verify-item --items r2,r1 --detach --tree ${f.root}`);
+  assert.equal(ends, `verify-item --items r2,r1 --wait --tree ${f.root}`);
   assert.deepEqual(more, []);
 
   const joined = f.asPrinted(join.replace('<tier>', 'strong').replace('<agent>', 'builder'));
@@ -179,7 +180,9 @@ test('the overlap refusal prints the calls that join both chains, and run as pri
   assert.equal(joined.data.log, path.join(f.cache, 'specsmd-inferno', path.basename(f.root), 'dispatch', 'alpha.log'));
   const closed = f.asPrinted(accept.replace('<dispatch_id>', joined.data.dispatch_id));
   assert.equal(closed.code, 0, closed.out);
-  const cleared = f.asPrinted(again);
+  const begun = f.asPrinted(again);
+  assert.equal(begun.code, 0, begun.out);
+  const cleared = f.asPrinted(ends);
   assert.equal(cleared.code, 0, cleared.out);
   assert.deepEqual([cleared.data.outside, cleared.data.unreported], [[], []]);
   assert.deepEqual(cleared.data.dispatches[0].granted, ['other.cjs']);

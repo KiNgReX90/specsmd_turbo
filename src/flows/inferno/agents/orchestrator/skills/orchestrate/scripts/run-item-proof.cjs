@@ -73,6 +73,7 @@ const { runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { verifyItemCall } = require('./run-call.cjs');
+const { PREFLIGHT } = require('./run-jobs.cjs');
 const { movedPaths, namePaths, readTree, rewriteLine } = require('./run-tree-read.cjs');
 const { rewritesOf } = require('./run-config-gates.cjs');
 
@@ -382,6 +383,7 @@ function verifyItem(itemId, options) {
   const attributed = attribution ? attribution.attributed : [];
   if (attribution) out.push(...attribution.lines);
   let failed = outside.length > 0;
+  if (options[PREFLIGHT]) return { exit: 0, payload: null, out: [] };
   const checks = [];
   const commands = [];
   // Each check runs where the host's verification.run sends it, or here without the key (run-item-check.cjs).
