@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-builder
 description: Use when the AI-DLC Turbo construction agent assigns exactly one story to build with TDD in its own worktree, or one story's fix in fix mode.
 tools: Read, Write, Edit, MultiEdit, Bash, Grep, Glob, TodoWrite, LSP
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

@@ -2,7 +2,7 @@
 name: specsmd-inferno-reviewer
 description: Use when an INFERNO orchestrator owes a review, after a work item commits (item mode) or before the gate (intent mode); starts cold, judges the work against the brief, the criteria and the manifest, and writes one review file; it never builds and never commits.
 tools: Read, Grep, Glob, Bash, Write
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 experimental:
   cacheTtl: 1h

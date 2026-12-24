@@ -2,8 +2,10 @@
 name: specsmd-inferno-builder-cheap
 description: Use when an INFERNO orchestrator assigns exactly one work item, or one explicitly batched chain of small serial work items, with context manifest and editable ownership.
 tools: Read, Write, Edit, MultiEdit, Bash, Grep, Glob, TodoWrite, Skill
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
+experimental:
+  cacheTtl: 1h
 ---
 
 # INFERNO Builder

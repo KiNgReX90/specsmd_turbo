@@ -68,7 +68,7 @@ describe('inferno quality reviewer', () => {
   // verification key a host sets beside the other verification commands.
   it('both config examples name the quality reviewer role and the lint key', () => {
     const claude = readFileSync(path.join(INFERNO, 'agents/orchestrator/config.example.yaml'), 'utf8');
-    expect(claude).toMatch(/^#\s+reviewer-quality:\s*\{model:\s*claude-opus-5-5, effort:\s*high\}/m);
+    expect(claude).toMatch(/^#\s+reviewer-quality:\s*\{model:\s*claude-opus-5-6, effort:\s*high\}/m);
     expect(claude).toMatch(/^\s*#?\s*lint:\s+#/m);
     const codex = readFileSync(path.join(INFERNO, 'codex/skills/specsmd-inferno-config/references/procedure.md'), 'utf8');
     expect(codex).toMatch(/^ {2}reviewer_quality:\n {4}agent: specsmd_inferno_reviewer_quality$/m);

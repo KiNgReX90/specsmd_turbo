@@ -131,17 +131,17 @@ codex_pin() {
     note "FAIL Codex $1 is not on $2 at $3: $(grep -E '^(model|model_reasoning_effort) =' "$file" | tr '\n' ' ')"; FAIL=1
   fi
 }
-claude_pin inferno-planner claude-opus-5-5 xhigh
-claude_pin inferno-builder claude-opus-5-5 high
-claude_pin inferno-builder-cheap claude-sonnet-5-5 high
-claude_pin inferno-builder-escalate claude-opus-5-5 xhigh
-claude_pin inferno-config claude-sonnet-5-5 high
+claude_pin inferno-planner claude-opus-5-6 xhigh
+claude_pin inferno-builder claude-opus-5-6 high
+claude_pin inferno-builder-cheap claude-sonnet-5-6 high
+claude_pin inferno-builder-escalate claude-opus-5-6 xhigh
+claude_pin inferno-config claude-sonnet-5-6 high
 # The oracle decides what a builder or the orchestrator would otherwise postpone,
 # so it is pinned to the frontier tier and never tiered down.
-claude_pin inferno-oracle claude-opus-5-5 xhigh
-claude_pin inferno-reviewer claude-opus-5-5 xhigh
-claude_pin inferno-reviewer-quality claude-opus-5-5 high
-claude_pin inferno-scanner claude-opus-5-5 high
+claude_pin inferno-oracle claude-opus-5-6 xhigh
+claude_pin inferno-reviewer claude-opus-5-6 xhigh
+claude_pin inferno-reviewer-quality claude-opus-5-6 high
+claude_pin inferno-scanner claude-opus-5-6 high
 codex_pin planner gpt-5.6-sol xhigh
 codex_pin builder_strong gpt-6.1-sol xhigh
 codex_pin builder_escalate gpt-6.1-sol xhigh

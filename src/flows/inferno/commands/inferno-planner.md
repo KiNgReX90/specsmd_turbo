@@ -2,7 +2,7 @@
 name: specsmd-inferno-planner
 description: Use when the user asks to capture, plan or decompose INFERNO intents. From one or more intent statements, or the doc that holds them, it writes the grounded briefs, work items and state.yaml entries, decides from the specs and the live code, returns what they leave open as an oracle block, and pauses for nobody.
 tools: Read, Write, Edit, Grep, Glob, Bash, TodoWrite
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 ---
 

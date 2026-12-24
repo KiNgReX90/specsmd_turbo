@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-reviewer
 description: Use when the AI-DLC Turbo construction agent asks for a fresh-eyes review of one built story through one lens (the story, the code's quality and safety, or the project's own rules), or a delta re-review of a fix.
 tools: Read, Grep, Glob, Bash, LSP
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

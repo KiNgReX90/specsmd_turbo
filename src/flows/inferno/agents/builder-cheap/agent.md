@@ -2,7 +2,7 @@
 name: inferno-builder-cheap-agent
 description: Low-cost single-work-item implementation specialist for low-complexity INFERNO orchestration.
 version: 2.7.0
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 ---
 

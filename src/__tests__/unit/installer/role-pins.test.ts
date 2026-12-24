@@ -47,8 +47,8 @@ function pins(rel: string) {
 
 // Subagents write the 5 minute cache by default. The roles that wait on a warm resume ask for 1 hour.
 // The quality reviewer reads a diff and writes one file, and 98% of its calls follow the last within five minutes.
-const CACHE_1H_ROLES = ['builder', 'builder-escalate', 'reviewer'];
-const CACHE_5M_ROLES = ['builder-cheap', 'config', 'oracle', 'planner', 'reviewer-quality', 'scanner'];
+const CACHE_1H_ROLES = ['builder', 'builder-cheap', 'builder-escalate', 'reviewer'];
+const CACHE_5M_ROLES = ['config', 'oracle', 'planner', 'reviewer-quality', 'scanner'];
 
 function cacheTtl(rel: string) {
   const fm = (readFileSync(rel, 'utf8').match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
@@ -80,21 +80,21 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
   it('installs the source defaults when the host config names no role', async () => {
     await installFlow('inferno', ['claude']);
     const expected: Record<string, [string, string]> = {
-      builder: ['claude-opus-5-5', 'high'],
-      'builder-cheap': ['claude-sonnet-5-5', 'high'],
-      config: ['claude-sonnet-5-5', 'high'],
-      oracle: ['claude-opus-5-5', 'xhigh'],
-      planner: ['claude-opus-5-5', 'xhigh'],
-      reviewer: ['claude-opus-5-5', 'xhigh'],
-      'reviewer-quality': ['claude-opus-5-5', 'high'],
-      scanner: ['claude-opus-5-5', 'high'],
+      builder: ['claude-opus-5-6', 'high'],
+      'builder-cheap': ['claude-sonnet-5-6', 'high'],
+      config: ['claude-sonnet-5-6', 'high'],
+      oracle: ['claude-opus-5-6', 'xhigh'],
+      planner: ['claude-opus-5-6', 'xhigh'],
+      reviewer: ['claude-opus-5-6', 'xhigh'],
+      'reviewer-quality': ['claude-opus-5-6', 'high'],
+      scanner: ['claude-opus-5-6', 'high'],
     };
     for (const [role, files] of Object.entries(CLAUDE_ROLE_FILES)) {
       for (const rel of files) expect(pins(rel), rel).toEqual(expected[role]);
     }
   });
 
-  it('asks for the 1 hour cache on the builder, builder-escalate and the contract reviewer only', async () => {
+  it('asks for the 1 hour cache on the builders and the contract reviewer only', async () => {
     await installFlow('inferno', ['claude']);
     for (const role of CACHE_1H_ROLES) for (const rel of installed(role)) expect(cacheTtl(rel), rel).toBe('1h');
     for (const role of CACHE_5M_ROLES) {
@@ -119,7 +119,7 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
     await installFlow('inferno', ['claude']);
 
     for (const rel of CLAUDE_ROLE_FILES.builder) expect(pins(rel), rel).toEqual(['claude-test-model', 'low']);
-    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(pins(rel), rel).toEqual(['claude-opus-5-5', 'xhigh']);
+    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(pins(rel), rel).toEqual(['claude-opus-5-6', 'xhigh']);
     const lock = readLock();
     for (const rel of CLAUDE_ROLE_FILES.builder) expect(lock.files[rel].sha256).toBe(sha256(readFileSync(rel)));
   });
@@ -131,7 +131,7 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
     await installFlow('inferno', ['claude', 'codex']);
 
     for (const rel of CLAUDE_ROLE_FILES['reviewer-quality']) expect(pins(rel), rel).toEqual(['claude-test-model', 'low']);
-    for (const rel of CLAUDE_ROLE_FILES.reviewer) expect(pins(rel), rel).toEqual(['claude-opus-5-5', 'xhigh']);
+    for (const rel of CLAUDE_ROLE_FILES.reviewer) expect(pins(rel), rel).toEqual(['claude-opus-5-6', 'xhigh']);
     expect(tomlPins('.codex/agents/specsmd_inferno_reviewer_quality.toml')).toEqual(['gpt-test-quality', 'high']);
     expect(tomlPins('.codex/agents/specsmd_inferno_reviewer.toml')).toEqual(['gpt-6.1-sol', 'xhigh']);
   });
@@ -140,7 +140,7 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
     write('.specs-inferno/config.yaml', 'roles:\n  oracle: {effort: max}\n  orchestrator: {model: claude-test-model}\n');
     await installFlow('inferno', ['claude']);
 
-    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(pins(rel), rel).toEqual(['claude-opus-5-5', 'max']);
+    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(pins(rel), rel).toEqual(['claude-opus-5-6', 'max']);
     expect(pins('.claude/commands/specsmd-inferno.md')).toEqual([undefined, undefined]);
     expect(pins('.specsmd/inferno/agents/orchestrator/agent.md')).toEqual([undefined, undefined]);
   });

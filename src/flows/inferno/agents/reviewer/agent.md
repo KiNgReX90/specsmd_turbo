@@ -2,7 +2,7 @@
 name: inferno-reviewer-agent
 description: Cold reviewer for INFERNO. Judges one work item or one whole intent against its brief and writes the review file run.cjs records; it never builds and never commits.
 version: 1.0.0
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 ---
 

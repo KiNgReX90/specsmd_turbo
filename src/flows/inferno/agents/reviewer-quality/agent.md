@@ -2,7 +2,7 @@
 name: inferno-reviewer-quality-agent
 description: Cold quality reviewer for INFERNO. Judges whether one work item's production code is correct, safe and well written beyond what its tests reach, and against the project's rule files that apply, and writes the review file run.cjs records; it never builds and never commits.
 version: 1.0.0
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

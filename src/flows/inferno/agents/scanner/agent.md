@@ -2,7 +2,7 @@
 name: inferno-scanner-agent
 description: Cold scanner for INFERNO. Answers one scan question over an intent's diff, or cross-checks its plan inside a budget, and writes the result file run.cjs collects; it never fixes and never commits.
 version: 1.0.0
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

@@ -256,27 +256,44 @@ describe('inferno flow', () => {
   });
 
   it.each([
-    ['commands/inferno-planner.md', 'claude-opus-5-5', 'xhigh'],
-    ['commands/inferno-builder.md', 'claude-opus-5-5', 'high'],
-    ['commands/inferno-builder-cheap.md', 'claude-sonnet-5-5', 'high'],
-    ['commands/inferno-builder-escalate.md', 'claude-opus-5-5', 'xhigh'],
-    ['commands/inferno-config.md', 'claude-sonnet-5-5', 'high'],
-    ['commands/inferno-oracle.md', 'claude-opus-5-5', 'xhigh'],
-    ['agents/planner/agent.md', 'claude-opus-5-5', 'xhigh'],
-    ['agents/builder/agent.md', 'claude-opus-5-5', 'high'],
-    ['agents/builder-cheap/agent.md', 'claude-sonnet-5-5', 'high'],
-    ['agents/builder-escalate/agent.md', 'claude-opus-5-5', 'xhigh'],
-    ['agents/oracle/agent.md', 'claude-opus-5-5', 'xhigh'],
-    ['commands/inferno-reviewer.md', 'claude-opus-5-5', 'xhigh'],
-    ['agents/reviewer/agent.md', 'claude-opus-5-5', 'xhigh'],
-    ['commands/inferno-reviewer-quality.md', 'claude-opus-5-5', 'high'],
-    ['agents/reviewer-quality/agent.md', 'claude-opus-5-5', 'high'],
-    ['commands/inferno-scanner.md', 'claude-opus-5-5', 'high'],
-    ['agents/scanner/agent.md', 'claude-opus-5-5', 'high'],
+    ['commands/inferno-planner.md', 'claude-opus-5-6', 'xhigh'],
+    ['commands/inferno-builder.md', 'claude-opus-5-6', 'high'],
+    ['commands/inferno-builder-cheap.md', 'claude-sonnet-5-6', 'high'],
+    ['commands/inferno-builder-escalate.md', 'claude-opus-5-6', 'xhigh'],
+    ['commands/inferno-config.md', 'claude-sonnet-5-6', 'high'],
+    ['commands/inferno-oracle.md', 'claude-opus-5-6', 'xhigh'],
+    ['agents/planner/agent.md', 'claude-opus-5-6', 'xhigh'],
+    ['agents/builder/agent.md', 'claude-opus-5-6', 'high'],
+    ['agents/builder-cheap/agent.md', 'claude-sonnet-5-6', 'high'],
+    ['agents/builder-escalate/agent.md', 'claude-opus-5-6', 'xhigh'],
+    ['agents/oracle/agent.md', 'claude-opus-5-6', 'xhigh'],
+    ['commands/inferno-reviewer.md', 'claude-opus-5-6', 'xhigh'],
+    ['agents/reviewer/agent.md', 'claude-opus-5-6', 'xhigh'],
+    ['commands/inferno-reviewer-quality.md', 'claude-opus-5-6', 'high'],
+    ['agents/reviewer-quality/agent.md', 'claude-opus-5-6', 'high'],
+    ['commands/inferno-scanner.md', 'claude-opus-5-6', 'high'],
+    ['agents/scanner/agent.md', 'claude-opus-5-6', 'high'],
   ])('%s pins model %s at effort %s', (rel, model, level) => {
     const fm = frontmatter(readFileSync(path.join(INFERNO, rel), 'utf8'));
     expect(fm).toMatch(new RegExp(`^model:\\s*${model}\\s*$`, 'm'));
     expect(fm).toMatch(new RegExp(`^effort:\\s*${level}\\s*$`, 'm'));
+  });
+
+  // A host's pin reaches a role's frontmatter alone, so a text left on an older model stays wrong there.
+  it.each([
+    ['Opus', 'claude-opus-5-6'],
+    ['Sonnet', 'claude-sonnet-5-6'],
+  ])('names one %s model, in every pin and in every text', (family, model) => {
+    const id = `claude-${family.toLowerCase()}-`;
+    const named = new RegExp(`${id}\\d+(?:-\\d+)*|${family} \\d+(?:\\.\\d+)*`, 'g');
+    const names = new Set<string>();
+    for (const file of readdirSync(INFERNO, { recursive: true, encoding: 'utf8' }) as string[]) {
+      if (!statSync(path.join(INFERNO, file)).isFile()) continue;
+      for (const [name] of readFileSync(path.join(INFERNO, file), 'utf8').matchAll(named)) {
+        names.add(name.replace(`${family} `, id).replace(/\./g, '-'));
+      }
+    }
+    expect([...names]).toEqual([model]);
   });
 
   // The orchestrator is the main thread: it inherits the session's model and
@@ -320,12 +337,12 @@ describe('inferno flow', () => {
       path.join(INFERNO, 'agents/orchestrator/config.example.yaml'),
       'utf8'
     );
-    expect(config).toMatch(/^\s*strong:\s*claude-opus-5-5\b/m);
-    expect(config).toMatch(/^\s*cheap:\s*claude-sonnet-5-5\b/m);
-    // Every scan and review runs on Opus 5.5, never on Sonnet (the owner's decision of 2026-10-25).
-    expect(config).toMatch(/^review:\s*\n\s*model:\s*claude-opus-5-5\b/m);
-    expect(config).toMatch(/^scan:\s*\n\s*model:\s*claude-opus-5-5\b/m);
-    expect(config).toMatch(/^#\s*scanner:\s*\{model:\s*claude-opus-5-5, effort:\s*high\}/m);
+    expect(config).toMatch(/^\s*strong:\s*claude-opus-5-6\b/m);
+    expect(config).toMatch(/^\s*cheap:\s*claude-sonnet-5-6\b/m);
+    // Every scan and review runs on Opus 5.6, never on Sonnet (the owner's decision of 2026-10-25).
+    expect(config).toMatch(/^review:\s*\n\s*model:\s*claude-opus-5-6\b/m);
+    expect(config).toMatch(/^scan:\s*\n\s*model:\s*claude-opus-5-6\b/m);
+    expect(config).toMatch(/^#\s*scanner:\s*\{model:\s*claude-opus-5-6, effort:\s*high\}/m);
     // No run dispatches a tester, so the example offers no tester tier.
     expect(config).not.toMatch(/^\s*tester(?:_high)?:/m);
     // The planner writes its own work items, so the scribe tier is gone.

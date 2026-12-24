@@ -2,7 +2,7 @@
 name: specsmd-inferno-reviewer-quality
 description: Use when an INFERNO orchestrator owes the quality review of a work item, beside the contract review, after the item commits; starts cold, judges whether the production code is correct, safe and well written beyond what its tests reach and against the project's rule files that apply, and writes one review file; it never builds and never commits.
 tools: Read, Grep, Glob, Bash, Write
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 
