@@ -94,6 +94,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const copy = reviewerCopy(tree, config, 'intent');
   return {
     exit: 3,
+    whole: true,
     payload: {
       ok: false, intent, owed: reasons, agent, model, range, previous, brief,
       specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, write: rel, copy: copy.dir,

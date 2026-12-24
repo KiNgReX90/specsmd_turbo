@@ -88,8 +88,8 @@ const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)],
 async function asJob(options) {
   try {
     busy.refuseRacing(treeOf(options));
-    const { exit, payload, out } = await foreground(options);
-    return jobResult({ exit, payload, out });
+    const { exit, payload, out, whole } = await foreground(options);
+    return jobResult({ exit, payload, out, whole });
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof TransitionError)) throw error;
     return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 } });
@@ -100,7 +100,7 @@ async function asJob(options) {
 function ended(tree, job) {
   const record = jobs.readJson(job.result);
   if (record && record.refused) throw new RunError(record.refused.message, record.refused.code, record.refused.exit);
-  if (record) return { exit: record.exit, payload: record.payload, out: record.out };
+  if (record) return { exit: record.exit, payload: record.payload, out: record.out, whole: record.whole };
   // A job killed outright left its mutant and its session to the next step that reads the tree: this is that step.
   const restored = recoverInterrupted(tree);
   return {

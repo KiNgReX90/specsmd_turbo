@@ -117,10 +117,11 @@ function owed(tree, context, reason, from, paths) {
   if (refused) return refused;
   const lenses = ['contract', ...(lens.qualityOwed(tree, context, startOf(tree, context)) ? ['quality'] : [])];
   const [contract, quality] = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
-  lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range]));
+  lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range, [contract, quality][at].payload.standards]));
   const named = contract.payload.proof;
   return {
     exit: 3,
+    whole: true,
     payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,

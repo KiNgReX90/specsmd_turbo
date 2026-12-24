@@ -26,7 +26,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { bad, boundFiles, entries, isMap, parseItemReview, readDoc, recordedReviewer, reviewPath, runnerKeys, verdictParts, RECORDED_KEYS, READ_KEY } =
+const { bad, boundFiles, entries, isMap, listOf, parseItemReview, readDoc, recordedReviewer, reviewPath, runnerKeys, verdictParts, RECORDED_KEYS, READ_KEY } =
   require('./run-review-file.cjs');
 const { deltaProblem, previousReview } = require('./run-review-delta.cjs');
 const { itemRecordCall } = require('./run-call.cjs');
@@ -35,13 +35,16 @@ const { changedSince, itemFiles } = require('./run-review-span.cjs');
 
 const { RunError } = lib;
 
-const QUALITY_KEYS = ['item', 'verdict', 'files', 'findings', 'lint'];
+const QUALITY_KEYS = ['item', 'verdict', 'files', 'standards', 'findings', 'lint'];
 const QUALITY_FINDING_KEYS = ['id', 'check', 'file', 'line', 'evidence', 'fix', 'severity'];
 const QUALITY_OPTIONAL = ['rule', 'oracle', 'repeat'];
 const CHECKS = ['correctness', 'errors', 'security', 'fit', 'readability', 'cost', 'leftovers', 'rule', 'lint'];
 /** The fields that make a quality finding the one its previous review held (run-review-delta.cjs). */
 const SAME_QUALITY = ['id', 'check', 'file', 'evidence', 'fix'];
 const RANK = { minor: 1, major: 2, blocker: 3 };
+
+/** The line under the rule files of a quality dispatch, whose record holds the file to them (run-review-read.cjs). */
+const NAME_STANDARDS = '  name under standards: in the file each rule file above that you read whole, by its path; the record refuses a file that leaves one out';
 
 /** The line printed under two dispatches: the lenses read the change side by side. */
 const ONE_MESSAGE = 'send both dispatches in one message: the two lenses read the change side by side, and each writes its own file';
@@ -118,8 +121,9 @@ function lintCommands(config, label) {
 /**
  * The lines under the quality dispatch line: its range and paths (`ranged`, as run-review.cjs
  * prints them for both lenses), the spec and the brief, one `standards` line per rule file that
- * applies to those paths, one `lint` line per host command, and `last`, its copy and the file to
- * write. No proof and no real-app line: those are the contract lens's.
+ * applies to those paths and the line that asks its file to name them, one `lint` line per host
+ * command, and `last`, its copy and the file to write. No proof and no real-app line: those are the
+ * contract lens's.
  */
 function qualityBody(tree, context, { ranged, read, spec, brief, last }) {
   const standards = standardsFor(tree, read, { config: context.configFile });
@@ -129,6 +133,7 @@ function qualityBody(tree, context, { ranged, read, spec, brief, last }) {
     `  spec ${spec}`,
     `  brief ${brief}`,
     ...standards.map((file) => `  standards ${file}`),
+    ...(standards.length > 0 ? [NAME_STANDARDS] : []),
     ...lint.map((command) => `  lint ${command}`),
     ...last,
   ];
@@ -151,11 +156,13 @@ function readNote(tree, intentId, itemId) {
 
 /**
  * Note the lenses a review dispatch printed, so the record step waits for each of them, and under
- * `ranges` each `[lens, range]` of `printed`, after the ranges noted since the last record
- * (run-review-read.cjs). `lenses` null keeps the lenses noted; `forget`, the record's, drops the ranges.
+ * `ranges` each `[lens, range, standards]` of `printed`, the rule files a quality dispatch named, after
+ * the ranges noted since the last record (run-review-read.cjs). `lenses` null keeps the lenses noted;
+ * `forget`, the record's, drops the ranges.
  */
 function noteDispatched(tree, intentId, itemId, lenses, printed = [], forget = false) {
-  const ranges = [...(forget ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range]) => ({ lens, range: fullRange(tree, range), printed: range }))];
+  const ranges = [...(forget ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range, standards]) =>
+    ({ lens, range: fullRange(tree, range), printed: range, standards }))];
   const file = dispatchRecord(tree, intentId, itemId);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify({ lenses: lenses || readNote(tree, intentId, itemId).lenses, ranges })}\n`, 'utf8');
@@ -201,9 +208,10 @@ function lensesWaiting(tree, context, { start, dispatch }) {
   }
   const files = missing.map(fileOf);
   const sent = missing.map((lens) => [lens, dispatch(lens, span)]);
-  noteDispatched(tree, context.intent.id, item.id, null, sent.map(([lens, one]) => [lens, one.payload.range]));
+  noteDispatched(tree, context.intent.id, item.id, null, sent.map(([lens, one]) => [lens, one.payload.range, one.payload.standards]));
   return {
     exit: 3,
+    whole: true,
     payload: { ok: false, item: item.id, owed: 'lens', missing: files },
     out: [
       `refusing to record the review of ${item.id}: ${files.join(' and ')} ${files.length > 1 ? 'are' : 'is'} not written, and nothing is ` +
@@ -261,6 +269,7 @@ function parseQualityReview(tree, rel, itemId, { recorded }) {
   if (doc.item !== itemId) throw bad(rel, `item reads ${doc.item || 'nothing'}, and this is the review of ${itemId}`);
   if (doc.verdict !== 'clean' && doc.verdict !== 'fix') throw bad(rel, 'verdict must be clean or fix');
   const files = boundFiles(tree, rel, doc, { recorded });
+  if (listOf(rel, doc, 'standards').some((file) => typeof file !== 'string')) throw bad(rel, 'standards holds the paths of rule files only');
   const { findings } = verdictParts(rel, doc, QUALITY_FINDING_KEYS, QUALITY_OPTIONAL);
   const ids = new Set();
   for (const [index, finding] of findings.entries()) {

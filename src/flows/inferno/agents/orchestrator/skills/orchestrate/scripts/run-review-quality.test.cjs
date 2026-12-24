@@ -16,7 +16,7 @@ const quality = require("./run-review-quality.cjs");
 // lens existed reads and counts as before. How the two files make one reading: run-review-quality-merge.test.cjs.
 
 const {
-  CLEAN, CODEX, QCLEAN, QUALITY, QUALITY_CONFIG, REVIEW, block, contractFix, firstRound, host, ledger, qualityFix, shown,
+  CLEAN, CODEX, QCLEAN, QUALITY, QUALITY_CONFIG, REVIEW, RULES_READ, block, contractFix, firstRound, host, ledger, qualityFix, shown,
 } = require("./run-review-quality-fixture.cjs");
 
 // --- which items get the lens ----------------------------------------------------------
@@ -66,6 +66,7 @@ test("a first review prints the contract and the quality dispatch, to be sent in
     "  spec .specs-inferno/intents/alpha/work-items/a-one.md",
     "  brief .specs-inferno/intents/alpha/brief.md",
     "  standards .specs-inferno/standards/code.md",
+    "  name under standards: in the file each rule file above that you read whole, by its path; the record refuses a file that leaves one out",
     "  lint npm run lint",
     "  lint cargo clippy",
     `  copy ${h.tree}-review-a-one-quality: read, break and run in this folder alone; the tree in the write line takes your review file and nothing else; ` +
@@ -152,7 +153,7 @@ test("the record step writes nothing while one lens file is missing and names th
   assert.equal(git(h.tree, ["rev-parse", "HEAD"]), before);
   assert.doesNotMatch(fs.readFileSync(path.join(h.tree, REVIEW), "utf8"), /^commit:/m);
 
-  write(h.tree, QUALITY, QCLEAN);
+  write(h.tree, QUALITY, QCLEAN + RULES_READ);
   const recorded = h.review();
   assert.equal(recorded.code, 0, shown(recorded));
   assert.match(ledger(h.tree), /review: clean/);
@@ -230,7 +231,7 @@ test("a clean contract review and a quality fix make a fix, and the serious qual
 });
 
 test("a rule finding the item's own criterion asks to break names the rule and goes to the oracle", () => {
-  const rule = qualityFix("major").replace("check: security", "check: rule") + "    rule: code.md, Names\n    oracle: true\n";
+  const rule = qualityFix("major").replace("check: security", "check: rule") + `    rule: code.md, Names\n    oracle: true\n${RULES_READ}`;
   const result = firstRound(host({ config: QUALITY_CONFIG }), CLEAN, rule);
   assert.equal(result.code, 2, shown(result));
   assert.match(result.out, /^FINDING Q1 rule \(code\.md, Names\) src\/a\.ts:1: /m);

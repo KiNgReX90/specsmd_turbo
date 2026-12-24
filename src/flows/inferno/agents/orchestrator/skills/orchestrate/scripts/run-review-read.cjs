@@ -92,13 +92,33 @@ function holdRead(tree, file, printed) {
 }
 
 /**
+ * Refuse the quality file `file` when it leaves out, under `standards`, a rule file its dispatch
+ * printed: a session or its script that shortens a dispatch on the way to the reviewer would else
+ * record that review like a whole one. Of more prints in `printed` the one the file names under
+ * `read` counts, else the first. A print noted without rule files asks for none.
+ */
+function holdStandards(tree, file, printed) {
+  const doc = readDoc(tree, file);
+  const print = printed.find((one) => doc[READ_KEY] === undefined || one.range === fullRange(tree, doc[READ_KEY]));
+  const missing = ((print && print.standards) || []).filter((rule) => !(doc.standards || []).includes(rule));
+  if (missing.length === 0) return;
+  throw bad(file, `standards leaves out ${missing.join(', ')}, which its dispatch printed over ${print.printed}: read each of them whole, ` +
+    'judge the change by it, and name every rule file you read under standards');
+}
+
+/**
  * The ranges the dispatches of the item printed since its last record, once the `read` line of each
- * file the record signs (`files`, the contract file at `context.rel`) is held to those of its lens.
+ * file the record signs (`files`, the contract file at `context.rel`) is held to those of its lens,
+ * and the quality file to the rule files its dispatch named.
  */
 function heldRanges(tree, context, files) {
   const { intent, item, rel } = context;
   const ranges = notedRanges(tree, intent.id, item.id);
-  for (const file of files) holdRead(tree, file, ranges.filter((one) => one.lens === (file === rel ? 'contract' : 'quality')));
+  for (const file of files) {
+    const printed = ranges.filter((one) => one.lens === (file === rel ? 'contract' : 'quality'));
+    holdRead(tree, file, printed);
+    if (file !== rel) holdStandards(tree, file, printed);
+  }
   return ranges;
 }
 

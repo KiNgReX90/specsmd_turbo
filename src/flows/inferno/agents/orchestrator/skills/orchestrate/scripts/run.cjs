@@ -298,8 +298,9 @@ function finish(command, options, result) {
   journal.answered(result);
   if (command === 'worktree' && result.payload && result.payload.path) recordOwner(result.payload.path, command);
   if (options.json) process.stdout.write(`${JSON.stringify(result.payload)}\n`);
-  // A step whose every line is a finding prints nothing when it has none.
-  else if (result.out.length > 0) process.stdout.write(`${lib.capLines(result.out).join('\n')}\n`);
+  // A step whose every line is a finding prints nothing when it has none. An answer that carries a dispatch is `whole`: a cut
+  // takes the end of what its reader forwards.
+  else if (result.out.length > 0) process.stdout.write(`${(result.whole ? result.out : lib.capLines(result.out)).join('\n')}\n`);
   return result.exit;
 }
 
