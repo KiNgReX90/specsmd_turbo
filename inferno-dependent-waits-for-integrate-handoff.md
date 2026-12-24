@@ -2,7 +2,7 @@
 
 Row 0bw. Met on the first host on 2026-11-26 on Omega and Delta, in the single chains of its running intents, on the build installed there, `a8873ebb`. The tip holds the same `src/`.
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte. Row 0am, still open, makes `dispatch-log` refuse what frontier holds. This row moves the point frontier releases at, and so changes 0am's refusal. Widened on 2026-12-02 from the first host's harness decisions of 2026-12-01: the waits for a clean tree inside one intent, the prove on a committed item (step 9), and the record's lock, which that plan asked to narrow to its item (step 10).
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte. Row 0am, still open, makes `dispatch-log` refuse what frontier holds. This row moves the point frontier releases at, and so changes 0am's refusal. Widened on 2026-12-02 from the first host's harness decisions of 2026-12-01: the waits for a clean tree inside one intent, the prove on a committed item (step 9), and the record's lock, which that plan asked to narrow to its item (step 10). Step 10 was fitted to row 0ea on 2026-12-24, and its cost was met on Delta the evening before.
 
 ## What is wrong
 
@@ -40,6 +40,10 @@ The session's line (its outbox #11, 11:21:17Z) counts both runs whole, about 80 
 
 Both runs also minted greens for bytes no check had read. That is row 0dk, and it is built first. In the proof tree of step 2 the check, the machine's copy and the proof all hold the commit, so an edit in the live tree reaches none of them.
 
+### Met on Delta on 2026-12-23: a record that only waits keeps verify-item out
+
+The session of `the-catalogue-the-mails-the-feedback-and-the-publish-job-keep-what-was-sold-and-sent` stopped its own first review record twice, at 21:53:09Z and 21:57:24Z, on the build at `915c1677`. Each time it then committed the next item and ran its `verify-item`, which a record job keeps out of its tree (`KEPT_OUT`, `S/run-review-job.cjs:43`). The record had planted nothing either time. It stood in the machine's line, place 9 of 9 and then 10 of 10. The two calls ran 9 s and 20 s and were green. The record gave up about 4 min of waiting and joined the line again at its end. After step 3 such a `verify-item` runs in the live tree beside it.
+
 ## How to fix
 
 1. **A proof tree.** `run.cjs worktree` also makes one detached worktree of the intent at a fixed path beside it (`<tree>.proof`). It runs `worktree.bootstrap` there once (`S/run-worktrees.cjs:124`), and `teardown` removes it. Its run records go to the detached folder `S/run-state-dir.cjs:11-16` already names. A fixed path keeps a host's remote copy of it warm.
@@ -52,7 +56,7 @@ Both runs also minted greens for bytes no check had read. That is row 0dk, and i
 8. **Text.** `agent.md:78` also runs frontier after each item's commit, and dispatches what it released in the round of that item's review.
 
 9. **A committed item's prove runs in the proof tree.** Row 0by's order walks the whole verify-item on the corrected commit. There `real_app.prove` (`S/run-real-app-prove.cjs:64`) gets the proof tree, at that HEAD, as its working folder and its `INFERNO_TREE`, and the proof binds HEAD's bytes, so no sibling's uncommitted file is in what it builds and it waits for none. It waits for what runs in the proof tree, or runs on another machine under row 0bv's groups. verify-item before the commit stays in the live tree, where the files it judges are.
-10. **A record's lock goes where its mutants go.** The job file, `running()` and `refuseRacing` (`S/run-review-job.cjs:55-68`) are kept on the tree the mutants are planted in, the proof tree after step 3. So a verify-item in the live tree runs beside a record, of whichever item. Integrate, the gate, a prove and another record, which use the proof tree, wait as today. An early lane is in neither tree: row 0bd gives it one of its own, so it and a record never wait for each other. The lock is never narrowed to its item while the mutants stand in a tree another step reads. A sibling's verify-item would run its check over a planted mutant, and its verdict would be that mutant's (the file's own reason, `S/run-review-job.cjs:16-24`, and row 0at).
+10. **A record's lock goes where its mutants go.** The job file, `running()` and `refuseRacing` (`S/run-review-job.cjs:55-68`) are kept on the tree the mutants are planted in, the proof tree after step 3. So a verify-item in the live tree runs beside a record, of whichever item. Integrate, the gate and a prove, which use the proof tree, wait as today. A detached record of another item waits its turn there and takes over the host session the one before it leaves (row 0ea). While it waits, the proof tree stays at its commit when that commit holds the item's files as its review read them, so a commit in the live tree does not end that session. An early lane is in neither tree: row 0bd gives it one of its own, so it and a record never wait for each other. The lock is never narrowed to its item while the mutants stand in a tree another step reads. A sibling's verify-item would run its check over a planted mutant, and its verdict would be that mutant's (the file's own reason, `S/run-review-job.cjs:16-24`, and row 0at).
 
 Weighed and not chosen: a tree of its own for the next builder. It would leave integrate and the record as they are and spare step 7's wait. It would carry each dispatch record between trees, since `dispatchDirectory` keys them by the tree's real path (`S/run-snapshot.cjs:61-63`), and the dependent's review would wait until its commit joins the branch.
 
@@ -64,7 +68,7 @@ Tests:
 - In `S/run-review-mutants.test.cjs`: with another builder's uncommitted file in the live tree, an item's record runs its mutants in the proof tree and owes nothing to the intent review.
 - In `S/run-review-fold.test.cjs`: a review recorded at the commit stays current at the landing while a file it lists is dirty in the live tree.
 - In `S/run-real-app-prove.test.cjs`: with another builder's uncommitted file in the live tree, verify-item of a committed journey item runs `real_app.prove` in the proof tree, which does not hold that file, and its proof is current at HEAD.
-- In `S/run-review-job.test.cjs`: while a record job of item `a` runs in the proof tree, `verify-item b` in the live tree is not refused, and `integrate`, `gate` and a record of `b` are, each with the wait on that job.
+- In `S/run-review-job.test.cjs`: while a record job of item `a` runs in the proof tree, `verify-item b` in the live tree is not refused, and `integrate`, `gate` and a foreground record of `b` are, each with the wait on that job. A detached record of `b` waits its turn, in the session of `a`'s record, also when the live tree got a commit of `c` meanwhile.
 
 ## Which part is the flow and which the host
 
