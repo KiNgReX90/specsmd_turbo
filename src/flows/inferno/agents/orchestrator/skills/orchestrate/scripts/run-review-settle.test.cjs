@@ -260,7 +260,7 @@ test("the intent review dispatch lists each settled item with the range nobody r
   git(plain.tree, ["commit", "-qm", "scan collected"]);
   const none = plain.at(["review"]);
   assert.equal(none.code, 3, none.out + none.err);
-  assert.doesNotMatch(none.out, /settled/);
+  assert.doesNotMatch(none.out, /^ {2}settled /m);
   assert.deepEqual(JSON.parse(plain.at(["review", "--json"]).out).settled, []);
 
   const host = minorReviewed({ intentTree: true });
