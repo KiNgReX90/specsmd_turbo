@@ -9,7 +9,8 @@
  * finding to the item that owns it, and one on a spec or the brief to the orchestrator, since no
  * builder edits the ledger; the next intent review reads only what changed since. The
  * dispatch names each item that settled a minor-only fix with no second item review, with the
- * range of that correction. A current fix review with a surviving mutant names `--rerun
+ * range of that correction, and each criterion rewritten since its item's last review, whose words
+ * no item review read. A current fix review with a surviving mutant names `--rerun
  * survivors`, which records the same review again and runs its survivors, for a survivor that
  * would now be caught with no change to the code under review.
  */
@@ -37,9 +38,12 @@ const { caseWordsLines } = require('./run-case-words.cjs');
 const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
+const { rewrittenNames } = require('./run-mutant-coverage.cjs');
 const { dispatchHolds, dropIntentDispatch, holdIntentRead, newRound, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { readerHandle } = require('./run-describe.cjs');
+const { greenLines } = require('./run-green.cjs');
 
 const { RunError } = lib;
 
@@ -91,15 +95,20 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const scanned = fs.existsSync(path.join(tree, scan));
   // The corrections of minor findings no item review re-read, which this reviewer reads closely.
   const settled = owed.settledItems(tree, intent, from);
+  // The criteria whose words no item review read, which this reviewer judges against the code and proposes for.
+  const rewritten = rewrittenNames(tree, intent, items);
   noteIntentDispatch(tree, context, range, readDispatch(tree, intent), {
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
   const copy = reviewerCopy(tree, config, 'intent');
+  const describe = readerHandle(tree, intent, null, agent);
+  const proven = greenLines(tree, config, from, copy.dir);
   return {
     exit: 3,
+    whole: true,
     payload: {
-      ok: false, intent, owed: reasons, agent, model, range, previous, brief,
-      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, write: rel, copy: copy.dir,
+      ok: false, intent, owed: reasons, agent, model, describe, green: proven.green, range, previous, brief,
+      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, write: rel, copy: copy.dir,
     },
     out: [
       ...folded,
@@ -114,7 +123,10 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...deferred,
         ...(scanned ? [`  scan ${scan}`] : []),
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
+        ...rewritten.map((name) => `  rewritten ${name}`),
         ...caseWordsLines(tree, base, from),
+        ...proven.lines,
+        `  describe ${describe}`,
         copy.line,
         `  write ${path.join(tree, rel)}`,
       ]),

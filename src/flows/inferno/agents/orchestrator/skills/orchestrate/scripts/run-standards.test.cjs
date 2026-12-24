@@ -13,6 +13,7 @@ const { execFileSync } = require('node:child_process');
 
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
+const { measured } = require('./run-measured-fixture.cjs');
 const { overlaps, readStandards, standardsFor } = require('./run-standards.cjs');
 
 const BLOCK = `standards:
@@ -181,6 +182,7 @@ function repository(t, files) {
 
 function dispatchLog(tree, item, extra = {}) {
   const intents = require('./run-intents.cjs');
+  measured(tree, 'shop', [item], undefined, extra.config);
   return intents.dispatchLog('shop', { cwd: tree, tree, item, tier: 'strong', agent: 'builder', dispatch_id: `dispatch-${item}`, ...extra });
 }
 
@@ -200,7 +202,7 @@ test('a dispatch on a host without the standards folder prints what it printed b
   const tree = repository(t, {});
   const result = dispatchLog(tree, 'cards');
   assert.equal(result.exit, 0);
-  assert.deepEqual(result.out.map((line) => line.split(' ')[0]), ['logged', 'dispatch']);
+  assert.deepEqual(result.out.map((line) => line.split(' ')[0]), ['logged', 'dispatch', 'describe']);
 });
 
 test('a dispatch whose config lists a missing standards file is refused before it records anything', (t) => {

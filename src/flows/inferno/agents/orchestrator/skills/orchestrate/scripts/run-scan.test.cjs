@@ -6,6 +6,8 @@ const path = require("node:path");
 const { CONFIG, INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
 const proofs = require("./run-proofs.cjs");
 const { writeFile } = require("./test-write.cjs");
+const { renderScan } = require("./run-scan-file.cjs");
+const { parseYaml } = require("./run-yaml.cjs");
 
 // The scan: four scanners each answer one question over the intent's whole diff before the
 // intent review, because some leaks live between items and pass every item review.
@@ -59,6 +61,8 @@ test("scan writes four briefs, each with the range, one question and its result 
     assert.match(brief, new RegExp(`result ${line[1].replace(/\.md$/, ".yaml").replace(/[.]/g, "\\.")}`));
   }
   assert.match(result.out, /run\.cjs scan --collect/);
+  const handled = /^dispatch .+\n {2}describe intent alpha scanner$/gm;
+  assert.equal(result.out.match(handled).length, 4, "each spawn has its handle under its dispatch line");
 });
 
 test("on Codex the scan prints three dispatch lines to spawn together, then the fourth", () => {
@@ -185,6 +189,7 @@ test("the plan-time cross-check reads the plan alone and hands every finding bac
   assert.match(result.out, /spawn this one/);
   const line = /dispatch specsmd-inferno-scanner scan cross-check brief (\S+)/.exec(result.out);
   assert.ok(line, result.out);
+  assert.match(result.out, /^ {2}describe intent alpha scanner$/m);
   assert.doesNotMatch(result.out, /scan (wiring|contract) /);
   const brief = fs.readFileSync(line[1], "utf8");
   assert.match(brief, /plan \.specs-inferno\/intents\/alpha/);
@@ -273,4 +278,12 @@ test("an install without the scanner role is refused with the fix, never skipped
     assert.match(result.err, /reinstall the flow/);
     assert.match(result.err, /run\.cjs scan --tree/);
   }
+});
+
+test('the scan file is printable ASCII, whatever character a scanner quotes, and reads back as the same text', () => {
+  const claim = `a "quoted" \\ path, an ellipsis ${String.fromCodePoint(0x2026)}, a face ${String.fromCodePoint(0x1f600)}\tand a bell ${String.fromCodePoint(7)}`;
+  const line = { file: 'src/a.js', line: 3, claim, proof: 'git grep -n a -- src' };
+  const { text } = renderScan({ intent: 'alpha', range: 'a..b', results: { [IDS[0]]: [line] }, tree: 'abc', commit: 'def' });
+  assert.match(text, /^[\n -~]*$/);
+  assert.equal(parseYaml(text).lines[0].claim, claim);
 });

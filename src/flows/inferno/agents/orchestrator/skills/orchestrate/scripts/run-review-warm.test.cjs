@@ -62,7 +62,7 @@ test("an item's first review dispatches a cold reviewer, and its record call nam
   assert.match(first.out, /^dispatch specsmd-inferno-reviewer model model-review item a-one$/m);
   assert.doesNotMatch(first.out, /^resume /m);
   assert.match(first.out, new RegExp(`^then run\\.cjs review --item a-one --reviewer <agent-id> --detach --tree ${fixture.root} records it as its own process, ` +
-    `and node \\S+/run\\.cjs review --item a-one --wait --tree ${fixture.root} blocks on it$`, "m"));
+    `also while another item's record runs, and node \\S+/run\\.cjs review --item a-one --wait --tree ${fixture.root} blocks on it$`, "m"));
 });
 
 test("the record writes the reviewer's id beside the tree and the commit", () => {
@@ -104,12 +104,14 @@ test("a review owed after a recorded one is a fresh dispatch that names the prev
   assert.equal(lines[at + 1], `  previous ${ITEM_REVIEW}`);
   const range = `${short(fixture.root, readAt(fixture.root, ITEM_REVIEW))}..${short(fixture.root, "HEAD")}`;
   assert.equal(lines[at + 2], `  range ${range} paths src/a.ts`);
-  assert.equal(lines[at + 3], "  spec .specs-inferno/intents/alpha/work-items/a-one.md");
-  assert.equal(lines[at + 4], "  brief .specs-inferno/intents/alpha/brief.md");
-  assert.match(lines[at + 5], /^ {2}copy \S+-review-a-one-contract: /);
-  assert.equal(lines[at + 6], `  write ${path.join(fixture.root, ITEM_REVIEW)}`);
-  assert.equal(lines[at + 7], `  read ${range}: write read: ${range} into the file, also when the earlier verdict still holds`);
-  assert.match(lines[at + 8], /^then run\.cjs review --item a-one --reviewer <agent-id> --detach --tree /);
+  assert.match(lines[at + 3], /^ {2}before you run a test: node \S+ review --item a-one --green --tree /);
+  assert.equal(lines[at + 4], "  spec .specs-inferno/intents/alpha/work-items/a-one.md");
+  assert.equal(lines[at + 5], "  brief .specs-inferno/intents/alpha/brief.md");
+  assert.equal(lines[at + 6], "  describe a-one - reviewer");
+  assert.match(lines[at + 7], /^ {2}copy \S+-review-a-one-contract: /);
+  assert.equal(lines[at + 8], `  write ${path.join(fixture.root, ITEM_REVIEW)}`);
+  assert.equal(lines[at + 9], `  read ${range}: write read: ${range} into the file, also when the earlier verdict still holds`);
+  assert.match(lines[at + 10], /^then run\.cjs review --item a-one --reviewer <agent-id> --detach --tree /);
   const payload = JSON.parse(run(fixture, ["review", "--item", "a-one", "--tree", fixture.root, "--json"]).out);
   assert.equal(payload.previous, ITEM_REVIEW);
   assert.equal(payload.range, range);

@@ -12,6 +12,8 @@
  *     that command does not run (run-criterion-count.cjs). A line that ends in
  *     `(proof: external)` needs no code span either: the intent review names its evidence and the
  *     check of it. A line neither fits is told where a one-time measurement goes;
+ *   - a gate mark or a proof mark it holds is one the runner reads: a mark that does not end its line,
+ *     but for the full stop of its sentence, counts for nothing (run-criterion-marks.cjs unread);
  *   - it claims something. A line that ends in a colon leads the lines under it, and is counted as
  *     a criterion no mutant, pin or mark can hold; taking it out later renumbers the ones after it;
  *   - it is no look. A line whose code span names a picture, and which names no test path of the
@@ -25,7 +27,7 @@
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { gateHeld, gateMark, proofMark } = require('./run-criterion-marks.cjs');
+const { gateHeld, gateMark, proofMark, unreadFindings } = require('./run-criterion-marks.cjs');
 const { codeSpans, countCheck, unrunCount } = require('./run-criterion-count.cjs');
 const { NEAR } = require('./run-after-ship.cjs');
 const { testPaths } = require('./run-review-pins.cjs');
@@ -103,6 +105,7 @@ function criterionFindings(criteria, manifest, configOf) {
   const tests = testPaths({ manifest });
   return criteria.flatMap((criterion, index) => [
     NEAR.test(criterion) && 'is marked (after ship), which only a success criterion of the brief carries: an item is proven before the merge',
+    ...unreadFindings(criterion),
     formProblem(criterion, tests, configOf),
   ].filter(Boolean).map((problem) => `acceptance criterion ${index + 1} ${problem}`));
 }

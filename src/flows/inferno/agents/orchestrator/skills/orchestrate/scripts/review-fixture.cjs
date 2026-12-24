@@ -14,6 +14,7 @@ const path = require('node:path');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
+const { measuredBefore } = require('./run-measured-fixture.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
 const WRITER = path.join(__dirname, 'state-transition.cjs');
@@ -152,6 +153,7 @@ function codexStub(cache, body = CODEX_HOLDS, name = 'codex-holds') {
 }
 
 function run(fixture, args, cwd = fixture.root) {
+  measuredBefore(args, cwd, fixture.cache);
   // CLAUDE_BUILD_WRAPPED is claude-build's nested-call marker: a fake command runs as is and never queues on the machine-wide build lock.
   const result = spawnSync(process.execPath, [RUN, ...args], {
     cwd,

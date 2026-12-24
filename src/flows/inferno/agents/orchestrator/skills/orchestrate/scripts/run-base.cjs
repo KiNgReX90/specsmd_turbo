@@ -20,6 +20,7 @@ const { archivePaths } = require('./state-archive.cjs');
 const { loadState, locateIntents } = require('./state-ledger.cjs');
 const { configWith } = require('./run-config-gates.cjs');
 const { baseRefs } = require('./run-intent-fold.cjs');
+const { homeOf } = require('./run-state-dir.cjs');
 const { intentOf } = require('./run-worktrees.cjs');
 
 const { RunError } = lib;
@@ -41,10 +42,10 @@ function recordedBase(root, id) {
 /**
  * The branch an intent merges into: its own record first, then the config's default. `intent` is a
  * ledger entry, or an id the ledger of `root` answers for; without one it is the intent whose run
- * branch `root` stands on.
+ * branch `root` stands on, or the tree a side tree stands beside (run-side-tree.cjs), which is on none.
  */
 function resolveBase(config, intent, root) {
-  const id = intent || intentOf(lib.git(root, ['rev-parse', '--abbrev-ref', 'HEAD'], { tolerate: true }));
+  const id = intent || intentOf(lib.git(homeOf(root), ['rev-parse', '--abbrev-ref', 'HEAD'], { tolerate: true }));
   const own = id && typeof id === 'object' ? id.base_branch : id && recordedBase(root, id);
   if (own) return own;
   const configured = config.delivery && config.delivery.base_branch;

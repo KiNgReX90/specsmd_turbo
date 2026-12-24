@@ -56,7 +56,7 @@ function redOf(tree, proof, file) {
   const run = proof.real_app && proof.real_app.exit !== 0 ? proof.real_app : null;
   const reds = [
     ...(run ? [`real_app.prove exited ${run.exit} -> ${run.log}`] : []),
-    ...(proof.commands || []).filter((entry) => entry.exit !== 0).map((entry) => `${entry.command} exited ${entry.exit} -> ${entry.log}`),
+    ...(proof.commands || []).filter((entry) => entry.exit !== 0).map((entry) => (entry.lost ? `${entry.command} was not run, since git reads no file on ${entry.lost.join(', ')}` : `${entry.command} exited ${entry.exit} -> ${entry.log}`)),
     ...((proof.outside || []).length > 0 ? [`${proof.outside.slice(0, 5).join(', ')} changed outside its ownership`] : []),
     ...((proof.tests_changed && proof.tests_changed.switched_off) || []).map((off) => `it switched off a test at ${off.file}:${off.line}`),
   ];

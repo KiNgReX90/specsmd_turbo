@@ -62,8 +62,10 @@ test("on Codex the item review's calls run as printed on Codex, from the integra
   const [dispatched] = asPrinted(fixture, refused.err, "review --item");
   itemReviewer(dispatched);
   write(fixture.root, ".specs-inferno/intents/alpha/reviews/a-one.yaml", "item: a-one\nverdict: clean\nfiles: [src/a.ts]\n");
-  // The record starts as its own process, and its wait, run next, ends as the record did.
-  const [started, recorded] = asPrinted(fixture, dispatched.out.replace("<agent-id>", "rev-a1"), "review --item");
+  // The reviewer's read of what is proven by then comes first. The record starts as its own process, and its wait, run next, ends as the record did.
+  const [green, started, recorded] = asPrinted(fixture, dispatched.out.replace("<agent-id>", "rev-a1"), "review --item");
+  assert.ok(green.argv.includes("--green"), green.argv.join(" "));
+  assert.equal(green.code, 0, green.out + green.err);
   assert.ok(started.argv.includes("--detach"), started.argv.join(" "));
   assert.equal(started.code, 0, started.out + started.err);
   assert.ok(recorded.argv.includes("--wait"), recorded.argv.join(" "));
@@ -202,10 +204,16 @@ test("each call builder prints its exact line from its own flags, the site's dec
     gateWaitCall: [[["/w"], `node ${calls.RUNNER_PATH} gate --wait --tree /w${tail}`]],
     gateSupersedeCall: [[["/w"], `run.cjs gate --detach --supersede --tree /w${tail}`]],
     gateCauseCall: [[["/w"], `run.cjs gate --detach --cause "<why>" --by <who> --tree /w${tail}`]],
+    gateEarlyCall: [[["/w"], `run.cjs gate --detach --early --tree /w${tail}`]],
+    gateEarlyCauseCall: [[["/w"], `run.cjs gate --detach --early --cause "<why>" --by <who> --tree /w${tail}`]],
     slotCall: [
       [["/w", "take", "driver"], `node ${calls.RUNNER_PATH} slot --take --holder driver --tree /w${tail}`],
       [["/w", "release", "driver"], `node ${calls.RUNNER_PATH} slot --release --holder driver --tree /w${tail}`],
       [["/w"], `node ${calls.RUNNER_PATH} slot --tree /w${tail}`],
+    ],
+    greenCall: [
+      [["/w", "a-one"], `${path} review --item a-one --green --tree /w${tail}`],
+      [["/w"], `${path} review --green --tree /w${tail}`],
     ],
     itemReviewCall: [
       [["/w", "a-one"], `run.cjs review --item a-one --tree /w${tail}`],
@@ -278,6 +286,11 @@ test("each call builder prints its exact line from its own flags, the site's dec
     itemScanCall: [
       [["/w", "a-one"], `run.cjs scan --item a-one --tree /w${tail}`],
       [["/w", "a-one", true], `run.cjs scan --collect --item a-one --tree /w${tail}`],
+      [["/w", "a-one", false, "beta"], `run.cjs scan --item a-one --tree /w --intent beta --config ${CODEX}`],
+    ],
+    probesCall: [
+      [["/w", "a-one"], `run.cjs probes a-one --tree /w${tail}`],
+      [["/w", "a-one", "beta"], `run.cjs probes a-one --tree /w --intent beta --config ${CODEX}`],
     ],
     planOracleCall: [
       [["/w", "plan-x"], `run.cjs dispatch-log plan-x --tier oracle --tree /w --config ${CODEX}`],

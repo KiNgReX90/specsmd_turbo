@@ -104,7 +104,7 @@ function deferFinding(options) {
   const survivor = mutants.find((mutant) => mutant.criterion === finding.mutant && mutant.caught === 'no');
   const reason = String(options.reason).replace(/\s+/g, ' ').trim();
   const to = path.posix.normalize(options.to);
-  const entry = { ...finding, ...(survivor ? { find: survivor.find, replace: survivor.replace, test: survivor.test, caught: 'no' } : {}), to, reason };
+  const entry = { ...finding, ...(survivor ? { says: survivor.says, find: survivor.find, replace: survivor.replace, test: survivor.test, caught: 'no' } : {}), to, reason };
   const open = findings.filter((one) => one !== finding);
   const next = {
     ...doc,

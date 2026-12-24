@@ -13,8 +13,9 @@
  *
  * `deferred` holds a finding the user put after the release: the finding as recorded, plus `to`, a
  * file in the intent folder that names the finding's file and line for the next plan, and `reason`.
- * A deferred survivor carries its mutant too (`find`, `replace`, `test`, `caught: no`), which
- * leaves `mutants`, so it stops running, and it answers its criterion the way a checked pin does.
+ * A deferred survivor carries its mutant too (`find`, `replace`, `test`, `caught: no`, and its `says`
+ * when it has one), which leaves `mutants`, so it stops running, and it answers its criterion the way
+ * a checked pin does.
  * Only the orchestrator defers, with `state-transition.cjs defer-finding`, on a recorded review. A
  * reviewer's file is refused when it holds a deferred entry the last recorded review does not:
  * the command writes only there, and a reviewer never records.
@@ -26,18 +27,22 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { MUTANT_KEYS, bad, entries, isMap, mutantsOf, readDoc, sameMutant } = require('./run-review-file.cjs');
+const { MUTANT_KEYS, bad, entries, isMap, mutantsOf, readDoc, sameMutant, withSays } = require('./run-review-file.cjs');
 const { itemProofs, mutantGaps, owedProposals, recordedMutants, retaken } = require('./run-mutant-coverage.cjs');
+const { intentNames } = require('./run-criterion-moved.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
 const { held } = require('./run-criterion-proofs.cjs');
 
 const DEFERRED_KEYS = ['criterion', 'file', 'line', 'evidence', 'fix', 'severity', 'owner', 'to', 'reason'];
-const DEFERRED_MUTANT = ['mutant', 'find', 'replace', 'test', 'caught'];
+const DEFERRED_MUTANT = ['mutant', 'says', 'find', 'replace', 'test', 'caught'];
 
 const maps = (value) => (Array.isArray(value) ? value.filter(isMap) : []);
 
 /** One mutant wherever its line went: the runner places an owed proposal in the file its item moved the line to. */
 const sameWherever = (a, b) => sameMutant({ ...a, file: b.file }, b);
+
+/** One mutant as recorded, or under the numbers `nameNow` gives the criteria as the spec stands (run-criterion-moved.cjs). */
+const sameNow = (nameNow) => (a, b) => sameWherever(a, b) || sameWherever(nameNow(a), nameNow(b));
 
 /** The withdrawn mutants of a review: each a mutant as recorded, plus reason. */
 function withdrawnOf(rel, doc) {
@@ -83,8 +88,8 @@ function deferredOf(tree, rel, doc) {
  */
 function answered(proofs, deferred, withdrawn = []) {
   return proofs.map((proof) => {
-    const extra = deferred.map((entry) => /^([^:\s]+):(\d+)$/.exec(entry.mutant))
-      .filter((match) => match && match[1] === proof.id).map((match) => ({ criterion: match[2] }));
+    const extra = deferred.map((entry) => ({ match: /^([^:\s]+):(\d+)$/.exec(entry.mutant), says: entry.says }))
+      .filter(({ match }) => match && match[1] === proof.id).map(({ match, says }) => ({ criterion: match[2], says }));
     return { ...proof, mutants: proof.mutants.filter((entry) => !retaken(proof, entry, withdrawn)), pins: [...proof.pins, ...extra] };
   });
 }
@@ -102,29 +107,35 @@ const sameEntry = (a, b) => Object.keys(a).length === Object.keys(b).length && O
  * The withdrawn list the record of `rel` writes: `withdrawn`, the last record's, with each entry its pending
  * file `doc` adds. An added one is a mutant of `known`, else it is refused with `lesson`, and none stands under
  * mutants as well. One of `caught`, which an item review caught, is never withdrawn: it takes another test.
+ * `isOne` tells one mutant under two numbers (sameNow). The words of its criterion on record stay with an added
+ * one, so it stays withdrawn when a change of the spec moves that criterion.
  */
-function withdrawnList(rel, doc, withdrawn, known, caught, lesson) {
+function withdrawnList(rel, doc, withdrawn, known, caught, lesson, isOne) {
   const list = [...withdrawn];
   withdrawnOf(rel, doc).forEach((entry, index) => {
-    const among = (some) => some.some((one) => sameWherever(one, entry));
-    if (!among([...known, ...withdrawn])) {
+    const among = (some) => some.find((one) => isOne(one, entry));
+    const recorded = among([...known, ...withdrawn]);
+    if (!recorded) {
       throw bad(rel, `withdrawn entry ${index + 1} names ${among(caught) ? 'a mutant its item review caught, which is never withdrawn: to give it another test, ' +
         'as when a correction renamed the case its test selects, write that entry again under mutants with only test changed'
         : `no mutant of ${lesson}, then add reason`}`);
     }
-    if (!list.some((one) => sameWherever(one, entry))) list.push(entry);
+    if (!list.some((one) => isOne(one, entry))) list.push(withSays(entry, entry.says === undefined ? recorded.says : entry.says));
   });
   mutantsOf(rel, doc).forEach((mutant, index) => {
-    if (list.some((one) => sameWherever(one, mutant))) throw bad(rel, `mutants entry ${index + 1} is withdrawn: leave it out of mutants`);
+    if (list.some((one) => isOne(one, mutant))) throw bad(rel, `mutants entry ${index + 1} is withdrawn: leave it out of mutants`);
   });
   return list;
 }
 
-/** The withdrawn mutants an item's record writes, held to its last record; a first review has none to withdraw. */
-function itemWithdrawn(tree, rel, doc) {
+/**
+ * The withdrawn mutants an item's record writes, each under the number `nameNow` gives it, held to its last record; a
+ * first review has none to withdraw.
+ */
+function itemWithdrawn(tree, rel, doc, nameNow) {
   const last = lastRecorded(tree, rel);
   const [caught, known] = [true, false].map((yes) => maps(last.mutants).filter((one) => (one.caught === 'yes') === yes));
-  return withdrawnList(rel, doc, maps(last.withdrawn), known, caught, 'this item: copy one as its last review recorded it');
+  return withdrawnList(rel, doc, maps(last.withdrawn), known, caught, 'this item: copy one as its last review recorded it', sameNow(nameNow)).map(nameNow);
 }
 
 /** `list` without every mutant of `aside`, wherever its line went. */
@@ -147,18 +158,19 @@ function carryAside(tree, rel, intent, items) {
     throw bad(rel, `deferred entry ${index + 1} is not one the last recorded review holds: the reviewer never defers, only the orchestrator's ` +
       'defer-finding does. Leave deferred out: the runner carries the recorded entries over');
   });
+  const nameNow = intentNames(tree, intent, items);
   const owed = owedProposals(tree, intent, items).map(({ item, entry }) => ({ ...entry, criterion: `${item}:${entry.criterion}` }));
   const caught = items.flatMap((item) => recordedMutants(tree, intent, item).map((one) => ({ ...one, criterion: `${item}:${one.criterion}` })))
     .filter((one) => one.caught === 'yes');
   const withdrawn = withdrawnList(rel, doc, maps(last.withdrawn), [...maps(last.mutants), ...owed], caught,
-    'this intent: copy one as the last intent review or an item review recorded it');
+    'this intent: copy one as the last intent review or an item review recorded it', sameNow(nameNow));
   const lists = { withdrawn: withdrawn.length > 0 ? withdrawn : undefined, deferred: deferred.length > 0 ? deferred : undefined };
   if (JSON.stringify([doc.withdrawn, doc.deferred]) !== JSON.stringify([lists.withdrawn, lists.deferred])) {
     const next = { ...doc, ...lists };
     fs.writeFileSync(path.join(tree, rel), dump(Object.fromEntries(INTENT_KEYS.filter((key) => next[key] !== undefined).map((key) => [key, next[key]]))));
   }
   // A deferred finding without a mutant has no find, so it matches no entry.
-  const aside = [...withdrawn, ...deferred];
+  const aside = [...withdrawn, ...deferred].map(nameNow);
   return {
     entries: aside,
     keep: (list) => without(list, aside),

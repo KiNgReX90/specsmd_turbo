@@ -31,6 +31,8 @@ findings:
     fix: export the checked value
     severity: ${severity}
 `;
+/** The line of a quality file that read the rule file QUALITY_CONFIG names for src/, as its record asks. */
+const RULES_READ = "standards: [.specs-inferno/standards/code.md]\n";
 const QCLEAN = "item: a-one\nverdict: clean\nfiles: [src/a.ts]\n";
 const qualityFix = (severity = "major", { line = 1, files = "src/a.ts", extra = "" } = {}) => `item: a-one
 verdict: fix
@@ -104,4 +106,5 @@ function firstRound(h, contract, qualityBody) {
 
 module.exports = {
   CLEAN, CODEX, LINTED, QCLEAN, QUALITY, QUALITY_CONFIG, REVIEW, STANDARDS, block, contractFix, firstRound, host, ledger, qualityFix, shown,
+  RULES_READ,
 };

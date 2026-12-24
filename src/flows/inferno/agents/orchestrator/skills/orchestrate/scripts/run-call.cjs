@@ -75,6 +75,12 @@ const gateSupersedeCall = (tree) => runCall('gate', tree, null, ['--detach', '--
 /** Start the gate again on the code a finalize command was red on, with the red's cause and its signer. */
 const gateCauseCall = (tree) => runCall('gate', tree, null, ['--detach', '--cause', '"<why>"', '--by', '<who>']);
 
+/** Start the gate's checks early, beside the scan and the intent review. */
+const gateEarlyCall = (tree) => runCall('gate', tree, null, ['--detach', '--early']);
+
+/** Start the early checks again on the code one of them was red on, with the red's cause and its signer. */
+const gateEarlyCauseCall = (tree) => runCall('gate', tree, null, ['--detach', '--early', '--cause', '"<why>"', '--by', '<who>']);
+
 /** Wait on the started gate and its lanes, by the runner's own path. */
 const gateWaitCall = (tree) => nodeCall('gate', tree, null, ['--wait']);
 
@@ -98,6 +104,9 @@ const recordStartCall = (tree, id = null, quality = false) => runCall('review', 
 
 /** Wait on the record started for item `id`, or for the intent review without one, by the runner's own path. */
 const recordWaitCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--wait']);
+
+/** The green lines of the open review dispatch of item `id`, or of the intent review without one, by the runner's own path: a reviewer calls it from its copy. */
+const greenCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--green']);
 
 /** One word for a POSIX shell, whatever quotes or dollar signs a test name carries. */
 const shellWord = (text) => `'${text.replace(/'/g, "'\\''")}'`;
@@ -165,10 +174,13 @@ function scanCall(tree, plan = null, collect = false) {
   return runCall('scan', tree, null, [...(collect ? ['--collect'] : []), ...(plan ? ['--plan', plan] : [])]);
 }
 
-/** The slice check of one item just before its dispatch, or its collect. */
-function itemScanCall(tree, id, collect = false) {
-  return runCall('scan', tree, null, [...(collect ? ['--collect'] : []), '--item', id]);
+/** The slice check of one item just before its dispatch, or its collect; of `intent` when it is not the caller's. */
+function itemScanCall(tree, id, collect = false, intent = null) {
+  return runCall('scan', tree, intent, [...(collect ? ['--collect'] : []), '--item', id]);
 }
+
+/** The measurements of one item just before its dispatch; of `intent` when it is not the caller's. */
+const probesCall = (tree, id, intent = null) => runCall('probes', tree, intent, [id]);
 
 /**
  * The oracle ask of a cross-check finding still open after both fix rounds. The plan's intent is
@@ -244,6 +256,8 @@ module.exports = {
   verifyItemCheapCall,
   acceptDispatchCall,
   gateCauseCall,
+  gateEarlyCall,
+  gateEarlyCauseCall,
   grantCall,
   haltNotesCall,
   integrateCauseCall,
@@ -256,4 +270,6 @@ module.exports = {
   integrateWaitCall,
   agentWaitCall,
   shellPath,
+  probesCall,
+  greenCall,
 };

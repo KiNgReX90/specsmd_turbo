@@ -53,6 +53,8 @@ const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { guardLines } = require('./run-test-changes.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
+const { readerHandle } = require('./run-describe.cjs');
+const { greenLines } = require('./run-green.cjs');
 
 const { builtBy, hostActor, nextStep } = ladder;
 
@@ -114,10 +116,10 @@ function owed(tree, context, reason, from, paths) {
   if (refused) return refused;
   const lenses = ['contract', ...(lens.qualityOwed(tree, context, startOf(tree, context)) ? ['quality'] : [])];
   const [contract, quality] = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
-  lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range]));
+  lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range, [contract, quality][at].payload.standards]));
   const named = contract.payload.proof;
   return {
-    exit: 3,
+    exit: 3, whole: true,
     payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,
@@ -125,7 +127,7 @@ function owed(tree, context, reason, from, paths) {
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
       ...mixedLine(tree, item.id, from, itemFiles(context)),
       `then ${recordStartCall(tree, item.id, Boolean(quality))} records ${quality ? 'both files' : 'it'} as its own process, ` +
-        `and ${recordWaitCall(tree, item.id)} blocks on it`,
+        `also while another item's record runs, and ${recordWaitCall(tree, item.id)} blocks on it`,
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
       ...proveLines(tree, item.id, proof),
     ],
@@ -173,10 +175,11 @@ function lensDispatch(tree, context, which, span, proof) {
   ];
   const copy = reviewerCopy(tree, config, copyName(item.id, which));
   const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
-  const payload = { agent, model, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
-  const last = [copy.line, `  write ${path.join(tree, rel)}`];
+  const proven = greenLines(tree, config, start, copy.dir, item.id);
+  const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
+  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`];
   if (quality) {
-    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last });
+    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...proven.lines, ...last] });
     return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
   }
   return {
@@ -185,6 +188,7 @@ function lensDispatch(tree, context, which, span, proof) {
       ...lines,
       ...(named ? [`  proof ${named}`, ...redPast(tree, context).map((line) => `  ${line}`)] : []),
       ...guardLines(proof),
+      ...proven.lines,
       ...realAppLine(copy.dir || tree, config, range, item.id),
       ...caseWordsLines(tree, resolveBase(config, intent, tree), start),
       `  spec ${spec}`,

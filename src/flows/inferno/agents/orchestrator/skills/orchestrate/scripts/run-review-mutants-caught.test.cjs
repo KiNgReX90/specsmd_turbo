@@ -107,7 +107,7 @@ test("the intent review gives an item's caught mutant another test, which counts
   const result = intentReview(fixture, tree, `verdict: clean\nmutants:\n${renamed('a-one:1')}`, true);
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual([...new Set(runs(fixture))], ['checks/renamed.expect']);
-  assert.match(read(tree, INTENT_REVIEW), new RegExp(`criterion: a-one:1\\n(?:.*\\n){4} {4}test: ${NEW}\\n {4}was: ${OLD}\\n {4}caught: yes\\n`));
+  assert.match(read(tree, INTENT_REVIEW), new RegExp(`criterion: a-one:1\\n {4}says: a reads one\\n(?:.*\\n){4} {4}test: ${NEW}\\n {4}was: ${OLD}\\n {4}caught: yes\\n`));
   write(tree, 'docs/b.md', 'a-two is done\n');
   git(tree, ['commit', '-qam', 'a-two built']);
   const later = intentReview(fixture, tree, 'verdict: clean\n');

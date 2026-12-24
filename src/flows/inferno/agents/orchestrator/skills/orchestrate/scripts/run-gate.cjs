@@ -5,14 +5,14 @@
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { stateDir } = require('./run-state-dir.cjs');
+const { homeDir } = require('./run-state-dir.cjs');
 const proofs = require('./run-proofs.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const jobs = require('./run-jobs.cjs');
 const lanes = require('./run-lanes.cjs');
 const intentReview = require('./run-intent-owed.cjs');
 const { asideLines } = require('./run-review-aside.cjs');
-const { gateStartCall, gateWaitCall } = require('./run-call.cjs');
+const { gateEarlyCall, gateEarlyCauseCall, gateStartCall, gateWaitCall } = require('./run-call.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const cases = require('./run-cases.cjs');
 const slot = require('./run-slot.cjs');
@@ -22,7 +22,8 @@ const supersede = require('./run-supersede.cjs');
 const { foldBlockers, refuseDirt, scopeOf } = require('./run-dirt.cjs');
 const { withMarks } = require('./run-gate-marks.cjs');
 const { nameDirt } = require('./state-halt-notes.cjs');
-const { checkRounds, closeLeft } = require('./run-check-session.cjs');
+const { runChecks } = require('./run-check-groups.cjs');
+const { closeLeft } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
@@ -80,15 +81,18 @@ function mergeBase(tree, base) {
  * Commits that reached origin but not the local base are folded too. A conflict stops here with
  * the files named and the merge left in the worktree to resolve. A merge git refuses before it
  * starts, over an uncommitted file the incoming commits change or a staged file, names that file
- * instead, and one that failed with neither never claims a conflict.
+ * instead, and one that failed with neither never claims a conflict. A base that moved is not folded under
+ * the checks of a step that runs in the tree (run-busy.cjs), but by an integrate, which passes `beside`.
  */
-function foldBase(tree, base) {
+function foldBase(tree, base, { beside = false } = {}) {
   const branch = lib.currentBranch(tree);
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
   if (lib.git(tree, ['remote'], { tolerate: true })) lib.git(tree, ['fetch', '--quiet', 'origin', base], { tolerate: true });
   const refs = [base, `origin/${base}`].filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }));
   // Neither here nor on origin: git's own refusal of the name, as FOLD_FAILED below.
   if (refs.length === 0) refs.push(base);
+  const moves = (ref) => lib.git(tree, ['merge-base', '--is-ancestor', ref, 'HEAD'], { tolerate: true }) === null;
+  if (!beside && refs.some(moves)) busy.refuseFold(tree, base);
   for (const ref of refs) {
     if (lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) === null) {
       const conflicts = lib.gitLines(tree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=U'], { tolerate: true });
@@ -134,7 +138,7 @@ function describe(results) {
 }
 
 /** The last line of a gate whose commands the host's wrapper ran nothing for twice. */
-const gateNoVerdict = (tree, payload) => noVerdictLine('finalize', payload.no_verdict.length, payload.results.length, gateStartCall(tree));
+const gateNoVerdict = (tree, payload) => noVerdictLine('finalize', payload.no_verdict.length, payload.results.length, (payload.early ? gateEarlyCall : gateStartCall)(tree));
 
 function gateCommands(tree, selected) {
   const config = lib.readConfig(tree, selected);
@@ -185,12 +189,17 @@ function gateNow(options) {
   const unreviewed = intentReview.gateRefusal(tree, foldedOn(config, base), intent, before, shown);
   if (unreviewed) return unreviewed;
   shown.push(...asideLines(tree, intent, { withdrawn: true }));
+  return verify(tree, options, { config, commands, shown, folded: folded.length > 0 });
+}
+
+/** Run the finalize commands on the tree as it stands past its fold, and hold the verdict to it: the gate's, and the early checks' (run-gate-early.cjs). */
+function verify(tree, options, { config, commands, shown, folded }) {
   // Reject a verdict if the inputs change while the gate runs.
   const codeHash = lib.codeTreeHash(tree);
   const started = proofs.scopeHash(tree);
   const definition = JSON.stringify(config.verification);
   const branch = lib.currentBranch(tree);
-  const dir = path.join(stateDir(tree), `gate-${lib.stamp()}`);
+  const dir = path.join(homeDir(tree), `gate-${lib.stamp()}`);
   // A gate on the code the last verdict was red on runs that red again: with its cause, or the line that says it records none.
   const again = rerun.rerunOf(tree, config, options, codeHash);
   shown.push(...again.out);
@@ -198,41 +207,35 @@ function gateNow(options) {
   // A failed command is red on its first failure: no rerun mints a proof. With
   // verification.session the commands it reaches share one host session, closed there too. A
   // command the host's wrapper ran nothing for runs once more in a fresh session, and is no
-  // verdict after a second refusal (run-check-refused.cjs).
-  const checked = checkRounds(tree, config, dir, (check) => {
-    const ran = [];
-    for (const [index, command] of commands.entries()) {
-      const result = check(index, (shell) => proofs.runCommand(tree, config, options.config, command, path.join(dir, `${index}.log`), Boolean(options.force), shell));
-      ran.push(result);
-      if (result.result === 'fail') return { ran, failed: result };
-    }
-    return { ran, failed: null };
-  });
-  const { ran: results, failed } = checked.value;
-  const moved = !failed && checked.refused.length === 0 &&
+  // verdict after a second refusal (run-check-refused.cjs). Groups that run side by side may each end red.
+  const checked = runChecks(tree, config, { commands, selected: options.config, dir, force: Boolean(options.force), stop: true });
+  const { ran: results } = checked;
+  const failures = results.filter((entry) => entry.result === 'fail');
+  const red = failures.length > 0;
+  const moved = !red && checked.refused.length === 0 &&
     (proofs.movedUnder(tree, config, options.config, { started }, results) || JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition);
   // The verdict on this code is the next gate's to read; its lines and the close's ride in the result, so a detached gate's --wait prints them.
-  const verdict = rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, failed, green: !failed && checked.refused.length === 0 && !moved });
+  const verdict = rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, failed: failures, green: !red && checked.refused.length === 0 && !moved });
   const notes = [...checked.notes, ...verdict.notes];
   const noted = notes.length > 0 ? { notes } : {};
-  if (failed) {
+  if (red) {
     const out = [...shown, ...describe(results), ...notes];
-    if (failed.moved) out.push('the code changed while the gate ran. Re-run the gate.');
-    return { exit: 2, payload: { ok: false, tree, branch, folded: folded.length > 0, results, ...noted }, out };
+    if (failures.some((entry) => entry.moved)) out.push('the code changed while the gate ran. Re-run the gate.');
+    return { exit: 2, payload: { ok: false, tree, branch, folded, results, ...noted }, out };
   }
   if (checked.refused.length > 0) {
-    const payload = { ok: false, tree, branch, folded: folded.length > 0, results, no_verdict: checked.refused.map((entry) => entry.command), ...noted };
+    const payload = { ok: false, tree, branch, folded, results, no_verdict: checked.refused.map((entry) => entry.command), ...noted };
     return { exit: NO_VERDICT, payload, out: [...shown, ...describe(results), ...notes, gateNoVerdict(tree, payload)] };
   }
 
   if (moved) {
     const out = [...shown, ...describe(results), ...notes, 'the code changed while the gate ran. Re-run the gate.'];
-    return { exit: 2, payload: { ok: false, tree, branch, folded: folded.length > 0, results, moved: true, ...noted }, out };
+    return { exit: 2, payload: { ok: false, tree, branch, folded, results, moved: true, ...noted }, out };
   }
 
   return {
     exit: 0,
-    payload: { ok: true, tree, branch, folded: folded.length > 0, results, hash: codeHash, ...noted, ...verdict.payload },
+    payload: { ok: true, tree, branch, folded, results, hash: codeHash, ...noted, ...verdict.payload },
     out: [...shown, ...describe(results), ...notes, `green ${codeHash}`],
   };
 }
@@ -264,7 +267,7 @@ function gateDetach(options) {
   const paths = jobs.jobPaths(tree);
   // A supersede stops the tree's running lanes first and leads the detach with what it proved.
   if (options.supersede) restored.push(...supersede.supersede(tree, config, options.config, { lanesOnly: Boolean(options.lanes_only) }));
-  else supersede.refusePlain(tree);
+  else supersede.refusePlain(tree, { early: true });
 
   if (options.lanes_only) {
     const base = options.base || resolveBase(config, null, tree);
@@ -317,16 +320,21 @@ function gateDetach(options) {
 }
 
 function finished(job) {
+  const home = job.home || job.tree;
   const result = jobs.readJson(job.result);
   if (result && Array.isArray(result.results)) {
     const out = [...describe(result.results), ...(Array.isArray(result.notes) ? result.notes : [])];
-    if (result.ok) out.push(`green ${result.hash}`);
-    if (Array.isArray(result.no_verdict)) return { exit: NO_VERDICT, payload: result, out: [...out, gateNoVerdict(job.tree, result)] };
+    if (result.ok) out.push(result.early ? `early checks green ${result.hash}: the gate after the intent review runs again only what changed since` : `green ${result.hash}`);
+    if (result.early && !result.ok && !Array.isArray(result.no_verdict)) {
+      out.push(`send each red to its item's builder, then start the early checks on the fix: ${gateEarlyCall(home)}`,
+        `if a red is not this branch's work, run the same code again with its cause: ${gateEarlyCauseCall(home)}`);
+    }
+    if (Array.isArray(result.no_verdict)) return { exit: NO_VERDICT, payload: result, out: [...out, gateNoVerdict(home, result)] };
     return { exit: result.ok ? 0 : 2, payload: result, out };
   }
   return {
     exit: 2,
-    payload: { ok: false, tree: job.tree, branch: job.branch, results: [], died: true },
+    payload: { ok: false, tree: home, branch: job.branch, results: [], died: true },
     out: [`gate process ${job.pid} ended without a result -> ${job.log}`, ...lib.tail(job.log, 5)],
   };
 }
@@ -389,10 +397,13 @@ function gateCall(options) {
   if (options.lane && options.detach && (options.lanes_only || options.supersede)) {
     throw new RunError('gate takes --lane with --detach alone, not with --lanes-only or --supersede', 'BAD_ARGS', 1);
   }
+  if (options.early && (options.wait || options.lane || options.lanes_only)) throw new RunError('gate takes --early with --detach, alone or beside --supersede', 'BAD_ARGS', 1);
   if (options.lanes_only && !options.detach) throw new RunError('gate takes --lanes-only only with --detach', 'BAD_ARGS', 1);
   if (options.since && !options.lanes_only) throw new RunError('gate takes --since only with --detach --lanes-only', 'BAD_ARGS', 1);
   if (options.holder && !options.lanes_only) throw new RunError('gate takes --holder only with --detach --lanes-only', 'BAD_ARGS', 1);
   if (options.supersede && !options.detach) throw new RunError('gate takes --supersede only with --detach', 'BAD_ARGS', 1);
+  // Required here: run-gate-early.cjs loads this file.
+  if (options.early) return require('./run-gate-early.cjs')[options.detach ? 'earlyDetach' : 'earlyNow'](options);
   if (options.lane && options.detach) return laneDetach(options);
   if (options.lane) return lanes.laneNow(options);
   if (options.detach) return gateDetach(options);
@@ -429,12 +440,15 @@ function green(options) {
 }
 
 module.exports = {
+  casesRefusal,
   changedPaths,
   describe,
   foldBase,
   gate,
+  gateCommands,
   green,
   mergeBase,
   refuseDirty,
   treeOf,
+  verify,
 };

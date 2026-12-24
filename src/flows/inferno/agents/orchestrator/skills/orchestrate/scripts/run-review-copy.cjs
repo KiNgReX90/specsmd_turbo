@@ -67,13 +67,13 @@ function gitDirs(tree) {
   return new Map(names.map((dir) => [read(path.join(dir, 'gitdir'), (text) => real(path.dirname(path.resolve(dir, text.trim())))), dir]));
 }
 
-/** Every worktree of the repository: its `dir`, its `branch` or null, its `gitDir`, the `note` there or null, and `own`, whether that names `tree`. */
-function worktrees(tree) {
+/** Every worktree of the repository: its `dir`, its `branch` or null, its `gitDir`, the note `name` there or null, and `own`, whether that names `tree`. */
+function worktrees(tree, name = NOTE) {
   const dirs = gitDirs(tree);
   return worktreeEntries(tree).map((entry) => {
     const dir = real(entry.path);
     const gitDir = dirs.get(dir) || null;
-    const note = gitDir && read(path.join(gitDir, NOTE), JSON.parse);
+    const note = gitDir && read(path.join(gitDir, name), JSON.parse);
     return { dir, branch: entry.branch, gitDir, note, own: Boolean(note) && note.tree === real(tree) };
   });
 }
@@ -166,4 +166,11 @@ const answerLine = (tree, rel, criteria) => `${ANSWER}${criteria.join(', ')} now
 /** Whether the lines of a record ask its contract reviewer for an answer. */
 const asksAnswer = (lines) => lines.some((line) => line.startsWith(ANSWER));
 
-module.exports = { answerLine, asksAnswer, copyPath, removeCopies, reviewerCopy };
+/** The tree `dir` is a copy of, by its note, or `dir` itself when it is no copy. */
+function copiedTree(dir) {
+  const gitDir = gitDirOf(dir);
+  const note = gitDir && read(path.join(gitDir, NOTE), JSON.parse);
+  return note ? note.tree : dir;
+}
+
+module.exports = { answerLine, asksAnswer, copiedTree, copyPath, gitDirOf, real, removeCopies, reviewerCopy, worktrees };

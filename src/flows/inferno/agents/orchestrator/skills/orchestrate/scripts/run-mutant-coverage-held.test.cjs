@@ -20,7 +20,7 @@ const NAME = "npm run typecheck";
 const FALSE = `the size cap holds on every file (gate: ${NAME})`;
 const HOST = ".specs-inferno/config.host.yaml";
 const UNHELD = `a-one owes a caught mutant or a checked pin for criteria 2 "${FALSE}" (its gate mark names ${NAME}, ` +
-  "which the config's verification block does not hold: correct the mark in a commit of its spec alone, or prove the criterion)";
+  "which the config's verification block does not hold: correct the mark in a commit of its intent's specs alone, or prove the criterion)";
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const caught = [{ criterion: "a-one:1", caught: "yes" }, { criterion: "a-one:3", caught: "yes" }];
 
@@ -131,11 +131,32 @@ test("a late mark keeps its own reading, and an item with no test owes nothing f
   const item = { id: "a-one", tested: true, criteria: ["one", FALSE, "three"], mutants: [], pins: [] };
   assert.deepEqual(mutantGaps([{ ...item, unheld: [1] }], caught), [UNHELD]);
   assert.deepEqual(mutantGaps([{ ...item, late: [1], unheld: [1] }], caught), [
-    `a-one owes a caught mutant or a checked pin for criteria 2 "${FALSE}" (its gate mark came after the item's first review, outside a commit of its spec alone)`,
+    `a-one owes a caught mutant or a checked pin for criteria 2 "${FALSE}" (its gate mark came after the item's first review, outside a commit of its intent's specs alone)`,
   ]);
   assert.deepEqual(mutantGaps([{ ...item, unheld: [1] }], [...caught, { criterion: "a-one:2", caught: "yes" }]), [], "a caught mutant proves it");
   assert.deepEqual(mutantGaps([{ ...item, tested: false, unheld: [1] }], []), []);
   assert.deepEqual(mutantGaps([item], caught), [], "an item read before this check counts its mark as before");
+});
+
+test("a criterion struck in place is owed until its line ends in a mark, and its owed line names that way out", () => {
+  const struck = "~~the size cap holds on every file.~~ Struck: a-two removed it (its criterion 1); `checks/has.cjs` holds its absence.";
+  const HINT = "(struck: end its line with the gate mark of the command that runs the pin that holds its absence, " +
+    "in a commit of its intent's specs alone, or prove it)";
+  const { fixture, tree } = markedAfter(GATE);
+  write(tree, SPEC, aOne(struck));
+  git(tree, ["commit", "-qm", "criterion 2 is struck", "--", SPEC]);
+
+  const refused = intentReview(fixture, tree);
+
+  assert.equal(refused.code, 2, shown(refused));
+  assert.ok(refused.err.includes(`criteria 2 "${struck}" ${HINT}. Propose one mutant`), shown(refused));
+
+  write(tree, SPEC, aOne(`${struck} (gate: ${GATE}).`));
+  assert.deepEqual(mutantGaps([{ id: "a-one", tested: true, criteria: [`${struck} (gate: ${GATE}), and more`], mutants: [], pins: [] }], []).join(""),
+    `a-one owes a caught mutant or a checked pin for criteria 1 "${struck} (gate: ${GATE}), and more" ` +
+    "(its line holds a gate mark that does not end it: end the line on the mark in a commit of its intent's specs alone)");
+  git(tree, ["commit", "-qm", "criterion 2 is proven at the gate", "--", SPEC]);
+  assert.deepEqual(mutantGaps(itemProofs(tree, "alpha", ["a-one"]), caught), []);
 });
 
 test("itemProofs lists the marks the config does not hold, leaves out a late one, and reads the tree's config when given none", () => {

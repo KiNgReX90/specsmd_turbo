@@ -34,6 +34,7 @@ const { IDS, PLAN_ID, QUESTIONS, SLICE_ID, SLICE_KINDS, readResult, renderScan }
 const { planItems } = require('./run-scan-slices.cjs');
 const { planCollect, planDispatch } = require('./run-scan-plan.cjs');
 const { itemCollect, itemDispatch } = require('./run-scan-item.cjs');
+const { readerHandle } = require('./run-describe.cjs');
 
 const { RunError } = lib;
 
@@ -142,13 +143,14 @@ function dispatch(tree, context) {
   const size = GROUP[config.host === 'codex' ? 'codex' : 'claude'];
   const groups = [];
   for (let i = 0; i < entries.length; i += size) groups.push(entries.slice(i, i + size).map(({ text, ...entry }) => entry));
+  const describe = readerHandle(tree, intent, options.item, agent);
   const out = [lead];
   groups.forEach((group, index) => {
     out.push(groupLine(index, group.length));
-    for (const entry of group) out.push(`dispatch ${agent}${model ? ` model ${model}` : ''} scan ${entry.question} brief ${entry.brief}`);
+    for (const entry of group) out.push(`dispatch ${agent}${model ? ` model ${model}` : ''} scan ${entry.question} brief ${entry.brief}`, `  describe ${describe}`);
   });
   out.push(`then ${callFor(tree, options, true)} collects ${options.item ? 'it' : 'them'}`);
-  return { exit: 3, payload: { ok: false, intent, owed: 'scan', agent, model, range, round, groups }, out };
+  return { exit: 3, whole: true, payload: { ok: false, intent, owed: 'scan', agent, model, describe, range, round, groups }, out };
 }
 
 /** The work items added to or dropped from the plan since its cross-check was dispatched, or null. */
@@ -248,6 +250,9 @@ function unmergedBase(tree, intent) {
 /** The folder of the tree's scan briefs and results. */
 const scanRoot = (tree) => path.join(stateDir(tree), 'scan');
 
+/** The folder of the slice check of item `id`. */
+const itemDir = (tree, id) => path.join(scanRoot(tree), `item-${id}`);
+
 function scan(options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
   const read = lib.readConfig(tree, options.config);
@@ -270,7 +275,7 @@ function scan(options) {
     };
   }
   const root = scanRoot(tree);
-  const dir = options.item ? path.join(root, `item-${options.item}`) : options.plan ? planDir(tree, intent) : root;
+  const dir = options.item ? itemDir(tree, options.item) : options.plan ? planDir(tree, intent) : root;
   const { agent, model } = hostActor('scanner', config);
   const context = { intent, config, options, ids, dir, agent, model, maxLines: MAX_LINES };
   if (!options.plan && !options.item && !owed.scanOwed(tree, intent)) {
@@ -280,4 +285,4 @@ function scan(options) {
   return options.collect ? collect(tree, context) : dispatch(tree, context);
 }
 
-module.exports = { scan, scanRoot };
+module.exports = { itemDir, scan, scanRoot };

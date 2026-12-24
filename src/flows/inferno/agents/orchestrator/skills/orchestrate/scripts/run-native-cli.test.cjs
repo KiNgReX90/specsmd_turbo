@@ -6,6 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
+const { measured } = require('./run-measured-fixture.cjs');
 
 function git(root, ...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -48,6 +49,7 @@ function fixture(t) {
     return result.data;
   }
   function start(item) {
+    measured(root, 'alpha', [item], path.join(directory, 'cache'));
     return pass('dispatch-log', 'alpha', '--item', item, '--tier', 'strong', '--agent', 'native-builder').dispatch_id;
   }
   function accept(dispatch, item) {

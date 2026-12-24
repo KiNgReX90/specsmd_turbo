@@ -68,6 +68,7 @@ test("a first ask prints the pin, and the same question once more prints max and
   const printed = ask(fixture);
   assert.match(printed.out, /^oracle first ask: dispatch specsmd-inferno-oracle model model-oracle effort high$/m);
   const id = /^dispatch (\S+)$/m.exec(printed.out)[1];
+  assert.match(printed.out, /^describe a-one - oracle$/m, "no builder took the item yet");
   const second = ask(fixture, ["--again", id]);
   assert.equal(second.code, 0, second.out + second.err);
   assert.match(second.out, /^oracle second ask: dispatch specsmd-inferno-oracle model model-oracle effort max$/m);
@@ -121,6 +122,7 @@ test("an item with an ask on record gets no other one until the call says what i
 test("an ask at plan time names no item, so only --again tells a second ask from a first", () => {
   const fixture = repo();
   const first = asked(fixture, [], null);
+  assert.equal(first.describe, "intent alpha oracle");
   assert.equal(asked(fixture, [], null).effort, "xhigh");
   assert.equal(asked(fixture, ["--again", first.dispatch_id], null).effort, "max");
   refused(ask(fixture, ["--again", first.dispatch_id], null), 2, HELD);
@@ -176,7 +178,9 @@ test("a log line the graded routes wrote still counts as the ask it was, a retry
 test("an oracle ask takes no baseline, so the builder's dispatch record stays current", () => {
   const fixture = repo();
   const builder = JSON.parse(run(fixture, ["dispatch-log", "alpha", "--item", "a-one", "--tier", "cheap", "--agent", "builder", "--json"]).out);
-  assert.notEqual(asked(fixture).dispatch_id, builder.dispatch_id);
+  const oracle = asked(fixture);
+  assert.notEqual(oracle.dispatch_id, builder.dispatch_id);
+  assert.equal(oracle.describe, `a-one ${builder.dispatch_id.slice(0, 8)} oracle`, "its handle names the dispatch the item is built under");
   assert.deepEqual(onCache(fixture, () => currentRecords(fixture.root).map((record) => record.dispatchId)), [builder.dispatch_id]);
 });
 
