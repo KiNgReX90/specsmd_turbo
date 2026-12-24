@@ -325,3 +325,21 @@ test('a red real-app prove stays red: a refusal line that is not the last, anoth
   assert.equal(unnamed.code, 2, unnamed.out);
   assert.match(unnamed.out, /^FAIL \d+s real_app\.prove /m);
 });
+
+test('the prove gets the commit the item\'s work starts from as INFERNO_SINCE: its dispatch baseline, kept through a correction, or the ref --since names', (t) => {
+  const f = setup(t, HOST);
+  configure(f, `${HOST}${PATHS}  prove: 'echo "$INFERNO_SINCE" >> ../since.txt'\n`);
+  const handed = () => fs.readFileSync(path.join(path.dirname(f.root), 'since.txt'), 'utf8').split('\n').filter(Boolean);
+  const baseline = f.git('rev-parse', 'HEAD');
+  work(f, JOURNEY);
+  assert.equal(f.verify('a').code, 0);
+  // A correction has a dispatch and a baseline of its own, and the item's work still starts at the first.
+  work(f, { 'a.cjs': 'module.exports = 3;\n' });
+  assert.equal(f.verify('a').code, 0);
+  assert.deepEqual(handed(), [baseline, baseline]);
+  assert.equal(readItemProof(f.root, 'alpha', 'a').diff.from, baseline, 'the same commit the proof reads its diff from');
+
+  f.write('integration/a.journey.mjs', "await open('list');\n");
+  assert.equal(f.verify('a', '--since', 'HEAD~1').code, 0);
+  assert.equal(handed().at(-1), f.git('rev-parse', 'HEAD~1'), 'a full sha, whatever the ref is called');
+});

@@ -8,8 +8,12 @@
  *
  * The journeys are the paths of the item's diff under `real_app.paths` that the tree still
  * holds. verify-item runs the command when there is one, in the tree under bash, with
- * INFERNO_TREE, the tree, and INFERNO_JOURNEYS, a file outside the tree listing those paths one
- * per line, relative to the tree, the way a lane's accept_check gets its log in INFERNO_LANE_LOG.
+ * INFERNO_TREE, the tree, INFERNO_JOURNEYS, a file outside the tree listing those paths one
+ * per line, relative to the tree, the way a lane's accept_check gets its log in INFERNO_LANE_LOG,
+ * and INFERNO_SINCE, the commit the item's work starts from, the one its proof reads the diff from.
+ * A command that walks more than whole journey files, such as the cases, red-first tests and
+ * mutants of a range, may narrow them to what changed since that commit: what changed before it was
+ * proven at the item that changed it, and the gate's lanes still walk whole. The flow narrows nothing.
  * It records the run in the item's proof as `real_app`, beside the item's checks, and a red fails
  * verify-item as a failing check does. A diff with no journey records `real_app: null`. A run the
  * host's wrapper refused (`verification.refused`, run-check-refused.cjs) ran nothing, so it runs
@@ -49,12 +53,12 @@ function journeysOf(tree, paths, globs) {
 }
 
 /**
- * Run the proof over the item's diff `paths`. Returns undefined without the key, `{ record: null }`
+ * Run the proof over the item's diff `paths` since the commit `since`. Returns undefined without the key, `{ record: null }`
  * when the diff changed no journey, `{ refused, out }` when the wrapper refused it twice, `refused`
  * naming the run, else `{ record, out }`. `summarize(output)` gives the `counts` and `tail` the
  * item's checks record. `name` names the log and the journeys file.
  */
-function proveItem(tree, config, label, paths, name, summarize) {
+function proveItem(tree, config, label, paths, since, name, summarize) {
   const host = proving(config, label);
   if (!host) return undefined;
   const journeys = journeysOf(tree, paths, host.globs);
@@ -65,7 +69,7 @@ function proveItem(tree, config, label, paths, name, summarize) {
   fs.writeFileSync(list, `${journeys.join('\n')}\n`);
   // A second run in the same second writes the same log, and its record reads only its own lines.
   fs.rmSync(`${base}.log`, { force: true });
-  const env = { INFERNO_TREE: path.resolve(tree), INFERNO_JOURNEYS: list };
+  const env = { INFERNO_TREE: path.resolve(tree), INFERNO_JOURNEYS: list, INFERNO_SINCE: since };
   const walk = () => readRun(config, lib.runShell, host.command, tree, `${base}.log`, { env });
   const first = walk();
   const { run, from, line } = first.line ? walk() : first;
