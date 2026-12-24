@@ -6,7 +6,10 @@
  * a lint passes, no file passes the size cap. The planner ends such a criterion's own line with
  * `(gate: <name>)`, so no criterion is renumbered and a recorded mutant keeps naming the one it
  * named. The criterion then owes no mutant (run-mutant-coverage.cjs), and the gate prints it
- * beside the verdict of what it names (run-gate-marks.cjs).
+ * beside the verdict of what it names (run-gate-marks.cjs). A criterion is a sentence, so one full
+ * stop after the mark is read past. Any other text after it leaves no mark, and so does another
+ * spelling: the plan lint refuses such a line, and the owed line of one past the lint names it
+ * (`unread` below).
  *
  * A name is one of the things the gate runs: a command of `verification.finalize`, or a lane the
  * config sets, as `verification.<lane>` (`verification.smoke`, `verification.windows`), or a check
@@ -24,11 +27,12 @@
  * save on the base branch, where a base-scoped command's proof binds HEAD (run-proofs.cjs).
  *
  * The reviewer never adds a mark: a criterion that turns out unreachable goes to the
- * orchestrator, which amends the spec in one commit that changes that spec alone. So once the
- * item's first review is committed, a mark counts only when the commit that last changed its
- * criterion's text came before that review, or changed nothing but the spec. A mark that is not
- * committed, or that came with the review or beside other work, counts for nothing. The text,
- * not the mark alone, is what is looked for: two criteria may carry the same mark.
+ * orchestrator, which amends the spec in one commit that changes work item specs of its intent
+ * alone: one removal may end criteria of several items, and one commit then marks them all. So
+ * once the item's first review is committed, a mark counts only when the commit that last changed
+ * its criterion's text came before that review, or changed nothing but such specs. A mark that is not
+ * committed, or that came with the review or beside other work, counts for nothing. The whole
+ * criterion, not the mark alone, is what is looked for: two criteria may carry the same mark.
  *
  * The spec's history is read over both its homes, live and archived. The commit that closes and
  * archives the intent moves the spec, ticks its checkboxes and moves the intent's other files
@@ -50,8 +54,11 @@ const { reach } = require('./run-host-session.cjs');
 const { configFile } = require('./run-config-gates.cjs');
 const proofs = require('./run-proofs.cjs');
 
-const MARK = /(?:^|\s)\(gate:\s*(.*?)\s*\)$/;
-const PROOF_MARK = /(?:^|\s)\(proof:\s*(external|code)\s*\)$/;
+const MARK = /(?:^|\s)\(gate:\s*(.*?)\s*\)\.?$/;
+const PROOF_MARK = /(?:^|\s)\(proof:\s*(external|code)\s*\)\.?$/;
+/** Any spelling of a mark, so one the reader does not take is named instead of passed over. */
+const GATE_NEAR = /\(\s*gate\s*:|\(\s*gate\b[^()]*\)\.?\s*$/i;
+const PROOF_NEAR = /\(\s*proof\s*:|\(\s*proof\b[^()]*\)\.?\s*$/i;
 
 /** The name a criterion's gate mark gives, or null when its line ends in none. */
 function gateMark(text) {
@@ -64,6 +71,26 @@ function proofMark(text) {
   const match = PROOF_MARK.exec(text);
   return match ? match[1] : null;
 }
+
+/** A criterion's words without the mark its line ends in, nor the full stop that closes it with or without one. */
+const unmarked = (text) => text.replace(MARK, '').replace(PROOF_MARK, '').trim().replace(/\s+/g, ' ').replace(/\.$/, '');
+
+/** The kinds of mark, `gate` and `proof`, a criterion holds that its reader does not take. A mark quoted in a code span is a value it shows. */
+function unread(text) {
+  const said = text.replace(/(`+)(.+?)\1/g, '');
+  return [
+    ...(gateMark(text) === null && GATE_NEAR.test(said) ? ['gate'] : []),
+    ...(proofMark(text) === null && PROOF_NEAR.test(said) ? ['proof'] : []),
+  ];
+}
+
+const UNREAD = {
+  gate: 'holds a gate mark that does not end its line: end the line with (gate: <name>)',
+  proof: 'holds a proof mark the runner does not read: end the line with (proof: external) or (proof: code)',
+};
+
+/** The plan lint's findings on the marks of one criterion no reader takes, none for a criterion whose marks read. */
+const unreadFindings = (text) => unread(text).map((kind) => UNREAD[kind]);
 
 /** The command of `verification.<list>` a mark's name stands for under this config, as the header says, or null. */
 function listed(config, list, name) {
@@ -104,6 +131,16 @@ function markGap(tree, config, name) {
   return command === null || integrateProof(tree, config, command) ? null : 'unproven';
 }
 
+/** The criteria under `## Acceptance Criteria`, one per list line, checkbox or not. */
+function acceptanceCriteria(content) {
+  const section = /\n## Acceptance Criteria[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(content);
+  if (!section) return [];
+  return section[1].split('\n')
+    .map((line) => /^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(line))
+    .filter(Boolean)
+    .map((match) => match[1]);
+}
+
 /** The two homes of a spec, live and archived, from its path in either. */
 function homes(rel) {
   const archive = `${lib.SPECS_DIR}/archive/`;
@@ -122,31 +159,40 @@ function firstReview(tree, intentId, itemId) {
   return commits.length > 0 ? commits[commits.length - 1] : null;
 }
 
-/** How often `text` stands in the spec at `ref`, in whichever of its homes it has there. */
-function occurrences(tree, specs, text, ref) {
-  return specs.reduce((sum, spec) => {
-    const body = lib.git(tree, ['show', `${ref}:${spec}`], { tolerate: true });
-    return sum + (body === null ? 0 : body.split(text).length - 1);
-  }, 0);
+/**
+ * The commits that touched the spec in either home, newest first, and `at`, the criteria it held at
+ * a ref, each ref read once. A merge is left out: what came through it is found on the side that
+ * wrote it.
+ */
+function history(tree, specs) {
+  const held = new Map();
+  const at = (ref) => {
+    if (!held.has(ref)) {
+      held.set(ref, specs.flatMap((spec) => acceptanceCriteria(lib.git(tree, ['show', `${ref}:${spec}`], { tolerate: true }) || '')));
+    }
+    return held.get(ref);
+  };
+  return { commits: lib.gitLines(tree, ['log', '--no-renames', '--no-merges', '--format=%H', '--', ...specs]), at };
 }
 
 /**
- * The last commit that changed how often the criterion's text stands in the spec, over both homes,
- * or null. The pickaxe never lists a merge, which shows no diff of its own, so the commit found
- * always changed a file: a mark that came through a merge is found on the side that wrote it.
+ * The last commit that changed how often `text` stands in the spec as a whole criterion, or null. A
+ * search for the text itself (git's -S) passes over a commit that only cut the end off a line: the
+ * old line holds the new one, so the count of the text stays.
  */
-function lastChange(tree, specs, text) {
-  const commits = lib.gitLines(tree, ['log', '--no-renames', '--format=%H', `-S${text}`, '--', ...specs]);
-  return commits.find((commit) => occurrences(tree, specs, text, commit) !== occurrences(tree, specs, text, `${commit}^`)) || null;
+function lastChange({ commits, at }, text) {
+  const times = (ref) => at(ref).filter((criterion) => criterion === text).length;
+  return commits.find((commit) => times(commit) !== times(`${commit}^`)) || null;
 }
 
-/** Whether a marked criterion's text came before the review, or in a commit that changed its spec alone. */
-function planned(tree, specs, text, review) {
-  const commit = lastChange(tree, specs, text);
+/** Whether a marked criterion's text came before the review, or in a commit that changed work item specs of its intent alone. */
+function planned(tree, specs, past, text, review) {
+  const commit = lastChange(past, text);
   if (!commit) return false;
   if (commit !== review && lib.git(tree, ['merge-base', '--is-ancestor', commit, review], { tolerate: true }) !== null) return true;
   const changed = lib.gitLines(tree, ['show', '--no-renames', '--name-only', '--format=', commit]);
-  return changed.every((file) => specs.includes(file));
+  const folders = specs.map((spec) => path.posix.dirname(spec));
+  return changed.every((file) => file.endsWith('.md') && folders.includes(path.posix.dirname(file)));
 }
 
 /**
@@ -160,7 +206,11 @@ function lateMarks(tree, intentId, itemId, specFile, criteria) {
   const review = firstReview(tree, intentId, itemId);
   if (!review) return [];
   const specs = homes(path.relative(tree, specFile).split(path.sep).join('/'));
-  return marked.filter((entry) => !planned(tree, specs, entry.text, review)).map((entry) => entry.index);
+  const past = history(tree, specs);
+  return marked.filter((entry) => !planned(tree, specs, past, entry.text, review)).map((entry) => entry.index);
 }
 
-module.exports = { gateCommand, gateHeld, gateMark, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark };
+module.exports = {
+  acceptanceCriteria, gateCommand, gateHeld, gateMark, homes, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark, unmarked, unread,
+  unreadFindings,
+};

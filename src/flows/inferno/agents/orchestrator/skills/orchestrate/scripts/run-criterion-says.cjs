@@ -16,6 +16,11 @@
  * whole criterion when it has fewer), every one of them the criterion's own from its first word
  * on, and no other criterion of the item may open with the same words unless they are the whole
  * criterion named. A neighbour's text then never passes, however alike two criteria start.
+ *
+ * The words outlive the number: a later commit of the spec may insert, remove or reorder criteria.
+ * So wherever an entry with `says` is counted, it holds the one criterion its words open as the
+ * spec stands (`opened`), whatever number it was recorded under, and none when they open none or
+ * several alike. Only an entry without `says`, as a released flow recorded it, goes by its number.
  */
 
 const SAYS_MIN = 3;
@@ -30,6 +35,40 @@ function wordsOf(text) {
 
 /** Whether the words `criterion` opens with are `said`. */
 const opens = (criterion, said) => said.length <= criterion.length && said.every((word, index) => criterion[index] === word);
+
+/** Whether the words two entries repeat may be of one criterion: those of one open the other's, or one repeats none. */
+function agree(a, b) {
+  if (a.says === undefined || b.says === undefined) return true;
+  const [one, other] = [wordsOf(a.says), wordsOf(b.says)];
+  return opens(one, other) || opens(other, one);
+}
+
+/** The words of each criterion of a list, read once per list: every entry of a review is held against all of them. */
+const spoken = new WeakMap();
+function wordsIn(criteria) {
+  if (!spoken.has(criteria)) spoken.set(criteria, criteria.map(wordsOf));
+  return spoken.get(criteria);
+}
+
+/** The 0-based indexes of the criteria the words of `says` open, or of the one criterion alone whose whole text they are. */
+function opened(criteria, says) {
+  const said = wordsOf(says);
+  if (said.length === 0) return [];
+  const all = wordsIn(criteria);
+  const fits = all.flatMap((words, index) => (opens(words, said) ? [index] : []));
+  const whole = fits.filter((index) => all[index].length === said.length);
+  return whole.length === 1 ? whole : fits;
+}
+
+/**
+ * An entry under the number its words open among `criteria`, `<n>` or `<item>:<n>` as it was named.
+ * One without `says` stays as it is, and one whose words open none or several gives null.
+ */
+function renamed(entry, criteria) {
+  if (entry.says === undefined) return entry;
+  const at = opened(criteria, entry.says);
+  return at.length === 1 ? { ...entry, criterion: String(entry.criterion).replace(/\d+$/, String(at[0] + 1)) } : null;
+}
 
 /** The opening of criterion `index` as the dispatch shows it: its first words, as many as tell it from every other. */
 function opening(criteria, index) {
@@ -82,4 +121,4 @@ function saysProblem(itemId, criteria, n, says) {
 const NO_SAYS = 'has no says: repeat the opening words of the criterion it names, as the dispatch shows them beside its number, ' +
   'so a number counted wrong is caught';
 
-module.exports = { NO_SAYS, SAYS_MIN, criteriaLines, opening, saysProblem, wordsOf };
+module.exports = { NO_SAYS, SAYS_MIN, agree, criteriaLines, opened, opening, renamed, saysProblem, wordsOf };

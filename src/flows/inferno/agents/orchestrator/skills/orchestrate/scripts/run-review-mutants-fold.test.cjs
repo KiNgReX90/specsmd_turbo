@@ -70,7 +70,7 @@ test("a fold that rewrites the line an item's caught mutant broke owes the revie
   const result = closedByDelta(fixture, tree, gap, `verdict: clean\nmutants:\n${own}`);
   assert.match(result.out, /mutants: 1 ran, 1 caught, 0 survived, 0 without a verdict/);
   assert.deepEqual(runs(fixture), ["checks/one.expect"]);
-  assert.match(read(tree, INTENT_REVIEW), /criterion: a-one:1\n(?:.*\n){5} {4}caught: yes/);
+  assert.match(read(tree, INTENT_REVIEW), /criterion: a-one:1\n {4}says: a reads one\n(?:.*\n){5} {4}caught: yes/);
 });
 
 test("a fold that rewrites the copy an item's checked pin read owes the review the same way", () => {

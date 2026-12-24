@@ -84,7 +84,7 @@ test("a caught mutant whose line a correction rewrote stops counting, and the in
   assert.equal(result.code, 0, shown(result));
   assert.match(result.out, /mutants: 1 ran, 1 caught, 0 survived, 0 without a verdict/);
   assert.deepEqual(runs(fixture), ["checks/one.expect"]);
-  assert.match(read(tree, INTENT_REVIEW), /criterion: a-one:1\n {4}file: src\/a\.ts\n {4}line: 1\n {4}find: 0 \+ 1\n(?:.*\n){2} {4}caught: yes/);
+  assert.match(read(tree, INTENT_REVIEW), /criterion: a-one:1\n {4}says: a reads one\n {4}file: src\/a\.ts\n {4}line: 1\n {4}find: 0 \+ 1\n(?:.*\n){2} {4}caught: yes/);
 });
 
 test("a proposal still owed whose line a correction rewrote is told once, as the run's own no verdict", () => {

@@ -91,8 +91,8 @@ test("an owed proposal whose line moved and changed no longer locks a clean inte
   assert.match(result.out, /^MUTANT a-one:1 no verdict: src\/a\.ts:1 changed, and find no longer marks one line of it; this record's own proposal for a-one:1 stands in its place$/m);
   assert.deepEqual(runs(fixture), ["checks/a2.expect", "checks/one.expect"]);
   const intent = read(tree, INTENT_REVIEW);
-  assert.match(intent, /criterion: a-one:1\n {4}file: src\/a\.ts\n(?:.*\n){4} {4}caught: none\n {4}why: "src\/a\.ts:1 changed, and find no longer marks one line of it"/);
-  assert.match(intent, /criterion: a-one:1\n {4}file: src\/c\.ts\n(?:.*\n){4} {4}caught: yes/);
+  assert.match(intent, /criterion: a-one:1\n {4}says: a reads one\n {4}file: src\/a\.ts\n(?:.*\n){4} {4}caught: none\n {4}why: "src\/a\.ts:1 changed, and find no longer marks one line of it"/);
+  assert.match(intent, /criterion: a-one:1\n {4}says: a reads one\n {4}file: src\/c\.ts\n(?:.*\n){4} {4}caught: yes/);
   assert.equal(git(tree, ["status", "--porcelain"]), "");
 });
 
@@ -108,7 +108,7 @@ test("an owed proposal whose line moved as it was runs at its new place, counted
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual(runs(fixture), ["checks/one.expect", "checks/a2.expect"]);
   assert.match(result.out, /mutants: 2 ran, 2 caught, 0 survived, 0 without a verdict/);
-  assert.match(read(tree, INTENT_REVIEW), /criterion: a-one:1\n {4}file: src\/c\.ts\n {4}line: 1\n(?:.*\n){3} {4}caught: yes/);
+  assert.match(read(tree, INTENT_REVIEW), /criterion: a-one:1\n {4}says: a reads one\n {4}file: src\/c\.ts\n {4}line: 1\n(?:.*\n){3} {4}caught: yes/);
 
   write(tree, "docs/b.md", "a-two is done\n");
   git(tree, ["commit", "-qam", "a-two built"]);
