@@ -18,6 +18,7 @@
  * - The orchestrator starts each step, asks the oracle and logs each dispatch with the calls the runner takes.
  * - The planner writes the marks, checks and edges the runner reads, and the oracle has one route and no
  *   harder one above it.
+ * - No role that runs commands waits past its own return.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -387,5 +388,28 @@ describe('the oracle has one route', () => {
     const named = /oracle\b[^.\n]{0,80}\bxhigh\b/i;
     const texts = FILES.filter((rel) => !rel.endsWith('.cjs'));
     expect(texts.filter((rel) => named.test(read(rel)))).toEqual(['README.codex.md', 'agents/orchestrator/config.example.yaml']);
+  });
+});
+
+describe('a subagent never waits past its own return', () => {
+  // The words are the same in every role that runs commands. A builder carries them as a constraint.
+  const RUNNERS = [
+    ...CLAUDE_BUILDERS,
+    'agents/reviewer/agent.md', 'commands/inferno-reviewer.md',
+    'agents/reviewer-quality/agent.md', 'commands/inferno-reviewer-quality.md',
+    'agents/oracle/agent.md', 'commands/inferno-oracle.md',
+  ];
+  const RULE = 'Run every command in the foreground: one that may outlast Bash\'s default timeout names its own, up to 7200000 ms. ' +
+    'A command its timeout stopped has no verdict. Never wait by a loop or `sleep` over a command\'s output. ' +
+    'A wait for a line it prints runs under `timeout 1800` at most. ' +
+    'Return only when nothing you started still runs: your result is held until it ends.';
+
+  it.each(RUNNERS)('%s runs its commands in the foreground and returns with none running', (rel) => {
+    expect(read(rel).split(RULE)).toHaveLength(2);
+    expect(read(rel)).not.toMatch(/exit notification/);
+  });
+
+  it.each([...CLAUDE_BUILDERS, 'codex/skills/specsmd-inferno-builder/references/procedure.md'])('%s hands on the Case-words line and leaves the case as it is', (rel) => {
+    expect(read(rel)).toContain('A stale case that only shares a removed label\'s words is not reworded: put the `Case-words:` line the check printed in `notes`');
   });
 });

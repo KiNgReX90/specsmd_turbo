@@ -99,7 +99,7 @@ notes:
 
 Blocked uses the same fields with `status: blocked`, the current changed files, and `tests: <command> fail|not run - <reason>`. Put the concrete reason and next step in `notes`.
 
-`cases:` names the tester case ids your change reaches that you read and that still hold, or `none` when it alters no case; a case it made untrue is edited in your item, never listed.
+`cases:` names the tester case ids your change reaches that you read and that still hold, or `none` when it alters no case; a case it made untrue is edited in your item, never listed. A stale case that only shares a removed label's words is not reworded: put the `Case-words:` line the check printed in `notes`, so the commit carries it.
 
 If a capability call itself fails, begin notes with:
 
