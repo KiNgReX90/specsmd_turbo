@@ -200,6 +200,14 @@ What holds for every group:
 - **The word ceilings are full.** The Claude planner has no word free, the Codex planner none and the Codex orchestrator four. A text that grows gives up as many words elsewhere, and only what cannot be cut raises a ceiling.
 - **Group 1 ends with the release steps** of the pull request text, since a host waits for row 0dk to stop its forced final gates. So does the last group. The groups between end with their own gate.
 
+### Arrived while the round is being built
+
+These rows came in after the round began on 2026-12-24. They stand in no group, no count above holds them, and no other line of this list has changed for them. Each is one small work item, and its handoff is written against the tip `19f71608`.
+
+| Row | What | Handoff | Build it | Hours on the first host |
+| --- | --- | --- | --- | --- |
+| 0ed | A host names the branches it orders into a run before the base holds them (`delivery.landings`), and their merge then reads as a fold: their files stand outside no item, a review stands over their clean merge, and their `Cases:` line answers for their own change alone, where today `verify-item` names their files as outside, the review is owed again and their `Cases: none` answers a case the run left open | `inferno-riding-landing-reads-as-the-runs-own-handoff.md` | After groups 4, 7 and 10 | None. The cost is in the proof. Three runs since 2026-12-22 held such a merge |
+
 ### Ranked by hours on the first host
 
 The groups above are the order to build. This ranking is where they came from. Since 2026-12-02 its order is that of the first host's harness decisions of 2026-12-01 (`tech-lead/harness-spar/decisions.md`, "Flow handoffs"): a Fable 5.2 session over nine measured reports, read a second time by GPT-6-Astra at max effort, which Ruben accepted the same day. They count hours over the 175 items the host had left to build that day, 158 of them before its launch. Each number was checked against the host's records on 2026-12-02 and stands here as it held, and the row's handoff holds the evidence. Rows they do not count keep the order they had, by the hours on record. Host paths are under `/home/ruben/.local/share/skoft-agents/Skoft_CRA/` on Alpha, and `data/` is `tech-lead/harness-spar/data/` there.
