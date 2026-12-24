@@ -363,3 +363,14 @@ test("a failed git is named by its own first line, and by the signal that ended 
   assert.equal(seen.message, `git ls-files failed in ${root}: SIGTERM`);
   assert.deepEqual(inPlainNode(root, 'lib.git(tree, ["ls-files"], { tolerate: true })', env), { value: null });
 });
+
+test("a glob that starts with a slash names the root file alone", () => {
+  const named = (glob) => ["package.json", "site/package.json"].filter((file) => lib.matchesAny(file, [glob]));
+  assert.deepEqual(named("package.json"), ["package.json", "site/package.json"]);
+  assert.deepEqual(named("/package.json"), ["package.json"]);
+  assert.equal(lib.matchesAny("src/a.ts", ["/src/**"]), true);
+  assert.equal(lib.matchesAny("src/a.ts", ["/src/"]), true);
+  assert.equal(lib.matchesAny("web/src/a.ts", ["/src/"]), false);
+  // The root itself is every file, never a scope that binds none.
+  assert.deepEqual(named("/"), ["package.json", "site/package.json"]);
+});

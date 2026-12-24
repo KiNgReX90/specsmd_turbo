@@ -98,3 +98,72 @@ test("a live gate job is ownership too, and a finished one is not", { skip: !LIN
     assert.equal(owner.ownership(fixture.root), null);
   });
 });
+
+// --- what a tree without an owner shows ------------------------------------
+
+/** The fixture's tree with `files` committed, its tip commit three hours old, and an editor that stamps a file's age. */
+function aged(files) {
+  const { root } = tree();
+  const then = `@${Math.floor(Date.now() / 1000) - 180 * 60} +0000`;
+  const git = (...args) => execFileSync("git", args, {
+    cwd: root, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_COMMITTER_DATE: then },
+  });
+  for (const file of files) writeFile(path.join(root, file), `${file}\n`);
+  git("add", "-A");
+  git("commit", "-qm", "files");
+  const age = (file, minutes) => {
+    const at = Date.now() / 1000 - minutes * 60;
+    fs.utimesSync(path.join(root, file), at, at);
+  };
+  const edit = (file, minutes) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFile(path.join(root, file), "edited, and longer than it was\n");
+    age(file, minutes);
+  };
+  return { root, git, age, edit };
+}
+
+test("idle minutes read the one unstaged edit, which git lists with a leading space", () => {
+  const { root, edit } = aged(["b.txt"]);
+  assert.equal(owner.idleMinutes(root), 180, "a clean tree reads its tip commit's age");
+  edit("b.txt", 2);
+  assert.equal(owner.idleMinutes(root), 2);
+});
+
+test("idle minutes read a staged edit of a file with a space in its name", () => {
+  const { root, git, edit } = aged(["my notes.txt"]);
+  edit("my notes.txt", 2);
+  git("add", "-A");
+  assert.equal(owner.idleMinutes(root), 2);
+});
+
+test("idle minutes read a new file inside a new untracked folder", () => {
+  const { root, age, edit } = aged(["b.txt"]);
+  edit("fresh/deep.txt", 2);
+  age("fresh", 100);
+  assert.equal(owner.idleMinutes(root), 2);
+});
+
+test("idle minutes pass over a rename's old name and read the change listed after it", () => {
+  const { root, git, age, edit } = aged(["Re-notes.txt", "notes.txt", "z.txt"]);
+  git("mv", "Re-notes.txt", "a-notes.txt");
+  age("a-notes.txt", 100);
+  // The old name opens with the letter of a rename, and without its first three characters it
+  // is the name of a clean file, touched a minute ago.
+  age("notes.txt", 1);
+  edit("z.txt", 5);
+  assert.equal(owner.idleMinutes(root), 5);
+});
+
+test("idle minutes are null in a folder that is no repository", () => {
+  assert.equal(owner.idleMinutes(tempDir("inferno-owner-none-")), null);
+});
+
+test("a tree without an owner is busy with what it read, or recoverable with why", () => {
+  const live = "process 7, 9 in the worktree";
+  assert.deepEqual(owner.activity([7, 9], 500, 60), { busy: true, reason: live });
+  assert.deepEqual(owner.activity([], 59, 60), { busy: true, reason: "last work 59 min ago, inside the 60 min recovery window" });
+  assert.deepEqual(owner.activity([], 60, 60), { busy: false, reason: "no process in the worktree and idle for 60 min" });
+  assert.deepEqual(owner.activity([], null, 60), { busy: false, reason: "no process running in the worktree" });
+  assert.deepEqual(owner.activity(null, null, 60), { busy: true, reason: "neither a process nor the last work in the worktree can be read here" });
+});

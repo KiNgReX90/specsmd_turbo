@@ -50,7 +50,7 @@ const { RunError } = lib;
 
 const USAGE = `INFERNO orchestrator runner
 
-  node run.cjs select [--config <file>]                  claimable intents, then recovery candidates
+  node run.cjs select [--config <file>]                  running, busy and recovery candidates, then claimable intents
   node run.cjs claim <intent-id> [--run <branch>] [--config <file>] take the intent on the base branch and commit it
   node run.cjs unclaim <intent-id> [--config <file>]     give back a claim nothing was built on
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it
@@ -72,6 +72,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs integrate --item <id> [--since <ref>] [--tree <dir>] fold the base in, run the checks, complete the item
   node run.cjs integrate --items <a,b> [--since <ref>] [--tree <dir>] the same for an explicitly batched chain
   node run.cjs integrate [--since <ref>] [--tree <dir>] [--config <file>] fold and check without completing anything
+  node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --cause "<why>" --by <who> [--tree <dir>] run it again on the code a command of it was red on, with why that red is not the branch's work, as gate --cause does
   node run.cjs doubles [--since <ref>] [--tree <dir>] [--config <file>] count the test doubles against the merge base: 0 held, 2 rose
   node run.cjs real-app --range <from>..<to> [--item <id>] [--tree <dir>] real_app.paths lines naming what the range removed, and files driving what it changed: 0 none stale, 2 stale
   node run.cjs cases --range <from>..<to> [--tree <dir>] [--config <file>] cases the range made stale or reached unanswered, and changed tests no case answers: 0 none, 2 refused
@@ -102,8 +103,8 @@ const USAGE = `INFERNO orchestrator runner
 Options
   --json            machine-readable output
   --tree <dir>      the worktree to operate in (default: the repository of the cwd)
-  --config <file>   select, claim, unclaim, worktree, frontier, scan, review, mutate, integrate, doubles, real-app, cases, gate, green, slot, ship, teardown and tools: selected host config relative to the command's root (default .specs-inferno/config.yaml);
-                    on an intent run branch, worktree, integrate, gate, green, ship and the lane accepts default to the config
+  --config <file>   select, claim, unclaim, worktree, frontier, scan, verify-item, review, mutate, integrate, doubles, real-app, cases, gate, green, slot, ship, teardown and tools: selected host config relative to the command's root (default .specs-inferno/config.yaml);
+                    on an intent run branch, worktree, verify-item, review, mutate, integrate, gate, green, ship and the lane accepts default to the config
                     claim, worktree, integrate or gate last recorded for that branch
   --base <branch>   integrate, doubles, gate, ship and teardown: the base branch to fold in (default: the config's base)
   --since <ref>     verify-item: compare against this ref instead of the item's accepted dispatch;
@@ -135,8 +136,8 @@ Options
   --harness-fix <sha> smoke|windows --accept: the harness fix on the base branch the instrument red is accepted against
   --test <name>     smoke|windows --accept-intermittent: a red test of the lane's verdicts file, once per test; mutate: the test command
   --reason <why>    smoke|windows --accept-intermittent: why the red is accepted, written into the ship commit
-  --by <who>        smoke|windows --accept-intermittent: the role that signs the accept; gate --cause: the role that signs the cause
-  --cause <why>     gate, on the code a finalize command was red on: why that red is not the branch's work
+  --by <who>        smoke|windows --accept-intermittent: the role that signs the accept; integrate or gate --cause: the role that signs the cause
+  --cause <why>     integrate and gate, on the code a command of theirs was red on: why that red is not the branch's work
   --batch <file>    mutate: a JSON or YAML list of {criterion, file, line, find, replace, test}; find occurs once on that line
 
 Exit codes: 0 ok, 1 usage, 2 failure, 3 a step is owed first (the gate, an item or intent review, the scan, external evidence, a lane accept, the smoke lane, or an item completed with no integration proof or review), 4 gate, a lane or a review's record still running, or slot --take queued behind another holder, 5 integrate or gate got no verdict, the host ran nothing twice: run the step again.`;

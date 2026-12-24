@@ -23,11 +23,12 @@ const { PARKED_VALUES } = require('./state-ledger.cjs');
 const { bootstrap, branchesFor, intentOf, leftoverWorktrees, worktreeFor } = require('./run-worktrees.cjs');
 const { recordOwnership } = require('./run-processes.cjs');
 const { teardownCall } = require('./run-call.cjs');
-const { ownership } = require('./run-owner.cjs');
+const { activity, askedBy, idleMinutes, ownership, processesIn } = require('./run-owner.cjs');
 const { resolveBudget } = require('./run-budget.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
 const { builderOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
+const { meetLines } = require('./run-busy.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -105,6 +106,8 @@ function select(options) {
   const parked = [];
   const recovery = [];
   const running = [];
+  const busy = [];
+  const own = askedBy();
 
   for (const intent of ledger.intents) {
     if (intent.status === 'pending') {
@@ -145,15 +148,16 @@ function select(options) {
         running.push({ id: intent.id, tree: tree.path, ...owner });
         continue;
       }
-      const live = lib.processesIn(tree.path);
-      const idle = lib.idleMinutes(tree.path);
-      const busy = (live && live.length > 0) || (idle !== null && idle < idleWindow);
-      if (!busy && idle !== null) reason = `no process in the worktree and idle for ${idle} min`;
-      else if (!busy && live && live.length === 0) reason = 'no process running in the worktree';
+      const shown = activity(processesIn(tree.path, own), idleMinutes(tree.path), idleWindow);
+      reason = shown.reason;
+      // Busy and nobody on record: a run moved here from another machine, or one no record names.
+      // It used to fall through this loop, so a session told to resume it found it nowhere.
+      if (shown.busy) {
+        busy.push({ id: intent.id, tree: tree.path, reason });
+        continue;
+      }
     }
-    if (reason) {
-      recovery.push({ id: intent.id, reason, tree: tree ? tree.path : null, check: checkLine(ledger.file, intent.id) });
-    }
+    recovery.push({ id: intent.id, reason, tree: tree ? tree.path : null, check: checkLine(ledger.file, intent.id) });
   }
 
   // A repository with no commit yet has no base to resolve and no worktree to have left behind.
@@ -164,7 +168,21 @@ function select(options) {
   // A shipped intent whose after_ship proof has no evidence yet, so the session on the base branch finds it.
   const owed = shippedOwed(root, ledger, archivedIds(archivePaths(ledger.file).archiveFile));
 
+  // What a session acts on comes first, so the line cap cuts what it only reads.
   const out = [];
+  for (const entry of running) {
+    out.push(
+      entry.kind === 'session'
+        ? `running ${entry.id}  owned by live session pid ${entry.pid}, last step ${entry.step} ${entry.minutes} min ago`
+        : `running ${entry.id}  ${entry.lane ? `${entry.lane} lane` : 'gate'} pid ${entry.pid} still running since ${entry.started}`
+    );
+  }
+  for (const entry of busy) out.push(`busy ${entry.id}  ${entry.reason}`);
+  for (const entry of recovery) out.push(`recover ${entry.id}  ${entry.reason}  ${entry.check}`);
+  for (const entry of leftovers) {
+    out.push(`leftover ${entry.id}  ${entry.path}  merged into ${base}; run ${teardownCall(entry.path)}`);
+  }
+  for (const entry of owed) out.push(`owed ${entry.id}  after ship: ${entry.where} -> ${entry.evidence}`);
   out.push(claimable.length > 0 ? 'claimable' : 'no claimable intent');
   for (const entry of claimable) {
     out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}`);
@@ -173,19 +191,7 @@ function select(options) {
   for (const entry of parked) {
     out.push(`parked ${entry.id}  ${entry.status}: ${entry.reason || 'no reason recorded'}`);
   }
-  for (const entry of running) {
-    out.push(
-      entry.kind === 'session'
-        ? `running ${entry.id}  owned by live session pid ${entry.pid}, last step ${entry.step} ${entry.minutes} min ago`
-        : `running ${entry.id}  ${entry.lane ? `${entry.lane} lane` : 'gate'} pid ${entry.pid} still running since ${entry.started}`
-    );
-  }
-  for (const entry of recovery) out.push(`recover ${entry.id}  ${entry.reason}  ${entry.check}`);
-  for (const entry of leftovers) {
-    out.push(`leftover ${entry.id}  ${entry.path}  merged into ${base}; run ${teardownCall(entry.path)}`);
-  }
-  for (const entry of owed) out.push(`owed ${entry.id}  after ship: ${entry.where} -> ${entry.evidence}`);
-  return { exit: 0, payload: { claimable, blocked, parked, running, recovery, leftovers, owed }, out };
+  return { exit: 0, payload: { claimable, blocked, parked, running, busy, recovery, leftovers, owed }, out };
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +379,7 @@ function dispatchLog(intentId, options) {
   return {
     exit: 0,
     payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn },
-    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...standards],
+    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...standards, ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }
 

@@ -217,6 +217,10 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", []], `run.cjs integrate --tree /w${tail}`],
       [["/w", ["a-one"], "HEAD~1"], `run.cjs integrate --item a-one --since HEAD~1 --tree /w${tail}`],
     ],
+    integrateCauseCall: [
+      [["/w", []], `run.cjs integrate --cause "<why>" --by <who> --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], "HEAD~1"], `run.cjs integrate --items a-one,a-two --since HEAD~1 --cause "<why>" --by <who> --tree /w${tail}`],
+    ],
     itemRecordCall: [
       [["/w", "a-one"], `run.cjs review --item a-one --reviewer <agent-id> --tree /w${tail}`],
       [["/w", "a-one", "beta"], `run.cjs review --item a-one --reviewer <agent-id> --tree /w --intent beta --config ${CODEX}`],
@@ -274,6 +278,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
       `node ${calls.RUNNER_PATH} smoke --accept-intermittent --test 'cart.test.mjs "adds a card"' --test 'it'\\''s $5' --reason "<why>" --by <who> --tree /w${tail}`,
     ]],
     closeIntentCall: [[["beta"], `state-transition.cjs close-intent --intent beta --tree /t --config ${CODEX}`]],
+    haltNotesCall: [[["/other", "beta"], `state-transition.cjs check --intent beta --tree /other --config ${CODEX}`]],
     blockIntentCall: [[["beta"], `state-transition.cjs block-intent --reason "<why it cannot be built yet>" --intent beta --tree /t --config ${CODEX}`]],
     unclaimIntentCall: [[["beta"], `state-transition.cjs unclaim-intent --intent beta --tree /t --config ${CODEX}`]],
     deferItemCall: [

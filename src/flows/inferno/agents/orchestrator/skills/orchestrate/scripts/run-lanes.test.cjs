@@ -353,3 +353,20 @@ test('a lane that writes its input with the bytes it holds is green when verific
   passed(walked);
   assert.match(walked.out, /GREEN lane smoke/);
 });
+
+test('a lane whose own scope changed in the config while it walks ends moved, so its green is no proof of what it is keyed by now', (t) => {
+  const f = fixture(t, config({ smoke: 'wait' }));
+  touch(f);
+  passed(run(f, 'gate', '--detach', '--lanes-only'));
+  for (let i = 0; i < 400 && !fs.existsSync(f.laneEnv); i += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+  assert.deepEqual(laneRuns(f), ['smoke'], 'the lane walks');
+  const file = '.specs-inferno/config.yaml';
+  const held = fs.readFileSync(path.join(f.tree, file), 'utf8');
+  const wider = held.replace(/scope: .*/, 'scope: ["src/**", "docs/**"]');
+  assert.notEqual(wider, held);
+  write(f.tree, file, wider);
+  writeFile(f.release, '');
+  const ended = run(f, 'gate', '--wait', '--minutes', '0.5');
+  assert.equal(ended.code, 2, ended.out + ended.err);
+  assert.match(ended.out, /^RED lane smoke: the code changed while the lane ran\. Re-run the gate\.$/m);
+});

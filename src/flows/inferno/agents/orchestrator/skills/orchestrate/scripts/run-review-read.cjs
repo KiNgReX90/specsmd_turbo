@@ -1,7 +1,12 @@
 'use strict';
 
 /**
- * What an item review read, and the commit its record stamps.
+ * What an item review reads first, what it read, and the commit its record stamps.
+ *
+ * A first review reads the item from where its work starts (itemStart): the first baseline of its
+ * signed dispatch, the commit verify-item's proof reads from too. Every earlier item of the intent had
+ * its own review, and the intent review reads the whole range, so what an earlier item changed in a
+ * file this one owns too is not in the range its reviewers judge as this item's.
  *
  * The record stamps the commit its reviewer read, never HEAD at record time: a correction committed
  * between the dispatch and the record lies after the stamp, so the next review call owes the delta
@@ -29,13 +34,40 @@
  */
 
 const lib = require('./run-lib.cjs');
+const dispatch = require('./run-dispatch.cjs');
 const { READ_KEY, bad, readDoc } = require('./run-review-file.cjs');
 const { fullRange, notedRanges } = require('./run-review-quality.cjs');
 const { changedSince } = require('./run-review-span.cjs');
 const { filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
 const { itemReviewCall } = require('./run-call.cjs');
 
+const { RunError } = lib;
+
 const short = (tree, rev) => lib.git(tree, ['rev-parse', '--short', rev]);
+
+/** The first baseline of a signed dispatch, or null when its lineage cannot be read, as when an earlier attempt left the cache. */
+function firstBaseline(tree, record) {
+  try {
+    return dispatch.effective(tree, record).before.head_sha;
+  } catch (error) {
+    if (error instanceof RunError) return null;
+    throw error;
+  }
+}
+
+/**
+ * Where the item's work starts: the first baseline of its signed dispatch, open or accepted, the commit
+ * verify-item reads the item from (run-attribute.cjs), so a review printed before the item's proof and
+ * one printed after it read one range. When history was rewritten since, the newest commit both that
+ * baseline and HEAD hold. An item no signed dispatch in this tree names, or one whose lineage cannot be
+ * read, starts at `fork()`, where the intent does.
+ */
+function itemStart(tree, { intent, item }, fork) {
+  const record = dispatch.currentRecords(tree)
+    .find((entry) => entry.assignment.intent === intent.id && dispatch.itemsOf(entry).includes(item.id));
+  const first = record ? firstBaseline(tree, record) : null;
+  return (first && lib.git(tree, ['merge-base', first, 'HEAD'], { tolerate: true })) || fork();
+}
 
 /**
  * The line under a delta's dispatch, of an item lens or of the intent review, that asks its reviewer
@@ -101,4 +133,4 @@ function afterRecord(tree, context, commit, review, result) {
   };
 }
 
-module.exports = { afterRecord, heldRanges, holdRead, readLine, stampOf };
+module.exports = { afterRecord, heldRanges, holdRead, itemStart, readLine, stampOf };

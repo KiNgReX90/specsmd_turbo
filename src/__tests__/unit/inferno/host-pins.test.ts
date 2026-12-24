@@ -202,17 +202,17 @@ describe('the reviewer gives a check-only criterion its check as the test', () =
   // the runner reads the check's exit code (run-mutate-check.cjs), so the reviewer never wraps it.
   it.each(['agents/reviewer/agent.md', 'commands/inferno-reviewer.md'])('%s gives a check-only criterion its check as the test', (rel) => {
     const text = readFileSync(path.join(INFERNO, rel), 'utf8');
-    expect(text).toContain('a criterion only a check proves takes that check, with `check: true`.');
+    expect(text).toContain('a criterion only a check proves takes that check, with `check: true`. Never mark a test runner so.');
     expect(text).toContain('name a criterion no mutant can reach in your review, for the orchestrator.');
     expect(text).not.toMatch(/or only a check proves/);
   });
 });
 
-describe('the orchestrator gates a red that is not the branch\'s work again with its cause', () => {
-  // A finalize command red on code the branch did not break is gated again, unchanged, with the call
-  // the red gate prints (run-gate-rerun.cjs), and ship writes the cause into the merge commit.
-  const RULE = 'On a finalize command red for a cause that is not the branch\'s work, gate the unchanged code again ' +
-    'with the `--cause` call the red gate prints; ship writes that cause into the merge commit.';
+describe('the orchestrator runs a red that is not the branch\'s work again with its cause', () => {
+  // A command red on code the branch did not break runs again, unchanged, with the call the red
+  // integrate or gate prints (run-gate-rerun.cjs), and ship writes the cause into the merge commit.
+  const RULE = 'On a red integrate or gate whose cause is not the branch\'s work, run it again on the unchanged code ' +
+    'with the `--cause` call it prints; ship writes that cause into the merge commit.';
 
   it.each(['agents/orchestrator/agent.md', 'codex/skills/specsmd-inferno/references/procedure.md'])('%s says when to gate again with a cause', (rel) => {
     expect(read(rel)).toContain(RULE);

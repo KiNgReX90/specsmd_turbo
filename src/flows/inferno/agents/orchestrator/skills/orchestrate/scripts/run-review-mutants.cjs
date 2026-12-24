@@ -66,6 +66,7 @@ const { saysProblem } = require('./run-criterion-says.cjs');
 const { MOVE_HOW, carryMoves } = require('./run-mutant-moves.cjs');
 const { carryAside, itemWithdrawn, without } = require('./run-review-aside.cjs');
 const { correctedLines } = require('./run-review-delta.cjs');
+const { answerLine } = require('./run-review-copy.cjs');
 const { checkPins, pinProblem, previousPins, testPaths } = require('./run-review-pins.cjs');
 const { caughtChecks } = require('./run-mutant-checks.cjs');
 const { checkEnded } = require('./run-mutate-check.cjs');
@@ -269,8 +270,7 @@ async function itemMutants(tree, context) {
   }
   const none = [...new Set(entries.filter((entry) => entry.tried && entry.caught === 'none').map((entry) => entry.criterion))]
     .filter((criterion) => entries.every((entry) => entry.criterion !== criterion || entry.caught === 'none'));
-  const ask = none.length === 0 ? [] : [`the reviewer that wrote this file may answer criterion ${none.join(', ')} now: ` +
-    `another line or another test under mutants in ${rel}, or the same entry without caught and why where a kill ended its run, then the same record call`];
+  const ask = none.length === 0 ? [] : [answerLine(tree, rel, none)];
   return [...out, ...ranLines(result, entries, owes, true), ...ask];
 }
 

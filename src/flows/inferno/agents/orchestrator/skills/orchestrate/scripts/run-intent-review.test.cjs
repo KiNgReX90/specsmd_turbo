@@ -45,7 +45,7 @@ test("review without --item dispatches the intent reviewer with the range, the b
   assert.match(result.out, /brief \.specs-inferno\/intents\/alpha\/brief\.md/);
   assert.match(result.out, /a-one\.md/);
   assert.match(result.out, /a-two\.md/);
-  assert.match(result.out, /write \.specs-inferno\/intents\/alpha\/review\.yaml/);
+  assert.ok(result.out.includes(`\n  write ${path.join(tree, ".specs-inferno/intents/alpha/review.yaml")}\n`), result.out);
 });
 
 test("review folds the base in before it dispatches", () => {
@@ -141,6 +141,16 @@ test("review refuses to record over other uncommitted work", () => {
   const result = review(fixture, tree);
   assert.equal(result.code, 2, result.out + result.err);
   assert.match(result.err, /src\/b\.ts/);
+});
+
+test("review names a halt note it will not record over with the step that takes it out", () => {
+  const { fixture, tree } = opened();
+  write(tree, REVIEW, "verdict: clean\n");
+  write(tree, ".specs-inferno/halt-notes/a-one.md", "half done\n");
+  const result = review(fixture, tree);
+  assert.equal(result.code, 2, result.out + result.err);
+  assert.ok(result.err.includes(".specs-inferno/halt-notes/a-one.md is a halt note no resume has taken out: " +
+    `run state-transition.cjs check --intent alpha --tree ${tree}, then this command again.`), result.err);
 });
 
 const FINDING = (owner) =>

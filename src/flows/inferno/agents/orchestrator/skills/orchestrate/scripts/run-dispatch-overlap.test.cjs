@@ -99,12 +99,12 @@ test('an oracle ask beside an open dispatch that owns the item\'s files takes no
   assert.equal(asked.code, 0, asked.out);
 });
 
-/** Every file the fixture's cache holds, but the stat index and the owner stamp each step writes before it runs. */
+/** Every file the fixture's cache holds, but the stat index and the owner stamp each step writes before it runs, and the journal, which tells of a refused call as of any other. */
 function cacheFiles(f) {
   const files = {};
   for (const name of fs.readdirSync(f.cache, { recursive: true })) {
     const file = path.join(f.cache, name);
-    if (fs.statSync(file).isFile() && !['index.json', 'owner.json'].includes(path.basename(file))) files[name] = fs.readFileSync(file).toString('base64');
+    if (fs.statSync(file).isFile() && !['index.json', 'owner.json'].includes(path.basename(file)) && path.basename(path.dirname(file)) !== 'journal') files[name] = fs.readFileSync(file).toString('base64');
   }
   return files;
 }

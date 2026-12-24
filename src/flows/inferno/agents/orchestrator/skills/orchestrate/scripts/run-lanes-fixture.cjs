@@ -120,7 +120,8 @@ function fixture(t, source = config()) {
   t.after(() => {
     writeFile(path.join(dir, 'release'), '');
     for (const at of trees) stopJobs(path.join(dir, 'cache'), at);
-    fs.rmSync(dir, { recursive: true, force: true });
+    // A job that was just stopped may have a last file on its way.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   const tree = trees[0];
   const release = path.join(dir, 'release');

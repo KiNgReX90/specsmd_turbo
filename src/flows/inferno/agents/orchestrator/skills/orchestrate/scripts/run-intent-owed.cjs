@@ -131,12 +131,12 @@ function outsideHash(tree, config) {
 
 /**
  * Whether no rule file changed since the commit the review read. The released flow hashed none
- * (lib.inLedger), so a hash it recorded holds while that is so.
+ * (lib.inLedger), so a hash it recorded holds while that is so. The defer rule beside them is ledger.
  */
 function rulesHeld(tree, review) {
   const rules = [`${lib.STANDARDS_DIR}/**`];
   try {
-    return proofs.scopeHash(tree, rules) === proofs.scopeHash(tree, rules, { ref: String(review.commit) });
+    return proofs.scopeHash(tree, rules, { skip: isLedger }) === proofs.scopeHash(tree, rules, { skip: isLedger, ref: String(review.commit) });
   } catch (error) {
     if (error instanceof RunError) return false;
     throw error;
