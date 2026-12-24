@@ -2,6 +2,7 @@
 
 const { TransitionError } = require('./state-ledger.cjs');
 const { caller, intentReviewCall } = require('./run-call.cjs');
+const { takeHaltNotes } = require('./state-halt-notes.cjs');
 const DEFAULT_STATE_PATH = '.specs-inferno/state.yaml';
 
 // ---------------------------------------------------------------------------
@@ -29,7 +30,8 @@ Options
   --proof <sha>   the integrated tree run.cjs integrate ran the checks on (complete-item)
   --rewire <a>=<b> give dependent a an edge on b in place of its edge on the deferred item, or
                   drop that edge with <a>=none; once per open dependent (defer-item)
-  --tree <dir>    the worktree a complete-item refusal prints into the call it names
+  --tree <dir>    the worktree a complete-item refusal prints into the call it names, or one more
+                  tree check takes halt notes out of
   --config <file> the host config that call carries, so it runs on the caller's host
   --now <iso>     override the timestamp (tests / backfill)
   --json          machine-readable output
@@ -55,7 +57,8 @@ verdict, and run.cjs review --item is its one caller. close-intent refuses while
 check exits 1 when the ledger drifts from its work items, when an intent waiting to be claimed
 does not open its INTENT. line with the triage criterion that makes it one, as in "INTENT. (c)
 <reason>" (a request or an order is no criterion, a batch is criterion (a)), when .specs-inferno/quick-fixes.md exists
-beside it (nothing builds from a parking file).
+beside it (nothing builds from a parking file). With --intent it also takes that intent's halt notes
+out of the ledger's tree and the intent's worktree into the git dir, and prints where each one is now.
 
 defer-item takes one item out of its intent for a later plan: status deferred plus deferred_at and
 deferred_reason, on the ledger and on the item's spec. close-intent and check read it as closed
@@ -264,7 +267,9 @@ function main(argv, commands) {
 
   if (command === 'check') {
     const result = check(options);
-    if (options.json) process.stdout.write(`${JSON.stringify(result)}\n`);
+    // The command alone moves them: select calls the function for every recovery candidate.
+    const notes = options.intent ? takeHaltNotes(options) : [];
+    if (options.json) process.stdout.write(`${JSON.stringify({ ...result, notes })}\n`);
     else if (result.archived) {
       process.stdout.write(`intent ${result.archived} is archived; nothing left to check in the live ledger\n`);
     } else if (result.drift.length === 0) {
@@ -272,6 +277,7 @@ function main(argv, commands) {
     } else {
       for (const entry of result.drift) process.stdout.write(`DRIFT ${entry.intent}: ${entry.detail}\n`);
     }
+    if (!options.json) for (const note of notes) process.stdout.write(`halt note, out of the tree now: ${note}\n`);
     return result.drift.length === 0 ? 0 : 1;
   }
 

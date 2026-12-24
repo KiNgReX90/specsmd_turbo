@@ -27,6 +27,7 @@ const owed = require('./run-intent-owed.cjs');
 const { gateStartCall, intentRecordCall, intentReviewCall, itemReviewCall, scanCall } = require('./run-call.cjs');
 const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
+const { nameDirt } = require('./state-halt-notes.cjs');
 const { intentMutants, reopenIntentReview } = require('./run-review-mutants.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { foldLines } = require('./run-intent-fold.cjs');
@@ -199,8 +200,8 @@ function reviewIntent(options) {
     const dirty = lib.dirtyPaths(tree).filter((file) => file !== rel);
     if (dirty.length > 0) {
       throw new RunError(afterRecovery(restored,
-        `refusing to record the intent review over uncommitted work in ${dirty.slice(0, 5).join(', ')}: ` +
-          'commit or discard it, then run this command again.'), 'DIRTY');
+        'refusing to record the intent review over uncommitted work in ' +
+          nameDirt(tree, dirty, ': commit or discard it, then run this command again.')), 'DIRTY');
     }
     if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, restored);
     const sent = readDispatch(tree, intent);

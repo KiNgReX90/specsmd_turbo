@@ -21,6 +21,7 @@ const { lanesSince, startLanesOnly, startOneLane } = require('./run-lanes-only.c
 const supersede = require('./run-supersede.cjs');
 const { foldBlockers, refuseDirt } = require('./run-dirt.cjs');
 const { withMarks } = require('./run-gate-marks.cjs');
+const { nameDirt } = require('./state-halt-notes.cjs');
 const { checkRounds, closeLeft } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
@@ -48,7 +49,7 @@ function refuseDirty(tree) {
   const dirty = lib.dirtyPaths(tree);
   if (dirty.length > 0) {
     throw new RunError(afterRecovery(restored,
-      `refusing to verify a dirty tree: ${dirty.slice(0, 5).join(', ')}${dirty.length > 5 ? ` and ${dirty.length - 5} more` : ''}. Commit or discard first.`),
+      `refusing to verify a dirty tree: ${nameDirt(tree, dirty, '. Commit or discard first.')}`),
     'DIRTY');
   }
   return restored;
