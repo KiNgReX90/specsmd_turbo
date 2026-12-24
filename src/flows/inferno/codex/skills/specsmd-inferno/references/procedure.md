@@ -23,7 +23,7 @@ Complete this phase before claiming anything.
 
 1. Confirm state exists. If it does not, tell the user to plan with `$specsmd-inferno-planner` and stop.
 2. Read state and scan all work-item specs with `rg --files .specs-inferno/intents`.
-3. In the same batch run `run.cjs select --config .specs-inferno/config.codex.yaml`: it prints the claimable intents, the blocked ones with their unmet prerequisites, and the running, parked and recoverable ones.
+3. In the same batch run `run.cjs select --config .specs-inferno/config.codex.yaml`: it prints the claimable intents, the blocked ones with their unmet prerequisites, and the running, busy, parked and recoverable ones.
 4. Report intent-level dependency cycles. Run the teardown each `leftover` line prints before the menu. The scripts print their own refusals; report one, never work around it.
 5. A user-named intent passes the same prerequisite gate; naming it never bypasses dependencies.
 6. For a named `in_progress` intent, a live process or a branch advancing since this session began is running elsewhere, a stale branch or worktree without a process is recoverable, and a stale claim with neither can be reclaimed.
@@ -32,8 +32,6 @@ Complete this phase before claiming anything.
 9. After confirmation, continue in this thread at Phase B with the selected intent id, the relevant user constraints and authorization, and whether recovery evidence was found. Never spawn a subagent to run Phase B in your place.
 
 ## Phase B: activate and claim
-
-Continue in this thread from here.
 
 1. In one batched read, load the applicable `AGENTS.md` files, state, Codex config, every pending work-item spec for this intent, the halt flag, UTC time, the worktree list and branch status.
 2. Read configuration once. Missing keys use canonical behavior: `delivery.mode: auto-close` and the discovered build and full tests at the gate. `verification.finalize_scopes` narrows a gate command to the paths worth running it on, `worktree.bootstrap` runs in a fresh worktree, and `dispatch.constraints` is pasted verbatim into every dispatch.
@@ -101,7 +99,7 @@ A single item returns the envelope in the builder procedure. Allowed statuses ar
 - Malformed output (empty, prose-only, missing keys) gets one `followup_task` with the result contract and the missing fields; a second malformed result blocks the run.
 - A blocked result beginning `tool_failure:` gets one evidence-based retry: a missing path located with `rg`, a fresh read for a stale edit fingerprint, or a bounded error line for a shell failure. A permission denial is answered once with the sandboxed form of the command; only a genuinely missing authorization goes to the user. A second failure blocks.
 - A blocked result whose failing line comes from the build wrapper (a run cap kill, a queue refusal) or from the sandbox (`EPERM`, a read-only path) is an environment failure and never a code defect: it goes to the oracle once with that line and what the tree holds, and its decision rides in one fresh dispatch or ends the item in two sentences. No such result waits for a person.
-- Every oracle ask carries two grades, each `high <clause>` or `low` with one line its `bears on` paths prove. `impact` is high for lost user `data`, weakened `security` or privacy, changed `money`, licensing or legal text, a changed public `contract` (schema, file format, API, CLI), or a `reach` past one item or intent; `complexity` for three or more `readings` defensible after measuring, a call across `subsystems`, an `earlier` decision on it blocked, rejected or repeated, or an `asker` on the oracle's own tier. Run `run.cjs dispatch-log <intent-id> --tier oracle --item <item-id> --impact "<grade>: <line>" --complexity "<grade>: <line>" --tree <path> --config .specs-inferno/config.codex.yaml` and spawn the agent it prints, both grades in the ask. An oracle `blocked` because the artifact does not settle the call holds that item, its question in `.specs-inferno/halt-notes/<item-id>.md`.
+- Every oracle ask carries two grades, each `high <clause>` or `low` with one line its `bears on` paths prove. `impact` is high for lost user `data`, weakened `security` or privacy, changed `money`, licensing or legal text, a changed public `contract` (schema, file format, API, CLI), or a `reach` past one item or intent; `complexity` for three or more `readings` defensible after measuring, a call across `subsystems`, an `earlier` decision on it blocked, rejected or repeated, or an `asker` on the oracle's own tier. Run `run.cjs dispatch-log <intent-id> --tier oracle --item <item-id> --impact "<grade>: <line>" --complexity "<grade>: <line>" --tree <path> --config .specs-inferno/config.codex.yaml` and spawn the agent it prints, both grades in the ask. An oracle `blocked` because the artifact does not settle the call holds that item, its question in `.specs-inferno/halt-notes/<item-id>.md`; then run recovery's `check`.
 - A normal blocked result stops dependent dispatch, preserves the worktree and reports the reason, changed files, failing command and next step. A halted one is not retried.
 - Preserve a halted item's partial edits and proceed to halt finalization.
 
@@ -126,7 +124,7 @@ Run `run.cjs dispatch-log <intent-id> --item <item-id> --tier <tier> --agent <na
 
 On a halt, write `.specs-inferno/halt-notes/_intent-<intent-id>.md` with the intent, worktree, the completed, halted and never-dispatched partitions, note pointers and frontier. Leave halted items pending and uncommitted and keep the worktree and claim.
 
-On resume, read that note, reconcile state from disk, and dispatch ready halted or pending items. Give a resumed builder its note path and require it to assess partial edits first.
+On resume, read that note where `check` puts it, reconcile state from disk, and dispatch ready halted or pending items. Give a resumed builder its note path and require it to assess partial edits first.
 
 ## Final verification and delivery
 

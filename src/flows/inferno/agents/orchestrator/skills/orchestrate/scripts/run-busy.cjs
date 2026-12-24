@@ -126,7 +126,7 @@ function isFile(tree, entry) {
  * it owns everything below it too, which any glob of a bare name would meet.
  */
 function metBy(tree, reads, editable) {
-  const globs = reads && reads.map((glob) => (glob.includes('/') ? glob : `**/${glob}`));
+  const globs = reads && reads.map(lib.readGlob).map(({ source, anchored }) => (anchored ? source : `**/${source}`));
   const met = (entry) => (isFile(tree, entry) ? lib.matchesAny(path.posix.normalize(entry), reads) : globs.some((glob) => lib.overlaps(entry, glob, tree)));
   return editable.find((entry) => !lib.inLedger(entry) && (reads === null || met(entry))) || null;
 }

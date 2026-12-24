@@ -270,7 +270,7 @@ test('a dispatch whose files a running integrate reads is logged and told which 
     f.write(file, fs.readFileSync(path.join(f.root, file), 'utf8').replace(`- ${was}\n`, `- ${is}\n`));
   }
   const hold = 'touch ../held; until [ -f ../go ] || [ ! -d ../repo ]; do sleep 0.05; done';
-  f.write('.specs-inferno/config.yaml', `delivery:\n  base_branch: main\nverification:\n  integrate:\n    - ${JSON.stringify(hold)}\n  finalize_scopes:\n    ${JSON.stringify(hold)}: ["scripts/a/**", "lib/**", "Make*"]\n`);
+  f.write('.specs-inferno/config.yaml', `delivery:\n  base_branch: main\nverification:\n  integrate:\n    - ${JSON.stringify(hold)}\n  finalize_scopes:\n    ${JSON.stringify(hold)}: ["scripts/a/**", "/lib/**", "Make*"]\n`);
   f.write('scripts/a/y.mjs', 'the landing\n');
   f.git('add', '-A');
   f.git('commit', '-qm', 'the landing');
@@ -285,7 +285,7 @@ test('a dispatch whose files a running integrate reads is logged and told which 
   assert.equal(met.code, 0, met.out);
   assert.match(met.out, /^dispatch \S+$/m);
   assert.match(met.out, new RegExp(`^an integrate \\(pid ${running.child.pid}, started \\S+\\) reads Makefile, which this dispatch owns: an edit there before it ends can void that run or turn it red$`, 'm'));
-  // A folder, one named without its slash, one that is not there yet, and a glob.
+  // A folder, one named without its slash, one that is not there yet, and a glob, held to a scope that starts at the root.
   for (const [item, entry] of [['d', 'scripts'], ['e', 'l*/x.js'], ['g', 'bin/']]) {
     const { out } = log(item);
     assert.ok(out.includes(` reads ${entry}, which this dispatch owns`), out);

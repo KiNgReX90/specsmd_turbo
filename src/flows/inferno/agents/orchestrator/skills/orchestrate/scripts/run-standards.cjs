@@ -71,17 +71,17 @@ const SEGMENT = { segment: true };
 const isGlob = (entry) => /[*?]/.test(entry);
 
 function automaton(pattern) {
+  const { source, anchored } = lib.readGlob(pattern);
   const states = [];
   const add = () => states.push({ moves: [], next: [], accept: false }) - 1;
   const start = add();
   let at = start;
-  if (!pattern.includes('/')) {
+  if (!anchored) {
     // A pattern with no slash matches a name at any depth: anything ending in a slash may come first.
     at = add();
     states[start].next.push(at);
     states[start].moves.push({ on: ANY, to: start }, { on: '/', to: at });
   }
-  const source = pattern.replace(/\/+$/, '/**');
   for (let i = 0; i < source.length; i += 1) {
     if (source[i] === '*' && source[i + 1] === '*' && source[i + 2] === '/') {
       const loop = add();

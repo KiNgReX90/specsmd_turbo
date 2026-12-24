@@ -450,7 +450,7 @@ describe('inferno flow', () => {
       path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-intents.cjs'),
       'utf8'
     );
-    for (const prefix of ['claimable', 'no claimable intent', 'blocked', 'parked', 'running', 'recover', 'leftover']) {
+    for (const prefix of ['claimable', 'no claimable intent', 'blocked', 'parked', 'running', 'busy', 'recover', 'leftover']) {
       expect(selector, prefix).toMatch(new RegExp(`out\\.push\\([\\s\\S]{0,80}?[\`']${prefix}\\b`));
       expect(command, prefix).toContain(`\`${prefix}\``);
     }

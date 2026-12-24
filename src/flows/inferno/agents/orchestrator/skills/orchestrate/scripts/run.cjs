@@ -50,7 +50,7 @@ const { RunError } = lib;
 
 const USAGE = `INFERNO orchestrator runner
 
-  node run.cjs select [--config <file>]                  claimable intents, then recovery candidates
+  node run.cjs select [--config <file>]                  running, busy and recovery candidates, then claimable intents
   node run.cjs claim <intent-id> [--run <branch>] [--config <file>] take the intent on the base branch and commit it
   node run.cjs unclaim <intent-id> [--config <file>]     give back a claim nothing was built on
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it

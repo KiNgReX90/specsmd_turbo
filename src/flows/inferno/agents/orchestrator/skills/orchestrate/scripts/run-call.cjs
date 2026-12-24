@@ -177,6 +177,9 @@ const slotCall = (tree, verb, holder) => nodeCall('slot', tree, null, verb ? [`-
 /** Close an intent whose items are all completed. */
 const closeIntentCall = (intent) => writerCall('close-intent', intent);
 
+/** Check an intent, which takes its halt notes out of the tree `tree`, the one the site names and not the caller's. */
+const haltNotesCall = (tree, intent) => `${WRITER_SCRIPT} check --intent ${intent} --tree ${tree}${flag('config', called.config)}`;
+
 /** Park a pending intent with the reason it waits on. */
 const blockIntentCall = (intent) => writerCall('block-intent', intent, ['--reason', '"<why it cannot be built yet>"']);
 
@@ -194,6 +197,7 @@ module.exports = {
   acceptDispatchCall,
   gateCauseCall,
   grantCall,
+  haltNotesCall,
   recordStartCall,
   recordWaitCall,
 };
