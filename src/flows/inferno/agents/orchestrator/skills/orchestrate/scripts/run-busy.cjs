@@ -10,17 +10,26 @@
  * read. A record keeps the readers out before each step (run-review-job.cjs `keepOut`), and a reader
  * keeps out a mutate, and a record that has a mutant to run (run-mutant-runs.cjs), with TREE_BUSY.
  *
- * A detached gate, a lane and a detached record have a job file (run-jobs.cjs). An integrate, a gate
- * in the foreground and a verify-item have none, so `begin` writes a mark of the process beside
- * those, one file per process since two integrates may run in one tree, with what its checks read,
- * and `end` removes it. A mark whose process is gone is of a killed run: it counts for nothing and
- * the next look removes it. A mark is written whole under a name of its own and then named, so a look
- * never reads half of one, and that name goes the same way when its writer was killed.
+ * A `fold` is one of a gate, its early checks or the intent review that would move the tree: the base's
+ * commits under a check that runs turn it red or void it, so an integrate and a verify-item keep it out
+ * (`refuseFold`). The fold of an integrate asks nothing, since it lands beside its siblings' checks by
+ * design and a base that moves would put them all one after another.
+ *
+ * A detached gate, a lane, a detached record and a detached integrate or verify-item have a job file
+ * (run-jobs.cjs), from their start on. In the foreground those steps have none, so `begin` writes a mark
+ * of the process beside those, one file per process since two integrates may run in one tree, with what
+ * its checks read, and `end` removes it. A mark whose process is gone is of a killed run: it counts for
+ * nothing and the next look removes it. A mark is written whole under a name of its own and then named,
+ * so a look never reads half of one, and that name goes the same way when its writer was killed.
  *
  * A step looks for a record before it starts, and an integrate and a gate then fold their base, which
  * may fetch for seconds, before they mark the tree. So `begin` looks once more, after the mark. A
  * record looks for marks once its job file stands, just before it plants (run-mutant-runs.cjs), so
  * whichever of the two comes second sees the other.
+ *
+ * An item's detached record that starts beside another item's waits its turn (run-record-turn.cjs). It
+ * has its job file, so it keeps out what a running one keeps out and every line names it, but it plants
+ * nothing before its turn: it never keeps out the record it waits for.
  *
  * A dispatch is never refused beside a running check: with one check that reads the whole tree a
  * refusal would put builders and integrates one after another. Its log says which run it meets
@@ -32,20 +41,24 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
-const { stateDir } = require('./run-state-dir.cjs');
-const { alive, journalPath, owner } = require('./run-mutate-journal.cjs');
-const { gateWaitCall, recordWaitCall } = require('./run-call.cjs');
+const { homeDir, homeOf, stateDir } = require('./run-state-dir.cjs');
+const { alive, journalPath, owner, ownerOf } = require('./run-mutate-journal.cjs');
+const { gateWaitCall, integrateWaitCall, recordWaitCall, verifyItemWaitCall } = require('./run-call.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 
 /** Per step that runs in a tree, the calls it keeps out. A `record` call is one that has a mutant to run. */
 const KEEPS_OUT = {
   record: ['verify-item', 'integrate', 'gate', 'record'],
-  integrate: ['record', 'mutate'],
+  integrate: ['record', 'mutate', 'fold'],
   gate: ['record', 'mutate'],
   lane: ['record', 'mutate'],
-  'verify-item': ['record', 'mutate'],
+  'verify-item': ['record', 'mutate', 'fold'],
   ship: ['record', 'mutate'],
 };
+
+/** The processes that are this step: this one, and for a group of a step (run-check-group.cjs) the step that started it. */
+const own = new Set([process.pid]);
+const partOf = (pid) => own.add(pid);
 
 /** Whether the running step `step` keeps the call `call` out of its tree. */
 const keepsOut = (step, call) => KEEPS_OUT[step].includes(call);
@@ -53,6 +66,8 @@ const keepsOut = (step, call) => KEEPS_OUT[step].includes(call);
 /** A mark, or the temporary name `atomicWrite` gives one before it stands: the pid that wrote it, and what follows the mark's name. */
 const MARK = /^(?:integrate|gate|verify-item|ship)-run-(\d+)\.json(\..+\.tmp)?$/;
 const RECORD = /^review-.+-job\.json$/;
+const STEP = /^(?:integrate|verify-item)(?:-items?-.+)?-job\.json$/;
+const STEP_WAITS = { integrate: integrateWaitCall, 'verify-item': verifyItemWaitCall };
 const markFile = (tree, step) => path.join(stateDir(tree), `${step}-run-${process.pid}.json`);
 
 /**
@@ -70,9 +85,8 @@ function end(tree, step) {
   fs.rmSync(markFile(tree, step), { force: true });
 }
 
-/** The names of the files in the tree's folder that `pattern` matches. */
-function named(tree, pattern) {
-  const dir = stateDir(tree);
+/** The files in the tree's folder, or in `dir`, whose name `pattern` matches. */
+function named(tree, pattern, dir = stateDir(tree)) {
   return fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => pattern.test(name)).map((name) => path.join(dir, name)) : [];
 }
 
@@ -100,49 +114,95 @@ function marks(tree) {
   });
 }
 
-/** The record jobs that run in the tree now. */
-const records = (tree) => named(tree, RECORD).map(jobs.readJson).filter((job) => jobs.alive(job))
-  .map((job) => ({ step: 'record', items: job.item ? [job.item] : [], pid: job.pid, started: job.started }));
+/** Whether a job runs in `tree`: one of a side tree is filed with its intent tree's, and reads only its own. */
+const within = (tree) => {
+  const side = homeOf(tree) !== tree;
+  return (job) => Boolean(job.home) === side;
+};
 
 /**
- * Every step that runs in the tree now, this process's own left out: `{ step, pid, started, items }`,
- * with the `lane` it walks, `job` when a gate --wait waits on it, and `reads` when it marked what it
- * reads. A detached gate has both a job and a mark, and is one.
+ * The record jobs that run in the tree now, this process's own included, in the order their processes
+ * started. An item's record waits its turn behind those in `ahead`, the other items' that started before it.
+ */
+function records(tree) {
+  const live = named(tree, RECORD).map(jobs.readJson).filter((job) => jobs.alive(job))
+    .map((job) => ({ step: 'record', items: job.item ? [job.item] : [], started: job.started, ...ownerOf(job.pid) }))
+    .sort((a, b) => Number(a.start) - Number(b.start) || a.pid - b.pid);
+  const items = live.filter((job) => job.items.length > 0).map(({ pid, items: [item] }) => ({ pid, item }));
+  return live.map((job) => ({ ...job, ahead: items.slice(0, Math.max(0, items.findIndex((one) => one.pid === job.pid))) }));
+}
+
+/** The records of the items in `list`, for a line. */
+const recordsNamed = (list) => `the record${list.length === 1 ? '' : 's'} of ${list.map((one) => `item ${one.item}`).join(' and ')}`;
+
+/**
+ * Every step that runs in the tree now, this process's own and the one it is a part of left out: `{ step, pid, started, items }`,
+ * with the `lane` it walks, `wait`, the call that waits on it when it is a job, and `reads` when it marked
+ * what it reads. A detached step has a job from its start and a mark once it folded, and is one.
  */
 function running(tree) {
   const marked = marks(tree);
-  const started = jobs.everyJob(tree).filter((job) => jobs.alive(job)).map((job) => ({
-    step: job.lane ? 'lane' : 'gate', items: [], ...marked.find((mark) => mark.pid === job.pid),
-    pid: job.pid, started: job.started, lane: job.lane, job: true,
+  const stepJobs = named(tree, STEP, homeDir(tree)).map(jobs.readJson);
+  const started = [...jobs.everyJob(tree), ...stepJobs].filter((job) => jobs.alive(job)).filter(within(tree)).map((job) => ({
+    step: job.lane ? 'lane' : job.step || 'gate', items: job.items || [], ...marked.find((mark) => mark.pid === job.pid),
+    pid: job.pid, started: job.started, lane: job.lane, wait: job.step ? STEP_WAITS[job.step](tree, job.items) : gateWaitCall(tree),
   }));
   return [...records(tree), ...started, ...marked.filter((mark) => !started.some((job) => job.pid === mark.pid))]
-    .filter((entry) => entry.pid !== process.pid);
+    .filter((entry) => !own.has(entry.pid));
 }
 
 /** A running step for a line. */
-function say({ step, items, lane, pid, started }) {
+function say({ step, items, lane, pid, started, ahead = [] }) {
   const of = items.length > 0 ? ` of ${items.join(', ')}` : '';
   const what = { record: items.length > 0 ? `a record${of}` : 'a record of the intent review', gate: 'a gate', lane: `the ${lane} lane`, integrate: `an integrate${of}`, 'verify-item': `a verify-item${of}` };
-  return `${what[step] || `a ${step}`} (pid ${pid}, started ${started})`;
+  return `${what[step] || `a ${step}`} (pid ${pid}, started ${started})${ahead.length > 0 ? `, waiting its turn behind ${recordsNamed(ahead)}` : ''}`;
 }
 
-/** Refuse, with the wait on it, a call that would race the record job running in `tree`. */
-function refuseRacing(tree) {
-  const job = running(tree).find((entry) => entry.step === 'record');
-  if (!job) return;
-  const [id] = job.items;
-  throw new lib.RunError(`a record of ${id ? `item ${id}` : 'the intent review'} is running in this tree (pid ${job.pid}, started ${job.started}); ` +
-    `wait for it: ${recordWaitCall(tree, id)}`, 'RECORD_RUNNING');
-}
+/**
+ * Whether the record `entry` races its caller. One that waits its turn behind this process does not, nor does
+ * another item's race the detached record of item `queued`, which will wait its turn behind it.
+ */
+const races = ({ items: [item], ahead }, queued) => !(queued && item && item !== queued) && !ahead.some((one) => one.pid === process.pid);
 
-/** Refuse `call`, a record with a mutant to run or a mutate, while a step that keeps it out runs in the tree: what runs, and how to wait for it. */
-function refuseBusy(tree, call) {
-  const found = running(tree).filter((entry) => keepsOut(entry.step, call));
+/**
+ * Refuse, with the wait on it, a call that would race a record job running in `tree`. `queued` is the item
+ * of a call that starts a detached record. Where more records wait their turn, the wait is on the last.
+ */
+function refuseRacing(tree, queued = null) {
+  const found = running(tree).filter((entry) => entry.step === 'record' && races(entry, queued));
   if (found.length === 0) return;
-  const wait = found.some((entry) => entry.job) ? `wait for it with ${gateWaitCall(tree)}` : 'wait until that process has ended';
-  const both = found.some((entry) => entry.job) && found.some((entry) => !entry.job) ? ' and until every other process named has ended' : '';
-  throw new lib.RunError(`${found.map(say).join(' and ')} ${found.length === 1 ? 'reads' : 'read'} this tree now, and a mutant planted under a check voids it ` +
-    `or turns it red, so nothing was planted: ${wait}${both}, then run this again`, 'TREE_BUSY');
+  const [{ items: [id], pid, started, ahead }, ...behind] = found;
+  const turn = ahead.length > 0 ? `, waiting its turn behind ${recordsNamed(ahead)}`
+    : behind.length > 0 ? `, with ${recordsNamed(behind.map(({ items: [item] }) => ({ item })))} behind it` : '';
+  throw new lib.RunError(`a record of ${id ? `item ${id}` : 'the intent review'} is running in this tree (pid ${pid}, started ${started})${turn}; ` +
+    `wait for ${behind.length > 0 ? 'the last' : 'it'}: ${recordWaitCall(tree, found[found.length - 1].items[0])}`, 'RECORD_RUNNING');
+}
+
+/** What waits for the steps `found` to end: the wait of each that is a job, and the end of every other. */
+function waitFor(found) {
+  const waits = [...new Set(found.map((entry) => entry.wait).filter(Boolean))];
+  if (waits.length === 0) return 'wait until that process has ended';
+  return `wait for it with ${waits.join(' and ')}${found.some((entry) => !entry.wait) ? ' and until every other process named has ended' : ''}`;
+}
+
+const reading = (found) => `${found.map(say).join(' and ')} ${found.length === 1 ? 'reads' : 'read'} this tree now`;
+
+/**
+ * Refuse `call`, a record with a mutant to run or a mutate, while a step that keeps it out runs in the tree: what
+ * runs, and how to wait for it. `queued` as in `refuseRacing`.
+ */
+function refuseBusy(tree, call, queued = null) {
+  const found = running(tree).filter((entry) => keepsOut(entry.step, call) && (entry.step !== 'record' || races(entry, queued)));
+  if (found.length === 0) return;
+  throw new lib.RunError(`${reading(found)}, and a mutant planted under a check voids it ` +
+    `or turns it red, so nothing was planted: ${waitFor(found)}, then run this again`, 'TREE_BUSY');
+}
+
+/** Refuse to fold `base`, which holds commits this tree lacks, while a step that keeps a fold out runs in the tree. */
+function refuseFold(tree, base) {
+  const found = running(tree).filter((entry) => keepsOut(entry.step, 'fold'));
+  if (found.length === 0) return;
+  throw new lib.RunError(`${base} moved, and ${reading(found)}, so nothing was folded under it: ${waitFor(found)}, then run this again`, 'TREE_BUSY');
 }
 
 /** Whether an ownership entry is one file, there or not yet: no glob and no folder. */
@@ -176,4 +236,6 @@ function mutating(tree) {
   return journal && Number.isInteger(journal.pid) && journal.pid !== process.pid && alive(journal) ? journal : null;
 }
 
-module.exports = { KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, records, refuseBusy, refuseRacing, running, say };
+module.exports = {
+  KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, partOf, records, recordsNamed, refuseBusy, refuseFold, refuseRacing, running, say,
+};

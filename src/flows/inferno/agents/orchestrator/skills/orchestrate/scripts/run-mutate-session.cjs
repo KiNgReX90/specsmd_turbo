@@ -36,8 +36,9 @@
  *
  * The journal holds the open session's close (run-mutate-journal.cjs), so the next step that
  * reads the tree closes a session a killed batch left open (`closeLeft`). A close that failed says
- * so, and the host closes it by hand. A session left holding a mutant never reaches a verdict,
- * since every open copies the whole tree again.
+ * so, and the host closes it by hand. The batch of a record that ran as its own job leaves its open
+ * session to the next item's record that waits in the tree (run-record-turn.cjs). A session that may
+ * hold a mutant never reaches a verdict: it is closed, and every open copies the whole tree again.
  */
 
 const path = require('path');
@@ -85,13 +86,14 @@ function sessionTests(hosted, entries, plans) {
 /**
  * The one session of a batch, not open yet. `ctx` holds the batch's journal session, the seal, the
  * session key, the tests `sessionTests` gave, the host's checks, the verdicts to fill and
- * `signalled`. It gathers the notes to print and the count of sessions opened. `lost` is the
+ * `signalled`, and `turn`, which hands a session on (run-record-turn.cjs). It gathers the notes to
+ * print and the count of sessions opened. `lost` is the
  * verdict every entry still to run in it reads once it cannot serve one, and `missed` the one the
  * entries of the batch's one shared build read once its send failed; `sent` says that build's
  * paths went in and must go back.
  */
 function hostSession(ctx) {
-  return { ...ctx, notes: [], sessions: 0, started: false, env: null, lost: null, missed: null, sent: false };
+  return { ...ctx, notes: [], sessions: 0, started: false, env: null, head: null, shut: null, lost: null, missed: null, sent: false };
 }
 
 /** The verdict of a mistake whose reseal did not exit 0: none, with the signal that stops the batch if one ended it. */
@@ -99,15 +101,37 @@ const unsealedVerdict = (failed) => ({ caught: null, why: failed.why, code: fail
 
 const stopOn = (what, signal) => ({ stopped: `the ${what} ended on ${signal}, so the batch stopped` });
 
+/**
+ * Take over the session the record before this one left open, once the ledger's paths that moved
+ * since are in it. One that cannot serve this record, or a send into it that failed, is closed, and
+ * this batch opens its own.
+ */
+function takeLeft(hs) {
+  const { session } = hs;
+  const left = hs.turn.takeOver(session.tree, hs.hosted, session.hold);
+  if (!left) return {};
+  Object.assign(hs, { env: { INFERNO_TREE: session.tree, INFERNO_SESSION: left.dir }, shut: left.close, started: true, sessions: 1 });
+  const failed = left.stale ? { signal: null } : send(hs, left.paths, 'send-ledger');
+  if (!failed) return {};
+  const closed = closeOnce(hs);
+  Object.assign(hs, { started: false, sessions: 0 });
+  return failed.signal ? stopOn(`send of ${failed.rel}`, failed.signal) : closed;
+}
+
 /** Open the session unless it was; `{stopped}` when the batch must stop, `{}` otherwise. */
 function openOnce(hs) {
   if (hs.started) return {};
   const { session } = hs;
   if (unseal(session).length > 0) return { stopped: UNSEALED };
+  // The commit whose copy the session holds: read before the open copies the tree and waits.
+  hs.head = lib.git(session.tree, ['rev-parse', 'HEAD']);
+  const taken = takeLeft(hs);
+  if (taken.stopped || hs.started) return taken;
   const dir = session.log('host-session').replace(/\.log$/, '');
   fs.mkdirSync(dir, { recursive: true });
   hs.env = { INFERNO_TREE: session.tree, INFERNO_SESSION: dir };
-  session.hold({ close: hs.hosted.close, dir });
+  hs.shut = hs.hosted.close;
+  session.hold({ close: hs.shut, dir });
   hs.started = true;
   hs.sessions += 1;
   const opened = call(hs.hosted.open, hs.env, session.log('host-session-open'));
@@ -116,10 +140,20 @@ function openOnce(hs) {
   return {};
 }
 
-/** Close the session when it was opened, once after the batch's last entry; `{stopped}` when a signal ended the close, `{}` otherwise. */
-function closeOnce(hs) {
+/** Whether the session's copy is the tree again and its host ran every entry, so another record may go on in it. */
+const sound = (hs) => !hs.lost && ![...hs.verdicts.values()].some((verdict) => verdict.unrun);
+
+/**
+ * Close the session when it was opened, once after the batch's last entry; `{stopped}` when a signal ended the
+ * close, `{}` otherwise. After a batch that ran `whole`, a sound one goes to the next record that waits in the tree instead.
+ */
+function closeOnce(hs, whole = false) {
   if (!hs.started) return {};
-  const closed = call(hs.hosted.close, hs.env, hs.session.log('host-session-close'));
+  if (whole && sound(hs) && hs.turn.handOn(hs.session.tree, hs.hosted, { dir: hs.env.INFERNO_SESSION, head: hs.head })) {
+    hs.session.hold(null);
+    return {};
+  }
+  const closed = call(hs.shut, hs.env, hs.session.log('host-session-close'));
   hs.session.hold(null);
   if (closed.code !== 0) hs.notes.push(`the close of the host session ${ending(closed)}; close it on the host`);
   return closed.signal ? stopOn("session's close", closed.signal) : {};

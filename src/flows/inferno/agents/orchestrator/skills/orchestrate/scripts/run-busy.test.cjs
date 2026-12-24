@@ -133,7 +133,8 @@ for (const [step, args, config, says, options] of [
     const ended = await running.release();
     assert.equal(ended.code, 0, ended.out);
     assert.deepEqual(fs.readdirSync(path.dirname(jobFile(f))).filter((name) => /-run-\d+\.json$/.test(name)), [], 'the step took its own mark away');
-    assert.deepEqual(busy.KEEPS_OUT[step], ['record', 'mutate']);
+    // A gate starts beside no other gate, so it has no fold to keep out (run-gate-fold.test.cjs).
+    assert.deepEqual(busy.KEEPS_OUT[step], step === 'gate' ? ['record', 'mutate'] : ['record', 'mutate', 'fold']);
     const after = mutate(f, tree);
     assert.equal(after.code, 0, shown(after));
     assert.match(after.out, /^caught yes$/m);

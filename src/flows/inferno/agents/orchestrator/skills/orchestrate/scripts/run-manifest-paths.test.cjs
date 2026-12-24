@@ -51,13 +51,14 @@ const COMPLETED = "\n        completed_at: 2026-11-10T08:00:00Z\n        integra
 
 const git = (root, args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
+const SOURCES = {
+  "src/money.ts": "export {};\n", "src/cards.ts": "export {};\n", "test/cards.test.ts": "export {};\n",
+  "test/checkout.test.ts": "export {};\n", [HARNESS]: "export const harness = 1;\n", ".specs-inferno/intents/gift/brief.md": BRIEF,
+};
+
 /** The plan, committed; `before` runs while the harness exists, then fold-harness's commit deletes it. */
 function folded(field, { state = STATE(), before = () => {} } = {}) {
-  const sources = {
-    "src/money.ts": "export {};\n", "src/cards.ts": "export {};\n", "test/cards.test.ts": "export {};\n",
-    "test/checkout.test.ts": "export {};\n", [HARNESS]: "export const harness = 1;\n", ".specs-inferno/intents/gift/brief.md": BRIEF,
-  };
-  const tree = fixture({ sources, state, items: { "gift/fold-harness": folder(field), "gift/show-balance": SHOW } });
+  const tree = fixture({ sources: SOURCES, state, items: { "gift/fold-harness": folder(field), "gift/show-balance": SHOW } });
   before(tree);
   git(tree.root, ["rm", "-q", HARNESS]);
   git(tree.root, ["commit", "-qm", "fold-harness folds the harness into its test"]);
@@ -165,4 +166,56 @@ test("a dispatch log the runner cannot read stops the run: it never reads as nob
   assert.notEqual(result.code, 0);
   assert.match(result.err, /EISDIR/);
   assert.doesNotMatch(result.out, /^clean /m);
+});
+
+// --- a path into the folder of an intent that is archived since --------------------------------
+
+const PRICES = ".specs-inferno/intents/prices/oracle.md";
+const PRICES_NOW = ".specs-inferno/archive/intents/prices/oracle.md";
+const SHIPPED = "  - id: prices\n    title: \"Prices\"\n    status: completed\n    base_branch: main\n    depends_on_intents: []\n    work_items:\n" +
+  "      - id: price-list\n        title: \"Price list\"\n        kind: behavior\n        complexity: low\n        status: completed\n        depends_on: []\n";
+
+/** show-balance reads a file of the prices intent, which `archive-intent` then moves; what it printed. */
+function archived(field) {
+  const show = spec("show-balance", {
+    delivers: "SC-2", test: "test/cards.test.ts", editable: ["src/cards.ts", "test/cards.test.ts"],
+    required: field === "required" ? ["src/cards.ts", PRICES] : ["src/cards.ts"], reads: field === "reads" ? [PRICES] : [],
+  });
+  const tree = fixture({
+    sources: { ...SOURCES, [PRICES]: "A card holds 25.\n" }, state: STATE() + SHIPPED,
+    items: { "gift/fold-harness": folder("required"), "gift/show-balance": show },
+  });
+  const said = execFileSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", "--intent", "prices"], { cwd: tree.root, encoding: "utf8" });
+  return { tree, said, at: show.split("\n").flatMap((text, index) => (text.includes(PRICES) ? [index + 1] : [])) };
+}
+
+for (const field of ["required", "reads"]) {
+  test(`a file of an archived intent that ${field} names is found where the archive put it, and probes tells the builder where`, () => {
+    const { tree, said, at } = archived(field);
+    assert.deepEqual(lines(said).slice(1), at.map((line) => `  still named by .specs-inferno/intents/gift/work-items/show-balance.md:${line}`));
+    assertOffered(tree);
+    const probed = run(tree, ["probes", "show-balance"]);
+    assert.equal(probed.code, 2, probed.out + probed.err);
+    assert.match(probed.out, new RegExp(`^drift show-balance ${PRICES} now stands at ${PRICES_NOW}$`, "m"));
+    assert.deepEqual(JSON.parse(run(tree, ["probes", "show-balance", "--json"]).out).moved, [{ from: PRICES, to: PRICES_NOW }]);
+  });
+
+  test(`a file that ${field} names in an archived intent whose archive does not hold it is still a finding`, () => {
+    const { tree } = archived(field);
+    fs.rmSync(path.join(tree.root, PRICES_NOW));
+    const lint = run(tree, ["plan-lint", "gift"]);
+    assert.equal(lint.code, 2, lint.out + lint.err);
+    assert.match(lint.out, new RegExp(`^FINDING show-balance: ${field === "required" ? "context\\.required" : "reads"} path does not exist: ${PRICES}, and no item`, "m"));
+    assert.equal(run(tree, ["frontier", "gift"]).code, 2);
+    assert.doesNotMatch(run(tree, ["probes", "show-balance"]).out, /^drift /m);
+  });
+}
+
+test("a live file wins over an archived one of the same name, so nothing is told to move", () => {
+  const { tree } = archived("required");
+  fs.mkdirSync(path.join(tree.root, path.dirname(PRICES)), { recursive: true });
+  writeFile(path.join(tree.root, PRICES), "A card holds 50.\n", "utf8");
+  const probed = run(tree, ["probes", "show-balance"]);
+  assert.equal(probed.code, 0, probed.out + probed.err);
+  assert.doesNotMatch(probed.out, /drift/);
 });

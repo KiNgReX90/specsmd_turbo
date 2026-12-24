@@ -15,8 +15,9 @@
  *
  * The batch changes the tree's files in place, and a caller blocked on the record started nothing
  * beside it. A caller of a job does, so while a record job runs it keeps out of its tree every
- * call that would race it. A second record, of any item or of the intent, would meet the batch's
- * journal and leave its own mutants owed. verify-item and integrate run checks that may read a
+ * call that would race it. A second record would meet the batch's journal and leave its own mutants
+ * owed, so the job of another item waits for its turn in the tree (run-record-turn.cjs), and any
+ * other second record is refused. verify-item and integrate run checks that may read a
  * planted mutant, and integrate's own guard sees a batch only while its journal is open. The gate
  * was refused by the record's pending review file all along; it now names the wait. A dispatch
  * and a commit of another item's own files stay free: neither runs a check, and neither writes a
@@ -38,6 +39,8 @@ const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const busy = require('./run-busy.cjs');
 const { mutantsDue } = require('./run-review-due.cjs');
 const { greenNow } = require('./run-green.cjs');
+const { closeLeft } = require('./run-check-session.cjs');
+const { waitTurn } = require('./run-record-turn.cjs');
 
 const { RunError } = lib;
 
@@ -67,6 +70,9 @@ function start(options) {
   const tree = treeOf(options);
   const id = options.item;
   const paths = recordPaths(tree, id);
+  // Only an item's record starts beside others, and all of them are of other items (`refuseRacing`).
+  const ahead = busy.records(tree).map(({ items: [item] }) => ({ item }));
+  const behind = ahead.length > 0 ? [`it runs after ${busy.recordsNamed(ahead)}, in the same host session when only the ledger moves meanwhile`] : [];
   const carried = CARRIED.flatMap((flag) => {
     const value = options[flag.slice(2).replace(/-/g, '_')];
     return value ? [flag, value] : [];
@@ -75,26 +81,43 @@ function start(options) {
   return {
     exit: 0,
     payload: job,
-    out: [`record of ${named(id)} started pid ${job.pid}`, `log ${paths.log}`, `result ${paths.result}`, `wait with: ${recordWaitCall(tree, id)}`],
+    out: [`record of ${named(id)} started pid ${job.pid}`, ...behind, `log ${paths.log}`, `result ${paths.result}`, `wait with: ${recordWaitCall(tree, id)}`],
   };
 }
 
 /** What a job prints: one JSON line, and the same JSON as its payload; `record` is what the journal reads as its end. */
 const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)], record: record.refused || record });
 
-/**
- * The job's own run: the record as the call runs it, or its refusal, as one JSON line on its
- * stdout. A crash prints none, so the wait reads a job that did not finish and points at its log.
- */
-async function asJob(options) {
+/** The record as the call runs it once its turn came, or its refusal. */
+async function inTurn(tree, options) {
   try {
-    busy.refuseRacing(treeOf(options));
+    waitTurn(tree);
+    busy.refuseRacing(tree);
     const { exit, payload, out, whole } = await foreground(options);
-    return jobResult({ exit, payload, out, whole });
+    return { exit, payload, out, whole };
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof TransitionError)) throw error;
-    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 } });
+    return { refused: { code: error.code, message: error.message, exit: error.exit || 2 } };
   }
+}
+
+/**
+ * The job's own run, as one JSON line on its stdout. A crash prints none, so the wait reads a job
+ * that did not finish and points at its log. A session the record before left to this one, and this
+ * record never took, is closed on every exit.
+ */
+async function asJob(options) {
+  const tree = treeOf(options);
+  let closed = [];
+  let record;
+  try {
+    record = await inTurn(tree, options);
+  } finally {
+    closed = closeLeft(tree);
+  }
+  if (record.refused) record.refused.message = [record.refused.message, ...closed].join('\n');
+  else record.out = [...record.out, ...closed];
+  return jobResult(record);
 }
 
 /** How a record job that is no longer running ended: as the record did, or without a result. */
@@ -126,10 +149,12 @@ function wait(options) {
   while (jobs.alive(job)) {
     if (Date.now() >= deadline) {
       const elapsed = Math.round((Date.now() - Date.parse(job.started)) / 60000);
+      const { ahead = [] } = busy.records(tree).find((entry) => entry.pid === job.pid) || {};
       return {
         exit: 4,
-        payload: { running: true, ...job, elapsed_minutes: elapsed },
-        out: [`record of ${named(id)} still running pid ${job.pid}, ${elapsed} min so far`, `log ${job.log}`, `call ${recordWaitCall(tree, id)} again`],
+        payload: { running: true, ...job, elapsed_minutes: elapsed, ...(ahead.length > 0 ? { waits_for: ahead.map((one) => one.item) } : {}) },
+        out: [`record of ${named(id)} still running pid ${job.pid}, ${elapsed} min so far`,
+          ...(ahead.length > 0 ? [`it waits its turn behind ${busy.recordsNamed(ahead)}`] : []), `log ${job.log}`, `call ${recordWaitCall(tree, id)} again`],
       };
     }
     jobs.sleepSync(500);
@@ -150,9 +175,10 @@ function reviewCall(options) {
   }
   if (options.job) return asJob(options);
   if (options.wait) return wait(options);
-  if (options.reviewer || options.rerun) busy.refuseRacing(treeOf(options));
+  const queued = options.detach ? options.item : null;
+  if (options.reviewer || options.rerun) busy.refuseRacing(treeOf(options), queued);
   if (options.detach) {
-    if (mutantsDue(treeOf(options), options)) busy.refuseBusy(treeOf(options), 'record');
+    if (mutantsDue(treeOf(options), options)) busy.refuseBusy(treeOf(options), 'record', queued);
     return start(options);
   }
   return foreground(options);

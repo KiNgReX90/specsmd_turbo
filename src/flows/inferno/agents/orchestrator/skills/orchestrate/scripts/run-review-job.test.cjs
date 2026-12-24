@@ -149,7 +149,7 @@ test("the usage names the record's start, its wait, the job's own flag and the e
   assert.equal(help.code, 0, shown(help));
   for (const line of [
     "  node run.cjs review [--item <id>] --tree <dir> --reviewer <agent-id> [--quality-reviewer <agent-id>] --detach start that record, its mutants first, " +
-      "as its own process: 2 while another record runs in the tree",
+      "as its own process, after the record of another item that runs in the tree: 2 while one of the same item or of the intent runs there",
     "  node run.cjs review [--item <id>] --tree <dir> --wait [--minutes <n>] block on the record started for the item, or for the intent without --item: " +
       "its exit code and output, 4 still running (default 9 min)",
     "                    review --wait: the same for the record",

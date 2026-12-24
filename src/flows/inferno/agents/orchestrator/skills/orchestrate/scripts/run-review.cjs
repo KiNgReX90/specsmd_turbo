@@ -11,11 +11,14 @@
  * records and commits both as one review. A clean review lets `integrate --item` land the
  * item. A fix review goes back to the builder the ladder names (run-review-ladder.cjs), and the
  * next review reads only what changed since. A fix review whose findings are all minor gets no
- * second review: once the warm builder's correction stays inside the files it lists and
- * verify-item proved it, this step records the item `settled` and integrate lands it.
+ * second review: once the warm builder's correction, made after the record, stays inside the files
+ * it lists or its findings name and verify-item proved it, this step records the item `settled` and
+ * integrate lands it. Until the item itself changed or a builder answered, a fix review prints its
+ * findings again and no delta (run-review-answer.cjs).
  *
  * The review binds the files it lists, never the whole tree: items build in parallel in one
- * worktree, and another item's commit must not void this one's review.
+ * worktree, and another item's commit must not void this one's review. A commit of the item itself
+ * on a file of its own that the review does not list owes the delta too.
  */
 
 const fs = require('fs');
@@ -30,26 +33,27 @@ const { integrateCall, itemRecordCall, itemReviewCall, realAppCall, verifyItemCa
 const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
 const { beforeReview, proveLines, recordRefusal, redPast, refuseWalking } = require('./run-prove-owed.cjs');
-const { filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
+const { filesHash } = require('./run-review-hash.cjs');
 const { itemMutants } = require('./run-review-mutants.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
 const { criteriaLines } = require('./run-criterion-says.cjs');
 const { dirtyFiles } = require('./run-dirt.cjs');
-const { previousReview } = require('./run-review-delta.cjs');
+const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
-const { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, splitGone } = require('./run-review-span.cjs');
+const { changedSince, goneLine, itemFiles, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
+const { answer, attempted, binds, bound, listedBy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
-const { committedFiles, mixedLine } = require('./run-review-commits.cjs');
-const { newestBase } = require('./run-intent-fold.cjs');
+const { refuseWarmItem } = require('./run-review-warm.cjs');
+const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
 
-const { builtBy, hostActor, nextActor, nextLines } = ladder;
+const { builtBy, hostActor, nextStep } = ladder;
 
 const { RunError } = lib;
 
@@ -58,11 +62,12 @@ const { RunError } = lib;
  * Every review is a fresh dispatch: a resumed reviewer carries the context of every round before
  * into the next, and a delta review reads the fix and nothing else. `previous` is the review file
  * a delta review answers, the one at `write`, named so the reviewer reads its findings first; a
- * first review has none. `actor` is `quality` for the quality lens.
+ * first review has none. `actor` is `quality` for the quality lens, and `again` says the review has a
+ * print since the last record already (readLine).
  */
-function reviewerLines(config, subject, previous, body, actor = 'reviewer') {
+function reviewerLines(config, subject, previous, body, actor = 'reviewer', again = false) {
   const { agent, model } = hostActor(actor, config);
-  return [`dispatch ${agent}${model ? ` model ${model}` : ''} ${subject}`, ...(previous ? [`  previous ${previous}`] : []), ...body, ...readLine(previous, body)];
+  return [`dispatch ${agent}${model ? ` model ${model}` : ''} ${subject}`, ...(previous ? [`  previous ${previous}`] : []), ...body, ...readLine(previous, body, again)];
 }
 
 function itemOf(ledger, id, options) {
@@ -78,17 +83,6 @@ function itemOf(ledger, id, options) {
 }
 
 const short = (tree, ref) => lib.git(tree, ['rev-parse', '--short', ref]);
-
-/**
- * Where the intent forked: the merge base with the newest base the tree knows (run-intent-fold.cjs). With none it
- * refuses: a range from HEAD holds nothing, so the quality lens would never be owed and nobody would hear why.
- */
-function forkPoint(tree, config, intent) {
-  const base = resolveBase(config, intent, tree);
-  const fork = lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true });
-  if (fork) return fork;
-  throw new RunError(`no merge base between HEAD and ${base}, here or on origin, so the review has no range to read: fetch ${base}, then run the step again.`, 'NO_MERGE_BASE');
-}
 
 /** Where the item's work starts (run-review-read.cjs): the intent's fork only for an item no signed dispatch names. */
 const startOf = (tree, context) => itemStart(tree, context, () => forkPoint(tree, context.config, context.intent));
@@ -130,7 +124,7 @@ function owed(tree, context, reason, from, paths) {
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
       ...mixedLine(tree, item.id, from, itemFiles(context)),
       `then ${recordStartCall(tree, item.id, Boolean(quality))} records ${quality ? 'both files' : 'it'} as its own process, ` +
-        `and ${recordWaitCall(tree, item.id)} blocks on it`,
+        `also while another item's record runs, and ${recordWaitCall(tree, item.id)} blocks on it`,
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
       ...proveLines(tree, item.id, proof),
     ],
@@ -173,12 +167,13 @@ function lensDispatch(tree, context, which, span, proof) {
   const ranged = rangeLines(tree, context, which, range, paths, gone);
   const lines = [...ranged.lines, ...goneLine(gone)];
   const copy = reviewerCopy(tree, config, copyName(item.id, which));
+  const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
   const proven = greenLines(tree, config, start, copy.dir, item.id);
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
   const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`];
   if (quality) {
     const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...proven.lines, ...last] });
-    return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality') };
+    return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
   }
   return {
     payload: { ...payload, proof: named },
@@ -193,16 +188,17 @@ function lensDispatch(tree, context, which, span, proof) {
       ...(item.review ? [] : criteriaLines(acceptanceCriteria(fs.readFileSync(specFile, 'utf8')))),
       `  brief ${brief}`,
       ...last,
-    ]),
+    ], 'reviewer', again),
   };
 }
 
+/** The verdict of a review on record under `head`, its last `closing` lines saying what comes next. */
 function verdictResult(tree, context, review, head) {
   const { item, config } = context;
   const out = [head];
   if (review.verdict === 'clean') {
     out.push(`then ${integrateCall(tree, item.id)}`);
-    return { exit: 0, payload: { ok: true, item: item.id, verdict: 'clean' }, out };
+    return { exit: 0, payload: { ok: true, item: item.id, verdict: 'clean' }, out, closing: 1 };
   }
   for (const finding of review.findings) {
     out.push(`FINDING ${lens.findingLabel(finding)} ${finding.file}:${finding.line}: ${finding.evidence}. fix: ${finding.fix}`);
@@ -213,12 +209,13 @@ function verdictResult(tree, context, review, head) {
   // A survivor the runner ran is told once, as its finding; a released flow's survivor has none.
   const told = (mutant) => review.findings.some((finding) => finding.mutant === mutant.criterion);
   for (const mutant of review.survivors.filter((one) => !told(one))) out.push(`MUTANT ${mutant.criterion} survived: ${mutant.test}`);
-  const next = nextActor(item, config);
-  out.push(...nextLines(tree, context.intent.id, item, config));
+  const { next, lines } = nextStep(tree, context.intent.id, item, config);
+  out.push(...lines);
   return {
     exit: 2,
     payload: { ok: false, item: item.id, verdict: 'fix', findings: review.findings, survivors: review.survivors, next },
     out,
+    closing: lines.length,
   };
 }
 
@@ -249,6 +246,7 @@ async function record(tree, context, ledger) {
   // The runner runs the review's mutants and writes what they said into the file (run-review-mutants.cjs),
   // beside every file this record signs.
   const signed = [[rel, reviewer], ...(both ? [[qualityRel, qualityReviewer]] : [])];
+  refuseWarmItem(tree, context, signed);
   // The ranges the lenses read, each file's read line held to them before anything runs (run-review-read.cjs).
   const ranges = heldRanges(tree, context, signed.map(([file]) => file));
   // A clean verdict records only over the prove its item owes, asked before a mutant runs.
@@ -259,10 +257,14 @@ async function record(tree, context, ledger) {
   const ran = await itemMutants(tree, { ...context, signs: signed.map(([file]) => file) });
   const review = lens.mergeReviews(parseItemReview(tree, rel, item.id, { recorded: false }),
     quality || lens.readQuality(tree, qualityRel, item.id, { recorded: true }));
-  const { commit, hash } = stampOf(tree, ranges, review.files);
+  const stamp = stampOf(tree, ranges, review.files);
+  const { commit, hash } = stamp;
+  // No correction was tried since the fix review on record, so its findings are open still and this one is no miss.
+  const untried = item.review === 'fix' && Boolean(item.review_commit) &&
+    !attempted(tree, context, listedIn(signed.map(([file]) => previousReview(tree, file)).filter(Boolean)));
   const result = writer.reviewItem({
     file: ledger.file, intent: intent.id, item: item.id, verdict: review.verdict,
-    files_hash: hash, tier: builtBy(item), commit,
+    files_hash: hash, tier: (untried && item.review_tier) || builtBy(item), commit, untried,
   });
   for (const [file, id] of signed) {
     const abs = path.join(tree, file);
@@ -280,7 +282,7 @@ async function record(tree, context, ledger) {
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
     `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})`;
   const verdict = verdictResult(tree, { ...context, item: updated }, review, head);
-  return afterRecord(tree, { ...context, item: updated }, commit, review, { ...verdict, out: [...ran, ...past, ...verdict.out] });
+  return afterRecord(tree, { ...context, item: updated }, stamp, review, { ...verdict, out: [...ran, ...past, ...verdict.out] });
 }
 
 /**
@@ -319,12 +321,11 @@ function review(options) {
   const dispatched = lens.dispatchedLenses(tree, intent.id, item.id);
   if (isPending(qualityRel) && !dispatched.includes('quality')) dispatched.push('quality');
   const context = {
-    intent, item, config, rel, qualityRel, editable, claimed: dispatchClaims(tree, intent.id, item.id), isPending, dispatched,
+    intent, item, config, rel, qualityRel, editable, isPending, dispatched,
+    // A file the item's own commits changed is read too, also where the signed claims give it to a sibling.
+    ...reviewClaims(tree, { intent, item, config }),
     reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config,
   };
-  // A file the item's own commits changed is read too, also where the signed claims give it to a sibling (run-review-commits.cjs).
-  context.committed = committedFiles(tree, item.id, forkPoint(tree, config, intent));
-  context.claimed.push(...context.committed);
   if (lens.qualityStands(tree, context)) context.dispatched = ['contract'];
 
   const exists = fs.existsSync(path.join(tree, rel)) || isPending(qualityRel);
@@ -358,32 +359,45 @@ function step(tree, context, { ledger, exists, pending, current }) {
   const { intent, item, config } = context;
   if (!exists) return owed(tree, context, 'no review yet', startOf(tree, context), itemFiles(context));
   if (pending) return record(tree, context, ledger);
-  // A fix review is owed again by any commit on the item's own paths, a granted one too, not only
-  // on the files it listed: the usual answer to "this criterion has no test" is a new file.
-  const since = (from) => changedSince(tree, context, from, current.files);
-  const holds = Boolean(item.review) && itemReviewCurrent(tree, { intent, item, files: current.files, config });
+  // A fix review is owed again by any commit on the item's own paths, a granted one too, not only on
+  // the files it lists or its findings name: the usual answer to "this criterion has no test" is a new file.
+  const listed = listedBy(current);
+  const since = (from) => changedSince(tree, context, from, listed);
+  const holds = Boolean(item.review) && binds(tree, context, current);
+  const late = reviewLands(item.review) ? unreadFiles(tree, context, bound(item, current)) : [];
+  const unread = holds && late.length > 0 ? unreadWhy(late, 'the last review') : null;
   if (item.review === 'settled') {
-    if (holds) return settledResult(tree, context, `review ${item.id} settled for the current files (settled at ${short(tree, item.review_commit)})`);
+    if (holds && !unread) return settledResult(tree, context, `review ${item.id} settled for the current files (settled at ${short(tree, item.review_commit)})`);
     // The delta reads from the commit the settled review read, so the correction nobody re-read is in it.
     const recorded = previousReview(tree, context.rel);
     const from = recorded ? recorded.commit.trim() : item.review_commit;
-    return owed(tree, context, 'a file the settled review lists changed since it settled', from, [...new Set([...current.files, ...since(from)])]);
+    return owed(tree, context, unread || 'a file the settled review lists changed since it settled', from,
+      [...new Set([...bound(item, current), ...since(from), ...late])]);
   }
-  const touched = item.review === 'fix' && item.review_commit ? since(item.review_commit) : [];
+  const touched = item.review === 'fix' && item.review_commit ? since(item.review_commit) : late;
+  const answered = item.review === 'fix' && touched.length > 0 ? answer(tree, context, current) : null;
+  if (answered && !answered.early && !answered.commit && !answered.dispatch) {
+    return verdictResult(tree, context, current, `review ${item.id} ${current.verdict}, read at ${short(tree, item.review_commit)}: ` +
+      'no correction of its findings since');
+  }
   if (holds && touched.length === 0) {
     const head = `review ${item.id} ${current.verdict} for the current files (read at ${short(tree, item.review_commit)})`;
     return verdictResult(tree, context, current, head);
   }
   const paths = [...new Set([...current.files, ...touched])];
   const from = item.review_commit || startOf(tree, context);
-  if (item.review === 'fix' && item.review_weight === 'minor' && touched.length > 0) {
-    const unlisted = touched.filter((file) => !current.files.includes(file));
+  if (answered && item.review_weight === 'minor') {
+    if (answered.early) {
+      return owed(tree, context, `${answered.early} changed after its reviewer read it and before its record, so that change corrects no finding`, from, paths);
+    }
+    if (!answered.commit) return owed(tree, context, 'the item changed since the last review, and its correction round changed nothing', from, paths);
+    const unlisted = touched.filter((file) => !listed.includes(file));
     const other = otherItemCommit(tree, item.id, item.review_commit, touched);
     if (other) return owed(tree, context, other, from, paths);
     if (unlisted.length === 0) return settle(tree, context, ledger, current, touched);
     return owed(tree, context, `the correction of the minor findings touches ${unlisted.join(', ')}, which the review does not list`, from, paths);
   }
-  return owed(tree, context, 'the item changed since the last review', from, paths);
+  return owed(tree, context, unread || 'the item changed since the last review', from, paths);
 }
 
 function settledResult(tree, context, head) {
@@ -411,9 +425,9 @@ function proofProblem(tree, intentId, item, config) {
 }
 
 /**
- * Settle a minor-only fix: the correction stayed inside the files the review lists, so no second
- * review reads it. It needs verify-item's proof of the corrected state. The ledger records
- * `settled` at HEAD under the hash of those files, and the intent review is told the range.
+ * Settle a minor-only fix: the correction stayed inside the files the review lists or its findings
+ * name, so no second review reads it. It needs verify-item's proof of the corrected state. The ledger
+ * records `settled` at HEAD under the hash of those files, and the intent review is told the range.
  */
 function settle(tree, context, ledger, current, touched) {
   const { intent, item } = context;
@@ -431,7 +445,7 @@ function settle(tree, context, ledger, current, touched) {
   }
   const commit = lib.git(tree, ['rev-parse', 'HEAD']);
   writer.reviewItem({
-    file: ledger.file, intent: intent.id, item: item.id, verdict: 'settled', files_hash: filesHash(tree, current.files), tier: builtBy(item), commit,
+    file: ledger.file, intent: intent.id, item: item.id, verdict: 'settled', files_hash: filesHash(tree, bound({ review: 'settled' }, current)), tier: builtBy(item), commit,
   });
   const state = path.join(lib.SPECS_DIR, 'state.yaml');
   lib.git(tree, ['add', '--', state]);
@@ -465,9 +479,16 @@ function owedReviews(tree, ledger, ids, options) {
       lines.push(`${id} has no readable review file, run ${command}`);
       continue;
     }
-    if (!itemReviewCurrent(tree, { intent, item, files: reviewed.files, configFile: options.config })) {
+    const context = {
+      intent, item, config: lib.readConfig(tree, options.config), editable: specOwned(tree, intent.id, id),
+      get claimed() { return reviewClaims(tree, this).claimed; },
+    };
+    if (!binds(tree, context, reviewed)) {
       lines.push(`${id}: a file it lists changed since its review, run ${command}`);
+      continue;
     }
+    const late = unreadFiles(tree, context, bound(item, reviewed));
+    if (late.length > 0) lines.push(`${id}: ${unreadWhy(late, 'its review')}, run ${command}`);
   }
   return lines;
 }

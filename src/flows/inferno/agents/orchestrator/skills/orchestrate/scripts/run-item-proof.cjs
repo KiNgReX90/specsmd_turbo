@@ -28,7 +28,8 @@
  *                    `counts` is { passed, failed } where the runner prints them (vitest, jest,
  *                    node --test, cargo, Playwright, mocha, pytest, go test -v, dotnet, phpunit,
  *                    maven), else null; `tail` is the last 40 lines, ANSI codes removed; the
- *                    full output stays in `log` and never in the proof
+ *                    full output stays in `log` and never in the proof. One that was not run, since its
+ *                    `git grep` names paths that hold no file, has those under `lost` and `exit` null
  *   diff             { from, paths, sha256 }: the item's diff is every path changed since the
  *                    baseline `from` (a full sha) that the item owns or a dispatch of it claimed
  *                    or was granted (`dispatchClaims` in run-review-span.cjs),
@@ -137,7 +138,10 @@ function headDiffHash(tree, from, files) {
   return result.status === 0 ? sha256(result.stdout) : null;
 }
 
-/** An item's files as its review reads them: its spec's, and every path a dispatch of it claimed or was granted. */
+/**
+ * An item's files as its signed records give them: its spec's, and every path a dispatch of it claimed or was
+ * granted. Its review reads beside them what its own commits changed (reviewClaims in run-review-commits.cjs).
+ */
 const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id).manifest || {}).ownership || {}).editable || []), ...dispatchClaims(tree, intent, id)];
 
 /**
@@ -145,8 +149,8 @@ const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id)
  * `current` when it was taken over the item's paths as HEAD holds them: its baseline is a
  * commit, no path the proven items own changed since that baseline outside the proof's paths,
  * and the diff from it to HEAD over those paths hashes as the proof's. An item owns the paths its
- * spec lists and those a dispatch of it claimed or was granted (`dispatchClaims`), the set its
- * review reads, so a commit on a granted file after the proof makes it stale. `stale` for a proof of
+ * spec lists and those a dispatch of it claimed or was granted (`dispatchClaims`), so a commit on
+ * a granted file after the proof makes it stale. `stale` for a proof of
  * any other state, with `beyond`, those other paths, when its own still hold what it proved, and
  * `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
  * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`

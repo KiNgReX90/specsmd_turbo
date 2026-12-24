@@ -8,7 +8,8 @@ const { CHECK, proposal } = require("./run-review-mutants-fixture.cjs");
 
 // The intent review: one cold reviewer reads the whole intent against its brief before the
 // gate. `run.cjs review` without --item dispatches it, then validates, records and commits
-// the file it writes.
+// the file it writes. A fix review whose finding names a spec or the brief is owed again once that
+// file changed, though no hash holds the ledger, so its clean verdict reads the fix.
 
 const REVIEW = ".specs-inferno/intents/alpha/review.yaml";
 
@@ -361,4 +362,88 @@ test("an item with no test path owes no mutant", () => {
   write(tree, REVIEW, "verdict: clean\n");
   const result = review(fixture, tree);
   assert.equal(result.code, 0, result.out + result.err);
+});
+
+// --- a finding on a spec or the brief ------------------------------------------------
+
+const SPEC = ".specs-inferno/intents/alpha/work-items/a-two.md";
+const on = (file, owner = "a-two") =>
+  `  - criterion: c\n    file: ${file}\n    line: "1"\n    evidence: e\n    fix: f\n    severity: minor\n    owner: ${owner}\n`;
+const rangeOf = (result) => /^ {2}range (\S+)/m.exec(result.out)[1];
+const recordedAt = (tree) => /^commit: (\w+)/m.exec(fs.readFileSync(path.join(tree, REVIEW), "utf8"))[1];
+/** The spec changed in one commit that changes no code. */
+function specFixed(tree) {
+  write(tree, SPEC, fs.readFileSync(path.join(tree, SPEC), "utf8").replace("# Work Item: a-two\n", "# Work Item: a-two\n\nThe fix.\n"));
+  git(tree, ["commit", "-qam", "the spec line"]);
+}
+/** A tree whose intent review says fix with `findings`, and what its record printed. */
+function fixRecorded(findings, options) {
+  const { fixture, tree } = started(options);
+  const range = rangeOf(run(fixture, ["review", "--tree", tree]));
+  write(tree, REVIEW, `read: ${range}\nverdict: fix\nfindings:\n${findings}`);
+  const recorded = review(fixture, tree);
+  assert.equal(recorded.code, 2, recorded.out + recorded.err);
+  return { fixture, tree, recorded, range };
+}
+/** The next round, recorded by a reviewer of its own. */
+const second = (fixture, tree) => run(fixture, ["review", "--tree", tree, "--reviewer", "rev-2"]);
+
+test("a fix review whose finding names a spec is owed again after the commit that fixes it, and its clean verdict is stamped there", () => {
+  const { fixture, tree, recorded, range } = fixRecorded(on(SPEC), { config: CONFIG.replace("delivery:", "  finalize:\n    - echo gated\ndelivery:") });
+  assert.ok(recorded.out.includes(`FIX orchestrator: c ${SPEC}:1: e. fix: f\nno builder may edit the ledger: commit the orchestrator's fixes yourself, ` +
+    `in one commit that changes no code, then run.cjs review --tree ${tree} again\n`), recorded.out);
+  assert.doesNotMatch(recorded.out, /review --item|dispatch-log|warm builder/);
+  assert.match(run(fixture, ["gate", "--tree", tree]).out, /^intent review owed: the review says fix and its findings are not fixed$/m);
+  const readAt = recordedAt(tree);
+  specFixed(tree);
+
+  const owed = run(fixture, ["review", "--tree", tree]);
+
+  assert.equal(owed.code, 3, owed.out + owed.err);
+  assert.ok(owed.out.includes(`intent review owed for alpha: ${SPEC}, which a finding names, changed since the review read it at ${readAt.slice(0, 7)}\n`), owed.out);
+  const delta = rangeOf(owed);
+  assert.ok(readAt.startsWith(delta.split("..")[0]), delta);
+  assert.match(run(fixture, ["gate", "--tree", tree]).out, /^intent review owed: \S+a-two\.md, which a finding names, changed since/m);
+  // The first round's range no longer passes for this one.
+  write(tree, REVIEW, `read: ${range}\nverdict: clean\n`);
+  assert.match(second(fixture, tree).err, /BAD_REVIEW.*its dispatch printed/);
+  write(tree, REVIEW, `read: ${delta}\nverdict: clean\n`);
+  const clean = second(fixture, tree);
+  assert.equal(clean.code, 0, clean.out + clean.err);
+  assert.match(git(tree, ["show", `${recordedAt(tree)}:${SPEC}`]), /^The fix\.$/m);
+  const gate = run(fixture, ["gate", "--tree", tree]);
+  assert.equal(gate.code, 0, gate.out + gate.err);
+});
+
+test("the brief a finding names owes the delta the same way, and a new finding of that round may sit on a spec the range left alone", () => {
+  const { fixture, tree } = fixRecorded(on(".specs-inferno/intents/alpha/brief.md"));
+  write(tree, ".specs-inferno/intents/alpha/brief.md", "# Intent: Alpha\n\nThe fix.\n");
+  git(tree, ["commit", "-qam", "the brief"]);
+  const owed = run(fixture, ["review", "--tree", tree]);
+  assert.equal(owed.code, 3, owed.out + owed.err);
+  write(tree, REVIEW, `read: ${rangeOf(owed)}\nverdict: fix\nfindings:\n${on(SPEC).replace("minor", "major")}`);
+  const recorded = second(fixture, tree);
+  assert.equal(recorded.code, 2, recorded.out + recorded.err);
+  assert.match(recorded.out, /^FIX orchestrator: c \S+a-two\.md:1: /m);
+});
+
+test("a fix review whose findings name code alone reprints after a commit of a spec, and one with both kinds prints both", () => {
+  const code = fixRecorded(on("src/a.ts", "a-one"));
+  assert.doesNotMatch(code.recorded.out, /orchestrator/);
+  specFixed(code.tree);
+  const again = run(code.fixture, ["review", "--tree", code.tree]);
+  assert.equal(again.code, 2, again.out + again.err);
+  assert.match(again.out, /^intent review fix for the current tree /m);
+
+  const { recorded } = fixRecorded(`${on("src/a.ts", "a-one")}${on(SPEC)}`);
+  assert.match(recorded.out, /^FIX a-one: c src\/a\.ts:1: e\. fix: f\nfirst, right before /m);
+  assert.match(recorded.out, /^FIX orchestrator: c \S+a-two\.md:1: e\. fix: f\nsend each item its findings as one correction .*\nno builder may edit the ledger: /m);
+  assert.doesNotMatch(recorded.out, /^FIX a-two: /m);
+});
+
+test("a finding on the review file itself is not answered by the record that wrote it", () => {
+  const { fixture, tree } = fixRecorded(on(REVIEW));
+  const again = run(fixture, ["review", "--tree", tree]);
+  assert.equal(again.code, 2, again.out + again.err);
+  assert.match(again.out, /^intent review fix for the current tree /m);
 });

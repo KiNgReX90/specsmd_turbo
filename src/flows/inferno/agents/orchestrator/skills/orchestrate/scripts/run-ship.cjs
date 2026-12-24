@@ -41,7 +41,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { branchDir } = require('./run-state-dir.cjs');
-const { baseStart, fetchBase, onBase, onTheirBases, recordedBase, resolveBase } = require('./run-base.cjs');
+const { baseStart, fetchBase, ledgerOnBases, onBase, onTheirBases, recordedBase, resolveBase } = require('./run-base.cjs');
 const { baseRefs } = require('./run-intent-fold.cjs');
 const { intentOf, worktreeEntries } = require('./run-worktrees.cjs');
 const { answerFold, beforeFold } = require('./run-ship-runs.cjs');
@@ -52,7 +52,9 @@ const { linkedTree, loadOwnership, stopOwnedProcesses } = require('./run-process
 const gates = require('./run-config-gates.cjs');
 const { asideLines } = require('./run-review-aside.cjs');
 const { owedLine } = require('./run-after-ship.cjs');
+const { clearPlan } = require('./run-scan-rounds.cjs');
 const { removeCopies } = require('./run-review-copy.cjs');
+const { removeSides } = require('./run-side-tree.cjs');
 const { dispatchDirectory } = require('./run-snapshot.cjs');
 const { removeRecords } = require('./run-dispatch-cleanup.cjs');
 
@@ -195,14 +197,16 @@ function removeWorktree(primary, tree, branch, base, out, left, options, command
   if (command) left.push(`INFERNO_BRANCH=${branch} INFERNO_TREE=${tree} ${command} (in ${primary})`);
   const killed = stopOwnedProcesses(loadOwnership(tree), options.processTransport);
   if (killed.length > 0) out.push(`stopped ${killed.length} process(es) in the worktree`);
-  out.push(...removeCopies(tree));
+  out.push(...removeCopies(tree), ...removeSides(tree));
   // Named by the tree's real path, which is gone with the tree.
   const records = dispatchDirectory(tree);
   lib.git(primary, ['worktree', 'remove', tree]);
   left.shift();
   for (const args of deletes) lib.git(primary, args);
   left.shift();
-  out.push(...removeRecords(primary, tree, records, lib.readConfig(primary, options.config)));
+  const config = lib.readConfig(primary, options.config);
+  out.push(...removeRecords(primary, tree, records, config));
+  if (intentOf(branch)) clearPlan(primary, intentOf(branch), ledgerOnBases(primary, config));
   if (!command) {
     const folder = branchDir(primary, branch);
     if (fs.existsSync(folder)) out.push(`left ${folder}: set verification.ship_cleanup to remove it`);

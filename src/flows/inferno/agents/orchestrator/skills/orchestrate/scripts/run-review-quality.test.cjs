@@ -149,7 +149,9 @@ test("the record step writes nothing while one lens file is missing and names th
 
   assert.equal(waiting.code, 3, shown(waiting));
   assert.match(waiting.out, new RegExp(`^refusing to record the review of a-one: ${QUALITY.replace(/\./g, "\\.")} is not written`, "m"));
-  assert.deepEqual(block(waiting.out, "specsmd-inferno-reviewer-quality"), lens, "the same dispatch, to send again");
+  const range = /^ {2}range (\S+)/m.exec(lens.join("\n"))[1];
+  assert.deepEqual(block(waiting.out, "specsmd-inferno-reviewer-quality"),
+    [...lens, `  read ${range}: write read: ${range} into the file, also when the earlier verdict still holds`], "the same dispatch, to send again");
   assert.doesNotMatch(waiting.out, /^dispatch specsmd-inferno-reviewer item/m, "the lens that wrote is not sent again");
   assert.doesNotMatch(ledger(h.tree), /review:/);
   assert.equal(git(h.tree, ["rev-parse", "HEAD"]), before);

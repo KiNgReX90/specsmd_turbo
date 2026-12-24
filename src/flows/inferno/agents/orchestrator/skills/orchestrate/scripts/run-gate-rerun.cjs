@@ -41,7 +41,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { stateDir } = require('./run-state-dir.cjs');
+const { homeDir, homeOf } = require('./run-state-dir.cjs');
 const jobs = require('./run-jobs.cjs');
 const proofs = require('./run-proofs.cjs');
 const slot = require('./run-slot.cjs');
@@ -82,7 +82,7 @@ const STEPS = {
 };
 
 const filled = (text) => typeof text === 'string' && text.trim().length > 0;
-const branchFile = (tree, name) => path.join(stateDir(tree), name);
+const branchFile = (tree, name) => path.join(homeDir(tree), name);
 const save = (file, value) => atomicWrite(file, `${JSON.stringify(value)}\n`);
 
 /** Refuse a cause on any step but integrate and the gate, and theirs without its signer or beside a call that runs no command of the step. */
@@ -163,7 +163,7 @@ const rerunOn = (proof) => jobs.readJson(`${proof.file}${RECORD}`);
  * in every detached tree.
  */
 function heldReruns(tree, config, selected) {
-  const folder = stateDir(tree);
+  const folder = homeDir(tree);
   const greens = path.join(lib.cacheDir(tree), 'green-commands');
   const names = fs.existsSync(greens) ? fs.readdirSync(greens).filter((name) => name.endsWith(RECORD)) : [];
   const { finalize = [], integrate = [] } = config.verification || {};
@@ -190,10 +190,11 @@ function settle(tree, config, selected, again, { hash, dir, failed, green }) {
   if (reds.length > 0) {
     const kept = standing(reds.map((entry) => entry.command));
     save(file, { hash, reds: [...kept, ...reds.map((entry) => ({ command: entry.command, dir, log: entry.log, hash: entry.hash }))] });
-    return { notes: [STEPS[step.name].red(tree, step)], payload: {} };
+    // The early checks run in a tree of their own, so the wait in the intent tree prints their next call.
+    return { notes: homeOf(tree) === tree ? [STEPS[step.name].red(tree, step)] : [], payload: {} };
   }
   if (!green) return { notes: [], payload: {} };
-  const branch = lib.currentBranch(tree);
+  const branch = lib.currentBranch(homeOf(tree));
   for (const red of again.reds || []) {
     save(recordFile(tree, config, selected, red.command), {
       hash, branch, command: red.command, tests: [commandName(config, red.command, tree)], cause: again.cause, by: again.by, run: path.basename(red.dir), dir: red.dir, log: red.log, stamp: new Date().toISOString(),

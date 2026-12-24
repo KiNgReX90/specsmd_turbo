@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const path = require("node:path");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const { CAUGHT_ONE, INTENT_REVIEW, REVIEW, SURVIVES_TWO, mutantRepo, proposal, read, record, runs, withMutants } = require("./run-review-mutants-fixture.cjs");
 
 // A survivor of the intent review may take another test. The next intent reviewer writes the
@@ -20,7 +20,7 @@ const NEW_TEST = "node checks/has.cjs checks/new.expect ../runs.log";
 function intentReview(fixture, tree, body, args = []) {
   assert.equal(run(fixture, ["review", "--tree", tree, ...args]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1", ...args]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree), ...args]);
 }
 
 /** a-one's proposals owed by its item review, then an intent review whose record leaves a-one:2 a survivor of `two`. */
@@ -89,7 +89,7 @@ test("a carried survivor given another test runs with it, reads caught yes and k
   assert.deepEqual(runs(fixture), ["checks/new.expect"], "only the survivor ran, with its new test");
   assert.match(result.out, /mutants: 1 ran, 1 caught, 0 survived/);
   const written = read(tree, INTENT_REVIEW);
-  assert.match(written, new RegExp(`criterion: a-one:2\\n(?:.*\\n){3} {4}replace: "a2 = 8"\\n {4}test: ${NEW_TEST}\\n {4}was: ${OLD_TEST}\\n {4}caught: yes\\n`));
+  assert.match(written, new RegExp(`criterion: a-one:2\\n {4}says: a2 reads two\\n(?:.*\\n){3} {4}replace: "a2 = 8"\\n {4}test: ${NEW_TEST}\\n {4}was: ${OLD_TEST}\\n {4}caught: yes\\n`));
   assert.doesNotMatch(written, /mutant: a-one:2/, "the survivor's finding is gone");
 
   write(tree, "docs/b.md", "a-two is done\n");
@@ -107,7 +107,7 @@ test("an entry for a criterion that differs from its carried entry in anything b
   const caughtOne = proposal("a-one:1", { replace: "a = 9", expect: "checks/new.expect" });
   for (const entry of [retest({ replace: "a2 = 9" }), retest({ line: 1 }), caughtOne]) {
     write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${entry}`);
-    const result = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+    const result = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
     assert.equal(result.code, 2, shown(result));
     assert.match(result.err, /mutants proposes one for a-one:\d, which has a mutant this record runs/, entry);
     const hint = /To give its survivor another test, write that entry again \(src\/a\.ts:2, find "a2 = 2", replace "a2 = 8"\) with only test changed/;
@@ -154,6 +154,7 @@ test("a current fix review runs its survivors again when asked, and the plain ca
   assert.deepEqual(runs(fixture), [], "the plain call runs nothing");
 
   const head = git(tree, ["rev-parse", "HEAD"]);
+  const [reviewer] = /^reviewer: .*$/m.exec(read(tree, INTENT_REVIEW));
   const rerun = run(fixture, ["review", "--tree", tree, "--rerun", "survivors"]);
 
   assert.equal(rerun.code, 0, shown(rerun));
@@ -161,7 +162,7 @@ test("a current fix review runs its survivors again when asked, and the plain ca
   assert.match(rerun.out, /mutants: 1 ran, 1 caught, 0 survived/);
   assert.match(rerun.out, /intent review clean, recorded/);
   assert.equal(git(tree, ["rev-list", "--count", `${head}..HEAD`]), "1", "one record");
-  assert.match(read(tree, INTENT_REVIEW), /^reviewer: rev-1$/m, "the record keeps the reviewer that wrote it");
+  assert.ok(read(tree, INTENT_REVIEW).split("\n").includes(reviewer), "the record keeps the reviewer that wrote it");
   assert.match(read(tree, INTENT_REVIEW), /^verdict: clean$/m);
   assert.equal(git(tree, ["status", "--porcelain"]), "");
 

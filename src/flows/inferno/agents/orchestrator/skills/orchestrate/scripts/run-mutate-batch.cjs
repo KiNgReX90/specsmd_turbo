@@ -62,6 +62,8 @@ const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
 const { CHECK_READ, EXIT_READ, baselines, leaveUnrun, placed, redAsIs, unproven } = require('./run-mutate-check.cjs');
 const { nameSlow, sendCheck } = require('./run-check-exit.cjs');
+const turn = require('./run-record-turn.cjs');
+const { quoted } = require('./run-yaml.cjs');
 
 const { RunError } = lib;
 const OFF = 'unset INFERNO_MUTANT; ';
@@ -281,23 +283,27 @@ async function runOwn(hs, entries, plans, state) {
 
 /**
  * The switched entries, then every entry on its own; the host's one session closes after the last
- * entry it serves, on every exit. A stop that comes `bare` leaves every entry with no verdict.
+ * entry it serves, on every exit, or goes to the next record that waits in the tree (run-record-turn.cjs).
+ * A stop that comes `bare` leaves every entry with no verdict.
  */
 async function runAll(session, sealed, entries, plans, groups) {
   const verdicts = new Map();
   const hs = hostSession({
     session, sealed, hosted: groups.hosted, carried: Boolean(groups.host.run), tests: groups.tests, checks: groups.host.checks, verdicts, signalled,
     config: groups.config, missing: new Map(), asIs: new Map(), asIsBuilds: 0,
+    turn,
   });
   const state = { builds: 0 };
   let out = {};
+  let whole = false;
   try {
     const first = await baselines(session, entries, signalled, (e, label) => (e.exit ? askAsIs(hs, e, label) : { run: runOf(hs, e, '', label) }));
     hs.base = first.base;
     out = first.stopped ? first : await runSwitched(hs, entries, plans, state);
     if (!out.stopped) out = await runOwn(hs, entries, plans, state);
+    whole = !out.stopped;
   } finally {
-    const closed = closeOnce(hs);
+    const closed = closeOnce(hs, whole);
     if (closed.stopped && !out.stopped) out = closed;
   }
   return {
@@ -306,7 +312,6 @@ async function runAll(session, sealed, entries, plans, groups) {
   };
 }
 
-const yamlText = (text) => `"${String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 function rowOf(e, plan, verdict) {
@@ -349,7 +354,7 @@ function report(session, recovered, entries, plans, result) {
   const skips = [...new Set(rows.map((row) => row.skipped).filter(Boolean))].map((k) =>
     `${plural(rows.filter((row) => row.skipped === k).length, 'entry', 'entries')} did not run, as the test of criterion ${rows[k - 1].criterion} found no command`);
   const paste = rows.filter((row) => row.caught !== null)
-    .flatMap((row) => [`  - criterion: ${yamlText(row.criterion)}`, `    test: ${yamlText(row.test)}`, `    caught: ${row.caught ? 'yes' : 'no'}`]);
+    .flatMap((row) => [`  - criterion: ${quoted(row.criterion)}`, `    test: ${quoted(row.test)}`, `    caught: ${row.caught ? 'yes' : 'no'}`]);
   const file = session.log('mutants').replace(/\.log$/, '.yaml');
   fs.writeFileSync(file, paste.length > 0 ? `${paste.join('\n')}\n` : '');
   const out = [...recovered, ...rows.map(lineOf), counted, ...notes, ...skips, ...(result.stopped ? [result.stopped] : [])];

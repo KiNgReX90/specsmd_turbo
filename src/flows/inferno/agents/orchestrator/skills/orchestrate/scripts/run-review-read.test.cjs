@@ -11,7 +11,8 @@ const { CLEAN, QCLEAN, QUALITY, REVIEW, block, contractFix, host, ledger, qualit
 // HEAD at record time. A correction committed between the dispatch and the record then lies after
 // the stamp: the record says the change is read first, and the next review call owes the delta from
 // the commit read, in every lens that was dispatched. The files hash is taken there too, so a review
-// holds only for the bytes its reviewer read. A dispatch printed again stamps the oldest end printed
+// holds only for the bytes its reviewer read. A dispatch printed again stamps the end of the print each
+// lens names under `read`, the older of the two, and for a lens that names none the oldest end printed
 // since the last record; a record with no range noted stamps HEAD as before.
 
 const head = (tree) => git(tree, ["rev-parse", "HEAD"]);
@@ -30,12 +31,12 @@ const rangeOf = (out, agent) => {
 const LENSES = ["specsmd-inferno-reviewer", "specsmd-inferno-reviewer-quality"];
 const note = (h) => path.join(h.fixture.cache, "specsmd-inferno", "app", "review-lenses", "alpha", "a-one.json");
 
-test("a correction and another item's commit landing before the record leave the stamp on the commit read, and the delta reads the correction in each lens", () => {
+for (const severity of ["major", "minor"]) test(`a correction and another item's commit landing before the record of a ${severity} fix leave the stamp on the commit read, and the delta reads the correction in each lens`, () => {
   const h = host();
   assert.equal(h.review().code, 3);
   const readAt = head(h.tree);
-  write(h.tree, REVIEW, contractFix("major"));
-  write(h.tree, QUALITY, qualityFix("major"));
+  write(h.tree, REVIEW, contractFix(severity));
+  write(h.tree, QUALITY, qualityFix(severity));
   const correction = commitOnly(h.tree, "src/a.ts", "export const a = 3;\n", "the correction");
   commitOnly(h.tree, "docs/b.md", "a-two's docs\n", "a-two's work");
 
@@ -44,7 +45,7 @@ test("a correction and another item's commit landing before the record leave the
   assert.equal(recorded.code, 3, shown(recorded));
   assert.match(recorded.out, new RegExp(`^review a-one fix, recorded at ${readAt.slice(0, 7)}`, "m"));
   assert.match(recorded.out, /^FINDING AC1 the value reads two src\/a\.ts:1: /m);
-  assert.doesNotMatch(recorded.out, /^next /m, "no builder takes the findings before the correction is read");
+  assert.doesNotMatch(recorded.out, /^next |dispatch-log/m, "no builder takes the findings before the correction is read");
   assert.match(recorded.out, new RegExp(`^then run\\.cjs review --item a-one --tree \\S+: the item changed after its reviewer read it at ` +
     `${readAt.slice(0, 7)}, and that change is read before a builder takes a finding$`, "m"));
   assert.match(ledger(h.tree), new RegExp(`review_commit: ${readAt}\\n`));
@@ -69,6 +70,7 @@ test("a correction and another item's commit landing before the record leave the
   const clean = h.review();
   assert.equal(clean.code, 0, shown(clean));
   assert.match(ledger(h.tree), new RegExp(`review_commit: ${deltaAt}\\n`));
+  assert.equal(h.at(["integrate", "--item", "a-one"]).code, 0, "and the clean delta lands the item");
 });
 
 test("a commit between the dispatch and the record that touches none of the item's paths owes nothing", () => {
@@ -124,8 +126,8 @@ test("the record's line for a clean review read before a change says the change 
   assert.doesNotMatch(recorded.out, /integrate --item/);
 });
 
-test("a file of the item the review does not list, changed after the read, owes a fix review its delta and leaves a clean one standing", () => {
-  for (const [body, quality, code] of [[contractFix("major"), qualityFix("major"), 3], [CLEAN, QCLEAN, 0]]) {
+test("a file of the item the review does not list, changed after the read, owes a fix review and a clean one its delta", () => {
+  for (const [body, quality, before] of [[contractFix("major"), qualityFix("major"), "a builder takes a finding"], [CLEAN, QCLEAN, "the item lands"]]) {
     const h = host();
     assert.equal(h.review().code, 3);
     write(h.tree, REVIEW, body);
@@ -135,9 +137,9 @@ test("a file of the item the review does not list, changed after the read, owes 
 
     const recorded = h.review();
 
-    assert.equal(recorded.code, code, shown(recorded));
-    if (code === 0) assert.match(recorded.out, /^then run\.cjs integrate --item a-one /m);
-    else assert.match(recorded.out, /that change is read before a builder takes a finding$/m);
+    assert.equal(recorded.code, 3, shown(recorded));
+    assert.match(recorded.out, new RegExp(`that change is read before ${before}$`, "m"));
+    assert.doesNotMatch(recorded.out, /integrate --item/);
   }
 });
 

@@ -21,11 +21,14 @@
  *
  * A criterion whose line ends in a gate mark, `(gate: <name>)`, owes neither: the gate proves it
  * (run-criterion-marks.cjs). It keeps its number, so every recorded mutant names what it named,
- * unless its mark came after the item's first review outside a commit of its spec alone, or names
+ * unless its mark came after the item's first review outside a commit of its intent's specs alone, or names
  * a command or lane the config the call runs with does not hold (`gateHeld`), or an integrate
  * command with no green proof for the tree (`markGap`). The plan lint holds an open item's marks to
  * the config; this holds every mark that counts, a completed item's too, so a mark added to it later
- * in a commit of its spec alone counts only when the gate, or integrate, runs what it names.
+ * in a commit of its intent's specs alone counts only when the gate, or integrate, runs what it names.
+ * Nor does a mark prove a count its command never runs (run-criterion-count.cjs).
+ * A criterion struck in place, `~~<text>~~`, as when a later item removed what it asks for, is owed
+ * like any other until its line ends in such a mark, and its owed line says so.
  *
  * A criterion whose line ends in a proof mark, `(proof: external)` or `(proof: code)`, not late, is
  * held as well by an entry of the intent review's `criteria` of that proof that names it with no
@@ -35,7 +38,14 @@
  * An item mutant the intent review moved, under `moved`, counts for the criterion it was moved to
  * and no longer for the one its item review recorded (run-mutant-moves.cjs): a review recorded
  * before its entries repeated their criterion's words may have numbered them wrong. An entry that
- * repeats them, under `says`, was checked when it was recorded and is never moved.
+ * repeats them, under `says`, was checked when it was recorded and is never moved. It counts for
+ * the one criterion those words open as the spec stands, never for its number alone, so a commit
+ * that inserts or removes a criterion credits nothing to a neighbour (run-criterion-says.cjs).
+ *
+ * An item's mutant and its pin count only for words its review read: a criterion that does not
+ * stand, its mark aside, in the spec at the commit of the item's last recorded review is `rewritten`
+ * since, and no entry of that review counts for it, a proposal it left owed included. It is owed
+ * as one whose line of code was rewritten is, and the intent review's dispatch names it.
  */
 
 const fs = require('fs');
@@ -43,19 +53,11 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { pinProblem, testPaths } = require('./run-review-pins.cjs');
-const { gateMark, lateMarks, lookedUnder, markGap, proofMark } = require('./run-criterion-marks.cjs');
+const { acceptanceCriteria, gateMark, homes, lateMarks, lookedUnder, markGap, proofMark, unmarked, unread } = require('./run-criterion-marks.cjs');
+const { opened, renamed } = require('./run-criterion-says.cjs');
+const { countCheck, unrunCount } = require('./run-criterion-count.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 const { changedSince, locate } = require('./run-mutant-runs.cjs');
-
-/** The criteria under `## Acceptance Criteria`, one per list line, checkbox or not. */
-function acceptanceCriteria(content) {
-  const section = /\n## Acceptance Criteria[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(content);
-  if (!section) return [];
-  return section[1].split('\n')
-    .map((line) => /^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(line))
-    .filter(Boolean)
-    .map((match) => match[1]);
-}
 
 /** The review file at `parts` under the intent's folder, live or archived, as data; null when there is none. */
 function reviewDoc(tree, intentId, parts) {
@@ -81,36 +83,67 @@ const recordedMutants = (tree, intentId, itemId) => recorded(tree, intentId, ite
 
 const NAMED = /^([^:\s]+):(\d+)$/;
 
-/** The moves the intent review holds, as `{ item, from, to }` with both numbers 1-based; a malformed entry moves nothing. */
+/** The moves the intent review holds, as `{ item, from, to, says }` with both numbers 1-based; a malformed entry moves nothing. */
 function intentMoves(tree, intentId) {
   const doc = reviewDoc(tree, intentId, ['review.yaml']);
   const moved = doc && Array.isArray(doc.moved) ? doc.moved : [];
   return moved.flatMap((entry) => {
     const from = entry && NAMED.exec(String(entry.from));
     const to = entry && NAMED.exec(String(entry.criterion));
-    return from && to && from[1] === to[1] ? [{ item: from[1], from: Number(from[2]), to: Number(to[2]) }] : [];
+    return from && to && from[1] === to[1] ? [{ item: from[1], from: Number(from[2]), to: Number(to[2]), says: entry.says }] : [];
   });
 }
 
 /**
- * The item review's mutants of `itemId` with every move applied: an entry its item review recorded
- * under a moved number, without `says`, reads the number it was moved to. `criteria` lets a released
- * flow's free-text name match as it does when it counts.
+ * The item review's mutants of `itemId`, each under the criterion it counts for as the spec stands:
+ * an entry its item review recorded under a moved number, without `says`, takes the number and the
+ * words of its move, and every entry with words the number they open. One whose words open none or
+ * several is left out: it holds no criterion. `criteria` lets a released flow's free-text name match
+ * as it does when it counts.
  */
 function movedMutants(tree, intentId, itemId, criteria, moves = intentMoves(tree, intentId)) {
   const own = moves.filter((one) => one.item === itemId);
   return recordedMutants(tree, intentId, itemId).map((entry) => {
     const one = entry.says === undefined && own.find((move) => names(entry, { id: itemId, criteria }, move.from - 1, true));
-    return one ? { ...entry, criterion: String(one.to) } : entry;
-  });
+    return renamed(one ? { ...entry, criterion: String(one.to), says: one.says } : entry, criteria);
+  }).filter(Boolean);
 }
 
-/** The proposals an item review recorded that never ran, each with the item that owes it, under the number a move gave it. */
+/**
+ * The 0-based indexes of the criteria that do not stand in the spec the item's last review read, as
+ * the header says. Without a recorded review, or with one of a commit this clone does not hold, none is.
+ */
+function rewritten(tree, intentId, itemId, specFile, criteria) {
+  const doc = reviewDoc(tree, intentId, ['reviews', `${itemId}.yaml`]);
+  const commit = doc && doc.commit ? String(doc.commit).trim() : null;
+  if (!commit) return [];
+  // A review is only ever recorded before the archive, so the spec stands at its live home there.
+  const [live] = homes(path.relative(tree, specFile).split(path.sep).join('/'));
+  const read = lib.git(tree, ['show', `${commit}:${live}`], { tolerate: true });
+  if (read === null) return [];
+  const then = new Set(acceptanceCriteria(read).map(unmarked));
+  return criteria.flatMap((text, index) => (then.has(unmarked(text)) ? [] : [index]));
+}
+
+/** Whether an entry of `itemId`'s review names no criterion of `fresh`, those rewritten since that review. */
+const readBy = (id, criteria, fresh) => (entry) => !fresh.some((index) => names(entry, { id, criteria }, index, true));
+
+/** Every criterion of the intent's items no item review read as it stands, as `<item>:<n>`, for the intent review's dispatch. */
+const rewrittenNames = (tree, intentId, ids) => ids.flatMap((id) => {
+  const { file } = lib.readItemSpec(tree, intentId, id);
+  return rewritten(tree, intentId, id, file, acceptanceCriteria(fs.readFileSync(file, 'utf8'))).map((index) => `${id}:${index + 1}`);
+});
+
+/** The proposals an item review recorded that never ran, each with the item that owes it, under the criterion it counts for (movedMutants). */
 const owedProposals = (tree, intentId, ids) => {
   const moves = intentMoves(tree, intentId);
-  return ids.flatMap((id) => movedMutants(tree, intentId, id, criteriaOf(tree, intentId, id), moves)
-    .filter((entry) => entry.caught === undefined && typeof entry.find === 'string')
-    .map((entry) => ({ item: id, entry })));
+  return ids.flatMap((id) => {
+    const criteria = criteriaOf(tree, intentId, id);
+    const owed = movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === undefined && typeof entry.find === 'string');
+    if (owed.length === 0) return [];
+    const read = readBy(id, criteria, rewritten(tree, intentId, id, lib.readItemSpec(tree, intentId, id).file, criteria));
+    return owed.filter(read).map((entry) => ({ item: id, entry }));
+  });
 };
 
 /** The acceptance criteria of an item, in order. */
@@ -132,23 +165,28 @@ function placed(tree, intentId, itemId, spec) {
 
 /**
  * The 0-based indexes of the criteria whose mark, not late, counts for nothing on the tree, under `unheld`
- * or `unproven` (markGap), and with one unproven, `under`: the config its proof was looked for under.
+ * or `unproven` (markGap), and with one unproven, `under`: the config its proof was looked for under. A mark
+ * on a count its command never runs is under `uncounted`, the count by the index.
  */
 function markGaps(tree, criteria, late, configOf) {
-  const gaps = { unheld: [], unproven: [] };
+  const gaps = { unheld: [], unproven: [], uncounted: {} };
   criteria.forEach((text, index) => {
-    const gap = !late.includes(index) && gateMark(text) !== null ? markGap(tree, configOf(), gateMark(text)) : null;
+    if (late.includes(index) || gateMark(text) === null) return;
+    const count = unrunCount(text, configOf());
+    const gap = count ? null : markGap(tree, configOf(), gateMark(text));
+    if (count) gaps.uncounted[index] = count;
     if (gap) gaps[gap].push(index);
   });
   return gaps.unproven.length > 0 ? { ...gaps, under: lookedUnder(tree, configOf()) } : gaps;
 }
 
 /**
- * What each item of the intent needs: its criteria, how its tests prove them, its manifest's test
- * paths, its own caught mutants that can still be placed, its own pins that still stand, and its
- * marks that count for nothing: late ones, under `unheld` those the config does not hold, and under
- * `unproven` those of an integrate command with no green proof, which `integrate` runs. `config` is
- * the one the call runs with; without one the tree's own is read, and only for a mark.
+ * What each item of the intent needs: its criteria, those `rewritten` since its last review, how its
+ * tests prove them, its manifest's test paths, its own caught mutants that can still be placed and
+ * its own pins that still stand, both for words that review read, and its marks that count for
+ * nothing: late ones, under `unheld` those the config does not hold, and under `unproven` those of an
+ * integrate command with no green proof, which `integrate` runs. `config` is the one the call runs
+ * with; without one the tree's own is read, and only for a mark.
  */
 function itemProofs(tree, intentId, ids, config) {
   const configOf = () => config || lib.readConfig(tree);
@@ -159,19 +197,22 @@ function itemProofs(tree, intentId, ids, config) {
     const criteria = acceptanceCriteria(fs.readFileSync(spec.file, 'utf8'));
     const where = placed(tree, intentId, id, spec);
     const late = lateMarks(tree, intentId, id, spec.file, criteria);
+    const fresh = rewritten(tree, intentId, id, spec.file, criteria);
+    const read = readBy(id, criteria, fresh);
     return {
       id,
       criteria,
       late,
+      rewritten: fresh,
       ...markGaps(tree, criteria, late, configOf),
       integrate: integrateAgainCall(tree, []),
       tested: tests.length > 0,
       unread: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'none'),
       tests,
       withdrawn: recorded(tree, intentId, id, 'withdrawn'),
-      mutants: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes')
+      mutants: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes' && read(entry))
         .map((entry) => ({ ...entry, ...where(entry) })).filter((entry) => !entry.why),
-      pins: recorded(tree, intentId, id, 'pins').filter((pin) => pinProblem(tree, pin, { item: id, tests }) === null),
+      pins: recorded(tree, intentId, id, 'pins').filter((pin) => read(pin) && pinProblem(tree, pin, { item: id, tests }) === null),
     };
   });
 }
@@ -188,16 +229,21 @@ const norm = (text) => String(text).trim().replace(/\s+/g, ' ').toLowerCase();
 /**
  * Whether a mutant names criterion `index` (0-based) of `item`. In the item's own review a leading
  * number names it (`2`, `AC2`, `AC-2 the total`); in the intent review it carries the item
- * (`<item>:2`). The criterion's text names it in either.
+ * (`<item>:2`). The criterion's text names it in either. One that repeats words under `says` names
+ * the one criterion they open, whatever its number, and none when they open none or several.
  */
 function names(mutant, item, index, own) {
   const said = norm(mutant.criterion);
   if (said === norm(item.criteria[index])) return true;
   const number = own ? /^(?:ac-?\s*)?#?(\d+)\b/.exec(said) : new RegExp(`^${item.id.toLowerCase()}\\s*[:#]\\s*(?:ac-?\\s*)?(\\d+)\\b`).exec(said);
+  if (number && mutant.says !== undefined) {
+    const at = opened(item.criteria, mutant.says);
+    return at.length === 1 && at[0] === index;
+  }
   return Boolean(number) && Number(number[1]) === index + 1;
 }
 
-const LATE = (kind) => ` (its ${kind} mark came after the item's first review, outside a commit of its spec alone)`;
+const LATE = (kind) => ` (its ${kind} mark came after the item's first review, outside a commit of its intent's specs alone)`;
 const RECORD = {
   code: (name) => ` (its line ends in (proof: code): record ${name} under criteria with proof: code and where, ` +
     'a check the record runs green on the tree)',
@@ -205,14 +251,20 @@ const RECORD = {
     "a file under the intent's evidence folder, at, the commit it was taken on, and where, a check of that file the record runs green)",
 };
 const UNHELD = (name) => ` (its gate mark names ${name}, which the config's verification block does not hold: ` +
-  'correct the mark in a commit of its spec alone, or prove the criterion)';
+  "correct the mark in a commit of its intent's specs alone, or prove the criterion)";
+const UNREAD = (kind) => ` (its line holds a ${kind} mark that does not end it: end the line on the mark` +
+  `${kind === 'proof' ? ', (proof: external) or (proof: code),' : ''} in a commit of its intent's specs alone)`;
+const STRUCK = ' (struck: end its line with the gate mark of the command that runs the pin that holds its absence, ' +
+  "in a commit of its intent's specs alone, or prove it)";
 const UNPROVEN = (name, call, under) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree under ${under}: ` +
   `run ${call} to prove it, or prove the criterion)`;
+const REWRITTEN = " (no item review read these words, so no mutant or pin of its item's review counts for it)";
+const UNCOUNTED = (name, count) => ` (its gate mark names ${name}, which never runs its count ${count}: propose ${countCheck(count)}, with check: true)`;
 
 /**
  * One line per item that still owes a caught mutant or a checked pin, naming the criteria it owes.
  * `intentPins` are the intent review's pins, which its record checked. A criterion with a gate
- * mark owes none, unless the item lists its index under `late`, `unheld` or `unproven`.
+ * mark owes none, unless the item lists its index under `late`, `unheld`, `unproven` or `uncounted`.
  * `intentProofs` are the intent review's entries for proof marks, each with its `problem`
  * (run-criterion-proofs.cjs held): one with none holds the marked criterion it names.
  */
@@ -226,7 +278,8 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
     const late = (index) => (item.late || []).includes(index);
     const unheld = (index) => (item.unheld || []).includes(index);
     const unproven = (index) => (item.unproven || []).includes(index);
-    const gated = (index) => gateMark(item.criteria[index]) !== null && !late(index) && !unheld(index) && !unproven(index);
+    const uncounted = (index) => (item.uncounted || {})[index];
+    const gated = (index) => gateMark(item.criteria[index]) !== null && !late(index) && !unheld(index) && !unproven(index) && !uncounted(index);
     const kind = (index) => proofMark(item.criteria[index]);
     const entries = (index) => (kind(index) === null || late(index) ? []
       : intentProofs.filter((entry) => entry.proof === kind(index) && names(entry, item, index, false)));
@@ -238,8 +291,13 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
     const why = (index) => {
       if (late(index)) return LATE(kind(index) === null ? 'gate' : 'proof');
       if (unheld(index)) return UNHELD(gateMark(item.criteria[index]));
+      if (uncounted(index)) return UNCOUNTED(gateMark(item.criteria[index]), uncounted(index));
       if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate, item.under);
-      return kind(index) === null ? '' : marked(index);
+      if (kind(index) !== null) return marked(index);
+      const [missed] = unread(item.criteria[index]);
+      if (missed) return UNREAD(missed);
+      if (item.criteria[index].startsWith('~~')) return STRUCK;
+      return (item.rewritten || []).includes(index) ? REWRITTEN : '';
     };
     // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged, or that was withdrawn.
     const asked = (index) => item.tested || [...(item.unread || []), ...(item.withdrawn || [])].some((entry) => names(entry, item, index, true)) ||
@@ -260,5 +318,5 @@ const gapRefusal = (gaps) => `verdict clean while ${gaps.join('; ')}. Propose on
 
 module.exports = {
   NAMED, acceptanceCriteria, criteriaOf, gapRefusal, intentMoves, itemProofs, mutantGaps, names, owedProposals, placed,
-  recordedMutants, retaken, retakes,
+  recordedMutants, retaken, retakes, rewrittenNames,
 };

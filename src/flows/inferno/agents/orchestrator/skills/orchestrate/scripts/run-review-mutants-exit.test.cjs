@@ -7,7 +7,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const {
   CONFIG, INTENT_REVIEW, REVIEW, STRONG_TWO, mutantRepo, proposal, read, record, withMutants,
 } = require("./run-review-mutants-fixture.cjs");
@@ -64,7 +64,7 @@ function reviewed(host, session = "") {
 function intentReview(fixture, tree, open = false) {
   if (!open) assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, "verdict: clean\n");
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-2"]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 }
 
 for (const [host, session, why, other] of [

@@ -4,16 +4,20 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { recordedRounds } = require("./run-review-warm.cjs");
+const quality = require("./run-review-quality-fixture.cjs");
 
 // Every review is a fresh dispatch, a delta review too: a resumed reviewer carries every round's
 // context into the next one, and a fresh one reads the fix and nothing else. A delta dispatch
 // names the previous review file and the range from the commit that review recorded to HEAD,
 // which is the fix. Recording a review still names the agent id of the reviewer that wrote it,
 // and the record keeps it beside the tree and the commit. The intent review never names an
-// item's reviewer.
+// item's reviewer. The record holds the rule: an id a recorded round of the intent carries, of any
+// item, lens or the intent review, is refused, and only that round recorded again keeps it.
 
 const ITEM_REVIEW = ".specs-inferno/intents/alpha/reviews/a-one.yaml";
 const INTENT_REVIEW = ".specs-inferno/intents/alpha/review.yaml";
+const SPEC = ".specs-inferno/intents/alpha/work-items/a-one.md";
 const CODEX = ".specs-inferno/config.codex.yaml";
 
 const itemReview = (fixture, args = []) => run(fixture, ["review", "--item", "a-one", "--tree", fixture.root, ...args]);
@@ -42,6 +46,15 @@ function fixedAfter(fixture, reviewer) {
   git(fixture.root, ["commit", "-qam", "the fix"]);
 }
 
+/** `result` refuses the record as a warm reviewer's with every line of `said` in it, and the tree `at` records nothing. */
+function warm(at, result, ...said) {
+  assert.equal(result.code, 2, shown(result));
+  assert.match(result.err, /ERROR \[WARM_REVIEWER\]/);
+  for (const line of said) assert.ok(result.err.includes(line), `${line}\nis not in\n${result.err}`);
+  assert.notEqual(git(at, ["status", "--porcelain", "--", ".specs-inferno/intents/alpha"]), "", "the file waits unrecorded");
+  assert.equal(git(at, ["status", "--porcelain", "--", ".specs-inferno/state.yaml"]), "");
+}
+
 test("an item's first review dispatches a cold reviewer, and its record call names the reviewer's id", () => {
   const fixture = repo();
   const first = itemReview(fixture);
@@ -49,7 +62,7 @@ test("an item's first review dispatches a cold reviewer, and its record call nam
   assert.match(first.out, /^dispatch specsmd-inferno-reviewer model model-review item a-one$/m);
   assert.doesNotMatch(first.out, /^resume /m);
   assert.match(first.out, new RegExp(`^then run\\.cjs review --item a-one --reviewer <agent-id> --detach --tree ${fixture.root} records it as its own process, ` +
-    `and node \\S+/run\\.cjs review --item a-one --wait --tree ${fixture.root} blocks on it$`, "m"));
+    `also while another item's record runs, and node \\S+/run\\.cjs review --item a-one --wait --tree ${fixture.root} blocks on it$`, "m"));
 });
 
 test("the record writes the reviewer's id beside the tree and the commit", () => {
@@ -103,6 +116,9 @@ test("a review owed after a recorded one is a fresh dispatch that names the prev
   assert.equal(payload.previous, ITEM_REVIEW);
   assert.equal(payload.range, range);
   write(fixture.root, ITEM_REVIEW, CLEAN);
+  const first = git(fixture.root, ["log", "-1", "--format=%h", "--", ITEM_REVIEW]);
+  warm(fixture.root, itemReview(fixture, ["--reviewer", "rev-a1"]), `${ITEM_REVIEW} under rev-a1, whose id record ${first} of ${ITEM_REVIEW} carries`,
+    `Discard the unrecorded ${ITEM_REVIEW}, then run run.cjs review --item a-one --tree ${fixture.root} for a fresh dispatch.`);
   const clean = itemReview(fixture, ["--reviewer", "rev-a2"]);
   assert.equal(clean.code, 0, shown(clean));
   assert.match(fs.readFileSync(path.join(fixture.root, ITEM_REVIEW), "utf8"), /^reviewer: rev-a2$/m);
@@ -168,4 +184,93 @@ test("the intent review's record refuses without the reviewer's id, writes it, a
   assert.ok(at > 0, delta.out);
   assert.equal(lines[at + 1], `  previous ${INTENT_REVIEW}`);
   assert.equal(lines[at + 2], `  range ${short(tree, readAt(tree, INTENT_REVIEW))}..${short(tree, "HEAD")}`);
+});
+
+test("the intent review refuses an item's reviewer and an earlier intent round's, and takes a new one", () => {
+  const { fixture, tree } = intentStarted("rev-item");
+  const intent = (id) => run(fixture, ["review", "--tree", tree, "--reviewer", id]);
+  assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
+  write(tree, INTENT_REVIEW, "verdict: clean\n");
+  warm(tree, intent("rev-item"), `${INTENT_REVIEW} under rev-item, whose id record `, ` of ${ITEM_REVIEW} carries`,
+    `Discard the unrecorded ${INTENT_REVIEW}, then run run.cjs review --tree ${tree} for a fresh dispatch.`);
+  assert.equal(intent("rev-int").code, 0);
+  write(tree, "src/a.ts", "export const a = 4;\n");
+  git(tree, ["commit", "-qam", "a later fix"]);
+  assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
+  write(tree, INTENT_REVIEW, "# read again\nverdict: clean\n");
+  warm(tree, intent("rev-int"), ` of ${INTENT_REVIEW} carries`);
+  assert.equal(intent("rev-int-2").code, 0);
+  // Sent back with no dispatch since, the file is that round's own.
+  write(tree, INTENT_REVIEW, `# mended\n${fs.readFileSync(path.join(tree, INTENT_REVIEW), "utf8")}`);
+  warm(tree, intent("rev-int"), ` of ${INTENT_REVIEW} carries`);
+  assert.equal(intent("rev-int-2").code, 0);
+});
+
+test("a second item is refused under the first item's reviewer", () => {
+  const { fixture, tree } = intentStarted("rev-item");
+  const file = ITEM_REVIEW.replace("a-one", "a-two");
+  write(tree, file, "item: a-two\nverdict: clean\nfiles: [docs/b.md]\n");
+  const record = (id) => run(fixture, ["review", "--item", "a-two", "--tree", tree, "--reviewer", id]);
+  warm(tree, record("rev-item"), `${file} under rev-item, whose id record `, ` of ${ITEM_REVIEW} carries`);
+  assert.equal(record("rev-two").code, 0);
+});
+
+test("neither lens takes the other's earlier reviewer, and one refusal names both files", () => {
+  const h = quality.host();
+  const as = (contract, second) => h.at(["review", "--item", "a-one", "--reviewer", contract, "--quality-reviewer", second]);
+  assert.equal(h.review().code, 3);
+  write(h.tree, quality.REVIEW, quality.contractFix("major"));
+  write(h.tree, quality.QUALITY, quality.QCLEAN);
+  assert.equal(as("rev-c", "rev-q").code, 2);
+  write(h.tree, "src/a.ts", "export const a = 3;\n");
+  git(h.tree, ["commit", "-qam", "the fix"]);
+  assert.equal(h.review().code, 3);
+  write(h.tree, quality.REVIEW, quality.CLEAN);
+  write(h.tree, quality.QUALITY, `# read again\n${quality.QCLEAN}`);
+  warm(h.tree, as("rev-c2", "rev-c"), `${quality.QUALITY} under rev-c, whose id record `, ` of ${quality.REVIEW} carries`, `Discard the unrecorded ${quality.QUALITY}, then`);
+  warm(h.tree, as("rev-c", "rev-q"), `Discard the unrecorded ${quality.REVIEW} and ${quality.QUALITY}, then`);
+  assert.equal(as("rev-c2", "rev-q2").code, 0);
+});
+
+test("a recorded contract file edited in place keeps its reviewer beside the quality lens dispatched again, which takes a new one", () => {
+  const h = quality.host();
+  const as = (contract, second) => h.at(["review", "--item", "a-one", "--reviewer", contract, "--quality-reviewer", second]);
+  assert.equal(h.review().code, 3);
+  write(h.tree, quality.REVIEW, quality.CLEAN);
+  write(h.tree, quality.QUALITY, quality.QCLEAN);
+  assert.equal(as("rev-c", "rev-q").code, 0);
+  write(h.tree, quality.REVIEW, `# mended\n${fs.readFileSync(path.join(h.tree, quality.REVIEW), "utf8")}`);
+  assert.equal(as("rev-c", "rev-q").code, 3, "the quality lens is dispatched again");
+  write(h.tree, quality.QUALITY, `# read again\n${quality.QCLEAN}`);
+  warm(h.tree, as("rev-c", "rev-q"), `Discard the unrecorded ${quality.QUALITY}, then`);
+  assert.equal(as("rev-c", "rev-q2").code, 0);
+});
+
+test("a file refused at its record leaves no id, so its reviewer mends it under the same one", () => {
+  const fixture = repo();
+  assert.equal(itemReview(fixture).code, 3);
+  write(fixture.root, ITEM_REVIEW, CLEAN.replace("clean", "done"));
+  assert.match(itemReview(fixture, ["--reviewer", "rev-a1"]).err, /BAD_REVIEW/);
+  write(fixture.root, ITEM_REVIEW, CLEAN);
+  const mended = itemReview(fixture, ["--reviewer", "rev-a1"]);
+  assert.equal(mended.code, 0, shown(mended));
+});
+
+test("the ids of an intent are those of its review files, live and archived, each with its first record", () => {
+  const { root } = repo();
+  const commit = (files) => {
+    for (const [file, body] of Object.entries(files)) write(root, file, body);
+    git(root, ["add", "-A"]);
+    git(root, ["commit", "-qm", "a record"]);
+    return git(root, ["rev-parse", "--short", "HEAD"]);
+  };
+  const archived = INTENT_REVIEW.replace("intents", "archive/intents");
+  const first = commit({ [ITEM_REVIEW]: "evidence: |\n  reviewer: rev-said\nreviewer: rev-1\n" });
+  const second = commit({ [ITEM_REVIEW]: "reviewer: rev-2\n", [INTENT_REVIEW]: "reviewer: rev-3\n" });
+  commit({ [ITEM_REVIEW]: "# again\nreviewer: rev-1\n", ".specs-inferno/intents/beta/review.yaml": "reviewer: rev-beta\n", [SPEC]: "reviewer: rev-spec\n" });
+  const moved = commit({ [archived]: "reviewer: rev-4\n" });
+  assert.deepEqual([...recordedRounds(root, "alpha")].sort(), [
+    ["rev-1", { commit: first, file: ITEM_REVIEW }], ["rev-2", { commit: second, file: ITEM_REVIEW }],
+    ["rev-3", { commit: second, file: INTENT_REVIEW }], ["rev-4", { commit: moved, file: archived }],
+  ]);
 });

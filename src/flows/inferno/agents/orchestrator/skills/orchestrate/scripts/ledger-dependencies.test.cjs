@@ -93,7 +93,7 @@ for (const value of ['not-a-list', '[chain', '[chain,,duty]', '\n      - chain\n
   });
 }
 
-const { readList, listValues, removeListValues } = require('./state-lists.cjs');
+const { addListValues, readList, listValues, removeListValues } = require('./state-lists.cjs');
 function sequence(content) {
   const lines = ['intents:', '  - id: example', ...content.split('\n'), '    status: pending'];
   const entry = writer.locateIntents(lines)[0];
@@ -115,6 +115,24 @@ for (const source of [
     const unchanged = [...lines];
     assert.deepEqual(removeListValues(lines, updated, 'depends_on_intents', new Set(['absent'])), []);
     assert.deepEqual(lines, unchanged);
+  });
+}
+
+for (const [source, after] of [
+  ['    title: Example', '    title: Example\n    status: pending\n    depends_on_intents: [two, "three # four"]'],
+  ['    depends_on_intents: [\'one\', two] # header', '    depends_on_intents: [\'one\', two, "three # four"] # header\n    status: pending'],
+  ['    depends_on_intents: [] # none yet', '    depends_on_intents: [two, "three # four"] # none yet\n    status: pending'],
+  ['    depends_on_intents:\n      - two # first\n    # after', '    depends_on_intents:\n      - two # first\n      - "three # four"\n    # after\n    status: pending'],
+]) {
+  test(`adding an id keeps the form and the neighbors, and adding it again changes nothing ${JSON.stringify(source)}`, () => {
+    const { lines, entry } = sequence(source);
+    const held = listValues(lines, entry, 'depends_on_intents').includes('two');
+    assert.deepEqual(addListValues(lines, entry, 'depends_on_intents', ['two', 'three # four', 'two']), held ? ['three # four'] : ['two', 'three # four']);
+    assert.equal(lines.slice(2).join('\n'), after);
+    const updated = writer.locateIntents(lines)[0];
+    assert.equal(listValues(lines, updated, 'depends_on_intents').at(-1), 'three # four');
+    assert.deepEqual(addListValues(lines, updated, 'depends_on_intents', ['three # four', 'two']), []);
+    assert.equal(lines.slice(2).join('\n'), after);
   });
 }
 

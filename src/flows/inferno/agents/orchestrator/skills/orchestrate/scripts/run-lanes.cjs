@@ -12,13 +12,16 @@
  * tree that differs from it only by that fix (run-lanes-fix.cjs). A
  * product red is accepted only when the lane's verdicts file proves every red test intermittent
  * (run-lanes-intermittent.cjs).
+ *
+ * The early checks (run-gate-early.cjs) start the same lanes in a tree beside this one, and a gate that
+ * finds one still walking waits on it when it walks the bytes this tree holds.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { stateDir } = require('./run-state-dir.cjs');
+const { homeOf, stateDir } = require('./run-state-dir.cjs');
 const proofs = require('./run-proofs.cjs');
 const jobs = require('./run-jobs.cjs');
 const { configuredLanes } = require('./run-lane-config.cjs');
@@ -29,7 +32,7 @@ const { resolveBase } = require('./run-intents.cjs');
 const intermittent = require('./run-lanes-intermittent.cjs');
 const fix = require('./run-lanes-fix.cjs');
 const { foundLines, redReader } = require('./run-lane-log.cjs');
-const { gateStartCall, gateWaitCall, laneAcceptCall, laneIntermittentCall } = require('./run-call.cjs');
+const { gateStartCall, gateSupersedeCall, gateWaitCall, laneAcceptCall, laneIntermittentCall } = require('./run-call.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 
 const { RunError } = lib;
@@ -92,22 +95,45 @@ function laneOf(config, name, selected) {
   return lane;
 }
 
-/** Start one lane as its own job, by the one detach call every lane start shares; `head` is the commit it walks. */
-function startLane(tree, options, lane, head) {
+/** Start one lane as its own job, by the one detach call every lane start shares; `head` is the commit it walks, `proof` the key its green would hold. */
+function startLane(tree, options, config, lane, head) {
   const args = ['gate', '--lane', lane.name, '--tree', tree, '--json'];
   if (options.config) args.push('--config', options.config);
-  return jobs.detach(tree, args, jobs.jobPaths(tree, lane.name), { lane: lane.name, head });
+  return jobs.detach(tree, args, jobs.jobPaths(tree, lane.name), { lane: lane.name, head, proof: path.basename(laneProof(tree, options.config, lane, config).file) });
 }
 
-/** Start every configured lane the branch touched and holds no proof for; returns the started names. */
+/**
+ * The lanes that walk already, by name, each on the bytes this tree holds: a walk of the early checks
+ * is a gate's own, so a second one beside it would only take its machine. One that walks other bytes
+ * is refused before any lane starts, with the call that stops it.
+ */
+function walking(tree, options, config, lanes) {
+  const live = lanes.map((lane) => [lane, jobs.readJson(jobs.jobPaths(tree, lane.name).job)]).filter(([, job]) => jobs.alive(job));
+  const stale = live.find(([lane, job]) => job.proof !== path.basename(laneProof(tree, options.config, lane, config).file));
+  if (stale) {
+    const [lane, job] = stale;
+    throw new RunError(`the ${lane.name} lane walks commit ${String(job.head).slice(0, 7)} (pid ${job.pid}, started ${job.started}), and what it reads changed since: ` +
+      `stop it and start the gate with ${gateSupersedeCall(tree)}, or wait for it: ${gateWaitCall(tree)}`, 'GATE_RUNNING');
+  }
+  return new Map(live.map(([lane, job]) => [lane.name, job]));
+}
+
+/** Start every configured lane the branch touched and holds no proof for, or take the one that walks already; returns the names to wait for. */
 function startLanes(tree, options, config, changed) {
   const started = [];
   const out = [];
+  const live = walking(tree, options, config, configuredLanes(config).filter((lane) => touched(lane, changed)));
   // Each lane job records the head it walks, so a supersede can tell what a fix changed since.
   const head = lib.git(tree, ['rev-parse', 'HEAD']);
   for (const lane of configuredLanes(config)) {
     if (!touched(lane, changed)) {
       out.push(`SKIP ${lane.name} (no path in scope changed)`);
+      continue;
+    }
+    if (live.has(lane.name)) {
+      const job = live.get(lane.name);
+      started.push(lane.name);
+      out.push(`${lane.name} lane walks this code already pid ${job.pid}, started ${job.started}`, `log ${job.log}`);
       continue;
     }
     const proof = laneProof(tree, options.config, lane, config);
@@ -118,7 +144,7 @@ function startLanes(tree, options, config, changed) {
     else if (accepted) out.push(`ACCEPTED lane ${lane.name} instrument red, harness fix ${accepted.harness_fix.slice(0, 7)}`);
     else if (flaky) out.push(...heldLines(lane.name, flaky));
     if (green || accepted || flaky) continue;
-    const job = startLane(tree, options, lane, head);
+    const job = startLane(tree, options, config, lane, head);
     started.push(lane.name);
     out.push(`${lane.name} lane started pid ${job.pid}`, `log ${job.log}`);
   }
@@ -137,7 +163,8 @@ function laneNow(options) {
   const proof = laneProof(tree, options.config, lane, config);
   fs.rmSync(proof.file, { force: true });
   const runId = `${lib.stamp()}-${process.pid}`;
-  const log = path.join(stateDir(tree), `lane-${lane.name}-${lib.stamp()}.log`);
+  const home = homeOf(tree);
+  const log = path.join(stateDir(home), `lane-${lane.name}-${lib.stamp()}.log`);
   // The lane names its log while it walks, so a wait can read a red line before the result exists.
   // The result keeps the start too, so a verdicts file written before this run never speaks for it.
   const started = new Date().toISOString();
@@ -158,6 +185,7 @@ function laneNow(options) {
   else if (run.code === PRODUCT_RED) result = 'product-red';
   if (result === 'green') proofs.mint(tree, proof, run.seconds);
   const payload = { lane: lane.name, run: runId, result, code: run.code, seconds: run.seconds, log, hash: proof.hash, head, started,
+    ...(home === tree ? {} : { tree }),
     ...(moved ? { written, rewrite: rewriteLine(before, after, written, lane.name) } : {}) };
   return { exit: result === 'green' ? 0 : 2, payload, out: [`${result} lane ${lane.name} exit ${run.code} -> ${log}`] };
 }
@@ -254,13 +282,15 @@ function describeLane(tree, selected, config, entry) {
  * Each lane's state and verdict, pass after pass of one wait. A lane's result does not change once it
  * is written, while its proof key costs a hash of the tree, so an ended lane is judged when it ends
  * and that verdict is kept by its run. An accept or a commit since can still turn it, so a pass that
- * answers calls `again`, which judges every kept verdict afresh.
+ * answers calls `again`, which judges every kept verdict afresh. A pass names its lanes, since the early
+ * checks start theirs while the wait runs.
  */
-function laneWatch(tree, selected, config, names) {
+function laneWatch(tree, selected, config) {
   const kept = new Map();
-  const readers = new Map(names.map((name) => [name, redReader()]));
+  const readers = new Map();
   const judge = (name, state) => ({ name, state, fresh: true, ...describeLane(tree, selected, config, state) });
-  const pass = () => names.map((name) => {
+  const pass = (names) => names.map((name) => {
+    if (!readers.has(name)) readers.set(name, redReader());
     const state = laneState(tree, name, config, readers.get(name));
     const held = kept.get(name);
     if (held && state.run !== undefined && held.state.run === state.run) return { ...held, fresh: false };
@@ -284,16 +314,17 @@ const standing = (gate, lanes) => ({
  * a running lane's red line included, 4 while anything runs at the deadline, else 0 when every
  * lane holds. `lead` are lines printed before the wait's own. A red releases the tree's merge
  * slot ticket, or the holder a lanes-only job names; a 0 or 3 keeps it, since the tree is next to
- * ship or owes an accept.
+ * ship or owes an accept. The early checks start their lanes once their commands are green, so their
+ * result names them, and not the job.
  */
 function waitAll(job, options, deadline, gateResult, lead = []) {
-  const tree = job.tree;
+  const tree = job.home || job.tree;
   const config = lib.readConfig(tree, options.config);
-  const watch = laneWatch(tree, options.config, config, job.lanes || []);
+  const watch = laneWatch(tree, options.config, config);
   const brisk = Date.now() + BRISK_MS;
   for (;;) {
     const gate = jobs.alive(job) ? null : gateResult();
-    const lanes = watch.pass();
+    const lanes = watch.pass([...new Set([...(job.lanes || []), ...((gate && gate.payload.started) || [])])]);
     const { red, running } = standing(gate, lanes);
     if (red || !running || Date.now() >= deadline) return waitAnswer(job, config, gate, watch.again(lanes), lead);
     const pace = Date.now() < brisk ? BRISK_POLL_MS : jobs.QUEUE_POLL_MS;
@@ -303,7 +334,7 @@ function waitAll(job, options, deadline, gateResult, lead = []) {
 
 /** What the wait's last pass answers: its exit, its payload and its lines. */
 function waitAnswer(job, config, gate, lanes, lead) {
-  const tree = job.tree;
+  const tree = job.home || job.tree;
   const { red, running } = standing(gate, lanes);
   // An unbounded lane prints last, so its accept line is the last line of the wait.
   const laneOut = [...lanes.filter((entry) => entry.verdict !== 'unbounded'), ...lanes.filter((entry) => entry.verdict === 'unbounded')]

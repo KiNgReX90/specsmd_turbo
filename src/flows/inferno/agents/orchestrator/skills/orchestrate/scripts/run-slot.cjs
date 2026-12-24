@@ -102,7 +102,8 @@ function locked(tree, change) {
 
 function liveJob(tree) {
   try {
-    return jobs.everyJob(tree).some(jobs.alive);
+    // The early checks prove a commit beside the tree and merge nothing, so they hold nobody up.
+    return jobs.everyJob(tree).some((job) => !job.home && jobs.alive(job));
   } catch (error) {
     return false;
   }

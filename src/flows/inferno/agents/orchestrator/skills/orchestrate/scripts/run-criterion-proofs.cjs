@@ -23,6 +23,11 @@
  * problems alone: each entry of a recorded review ran green at its record, also where a deferral
  * turns a fix review clean or a later spec commit adds the mark, and the review's tree hash voids
  * it when the code changes.
+ *
+ * An external entry of a success criterion of the brief, `SC-<n>`, that names `at` is held at the
+ * record as an item's external entry is, and the merge asks its static problem again (`walkProblem`,
+ * run-intent-owed.cjs mergeOwed). One with no `at` is held to nothing here: its evidence may come
+ * after the record and may be a person's reading, and the merge waits for its path alone.
  */
 
 const fs = require('fs');
@@ -32,6 +37,7 @@ const { spawnSync } = require('child_process');
 const lib = require('./run-lib.cjs');
 const { proofMark } = require('./run-criterion-marks.cjs');
 const { NAMED } = require('./run-mutant-coverage.cjs');
+const { criterionId } = require('./run-after-ship.cjs');
 const { reviewExternal, reviewOutside } = require('./run-config-gates.cjs');
 const { ownFiles } = require('./run-intent-fold.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
@@ -41,6 +47,9 @@ const KINDS = ['external', 'code'];
 
 /** An entry of the review's `criteria` that names an item criterion, `<item>:<n>`, with proof external or code. */
 const ofItem = (entry) => Boolean(entry) && KINDS.includes(entry.proof) && NAMED.test(String(entry.criterion));
+
+/** An entry of a success criterion of the brief that names `at`, the commit its evidence was taken on, as only an external one may. */
+const ofBrief = (entry) => Boolean(entry) && entry.at !== undefined && criterionId(entry.criterion) !== null;
 
 /**
  * The entries of the review's `criteria` the count reads: those of an item criterion whose line
@@ -118,6 +127,9 @@ function problem(tree, intentId, config, entry) {
   return `${changed[0]} changed since ${sha7}${more}, so its evidence is of an older build: take it again on the tree as it is`;
 }
 
+/** Why the walk a success criterion's entry names no longer proves it on the tree as it is, or null; null too for any other entry. */
+const walkProblem = (tree, intentId, config, entry) => (ofBrief(entry) ? problem(tree, intentId, config, entry) : null);
+
 /** What one run of a check says: null when it exits 0, else why its entry is not held. */
 function verdict(run) {
   if (run.code === 0 && !run.signal) return null;
@@ -145,12 +157,12 @@ function runChecks(tree, entries) {
 
 /**
  * What a record holds every item entry of its `criteria` to, whatever its verdict and whether or
- * not the criterion's mark counts: `verdicts`, the answer of each check, and `refused`, one line
- * per entry with a problem. A record with a line is refused, so no recorded review holds an item
- * entry whose check did not run green.
+ * not the criterion's mark counts, and every success criterion's external entry that names `at`:
+ * `verdicts`, the answer of each check, and `refused`, one line per entry with a problem. A record
+ * with a line is refused, so no recorded review holds such an entry whose check did not run green.
  */
 function recordProofs(tree, intentId, config, criteria) {
-  const entries = (criteria || []).map((entry, index) => ({ ...entry, index })).filter(ofItem)
+  const entries = (criteria || []).map((entry, index) => ({ ...entry, index })).filter((entry) => ofItem(entry) || ofBrief(entry))
     .map((entry) => ({ ...entry, problem: problem(tree, intentId, config, entry) }));
   const verdicts = runChecks(tree, entries);
   const refused = entries.map((entry) => ({ ...entry, problem: entry.problem || verdicts.get(String(entry.where)) }))
@@ -173,4 +185,4 @@ function held(tree, intentId, config, items, criteria, verdicts = new Map()) {
   }));
 }
 
-module.exports = { bound, held, marked, problem, recordProofs, runChecks };
+module.exports = { bound, held, marked, problem, recordProofs, runChecks, walkProblem };

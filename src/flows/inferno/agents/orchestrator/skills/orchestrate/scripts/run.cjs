@@ -53,6 +53,7 @@ const { RunError } = lib;
 const USAGE = `INFERNO orchestrator runner
 
   node run.cjs select [--config <file>]                  running, busy and recovery candidates, then claimable intents
+  node run.cjs intents [--tree <dir>]                    every intent of the ledger, one line each: its first and last line in state.yaml, id, status, title and what it waits on
   node run.cjs claim <intent-id> [--run <branch>] [--config <file>] take the intent on its base branch and commit it; on a base the primary checkout is not on, commit and push it on origin's
   node run.cjs unclaim <intent-id> [--config <file>]     give back a claim nothing was built on
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it
@@ -70,7 +71,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs scan [--collect] --item <id> [--tree <dir>] the slice check of one item before its dispatch, once and only after a predecessor: 3 spawn, then 0 the lines for the dispatch, 2 a conflict for the planner
   node run.cjs scan [--collect] --plan <intent-id>       the plan-time cross-check, a pass and at most two fix rounds: 3 spawn, wait on an unmerged intent or ask the oracle, then 0 no finding, 2 every finding for the planner or the oracle
   node run.cjs review --tree <dir> [--intent <id>] [--base <branch>] [--reviewer <agent-id>] the intent's cold review before the gate: 3 dispatch or owed, 0 clean, 2 fix
-  node run.cjs review [--item <id>] --tree <dir> --reviewer <agent-id> [--quality-reviewer <agent-id>] --detach start that record, its mutants first, as its own process: 2 while another record runs in the tree
+  node run.cjs review [--item <id>] --tree <dir> --reviewer <agent-id> [--quality-reviewer <agent-id>] --detach start that record, its mutants first, as its own process, after the record of another item that runs in the tree: 2 while one of the same item or of the intent runs there
   node run.cjs review [--item <id>] --tree <dir> --wait [--minutes <n>] block on the record started for the item, or for the intent without --item: its exit code and output, 4 still running (default 9 min)
   node run.cjs review [--item <id>] --green --tree <dir> [--intent <id>] the green lines of the open dispatch as they stand now, and nothing else: each integrate command proven on the commit it reads, with its log
   node run.cjs mutate --file <f> --line <n> --replace <text> --test <cmd> [--tree <dir>] [--config <file>] break one line, run the test, restore: caught yes|no
@@ -87,6 +88,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs gate [--tree <dir>] [--config <file>] [--force] run the finalize commands without matching proofs
   node run.cjs gate --detach [--tree <dir>]              start the gate and each lane the branch touched (verification.smoke, .windows) and return; 4 queued behind another intent's ticket (merge_slot)
   node run.cjs gate --detach --lanes-only [--since <ref>] [--tree <dir>] start only the lanes the diff since <ref> touched (default the merge base, origin/<base> on the base branch): no fold, no finalize command, no ticket
+  node run.cjs gate --detach --early [--supersede] [--tree <dir>] once every item landed, beside the scan and the intent review: fold the base, run the finalize commands in <tree>.lanes and start each lane the branch touched only when all are green; no ticket and no intent review asked, the gate reuses each proof whose code stands, and gate --wait waits on it; 3 while an item is open
   node run.cjs gate --detach --supersede [--tree <dir>] stop the tree's running lanes a fix touched, prove each stopped by its verification.<lane>.stop, then start the gate: 2 refused or not proven stopped
   node run.cjs gate --detach --lane <name> [--tree <dir>] walk that one lane again, also while the gate job runs, and make gate --wait wait on it: 2 while that lane still runs
   node run.cjs gate --detach --cause "<why>" --by <who> [--tree <dir>] run the gate again on the code a finalize command was red on, with why that red is not the branch's work: ship writes it into the merge commit; refused on any other gate, and past two causes under its name on the base since a "Fixes-intermittent: <name>" commit
@@ -124,6 +126,7 @@ Options
                     integrate: diff the landing from this ref (on the base branch the default is origin/<base>; with neither, every scoped check runs);
                     doubles: on the base branch, count against this ref
   --lanes-only      gate --detach: start only the lanes, for a driver that holds its own slot ticket
+  --early           gate --detach: the gate's own checks before the intent review, in a tree of their own, the lanes after the commands
   --supersede       gate --detach: stop the running lanes the fix touched first, proven by each lane's stop command
   --holder <name>   slot: the holder whose ticket is taken, renewed or released;
                     gate --detach --lanes-only: the ticket a red wait releases (default the one this tree took)
@@ -183,6 +186,7 @@ function registerProcess(pid, tree, runId) {
 
 const COMMANDS = {
   select: (args, options) => intents.select(options),
+  intents: (args, options) => require('./run-outline.cjs').outline(options),
   claim: (args, options) => intents.claim(required(args[0], 'claim <intent-id>'), options),
   unclaim: (args, options) => intents.unclaim(required(args[0], 'unclaim <intent-id>'), options),
   worktree: (args, options) => intents.worktree(required(args[0], 'worktree <intent-id>'), options),
@@ -223,7 +227,7 @@ const OWNING = new Set(['frontier', 'probes', 'verify-item', 'scan', 'review', '
 
 /** Options that take no value. Everything else starting with `--` takes the next argument. */
 const FLAGS = new Set([
-  '--json', '--detach', '--wait', '--force', '--collect', '--accept', '--accept-intermittent', '--take', '--renew', '--release', '--lanes-only', '--supersede',
+  '--json', '--detach', '--wait', '--force', '--collect', '--accept', '--accept-intermittent', '--take', '--renew', '--release', '--lanes-only', '--supersede', '--early',
   '--job',
   '--no-prove',
   '--no-builder',
@@ -301,8 +305,8 @@ function finish(command, options, result) {
   journal.answered(result);
   if (command === 'worktree' && result.payload && result.payload.path) recordOwner(result.payload.path, command);
   if (options.json) process.stdout.write(`${JSON.stringify(result.payload)}\n`);
-  // A step whose every line is a finding prints nothing when it has none. An answer that carries a dispatch is `whole`: a cut
-  // takes the end of what its reader forwards.
+  // A step whose every line is a finding prints nothing when it has none. An answer that carries a dispatch, or the outline of
+  // the ledger, is `whole`: a cut takes the end of what its reader needs.
   else if (result.out.length > 0) process.stdout.write(`${(result.whole ? result.out : lib.capLines(result.out)).join('\n')}\n`);
   return result.exit;
 }

@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, STATE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
 const { CLEAN, QCLEAN, QUALITY, REVIEW, block, contractFix, firstRound, host, ledger, qualityFix, shown } = require("./run-review-quality-fixture.cjs");
 const { CAUGHT_ONE, STRONG_TWO, itemReview, mutantRepo, record, withMutants } = require("./run-review-mutants-fixture.cjs");
 const { parseItemReview } = require("./run-review-file.cjs");
@@ -15,7 +15,8 @@ const { parseQualityReview, readItemReview } = require("./run-review-quality.cjs
 // file is then written anew, and the record holds the line to the ranges its lens's dispatches
 // printed since the last record. A file left untouched is refused as before, with that line in the
 // dispatch sent again; a range no dispatch printed is refused naming both. A first review gets no
-// such line, and a file without it reads as before. The intent review's: run-intent-review-read.test.cjs.
+// such line until it is printed again, and a file without it reads as before. The record stamps the
+// end of the print each lens names. The intent review's: run-intent-review-read.test.cjs.
 
 const head = (tree) => git(tree, ["rev-parse", "HEAD"]);
 const read = (tree, rel) => fs.readFileSync(path.join(tree, rel), "utf8");
@@ -242,7 +243,7 @@ test("each lens's read line is held to its own dispatch: a quality lens reading 
   const h = host();
   // The released flow dispatched the contract lens alone and recorded its file.
   write(h.tree, REVIEW, contractFix("major"));
-  assert.equal(h.at(["review", "--item", "a-one", "--reviewer", "rev-1"]).code, 2);
+  assert.equal(h.at(["review", "--item", "a-one", "--reviewer", "rev-0"]).code, 2);
   write(h.tree, "src/a.ts", "export const a = 3;\n");
   git(h.tree, ["commit", "-qm", "the correction", "--", "src/a.ts"]);
   const owed = h.review();
@@ -308,4 +309,104 @@ test("the runner's rewrite of a delta with carried mutants keeps the range its r
   assert.equal(recorded.code, 0, shown(recorded));
   assert.match(read(tree, REVIEW), /^mutants:$/m, "the runner wrote its carried mutants");
   assert.match(read(tree, REVIEW), new RegExp(`^read: ${range}$`, "m"));
+});
+
+/** src/a.ts holding `body`, committed; returns the commit. */
+const committed = (tree, body, message = "the correction") => {
+  write(tree, "src/a.ts", body);
+  git(tree, ["commit", "-qm", message, "--", "src/a.ts"]);
+  return head(tree);
+};
+
+/** a-one's first review printed, a correction committed, and the review printed again: each print's range and the output of the second. */
+function printedTwice(options) {
+  const h = host(options);
+  const first = h.review();
+  assert.equal(first.code, 3, shown(first));
+  const firstEnd = head(h.tree);
+  const corrected = committed(h.tree, "export const a = 6;\n");
+  const second = h.review();
+  assert.equal(second.code, 3, shown(second));
+  return { h, out: second.out, ranges: [first, second].map((print) => rangeOf(print.out, LENSES[0])), firstEnd, corrected };
+}
+
+test("a first review printed again after a correction asks each lens for the range it read, and both naming the second print stamps its end", () => {
+  const { h, out, ranges, corrected } = printedTwice();
+  for (const agent of LENSES) assert.equal(readLine(out, agent), `  read ${ranges[1]}: write read: ${ranges[1]} into the file, also when the earlier verdict still holds`);
+  write(h.tree, REVIEW, `${CLEAN}read: ${ranges[1]}\n`);
+  write(h.tree, QUALITY, `${QCLEAN}read: ${ranges[1]}\n`);
+
+  const recorded = h.review();
+
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.match(recorded.out, /^then run\.cjs integrate --item a-one /m);
+  assert.match(ledger(h.tree), new RegExp(`review_commit: ${corrected}\\n`));
+  for (const file of [REVIEW, QUALITY]) assert.match(read(h.tree, file), new RegExp(`^commit: ${corrected}$`, "m"));
+});
+
+test("a delta printed before and after a correction, both lenses naming the second print, is stamped at its end", () => {
+  const h = host();
+  assert.equal(firstRound(h, contractFix("major"), QCLEAN).code, 2);
+  committed(h.tree, "export const a = 4;\n");
+  assert.equal(h.review().code, 3);
+  const corrected = committed(h.tree, "export const a = 6;\n");
+  const range = rangeOf(h.review().out, LENSES[0]);
+  write(h.tree, REVIEW, `${CLEAN}read: ${range}\n`);
+  holding(h.tree, QUALITY, range);
+
+  const recorded = h.review();
+
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.match(ledger(h.tree), new RegExp(`review_commit: ${corrected}\\n`));
+});
+
+test("one lens naming the first print, or none, stamps the first end, and the next call owes the delta in each lens", () => {
+  for (const named of [0, null]) {
+    const { h, ranges, firstEnd, corrected } = printedTwice();
+    write(h.tree, REVIEW, `${CLEAN}read: ${ranges[1]}\n`);
+    write(h.tree, QUALITY, named === null ? QCLEAN : `${QCLEAN}read: ${ranges[named]}\n`);
+
+    const recorded = h.review();
+
+    assert.equal(recorded.code, 3, shown(recorded));
+    assert.match(ledger(h.tree), new RegExp(`review_commit: ${firstEnd}\\n`));
+    const owed = h.review();
+    for (const agent of LENSES) assert.ok(git(h.tree, ["rev-list", rangeOf(owed.out, agent)]).split("\n").includes(corrected), shown(owed));
+  }
+});
+
+test("a quality file no dispatch asked for stamps the first end, whatever print the contract lens names", () => {
+  const { h, ranges, firstEnd } = printedTwice({ state: STATE.replace("kind: behavior", "kind: test") });
+  write(h.tree, REVIEW, `${CLEAN}read: ${ranges[1]}\n`);
+  write(h.tree, QUALITY, QCLEAN);
+  const recorded = h.review();
+  assert.equal(recorded.code, 3, shown(recorded));
+  assert.match(ledger(h.tree), new RegExp(`review_commit: ${firstEnd}\\n`));
+});
+
+test("after a record at the second print a clean fold over a listed file owes nothing, and a conflicted one owes the fold alone", () => {
+  const lines = (first, last) => `export const a = ${first};\n//\n//\n//\n//\nexport const z = ${last};\n`;
+  for (const conflicted of [false, true]) {
+    const { h, corrected } = (() => {
+      const made = host({ files: { "src/a.ts": lines(1, 1) }, change: { "src/a.ts": lines(2, 1) } });
+      assert.equal(made.review().code, 3);
+      const at = committed(made.tree, lines(6, 1));
+      const range = rangeOf(made.review().out, LENSES[0]);
+      write(made.tree, REVIEW, `${CLEAN}read: ${range}\n`);
+      write(made.tree, QUALITY, `${QCLEAN}read: ${range}\n`);
+      assert.equal(made.review().code, 0);
+      return { h: made, corrected: at };
+    })();
+    committed(h.fixture.root, conflicted ? lines(9, 1) : lines(1, 9), "main moved");
+    if (conflicted) {
+      assert.throws(() => git(h.tree, ["merge", "-q", "--no-edit", "main"]));
+      write(h.tree, "src/a.ts", lines(69, 1));
+      git(h.tree, ["commit", "-qam", "the fold"]);
+    } else git(h.tree, ["merge", "-q", "--no-edit", "main"]);
+
+    const next = h.review();
+
+    assert.equal(next.code, conflicted ? 3 : 0, shown(next));
+    if (conflicted) assert.ok(corrected.startsWith(rangeOf(next.out, LENSES[0]).split("..")[0]), "the delta starts after the correction both lenses read");
+  }
 });

@@ -3,7 +3,7 @@ const test = require("node:test");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const {
   CAUGHT_ONE, INTENT_REVIEW, REVIEW, SURVIVES_TWO, mutantRepo, proposal, read, record, runs, withMutants,
 } = require("./run-review-mutants-fixture.cjs");
@@ -31,7 +31,7 @@ function intentTree() {
 function intentReview(fixture, tree, body) {
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 }
 
 /** A commit outside the ledger, so the recorded intent review no longer reads the tree. */
@@ -74,13 +74,13 @@ test("a withdrawn survivor stops making the record fix, and the record says clea
   assert.deepEqual(runs(fixture), [], "the withdrawn survivor did not run");
 
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${CAUGHT_TWO}${WITHDRAWN}`);
-  const clean = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const clean = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(clean.code, 0, shown(clean));
   assert.match(clean.out, /intent review clean, recorded/);
   assert.deepEqual(runs(fixture), ["checks/a2.expect"], "only the new proposal ran");
   const kept = read(tree, INTENT_REVIEW);
   assert.doesNotMatch(kept, /mutant: a-one:2/, "no finding for the withdrawn mutant");
-  assert.match(kept, /^withdrawn:\n {2}- criterion: a-one:2\n(?:.*\n){4} {4}test: node checks\/has\.cjs checks\/two\.expect \.\.\/runs\.log\n {4}caught: no\n {4}reason: /m);
+  assert.match(kept, /^withdrawn:\n {2}- criterion: a-one:2\n {4}says: a2 reads two\n(?:.*\n){4} {4}test: node checks\/has\.cjs checks\/two\.expect \.\.\/runs\.log\n {4}caught: no\n {4}reason: /m);
   assert.doesNotMatch(kept.split("withdrawn:")[0], /two\.expect/, "the withdrawn mutant left mutants");
 });
 
@@ -103,7 +103,7 @@ test("a withdrawal of the intent reviewer's own survivor is carried over by ever
     assert.equal(next.code, 0, shown(next));
     assert.deepEqual(runs(fixture), []);
     const kept = read(tree, INTENT_REVIEW);
-    assert.match(kept, /^withdrawn:\n {2}- criterion: a-one:2\n(?:.*\n){4} {4}test: .*two\.expect/m);
+    assert.match(kept, /^withdrawn:\n {2}- criterion: a-one:2\n {4}says: a2 reads two\n(?:.*\n){4} {4}test: .*two\.expect/m);
     assert.equal(kept.split("    reason: ").length - 1, 1, "the withdrawal is held once");
   }
 });
@@ -120,7 +120,7 @@ test("a withdrawal names a mutant the intent holds, carries a reason, and leaves
     [`verdict: clean\nmutants:\n${SURVIVOR}${WITHDRAWN}`, /mutants entry 1 is withdrawn: leave it out of mutants/],
   ]) {
     write(tree, INTENT_REVIEW, body);
-    const result = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+    const result = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
     assert.equal(result.code, 2, shown(result));
     assert.match(result.err, pattern);
     assert.deepEqual(runs(fixture), []);
@@ -194,13 +194,13 @@ test("a reviewer may repeat the recorded deferred entries verbatim, and never wr
     "    fix: say it plainly\n    severity: minor\n    owner: a-one\n";
   for (const own of [deferred.replace("the name reads loosely", "the name reads badly"), deferred.replace("    owner: a-one\n", "    owner: a-one\n    find: name\n")]) {
     write(tree, INTENT_REVIEW, `verdict: fix\n${open}${own}`);
-    const refused = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+    const refused = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
     assert.equal(refused.code, 2, shown(refused));
     assert.match(refused.err, /deferred entry 1 is not one the last recorded review holds: the reviewer never defers, only the orchestrator's defer-finding does/);
   }
 
   write(tree, INTENT_REVIEW, `verdict: clean\n${deferred}`);
-  const result = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const result = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(result.code, 0, shown(result));
   assert.equal(read(tree, INTENT_REVIEW).split("- criterion:").length - 1, 1, "the deferred entry is held once");
 });
@@ -224,6 +224,6 @@ test("a deferred survivor stops running, stays in the file with caught: no, and 
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual(runs(fixture), [], "neither the deferred survivor nor its owed item proposal ran");
   const kept = read(tree, INTENT_REVIEW);
-  assert.match(kept, /^deferred:\n {2}- criterion: a-one:2\n(?:.*\n){6} {4}mutant: a-one:2\n {4}find: "a2 = 2"\n {4}replace: "a2 = 8"\n {4}test: .*two\.expect.*\n {4}caught: no\n {4}to: first-update\.md\n/m);
+  assert.match(kept, /^deferred:\n {2}- criterion: a-one:2\n(?:.*\n){6} {4}mutant: a-one:2\n {4}says: a2 reads two\n {4}find: "a2 = 2"\n {4}replace: "a2 = 8"\n {4}test: .*two\.expect.*\n {4}caught: no\n {4}to: first-update\.md\n/m);
   assert.doesNotMatch(kept.split("deferred:")[0], /two\.expect/);
 });
