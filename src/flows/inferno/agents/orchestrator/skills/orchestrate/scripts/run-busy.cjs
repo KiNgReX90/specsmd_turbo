@@ -37,12 +37,13 @@ const KEEPS_OUT = {
   gate: ['record', 'mutate'],
   lane: ['record', 'mutate'],
   'verify-item': ['record', 'mutate'],
+  ship: ['record', 'mutate'],
 };
 
 /** Whether the running step `step` keeps the call `call` out of its tree. */
 const keepsOut = (step, call) => KEEPS_OUT[step].includes(call);
 
-const MARK = /^(integrate|gate|verify-item)-run-\d+\.json$/;
+const MARK = /^(integrate|gate|verify-item|ship)-run-\d+\.json$/;
 const RECORD = /^review-.+-job\.json$/;
 const markFile = (tree, step) => path.join(stateDir(tree), `${step}-run-${process.pid}.json`);
 
@@ -100,7 +101,7 @@ function running(tree) {
 function say({ step, items, lane, pid, started }) {
   const of = items.length > 0 ? ` of ${items.join(', ')}` : '';
   const what = { record: items.length > 0 ? `a record${of}` : 'a record of the intent review', gate: 'a gate', lane: `the ${lane} lane`, integrate: `an integrate${of}`, 'verify-item': `a verify-item${of}` };
-  return `${what[step]} (pid ${pid}, started ${started})`;
+  return `${what[step] || `a ${step}`} (pid ${pid}, started ${started})`;
 }
 
 /** Refuse `call`, a record with a mutant to run or a mutate, while a step that keeps it out runs in the tree: what runs, and how to wait for it. */

@@ -50,7 +50,9 @@ const { refusal } = require('./run-check-refused.cjs');
  * `mutate.checks` names the line it prints on a finding, and a red run of it that printed that line
  * is caught (run-mutate-host.cjs). An entry that says `check: true` is read by its exit code, past
  * every guard above (run-mutate-check.cjs). For any other red run with no summary, of a command that
- * starts no runner read here, the reason names the ways a check reads a verdict.
+ * starts no runner read here, the reason names the ways a check reads a verdict. A package script
+ * named test may start one, so it is no check by its exit code, and its reason names the ways one that
+ * starts none reads a verdict all the same.
  *
  * A shell exits 127 for a command it could not find and 126 for one it could not execute, never
  * for a test that noticed a mistake: the tree the test ran in lacks what it calls. Past a kill, a
@@ -82,14 +84,16 @@ const FAILED_SUMMARY = [
   /^Tests:[ \t]+[1-9]\d* failed\b/m,
 ];
 
-// A command that starts a runner whose summary is read above, or a package script named test.
-const RUNNER = new RegExp([
+// A package script named test, which starts a runner or a plain check: its name does not say.
+const SCRIPT = /(?:^|[\s;&|('"])(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b/;
+// A command that starts a runner whose summary is read above.
+const NAMED_RUNNER = new RegExp([
   /(?:^|[\s;&|('"])node\b[^;&|]*\s--test(?=[\s=]|$)/.source,
   /(?:^|[\s;&|('"/])cargo\s+(?:\+\S+\s+)?(?:test|nextest)\b/.source,
   /(?:^|[\s;&|('"/])(?:vitest|jest)\b/.source,
   /(?:^|[\s;&|('"/])playwright\s+test\b/.source,
-  /(?:^|[\s;&|('"])(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b/.source,
 ].join('|'));
+const RUNNER = new RegExp(`${NAMED_RUNNER.source}|${SCRIPT.source}`);
 // What may stand before the runner in its own part of a command: a variable, a shell, a limit, and the path to it.
 const LEAD = /^\s*(?:(?:!|\w+=\S*|env|sh|bash|npx|timeout\s+\S+|nice\s+-n\s+\S+)\s+)*(?:\S*\/)?/;
 
@@ -98,6 +102,10 @@ function startsRunner(command) {
   const bare = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '""');
   return bare.split(/[;&|(\n]+/).some((part) => (RUNNER.exec(part.replace(LEAD, '')) || { index: -1 }).index === 0);
 }
+
+/** Whether the one thing in `command` that may start a runner is a package script named test. */
+const runsScript = (command) => SCRIPT.test(command) && !NAMED_RUNNER.test(command);
+
 // The line a runner prints for a process of the run that a signal ended: node --test's TAP report of
 // a test file, and Playwright's of a worker.
 const RUNNER_SIGNAL = [
@@ -107,6 +115,9 @@ const RUNNER_SIGNAL = [
 const TAP_HOW = 'run it with --test-reporter=tap, whose report names its exit or its signal';
 const CHECK_HINT = 'a plain check reads a verdict only as a batch entry that says check: true; else end the criterion\'s line ' +
   'with (gate: <name>), or have the host list the check and its finding line under mutate.checks';
+const LISTS_SCRIPT = 'the host list this one under mutate.checks, with a match that takes it and the line it prints on a finding';
+const SCRIPT_HINT = 'a package script named test that starts no test runner reads a verdict only as the bare command it runs, in an entry that says ' +
+  `check: true, or by having ${LISTS_SCRIPT}`;
 
 /** Why a green run gives no verdict: its filter selected no test. */
 const NO_TEST = 'its test selects no test';
@@ -298,7 +309,8 @@ function verdictOf(run, text, abs, { rel = null, files = abs ? [abs] : [], test 
   if (!FAILED_SUMMARY.some((summary) => summary.test(clean))) {
     if (missing) return missing;
     const why = `no test summary reports a failure (exit ${run.code})`;
-    return { caught: null, why: test === null || check || RUNNER.test(test) ? why : `${why}: ${CHECK_HINT}` };
+    if (test === null || check || NAMED_RUNNER.test(test)) return { caught: null, why };
+    return { caught: null, why: `${why}: ${runsScript(test) ? SCRIPT_HINT : CHECK_HINT}` };
   }
   return { caught: true };
 }
@@ -312,4 +324,4 @@ function readLog(file) {
   }
 }
 
-module.exports = { KILLED, LINE_MAX, NO_TEST, TAIL, commandMissing, readLog, rustBuildFailed, selectsNone, startsRunner, verdictOf };
+module.exports = { KILLED, LINE_MAX, LISTS_SCRIPT, NO_TEST, TAIL, commandMissing, readLog, rustBuildFailed, runsScript, selectsNone, startsRunner, verdictOf };
