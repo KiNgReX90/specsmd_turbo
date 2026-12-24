@@ -68,7 +68,10 @@ test("on Codex the item review's calls run as printed on Codex, from the integra
   assert.equal(started.code, 0, started.out + started.err);
   assert.ok(recorded.argv.includes("--wait"), recorded.argv.join(" "));
   assert.equal(recorded.code, 0, recorded.out + recorded.err);
-  const [landed] = asPrinted(fixture, recorded.out, "integrate --item");
+  // So does the landing.
+  const [begun, landed] = asPrinted(fixture, recorded.out, "integrate --item");
+  assert.ok(begun.argv.includes("--detach"), begun.argv.join(" "));
+  assert.equal(begun.code, 0, begun.out + begun.err);
   assert.equal(landed.code, 0, landed.out + landed.err);
   assert.match(landed.out, /codex-integrated/);
   assert.doesNotMatch(landed.out, /integrate ran/);
@@ -193,6 +196,7 @@ test("on Codex the archive and close refusals point through close-intent to the 
 test("each call builder prints its exact line from its own flags, the site's deciding values and the process's record", () => {
   const calls = require("./run-call.cjs");
   const tail = ` --intent alpha --config ${CODEX}`;
+  const path = `node ${calls.RUNNER_PATH}`;
   const rows = {
     gateStartCall: [[["/w"], `run.cjs gate --detach --tree /w${tail}`]],
     gateWaitCall: [[["/w"], `node ${calls.RUNNER_PATH} gate --wait --tree /w${tail}`]],
@@ -208,18 +212,29 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "a-one", "beta"], `run.cjs review --item a-one --tree /w --intent beta --config ${CODEX}`],
     ],
     integrateCall: [
-      [["/w", "a-one"], `run.cjs integrate --item a-one --tree /w${tail}`],
-      [["/w", "a-one", "beta"], `run.cjs integrate --item a-one --tree /w --intent beta --config ${CODEX}`],
+      [["/w", "a-one"], `run.cjs integrate --item a-one --detach --tree /w${tail}, then ${path} integrate --item a-one --wait --tree /w${tail}`],
+      [["/w", "a-one", "beta"], `run.cjs integrate --item a-one --detach --tree /w --intent beta --config ${CODEX}, ` +
+        `then ${path} integrate --item a-one --wait --tree /w --intent beta --config ${CODEX}`],
     ],
     integrateAgainCall: [
-      [["/w", ["a-one"]], `run.cjs integrate --item a-one --tree /w${tail}`],
-      [["/w", ["a-one", "a-two"]], `run.cjs integrate --items a-one,a-two --tree /w${tail}`],
-      [["/w", []], `run.cjs integrate --tree /w${tail}`],
-      [["/w", ["a-one"], "HEAD~1"], `run.cjs integrate --item a-one --since HEAD~1 --tree /w${tail}`],
+      [["/w", ["a-one"]], `run.cjs integrate --item a-one --detach --tree /w${tail}, then ${path} integrate --item a-one --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"]], `run.cjs integrate --items a-one,a-two --detach --tree /w${tail}, then ${path} integrate --items a-one,a-two --wait --tree /w${tail}`],
+      [["/w", []], `run.cjs integrate --detach --tree /w${tail}, then ${path} integrate --wait --tree /w${tail}`],
+      [["/w", ["a-one"], "HEAD~1"], `run.cjs integrate --item a-one --since HEAD~1 --detach --tree /w${tail}, then ${path} integrate --item a-one --wait --tree /w${tail}`],
+    ],
+    integrateStartCall: [
+      [["/w", ["a-one"]], `run.cjs integrate --item a-one --detach --tree /w${tail}`],
+      [["/w", [], [["--since", "HEAD~1"], ["--base", "main"]]], `run.cjs integrate --since HEAD~1 --base main --detach --tree /w${tail}`],
+      [["/w", ["a-one"], [["--cause", "the port was taken"], ["--by", "lead"]]], `run.cjs integrate --item a-one --cause 'the port was taken' --by lead --detach --tree /w${tail}`],
+    ],
+    integrateWaitCall: [
+      [["/w", ["a-one"]], `${path} integrate --item a-one --wait --tree /w${tail}`],
+      [["/w", []], `${path} integrate --wait --tree /w${tail}`],
     ],
     integrateCauseCall: [
-      [["/w", []], `run.cjs integrate --cause "<why>" --by <who> --tree /w${tail}`],
-      [["/w", ["a-one", "a-two"], "HEAD~1"], `run.cjs integrate --items a-one,a-two --since HEAD~1 --cause "<why>" --by <who> --tree /w${tail}`],
+      [["/w", []], `run.cjs integrate --cause "<why>" --by <who> --detach --tree /w${tail}, then ${path} integrate --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], "HEAD~1"], `run.cjs integrate --items a-one,a-two --since HEAD~1 --cause "<why>" --by <who> --detach --tree /w${tail}, ` +
+        `then ${path} integrate --items a-one,a-two --wait --tree /w${tail}`],
     ],
     itemRecordCall: [
       [["/w", "a-one"], `run.cjs review --item a-one --reviewer <agent-id> --tree /w${tail}`],
@@ -227,8 +242,17 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "a-one", null, true], `run.cjs review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --tree /w${tail}`],
     ],
     verifyItemCall: [
-      [["/w", ["a-one"]], `run.cjs verify-item a-one --tree /w${tail}`],
-      [["/w", ["a-one", "a-two"]], `run.cjs verify-item --items a-one,a-two --tree /w${tail}`],
+      [["/w", ["a-one"]], `run.cjs verify-item a-one --detach --tree /w${tail}, then ${path} verify-item a-one --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"]], `run.cjs verify-item --items a-one,a-two --detach --tree /w${tail}, then ${path} verify-item --items a-one,a-two --wait --tree /w${tail}`],
+    ],
+    verifyItemStartCall: [
+      [["/w", ["a-one"]], `run.cjs verify-item a-one --detach --tree /w${tail}`],
+      [["/w", ["a-one"], [["--peers", '["d 1"]']]], `run.cjs verify-item a-one --peers '["d 1"]' --detach --tree /w${tail}`],
+    ],
+    verifyItemWaitCall: [[["/w", ["a-one", "a-two"]], `${path} verify-item --items a-one,a-two --wait --tree /w${tail}`]],
+    agentWaitCall: [
+      [[["a1:7", "b2"], "20"], `${path} wait-agent a1:7 b2 --minutes 20`],
+      [[["a1"]], `${path} wait-agent a1`],
     ],
     intentReviewCall: [[["/w"], `run.cjs review --tree /w${tail}`]],
     intentRecordCall: [[["/w"], `run.cjs review --reviewer <agent-id> --tree /w${tail}`]],

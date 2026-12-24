@@ -74,6 +74,7 @@ const { checksRead, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { verifyItemCall } = require('./run-call.cjs');
+const { PREFLIGHT } = require('./run-jobs.cjs');
 const { movedPaths, namePaths, readTree, rewriteLine } = require('./run-tree-read.cjs');
 const { rewritesOf } = require('./run-config-gates.cjs');
 const busy = require('./run-busy.cjs');
@@ -398,6 +399,7 @@ function verified(tree, itemId, options) {
   const attributed = attribution ? attribution.attributed : [];
   if (attribution) out.push(...attribution.lines);
   let failed = outside.length > 0;
+  if (options[PREFLIGHT]) return { exit: 0, payload: null, out: [] };
   const checks = [];
   const commands = [];
   // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.

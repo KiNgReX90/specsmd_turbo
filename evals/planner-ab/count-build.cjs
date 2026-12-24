@@ -22,7 +22,9 @@
  * starts for the same item is a correction too. Which item a builder built is the plan's item id
  * that comes first in the prompt of its Agent call.
  *
- * A red integrate step is the orchestrator's own `run.cjs integrate` call that exited non-zero.
+ * A red integrate step is the orchestrator's own `run.cjs integrate` call that exited non-zero. A
+ * step run in two calls counts once: its `--detach` that started it (exit 0) and each `--wait` that
+ * ended while it still ran (exit 4) are no step of their own, and the last `--wait` holds its verdict.
  * The orchestrator often runs it beside other calls and echoes each exit code itself, so the
  * tool result is not marked as an error: the exit is the echo that follows the call, read with
  * the echo's own wording; with no echo the call's exit is the tool result's when it is the last
@@ -39,6 +41,9 @@ const { claudeHome } = require('./hosts.cjs');
 /** A role per part of a subagent type, the more specific first. */
 const ROLES = [['reviewer-quality', 'quality reviewer'], ['reviewer', 'reviewer'], ['builder', 'builder'], ['scanner', 'scanner']];
 const INTEGRATE = /run\.cjs['"]?\s+integrate(?:\s|$)/;
+/** What an integrate --detach prints once its job runs, and an integrate --wait at its cap (run-step-job.cjs). */
+const STARTED = /^integrate of .* started pid /m;
+const STILL_RUNNING = /^integrate of .* still running pid /m;
 /** What integrate prints when it comes back red (run-integrate.cjs), read only when no exit code says it. */
 const FAILED_STEP_LINES = /integrate command\(s\) failed|the code changed while integrate ran|refusing to integrate|^ERROR \[/m;
 
@@ -209,7 +214,11 @@ function integrateSteps(command, result) {
       const code = /^Exit code (\d+)/.exec(output);
       exit = result.isError ? (code ? Number(code[1]) : 1) : 0;
     }
+    const [started, waited] = [/\s--detach\b/.test(sub), /\s--wait\b/.test(sub)];
+    if (exit === null && started && STARTED.test(output)) exit = 0;
+    if (exit === null && waited && STILL_RUNNING.test(output)) exit = 4;
     if (exit === null) exit = FAILED_STEP_LINES.test(output) ? 2 : 0;
+    if ((started && exit === 0) || (waited && exit === 4)) return;
     steps.push({ items, red: exit !== 0, exit });
   });
   return steps;

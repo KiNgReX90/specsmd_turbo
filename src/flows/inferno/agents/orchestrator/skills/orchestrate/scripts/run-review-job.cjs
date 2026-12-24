@@ -53,9 +53,9 @@ function recordPaths(tree, id) {
   return { job: `${stem}.json`, result: `${stem}.result.json`, log: `${stem}.log` };
 }
 
-/** run.cjs refuses each call a step running in its tree keeps out, before the call starts; a --wait only waits. */
+/** run.cjs refuses each call a step running in its tree keeps out, before the call starts; a --wait only waits, and a step's own job refuses in its result. */
 function keepOut(command, options) {
-  if (busy.keepsOut('record', command) && !options.wait) busy.refuseRacing(treeOf(options));
+  if (busy.keepsOut('record', command) && !options.wait && !options.job) busy.refuseRacing(treeOf(options));
   if (command === 'mutate') busy.refuseBusy(treeOf(options), 'mutate');
 }
 

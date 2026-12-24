@@ -115,7 +115,7 @@ test("a completed item with no integration proof holds its successor and asks fo
 
   assert.equal(result.code, 3, result.out + result.err);
   assert.match(result.out, /HELD a-one: completed with no integration proof/);
-  assert.match(result.out, /run\.cjs integrate --item a-one --tree/);
+  assert.match(result.out, /run\.cjs integrate --item a-one --detach --tree \S+ --intent alpha, then node \S+\/run\.cjs integrate --item a-one --wait --tree \S+ --intent alpha to prove it$/m);
   const payload = JSON.parse(run(fixture, ["frontier", "alpha", "--json"]).out);
   assert.deepEqual(payload.ready.map((entry) => entry.id), []);
   assert.deepEqual(payload.waiting.map((entry) => entry.id), ["a-two"]);

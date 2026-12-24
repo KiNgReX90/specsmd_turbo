@@ -26,7 +26,7 @@ const E2E = 'node flaky.cjs e2e e2e/a.spec.ts';
 const CAUSE = 'the "shared" port {8080} was taken\nby another suite';
 const SAID = JSON.stringify(CAUSE);
 const SIGNED = ['--cause', CAUSE, '--by', 'lead'];
-const CALL = 'run\\.cjs integrate --cause "<why>" --by <who> --tree \\S+';
+const CALL = 'run\\.cjs integrate --cause "<why>" --by <who> --detach --tree \\S+, then node \\S+/run\\.cjs integrate --wait --tree \\S+';
 const RERUN_LINE = new RegExp(`^if this red is not this branch's work, integrate the same code again with its cause: ${CALL}$`, 'm');
 const noCause = (...commands) => `no --cause on a rerun of the red ${commands.join(', ')} on unchanged code: its green records no cause, and ship writes no exception line`;
 const rerunSaid = (command, cause = SAID) => `rerun of the red ${command} on unchanged code, cause by lead: ${cause}`;
@@ -110,7 +110,8 @@ function refused(result, code, text) {
   assert.match(result.err, new RegExp(`^ERROR \\[${code}\\] ${text}`, 'm'));
 }
 
-const NO_RERUN = `no integrate command was red on this code of ${BRANCH}, so there is no cause to record: run integrate without --cause, run\\.cjs integrate --tree \\S+$`;
+const NO_RERUN = `no integrate command was red on this code of ${BRANCH}, so there is no cause to record: run integrate without --cause, ` +
+  'run\\.cjs integrate --detach --tree \\S+, then node \\S+/run\\.cjs integrate --wait --tree \\S+$';
 
 test('a red integrate prints its cause call, and the green of the rerun carries the cause of each red to the gate and the ship', (t) => {
   const f = host(t);
@@ -159,7 +160,17 @@ test('the printed call keeps the items and the --since integrate was called with
   const f = host(t);
   mode(f, 'both');
   const since = run(f, ['integrate', '--since', 'HEAD']);
-  assert.match(since.out, /with its cause: run\.cjs integrate --since HEAD --cause "<why>" --by <who> --tree \S+$/m);
+  assert.match(since.out, /with its cause: run\.cjs integrate --since HEAD --cause "<why>" --by <who> --detach --tree \S+, then node \S+\/run\.cjs integrate --wait --tree \S+$/m);
+});
+
+test('a rerun started with --detach runs with its cause and its signer, as given', (t) => {
+  const f = host(t);
+  red(f, 'integrate', 'both');
+  passed(run(f, ['integrate', '--detach', ...SIGNED]));
+  const again = passed(run(f, ['integrate', '--wait', '--minutes', '2']));
+  assert.ok(lines(again).includes(rerunSaid(BOTH)), again.out);
+  assert.match(again.out, /^RERUN node flaky\.cjs both: red in integrate-\S+, cause by lead: /m);
+  refused(run(f, ['integrate', '--wait', ...SIGNED]), 'BAD_ARGS', 'usage: node run\\.cjs integrate \\[--detach\\] .*never with --wait or --test');
 });
 
 test('integrate --cause is refused before any command runs when no red of its commands stands on the code, or when it is given wrongly', (t) => {
