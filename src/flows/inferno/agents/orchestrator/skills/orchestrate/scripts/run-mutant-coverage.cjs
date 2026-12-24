@@ -42,19 +42,9 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { pinProblem, testPaths } = require('./run-review-pins.cjs');
-const { gateMark, lateMarks, lookedUnder, markGap, proofMark } = require('./run-criterion-marks.cjs');
+const { acceptanceCriteria, gateMark, lateMarks, lookedUnder, markGap, proofMark, unread } = require('./run-criterion-marks.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 const { changedSince, locate } = require('./run-mutant-runs.cjs');
-
-/** The criteria under `## Acceptance Criteria`, one per list line, checkbox or not. */
-function acceptanceCriteria(content) {
-  const section = /\n## Acceptance Criteria[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(content);
-  if (!section) return [];
-  return section[1].split('\n')
-    .map((line) => /^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(line))
-    .filter(Boolean)
-    .map((match) => match[1]);
-}
 
 /** The review file at `parts` under the intent's folder, live or archived, as data; null when there is none. */
 function reviewDoc(tree, intentId, parts) {
@@ -204,6 +194,8 @@ const RECORD = {
 };
 const UNHELD = (name) => ` (its gate mark names ${name}, which the config's verification block does not hold: ` +
   'correct the mark in a commit of its spec alone, or prove the criterion)';
+const UNREAD = (kind) => ` (its line holds a ${kind} mark that does not end it: end the line on the mark` +
+  `${kind === 'proof' ? ', (proof: external) or (proof: code),' : ''} in a commit of its spec alone)`;
 const UNPROVEN = (name, call, under) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree under ${under}: ` +
   `run ${call} to prove it, or prove the criterion)`;
 
@@ -237,7 +229,8 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
       if (late(index)) return LATE(kind(index) === null ? 'gate' : 'proof');
       if (unheld(index)) return UNHELD(gateMark(item.criteria[index]));
       if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate, item.under);
-      return kind(index) === null ? '' : marked(index);
+      if (kind(index) !== null) return marked(index);
+      return unread(item.criteria[index]).slice(0, 1).map(UNREAD).join('');
     };
     // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged.
     const asked = (index) => item.tested || (item.unread || []).some((entry) => names(entry, item, index, true)) ||

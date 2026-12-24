@@ -48,7 +48,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
-const { gateHeld, gateMark } = require('./run-criterion-marks.cjs');
+const { gateHeld, gateMark, unreadFindings } = require('./run-criterion-marks.cjs');
 const { MARK, NEAR } = require('./run-after-ship.cjs');
 const { pathCheck } = require('./run-manifest-paths.cjs');
 const { provesFindings } = require('./run-cases.cjs');
@@ -278,6 +278,7 @@ function itemFindings(tree, item, spec, criteria, findings, names) {
     if (NEAR.test(criterion)) {
       add(`acceptance criterion ${index + 1} is marked (after ship), which only a success criterion of the brief carries: an item is proven before the merge`);
     }
+    for (const finding of unreadFindings(criterion)) add(`acceptance criterion ${index + 1} ${finding}`);
     const mark = gateMark(criterion);
     if (mark !== null) {
       if (!names(mark)) add(`acceptance criterion ${index + 1} is marked (gate: ${mark}), ${UNHELD}`);
