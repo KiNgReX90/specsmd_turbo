@@ -342,7 +342,7 @@ function worktree(intentId, options) {
  * they are a record of one run's dispatches, never work anyone builds from.
  */
 function dispatchLog(intentId, options) {
-  // An oracle ask is graded, routed and logged, and takes no baseline: an oracle edits nothing.
+  // An oracle ask is routed and logged, and takes no baseline: an oracle edits nothing.
   if (isOracleDispatch(options)) return dispatchOracle(intentId, options);
   const requested = options.items ? String(options.items).split(',').map((id) => id.trim()).filter(Boolean) : [options.item].filter(Boolean);
   if (requested.length === 0 || !options.tier || !options.agent) {

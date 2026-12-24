@@ -93,9 +93,7 @@ test('the dispatch that joins two chains passes the door while one of them is st
 test('an oracle ask beside an open dispatch that owns the item\'s files takes no baseline and is never refused', (t) => {
   const f = fixture(t, SHARING);
   f.start('--item', 'a');
-  const grade = (line) => `low: ${line}`;
-  const asked = f.call('dispatch-log', 'alpha', '--tier', 'oracle', '--item', 'b', '--impact', grade('only the private helper b.cjs reads the value'),
-    '--complexity', grade('one reading survives the measurement in b.cjs'), '--tree', f.root);
+  const asked = f.call('dispatch-log', 'alpha', '--tier', 'oracle', '--item', 'b', '--tree', f.root);
   assert.equal(asked.code, 0, asked.out);
 });
 

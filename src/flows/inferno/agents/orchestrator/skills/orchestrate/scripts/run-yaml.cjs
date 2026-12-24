@@ -136,6 +136,17 @@ function scalar(raw, label) {
   return unquote(text, label);
 }
 
+/**
+ * An inline map of scalars, `{model: name, effort: high}`, as config.example.yaml writes a `roles`
+ * entry; any other value as it is. Only its reader asks for it (run-lib.cjs validateRoles): a map
+ * in braces anywhere else stays the text it always was, such as a command's `{tree}`.
+ */
+function inlineMap(value) {
+  if (typeof value !== 'string' || !/^\{.*\}$/.test(value)) return value;
+  const pairs = splitInline(value.slice(1, -1)).filter((entry) => entry.trim() !== '').map((entry) => /^\s*([\w-]+):\s+(.*)$/.exec(entry));
+  return pairs.every(Boolean) ? Object.fromEntries(pairs.map(([, key, raw]) => [key, unquote(raw, key)])) : value;
+}
+
 function rowsOf(text) {
   const lines = text.split('\n');
   const rows = lines
@@ -313,4 +324,4 @@ function parseYaml(text) {
   return value;
 }
 
-module.exports = { parseYaml, stripQuotes };
+module.exports = { inlineMap, parseYaml, stripQuotes };

@@ -17,13 +17,11 @@
  * is never refused here, and its log line, tier `none`, is no oracle ask.
  */
 
-const fs = require('fs');
-const path = require('path');
-
 const lib = require('./run-lib.cjs');
 const { itemRecordCall } = require('./run-call.cjs');
 const { itemIntegrated } = require('./run-frontier.cjs');
 const { startedItems } = require('./run-manifest-paths.cjs');
+const { oracleAsks } = require('./run-oracle-route.cjs');
 const { reviewRuleSince } = require('./state-review.cjs');
 const { nextActor, nextLine } = require('./run-review-ladder.cjs');
 const { dispatchedLenses, notedRanges } = require('./run-review-quality.cjs');
@@ -50,12 +48,9 @@ function refuseWaiting(tree, intentId, items, options) {
 /** The words of --why on one line, or null when the call gives none. */
 const whyOf = (options) => (typeof options.why === 'string' && options.why.replace(/\s+/g, ' ').trim()) || null;
 
-/** Whether the intent's log holds an oracle ask about `item` since `at`, the moment its review was recorded. */
-function askedSince(root, intentId, item, at) {
-  const log = path.join(lib.cacheDir(root), 'dispatch', `${intentId}.log`);
-  const lines = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n') : [];
-  return lines.map((line) => line.split('\t')).some(([time, , id, tier]) => id === item && tier === 'oracle' && Date.parse(time) > Date.parse(at));
-}
+/** Whether the oracle was asked about `item` since `at`, the moment its review was recorded. */
+const askedSince = (root, intentId, item, at) =>
+  oracleAsks(root, intentId).some((ask) => ask.item === item && Date.parse(ask.time) > Date.parse(at));
 
 /** Refuse a builder dispatch of `items`, the whole chain it covers, over an open round or past the ladder's next actor. */
 function refuseRound(root, tree, intentId, items, options) {
@@ -73,7 +68,7 @@ function refuseRound(root, tree, intentId, items, options) {
     const item = intent.items.find((other) => other.id === id);
     const { actor } = item ? nextActor(item, config) : {};
     if (actor === 'user' || (actor === 'oracle' && !askedSince(root, intentId, id, item.reviewed_at))) {
-      throw new RunError(`refusing a builder for ${id}: ${nextLine(id, item, config)}; ${WHY}`, 'LADDER');
+      throw new RunError(`refusing a builder for ${id}: ${nextLine(id, item, config, { tree, intent: intentId })}; ${WHY}`, 'LADDER');
     }
   }
 }

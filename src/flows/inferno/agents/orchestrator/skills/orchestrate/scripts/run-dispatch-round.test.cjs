@@ -11,7 +11,7 @@ const { refuseRound } = require('./run-dispatch-round.cjs');
 const { CODEX, QCLEAN, QUALITY, QUALITY_CONFIG, REVIEW, contractFix, host, ledger, shown } = require('./run-review-quality-fixture.cjs');
 
 const logged = (h, tier = 'strong', extra = []) => h.at(['dispatch-log', 'alpha', '--item', 'a-one', '--tier', tier, '--agent', 'specsmd-inferno-builder', ...extra]);
-const asked = (h, item = 'a-one') => h.at(['dispatch-log', 'alpha', '--item', item, '--tier', 'oracle', '--impact', 'low: one item', '--complexity', 'high earlier: a finding repeats']);
+const asked = (h, item = 'a-one') => h.at(['dispatch-log', 'alpha', '--item', item, '--tier', 'oracle']);
 const round = (h, contract) => {
   assert.equal(h.review().code, 3);
   write(h.tree, REVIEW, contract);
@@ -71,7 +71,9 @@ test('a recorded repeat refuses a builder until the oracle is asked, and an ask 
   const later = host();
   assert.equal(asked(later).code, 0);
   recorded(later, 1, 'repeat', '2099-01-01T00:00:00Z');
-  assert.equal(logged(later).code, 2, 'the ask is older than the record');
+  const older = logged(later);
+  assert.equal(older.code, 2, 'the ask is older than the record');
+  assert.match(shown(older), /, with --again \S+ when the same question came back/);
 });
 
 test('a recorded fourth miss refuses a builder, an oracle ask lifts nothing, and the user\'s answer goes out under --why', () => {

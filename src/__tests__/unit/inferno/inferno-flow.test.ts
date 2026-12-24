@@ -242,6 +242,16 @@ describe('inferno flow', () => {
     expect(agent).toMatch(/verdict: decide \| defect \| user \| blocked/);
   });
 
+  // One red test fits one case, and a kind that came back needs a rule proven over all its cases (2026-12-24).
+  it('the oracle answers a finding that came back with the rule that ends its kind and the set that proves it', () => {
+    const agent = readFileSync(path.join(INFERNO, 'agents/oracle/agent.md'), 'utf8');
+    const section = agent.match(/^## A finding that came back\n([\s\S]*?)^## /m)?.[1] ?? '';
+    expect(section).toMatch(/Build the set from the rule, never from the findings/);
+    expect(section).toMatch(/A clause without a row is a hole/);
+    expect(section).toMatch(/The set binds the builder's proof and never the reviewer/);
+    expect(agent).toMatch(/^ {2}set: only when a finding came back: /m);
+  });
+
   // It never edits: a fix-now block goes to the builder tier, after the oracle's
   // decision when the block says hard (2026-09-10). No editing tool is on the
   // list, and the constraint fences the rest.
@@ -383,7 +393,7 @@ describe('inferno flow', () => {
 
   // The cross-check's pass prints a dispatch line per cut of the plan, so every launcher spawns
   // them together and collects them all. At most two fix rounds follow, each one reader over the
-  // findings and the repair, and what is still open then goes to the oracle on its graded route.
+  // findings and the repair, and what is still open then goes to the oracle.
   // A plan on an unmerged intent waits for that merge.
   it.each([
     'claude/commands/inferno-planner.md',

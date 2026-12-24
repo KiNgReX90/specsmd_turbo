@@ -197,7 +197,7 @@ function verdictResult(tree, context, review, head) {
   const told = (mutant) => review.findings.some((finding) => finding.mutant === mutant.criterion);
   for (const mutant of review.survivors.filter((one) => !told(one))) out.push(`MUTANT ${mutant.criterion} survived: ${mutant.test}`);
   const next = nextActor(item, config);
-  out.push(nextLine(item.id, item, config));
+  out.push(nextLine(item.id, item, config, { tree, intent: context.intent.id }));
   return {
     exit: 2,
     payload: { ok: false, item: item.id, verdict: 'fix', findings: review.findings, survivors: review.survivors, next },

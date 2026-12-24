@@ -145,6 +145,16 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
     expect(pins('.specsmd/inferno/agents/orchestrator/agent.md')).toEqual([undefined, undefined]);
   });
 
+  // The installer rewrites a role's frontmatter alone, so an effort in the oracle's text would contradict a host's pin.
+  it('names the effort of the oracle in its frontmatter and nowhere else, pinned or not', async () => {
+    const efforts = (rel: string) => readFileSync(rel, 'utf8').split('\n').filter((line) => /\b(?:xhigh|max)\b/.test(line));
+    await installFlow('inferno', ['claude']);
+    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(efforts(rel), rel).toEqual(['effort: xhigh']);
+    write('.specs-inferno/config.yaml', 'roles:\n  oracle: {effort: max}\n');
+    await installFlow('inferno', ['claude']);
+    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(efforts(rel), rel).toEqual(['effort: max']);
+  });
+
   it('re-renders a changed role entry on the next install without force', async () => {
     write('.specs-inferno/config.yaml', 'roles:\n  builder: {model: claude-test-model, effort: low}\n');
     await installFlow('inferno', ['claude']);

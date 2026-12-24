@@ -98,6 +98,17 @@ test("the oracle line names who builds the decision, and a repeat at miss 3 read
   assert.match(nextLine("a-one", item("escalate", "repeat"), {}), /^next oracle specsmd-inferno-oracle: a-one missed 3 reviews, so ask it/);
 });
 
+test("a repeated finding asks the oracle for the rule that ends its kind and the set that proves it, at every miss count", () => {
+  const item = (misses, weight) => ({ complexity: "medium", review: "fix", review_tier: "escalate", review_misses: misses, review_weight: weight });
+  for (const misses of [0, 1, 2, 3]) {
+    const line = nextLine("a-one", item(misses, "repeat"), {});
+    assert.match(line, /ask it about a-one with every finding so far, for the rule that ends the repeated kind and the set that proves it; a clause of that rule with no row in the set goes back to the same oracle, then its decision goes to the warm escalate builder as a correction, then commit/);
+  }
+  const missed = nextLine("a-one", item(3, "serious"), {});
+  assert.match(missed, /ask it about a-one with every finding so far; its decision goes to/);
+  assert.doesNotMatch(missed, /repeated kind|row in the set/, "an oracle asked for its misses alone owes no set");
+});
+
 test("the ladder reads the weight of the last fix review", () => {
   const at = (tier, misses, weight) => nextActor({ complexity: "high", review: "fix", review_tier: tier, review_misses: misses, review_weight: weight });
   assert.deepEqual(at("escalate", 3, "minor"), { actor: "escalate", agent: "specsmd-inferno-builder-escalate", builder: "escalate", fresh: false, misses: 3 });
@@ -236,7 +247,6 @@ test("miss 1 to miss 4 each name the right next actor, from the warm strong buil
   const three = corrected(fixture, fixReview(MAJOR));
   assert.match(ledger(fixture), /review_tier: escalate\n\s+review_misses: 3/);
   assert.match(nextOf(three), /^next oracle specsmd-inferno-oracle: a-one missed 3 reviews, so ask it about a-one with every finding so far/);
-  assert.match(nextOf(three), /graded complexity "high earlier: /);
   assert.match(nextOf(three), /its decision goes to the warm escalate builder as a correction/);
 
   const four = corrected(fixture, fixReview(MAJOR));
@@ -258,7 +268,10 @@ test("a repeat finding goes to the oracle at once, and counts as a miss only whe
   assert.match(ledger(fixture), /review_weight: repeat/);
   assert.match(nextOf(minor), /^next oracle specsmd-inferno-oracle: a finding repeats an earlier round, so ask it about a-one .*warm strong builder/);
 
-  corrected(fixture, fixReview(finding("    severity: major\n    repeat: true\n")));
+  const asked = run(fixture, ["dispatch-log", "alpha", "--tier", "oracle", "--item", "a-one", "--json"]);
+  assert.equal(asked.code, 0, asked.out + asked.err);
+  const back = corrected(fixture, fixReview(finding("    severity: major\n    repeat: true\n")));
+  assert.ok(nextOf(back).includes(`, with --again ${JSON.parse(asked.out).dispatch_id} when the same question came back, `), nextOf(back));
   assert.match(ledger(fixture), /review_tier: strong\n\s+review_misses: 2\n\s+review_weight: repeat/, "the oracle's decision was built warm on strong");
   corrected(fixture, fixReview(MAJOR));
   assert.match(ledger(fixture), /review_tier: strong\n\s+review_misses: 3\n\s+review_weight: serious/);

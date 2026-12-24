@@ -92,7 +92,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs teardown --tree <dir> [--base <branch>] [--config <file>] remove a worktree and branch the base already holds
   node run.cjs register-process <pid> --tree <dir> --run-id <id> let teardown stop a process the run launched in the tree
   node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--why "<why>"] [--tree <dir>] record the builder's baseline, print its dispatch id; refused over a printed review nobody recorded, and while the ladder's next is the oracle or the user
-  node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] --impact <grade> --complexity <grade> [--blocked <dispatch-id>] [--tree <dir>] route and log an oracle ask, print its route, model and dispatch id
+  node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] [--again <dispatch-id> | --new "<what differs>"] [--tree <dir>] log an oracle ask, print its agent, model, effort and dispatch id
   node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--tree <dir>] freeze the result it reported
   node run.cjs grant <dispatch-id> --path <file> [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator
   node run.cjs tools [--write <id,id>] [--tree <dir>] [--config <file>] the tools that fit the stack, one proposal per line; --write writes the named ones into the config
@@ -121,8 +121,8 @@ Options
   --items <a,b>     integrate, verify-item and dispatch-log: the batched chain, treated as one unit
   --why <why>       dispatch-log: send a builder out over an open review round or past the ladder's next actor: the red and its log,
                     the grant, or the user's answer, kept in the log line
-  --impact <grade>  dispatch-log --tier oracle: "high <clause>: <rubric line>" or "low: <rubric line>", as is --complexity
-  --blocked <id>    dispatch-log --tier oracle: the normal oracle that returned blocked, asked once more on the hard route
+  --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max
+  --new <words>     dispatch-log --tier oracle: what differs from the question an earlier ask about this item put
   --intent <id>     verify-item, integrate, review and probes: the intent owning the item, when the id is ambiguous;
                     scan, review, gate and green: the intent a tree on no intent branch builds
   --force           gate: rerun every finalize command, revoking each proof before its run. A proof stands only for the bytes

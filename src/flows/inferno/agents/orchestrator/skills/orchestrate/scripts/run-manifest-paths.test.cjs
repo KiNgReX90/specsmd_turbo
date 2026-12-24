@@ -66,7 +66,7 @@ function folded(field, { state = STATE(), before = () => {} } = {}) {
 
 const dispatched = (tree, intent = "gift", item = "fold-harness", how = ["--tier", "strong", "--agent", "builder"]) =>
   assert.equal(run(tree, ["dispatch-log", intent, "--item", item, ...how]).code, 0);
-const ORACLE = ["--tier", "oracle", "--impact", "low: one item", "--complexity", "low: one reading"];
+const ORACLE = ["--tier", "oracle"];
 const lines = (out) => out.split("\n").filter(Boolean);
 // The built item is offered or held by the rules it has, and no line tells the plan to change.
 const kind = (line) => line.split(" ")[0];

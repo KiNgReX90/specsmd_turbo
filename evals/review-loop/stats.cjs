@@ -5,7 +5,7 @@
  * The review-loop readout, read-only. It walks the git history of each item review file, both
  * lenses (`.specs-inferno/intents/<intent>/reviews/<item>.yaml` and `reviews/quality/<item>.yaml`),
  * between base and head and prints one line per item and the rows of the plan's section 3 that
- * come from review files, plus the oracle dispatches by route from the dispatch log. Tokens per
+ * come from review files, plus the first and second oracle asks from the dispatch log. Tokens per
  * agent type, and per item for its reviewers of both lenses, come from tokens.cjs.
  *
  *   node evals/review-loop/stats.cjs --tree <intent worktree> --base <ref> [--head <ref>]
@@ -62,8 +62,8 @@ function itemLine(item, width) {
 
 function oracleRow(oracle) {
   if (!oracle.present) return `no dispatch log at ${oracle.logs.join(', ') || 'any path: no intent was measured'}`;
-  const routes = Object.entries(oracle.byRoute).map(([route, count]) => `${route} ${count}`);
-  return `${oracle.total}${routes.length ? `: ${routes.join(', ')}` : ''}`;
+  const asks = Object.entries(oracle.byAsk).map(([ask, count]) => `${ask} ${count}`);
+  return `${oracle.total}${asks.length ? `: ${asks.join(', ')}` : ''}`;
 }
 
 function lensRow(lens) {

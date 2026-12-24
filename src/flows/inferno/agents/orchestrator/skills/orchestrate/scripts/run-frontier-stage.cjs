@@ -60,7 +60,7 @@ function stageOf(tree, ledger, intentId, item, { inGit, records, lines, ...host 
   if (record && record.phase !== 'accepted') {
     return { state: 'dispatched', detail: { dispatch_id: record.dispatchId }, line: `dispatched ${item.id}: its dispatch ${record.dispatchId} is not accepted` };
   }
-  if (item.review === 'fix') return { state: 'built', detail: { owes: 'correction' }, line: nextLine(item.id, item, host.config) };
+  if (item.review === 'fix') return { state: 'built', detail: { owes: 'correction' }, line: nextLine(item.id, item, host.config, { tree, intent: intentId }) };
   if (inGit && !record && !reviewed(tree, intentId, item)) {
     const [last] = lines.filter((fields) => fields[2] === item.id).slice(-1);
     // A line the runner before signed records wrote ends before the dispatch id: its moment names it.

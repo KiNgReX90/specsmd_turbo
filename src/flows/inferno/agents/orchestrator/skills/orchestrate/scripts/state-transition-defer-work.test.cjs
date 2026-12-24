@@ -66,8 +66,7 @@ test("a dispatch of another item is no mark on this one", () => {
 test("an oracle asked about the item is no dispatch: it edits nothing", () => {
   const { fixture, tree } = started();
   const asked = run(fixture, [
-    "dispatch-log", "alpha", "--tier", "oracle", "--item", "a-two",
-    "--impact", "low: one item", "--complexity", "low: one reading", "--tree", tree,
+    "dispatch-log", "alpha", "--tier", "oracle", "--item", "a-two", "--tree", tree,
   ]);
   assert.equal(asked.code, 0, asked.out + asked.err);
   const result = defer(fixture, tree);
