@@ -58,7 +58,7 @@ verification:
   #   - npm run lint
   integrate:                      # optional: the cheap checks, run by `run.cjs integrate` after every item lands, on the committed tree with the base folded in; a red goes back to the warm builder instead of waiting for the gate
     - npm run check
-  finalize_scopes:                # optional: a listed command runs only when the diff since the merge base touches a matching path, an unlisted command always runs
+  finalize_scopes:                # optional: a listed command runs only when the diff since the merge base touches a matching path, an unlisted command always runs; a path under .specs-inferno/ moves no check's proof unless a glob of that check that starts with .specs-inferno/ names it, so a check that reads a config lists ".specs-inferno/config.yaml" here, and a commit of that file alone then runs it again
     "cargo test --workspace": ["src-tauri/**", "Cargo.*"]
     "npm run test:e2e": ["src/**", "src-tauri/**", "e2e/**", "package.json", "package-lock.json", "playwright.config.*"]
   # base_scoped: ["tools/ratchet.sh --base main"]   # optional: commands of finalize or integrate, named verbatim, whose verdict reads the merge base, such as a ratchet that counts the head against the base; the proof of each is keyed by the merge base's sha too, so a green earned at one base is never reused at another; on the base branch, or with no base branch to read, such a command runs every time; a --config file inherits it

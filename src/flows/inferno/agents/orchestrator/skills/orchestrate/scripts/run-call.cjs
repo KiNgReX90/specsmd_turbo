@@ -100,10 +100,13 @@ const verifyItemCall = (tree, ids) => runCall('verify-item', tree, null, ids.len
 /** Land one item: fold, the cheap checks, then its completion; of `intent` when it is not the caller's. */
 const integrateCall = (tree, id, intent = null) => runCall('integrate', tree, intent, ['--item', id]);
 
-/** Run integrate again as it was called: the one item, the chain or no item, with the --since it named. */
-const integrateAgainCall = (tree, ids, since = null) => runCall('integrate', tree, null, [
-  ...(ids.length > 1 ? ['--items', ids.join(',')] : ids.map((id) => `--item ${id}`)), ...(since ? ['--since', since] : []),
+/** Run integrate again as it was called: the one item, the chain or no item, with the --since it named, and `more` flags after them. */
+const integrateAgainCall = (tree, ids, since = null, more = []) => runCall('integrate', tree, null, [
+  ...(ids.length > 1 ? ['--items', ids.join(',')] : ids.map((id) => `--item ${id}`)), ...(since ? ['--since', since] : []), ...more,
 ]);
+
+/** Run integrate again as it was called on the code a command of it was red on, with the red's cause and its signer. */
+const integrateCauseCall = (tree, ids, since = null) => integrateAgainCall(tree, ids, since, ['--cause', '"<why>"', '--by', '<who>']);
 
 /** The cold review of the whole intent. */
 const intentReviewCall = (tree) => runCall('review', tree, null);
@@ -198,6 +201,7 @@ module.exports = {
   gateCauseCall,
   grantCall,
   haltNotesCall,
+  integrateCauseCall,
   recordStartCall,
   recordWaitCall,
 };

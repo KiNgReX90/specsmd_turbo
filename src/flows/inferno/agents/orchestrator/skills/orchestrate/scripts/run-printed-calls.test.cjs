@@ -217,6 +217,10 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", []], `run.cjs integrate --tree /w${tail}`],
       [["/w", ["a-one"], "HEAD~1"], `run.cjs integrate --item a-one --since HEAD~1 --tree /w${tail}`],
     ],
+    integrateCauseCall: [
+      [["/w", []], `run.cjs integrate --cause "<why>" --by <who> --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], "HEAD~1"], `run.cjs integrate --items a-one,a-two --since HEAD~1 --cause "<why>" --by <who> --tree /w${tail}`],
+    ],
     itemRecordCall: [
       [["/w", "a-one"], `run.cjs review --item a-one --reviewer <agent-id> --tree /w${tail}`],
       [["/w", "a-one", "beta"], `run.cjs review --item a-one --reviewer <agent-id> --tree /w --intent beta --config ${CODEX}`],
