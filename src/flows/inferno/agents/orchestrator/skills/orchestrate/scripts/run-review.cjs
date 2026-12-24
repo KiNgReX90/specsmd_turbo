@@ -32,6 +32,7 @@ const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = r
 const { integrateCall, itemRecordCall, itemReviewCall, realAppCall, verifyItemCall } = require('./run-call.cjs');
 const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
+const { beforeReview, proveLines, recordRefusal, redPast, refuseWalking } = require('./run-prove-owed.cjs');
 const { filesHash } = require('./run-review-hash.cjs');
 const { itemMutants } = require('./run-review-mutants.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
@@ -97,7 +98,8 @@ function realAppLine(tree, config, range, id = null) {
  * holds it (run-item-proof.cjs), and a first review then reads the range and paths of the proof's
  * own diff. A proof of an older state is never named: the review waits on the verify-item call
  * that writes a current one. With no proof, as on a tree the released flow verified, the
- * dispatch goes out without the line and its reviewer runs the item's tests itself.
+ * dispatch goes out without the line and its reviewer runs the item's tests itself. An item that owes
+ * a real-app prove waits on a proof, and not on the prove, which its clean record owes (run-prove-owed.cjs).
  *
  * An item with production code gets the quality lens's dispatch beside the contract lens's,
  * both to go out in one message, and the lenses printed are noted so the record waits for each.
@@ -105,25 +107,15 @@ function realAppLine(tree, config, range, id = null) {
 function owed(tree, context, reason, from, paths) {
   const { intent, item } = context;
   const proof = itemProof(tree, context);
-  const verify = verifyItemCall(tree, proof.items);
-  if (proof.state === 'stale') {
-    return {
-      exit: 3,
-      payload: { ok: false, item: item.id, owed: 'verify-item', proof: null, stale: proof.file, verify },
-      out: [
-        `verify-item owed for ${item.id} before its review: ${proof.why || `its proof ${proof.file} was taken over an older state of its paths, ` +
-          'so no reviewer may read it'}`,
-        `then ${verify}, then ${itemReviewCall(tree, item.id)}`,
-      ],
-    };
-  }
+  const { verify, refused } = beforeReview(tree, context, proof);
+  if (refused) return refused;
   const lenses = ['contract', ...(lens.qualityOwed(tree, context, startOf(tree, context)) ? ['quality'] : [])];
   const [contract, quality] = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
   lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range]));
   const named = contract.payload.proof;
   return {
     exit: 3,
-    payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null },
+    payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,
       ...contract.lines,
@@ -132,6 +124,7 @@ function owed(tree, context, reason, from, paths) {
       `then ${recordStartCall(tree, item.id, Boolean(quality))} records ${quality ? 'both files' : 'it'} as its own process, ` +
         `and ${recordWaitCall(tree, item.id)} blocks on it`,
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
+      ...proveLines(tree, item.id, proof),
     ],
   };
 }
@@ -183,7 +176,7 @@ function lensDispatch(tree, context, which, span, proof) {
     payload: { ...payload, proof: named },
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
-      ...(named ? [`  proof ${named}`] : []),
+      ...(named ? [`  proof ${named}`, ...redPast(tree, context).map((line) => `  ${line}`)] : []),
       ...realAppLine(copy.dir || tree, config, range, item.id),
       ...caseWordsLines(tree, resolveBase(config, intent, tree), start),
       `  spec ${spec}`,
@@ -252,6 +245,11 @@ async function record(tree, context, ledger) {
   refuseWarmItem(tree, context, signed);
   // The ranges the lenses read, each file's read line held to them before anything runs (run-review-read.cjs).
   const ranges = heldRanges(tree, context, signed.map(([file]) => file));
+  // A clean verdict records only over the prove its item owes, asked before a mutant runs.
+  const clean = written.verdict === 'clean' && (!quality || quality.verdict === 'clean');
+  const refused = clean ? recordRefusal(tree, context, both) : null;
+  if (refused) return refused;
+  const past = clean ? redPast(tree, context) : [];
   const ran = await itemMutants(tree, { ...context, signs: signed.map(([file]) => file) });
   const review = lens.mergeReviews(parseItemReview(tree, rel, item.id, { recorded: false }),
     quality || lens.readQuality(tree, qualityRel, item.id, { recorded: true }));
@@ -280,7 +278,7 @@ async function record(tree, context, ledger) {
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
     `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})`;
   const verdict = verdictResult(tree, { ...context, item: updated }, review, head);
-  return afterRecord(tree, { ...context, item: updated }, stamp, review, { ...verdict, out: [...ran, ...verdict.out] });
+  return afterRecord(tree, { ...context, item: updated }, stamp, review, { ...verdict, out: [...ran, ...past, ...verdict.out] });
 }
 
 /**
@@ -406,7 +404,7 @@ function settledResult(tree, context, head) {
 /**
  * Why the item's verify-item proof does not prove its corrected state, or null when it does: it
  * passed, it was written on a commit after the one the fix review read, and proofAtHead finds it
- * taken over the item's paths as HEAD holds them.
+ * taken over the item's paths as HEAD holds them, with the real-app run its journeys owe.
  */
 function proofProblem(tree, intentId, item, config) {
   // Required here, not at the top: run-item-proof loads run-intents, which loads run-frontier, which loads this file.
@@ -418,8 +416,8 @@ function proofProblem(tree, intentId, item, config) {
     lib.git(tree, ['merge-base', '--is-ancestor', item.review_commit, head], { tolerate: true }) !== null;
   if (!after) return 'its verify-item proof predates the fix review';
   if (proof.passed !== true) return 'its verify-item proof failed';
-  if (proofAtHead(tree, intentId, item.id, config).state === 'stale') return 'the item changed since its verify-item proof';
-  return null;
+  const at = proofAtHead(tree, intentId, item.id, config);
+  return at.state === 'stale' ? 'the item changed since its verify-item proof' : at.prove || null;
 }
 
 /**
@@ -431,6 +429,7 @@ function settle(tree, context, ledger, current, touched) {
   const { intent, item } = context;
   const problem = proofProblem(tree, intent.id, item, context.config);
   if (problem) {
+    refuseWalking(tree, item.id, itemReviewCall(tree, item.id));
     return {
       exit: 3,
       payload: { ok: false, item: item.id, owed: 'proof', problem },

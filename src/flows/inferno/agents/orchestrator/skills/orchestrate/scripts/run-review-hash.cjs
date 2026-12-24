@@ -208,6 +208,16 @@ function standsSince(tree, context) {
   const from = commitOf(tree, item.review_commit);
   if (!from || !isAncestor(tree, from, 'HEAD') || filesHashAt(tree, from, files) !== item.review_hash) return false;
   if (lib.gitLines(tree, ['--literal-pathspecs', 'status', '--porcelain', '--', ...files]).length > 0) return false;
+  return foreignSince(tree, context, from, files);
+}
+
+/**
+ * Whether every commit on HEAD's first-parent line since `from`, at least one, left `files` as a clean
+ * fold of the base or a sibling's case block leaves them (`foreign`), so nothing in them is the item's
+ * own. A review reads the files it lists this way, and a real-app prove those it did not cover
+ * (run-prove-owed.cjs).
+ */
+function foreignSince(tree, context, from, files) {
   const chain = lib.gitLines(tree, ['rev-list', '--first-parent', '--parents', `${from}..HEAD`]).map((row) => row.split(' '));
   if (chain.length === 0 || chain[chain.length - 1][1] !== from) return false;
   let scope = null;
@@ -238,4 +248,4 @@ function itemReviewCurrent(tree, context) {
     itemReviewCurrent(tree, { ...context, files: files.filter((file) => !lib.inStandards(file)) });
 }
 
-module.exports = { filesHash, itemReviewCurrent };
+module.exports = { autoMerge, filesHash, foreignSince, itemReviewCurrent };

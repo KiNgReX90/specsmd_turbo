@@ -19,14 +19,19 @@ const { writeFile } = require('./test-write.cjs');
 
 const shown = (result) => `${result.out}${result.err || ''}`;
 
-/** A check outside the tree that notes its run, prints, holds until `go` lies beside it or its folder is gone, and exits with the code `go` holds. */
+/**
+ * A check outside the tree that notes its run, prints, holds until `go` lies beside it or its folder is gone, and exits with
+ * the code `go` holds. It gives up after two minutes: a step that runs it where a test expects a refusal blocks that test
+ * before any assertion or clean-up, and the suite with it.
+ */
 const HOLD = [
   "const fs = require('fs');",
   "const path = require('path');",
   "const at = (name) => path.join(__dirname, name);",
   "fs.appendFileSync(at('ran'), `${process.argv[2]}\\n`);",
   "console.log(`checking ${process.argv[2]}`);",
-  "while (!fs.existsSync(at('go')) && fs.existsSync(__filename)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);",
+  'const end = Date.now() + 120000;',
+  "while (!fs.existsSync(at('go')) && fs.existsSync(__filename) && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);",
   "process.exit(fs.existsSync(at('go')) ? Number(fs.readFileSync(at('go'), 'utf8')) : 1);",
   '',
 ].join('\n');
@@ -347,6 +352,8 @@ function markedBy(cache, work) {
 
 test('what a detach reads for its refusals marks no tree, folds nothing and runs no check', (t) => {
   const { fixture, hold, tree } = landing(t);
+  // Let go up front: the steps run in this process, so a check one of them ran would hold the test itself.
+  hold.go();
   reviewed(run, fixture, tree, ['a-one']);
   write(fixture.root, 'src/b.ts', 'export const b = 9;\n');
   git(fixture.root, ['commit', '-qam', 'the base moved']);
@@ -359,6 +366,7 @@ test('what a detach reads for its refusals marks no tree, folds nothing and runs
   assert.deepEqual(hold.ran(), []);
 
   const f = items(t);
+  f.hold.go();
   assert.deepEqual(markedBy(f.cache, () => {
     assert.deepEqual(verifyItem('a', { tree: f.root, cwd: f.root, [jobs.PREFLIGHT]: true }), nothing);
   }), []);

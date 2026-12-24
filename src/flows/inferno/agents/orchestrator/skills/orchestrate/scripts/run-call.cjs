@@ -107,9 +107,9 @@ const plainWord = (text) => (/^[\w./~^@:,=+-]+$/.test(text) ? text : shellWord(t
 
 const verifyNames = (ids) => (ids.length > 1 ? ['--items', ids.join(',')] : ids);
 const landNames = (ids) => (ids.length > 1 ? ['--items', ids.join(',')] : ids.flatMap((id) => ['--item', id]));
-const ownFlags = (own) => own.flatMap(([name, value]) => [name, plainWord(value)]);
+const ownFlags = (own) => own.flatMap(([name, value]) => (value === undefined ? [name] : [name, plainWord(value)]));
 
-/** Start the check and the proof of one item, or of the batch `ids` names, as its own process, with the flags in `own`, each a name and its value. */
+/** Start the check and the proof of one item, or of the batch `ids` names, as its own process, with the flags in `own`, each a name and its value, or a name alone. */
 const verifyItemStartCall = (tree, ids, own = []) => runCall('verify-item', tree, null, [...verifyNames(ids), ...ownFlags(own), '--detach']);
 
 /** Wait on that check, by the runner's own path. */
@@ -133,6 +133,10 @@ const inTwo = (startCall, waitCall) => `${startCall}, then ${waitCall}`;
 
 /** The check and the proof of one item, or of the batch `ids` names, as verify-item checks it. */
 const verifyItemCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids), verifyItemWaitCall(tree, ids));
+
+/** The same with every check but the real-app prove, the half an item's first review goes out on. */
+const verifyItemCheapCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids, [['--no-prove']]), verifyItemWaitCall(tree, ids));
+
 
 /** Land one item: fold, the cheap checks, then its completion; of `intent` when it is not the caller's. */
 const integrateCall = (tree, id, intent = null) => inTwo(integrateStartCall(tree, [id], [], intent), integrateWaitCall(tree, [id], intent));
@@ -237,6 +241,7 @@ module.exports = {
   RUNNER, RUNNER_PATH, caller, blockIntentCall, chainDispatchCall, closeIntentCall, deferItemCall, gateStartCall, gateSupersedeCall, gateWaitCall, integrateAgainCall, integrateCall, intentRecordCall,
   intentReviewCall, itemRecordCall, itemReviewCall, itemScanCall, laneAcceptCall, laneIntermittentCall, planOracleCall, realAppCall, scanCall, slotCall, teardownCall, unclaimIntentCall,
   verifyItemCall,
+  verifyItemCheapCall,
   acceptDispatchCall,
   gateCauseCall,
   grantCall,

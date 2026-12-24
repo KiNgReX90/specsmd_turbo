@@ -63,7 +63,8 @@ async function held(t, f, tree, args, [ready, go] = COMMAND) {
 
 const HELD_LISTS = CONFIG.replace('    - echo integrate ran\n', `    - ${HOLD}\n  finalize:\n    - ${HOLD}\n`);
 const OWED_TWO = `verdict: clean\nmutants:\n${proposal('a-one:1', { says: null })}${proposal('a-one:2', { says: null, line: 2, find: 'a2 = 2', replace: 'a2 = 8', expect: 'checks/a2.expect' })}`;
-const PROVES = `${CONFIG}real_app:\n  paths: ["checks/*.expect"]\n  prove: "${HOLD}"\n`;
+/** A prove over a journey a-two owns and a-one does not, so a-one's clean record waits for no walk of its own. */
+const PROVES = `${CONFIG}real_app:\n  paths: ["docs/b.md"]\n  prove: "${HOLD}"\n`;
 
 /** An intent worktree with a commit on a-one's own files, its scan and a clean intent review on record. */
 function intentTree(config, { state, review = (tree) => intentReviewed(tree) } = {}) {
@@ -86,6 +87,13 @@ function caughtReview(tree, f) {
   assert.equal(runs(f).length, 2);
 }
 
+/** The journey PROVES walks, changed by a-two. */
+function journeyWritten(tree) {
+  write(tree, 'docs/b.md', 'the journey of a-two\n');
+  git(tree, ['add', '-A']);
+  git(tree, ['commit', '-qm', 'a-two']);
+}
+
 /** A kind the quality lens never reads, so an item's dispatch waits for one review file. */
 const ONE_LENS = STATE.replace('kind: behavior', 'kind: test');
 
@@ -95,7 +103,7 @@ const mutate = (f, tree) => run(f, ['mutate', '--tree', tree, '--file', 'src/a.t
 for (const [step, args, config, says, options] of [
   ['integrate', ['integrate'], HELD_LISTS, 'an integrate', { state: ONE_LENS }],
   ['gate', ['gate'], HELD_LISTS, 'a gate', { state: ONE_LENS, review: caughtReview }],
-  ['verify-item', ['verify-item', 'a-one', '--since', 'main'], PROVES, 'a verify-item of a-one'],
+  ['verify-item', ['verify-item', '--items', 'a-one,a-two', '--since', 'main'], PROVES, 'a verify-item of a-one, a-two', { state: ONE_LENS, review: journeyWritten }],
 ]) {
   test(`while ${step} runs, a record with a mutant to run and a mutate are refused with TREE_BUSY and plant nothing, and the rest goes on`, async (t) => {
     const { f, tree } = intentTree(config, options);

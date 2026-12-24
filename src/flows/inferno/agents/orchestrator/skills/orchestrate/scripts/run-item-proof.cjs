@@ -11,14 +11,19 @@
  *
  *   item, intent     the item this file is for
  *   items            every item this verify-item checked as one unit (a batch names them all)
- *   passed           true when verify-item exited 0: every check passed, nothing changed
- *                    outside the ownership and no test was switched off
+ *   passed           true when every check it ran passed, nothing changed outside the ownership
+ *                    and no test was switched off
+ *   void             on a proof that did not pass, why a builder has to clear it first: a failed
+ *                    check, or a changed path outside the ownership that a dispatch claimed. Null
+ *                    when no such red is in it, as beside a switched-off line, a path no dispatch
+ *                    claims or a red real-app run alone (`voidedBy` in run-real-app-prove.cjs)
  *   finished_at      when it was written, ISO
  *   head             the commit HEAD stood on
  *   since            the baseline as verify-item named it: the dispatch's first baseline sha,
  *                    `--since`, or HEAD for an item the runner before signed records dispatched
  *   outside, unreported   as verify-item reports them
- *   commands         [{ item, command, exit, seconds, counts, tail, log }] per check it ran,
+ *   commands         [{ item, command, exit, seconds, counts, tail, log }] per check it ran, with
+ *                    `items` in place of `item` for one of the host's `verification.item_checks`,
  *                    `command` as it ran: through the host's `verification.run` (run-item-check.cjs);
  *                    `counts` is { passed, failed } where the runner prints them (vitest, jest,
  *                    node --test, cargo, Playwright, mocha, pytest, go test -v, dotnet, phpunit,
@@ -41,11 +46,12 @@
  *                    base's. A switch-off fails verify-item. Null when `diff` is.
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,
- *                    whose red fails verify-item, or null when the diff changed none
- *                    (run-real-app-prove.cjs). Absent too on a proof that was red before it
+ *                    whose red fails verify-item, or null when the diff changed none. Absent when
+ *                    the run is still owed: under --no-prove, beside a red a builder clears first, and
+ *                    before a fold of the base that would move the item (run-real-app-prove.cjs)
  *
- * A check the host's wrapper refused twice is no verdict: verify-item exits 5 (NO_VERDICT) and
- * leaves the last proof as it was.
+ * A check or a real-app run the host's wrapper refused twice is no verdict: verify-item exits 5
+ * (NO_VERDICT) and leaves the last proof as it was.
  *
  * The proof is of the bytes the item's checks and its journeys read. verify-item reads the item's
  * files before its first command and after its last (run-tree-read.cjs), and one written between,
@@ -70,10 +76,11 @@ const { isSwitchOff, isTestFile, parseAddedLines } = require('./run-test-files.c
 const { movedSwitchOffs } = require('./run-test-moves.cjs');
 const { owedProof, proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
-const { checksRead, runItemChecks } = require('./run-item-check.cjs');
+const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
-const { verifyItemCall } = require('./run-call.cjs');
+const { verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
+const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
 const { movedPaths, namePaths, readTree, rewriteLine } = require('./run-tree-read.cjs');
 const { rewritesOf } = require('./run-config-gates.cjs');
@@ -131,46 +138,45 @@ function headDiffHash(tree, from, files) {
 }
 
 /**
+ * An item's files as its signed records give them: its spec's, and every path a dispatch of it claimed or was
+ * granted. Its review reads beside them what its own commits changed (reviewClaims in run-review-commits.cjs).
+ */
+const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id).manifest || {}).ownership || {}).editable || []), ...dispatchClaims(tree, intent, id)];
+
+/**
  * The proof of `item` as its review would read it, at HEAD, where the review reads the item.
  * `current` when it was taken over the item's paths as HEAD holds them: its baseline is a
  * commit, no path the proven items own changed since that baseline outside the proof's paths,
  * and the diff from it to HEAD over those paths hashes as the proof's. An item owns the paths its
- * spec lists and those a dispatch of it claimed or was granted (`dispatchClaims`), the set its
- * review reads, so a commit on a granted file after the proof makes it stale. `stale` for a proof of
- * any other state, and `none` when there is no proof or it holds no diff. A path of the ledger
- * (`inLedger`) is in neither the proof nor this comparison. `items` are the items
- * the proof checked as one unit, and `paths` the proof's, cut to the item's own for a batch.
- * On a host with `real_app.prove` in `config` (the tree's own config when none is given), a
- * proof without the run of the journeys its diff changed is `stale` too, and so is no proof of an
- * item owning a journey; `why` then says so (run-real-app-prove.cjs).
+ * spec lists and those a dispatch of it claimed or was granted (`dispatchClaims`), so a commit on
+ * a granted file after the proof makes it stale. `stale` for a proof of
+ * any other state, with `beyond`, those other paths, when its own still hold what it proved, and
+ * `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
+ * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
+ * the proof's, cut to the item's own for a batch.
+ * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
+ * tree's own config when none is given), why a current proof holds no run of the journeys its diff
+ * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs).
  */
 function proofAtHead(tree, intent, item, config = null) {
   const file = proofPath(tree, intent, item);
   const proof = readItemProof(tree, intent, item);
   const host = config || lib.readConfig(tree);
-  // A dispatched item always has its editable list: the frontier refuses one without it.
-  const editable = (id) => lib.readItemSpec(tree, intent, id).manifest.ownership.editable;
-  if (!proof) {
-    const owned = () => ((lib.readItemSpec(tree, intent, item).manifest || {}).ownership || {}).editable || [];
-    const why = owedProof(tree, host, null, file, owned);
-    return why ? { state: 'stale', file, items: [item], why } : { state: 'none', file, items: [item] };
-  }
-  if (!proof.diff) return { state: 'none', file, items: [item] };
+  if (!proof) return { state: 'none', file, items: [item], prove: owedProof(tree, host, null, file, () => itemOwns(tree, intent, item)) };
+  if (!proof.diff) return { state: 'none', file, items: [item], prove: null };
   const { items, diff: { from, paths } } = proof;
   const stale = { state: 'stale', file, items };
   if (!lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true })) return stale;
-  // Each item's files as its review reads them: its spec's, and every path a dispatch of it claimed or was granted.
   const known = new Map();
-  const files = (id) => known.get(id) || known.set(id, [...editable(id), ...dispatchClaims(tree, intent, id)]).get(id);
+  const files = (id) => known.get(id) || known.set(id, itemOwns(tree, intent, id)).get(id);
   const owned = items.flatMap(files);
   const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
     .filter((entry) => !inLedger(entry) && lib.ownedBy(entry, owned, tree));
-  if (changed.some((entry) => !paths.includes(entry))) return stale;
   if (headDiffHash(tree, from, paths) !== proof.diff.sha256) return stale;
-  const why = owedProof(tree, host, proof, file, () => []);
-  if (why) return { ...stale, why };
+  const beyond = changed.filter((entry) => !paths.includes(entry));
+  if (beyond.length > 0) return { ...stale, beyond };
   const own = items.length > 1 ? paths.filter((entry) => lib.ownedBy(entry, files(item), tree)) : paths;
-  return { state: 'current', file, items, from, paths: own };
+  return { state: 'current', file, items, from, paths: own, prove: owedProof(tree, host, proof, file, () => []) };
 }
 
 // ---------------------------------------------------------------------------
@@ -377,6 +383,9 @@ function verified(tree, itemId, options) {
     spec: lib.readItemSpec(tree, entry.intent, entry.id),
   }));
   const label = items.map((entry) => entry.id).join(', ');
+  const verify = verifyItemCall(tree, items.map((entry) => entry.id));
+  const again = options.no_prove ? verifyItemCheapCall(tree, items.map((entry) => entry.id)) : verify;
+  refuseOpenFold(tree, again);
   const editable = [
     ...new Set(
       items.flatMap((entry) => (entry.spec.manifest.ownership && entry.spec.manifest.ownership.editable) || [])
@@ -400,40 +409,21 @@ function verified(tree, itemId, options) {
   if (attribution) out.push(...attribution.lines);
   let failed = outside.length > 0;
   if (options[PREFLIGHT]) return { exit: 0, payload: null, out: [] };
-  const checks = [];
-  const commands = [];
   // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.
   // A path of another item of their chain is that item's, and its own proof holds it.
   const claimed = new Set(items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id)));
-  busy.begin(tree, 'verify-item', {
-    items: items.map((entry) => entry.id), reads: checksRead(config, items, itemFiles(tree, since, editable, claimed), [...editable, ...claimed]),
-  });
+  const files = itemFiles(tree, since, editable, claimed);
   // Each check runs where the host's verification.run sends it, or here without the key (run-item-check.cjs).
-  const ran = runItemChecks(tree, config, items.filter((entry) => entry.spec.manifest.finalize_check)
-    .map((entry) => ({ item: entry.id, check: entry.spec.manifest.finalize_check })));
-  for (const entry of items) {
-    const done = ran.runs.find((one) => one.item === entry.id);
-    if (!done) {
-      out.push(`PASS ${entry.id} carries no finalize_check`);
-      continue;
-    }
-    const { command, run: check, output } = done;
-    const log = check.log;
-    checks.push({ item: entry.id, ...check, command });
-    if (done.line) {
-      out.push(`NO VERDICT ${command} -> ${log}`, done.line);
-      continue;
-    }
-    commands.push({ item: entry.id, command, exit: check.code, seconds: check.seconds,
-      counts: parseCounts(output), tail: tailLines(output), log });
-    out.push(check.code === 0 ? `PASS ${check.seconds}s ${command}` : `FAIL ${check.seconds}s ${command} -> ${log}`);
-    if (check.code !== 0) {
-      out.push(...lib.tail(log, 5));
-      failed = true;
-    }
-  }
+  const planned = checksOf(config, items, [...files, ...outside]);
+  busy.begin(tree, 'verify-item', {
+    items: items.map((entry) => entry.id), reads: checksRead(config, items, options.no_prove ? [] : files, [...editable, ...claimed], planned),
+  });
+  const summarize = (output) => ({ counts: parseCounts(output), tail: tailLines(output) });
+  const ran = runItemChecks(tree, config, planned);
+  const { checks, commands, ...told } = reportChecks(items.map((entry) => entry.id), ran, summarize);
   out.unshift(...ran.left);
-  out.push(...ran.notes);
+  out.push(...told.out);
+  if (told.failed) failed = true;
 
   const payloadOf = (rest) => ({
     items: items.map((entry) => entry.id), item: items[0].id, intent: items[0].intent, since, outside, unreported, checks,
@@ -448,12 +438,13 @@ function verified(tree, itemId, options) {
     out.push(`owned but not in changed_files: ${unreported.slice(0, 10).join(', ')}. If this item wrote them, run dispatch-log ` +
       'for it again and accept-dispatch its full list, or each sibling\'s review names them outside');
   }
-  const unrun = ran.runs.filter((one) => one.line);
-  if (unrun.length > 0) {
-    // No verdict: the last proof stays as it was, and the step runs again (run-check-refused.cjs).
-    out.push(noVerdictLine('item', unrun.length, ran.runs.length, verifyItemCall(tree, items.map((entry) => entry.id))));
-    return { exit: NO_VERDICT, payload: payloadOf({ proof: null, tests_changed: null, no_verdict: unrun.map((one) => one.command) }), out };
-  }
+  // No verdict: the last proof stays as it was, and the step runs again (run-check-refused.cjs).
+  const noVerdict = (refused, total) => ({
+    exit: NO_VERDICT, payload: payloadOf({ proof: null, tests_changed: null, no_verdict: refused }),
+    out: [...out, noVerdictLine('item', refused.length, total, again)],
+  });
+  const unrun = ran.runs.filter((one) => one.line).map((one) => one.command);
+  if (unrun.length > 0) return noVerdict(unrun, ran.runs.length);
 
   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
@@ -462,36 +453,39 @@ function verified(tree, itemId, options) {
   const switchedOff = read.tests_changed ? read.tests_changed.switched_off : [];
   if (switchedOff.length > 0) failed = true;
   for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
-  // On a host with real_app.prove the journeys the diff changed run here, and a red fails the item. A signed proof that is red already walks none.
-  const realApp = proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'),
-    read.diff ? read.diff.paths : [], items[0].id, (output) => ({ counts: parseCounts(output), tail: tailLines(output) }),
-    attribution && voidedBy(attributed, outside, checks));
+  // On a host with real_app.prove the journeys the diff changed run here, last, and a red fails the item. A signed proof that is red already over what a builder clears walks none.
+  const voided = voidedBy(attributed, outside, checks);
+  const head = lib.git(tree, ['rev-parse', 'HEAD']);
+  const realApp = proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'), read.diff, items[0].id, summarize, {
+    cheap: Boolean(options.no_prove), voided: attribution && voided, base, head, verify, last: readItemProof(tree, items[0].intent, items[0].id),
+  });
   if (realApp) out.push(...realApp.out);
+  if (realApp && realApp.refused) return noVerdict([realApp.refused], 1);
   if (realApp && realApp.record && realApp.record.exit !== 0) failed = true;
-  const rewrites = [...items.map((entry) => entry.spec.manifest.finalize_check), realApp && realApp.record && realApp.record.command]
+  const rewrites = [...planned.map((one) => one.check), realApp && realApp.record && realApp.record.command]
     .flatMap((command) => rewritesOf(config, command));
   const after = readTree(tree);
   const moved = movedPaths(before, after, (file) => claimed.has(file) || lib.ownedBy(file, editable, tree), rewrites);
   if (moved.length > 0) {
     out.push(`no proof: ${namePaths(moved)} written while the checks of ${label} ran, so no run read it for certain. ` +
-      `Run it again: ${verifyItemCall(tree, items.map((entry) => entry.id))}`,
+      `Run it again: ${again}`,
     ...[rewriteLine(before, after, moved)].filter(Boolean));
     return { exit: 2, payload: payloadOf({ proof: null, tests_changed: read.tests_changed, moved }), out };
   }
   const proof = {
-    items: items.map((entry) => entry.id), passed: !failed, finished_at: new Date().toISOString(),
-    head: lib.git(tree, ['rev-parse', 'HEAD']), since, outside, unreported, commands, ...read,
+    items: items.map((entry) => entry.id), passed: !failed, void: voided, finished_at: new Date().toISOString(),
+    head, since, outside, unreported, commands, ...read,
     ...(realApp ? { real_app: realApp.record } : {}),
   };
-  const files = items.map((entry) => proofPath(tree, entry.intent, entry.id));
-  items.forEach((entry, index) => writeProof(files[index], { item: entry.id, intent: entry.intent, ...proof }));
-  out.push(`proof ${files[0]}`);
+  const written = items.map((entry) => proofPath(tree, entry.intent, entry.id));
+  items.forEach((entry, index) => writeProof(written[index], { item: entry.id, intent: entry.intent, ...proof }));
+  out.push(`proof ${written[0]}`);
 
   return {
-    exit: failed ? 2 : 0,
-    payload: payloadOf({ proof: files[0], tests_changed: read.tests_changed }),
+    exit: failed ? 2 : realApp && realApp.owed ? 3 : 0,
+    payload: payloadOf({ proof: written[0], tests_changed: read.tests_changed }),
     out,
   };
 }
 
-module.exports = { TAIL_LINES, diffHash, parseCounts, proofAtHead, proofPath, readItemProof, tailLines, verifyItem };
+module.exports = { TAIL_LINES, diffHash, itemOwns, parseCounts, proofAtHead, proofPath, readItemProof, tailLines, verifyItem };
