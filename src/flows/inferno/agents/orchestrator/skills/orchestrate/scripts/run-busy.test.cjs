@@ -125,7 +125,8 @@ for (const [step, args, config, says, options] of [
   });
 
   test(`a running record keeps ${step} out, by the same table`, async () => {
-    const { f, tree } = intentTree(config);
+    // Nothing of the step's own holds, so a step that is let in ends.
+    const { f, tree } = intentTree(config.split(HOLD).join('true'));
     write(tree, REVIEW, withMutants(proposal(1).replace(/test: .*/, `test: ${HOLD}; node checks/has.cjs checks/one.expect ../runs.log`)));
     const started = record(f, ['--detach'], tree);
     assert.equal(started.code, 0, shown(started));
