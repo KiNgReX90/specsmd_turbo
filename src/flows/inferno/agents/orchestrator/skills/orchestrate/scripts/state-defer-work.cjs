@@ -56,7 +56,7 @@ function commits(lib, tree, scope) {
   if (lib.git(tree, ['rev-parse', '--show-toplevel'], { tolerate: true }) === null) return [];
   const { resolveBase } = require('./run-intents.cjs');
   const base = resolveBase(lib.readConfig(tree, scope.config), { base_branch: scope.baseBranch }, tree);
-  const fork = lib.git(tree, ['merge-base', 'HEAD', base], { tolerate: true });
+  const fork = lib.git(tree, ['merge-base', 'HEAD', require('./run-intent-fold.cjs').newestBase(tree, base)], { tolerate: true });
   if (!fork) return [];
   const own = editable(lib, tree, scope.intent, scope.item);
   const others = scope.siblings.flatMap((id) => editable(lib, tree, scope.intent, id));

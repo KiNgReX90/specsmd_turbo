@@ -207,3 +207,23 @@ test("an intent review's carried entry without a verdict takes check: true and r
   assert.match(written, /criterion: a-one:1\n {4}says: a reads one\n(?:.*\n){4} {4}test: node checks\/plain\.cjs checks\/one\.expect \.\.\/runs\.log\n {4}check: true\n {4}caught: yes\n/);
   assert.match(written, / {4}test: node checks\/has\.cjs checks\/a2\.expect \.\.\/runs\.log\n {4}caught: yes\n/, "the caught entry stays as recorded");
 });
+
+test("an entry without a verdict written again with another check is a proposal of its own, whatever it holds under was", () => {
+  const { fixture, tree } = owedTree(withMutants(BARE_ONE, proposal(2, { ...TWO, expect: "checks/a2.expect" })));
+  const finding = "findings:\n  - criterion: a-one:1\n    file: src/a.ts\n    line: 1\n    evidence: the name reads loosely\n" +
+    "    fix: say it plainly\n    severity: minor\n    owner: a-one\n";
+  const first = intentReview(fixture, tree, `verdict: fix\n${finding}`);
+  assert.equal(first.code, 2, shown(first));
+  assert.match(first.out, /mutants: 2 ran, 1 caught, 0 survived, 1 without a verdict/);
+  runs(fixture);
+  write(tree, "checks/new.expect", "src/a.ts a = 1\n");
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "another check"]);
+  const entry = plain("a-one:1", { expect: "checks/new.expect" });
+
+  const result = intentReview(fixture, tree, `verdict: clean\nmutants:\n${entry}    was: node checks/plain.cjs checks/one.expect ../runs.log\n`);
+
+  assert.equal(result.code, 0, shown(result));
+  assert.deepEqual(runs(fixture), ["checks/new.expect", "checks/new.expect"], "the entry's own check ran, on the tree as it is and on its mutant");
+  assert.match(read(tree, INTENT_REVIEW), /test: node checks\/plain\.cjs checks\/new\.expect \.\.\/runs\.log\n {4}check: true\n {4}caught: yes\n/);
+});

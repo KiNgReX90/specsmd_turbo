@@ -9,7 +9,9 @@
  * the line the host's wrapper prints when it ran nothing (run-check-refused.cjs), `verification.waited`,
  * the line it prints while it waits its turn (run-journal.cjs), `verification.run`
  * and `verification.wrapped`, the wrapper an item's own check runs through and the other spellings of
- * a check already wrapped (run-item-check.cjs, read as `mutate.run` is), `verification.rewrites`,
+ * a check already wrapped (run-item-check.cjs, read as `mutate.run` is), `verification.item_checks`,
+ * the host's checks verify-item adds for an item whose change reaches their paths (the same file),
+ * `verification.rewrites`,
  * the paths a check writes itself with the bytes they hold, and `review.outside`,
  * the globs whose folded changes keep the intent review current where the intent never touched the
  * file, such as a knowledge base the base branch syncs; `["**"]` binds the review to the files the
@@ -64,6 +66,7 @@ function validateGates(config, file) {
   validateWrapper(verification, 'verification', file);
   validateBaseScoped(verification, file, inheritedScoped.has(config));
   validateRewrites(verification.rewrites, file);
+  validateItemChecks(verification.item_checks, file);
   const review = isMap(config.review) ? config.review : {};
   if (review.outside !== undefined && !globList(review.outside)) {
     throw new RunError(
@@ -98,6 +101,7 @@ function inheritGates(config, defaults) {
     ['verification', 'waited'],
     ['verification', 'base_scoped'],
     ['verification', 'rewrites'],
+    ['verification', 'item_checks'],
     ['verification', 'run'], ['verification', 'wrapped'], ['review', 'outside'], ['review', 'external']];
   for (const [section, key] of keys) {
     const from = defaults[section];
@@ -160,8 +164,38 @@ function rewritesOf(config, name) {
   return (isMap(config.verification) && isMap(config.verification.rewrites) && config.verification.rewrites[name]) || [];
 }
 
+/**
+ * `verification.item_checks`: the host's checks verify-item runs beside an item's own, each for an
+ * item whose change holds a path its globs match (run-item-check.cjs): a list of maps of `paths`, a
+ * glob list, and `check`, one shell command, and nothing else. The YAML reader reads an inline list
+ * of maps as strings, so the list is a block list. An empty one runs none, which is how a --config
+ * file leaves the project's out.
+ */
+function validateItemChecks(value, file) {
+  const shaped = (entry) => globList(entry.paths) && command(entry.check) &&
+    Object.keys(entry).every((key) => key === 'paths' || key === 'check');
+  if (value === undefined || (Array.isArray(value) && value.every(shaped))) return;
+  throw new RunError(
+    `verification.item_checks in ${file} must be a block list, each entry a map of paths, a list of path globs, and check, one shell command, ` +
+      'and nothing else: "- paths: [\"src/**\"]" and "check: \"<command>\"" below it, under item_checks:.',
+    'BAD_CONFIG'
+  );
+}
+
+/** The checks the host adds per path, `{ paths, check }` each, or none. */
+function itemChecks(config) {
+  return (isMap(config.verification) && config.verification.item_checks) || [];
+}
+
 /** The file `config` was read from (lib.readConfig validates it here), or undefined for one built in code. */
 const configFile = (config) => sources.get(config);
+
+/** A copy of `config` with the keys of `extra` beside its own, still the config of the file it was read from. */
+function configWith(config, extra) {
+  const copy = { ...config, ...extra };
+  if (sources.has(config)) sources.set(copy, sources.get(config));
+  return copy;
+}
 
 /** True only when the config turns the merge slot on. */
 function mergeSlot(config) {
@@ -193,4 +227,7 @@ function reviewExternal(config) {
   return { scope: [...value.scope], except: globList(value.except) ? [...value.except] : [] };
 }
 
-module.exports = { baseScoped, configFile, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates };
+module.exports = {
+  baseScoped, configFile, configWith, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates,
+  itemChecks,
+};

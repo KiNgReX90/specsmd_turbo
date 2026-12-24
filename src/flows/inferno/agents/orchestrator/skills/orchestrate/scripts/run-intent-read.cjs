@@ -32,12 +32,19 @@ const slot = require('./run-slot.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { fullRange } = require('./run-review-quality.cjs');
 const { holdRead } = require('./run-review-read.cjs');
+const { foldedOn } = require('./run-base.cjs');
 
 const dispatchPath = slot.reviewDispatchPath;
 
-/** What a dispatch keeps of the tree it reads: its commit, its whole hash, and the hash `review.outside` holds a review to, null without the key. */
-const dispatchedTree = (tree, config) => ({
-  head: lib.git(tree, ['rev-parse', 'HEAD']), hash: proofs.scopeHash(tree), outside: owed.outsideHash(tree, config),
+/** `config` held to the `--base` a dispatch was given, or as it is for one that named none. */
+const onItsBase = (config, base) => (base ? foldedOn(config, base) : config);
+
+/**
+ * What a dispatch keeps of the tree it reads: its commit, its whole hash, the hash `review.outside` holds a
+ * review to, null without the key, and the `--base` its call named, which the record call may leave out.
+ */
+const dispatchedTree = (tree, config, base = null) => ({
+  head: lib.git(tree, ['rev-parse', 'HEAD']), hash: proofs.scopeHash(tree), outside: owed.outsideHash(tree, onItsBase(config, base)), base,
 });
 
 /**
@@ -47,7 +54,7 @@ const dispatchedTree = (tree, config) => ({
  * for the unmoved tree alone.
  */
 const dispatchHolds = (tree, config, sent) => sent.hash === proofs.scopeHash(tree) ||
-  (typeof sent.outside === 'string' && sent.outside === owed.outsideHash(tree, config));
+  (typeof sent.outside === 'string' && sent.outside === owed.outsideHash(tree, onItsBase(config, sent.base)));
 
 /** The commit the intent review on record read, or null: a note taken after it is a print since that record. */
 function recordedAt(tree, rel) {
@@ -55,18 +62,27 @@ function recordedAt(tree, rel) {
   return doc ? doc.commit.trim() : null;
 }
 
+/** What a record answers for of two prints that read from `a` and `b` on a base they were given: the newer, and `head` where neither holds the other. */
+function basesRead(tree, a, b, head) {
+  if (!a || !b) return a || b;
+  const holds = (older, newer) => lib.git(tree, ['merge-base', '--is-ancestor', older, newer], { tolerate: true }) !== null;
+  return holds(a, b) ? b : holds(b, a) ? a : head;
+}
+
 /**
  * Note the intent review dispatch that prints `range`, `held` the note on record: the first print
  * since the last record keeps its commit and tree, and every range printed since is kept beside it.
- * Written on every print, so the merge slot reads the dispatch as open (run-slot.cjs).
+ * Written on every print, so the merge slot reads the dispatch as open (run-slot.cjs). `given` is what the
+ * print was given: the `--base`, the commit of it the range starts at, and whether the range is the whole intent.
  */
-function noteIntentDispatch(tree, context, range, held) {
+function noteIntentDispatch(tree, context, range, held, given = {}) {
   const after = recordedAt(tree, context.rel);
   const open = held && held.after === after ? held : null;
-  const at = open || dispatchedTree(tree, context.config);
+  const at = open || dispatchedTree(tree, context.config, given.base);
+  const read = { whole: Boolean(given.whole || at.whole), base_commit: basesRead(tree, at.base_commit, given.base_commit, at.head) };
   const ranges = [...(open ? open.ranges : []), { range: fullRange(tree, range), printed: range }];
   fs.mkdirSync(path.dirname(dispatchPath(tree)), { recursive: true });
-  fs.writeFileSync(dispatchPath(tree), `${JSON.stringify({ intent: context.intent, head: at.head, hash: at.hash, outside: at.outside, after, ranges })}\n`);
+  fs.writeFileSync(dispatchPath(tree), `${JSON.stringify({ intent: context.intent, head: at.head, hash: at.hash, outside: at.outside, base: at.base, ...read, after, ranges })}\n`);
 }
 
 /** Drop the note after a refusal of a moved tree, so the fresh dispatch binds the tree as it stands. */
@@ -75,4 +91,4 @@ const dropIntentDispatch = (tree) => fs.rmSync(dispatchPath(tree), { force: true
 /** Hold the `read` line of the intent review being recorded to the ranges `held` noted; a note the released flow wrote holds none. */
 const holdIntentRead = (tree, rel, held) => holdRead(tree, rel, Array.isArray(held.ranges) ? held.ranges : []);
 
-module.exports = { dispatchHolds, dispatchedTree, dropIntentDispatch, holdIntentRead, noteIntentDispatch };
+module.exports = { dispatchHolds, dispatchedTree, dropIntentDispatch, holdIntentRead, noteIntentDispatch, onItsBase };

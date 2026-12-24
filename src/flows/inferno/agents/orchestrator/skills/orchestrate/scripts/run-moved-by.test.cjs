@@ -53,7 +53,8 @@ test('a red under a file another item\'s open dispatch owns names both, and inte
   assert.match(shown.out, new RegExp(`^FAIL \\d+s ${literal(HALF)} -> \\S+0\\.log \\(written while it ran: a\\.cjs by dispatch ${f.dispatch} for a\\)$`, 'm'));
   assert.match(shown.out, new RegExp(`^FAIL \\d+s ${literal(RED)} -> \\S+1\\.log$`, 'm'));
   assert.match(shown.out, new RegExp(`^${FAILED(2, 2)}send every other failure above to the builder in one correction, and run integrate again before you send ` +
-    `${literal(HALF)}, whose inputs were written while it ran: run\\.cjs integrate --tree ${literal(f.root)}$`, 'm'));
+    `${literal(HALF)}, whose inputs were written while it ran: run\\.cjs integrate --detach --tree ${literal(f.root)}, ` +
+    `then node \\S+/run\\.cjs integrate --wait --tree ${literal(f.root)}$`, 'm'));
   f.git('checkout', '--', 'a.cjs');
   const { data } = f.call('integrate', '--tree', f.root);
   assert.deepEqual(data.results.map(({ log, seconds, hash, ...entry }) => entry), [

@@ -73,6 +73,14 @@ test("frontier prints a caller of a written function the item does not cite", ()
   ]);
 });
 
+test("frontier still prints the caller once a builder took the item", () => {
+  const tree = shop({ id: "c-store", ...STORE });
+  assert.equal(run(tree, ["dispatch-log", "acme", "--item", "c-store", "--tier", "strong", "--agent", "builder"]).code, 0);
+  const { out } = run(tree, ["frontier", "acme"]);
+  assert.deepEqual(lines(out, "dispatched ").length, 1, out);
+  assert.deepEqual(lines(out, "candidate "), ["candidate c-store src/commands/redeem.rs calls save_gift_card (line 3)"]);
+});
+
 test("frontier is quiet once the item cites the caller's file", () => {
   const cited = { ...STORE, required: [...STORE.required, "src/commands/redeem.rs"] };
   const result = run(shop({ id: "c-store", ...cited }), ["frontier", "acme"]);

@@ -177,6 +177,7 @@ test("the record runs on the host config the call selected, so a sealed file rea
   assert.equal(result.code, 2, shown(result));
   const recorded = parseItemReview(fixture.root, REVIEW, "a-one", { recorded: true });
   assert.deepEqual(recorded.mutants.map((m) => m.caught), ["no"], "resealed, the test that never reads the value stays green");
+  assert.match(recorded.findings[0].evidence, /the file is sealed and was resealed before the test/);
   assert.equal(read(fixture.root, "manifest.txt"), `${digest("1\n")}  defs/value.txt\n`, "the seal is put back byte for byte");
   assert.equal(git(fixture.root, ["status", "--porcelain"]), "");
 });

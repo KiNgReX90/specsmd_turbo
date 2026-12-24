@@ -31,7 +31,7 @@ const { intentReviewCall } = require('./run-call.cjs');
 /** Beside the host's other rule files (run-standards.cjs), which this writer does not load: run-lib loads the writer. */
 const RULE = '.specs-inferno/standards/defer-findings.yaml';
 const SEVERITIES = ['blocker', 'major', 'minor'];
-const RECORDED_ORDER = ['tree', 'tree_outside', 'commit', 'reviewer'];
+const RECORDED_ORDER = ['tree', 'tree_outside', 'commit', 'base_commit', 'reviewer'];
 
 const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 

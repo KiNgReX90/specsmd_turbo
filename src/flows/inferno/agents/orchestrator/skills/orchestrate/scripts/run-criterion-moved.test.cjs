@@ -10,7 +10,7 @@ const {
 } = require("./run-review-mutants-fixture.cjs");
 const { itemProofs, mutantGaps, retaken } = require("./run-mutant-coverage.cjs");
 const { carryItem, withWords } = require("./run-criterion-moved.cjs");
-const { opened } = require("./run-criterion-says.cjs");
+const { agree, opened } = require("./run-criterion-says.cjs");
 const { parseYaml } = require("./run-lib.cjs");
 
 // A recorded entry that repeats its criterion's words under `says` counts for the one criterion
@@ -23,6 +23,7 @@ const DIR = ".specs-inferno/intents/alpha";
 const X = "the page shows the total in cents";
 const EDITABLE = [...A_EDITABLE, "checks/a2.expect", "src/notice.html", "checks/notice.test.cjs"];
 const COPY = "Gift cards never expire at all.";
+const CENTS = "Every total is shown in cents.";
 const PIN = `pins:\n  - criterion: 2\n    says: a2 reads two\n    file: src/notice.html\n    test: checks/notice.test.cjs\n    text: "${COPY}"\n`;
 const FINDING = "findings:\n  - criterion: a-one:1\n    file: src/a.ts\n    line: 1\n    evidence: read it\n    fix: test it\n    severity: minor\n    owner: a-one\n";
 const shown = (result) => result.out + result.err;
@@ -60,6 +61,12 @@ test("words that are the whole of one criterion name that one, and an entry with
   assert.deepEqual(gaps([X, A], { mutants: [entry(1, undefined)] }), owes([2, A]), "a released flow's entry");
 });
 
+test("two entries may be one mutant only while the words of one open the other's, or one repeats none", () => {
+  for (const [one, other, expected] of [["a2 reads", "a2 reads two", true], ["a2 reads two", "a2 reads two", true], [undefined, "a2 reads", true], ["a2 reads", "a reads", false]]) {
+    assert.deepEqual([agree({ says: one }, { says: other }), agree({ says: other }, { says: one })], [expected, expected], `${one}, ${other}`);
+  }
+});
+
 test("a pin and an entry of the intent review that repeat their words count the same way", () => {
   assert.deepEqual(gaps([X, A], { mutants: [], pins: [entry(1, four(A))] }), owes([1, X]));
   const named = (n, says) => ({ ...entry(n, says), criterion: n });
@@ -71,7 +78,11 @@ test("a pin and an entry of the intent review that repeat their words count the 
 
 /** The intent worktree with a-one's criteria and copy, its scan collected, and a-one's first review `body` recorded over `dirty`. */
 function reviewed(body, dirty = {}) {
-  const fixture = mutantRepo({ files: { "src/notice.html": `<p>${COPY}</p>\n`, "checks/notice.test.cjs": `says("${COPY}");\n` } });
+  const fixture = mutantRepo({ files: {
+    "src/notice.html": `<p>${COPY}</p>\n<p>${CENTS}</p>\n`, "checks/notice.test.cjs": `says("${COPY}");\nsays("${CENTS}");\n`,
+    "checks/moved.expect": "src/notice.html a2 = 2\n",
+    "checks/again.expect": "src/a.ts a2 = 2\n",
+  } });
   const tree = worktree(fixture, INTENT_TREE);
   write(tree, SPEC, itemSpec("a-one", A_ONE, EDITABLE));
   write(tree, `${DIR}/scan.yaml`, "lines: []\n");
@@ -174,6 +185,89 @@ test("a survivor the reviewer gives another test under its recorded number runs 
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual(runs(fixture), ["checks/a2.expect"]);
   assert.deepEqual(numbers(doc(tree, REVIEW).mutants), [["1", "a reads one", "yes"], ["3", "a2 reads two", "yes"]]);
+});
+
+const words = (list) => (list || []).map((entry) => [entry.criterion, entry.says]);
+const withdrawnLines = (result) => result.out.split("\n").filter((line) => /is withdrawn/.test(line));
+
+test("a mutant an item's delta review withdrew stays withdrawn when the spec moves its criterion, and names no neighbour", () => {
+  const { fixture, tree } = reviewed(withMutants(CAUGHT_ONE, SURVIVES_TWO));
+  // The survivor's criterion moves first: its copy as recorded, its words left out, still names it.
+  respelled(tree, [A_ONE[0], X, A_ONE[1]]);
+  const copy = SURVIVES_TWO.replace("    says: a2 reads two\n", "");
+  const first = delta(fixture, tree, `withdrawn:\n${copy}    reason: a mistake\n`);
+  assert.equal(first.code, 0, shown(first));
+  assert.deepEqual(words(doc(tree, REVIEW).withdrawn), [["3", "a2 reads two"]]);
+  const owed = (n) => [`MUTANT ${n} (src/a.ts:2, find "a2 = 2") is withdrawn; the intent review owes criterion ${n} a caught mutant or a checked pin`];
+  assert.deepEqual(withdrawnLines(first), owed(3));
+
+  respelled(tree, [A_ONE[0], X, "the notes read docs", A_ONE[1]]);
+  const repeated = SURVIVES_TWO.replace("criterion: 2", "criterion: 4");
+  const moved = delta(fixture, tree, `withdrawn:\n${repeated}    reason: a mistake\n`);
+  assert.equal(moved.code, 0, shown(moved));
+  assert.deepEqual(words(doc(tree, REVIEW).withdrawn), [["4", "a2 reads two"]]);
+  assert.deepEqual(withdrawnLines(moved), owed(4));
+
+  // The same mistake for a new criterion at the withdrawn one's recorded number is another mutant.
+  respelled(tree, [A_ONE[0], X, "the notes read docs", "the count reads a2", A_ONE[1]]);
+  const other = SURVIVES_TWO.replace("criterion: 2\n    says: a2 reads two\n", "criterion: 4\n    says: the count reads a2\n");
+  assert.deepEqual(runs(fixture), [], "it never runs again");
+  const neighbour = delta(fixture, tree, `mutants:\n${other}`, "export const a2 = 2; // the count");
+  assert.equal(neighbour.code, 2, shown(neighbour));
+  assert.deepEqual(runs(fixture), ["checks/two.expect"]);
+  assert.deepEqual(numbers(doc(tree, REVIEW).mutants), [["1", "a reads one", "yes"], ["4", "the count reads a2", "no"]]);
+  assert.deepEqual(words(doc(tree, REVIEW).withdrawn), [["5", "a2 reads two"]]);
+});
+
+test("a withdrawn mutant whose words open no criterion any more is owed at no number", () => {
+  const { fixture, tree } = reviewed(withMutants(CAUGHT_ONE, SURVIVES_TWO));
+  assert.equal(delta(fixture, tree, `withdrawn:\n${SURVIVES_TWO}    reason: a mistake\n`).code, 0);
+  respelled(tree, [A_ONE[0], X]);
+
+  const result = delta(fixture, tree);
+
+  assert.equal(result.code, 0, shown(result));
+  assert.deepEqual(withdrawnLines(result), []);
+  assert.deepEqual(words(doc(tree, REVIEW).withdrawn), [["2", "a2 reads two"]], "it stays as recorded");
+});
+
+test("an entry an item's delta review gave another test keeps its words and its first test through every move of its criterion", () => {
+  const { fixture, tree } = reviewed(withMutants(CAUGHT_ONE, SURVIVES_TWO));
+  respelled(tree, [A_ONE[0], X, A_ONE[1]]);
+  // The correction moved the line into another file, so the copy names that file and, still, the recorded number.
+  write(tree, "src/notice.html", `<p>${COPY}</p>\nexport const a2 = 2;\n`);
+  const copy = SURVIVES_TWO.replace("file: src/a.ts", "file: src/notice.html").replace("checks/two.expect", "checks/moved.expect");
+  const first = delta(fixture, tree, `mutants:\n${copy}`, "");
+  assert.equal(first.code, 0, shown(first));
+  assert.deepEqual(runs(fixture), ["checks/moved.expect"]);
+  const held = () => doc(tree, REVIEW).mutants.map((one) => [one.criterion, one.says, one.file, one.caught, one.was]);
+  const two = (n) => [n, "a2 reads two", "src/notice.html", "yes", "node checks/has.cjs checks/two.expect ../runs.log"];
+  assert.deepEqual(held()[1], two("3"));
+
+  respelled(tree, A_ONE);
+  const again = delta(fixture, tree, "", "");
+  assert.equal(again.code, 0, shown(again));
+  assert.deepEqual(runs(fixture), [], "it is carried, never run again");
+  assert.deepEqual(held()[1], two("2"));
+});
+
+test("a mutant a delta review adds on its correction's line names the spec as it stands, whatever a recorded one was numbered", () => {
+  const moved = [[A_ONE[0], X, A_ONE[1]], "3"];
+  const gone = [[A_ONE[0], X], "2"];
+  for (const [[criteria, kept], expect, line] of [[moved, "a2", 2], [gone, "a2", 2], [gone, "again", 2], [gone, "again", 1]]) {
+    const { fixture, tree } = reviewed(withMutants(CAUGHT_ONE, STRONG_TWO));
+    respelled(tree, criteria);
+    // The mistake recorded for criterion 2, with its test or another, now for the criterion at that number.
+    const added = STRONG_TWO.replace("says: a2 reads two", "says: the page shows the total").replace("line: 2", `line: ${line}`).replace("checks/a2", `checks/${expect}`);
+    const result = delta(fixture, tree, `mutants:\n${added}`, "export const a2 = 2; // in cents");
+
+    assert.equal(result.code, 0, shown(result));
+    assert.deepEqual(runs(fixture), [`checks/${expect}.expect`], kept);
+    assert.deepEqual(numbers(doc(tree, REVIEW).mutants), [["1", "a reads one", "yes"], [kept, "a2 reads two", "yes"], ["2", "the page shows the total", "yes"]]);
+    const closed = intentReview(fixture, tree, "verdict: clean\n");
+    assert.equal(closed.code, 0, shown(closed));
+    assert.deepEqual(runs(fixture), []);
+  }
 });
 
 test("a proposal still owed runs under the number its words open, once, and the intent review's own entries follow a later change", () => {
@@ -346,6 +440,22 @@ test("a pin of the intent review that repeats its words is carried under the num
 
   assert.equal(next.code, 0, shown(next));
   assert.deepEqual(doc(tree, INTENT_REVIEW).pins.map((pin) => [pin.criterion, pin.says]), [["a-one:3", "a2 reads two"]]);
+});
+
+test("a pin the intent review writes for the criterion now at a recorded pin's number is another pin", () => {
+  const pin = PIN.replace("criterion: 2\n    says: a2 reads two\n", "criterion: a-one:2\n");
+  // On other copy it needs no words; on the same copy its words tell it from the recorded one.
+  for (const [added, text] of [[pin.replace(COPY, CENTS), CENTS], [pin.replace("a-one:2\n", "a-one:2\n    says: the page shows the total\n"), COPY]]) {
+    const { fixture, tree } = reviewed(withMutants(CAUGHT_ONE));
+    assert.equal(intentReview(fixture, tree, `verdict: clean\n${pin}`).code, 0);
+    respelled(tree, [A_ONE[0], X, A_ONE[1]]);
+    touch(tree);
+
+    const next = intentReview(fixture, tree, `verdict: clean\n${added}`);
+
+    assert.equal(next.code, 0, shown(next));
+    assert.deepEqual(doc(tree, INTENT_REVIEW).pins.map((one) => [one.criterion, one.text]), [["a-one:2", text], ["a-one:3", COPY]]);
+  }
 });
 
 test("the line of an entry that holds no criterion names only what nothing else holds", () => {

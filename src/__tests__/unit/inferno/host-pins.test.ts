@@ -111,9 +111,9 @@ describe('the rules a host pins in the flow text', () => {
   });
 
   it('the planner launcher names the oracle agent the route prints on each host', () => {
-    const { routes } = require(path.join(SCRIPTS, 'run-oracle-route.cjs'));
-    const claude = routes({}).normal.agent;
-    const codex = routes({ host: 'codex' }).normal.agent;
+    const { oracleRoute } = require(path.join(SCRIPTS, 'run-oracle-route.cjs'));
+    const claude = oracleRoute({}).agent;
+    const codex = oracleRoute({ host: 'codex' }).agent;
     expect([claude, codex]).toEqual(['specsmd-inferno-oracle', 'specsmd_inferno_oracle']);
     const oracle = section(read('claude/commands/inferno-planner.md'), '2. The `oracle:` paragraphs');
     expect(oracle).toContain(`Spawn the agent it prints, \`${claude}\` for a Claude builder and \`${codex}\` for a Codex one`);

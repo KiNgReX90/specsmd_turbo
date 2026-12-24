@@ -43,17 +43,36 @@ function intentOf(branch) {
 }
 
 /**
+ * Refuse `what`, a step on an item of `intentId`, in a tree that is not the intent's while that one stands:
+ * a dispatch folder is one tree's own and an item's proof is the repository's, so a step in another tree
+ * reads no grant of the item and writes what the intent's tree then reads as stale, or never reads. The
+ * intent's tree is the one on its run branch, by the branch's whole name. Where none stands, as for a
+ * host that builds in its primary checkout, nothing is refused.
+ */
+function refuseOtherTree(tree, intentId, what, why) {
+  const real = (dir) => fs.realpathSync(dir);
+  const own = worktreeEntries(tree).filter((entry) => intentOf(entry.branch) === intentId && fs.existsSync(entry.path));
+  if (own.length === 0 || own.some((entry) => real(entry.path) === real(tree))) return;
+  throw new lib.RunError(`${what}: ${intentId}'s tree is ${own[0].path} (${own[0].branch}), which holds its dispatch records and the proof ` +
+    `its review reads; ${why}. Run it with --tree ${own[0].path}`, 'INTENT_TREE');
+}
+
+/** `refuseOtherTree` for a step that writes a dispatch record into the folder of `tree`. */
+const refuseOtherRecord = (tree, intentId, what) => refuseOtherTree(tree, intentId, what, `a record written in ${tree} is one that tree never reads`);
+
+/**
  * Intent worktrees a finished run left standing: the branch is reachable from the base, so
  * everything in it shipped, and the ledger no longer has the intent in progress. A tree that
- * is in progress is a run or a recovery, never a leftover, whatever the base holds.
+ * is in progress is a run or a recovery, never a leftover, whatever the base holds. `baseOf` gives
+ * the refs of an intent's own base, by its id.
  */
-function leftoverWorktrees(root, ledger, base) {
+function leftoverWorktrees(root, ledger, baseOf) {
   const live = new Set(ledger.intents.filter((intent) => intent.status === 'in_progress').map((intent) => intent.id));
   const out = [];
   for (const entry of worktreeEntries(root)) {
     const id = intentOf(entry.branch);
     if (!id || live.has(id) || path.resolve(entry.path) === path.resolve(root)) continue;
-    if (lib.git(root, ['merge-base', '--is-ancestor', entry.branch, base], { tolerate: true }) === null) continue;
+    if (!baseOf(id).some((ref) => lib.git(root, ['merge-base', '--is-ancestor', entry.branch, ref], { tolerate: true }) !== null)) continue;
     out.push({ id, path: entry.path, branch: entry.branch });
   }
   return out;
@@ -135,4 +154,4 @@ function bootstrap(tree, intentId, commands, options) {
   return { ok: true, results };
 }
 
-module.exports = { bootstrap, bootstrapPath, branchesFor, intentOf, leftoverWorktrees, worktreeEntries, worktreeFor };
+module.exports = { bootstrap, bootstrapPath, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, refuseOtherTree, worktreeEntries, worktreeFor };

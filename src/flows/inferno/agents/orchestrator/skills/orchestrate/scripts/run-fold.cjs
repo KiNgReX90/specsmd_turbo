@@ -200,25 +200,44 @@ function changesOf(tree, from, to) {
 }
 
 /**
+ * Git's own merge of `tip` into `ours`, as a function that tells whether it left `file` as `entry`
+ * (`[mode, id]`) or in conflict. Nothing is, with a git that has no `merge-tree --write-tree`.
+ */
+function mergeOf(tree, ours, tip) {
+  const result = spawnSync('git', ['merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', ours, tip],
+    { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (result.status !== 0 && result.status !== 1) return () => false;
+  const [merged, ...conflicts] = result.stdout.split('\0').filter(Boolean);
+  return (file, [mode, id]) => {
+    if (conflicts.includes(file)) return true;
+    const [was, , left] = (lib.git(tree, ['ls-tree', merged, '--', file], { tolerate: true }) || '').split(/\s/);
+    return was ? was === mode && left === id : /^0+$/.test(mode);
+  };
+}
+
+/**
  * Whether a fold of `base` made the change of a path between two snapshots, as a function of the
  * two and the path. What the earlier one holds moves along the first-parent line between their
  * heads only at a commit that takes the base in (`foldRanges` up to that commit, merged or
- * fast-forwarded), and only at a path the base's range changed. That commit's bytes are read as
- * they stand, so a conflict resolved by hand is the fold's. An edit a fold makes to a path the base
- * did not change, any other commit's change, and a change after the last fold are not the fold's.
+ * fast-forwarded), and only at a path the base's range changed, or one git's own merge carries the
+ * base's change into, a file the intent moved. That commit's bytes are read as they stand, so a
+ * conflict resolved by hand is the fold's. An edit a fold makes to any other path, any other
+ * commit's change, and a change after the last fold are not the fold's.
  */
 function foldReader(tree, base) {
   const known = new Map();
   const steps = (from, to) => {
     if (foldRanges(tree, from, base, to).length === 0) return [];
     return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', `${from}..${to}`])
-      .map((commit) => ({ commit, changes: changesOf(tree, `${commit}^`, commit), taken: null }));
+      .map((commit) => ({ commit, changes: changesOf(tree, `${commit}^`, commit), taken: null, merges: null }));
   };
   // Read at the first path that asks: a commit whose paths nobody asks for costs one diff.
   const takes = (step, file) => {
-    step.taken = step.taken || new Set(foldRanges(tree, `${step.commit}^`, base, step.commit)
-      .flatMap(({ held, tip }) => [...changesOf(tree, held, tip).keys()]));
-    return step.taken.has(file);
+    const ranges = step.taken && step.merges ? [] : foldRanges(tree, `${step.commit}^`, base, step.commit);
+    step.taken = step.taken || new Set(ranges.flatMap(({ held, tip }) => [...changesOf(tree, held, tip).keys()]));
+    if (step.taken.has(file)) return true;
+    step.merges = step.merges || ranges.map(({ tip }) => mergeOf(tree, `${step.commit}^`, tip));
+    return step.merges.some((left) => left(file, step.changes.get(file).is));
   };
   return (before, after, file) => {
     const [from, to] = [before.head_sha, after.head_sha];
@@ -236,4 +255,4 @@ function foldReader(tree, base) {
   };
 }
 
-module.exports = { baseLines, carried, foldRanges, foldReader, foldedAlone, heldAt, hunksOf };
+module.exports = { baseLines, carried, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf };

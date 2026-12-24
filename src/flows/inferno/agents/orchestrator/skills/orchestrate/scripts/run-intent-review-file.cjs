@@ -26,8 +26,14 @@ const { briefMarks, criterionId } = require('./run-after-ship.cjs');
 const { held } = require('./run-criterion-proofs.cjs');
 
 const INTENT_KEYS = ['verdict', 'criteria', 'findings', 'scanner', 'mutants', 'pins', 'moved', 'withdrawn', 'deferred'];
-/** An intent review also records the hash that leaves out the kb the base synced (review.outside). */
-const INTENT_RECORDED = [...RECORDED_KEYS, 'tree_outside'];
+/**
+ * An intent review also records the hash that leaves out the kb the base synced (review.outside), and, when it
+ * was given a `--base` that the intent's own base does not hold yet, the commit of that base it read from.
+ */
+const INTENT_RECORDED = [
+  ...RECORDED_KEYS, 'tree_outside',
+  'base_commit',
+];
 const CRITERION_KEYS = ['criterion', 'proof', 'where'];
 const PROOFS = ['test', 'code', 'external', 'after_ship'];
 /** The proofs that name an evidence path: external, which the merge waits for, and after_ship, which the ship lists as owed. */
@@ -93,8 +99,9 @@ function scannerOf(rel, doc, scanIds) {
  * `proofs` holds what each item owes in mutants or pins (run-mutant-coverage.cjs itemProofs). A
  * pin's text is checked against the tree when the review is recorded (run-review-mutants.cjs).
  * `config` is the one the call runs with, which an external proof's binding reads; no check runs here.
+ * `whole` is true for a review dispatched over the whole intent: it is no delta, whatever is on record.
  */
-function parseIntentReview(tree, rel, { recorded, items, scanIds, proofs = [], config }) {
+function parseIntentReview(tree, rel, { recorded, items, scanIds, proofs = [], config, whole = false }) {
   const doc = readDoc(tree, rel);
   if (!isMap(doc)) throw bad(rel, `an intent review is a map of ${INTENT_KEYS.join(', ')}`);
   // A recorded file sent back and edited in place keeps the runner's keys, which its record writes anew (run-review-file.cjs).
@@ -113,7 +120,7 @@ function parseIntentReview(tree, rel, { recorded, items, scanIds, proofs = [], c
     }
   }
   // A delta review being recorded reads the fix and nothing else (run-review-delta.cjs).
-  const delta = recorded ? null : deltaProblem(tree, rel, findings, SAME_INTENT);
+  const delta = recorded || whole ? null : deltaProblem(tree, rel, findings, SAME_INTENT);
   if (delta) throw bad(rel, delta);
   const scanner = scannerOf(rel, doc, scanIds);
   const pins = pinsOf(rel, doc);
@@ -128,6 +135,7 @@ function parseIntentReview(tree, rel, { recorded, items, scanIds, proofs = [], c
     tree: typeof doc.tree === 'string' ? doc.tree : null,
     tree_outside: typeof doc.tree_outside === 'string' ? doc.tree_outside : null,
     commit: typeof doc.commit === 'string' ? doc.commit : null,
+    base_commit: typeof doc.base_commit === 'string' ? doc.base_commit : null,
     reviewer: recorded ? recordedReviewer(doc) : null,
   };
 }

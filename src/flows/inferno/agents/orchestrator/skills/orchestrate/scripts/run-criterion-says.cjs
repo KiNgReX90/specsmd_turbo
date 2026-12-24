@@ -36,6 +36,13 @@ function wordsOf(text) {
 /** Whether the words `criterion` opens with are `said`. */
 const opens = (criterion, said) => said.length <= criterion.length && said.every((word, index) => criterion[index] === word);
 
+/** Whether the words two entries repeat may be of one criterion: those of one open the other's, or one repeats none. */
+function agree(a, b) {
+  if (a.says === undefined || b.says === undefined) return true;
+  const [one, other] = [wordsOf(a.says), wordsOf(b.says)];
+  return opens(one, other) || opens(other, one);
+}
+
 /** The words of each criterion of a list, read once per list: every entry of a review is held against all of them. */
 const spoken = new WeakMap();
 function wordsIn(criteria) {
@@ -114,4 +121,4 @@ function saysProblem(itemId, criteria, n, says) {
 const NO_SAYS = 'has no says: repeat the opening words of the criterion it names, as the dispatch shows them beside its number, ' +
   'so a number counted wrong is caught';
 
-module.exports = { NO_SAYS, SAYS_MIN, criteriaLines, opened, opening, renamed, saysProblem, wordsOf };
+module.exports = { NO_SAYS, SAYS_MIN, agree, criteriaLines, opened, opening, renamed, saysProblem, wordsOf };

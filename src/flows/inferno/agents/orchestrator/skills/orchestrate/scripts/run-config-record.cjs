@@ -25,6 +25,7 @@ const lib = require('./run-lib.cjs');
 const { branchDir } = require('./run-state-dir.cjs');
 const { LANES } = require('./run-lane-config.cjs');
 const { intentOf, worktreeFor } = require('./run-worktrees.cjs');
+const { onTheirBases } = require('./run-base.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 
 const VERSION = 1;
@@ -107,7 +108,8 @@ function target(command, args, options) {
     if (open) return { tree: root, branch: open.branch };
     let intent = null;
     try {
-      intent = lib.findIntent(lib.readLedger(root), args[0]);
+      // The claim of an intent on another base than the primary stands on is in that base's ledger (run-base.cjs).
+      [intent] = onTheirBases(root, lib.readConfig(root), [lib.findIntent(lib.readLedger(root), args[0])]);
     } catch {
       return null; // the step refuses an unknown intent itself
     }

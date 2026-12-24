@@ -2,9 +2,10 @@
 
 /**
  * Test fixtures for the smoke and Windows lanes: a throwaway host repo on an intent branch whose
- * lanes are stub commands, `node lane.cjs <name> <exit code | wait | movewait | redwait | file | verdicts>`.
+ * lanes are stub commands, `node lane.cjs <name> <exit code | wait | movewait | redwait[code] | file | verdicts>`.
  * `wait` holds until the release file exists, `movewait` then writes an in-scope file, `redwait`
- * first prints a product red class line and then holds like `wait`, `file` exits
+ * first prints a product red class line and then holds like `wait`, and with a code behind it, as
+ * `redwait10`, exits with that code instead of 0, `file` exits
  * with the code written to the code file outside the tree, and `verdicts` copies the verdicts-next
  * file outside the tree to the verdicts file beside it and exits 10. Every lane run appends its name and
  * INFERNO_GATE_CONFIG to the lane-env file outside the tree. The finalize stub `node proof.cjs hold`
@@ -17,7 +18,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+const { execFileSync, spawn, spawnSync } = require('node:child_process');
 
 const RUN = path.join(__dirname, 'run.cjs');
 const { tempDir } = require('./test-temp.cjs');
@@ -117,7 +118,10 @@ function fixture(t, source = config()) {
   const dir = tempDir('inferno-lanes-');
   // The host and every worktree a test adds to it (detachedTree), each of whose jobs is stopped.
   const trees = [path.join(dir, 'app')];
+  // Every call `begin` started beside the test, so a test that fails under one leaves none running.
+  const begun = [];
   t.after(() => {
+    for (const child of begun) if (child.exitCode === null) child.kill('SIGKILL');
     writeFile(path.join(dir, 'release'), '');
     for (const at of trees) stopJobs(path.join(dir, 'cache'), at);
     // A job that was just stopped may have a last file on its way.
@@ -133,7 +137,7 @@ function fixture(t, source = config()) {
   write(tree, 'src/input.txt', 'one\n');
   write(tree, 'docs/readme.txt', 'one\n');
   const code = path.join(dir, 'code');
-  write(tree, DEFAULT, source.replace(/ (wait|movewait|redwait)\n/g, ` $1 ${release}\n`).replace(/ file\n/g, ` file ${code}\n`));
+  write(tree, DEFAULT, source.replace(/ (wait|movewait|redwait\d*)\n/g, ` $1 ${release}\n`).replace(/ file\n/g, ` file ${code}\n`));
   write(tree, 'proof.cjs', `const fs = require('node:fs');
 fs.appendFileSync('.runs', process.argv[2] + '\\n');
 if (process.argv[2] === 'red') process.exit(1);
@@ -143,15 +147,15 @@ while (process.argv[2] === 'hold' && !fs.existsSync('../release')) Atomics.wait(
 const [name, code, release] = process.argv.slice(2);
 fs.appendFileSync('.lane-runs', name + '\\n');
 fs.appendFileSync('../lane-env', name + ' ' + (process.env.INFERNO_GATE_CONFIG || '') + '\\n');
-if (code === 'redwait') console.log('PRODUCT RED demo: red on the branch');
+if (code.startsWith('redwait')) console.log('PRODUCT RED demo: red on the branch');
 if (code === 'verdicts') {
   fs.copyFileSync('../verdicts-next.json', '../verdicts.json');
   process.exit(10);
 }
-if (code === 'wait' || code === 'movewait' || code === 'redwait') {
+if (code === 'wait' || code === 'movewait' || code.startsWith('redwait')) {
   while (!fs.existsSync(release) && fs.existsSync('lane.cjs')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   if (code === 'movewait') fs.writeFileSync('src/moved.txt', 'moved\\n');
-  process.exit(0);
+  process.exit(Number(code.replace(/^\\D+/, '')));
 }
 process.exit(Number(code === 'file' ? fs.readFileSync(release, 'utf8') : code));
 `);
@@ -167,7 +171,7 @@ process.exit(code);
   commit(tree, 'fixture');
   git(tree, 'checkout', '-qb', BRANCH);
   return {
-    tree, trees, release, code, cache: path.join(dir, 'cache'), checkEnv: path.join(dir, 'check-env'), laneEnv: path.join(dir, 'lane-env'),
+    tree, trees, begun, release, code, cache: path.join(dir, 'cache'), checkEnv: path.join(dir, 'check-env'), laneEnv: path.join(dir, 'lane-env'),
     next: path.join(dir, 'verdicts-next.json'), verdicts: path.join(dir, 'verdicts.json'),
   };
 }
@@ -188,6 +192,18 @@ function run(f, ...args) {
     cwd: f.tree, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: f.cache },
   });
   return { code: result.status, out: result.stdout, err: result.stderr };
+}
+
+/** The same call beside the test, for one that acts while it runs: resolves to what `run` returns once it ends. */
+function begin(f, args, env = {}) {
+  const child = spawn(process.execPath, [RUN, ...args], {
+    cwd: f.tree, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: f.cache, ...env },
+  });
+  f.begun.push(child);
+  const said = { out: '', err: '' };
+  child.stdout.setEncoding('utf8').on('data', (text) => { said.out += text; });
+  child.stderr.setEncoding('utf8').on('data', (text) => { said.err += text; });
+  return new Promise((resolve) => { child.on('close', (code) => resolve({ code, ...said })); });
 }
 
 function passed(result) {
@@ -254,6 +270,6 @@ function cacheOf(f) {
 }
 
 module.exports = {
-  BRANCH, acceptLine, cacheOf, commit, config, detachedFolder, detachedTree, fixture, gated, git, harnessFix, laneRuns, nextVerdicts, passed, red,
+  BRANCH, acceptLine, begin, cacheOf, commit, config, detachedFolder, detachedTree, fixture, gated, git, harnessFix, laneRuns, nextVerdicts, passed, red,
   run, touch, whole, withVerdicts, write,
 };

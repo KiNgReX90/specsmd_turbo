@@ -113,7 +113,7 @@ test('a granted file the accept does not report is in the proof verify-item writ
   assert.equal(f.call('grant', dispatch, '--path', GUARD, '--tree', f.root).code, 0);
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write(GUARD, 'module.exports = true;\n');
-  f.accepted(dispatch, ['a.cjs']);
+  f.acceptedPast(dispatch, ['a.cjs']);
   assert.equal(f.verify('a').code, 0);
   f.land('a.cjs', GUARD);
 
@@ -154,7 +154,7 @@ test('a batch proof reads each item\'s grants: a granted file of one item commit
   assert.equal(state(f, 'b'), 'stale');
   const stale = review(f, 'b');
   assert.equal(stale.code, 3, stale.out);
-  assert.match(stale.out, new RegExp(`^then run\\.cjs verify-item --items a,b --tree ${f.root}, then run\\.cjs review --item b --tree `, 'm'));
+  assert.match(stale.out, new RegExp(`^then run\\.cjs verify-item --items a,b --detach --tree ${f.root}, then node \\S+/run\\.cjs verify-item --items a,b --wait --tree ${f.root}, then run\\.cjs review --item b --tree `, 'm'));
 });
 
 test('a batch proof gives each item its own granted file: the grant of one item is under its paths, not the other\'s', (t) => {

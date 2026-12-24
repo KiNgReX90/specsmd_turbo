@@ -158,3 +158,32 @@ test("a mutant a killed mutate left behind is restored before the gate's dirty c
   assert.match(result.out, /restored src\/a\.ts from an interrupted mutate/);
   assert.equal(fs.readFileSync(path.join(tree, "src/a.ts"), "utf8"), "export const a = 3;\n");
 });
+
+test("a Case-words line in a commit after the one the intent review read makes that review owed again, over that range", () => {
+  const { fixture, tree } = opened();
+  const claim = (dir, id) => git(dir, ["commit", "-q", "--allow-empty", "-m", "the answer", "-m", `Case-words: ${id} "Skip it"`]);
+  claim(tree, "TC-101");
+  intentReviewed(tree);
+  assert.equal(gate(fixture, tree).code, 0, "a line the review read owes nothing");
+
+  // Another landing's line comes in with the fold, and its own reviewer read it.
+  claim(fixture.root, "TC-7");
+  assert.equal(gate(fixture, tree).code, 0, "a line the base holds owes nothing");
+
+  const read = git(tree, ["rev-parse", "HEAD"]);
+  intentReviewed(tree);
+  claim(tree, "TC-138");
+  const red = gate(fixture, tree);
+  assert.equal(red.code, 3, red.out + red.err);
+  assert.match(red.out, /^intent review owed: a Case-words line came after the commit the review read, /m);
+  assert.ok(JSON.parse(green(fixture, tree).out).owed.includes("review"));
+
+  const sent = run(fixture, ["review", "--tree", tree]);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  assert.match(sent.out, new RegExp(`^ {2}range ${read.slice(0, 7)}[0-9a-f]*\\.\\.`, "m"));
+  assert.match(sent.out, /^ {2}case-words TC-138 "Skip it": claims this case names nothing the range removed; /m);
+  assert.doesNotMatch(sent.out, /TC-101|TC-7/);
+
+  intentReviewed(tree);
+  assert.equal(gate(fixture, tree).code, 0, "read once, it owes nothing more");
+});

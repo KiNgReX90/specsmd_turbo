@@ -28,6 +28,7 @@ const slot = require('./run-slot.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const intermittent = require('./run-lanes-intermittent.cjs');
 const fix = require('./run-lanes-fix.cjs');
+const { foundLines, redReader } = require('./run-lane-log.cjs');
 const { gateStartCall, gateWaitCall, laneAcceptCall, laneIntermittentCall } = require('./run-call.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 
@@ -38,6 +39,9 @@ const PRODUCT_RED = 10;
 const UNBOUNDED_EXIT = 3;
 /** run.cjs prints at most this many human lines. */
 const MAX_LINES = 30;
+/** gate --wait looks twice a second for this long, then at the queue's pace, so a long wait costs next to nothing. */
+const BRISK_MS = 10000;
+const BRISK_POLL_MS = 500;
 
 /**
  * A lane's proof is keyed like a finalize command's, by its command, its config and its own scope.
@@ -64,6 +68,8 @@ function writeRecord(file, record) {
 
 /** The accepted instrument red that holds for this proof of `lane`, or null (run-lanes-fix.cjs). */
 const readAccepted = (tree, lane, config, proof) => fix.readAccepted(tree, lane.name, proof, laneInputs(lane, config).scope);
+
+const short = (sha) => sha.slice(0, 7);
 
 const heldLines = (name, record) => record.tests.map((test) => `ACCEPTED lane ${name} intermittent: ${test}`);
 
@@ -159,32 +165,28 @@ function laneNow(options) {
 /**
  * The first line of a running lane's log that matches the lane's `red_line`, or null. Only the
  * run file of this job counts: one stamped before the job started belongs to an earlier run.
+ * `read` is the wait's own reader of that lane's log, which goes on from its last pass.
  */
-function redLine(tree, lane, job) {
+function redLine(tree, lane, job, read) {
   if (!lane || !lane.red_line) return null;
   const run = jobs.readJson(jobs.jobPaths(tree, lane.name).run);
   if (!run || typeof run.log !== 'string' || !(Date.parse(run.started) >= Date.parse(job.started))) return null;
-  let text;
-  try {
-    text = fs.readFileSync(run.log, 'utf8');
-  } catch (error) {
-    return null;
-  }
-  const pattern = new RegExp(lane.red_line);
-  const line = text.split(/\r?\n/).find((entry) => pattern.test(entry));
-  return line === undefined ? null : { log: run.log, line };
+  const line = read(run.log, lane.red_line);
+  return line === null ? null : { log: run.log, line };
 }
 
 /** One lane job as it stands: running, running with a red line, its result, or a process that died without one. */
-function laneState(tree, name, config) {
+function laneState(tree, name, config, read) {
   const paths = jobs.jobPaths(tree, name);
   const job = jobs.readJson(paths.job);
   if (jobs.alive(job)) {
-    const red = redLine(tree, configuredLanes(config).find((entry) => entry.name === name), job);
+    const red = redLine(tree, configuredLanes(config).find((entry) => entry.name === name), job, read);
     // A red line speaks for the head the lane walks. Once a commit lands after it, the lane reads
-    // running, so the wait blocks on it until its result decides instead of exiting 2 on every call.
+    // running, so the wait blocks on it until its result decides instead of exiting 2 on every call,
+    // and the line shows as the walked head's.
     const walked = () => typeof job.head !== 'string' || !job.head || lib.git(tree, ['rev-parse', 'HEAD']) === job.head;
     if (red && walked()) return { lane: name, state: 'running-red', pid: job.pid, log: red.log, line: red.line };
+    if (red) return { lane: name, state: 'running', pid: job.pid, log: red.log, line: red.line, head: job.head };
     return { lane: name, state: 'running', pid: job.pid, log: paths.log };
   }
   const result = jobs.readJson(paths.result);
@@ -213,17 +215,31 @@ function productRed(tree, selected, config, entry) {
   return { verdict: 'unbounded', out: [...out, `the lane proved every red intermittent: ${laneIntermittentCall(entry.lane, tree, read.tests)}`] };
 }
 
+/**
+ * A lane the code moved under owes its walk again, whatever it ended as, and is never owed an accept
+ * for a tree it did not walk. What it found still stands for the head it walked, so a walk that did
+ * not exit 0 prints its red lines and the end of its log there.
+ */
+function movedLane(config, entry) {
+  const written = Array.isArray(entry.written) && entry.written.length > 0 ? ` (${namePaths(entry.written)})` : '';
+  const out = [`RED lane ${entry.lane}: the code changed while the lane ran${written}. Re-run the gate.`, ...(entry.rewrite ? [entry.rewrite] : [])];
+  if (entry.code === 0) return { verdict: 'red', out: [...out, `the walk exited 0 -> ${entry.log}`] };
+  const lane = configuredLanes(config).find((candidate) => candidate.name === entry.lane) || {};
+  const walked = entry.head ? ` at ${short(entry.head)}, the head it walked` : '';
+  return { verdict: 'red', out: [...out, `RED lane ${entry.lane}${walked} (exit ${entry.code}); the gate walks again for HEAD -> ${entry.log}`, ...foundLines(entry.log, lane.red_line)] };
+}
+
 /** The lines for a lane, and whether it holds (green or bounded), fails (2) or is unbounded. */
 function describeLane(tree, selected, config, entry) {
-  if (entry.state === 'running') return { verdict: 'running', out: [`${entry.lane} lane still running pid ${entry.pid}, log ${entry.log}`] };
+  if (entry.state === 'running') {
+    const at = entry.line === undefined ? `, log ${entry.log}` : `; red at the walked head ${short(entry.head)}: ${entry.line} -> ${entry.log}`;
+    return { verdict: 'running', out: [`${entry.lane} lane still running pid ${entry.pid}${at}`] };
+  }
   // The lane walks on and writes its result as today; its red line only ends the wait sooner.
   if (entry.state === 'running-red') return { verdict: 'red', out: [`RED lane ${entry.lane} while it walks: ${entry.line} -> ${entry.log}`] };
   if (entry.state === 'green') return { verdict: 'hold', out: [`GREEN lane ${entry.lane} ${entry.seconds}s`] };
   if (entry.state === 'product-red') return productRed(tree, selected, config, entry);
-  if (entry.state === 'moved') {
-    const written = Array.isArray(entry.written) && entry.written.length > 0 ? ` (${namePaths(entry.written)})` : '';
-    return { verdict: 'red', out: [`RED lane ${entry.lane}: the code changed while the lane ran${written}. Re-run the gate.`, ...(entry.rewrite ? [entry.rewrite] : [])] };
-  }
+  if (entry.state === 'moved') return movedLane(config, entry);
   if (entry.state === 'died') return { verdict: 'red', out: [`lane ${entry.lane} process ${entry.pid} ended without a result -> ${entry.log}`, ...lib.tail(entry.log, 5)] };
   const lane = laneOf(config, entry.lane, selected);
   const accepted = readAccepted(tree, lane, config, laneProof(tree, selected, lane, config));
@@ -235,6 +251,35 @@ function describeLane(tree, selected, config, entry) {
 }
 
 /**
+ * Each lane's state and verdict, pass after pass of one wait. A lane's result does not change once it
+ * is written, while its proof key costs a hash of the tree, so an ended lane is judged when it ends
+ * and that verdict is kept by its run. An accept or a commit since can still turn it, so a pass that
+ * answers calls `again`, which judges every kept verdict afresh.
+ */
+function laneWatch(tree, selected, config, names) {
+  const kept = new Map();
+  const readers = new Map(names.map((name) => [name, redReader()]));
+  const judge = (name, state) => ({ name, state, fresh: true, ...describeLane(tree, selected, config, state) });
+  const pass = () => names.map((name) => {
+    const state = laneState(tree, name, config, readers.get(name));
+    const held = kept.get(name);
+    if (held && state.run !== undefined && held.state.run === state.run) return { ...held, fresh: false };
+    const lane = judge(name, state);
+    if (state.run === undefined) kept.delete(name);
+    else kept.set(name, lane);
+    return lane;
+  });
+  const again = (lanes) => lanes.map((lane) => (lane.fresh ? lane : judge(lane.name, lane.state)));
+  return { pass, again };
+}
+
+/** Whether a pass found a red, which ends the wait at once, and whether anything still runs. */
+const standing = (gate, lanes) => ({
+  red: (Boolean(gate) && gate.exit !== 0 && gate.exit !== NO_VERDICT) || lanes.some((entry) => entry.verdict === 'red'),
+  running: !gate || lanes.some((entry) => entry.verdict === 'running'),
+});
+
+/**
  * gate --wait over the gate and every lane it started: 2 as soon as the gate or a lane is red,
  * a running lane's red line included, 4 while anything runs at the deadline, else 0 when every
  * lane holds. `lead` are lines printed before the wait's own. A red releases the tree's merge
@@ -244,45 +289,51 @@ function describeLane(tree, selected, config, entry) {
 function waitAll(job, options, deadline, gateResult, lead = []) {
   const tree = job.tree;
   const config = lib.readConfig(tree, options.config);
+  const watch = laneWatch(tree, options.config, config, job.lanes || []);
+  const brisk = Date.now() + BRISK_MS;
   for (;;) {
     const gate = jobs.alive(job) ? null : gateResult();
-    const states = (job.lanes || []).map((name) => laneState(tree, name, config));
-    const lanes = states.map((state, at) => ({ name: job.lanes[at], ...describeLane(tree, options.config, config, state) }));
-    // An unbounded lane prints last, so its accept line is the last line of the wait.
-    const laneOut = [...lanes.filter((entry) => entry.verdict !== 'unbounded'), ...lanes.filter((entry) => entry.verdict === 'unbounded')]
-      .flatMap((entry) => entry.out);
-    // The gate block gives way to the lane lines, so the 30-line cap never cuts an accept line.
-    const fit = (gateOut, tail = []) =>
-      [...lead, ...lib.capLines(gateOut, Math.max(1, MAX_LINES - lead.length - laneOut.length - tail.length)), ...laneOut, ...tail];
-    const lanePayload = { lanes: states };
-    // A gate that reached no verdict waits for its lanes, since a red lane is still a verdict, and then ends as itself.
-    const unrun = Boolean(gate) && gate.exit === NO_VERDICT;
-    if ((gate && gate.exit !== 0 && !unrun) || lanes.some((entry) => entry.verdict === 'red')) {
-      const gateOut = gate ? gate.out : [`gate still running pid ${job.pid}`];
-      if (mergeSlot(config)) slot.release(tree, job.holder);
-      return { exit: 2, payload: { ...(gate ? gate.payload : { ok: false }), ok: false, ...lanePayload }, out: fit(gateOut) };
-    }
-    const running = !gate || lanes.some((entry) => entry.verdict === 'running');
-    if (!running && unrun) {
-      if (mergeSlot(config)) slot.release(tree, job.holder);
-      return { exit: NO_VERDICT, payload: { ...gate.payload, ok: false, ...lanePayload }, out: fit(gate.out) };
-    }
-    if (!running) {
-      const owed = lanes.filter((entry) => entry.verdict === 'unbounded').map((entry) => entry.name);
-      if (owed.length > 0) return { exit: UNBOUNDED_EXIT, payload: { ...gate.payload, ok: false, owed, ...lanePayload }, out: fit(gate.out) };
-      return { exit: 0, payload: { ...gate.payload, ...lanePayload }, out: fit(gate.out) };
-    }
-    if (Date.now() >= deadline) {
-      const elapsed = Math.round((Date.now() - Date.parse(job.started)) / 60000);
-      const gateOut = gate ? [] : [`gate still running pid ${job.pid}, ${elapsed} min so far`, `log ${job.log}`];
-      return {
-        exit: 4,
-        payload: { running: true, ...job, elapsed_minutes: elapsed, ...lanePayload },
-        out: fit(gateOut, [`call ${gateWaitCall(tree)} again`]),
-      };
-    }
-    jobs.sleepSync(500);
+    const lanes = watch.pass();
+    const { red, running } = standing(gate, lanes);
+    if (red || !running || Date.now() >= deadline) return waitAnswer(job, config, gate, watch.again(lanes), lead);
+    const pace = Date.now() < brisk ? BRISK_POLL_MS : jobs.QUEUE_POLL_MS;
+    jobs.sleepSync(Math.min(pace, Math.max(1, deadline - Date.now())));
   }
+}
+
+/** What the wait's last pass answers: its exit, its payload and its lines. */
+function waitAnswer(job, config, gate, lanes, lead) {
+  const tree = job.tree;
+  const { red, running } = standing(gate, lanes);
+  // An unbounded lane prints last, so its accept line is the last line of the wait.
+  const laneOut = [...lanes.filter((entry) => entry.verdict !== 'unbounded'), ...lanes.filter((entry) => entry.verdict === 'unbounded')]
+    .flatMap((entry) => entry.out);
+  // The gate block gives way to the lane lines, so the 30-line cap never cuts an accept line.
+  const fit = (gateOut, tail = []) =>
+    [...lead, ...lib.capLines(gateOut, Math.max(1, MAX_LINES - lead.length - laneOut.length - tail.length)), ...laneOut, ...tail];
+  const lanePayload = { lanes: lanes.map((entry) => entry.state) };
+  if (red) {
+    const gateOut = gate ? gate.out : [`gate still running pid ${job.pid}`];
+    if (mergeSlot(config)) slot.release(tree, job.holder);
+    return { exit: 2, payload: { ...(gate ? gate.payload : { ok: false }), ok: false, ...lanePayload }, out: fit(gateOut) };
+  }
+  if (running) {
+    const elapsed = Math.round((Date.now() - Date.parse(job.started)) / 60000);
+    const gateOut = gate ? [] : [`gate still running pid ${job.pid}, ${elapsed} min so far`, `log ${job.log}`];
+    return {
+      exit: 4,
+      payload: { running: true, ...job, elapsed_minutes: elapsed, ...lanePayload },
+      out: fit(gateOut, [`call ${gateWaitCall(tree)} again`]),
+    };
+  }
+  // A gate that reached no verdict waited for its lanes, since a red lane is still a verdict, and ends as itself.
+  if (gate.exit === NO_VERDICT) {
+    if (mergeSlot(config)) slot.release(tree, job.holder);
+    return { exit: NO_VERDICT, payload: { ...gate.payload, ok: false, ...lanePayload }, out: fit(gate.out) };
+  }
+  const owed = lanes.filter((entry) => entry.verdict === 'unbounded').map((entry) => entry.name);
+  if (owed.length > 0) return { exit: UNBOUNDED_EXIT, payload: { ...gate.payload, ok: false, owed, ...lanePayload }, out: fit(gate.out) };
+  return { exit: 0, payload: { ...gate.payload, ...lanePayload }, out: fit(gate.out) };
 }
 
 /**

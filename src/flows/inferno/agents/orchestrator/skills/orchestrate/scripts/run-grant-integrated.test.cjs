@@ -26,9 +26,10 @@ function beside(f) {
   return { one, two };
 }
 
-function acceptAndLand(f, one) {
+/** Item a's edit written, accepted by the `accept` given, and landed. */
+function acceptAndLand(f, one, accept = f.accepted) {
   f.write('a.cjs', 'module.exports = 2;\n');
-  f.accepted(one, ['a.cjs']);
+  accept(one, ['a.cjs']);
   landFor(f, 'a', 'a.cjs');
 }
 
@@ -178,7 +179,7 @@ test('a path an earlier attempt of the item reported beside the sibling is refus
   const f = fixture(t, ITEMS);
   const { one } = beside(f);
   f.write('a.cjs', 'module.exports = 2;\n');
-  f.accepted(one, ['a.cjs', 'shared.cjs']);
+  f.acceptedPast(one, ['a.cjs', 'shared.cjs']);
   landFor(f, 'b', 'shared.cjs');
   landFor(f, 'a', 'a.cjs');
   refused(f, f.start('--item', 'a'), 'changed it beside this item');
@@ -198,7 +199,7 @@ test('a path an earlier attempt of the item owned beside the sibling is an overl
   f.write('shared.cjs', 'changed by b\n');
   f.accepted(two, ['shared.cjs']);
   landFor(f, 'b', 'shared.cjs');
-  acceptAndLand(f, one);
+  acceptAndLand(f, one, f.acceptedPast);
   const fix = f.start('--item', 'a');
   f.write('shared.cjs', 'changed by b\nthen by a\n');
   f.accepted(fix, ['shared.cjs']);

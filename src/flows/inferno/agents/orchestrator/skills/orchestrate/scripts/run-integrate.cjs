@@ -28,6 +28,7 @@ const { resolveBase } = require('./run-intents.cjs');
 const { checkDoubles } = require('./check-doubles.cjs');
 const cases = require('./run-cases.cjs');
 const { owedReviews } = require('./run-review.cjs');
+const { refuseUnproven } = require('./run-prove-owed.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { landingSince, sinceCommit } = require('./run-since.cjs');
 const dirt = require('./run-dirt.cjs');
@@ -36,6 +37,7 @@ const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
+const { PREFLIGHT } = require('./run-jobs.cjs');
 const busy = require('./run-busy.cjs');
 
 const { RunError } = lib;
@@ -219,7 +221,7 @@ function readLanding(tree, options) {
 }
 
 function checkAndLand(tree, options, initial) {
-  const base = options.base || resolveBase(initial, null, tree);
+  const base = options.base || resolveBase(initial, options.intent, tree);
   const ids = itemIds(options);
   // Every id first, before the fold and before any write: an item lands only over a clean
   // review of the files as they stand, and a batch never lands half.
@@ -227,9 +229,12 @@ function checkAndLand(tree, options, initial) {
   if (owed.length > 0) {
     throw new RunError(`item review owed, nothing integrated: ${owed.join('; ')}`, 'ITEM_REVIEW_OWED', 3);
   }
+  const past = refuseUnproven(tree, ids, options, initial);
   // A --since is read before the fold moves HEAD, so `HEAD~1` names the commit before the edit
   // and a typo is refused before anything merges.
   const named = options.since ? sinceCommit(tree, options.since) : null;
+  // A detach asks for the refusals above alone: the fold and all after it are the job's, which then reads the --since and the anchor before its own fold.
+  if (options[PREFLIGHT]) return { exit: 0, payload: null, out: [] };
   // Preserve the branch position before folding the base. Only the browser selection reads it,
   // so a project that configures none reads no git history for it.
   const anchor = impact.section(initial) ? impact.anchorFor(tree, base) : null;
@@ -238,8 +243,10 @@ function checkAndLand(tree, options, initial) {
   // is then exactly the unpushed commits. Off the base the merge base stays the anchor.
   const landing = landingSince(tree, base, named);
   const since = landing ? landing.ref : gate.mergeBase(tree, base);
-  const lead = [...folded, ...(landing ? landing.out : [])];
+  const lead = [...past, ...folded, ...(landing ? landing.out : [])];
   const config = lib.readConfig(tree, options.config);
+  // A fold that moved what an item's prove covers leaves that prove of an older tree, so the landing owes a new one.
+  if (folded.length > 0) refuseUnproven(tree, ids, options, config, folded[0]);
   const commands = (config.verification && config.verification.integrate) || [];
   const definition = JSON.stringify(config.verification);
   const branch = lib.currentBranch(tree);

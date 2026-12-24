@@ -26,7 +26,7 @@ function fixture(t) {
   git(tree, 'init', '-q', '-b', 'main'); git(tree, 'config', 'user.name', 'Fixture'); git(tree, 'config', 'user.email', 'fixture@example.test');
   write(tree, 'src/a.ts', 'a'); write(tree, 'src/b.ts', 'b');
   write(tree, '.specs-inferno/config.yaml', 'verification:\n  finalize:\n    - echo fixture\ndelivery:\n  base_branch: main\n');
-  write(tree, '.specs-inferno/state.yaml', 'intents: []\n');
+  write(tree, '.specs-inferno/state.yaml', 'intents:\n  - id: demo\n    status: in_progress\n');
   write(tree, '.specs-inferno/intents/a/work-items/one.md', '---\nstatus: pending\n---\nRequirement one\n');
   commit(tree); git(tree, 'checkout', '-qb', 'fixture');
   return { tree, write: (f, v) => write(tree, f, v), commit: () => commit(tree) };

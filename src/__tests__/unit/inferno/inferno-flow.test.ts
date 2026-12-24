@@ -232,7 +232,12 @@ describe('inferno flow', () => {
       'A criterion whose test pins reader-facing copy verbatim gets no mutant: read the pin and list it under `pins`; the runner checks its text.',
       'A pattern, a count or a computed value keeps its mutant.',
       'Every criterion with a test needs a caught mutant or a checked pin, in its item review or the intent review.',
-      'In item mode propose no mutant or pin and leave both out',
+      // An item's delta review proposes where its fix worked and withdraws a survivor filed by mistake (row 0bt).
+      "In item mode propose one new mutant for each criterion whose code the range changed, with its number and opening words from the spec: " +
+        "on a line of that range's diff, or on the line a finding of the last review names when the fix answered it with a test alone. " +
+        'Propose no other mutant and no pin and leave both out, except',
+      "A survivor whose criterion's command should not read the line it breaks was filed by mistake: copy it under `withdrawn`, with a reason that " +
+        'names the criterion whose test catches it. A survivor whose command should read its line is a gap in that command, never a withdrawal.',
       'Propose a mutant or a pin as in item mode',
     ]) expect(text).toContain(sentence);
     expect(text).not.toMatch(/needs a caught mutant, in its item review/);
@@ -240,7 +245,7 @@ describe('inferno flow', () => {
 
   // The record runs a test on the tree as it is before its mutant (run-mutate-check.cjs redAsIs), and a
   // delta review may answer a mutant read without a verdict or give a carried one another test
-  // (run-review-mutants.cjs answersOf and retest), and nothing else.
+  // (run-review-mutants.cjs answersOf and retest), and nothing else beside the new ones where its fix worked.
   it.each(['agents/reviewer/agent.md', 'commands/inferno-reviewer.md'])('%s says what caught means and which mutant a delta review may write', (rel) => {
     const text = readFileSync(path.join(INFERNO, rel), 'utf8');
     for (const sentence of [
@@ -285,6 +290,24 @@ describe('inferno flow', () => {
   it('the oracle result contract names exactly the four verdicts', () => {
     const agent = readFileSync(path.join(INFERNO, 'agents/oracle/agent.md'), 'utf8');
     expect(agent).toMatch(/verdict: decide \| defect \| user \| blocked/);
+  });
+
+  // One red test fits one case, and a kind that came back needs a rule proven over all its cases (2026-12-24).
+  it('the oracle answers a finding that came back with the rule that ends its kind and the set that proves it', () => {
+    const agent = readFileSync(path.join(INFERNO, 'agents/oracle/agent.md'), 'utf8');
+    const section = agent.match(/^## A finding that came back\n([\s\S]*?)^## /m)?.[1] ?? '';
+    expect(section).toMatch(/Build the set from the rule, never from the findings/);
+    expect(section).toMatch(/A clause without a row is a hole/);
+    expect(section).toMatch(/The set binds the builder's proof and never the reviewer/);
+    expect(agent).toMatch(/^ {2}set: only when a finding came back: /m);
+  });
+
+  // A proof that rests on a guess about another system, or on a double that answers every call, proves nothing.
+  it.each(['agents/oracle/agent.md', 'commands/inferno-oracle.md'])('%s has an outside value read where it comes from, and a double refuse a call it does not know', (file) => {
+    const text = readFileSync(path.join(INFERNO, file), 'utf8');
+    expect(text).toMatch(/^- \*\*From outside\.\*\* .*is read there: in a real answer, or in that system's source\./m);
+    expect(text).toMatch(/^- \*\*Stand-ins\.\*\* .*fails the row on any other\./m);
+    expect(text).toMatch(/^ {2}set: .*each value from outside with the place you read it/m);
   });
 
   // It never edits: a fix-now block goes to the builder tier, after the oracle's
@@ -428,7 +451,7 @@ describe('inferno flow', () => {
 
   // The cross-check's pass prints a dispatch line per cut of the plan, so every launcher spawns
   // them together and collects them all. At most two fix rounds follow, each one reader over the
-  // findings and the repair, and what is still open then goes to the oracle on its graded route.
+  // findings and the repair, and what is still open then goes to the oracle.
   // A plan on an unmerged intent waits for that merge.
   it.each([
     'claude/commands/inferno-planner.md',

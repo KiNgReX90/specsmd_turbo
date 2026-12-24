@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-const { CONFIG, INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { CONFIG, INTENT_TREE, STATE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 
 // Where defer-item draws the line: the item's first builder dispatch. Before it the item is a
@@ -36,7 +36,7 @@ function commit(tree, file, body) {
 }
 
 test("an item a builder was dispatched on is refused, naming the dispatch", () => {
-  const { fixture, tree } = started();
+  const { fixture, tree } = started({ state: STATE.replace("        depends_on: [a-one]", "        depends_on: []") });
   const logged = run(fixture, ["dispatch-log", "alpha", "--item", "a-two", "--tier", "strong", "--agent", "specsmd-inferno-builder", "--tree", tree, "--json"]);
   assert.equal(logged.code, 0, logged.out + logged.err);
   const id = JSON.parse(logged.out).dispatch_id;
@@ -66,8 +66,7 @@ test("a dispatch of another item is no mark on this one", () => {
 test("an oracle asked about the item is no dispatch: it edits nothing", () => {
   const { fixture, tree } = started();
   const asked = run(fixture, [
-    "dispatch-log", "alpha", "--tier", "oracle", "--item", "a-two",
-    "--impact", "low: one item", "--complexity", "low: one reading", "--tree", tree,
+    "dispatch-log", "alpha", "--tier", "oracle", "--item", "a-two", "--tree", tree,
   ]);
   assert.equal(asked.code, 0, asked.out + asked.err);
   const result = defer(fixture, tree);
@@ -114,7 +113,7 @@ test("with no base branch in the config, the intent's own base_branch says where
 });
 
 test("a base branch git cannot find leaves the branch unread", () => {
-  const { fixture, tree } = started({ config: CONFIG.replace("base_branch: main", "base_branch: release-gone") });
+  const { fixture, tree } = started({ state: STATE.replace("base_branch: main", "base_branch: release-gone") });
   commit(tree, "docs/b.md", "half a page\n");
   const result = defer(fixture, tree);
   assert.equal(result.code, 0, result.out + result.err);
@@ -126,4 +125,13 @@ test("a change the base branch made, folded into the intent branch, is not the i
   git(tree, ["merge", "-q", "--no-edit", "main"]);
   const result = defer(fixture, tree);
   assert.equal(result.code, 0, result.out + result.err);
+});
+
+test("with the intent's base on origin alone, a commit to a file only the item owns is still its work", () => {
+  const { fixture, tree } = started({ state: STATE.replace("base_branch: main", "base_branch: release") });
+  git(fixture.root, ["update-ref", "refs/remotes/origin/release", "main"]);
+  commit(tree, "docs/b.md", "half a page\n");
+  const result = defer(fixture, tree);
+  assert.equal(result.code, 2, result.out + result.err);
+  assert.match(result.err, /commits on files only it owns: [0-9a-f]+ docs\/b\.md/);
 });

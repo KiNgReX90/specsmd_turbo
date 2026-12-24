@@ -86,21 +86,25 @@ function pathErrors(tree, item, ledgerItems, editableOf) {
 }
 
 /**
- * The items a builder already took: a builder line in the intent's dispatch log, or a review,
- * recorded or only written. An oracle ask is no dispatch, as for defer-item (state-defer-work.cjs):
- * an oracle edits nothing. A tree outside git keeps no dispatch log, so there only the review counts.
+ * The builder lines of the intent's dispatch log, each as its fields. An oracle ask is no dispatch,
+ * as for defer-item (state-defer-work.cjs): an oracle edits nothing. Neither is a line of tier
+ * `none`, a dispatch no builder takes. A tree outside git keeps no dispatch log.
  */
-function startedItems(tree, intentId, items) {
-  let logged = [];
+function builderLines(tree, intentId) {
   try {
     const log = path.join(lib.cacheDir(tree), 'dispatch', `${intentId}.log`);
-    if (fs.existsSync(log)) {
-      logged = fs.readFileSync(log, 'utf8').split('\n').map((line) => line.split('\t'))
-        .filter((fields) => fields[3] !== 'oracle').map((fields) => fields[2]);
-    }
+    if (!fs.existsSync(log)) return [];
+    return fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => line.split('\t'))
+      .filter((fields) => fields[3] !== 'oracle' && fields[3] !== 'none');
   } catch (error) {
     if (error.code !== 'NO_REPO') throw error;
+    return [];
   }
+}
+
+/** The items a builder already took: a builder line in the intent's dispatch log, or a review, recorded or only written. */
+function startedItems(tree, intentId, items) {
+  const logged = builderLines(tree, intentId).map((fields) => fields[2]);
   const started = (item) => Boolean(item.review) || logged.includes(item.id) ||
     fs.existsSync(path.join(tree, reviewPath(intentId, item.id)));
   return new Set(items.filter(started).map((item) => item.id));
@@ -116,4 +120,4 @@ function pathCheck(tree, intent) {
   return (item) => (started.has(item.id) ? [] : pathErrors(tree, item, intent.items, editableOf));
 }
 
-module.exports = { pathCheck, startedItems };
+module.exports = { builderLines, pathCheck, startedItems };

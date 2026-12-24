@@ -70,7 +70,7 @@ test('an owned file left out of changed_files is reported as unreported, not as 
   const dispatch = f.start('--item', 'a');
   f.write('src/a.cjs', 'module.exports = 2;\n');
   f.git('mv', 'src/old.cjs', 'src/new.cjs');
-  f.accepted(dispatch, ['src/a.cjs', 'src/new.cjs']);
+  f.acceptedPast(dispatch, ['src/a.cjs', 'src/new.cjs']);
   const result = f.verify('a');
   assert.equal(result.code, 0, result.out);
   assert.deepEqual(result.data.outside, []);
@@ -84,7 +84,7 @@ test('a second accept-dispatch with another list is refused and names the frozen
   const dispatch = f.start('--item', 'a');
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('b.cjs', 'module.exports = 2;\n');
-  f.accepted(dispatch, ['a.cjs']);
+  f.acceptedPast(dispatch, ['a.cjs']);
   f.accepted(dispatch, ['a.cjs']);
   const result = f.accept(dispatch, ['a.cjs', 'b.cjs']);
   assert.equal(result.code, 2, result.out);
@@ -133,7 +133,7 @@ test('ownership is checked against the dispatch record, so a widened spec does n
   f.write('.specs-inferno/intents/alpha/work-items/a.md', spec('a', ['a.cjs', 'other.cjs']));
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('other.cjs', 'escaped\n');
-  f.accepted(dispatch, ['a.cjs', 'other.cjs']);
+  f.acceptedPast(dispatch, ['a.cjs', 'other.cjs']);
   const result = f.verify('a');
   assert.equal(result.code, 2, result.out);
   assert.deepEqual(result.data.outside, ['other.cjs']);

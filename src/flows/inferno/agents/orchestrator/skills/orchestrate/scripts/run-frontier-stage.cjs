@@ -1,0 +1,84 @@
+'use strict';
+
+/**
+ * Where an item a builder took stands, for `frontier`: `ready` means one thing, dispatch this, so
+ * an item with a builder line or a review is never ready. It is
+ *
+ *   dispatched   its current dispatch is not accepted: its builder runs, or has to be sent again
+ *                on a resume. A builder line with no record in this tree's cache, as after a move,
+ *                reads the same while no review of the item exists;
+ *   built        its dispatch is accepted, and it owes its verify-item and commit, its review
+ *                record or its integrate; or its review says fix, and the ladder's line names who
+ *                takes it.
+ *
+ * An item whose ladder ended at the user is `blocked`, which run-frontier.cjs prints on its own.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const lib = require('./run-lib.cjs');
+const { currentRecords, itemsOf } = require('./run-dispatch.cjs');
+const { dirtyFiles } = require('./run-dirt.cjs');
+const { owedReviews, nextLines } = require('./run-review.cjs');
+const { notedRanges, qualityPath } = require('./run-review-quality.cjs');
+const { reviewPath } = require('./run-review-file.cjs');
+const { dispatchClaims } = require('./run-review-span.cjs');
+const { builderLines } = require('./run-manifest-paths.cjs');
+const { reviewLands } = require('./state-review.cjs');
+
+const VERIFY = 'verify-item and commit';
+const RECORD = 'review record';
+const INTEGRATE = 'integrate';
+
+/** Whether a reviewer of the item was sent, or wrote its file, or its review is on the ledger. */
+function reviewed(tree, intentId, item) {
+  return Boolean(item.review) || notedRanges(tree, intentId, item.id).length > 0 ||
+    [reviewPath(intentId, item.id), qualityPath(intentId, item.id)].some((file) => fs.existsSync(path.join(tree, file)));
+}
+
+/** What an item owes whose dispatch is accepted, or whose review stands with no dispatch on record. */
+function owes(tree, ledger, intentId, item, { config, configFile }) {
+  const files = [...(item.ownership.editable || []), ...dispatchClaims(tree, intentId, item.id)];
+  if (dirtyFiles(tree).some((file) => lib.ownedBy(file, files, tree))) return VERIFY;
+  if (reviewLands(item.review)) {
+    return owedReviews(tree, ledger, [item.id], { intent: intentId, config: configFile }).length === 0 ? INTEGRATE : RECORD;
+  }
+  if (reviewed(tree, intentId, item)) return RECORD;
+  // Required here, not at the top: run-item-proof loads run-intents, which loads run-frontier, which loads this file.
+  const { proofAtHead, readItemProof } = require('./run-item-proof.cjs');
+  const proof = readItemProof(tree, intentId, item.id);
+  return proof && proof.passed === true && proofAtHead(tree, intentId, item.id, config).state === 'current' ? RECORD : VERIFY;
+}
+
+/**
+ * The stage of one started item: `state`, the `lines` frontier prints, and its `detail` for --json, the `dispatch_id` or what it `owes`.
+ * `records` are the tree's current dispatch records of the intent and `lines` its builder log lines.
+ */
+function stageOf(tree, ledger, intentId, item, { inGit, records, lines, ...host }) {
+  const record = records.find((entry) => itemsOf(entry).includes(item.id));
+  if (record && record.phase !== 'accepted') {
+    return { state: 'dispatched', detail: { dispatch_id: record.dispatchId }, lines: [`dispatched ${item.id}: its dispatch ${record.dispatchId} is not accepted`] };
+  }
+  if (item.review === 'fix') return { state: 'built', detail: { owes: 'correction' }, lines: nextLines(tree, intentId, item, host.config) };
+  if (inGit && !record && !reviewed(tree, intentId, item)) {
+    const [last] = lines.filter((fields) => fields[2] === item.id).slice(-1);
+    // A line the runner before signed records wrote ends before the dispatch id: its moment names it.
+    const id = last[6] || last[0];
+    return { state: 'dispatched', detail: { dispatch_id: id }, lines: [`dispatched ${item.id}: its dispatch ${id} is not accepted, and this tree holds no record of it`] };
+  }
+  const owed = inGit ? owes(tree, ledger, intentId, item, host) : reviewLands(item.review) ? INTEGRATE : RECORD;
+  return { state: 'built', detail: { owes: owed }, lines: [`built ${item.id} owes its ${owed}`] };
+}
+
+/** The stage of every item of `items`, each one a builder took, by its id. `host` holds the config and the file it was read from. */
+function stages(tree, ledger, intentId, items, host) {
+  if (items.length === 0) return new Map();
+  // A tree outside git, or with no commit yet, keeps no dispatch, no commit and no proof: there the ledger alone speaks.
+  const inGit = lib.git(tree, ['rev-parse', '--verify', '-q', 'HEAD'], { tolerate: true }) !== null;
+  const records = inGit ? currentRecords(tree).filter((record) => record.assignment.intent === intentId) : [];
+  const lines = inGit ? builderLines(tree, intentId) : [];
+  return new Map(items.map((item) => [item.id, stageOf(tree, ledger, intentId, item, { ...host, inGit, records, lines })]));
+}
+
+module.exports = { stages };

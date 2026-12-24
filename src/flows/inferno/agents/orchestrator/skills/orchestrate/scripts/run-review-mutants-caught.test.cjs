@@ -115,6 +115,31 @@ test("the intent review gives an item's caught mutant another test, which counts
   assert.deepEqual(runs(fixture), [], 'nothing runs a third time');
 });
 
+test("the second of two mutants an item caught for one criterion takes another test, and the first counts on", () => {
+  const { fixture, tree } = caughtTree();
+  const second = { line: 2, find: 'a2', replace: 'b2' };
+  recordedByHand(tree, itemReview(`findings: []\nmutants:\n${[CAUGHT_ONE, proposal(1, second), STRONG_TWO].map((one) => `${one}    caught: yes\n`).join('')}`));
+  rename(tree, 'src/a.ts a2\n');
+  const result = intentReview(fixture, tree, `verdict: clean\nmutants:\n${renamed('a-one:1', second)}`);
+  assert.equal(result.code, 0, shown(result));
+  assert.deepEqual(runs(fixture), ['checks/renamed.expect']);
+  assert.match(read(tree, INTENT_REVIEW), new RegExp(`find: a2\\n(?:.*\\n) {4}test: ${NEW}\\n {4}was: ${OLD}\\n {4}caught: yes\\n`));
+});
+
+test("the intent review's own caught mutant takes another test on the line a correction moved it to, and its refusal names that line", () => {
+  const { fixture, tree } = caughtTree({}, withMutants(STRONG_TWO));
+  const first = intentReview(fixture, tree, `verdict: clean\nmutants:\n${proposal('a-one:1')}`);
+  assert.equal(first.code, 0, shown(first));
+  write(tree, 'src/a.ts', `// moved\n${read(tree, 'src/a.ts')}`);
+  rename(tree);
+  runs(fixture);
+  const old = intentReview(fixture, tree, `verdict: clean\nmutants:\n${renamed('a-one:1')}`);
+  assert.match(old.err, /which has a mutant this record runs; .*To give that mutant another test, write that entry again \(src\/a\.ts:2, find "a = 1", replace "a = 7"\) with only test changed/, shown(old));
+  const result = intentReview(fixture, tree, `verdict: clean\nmutants:\n${renamed('a-one:1', { line: 2 })}`, true);
+  assert.equal(result.code, 0, shown(result));
+  assert.deepEqual(runs(fixture), ['checks/renamed.expect']);
+});
+
 test("a withdrawal neither sets an item's caught mutant aside nor brings back one that took another test", () => {
   const { fixture, tree } = caughtTree();
   rename(tree, 'src/a.ts export\n');
@@ -126,9 +151,15 @@ test("a withdrawal neither sets an item's caught mutant aside nor brings back on
   assert.match(missed.out, /1 ran, 0 caught, 1 survived/);
   write(tree, 'docs/b.md', 'a docs change\n');
   git(tree, ['commit', '-qam', 'a docs change']);
-  const gone = intentReview(fixture, tree, `verdict: clean\nwithdrawn:\n${renamed('a-one:1')}    reason: its test reads too little\n`);
+  const withdrawn = `withdrawn:\n${renamed('a-one:1')}    reason: its test reads too little\n`;
+  const gone = intentReview(fixture, tree, `verdict: clean\n${withdrawn}`);
   assert.equal(gone.code, 2, shown(gone));
   assert.match(gone.err, /a-one owes a caught mutant or a checked pin for criteria 1 "a reads one"\./);
+  runs(fixture);
+  const other = proposal('a-one:2', { line: 2, find: 'a2 = 2', replace: 'a2 = 8', expect: 'checks/two.expect' });
+  const beside = intentReview(fixture, tree, `verdict: clean\nmutants:\n${other}${withdrawn}`, true);
+  assert.match(beside.err, /a-one owes a caught mutant or a checked pin for criteria 1 "a reads one"\./, shown(beside));
+  assert.deepEqual(runs(fixture), [], 'the gap is told before another mutant runs');
 });
 
 // --- a caught check ---------------------------------------------------------------------------

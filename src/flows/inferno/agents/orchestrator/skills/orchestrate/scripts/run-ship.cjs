@@ -8,7 +8,9 @@
  * check the base branch out twice and the improvisation around that refusal (pushing
  * HEAD:base from the worktree) advances origin while the local base never moves. Every
  * precondition is its own refusal, and nothing after the merge is skipped silently: a
- * failure there prints exactly what is left to do.
+ * failure there prints exactly what is left to do. For an intent whose base the primary
+ * checkout does not stand on, such as a release line, the merge is made and pushed in a tree
+ * of its own detached at `origin/<base>` (run-base.cjs), and the primary stays as it is.
  *
  * `run.cjs teardown` is ship's last step on its own, for the host that merges by hand and
  * for a worktree an interrupted ship left standing. It removes nothing the base branch
@@ -17,6 +19,7 @@
  * Both end with the host's `verification.ship_cleanup`, when set: one command run from the primary
  * checkout once the tree and branch are gone. Its failure prints a line and never undoes the ship.
  * Without it, the branch's cache folder outlives the ship, and one line names it and the key.
+ * The tree's dispatch records go with the tree, whatever the host set (run-dispatch-cleanup.cjs).
  *
  * With `verification.ship_runs`, a fold that brought in only the paths that key names is answered here:
  * ship runs the finalize commands it left without a proof before the merge (run-ship-runs.cjs).
@@ -38,7 +41,8 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { branchDir } = require('./run-state-dir.cjs');
-const { resolveBase } = require('./run-intents.cjs');
+const { baseStart, fetchBase, onBase, onTheirBases, recordedBase, resolveBase } = require('./run-base.cjs');
+const { baseRefs } = require('./run-intent-fold.cjs');
 const { intentOf, worktreeEntries } = require('./run-worktrees.cjs');
 const { answerFold, beforeFold } = require('./run-ship-runs.cjs');
 const { intermittentHeld } = require('./run-lanes.cjs');
@@ -49,6 +53,8 @@ const gates = require('./run-config-gates.cjs');
 const { asideLines } = require('./run-review-aside.cjs');
 const { owedLine } = require('./run-after-ship.cjs');
 const { removeCopies } = require('./run-review-copy.cjs');
+const { dispatchDirectory } = require('./run-snapshot.cjs');
+const { removeRecords } = require('./run-dispatch-cleanup.cjs');
 
 const { mergeSlot } = gates;
 const slot = require('./run-slot.cjs');
@@ -69,7 +75,7 @@ function closedInTree(tree, intentId) {
   }
   const archive = path.join(tree, lib.SPECS_DIR, 'archive', 'state.yaml');
   if (fs.existsSync(archive) && new RegExp(`^ *- id: ${intentId}\\s*$`, 'm').test(fs.readFileSync(archive, 'utf8'))) {
-    return { where: 'archive', base_branch: null };
+    return { where: 'archive', base_branch: recordedBase(tree, intentId) };
   }
   throw new RunError(
     `refusing to ship ${intentId}: the worktree knows nothing about it, neither open nor completed in its ledger.`,
@@ -89,10 +95,8 @@ function ship(intentId, options) {
   const branch = lib.git(tree, ['rev-parse', '--abbrev-ref', 'HEAD']);
   const out = [];
 
-  const on = lib.currentBranch(primary);
-  if (on !== base) {
-    throw new RunError(`refusing to ship: the primary checkout is on ${on}, not the base branch ${base}.`, 'NOT_ON_BASE');
-  }
+  // Null when the primary checkout stands on the base; else the commit of origin's base the merge is made on.
+  const start = baseStart(primary, base);
   // The primary checkout usually carries other sessions' edits; every merge below runs with --autostash.
   const dirtyTree = lib.dirtyPaths(tree);
   if (dirtyTree.length > 0) {
@@ -101,14 +105,14 @@ function ship(intentId, options) {
 
   // (1) Fold the base in, so the tree the gate passed is the tree that becomes the base.
   const remote = lib.git(primary, ['remote'], { tolerate: true });
-  if (remote) {
+  if (remote && !start) {
     lib.git(primary, ['fetch', '--quiet', 'origin', base], { tolerate: true });
     const behind = lib.git(primary, ['rev-list', '--count', `${base}..origin/${base}`], { tolerate: true });
     if (behind && Number(behind) > 0) lib.git(primary, ['merge', '--no-edit', '--autostash', `origin/${base}`]);
   }
   const before = beforeFold(tree, options.config);
-  const fold = lib.git(tree, ['merge', '--no-edit', base], { tolerate: true });
-  if (fold === null) {
+  const fold = (start ? baseRefs(primary, base) : [base]).every((ref) => lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) !== null);
+  if (!fold) {
     const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
     out.push(`conflict folding ${base} into ${branch}:`, ...conflicts.slice(0, 10));
     out.push('resolve them in the worktree, commit, then run ship again. Nothing else was done.');
@@ -136,19 +140,21 @@ function ship(intentId, options) {
   const reruns = shipReruns(primary, base, tree, options.config, out);
   exceptions.push(...reruns.lines);
 
-  // (3) Merge, from the primary checkout.
+  // (3) Merge, from the primary checkout, or on origin's base, where the push is part of it: one that is refused merged nothing.
   const tip = lib.git(tree, ['rev-parse', 'HEAD']);
-  lib.git(primary, ['merge', '--no-ff', '--autostash', '-m', `Merge branch '${branch}'`, ...exceptions.flatMap((line) => ['-m', line]), branch]);
+  const sha = onBase(primary, base, start, (at) => {
+    lib.git(at, ['merge', '--no-ff', '--autostash', '-m', `Merge branch '${branch}'`, ...exceptions.flatMap((line) => ['-m', line]), branch]);
+    return lib.git(at, ['rev-parse', '--short', 'HEAD']);
+  });
   // The merge commit carries each rerun's line now, so its record is spent: no later branch of the same name ships it twice.
   reruns.spend();
-  const sha = lib.git(primary, ['rev-parse', '--short', 'HEAD']);
   out.push(`merged ${branch} into ${base} as ${sha}`);
 
   const left = [];
   let cleanup = null;
   try {
     // (4) Push, and (5) prove the merge is an ancestor of what the base now points at.
-    if (remote) {
+    if (remote && !start) {
       left.push(`push ${base}`);
       lib.git(primary, ['push', '--quiet', 'origin', base]);
       left.pop();
@@ -160,7 +166,7 @@ function ship(intentId, options) {
     out.push(`${base} verified against ${target}`);
 
     // (6) Teardown, safe because step 5 proved the work is reachable from the base branch.
-    cleanup = removeWorktree(primary, tree, branch, out, left, options, gates.shipCleanup(config));
+    cleanup = removeWorktree(primary, tree, branch, base, out, left, options, gates.shipCleanup(config));
   } catch (error) {
     out.push(`${error.message}`, `left to do: ${left.join('; ')}`, ...after);
     return { exit: 2, payload: { ok: false, step: 'after-merge', sha, left, after_ship: proof.payload.after_ship || [] }, out };
@@ -175,24 +181,28 @@ function ship(intentId, options) {
 }
 
 /**
- * Stop the processes the run registered in the worktree, remove it, delete its branch, then run
- * the host's ship cleanup when one is set. A process that merely sits in the tree is never
+ * Stop the processes the run registered in the worktree, remove it, delete its branch and its
+ * dispatch records, then run the host's ship cleanup when one is set. A process that merely sits in the tree is never
  * signalled; see run-processes.cjs. `left` names what a failure leaves owed. Returns the
  * cleanup's `{ code, log }`, or null without one; then a branch cache folder that still stands is
  * named, since nothing else would ever remove it.
  */
-function removeWorktree(primary, tree, branch, out, left, options, command) {
+function removeWorktree(primary, tree, branch, base, out, left, options, command) {
   // The base holds the branch's work, so its merge slot ticket goes first: a failed removal never holds the slot.
-  left.push(`git -C ${primary} worktree remove ${tree}`, `git -C ${primary} branch -d ${branch}`);
+  const deletes = branchDelete(primary, branch, base);
+  left.push(`git -C ${primary} worktree remove ${tree}`, deletes.map((args) => `git -C ${primary} ${args.join(' ')}`).join(' && '));
   if (mergeSlot(lib.readConfig(primary, options.config))) slot.release(primary, branch);
   if (command) left.push(`INFERNO_BRANCH=${branch} INFERNO_TREE=${tree} ${command} (in ${primary})`);
   const killed = stopOwnedProcesses(loadOwnership(tree), options.processTransport);
   if (killed.length > 0) out.push(`stopped ${killed.length} process(es) in the worktree`);
   out.push(...removeCopies(tree));
+  // Named by the tree's real path, which is gone with the tree.
+  const records = dispatchDirectory(tree);
   lib.git(primary, ['worktree', 'remove', tree]);
   left.shift();
-  lib.git(primary, ['branch', '-d', branch]);
+  for (const args of deletes) lib.git(primary, args);
   left.shift();
+  out.push(...removeRecords(primary, tree, records, lib.readConfig(primary, options.config)));
   if (!command) {
     const folder = branchDir(primary, branch);
     if (fs.existsSync(folder)) out.push(`left ${folder}: set verification.ship_cleanup to remove it`);
@@ -201,6 +211,19 @@ function removeWorktree(primary, tree, branch, out, left, options, command) {
   const cleanup = shipCleanup(primary, tree, branch, command, out);
   left.shift();
   return cleanup;
+}
+
+/**
+ * The git calls that delete a merged run branch. `git branch -d` asks the branch's upstream whether it
+ * holds the branch, and the primary's HEAD without one, and neither is the base: a run branch pushed before
+ * its last commit is past its own upstream, and the primary may stand on another branch. So the upstream is
+ * pointed at the base first, and git's own check still keeps a branch the base does not hold.
+ */
+function branchDelete(primary, branch, base) {
+  const asks = lib.git(primary, ['remote'], { tolerate: true })
+    ? [['branch', `--set-upstream-to=origin/${base}`, branch]]
+    : lib.git(primary, ['config', `branch.${branch}.merge`], { tolerate: true }) ? [['branch', '--unset-upstream', branch]] : [];
+  return [...asks, ['branch', '-d', branch]];
 }
 
 /**
@@ -241,9 +264,14 @@ function teardown(options) {
   const branch = entry.branch;
 
   const intentId = intentOf(branch);
+  const config = lib.readConfig(primary, options.config);
+  // The intent's own base, as the tree's ledger or archive names it.
+  const base = options.base || resolveBase(config, { base_branch: intentId && recordedBase(tree, intentId) }, primary);
   if (intentId) {
-    const intent = lib.readLedger(primary).intents.find((candidate) => candidate.id === intentId);
-    if (intent && intent.status === 'in_progress') {
+    const known = lib.readLedger(primary).intents.find((candidate) => candidate.id === intentId) || { id: intentId };
+    // Claimed on another base than the primary stands on, it is in progress in that base's ledger alone.
+    const [intent] = onTheirBases(primary, config, [{ ...known, base_branch: base }]);
+    if (intent.status === 'in_progress') {
       throw new RunError(`refusing to tear down ${tree}: ${intentId} is in progress in the ledger`, 'LIVE_RUN');
     }
   }
@@ -252,10 +280,8 @@ function teardown(options) {
     throw new RunError(`refusing to tear down ${tree}: it carries ${dirty.slice(0, 5).join(', ')}`, 'DIRTY');
   }
 
-  const config = lib.readConfig(primary, options.config);
-  const base = options.base || resolveBase(config, null, primary);
   const remote = lib.git(primary, ['remote'], { tolerate: true });
-  if (remote) lib.git(primary, ['fetch', '--quiet', 'origin', base], { tolerate: true });
+  if (remote) fetchBase(primary, base);
   const target = remote ? `origin/${base}` : base;
   const tip = lib.git(tree, ['rev-parse', 'HEAD']);
   if (lib.git(primary, ['merge-base', '--is-ancestor', tip, target], { tolerate: true }) === null) {
@@ -266,7 +292,7 @@ function teardown(options) {
   const left = [];
   let cleanup = null;
   try {
-    cleanup = removeWorktree(primary, tree, branch, out, left, options, gates.shipCleanup(config));
+    cleanup = removeWorktree(primary, tree, branch, base, out, left, options, gates.shipCleanup(config));
   } catch (error) {
     out.push(`${error.message}`, `left to do: ${left.join('; ')}`);
     return { exit: 2, payload: { ok: false, tree, branch, left }, out };

@@ -403,3 +403,40 @@ test("a pending quality file binds the files it lists: one of them uncommitted r
   assert.match(result.err, /DIRTY.*src\/b\.ts/);
   assert.doesNotMatch(ledger(h.tree), /review:/);
 });
+
+// --- the base the lenses read from -----------------------------------------------------
+
+const RELEASED = STATE.replace("base_branch: main", "base_branch: release");
+
+test("production code on a base only origin holds gets the quality lens over that base, and integrate folds it", () => {
+  const h = host({ state: RELEASED });
+  const remote = path.join(path.dirname(h.fixture.root), "remote.git");
+  git(h.fixture.root, ["init", "-q", "--bare", remote]);
+  git(h.fixture.root, ["remote", "add", "origin", remote]);
+  write(h.fixture.root, "docs/line.md", "only on release\n");
+  git(h.fixture.root, ["add", "-A"]);
+  git(h.fixture.root, ["commit", "-qm", "the release line moved"]);
+  git(h.fixture.root, ["push", "-q", "origin", "main:refs/heads/release"]);
+  git(h.fixture.root, ["reset", "-q", "--hard", "HEAD~1"]);
+
+  const first = h.review();
+  assert.equal(first.code, 3, shown(first));
+  const fork = git(h.tree, ["merge-base", "HEAD", "origin/release"]);
+  assert.match(block(first.out, "specsmd-inferno-reviewer-quality")[1], new RegExp(`^ {2}range ${fork.slice(0, 7)}[0-9a-f]*\\.\\.`));
+  write(h.tree, REVIEW, CLEAN);
+  write(h.tree, QUALITY, QCLEAN);
+  assert.equal(h.review().code, 0);
+
+  const landed = h.at(["integrate", "--item", "a-one"]);
+  assert.equal(landed.code, 0, shown(landed));
+  assert.match(landed.out, /folded release into/);
+  assert.ok(fs.existsSync(path.join(h.tree, "docs/line.md")));
+});
+
+test("a base no ref holds refuses the review instead of reading an empty range, which owed no quality lens", () => {
+  const h = host({ state: RELEASED });
+  const result = h.review();
+  assert.equal(result.code, 2, shown(result));
+  assert.match(result.err, /NO_MERGE_BASE.*no merge base between HEAD and release, here or on origin.*fetch release/);
+  assert.doesNotMatch(result.out, /^dispatch /m);
+});

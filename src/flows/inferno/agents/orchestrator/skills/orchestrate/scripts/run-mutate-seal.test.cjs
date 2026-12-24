@@ -11,9 +11,11 @@ const { spawn, spawnSync } = require("node:child_process");
 // on every exit. These are the live runs; run-mutate-seal-recover.test.cjs holds the killed ones.
 
 const {
-  VALUE, assertSealed, configFile, existsIn, fakeTest, readIn, reseals, runs, sealBatch, sealConfig, sealEnv, sealMutate, sealTree,
+  RUN, VALUE, assertSealed, configFile, existsIn, fakeTest, readIn, reseals, runs, sealBatch, sealConfig, sealEnv, sealMutate, sealTree,
   sealedRustTree, singleArgs, until,
 } = require("./run-mutate-fixture.cjs");
+const { hostOf } = require("./run-mutate-host.cjs");
+const { sealCheck } = require("./run-mutate-seal.cjs");
 const { writeFile } = require("./test-write.cjs");
 
 test("a mutant in a sealed file is resealed, so a test that does not notice it reads caught no", (t) => {
@@ -255,6 +257,95 @@ test("a seal mutate cannot put back exits 2 and names the path, and the next cal
   assertSealed(f);
 });
 
+// The reseal writes the seal whole again, so a mutant in the seal beside its files is gone before its
+// test. Here the committed seal is what the reseal writes, so the file holds its committed bytes.
+const WRITTEN = `${require("node:crypto").createHash("sha256").update("1\n").digest("hex")}  ${VALUE}\n`;
+const GONE = "the reseal wrote manifest.txt whole again, so the mutant was gone before its test: give the seal an entry of its own under mutate.sealed";
+const TOGETHER = sealConfig(`node seal.cjs ${VALUE}`, { glob: 'defs/**", "manifest.txt' });
+const APART = `${sealConfig(`node seal.cjs ${VALUE}`)}    - paths: ["manifest.txt"]\n      reseal: "true"\n`;
+const writtenTree = (t, files = {}) => ({ ...sealTree(t, { "manifest.txt": WRITTEN, ...files }), manifest: WRITTEN });
+const inSeal = (criterion, test, extra = {}) => ({ criterion, file: "manifest.txt", line: 1, find: WRITTEN.slice(0, 8), replace: "xxxxxxxx", test, ...extra });
+
+test("a mutant in the seal that the reseal writes away reads no verdict and its test never runs on it, alone and in a batch whose next entry runs", (t) => {
+  const f = writtenTree(t);
+  const config = ["--config", configFile(f, "together.yaml", TOGETHER)];
+  const ran = path.join(f.dir, "ran");
+  const args = [RUN, "mutate", "--tree", f.tree, "--file", "manifest.txt", "--line", "1", "--replace", "broken", "--test", `echo x >> ${ran}`, ...config];
+  const single = spawnSync(process.execPath, args, { cwd: f.tree, encoding: "utf8", env: sealEnv(f) });
+  assert.equal(single.status, 0, single.stdout + single.stderr);
+  assert.ok(single.stdout.includes(`no verdict: ${GONE}\n`), single.stdout);
+  assert.match(single.stdout, /^ {2}reseal exit 0 -> \S+-reseal-1\.log$/m);
+  assertSealed(f);
+
+  const result = sealBatch(f, [inSeal("AC1", `echo x >> ${ran}`), { criterion: "AC2", file: VALUE, line: 1, find: "1", replace: "2", test: "node check.cjs strict" }], config);
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(result.payload.entries.map((e) => [e.caught, e.why]), [[null, GONE], [true, undefined]]);
+  assert.equal(result.payload.entries[0].unrun, undefined, "running it again changes nothing, so its reviewer answers it");
+  assert.equal(fs.readFileSync(ran, "utf8"), "x\nx\n", "each call ran it on the tree as it is, and never on the mutant");
+  assertSealed(f);
+});
+
+test("a reseal that wrote the mutant away and then failed or was ended says so, and one a signal ended still stops the batch", (t) => {
+  const f = writtenTree(t);
+  for (const [end, code, whys] of [["exit 3", 0, ["reseal failed (exit 3)", undefined]], ["kill -KILL $$", 2, ["reseal ended on SIGKILL", "not run"]]]) {
+    const config = sealConfig(`node seal.cjs ${VALUE} && ${end}`, { glob: 'defs/**", "manifest.txt' });
+    const entries = [inSeal("AC1", "node check.cjs any"), { criterion: "AC2", file: "src/plain.txt", line: 1, find: "x", replace: "y", test: "echo '# pass 1'" }];
+    const result = sealBatch(f, entries, ["--config", configFile(f, "ends.yaml", config)]);
+    assert.equal(result.code, code, result.out + result.err);
+    assert.deepEqual(result.payload.entries.map((e) => e.why), whys);
+    assertSealed(f);
+  }
+});
+
+test("a mutant in what the reseal carries over stays broken and is judged", (t) => {
+  // This seal keeps its title and computes the digest anew.
+  const carry = `const fs = require('fs');\nconst [title] = fs.readFileSync('manifest.txt', 'utf8').split('\\n');\nfs.rmSync('manifest.txt');\n` +
+    `fs.appendFileSync('manifest.txt', title + '\\n' + require('crypto').createHash('sha256').update(fs.readFileSync('${VALUE}')).digest('hex') + '  ${VALUE}\\n');\n`;
+  const f = sealTree(t, { "carry.cjs": carry });
+  const config = ["--config", configFile(f, "carry.yaml", sealConfig("node carry.cjs", { glob: 'defs/**", "manifest.txt' }))];
+  const title = { file: "manifest.txt", line: 1, find: "sealed by hand", replace: "sealed by foot" };
+  const result = sealBatch(f, [
+    { criterion: "AC1", ...title, test: "grep -q 'by hand' manifest.txt || { echo '# fail 1'; exit 1; }" },
+    { criterion: "AC2", ...title, test: "node check.cjs any" },
+  ], config);
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(result.payload.entries.map((e) => [e.caught, e.why]), [[true, undefined], [false, undefined]]);
+  assertSealed(f);
+});
+
+test("a seal under an entry of its own is judged on the broken seal, and a mutant in its files is resealed as before", (t) => {
+  const f = writtenTree(t);
+  const result = sealBatch(f, [
+    inSeal("AC1", "node check.cjs any"),
+    { criterion: "AC2", file: VALUE, line: 1, find: "1", replace: "2", test: "node check.cjs any" },
+    { criterion: "AC3", file: VALUE, line: 1, find: "1", replace: "2", test: "node check.cjs strict" },
+  ], ["--config", configFile(f, "apart.yaml", APART)]);
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(result.payload.entries.map((e) => e.caught), [true, false, true]);
+  assert.equal(reseals(f), 2, "the seal's own entry resealed nothing");
+  assertSealed(f);
+});
+
+test("sealCheck names the seal's own check past its options and the host's wrapper, and no longer command", () => {
+  const config = { mutate: {
+    run: "tools/w.sh auto {tree} bash -c {test}", wrapped: String.raw`^(?:\w+=\S* +)*~/tools/w\.sh `,
+    sealed: [{ paths: ["defs/**"], reseal: "node seal.cjs --write" }, { paths: ["manifest.txt"], reseal: "true" }],
+  } };
+  const refused = (test, file = VALUE) => sealCheck(config, file, test) !== null;
+  for (const test of [
+    "node seal.cjs", " node seal.cjs  --check -v ", "tools/w.sh auto . bash -c 'node seal.cjs'", "tools/w.sh auto . bash -c \"node seal.cjs --check\"",
+    "NORTH=1 ~/tools/w.sh auto . bash -c 'node seal.cjs'", "~/tools/w.sh auto '.' bash -c node seal.cjs",
+  ]) assert.equal(refused(test), true, test);
+  for (const test of [
+    "node seal.cjs && node --test a.test.mjs", "node --test a.test.mjs; node seal.cjs", "node seal.cjs other", "npm run seal",
+    "tools/w.sh auto . bash -c 'node a.cjs && node seal.cjs'", "~/tools/w.sh auto . node a && node seal.cjs", "tools/w.sh auto",
+  ]) assert.equal(refused(test), false, test);
+  assert.equal(refused("node seal.cjs", "./defs/deep/a.txt"), true, "the path is read as git names it");
+  assert.equal(refused("node seal.cjs", "manifest.txt"), false, "a seal of its own takes its own check");
+  assert.equal(refused("node seal.cjs", "src/plain.txt"), false);
+  assert.equal(hostOf(config).run.words, "tools/w.sh auto");
+});
+
 const RUST = "pub fn alpha() -> usize { 1 }\npub fn beta() -> usize { 2 }\npub const fn delta() -> usize { 4 }\n";
 
 test("switched Rust entries in a sealed file share one reseal before the control run", (t) => {
@@ -322,4 +413,28 @@ test("a seal the batch cannot put back between two builds stops it before the se
   assert.equal(result.payload.stopped, "the batch stopped, since a seal could not be put back");
   assert.deepEqual(runs(f), [], "only the first control build ran, and it failed to compile");
   assert.equal(readIn(f, "src/lib.rs"), RUST);
+});
+
+test("a shared build whose reseal writes one file whole again gives only that file's entries no verdict", (t) => {
+  const lib = "pub fn alpha() -> usize { 1 }\npub fn beta() -> usize { 2 }\n";
+  const gen = "pub fn gamma() -> usize { 3 }\n";
+  const f = sealedRustTree(t, lib, "git show HEAD:src/gen.rs > src/gen.rs; node seal.cjs src/lib.rs", { "src/gen.rs": gen });
+  const gamma = { criterion: "AC2", file: "src/gen.rs", line: 1, find: "3", replace: "9", test: fakeTest(f, "gamma", "{ 3 }") };
+  const why = "the reseal wrote src/gen.rs whole again, so the mutant was gone before its test: give the seal an entry of its own under mutate.sealed";
+  const result = sealBatch(f, [
+    { criterion: "AC1", file: "src/lib.rs", line: 1, find: "1", replace: "7", test: fakeTest(f, "alpha", "{ 1 }") },
+    gamma,
+    { criterion: "AC3", file: "src/lib.rs", line: 2, find: "2", replace: "8", test: fakeTest(f, "beta", "usize") },
+  ]);
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught, e.why]), [["switch", true, undefined], ["switch", null, why], ["switch", false, undefined]]);
+  assert.deepEqual(runs(f).map((run) => [run.name, run.on]), [["alpha", null], ["beta", null], ["alpha", "1"], ["beta", "3"]], "gamma ran nowhere");
+  assert.equal(readIn(f, "src/gen.rs"), gen);
+  assertSealed(f, lib, "src/lib.rs");
+
+  const alone = sealBatch(f, [gamma]);
+  assert.deepEqual(alone.payload.entries.map((e) => [e.caught, e.why]), [[null, why]], alone.out + alone.err);
+  assert.equal(alone.payload.builds, 0, "a batch of written away mutants alone builds nothing");
+  assert.equal(runs(f).length, 4, "and runs nothing");
+  assertSealed(f, lib, "src/lib.rs");
 });

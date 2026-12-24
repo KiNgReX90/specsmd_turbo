@@ -23,7 +23,7 @@ const { RunError } = require('./run-error.cjs');
 const owned = require('./run-owned.cjs');
 const lanes = require('./run-lane-config.cjs');
 const gates = require('./run-config-gates.cjs');
-const { parseYaml, stripQuotes } = require('./run-yaml.cjs');
+const { inlineMap, parseYaml, stripQuotes } = require('./run-yaml.cjs');
 const { readItemSpec } = require('./run-item-spec.cjs');
 const { validateWiring } = require('./run-wiring.cjs');
 
@@ -168,12 +168,15 @@ function resolveHost(config, file) {
 }
 
 /**
- * A Codex role entry names the agent it pins, and the installer pins the role's model on
+ * Reads each `roles` entry written in braces as the map it is. And a Codex role entry
+ * names the agent it pins, and the installer pins the role's model on
  * `specsmd_inferno_<role>` alone. An entry naming any other agent would dispatch one agent
  * on another role's pin, so it is refused.
  */
 function validateRoles(config, file) {
-  if (config.host !== 'codex' || !config.roles || typeof config.roles !== 'object') return;
+  if (!config.roles || typeof config.roles !== 'object') return;
+  for (const [role, entry] of Object.entries(config.roles)) config.roles[role] = inlineMap(entry);
+  if (config.host !== 'codex') return;
   for (const [role, entry] of Object.entries(config.roles)) {
     if (!entry || typeof entry !== 'object' || entry.agent === undefined) continue;
     const agent = `specsmd_inferno_${role.replace(/-/g, '_')}`;
@@ -225,10 +228,10 @@ function field(lines, entry, key) {
   return writer.unquote(lines[idx].slice(entry.keyIndent + key.length + 1));
 }
 
-/** The live ledger as plain data. Reading only; every write goes through the writer. */
-function readLedger(root) {
+/** The live ledger as plain data, or the ledger `text` holds, as git shows one. Reading only; every write goes through the writer. */
+function readLedger(root, text) {
   const file = statePath(root);
-  const lines = writer.loadState(file);
+  const lines = text === undefined ? writer.loadState(file) : text.split('\n');
   const intents = writer.locateIntents(lines).map((entry) => ({
     id: entry.id,
     title: field(lines, entry, 'title') || entry.id,
