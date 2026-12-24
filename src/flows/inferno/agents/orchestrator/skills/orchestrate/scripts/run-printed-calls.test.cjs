@@ -77,6 +77,33 @@ test("on Codex the item review's calls run as printed on Codex, from the integra
   assert.doesNotMatch(landed.out, /integrate ran/);
 });
 
+test("on Codex the checks beside an item's review start and wait as printed, and a fix verdict sends their reds as the wait prints them", () => {
+  const files = codex();
+  files[CODEX] = files[CODEX].replace("echo codex-integrated", "echo codex-integrated; exit 3");
+  const fixture = repo({ state: SHARED, files });
+  const tree = worktree(fixture, INTENT_TREE);
+  write(tree, "src/a.ts", "export const a = 4;\n");
+  git(tree, ["commit", "-qam", "a-one landed"]);
+  const review = ["review", "--item", "a-one", "--tree", tree, "--intent", "alpha", "--config", CODEX];
+  const dispatched = run(fixture, review);
+  assert.equal(dispatched.code, 3, dispatched.out + dispatched.err);
+  const [started, waited] = asPrinted(fixture, dispatched.out, "integrate");
+  assert.ok(started.argv.includes("--detach"), started.argv.join(" "));
+  assert.equal(started.code, 0, started.out + started.err);
+  assert.equal(waited.code, 2, waited.out + waited.err);
+  assert.match(waited.out, /^FAIL \d+s echo codex-integrated; exit 3 -> /m);
+  assert.doesNotMatch(fs.readFileSync(path.join(tree, ".specs-inferno/state.yaml"), "utf8"), /integrated_sha/);
+
+  write(tree, ".specs-inferno/intents/alpha/reviews/a-one.yaml", "item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n" +
+    "  - criterion: AC1\n    file: src/a.ts\n    line: 1\n    evidence: the name says nothing\n    fix: name it count\n    severity: major\n");
+  write(tree, ".specs-inferno/intents/alpha/reviews/quality/a-one.yaml", "item: a-one\nverdict: clean\nfiles: [src/a.ts]\n");
+  const recorded = run(fixture, [...review, "--reviewer", "rev-a1", "--quality-reviewer", "rev-q1"]);
+  assert.equal(recorded.code, 2, recorded.out + recorded.err);
+  assert.match(recorded.out, /^the integrate checks were red at [0-9a-f]+: send each red .* in the same correction$/m);
+  const [again] = asPrinted(fixture, recorded.out, "integrate");
+  assert.equal(again.out, waited.out);
+});
+
 test("on Codex the frontier's HELD lines print the integrate and the review for the caller's host and intent", () => {
   const unproved = repo({ state: completed("        completed_at: 2099-01-01T00:00:00Z\n"), files: codex() });
   const held = run(unproved, ["frontier", "alpha", "--tree", unproved.root, "--config", CODEX]);

@@ -305,6 +305,11 @@ test('integrate --detach refuses uncommitted files the landing owns and a --sinc
   const typo = integrate('--since', 'no-such-ref', '--detach');
   assert.equal(typo.code, 2, shown(typo));
   assert.match(typo.err, /^ERROR \[BAD_REF\] --since no-such-ref names no commit/);
+  write(tree, 'src/z.ts', 'export const z = 1;\n');
+  const sibling = integrate('--detach');
+  assert.equal(sibling.code, 2, shown(sibling));
+  assert.match(sibling.err, /^ERROR \[DIRTY\] refusing to integrate over uncommitted files a check this landing runs reads: src\/z\.ts\./);
+  fs.rmSync(path.join(tree, 'src/z.ts'));
   write(tree, 'src/a.ts', 'export const a = 5;\n');
   const dirty = integrate('--item', 'a-one', '--detach');
   assert.equal(dirty.code, 2, shown(dirty));
@@ -313,22 +318,68 @@ test('integrate --detach refuses uncommitted files the landing owns and a --sinc
 });
 
 test('a refusal inside the job comes back through the wait as the call itself prints it', (t) => {
-  const { fixture, hold, tree, integrate, detach } = landing(t);
-  // The base changed the same line, so the fold the job starts with stops on a conflict.
-  write(fixture.root, 'src/a.ts', 'export const a = 9;\n');
-  git(fixture.root, ['commit', '-qam', 'the base moved']);
-  detach();
+  const { fixture, hold, integrate, detach } = landing(t);
+  // Nothing was red on this code, which the job asks past the detach's own refusals.
+  detach('--cause', 'the port was taken', '--by', 'lead');
   const waited = integrate('--wait', '--minutes', '2');
   assert.equal(waited.code, 2, shown(waited));
   assert.equal(waited.out, '');
-  assert.match(waited.err, new RegExp(`^ERROR \\[FOLD_CONFLICT\\] conflict folding main into inferno-intent/${INTENT_TREE}: src/a\\.ts\\. `));
-  assert.notEqual(git(tree, ['status', '--porcelain']), '');
+  assert.match(waited.err, /^ERROR \[NO_RERUN\] no integrate command was red on this code of /);
   assert.deepEqual(hold.ran(), []);
   // The job's process exits 0 with the refusal in its result, and the journal keeps the exit the step stands for.
   const journal = path.join(fixture.cache, 'specsmd-inferno', 'app', 'journal');
   const entries = fs.readdirSync(journal).flatMap((name) => fs.readFileSync(path.join(journal, name), 'utf8').trim().split('\n').map((line) => JSON.parse(line)));
   const [call, end] = ['call', 'ended'].map((event) => entries.find((entry) => entry.event === event && entry.job === 'integrate'));
-  assert.deepEqual([call.exit, call.code, end.exit], [2, 'FOLD_CONFLICT', 2]);
+  assert.deepEqual([call.exit, call.code, end.exit], [2, 'NO_RERUN', 2]);
+});
+
+test('integrate --detach folds the base before it returns, and its job folds nothing more', (t) => {
+  const { fixture, hold, tree, integrate } = landing(t);
+  hold.go(0);
+  const [before, earlier] = ['HEAD', 'HEAD~1'].map((ref) => git(tree, ['rev-parse', ref]));
+  const moved = (rel) => {
+    write(fixture.root, rel, 'the base moved\n');
+    git(fixture.root, ['add', '-A']);
+    git(fixture.root, ['commit', '-qm', `the base moved ${rel}`]);
+  };
+  moved('docs/one.md');
+  const started = integrate('--since', 'HEAD~1', '--detach', '--json');
+  assert.equal(started.code, 0, shown(started));
+  const job = JSON.parse(started.out);
+  hold.started(job.pid);
+  const folded = git(tree, ['rev-parse', 'HEAD']);
+  assert.deepEqual([job.folded, job.head], [true, folded]);
+  assert.equal(git(tree, ['rev-parse', `${folded}^1`]), before);
+  assert.ok(fs.existsSync(path.join(tree, 'docs/one.md')));
+  assert.deepEqual(job.own, [['--since', earlier]], 'HEAD~1 is the commit it named before the fold');
+  const waited = integrate('--wait', '--minutes', '2');
+  assert.equal(waited.code, 0, shown(waited));
+  assert.match(waited.out, new RegExp(`^folded main into inferno-intent/${INTENT_TREE}$`, 'm'), 'the wait says what the call in the foreground says');
+
+  // The base moves on between the detach and its job: the job reads the tree the detach left.
+  moved('docs/two.md');
+  const own = integrate('--job', '--from', folded);
+  assert.equal(own.code, 0, shown(own));
+  assert.deepEqual([JSON.parse(own.out).exit, JSON.parse(own.out).payload.folded], [0, false]);
+  assert.equal(git(tree, ['rev-parse', 'HEAD']), folded);
+  assert.match(integrate('--from', folded).out, /^folded main into /m, 'the flag is the job\'s alone');
+  assert.ok(fs.existsSync(path.join(tree, 'docs/two.md')));
+  moved('docs/three.md');
+  assert.match(integrate('--detach').out, new RegExp(`^folded main into inferno-intent/${INTENT_TREE}\nintegrate of this tree started pid \\d+$`, 'm'));
+  assert.ok(fs.existsSync(path.join(tree, 'docs/three.md')));
+  assert.equal(integrate('--wait', '--minutes', '2').code, 0);
+});
+
+test('a fold that conflicts is told at the detach, which starts nothing', (t) => {
+  const { fixture, hold, tree, integrate } = landing(t);
+  write(fixture.root, 'src/a.ts', 'export const a = 9;\n');
+  git(fixture.root, ['commit', '-qam', 'the base moved']);
+  const refused = integrate('--detach');
+  assert.equal(refused.code, 2, shown(refused));
+  assert.match(refused.err, new RegExp(`^ERROR \\[FOLD_CONFLICT\\] conflict folding main into inferno-intent/${INTENT_TREE}: src/a\\.ts\\. `));
+  assert.notEqual(git(tree, ['status', '--porcelain']), '');
+  assert.match(integrate('--wait').err, /^ERROR \[NO_STEP_JOB\] /);
+  assert.deepEqual(hold.ran(), []);
 });
 
 /** Run `work` with the cache of `cache` and with every mark run-busy.cjs is asked for noted: the steps that marked the tree. */
@@ -350,7 +401,7 @@ function markedBy(cache, work) {
   return steps;
 }
 
-test('what a detach reads for its refusals marks no tree, folds nothing and runs no check', (t) => {
+test('what a detach reads for its refusals marks no tree and runs no check, and only an integrate folds', (t) => {
   const { fixture, hold, tree } = landing(t);
   // Let go up front: the steps run in this process, so a check one of them ran would hold the test itself.
   hold.go();
@@ -358,17 +409,17 @@ test('what a detach reads for its refusals marks no tree, folds nothing and runs
   write(fixture.root, 'src/b.ts', 'export const b = 9;\n');
   git(fixture.root, ['commit', '-qam', 'the base moved']);
   const before = git(tree, ['rev-parse', 'HEAD']);
-  const nothing = { exit: 0, payload: null, out: [] };
   assert.deepEqual(markedBy(fixture.cache, () => {
-    assert.deepEqual(integrateStep({ tree, cwd: tree, item: 'a-one', [jobs.PREFLIGHT]: true }), nothing);
+    assert.deepEqual(integrateStep({ tree, cwd: tree, item: 'a-one', [jobs.PREFLIGHT]: true }),
+      { exit: 0, payload: { folded: true }, out: [`folded main into inferno-intent/${INTENT_TREE}`], carried: { from: before } });
   }), []);
-  assert.equal(git(tree, ['rev-parse', 'HEAD']), before);
+  assert.equal(git(tree, ['rev-parse', 'HEAD^1']), before);
   assert.deepEqual(hold.ran(), []);
 
   const f = items(t);
   f.hold.go();
   assert.deepEqual(markedBy(f.cache, () => {
-    assert.deepEqual(verifyItem('a', { tree: f.root, cwd: f.root, [jobs.PREFLIGHT]: true }), nothing);
+    assert.deepEqual(verifyItem('a', { tree: f.root, cwd: f.root, [jobs.PREFLIGHT]: true }), { exit: 0, payload: null, out: [] });
   }), []);
   assert.deepEqual(f.hold.ran(), []);
 });
@@ -378,7 +429,7 @@ test('the usage names both forms of each step, the exit 4 of a running one and t
   for (const line of [
     '  node run.cjs verify-item <item-id> | --items <a,b> --detach [--tree <dir>] start that check and its real-app prove as its own process: 2 while it already runs',
     '  node run.cjs verify-item <item-id> | --items <a,b> --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again',
-    '  node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --detach [--tree <dir>] start that landing as its own process, one at a time in a tree: 2 while one runs, 3 a review owed',
+    '  node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --detach [--tree <dir>] fold the base in, then start the checks of that landing as their own process, one at a time in a tree: 2 a fold conflict or one already running, 3 a review owed',
     '  node run.cjs integrate [--item <id> | --items <a,b>] --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again',
     '                    verify-item --wait and integrate --wait: the same for the step',
     '                    verify-item and integrate: the same for the step --detach starts',

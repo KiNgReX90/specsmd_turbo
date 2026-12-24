@@ -79,7 +79,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs integrate --items <a,b> [--since <ref>] [--tree <dir>] the same for an explicitly batched chain
   node run.cjs integrate [--since <ref>] [--tree <dir>] [--config <file>] fold and check without completing anything
   node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --cause "<why>" --by <who> [--tree <dir>] run it again on the code a command of it was red on, with why that red is not the branch's work, as gate --cause does
-  node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --detach [--tree <dir>] start that landing as its own process, one at a time in a tree: 2 while one runs, 3 a review owed
+  node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --detach [--tree <dir>] fold the base in, then start the checks of that landing as their own process, one at a time in a tree: 2 a fold conflict or one already running, 3 a review owed
   node run.cjs integrate [--item <id> | --items <a,b>] --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again
   node run.cjs doubles [--since <ref>] [--tree <dir>] [--config <file>] count the test doubles against the merge base: 0 held, 2 rose
   node run.cjs real-app --range <from>..<to> [--item <id>] [--tree <dir>] real_app.paths lines naming what the range removed, and files driving what it changed: 0 none stale, 2 stale

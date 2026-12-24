@@ -163,3 +163,22 @@ test("while the local base lags its origin, a scoped check runs for the branch's
   assert.equal(own.code, 0, own.out + own.err);
   assert.match(own.out, /PASS \d+s echo scoped/);
 });
+
+test("a detached integrate on the base selects the browser journeys of its own commit, not those the fold brought", () => {
+  const fixture = repo({ config: BASE.replace("  integrate:", `  integrate_e2e:
+    command: echo ran
+    map:
+      "src/a.ts": ["e2e/a.spec.ts"]
+      "src/c.ts": ["e2e/c.spec.ts"]
+  integrate:`) });
+  commit(fixture, "src/c.ts", "export const c = 1;\n");
+  git(fixture.root, ["push", "-q", "origin", "main"]);
+  git(fixture.root, ["reset", "-q", "--hard", "HEAD~1"]);
+  commit(fixture, "src/a.ts", "export const a = 4;\n");
+  const started = integrate(fixture, "--detach");
+  assert.equal(started.code, 0, started.out + started.err);
+  assert.match(started.out, /^folded main into main$/m);
+  const waited = integrate(fixture, "--wait", "--minutes", "2");
+  assert.equal(waited.code, 0, waited.out + waited.err);
+  assert.match(waited.out, /^PASS \d+s echo ran e2e\/a\.spec\.ts$/m);
+});

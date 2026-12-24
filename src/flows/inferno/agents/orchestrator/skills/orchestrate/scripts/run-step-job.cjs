@@ -13,12 +13,15 @@
  * untouched, and its proofs are its own.
  *
  * What the step refuses before its first command it refuses at the detach, so a usage error or an owed
- * review never waits for a `--wait`. A job that ended without a result, as one that was killed, exits
+ * review never waits for a `--wait`. An integrate folds the base there too: a conflict is told at once,
+ * and once the detach returned the tree moves no more under what its caller starts next, a verify-item
+ * or a review. Its job folds nothing, and gets the `--since` as the commit it named and, as `--from`,
+ * where HEAD stood before the fold. A job that ended without a result, as one that was killed, exits
  * 5: no verdict, so it runs again, and it never reads as running nor as a red a builder is sent to fix.
  *
- * An integrate folds the base in and commits the ledger, so a tree runs one integrate job at a time,
- * whatever items it lands. A verify-item job stands beside those of other items, as its foreground
- * form does. Neither is a job `everyJob` names, so no supersede stops it.
+ * An integrate commits the ledger, and the next one would fold under its checks, so a tree runs one
+ * integrate job at a time, whatever items it lands. A verify-item job stands beside those of other
+ * items, as its foreground form does. Neither is a job `everyJob` names, so no supersede stops it.
  */
 
 const crypto = require('crypto');
@@ -44,6 +47,8 @@ const CALLS = {
 /** The flags of the starting call the job runs with, beside its tree and its items. A printed call carries the first two by itself. */
 const PRINTED = ['--intent', '--config'];
 const CARRIED = [...PRINTED, '--since', '--base', '--dispatch-id', '--peers', '--cause', '--by'];
+/** The job's own flag, in no printed call: where HEAD stood before the detach folded the base. */
+const FROM = '--from';
 /** The carried flags that stand alone. */
 const BARE = ['--no-prove'];
 
@@ -85,14 +90,16 @@ function refuseRunning(tree, step, ids) {
 async function start(step, ids, options, foreground) {
   const tree = treeOf(options);
   const ready = await foreground({ ...options, [jobs.PREFLIGHT]: true });
-  const flags = given(options);
+  // An integrate folded the base, so a --since that counts from HEAD goes along as the commit it named.
+  const { from, ...carried } = ready.carried || {};
+  const flags = given({ ...options, ...carried });
   const items = ids.length > 1 || (ids.length > 0 && step === 'integrate') ? ['--items', ids.join(',')] : ids;
-  const job = jobs.detach(tree, [step, ...items, '--tree', tree, ...flags.flat(), '--job'], stepPaths(tree, step, ids), {
-    step, items: ids, own: flags.filter(([flag]) => !PRINTED.includes(flag)),
+  const job = jobs.detach(tree, [step, ...items, '--tree', tree, ...flags.flat(), ...(from ? [FROM, from] : []), '--job'], stepPaths(tree, step, ids), {
+    step, items: ids, head: lib.git(tree, ['rev-parse', 'HEAD']), own: flags.filter(([flag]) => !PRINTED.includes(flag)),
   });
   return {
     exit: 0,
-    payload: { started: true, ...job },
+    payload: { started: true, ...ready.payload, ...job },
     out: [...ready.out, `${label(step, ids)} started pid ${job.pid}`, `log ${job.log}`, `result ${job.result}`, `wait with: ${CALLS[step].wait(tree, ids)}`],
   };
 }
@@ -125,13 +132,19 @@ function ended(tree, job) {
   };
 }
 
+/** The last job of `step` over `ids` started in this tree, running or not, or null; one of another checkout of the branch is none. */
+function stepJob(tree, step, ids) {
+  const job = jobs.readJson(stepPaths(tree, step, ids).job);
+  return job && sameTree(job.tree, tree) ? job : null;
+}
+
 /** Block on the step's job under the cap, then end as it ended; 4 while it still runs at the deadline. */
 function wait(step, ids, options) {
   const tree = treeOf(options);
   const minutes = Number(options.minutes || 9);
   if (!(minutes >= 0)) throw new RunError(`${step} takes --minutes as a number of minutes, not ${options.minutes}`, 'BAD_ARGS', 1);
-  const job = jobs.readJson(stepPaths(tree, step, ids).job);
-  if (!job || !sameTree(job.tree, tree)) {
+  const job = stepJob(tree, step, ids);
+  if (!job) {
     throw new RunError(`no ${label(step, ids)} has been started as a job in this tree; start one with ${CALLS[step].start(tree, ids)}`, 'NO_STEP_JOB');
   }
   const deadline = Date.now() + minutes * 60000;
@@ -164,4 +177,4 @@ function stepCall(step, args, options, foreground) {
   return foreground(options);
 }
 
-module.exports = { stepCall };
+module.exports = { stepCall, stepJob };
