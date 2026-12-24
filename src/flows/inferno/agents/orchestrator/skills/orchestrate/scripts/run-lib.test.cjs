@@ -297,3 +297,14 @@ test("finalize_scopes keyed by a finalize or an integrate command reads", () => 
   const config = lib.readConfig(scopedConfig('    "echo a": ["src/**"]\n    "echo i": ["docs/**"]'));
   assert.deepEqual(config.verification.finalize_scopes, { "echo a": ["src/**"], "echo i": ["docs/**"] });
 });
+
+test("a glob that starts with a slash names the root file alone", () => {
+  const named = (glob) => ["package.json", "site/package.json"].filter((file) => lib.matchesAny(file, [glob]));
+  assert.deepEqual(named("package.json"), ["package.json", "site/package.json"]);
+  assert.deepEqual(named("/package.json"), ["package.json"]);
+  assert.equal(lib.matchesAny("src/a.ts", ["/src/**"]), true);
+  assert.equal(lib.matchesAny("src/a.ts", ["/src/"]), true);
+  assert.equal(lib.matchesAny("web/src/a.ts", ["/src/"]), false);
+  // The root itself is every file, never a scope that binds none.
+  assert.deepEqual(named("/"), ["package.json", "site/package.json"]);
+});

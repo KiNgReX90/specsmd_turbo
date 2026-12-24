@@ -284,13 +284,16 @@ function findIntent(ledger, id) {
 // Globs, shell runs, the cache
 // ---------------------------------------------------------------------------
 
+/** A glob as every reader takes it: a trailing slash is `/**`, a leading one is dropped, and any slash ties it to the root. */
+const readGlob = (pattern) => ({ source: pattern.replace(/\/+$/, '/**').replace(/^\/+/, ''), anchored: pattern.includes('/') });
+
 /**
  * gitignore-style glob to RegExp: `**` spans path segments, `*` and `?` stay inside one,
- * and a pattern with no slash matches a name at any depth.
+ * and a pattern with no slash matches a name at any depth. A leading slash ties the rest to
+ * the root, so `/package.json` is the root's file alone and `/src/**` reads as `src/**`.
  */
 function globToRegExp(pattern) {
-  const anchored = pattern.includes('/');
-  const source = pattern.replace(/\/+$/, '/**');
+  const { source, anchored } = readGlob(pattern);
   let out = '';
   for (let i = 0; i < source.length; i += 1) {
     const char = source[i];
@@ -426,6 +429,7 @@ module.exports = {
   parseYaml,
   primaryRoot,
   readConfig,
+  readGlob,
   readItemSpec,
   readLedger,
   repoRoot,

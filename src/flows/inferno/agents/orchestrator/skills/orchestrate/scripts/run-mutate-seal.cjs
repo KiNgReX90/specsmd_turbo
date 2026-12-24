@@ -98,7 +98,10 @@ function changedPaths(tree) {
 const bytesAt = (abs) => (fs.existsSync(abs) ? fs.readFileSync(abs) : null);
 
 /** The directory a glob cannot match outside of, for git to list from; `.` for a glob of any depth. */
-const rootOf = (glob) => (glob.includes('/') ? glob.slice(0, glob.search(/[*?]|$/)).replace(/[^/]*$/, '') : '') || '.';
+function rootOf(glob) {
+  const { source, anchored } = lib.readGlob(glob);
+  return (anchored ? source.slice(0, source.search(/[*?]|$/)).replace(/[^/]*$/, '') : '') || '.';
+}
 
 /** Every file git ignores under `globs`, with its bytes: what a reseal may write that git status never names. */
 function ignoredUnder(tree, globs) {

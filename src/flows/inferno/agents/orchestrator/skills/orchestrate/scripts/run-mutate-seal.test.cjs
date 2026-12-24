@@ -42,6 +42,15 @@ test("after the revert the seal git tracks and the seal git ignores hold their b
   assertSealed(f);
 });
 
+test("sealed globs that start with a slash cover the seal git ignores too", (t) => {
+  const reseal = `node seal.cjs ${VALUE}`;
+  const f = sealTree(t, { ".specs-inferno/config.yaml": sealConfig(reseal).replace(/paths: .*/, 'paths: ["/defs/**", "/*.txt"]') });
+  const result = sealMutate(f, "node check.cjs any");
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.equal(reseals(f), 1);
+  assertSealed(f);
+});
+
 test("a batch puts the ignored seal back between entries and at the end", (t) => {
   const f = sealTree(t);
   const result = sealBatch(f, [
