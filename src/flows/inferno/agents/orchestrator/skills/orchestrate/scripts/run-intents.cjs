@@ -22,6 +22,7 @@ const { archivePaths, archivedIds } = require('./state-archive.cjs');
 const { PARKED_VALUES } = require('./state-ledger.cjs');
 const { bootstrap, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, worktreeFor } = require('./run-worktrees.cjs');
 const { recordOwnership } = require('./run-processes.cjs');
+const { sweepRecords } = require('./run-dispatch-cleanup.cjs');
 const { teardownCall } = require('./run-call.cjs');
 const { activity, askedBy, idleMinutes, ownership, processesIn } = require('./run-owner.cjs');
 const { resolveBudget } = require('./run-budget.cjs');
@@ -321,7 +322,7 @@ function worktree(intentId, options) {
   }
   recordOwnership(target, { intent: intentId, run_id: intent.claimed_by || branch });
 
-  const out = [`${open ? 'resume' : 'worktree'} ${target}`, `branch ${branch}`];
+  const out = [`${open ? 'resume' : 'worktree'} ${target}`, `branch ${branch}`, ...sweepRecords(root, ledger)];
   const commands = (config.worktree && config.worktree.bootstrap) || [];
   const result = bootstrap(target, intentId, commands, { root, runShell: options.runShell });
   for (const run of result.results) out.push(`bootstrap ${run.code === 0 ? 'PASS' : 'FAIL'} ${run.seconds}s ${run.command}`);
