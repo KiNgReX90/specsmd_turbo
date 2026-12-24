@@ -31,6 +31,16 @@ test("a recorded item review edited in place with the runner's keys left in reco
   assert.equal(git(tree, ["status", "--porcelain", "--", REVIEW]), "");
 });
 
+test("a recorded item review sent back is recorded again under its own reviewer's id", () => {
+  const { fixture, tree } = planned();
+  itemReviewed(fixture, tree);
+  const id = /^reviewer: (\S+)$/m.exec(read(tree, REVIEW))[1];
+  edited(tree, REVIEW);
+  const result = recordAs(fixture, tree, id);
+  assert.equal(result.code, 0, shown(result));
+  assert.match(read(tree, REVIEW), new RegExp(`^reviewer: ${id}$`, "m"));
+});
+
 test("an item review whose recorded key the reviewer changed is refused as before", () => {
   const { fixture, tree } = planned();
   itemReviewed(fixture, tree);

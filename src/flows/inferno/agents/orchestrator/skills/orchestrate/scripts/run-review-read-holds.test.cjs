@@ -243,7 +243,7 @@ test("each lens's read line is held to its own dispatch: a quality lens reading 
   const h = host();
   // The released flow dispatched the contract lens alone and recorded its file.
   write(h.tree, REVIEW, contractFix("major"));
-  assert.equal(h.at(["review", "--item", "a-one", "--reviewer", "rev-1"]).code, 2);
+  assert.equal(h.at(["review", "--item", "a-one", "--reviewer", "rev-0"]).code, 2);
   write(h.tree, "src/a.ts", "export const a = 3;\n");
   git(h.tree, ["commit", "-qm", "the correction", "--", "src/a.ts"]);
   const owed = h.review();

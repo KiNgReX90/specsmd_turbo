@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const { INTENT_REVIEW, REVIEW, itemReview, mutantRepo, proposal, read, record, runs, withMutants } = require("./run-review-mutants-fixture.cjs");
 
 // A criterion only a plain check proves takes the check as its mutant's test, and the entry says
@@ -35,7 +35,7 @@ const WEAK_TWO_CHECK = plain(2, { ...TWO, expect: "checks/two.expect" });
 function intentReview(fixture, tree, body) {
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 }
 
 /** The intent worktree, its scan collected, and a-one's first review `body` recorded beside a sibling's work, so its proposals stay owed. */
@@ -199,7 +199,7 @@ test("an intent review's carried entry without a verdict takes check: true and r
   assert.deepEqual(runs(fixture), [], "without the key the entry stays held as recorded");
 
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${plain("a-one:1")}${strong("a-one:2")}    check: true\n`);
-  const result = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const result = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual(runs(fixture), ["checks/one.expect", "checks/one.expect"], "only the entry without a verdict ran, as a check");

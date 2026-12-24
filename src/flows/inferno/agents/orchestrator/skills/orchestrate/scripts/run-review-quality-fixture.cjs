@@ -64,7 +64,7 @@ const STANDARDS = {
 
 /**
  * An intent worktree in which a-one's work is committed: by default one production line, else the
- * files `change` names. `review` runs the item review in it, both reviewers named.
+ * files `change` names. `review` runs the item review in it, both reviewers named, new ones after each record.
  */
 function host(options = {}) {
   const fixture = repo({ ...options, files: { ...STANDARDS, ...(options.files || {}) } });
@@ -74,7 +74,14 @@ function host(options = {}) {
   for (const [rel, body] of Object.entries(options.change || { "src/a.ts": "export const a = 2;\n" })) write(tree, rel, body);
   git(tree, ["add", "-A"]);
   git(tree, ["commit", "-qm", "a-one built"]);
-  const review = (extra = []) => at(["review", "--item", "a-one", "--reviewer", "rev-1", "--quality-reviewer", "rev-q", ...extra]);
+  // Each round is recorded under reviewers of its own, so a recorded one hands out the next two ids.
+  let rounds = 0;
+  const review = (extra = []) => {
+    const more = rounds === 0 ? "" : `-round-${rounds + 1}`;
+    const result = at(["review", "--item", "a-one", "--reviewer", `rev-1${more}`, "--quality-reviewer", `rev-q${more}`, ...extra]);
+    if (/, recorded at /.test(result.out)) rounds += 1;
+    return result;
+  };
   return { fixture, tree, at, review };
 }
 

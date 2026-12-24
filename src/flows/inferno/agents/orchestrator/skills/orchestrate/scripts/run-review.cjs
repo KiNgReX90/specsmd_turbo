@@ -44,6 +44,7 @@ const lens = require('./run-review-quality.cjs');
 const { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
 const { answer, attempted, binds, bound, listedBy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
+const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
@@ -252,6 +253,7 @@ async function record(tree, context, ledger) {
   // The runner runs the review's mutants and writes what they said into the file (run-review-mutants.cjs),
   // beside every file this record signs.
   const signed = [[rel, reviewer], ...(both ? [[qualityRel, qualityReviewer]] : [])];
+  refuseWarmItem(tree, context, signed);
   // The ranges the lenses read, each file's read line held to them before anything runs (run-review-read.cjs).
   const ranges = heldRanges(tree, context, signed.map(([file]) => file));
   const ran = await itemMutants(tree, { ...context, signs: signed.map(([file]) => file) });

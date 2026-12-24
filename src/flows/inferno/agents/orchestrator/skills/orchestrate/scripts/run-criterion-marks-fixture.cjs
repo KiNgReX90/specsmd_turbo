@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { CONFIG, INTENT_TREE, git, run, worktree, write } = require('./review-fixture.cjs');
+const { CONFIG, INTENT_TREE, git, nextReviewer, run, worktree, write } = require('./review-fixture.cjs');
 const { INTENT_REVIEW, REVIEW, itemReview, mutantRepo, proposal, record } = require('./run-review-mutants-fixture.cjs');
 
 const GATE = 'echo gate ran';
@@ -78,7 +78,7 @@ const FIRST_AND_THIRD = `verdict: clean\nmutants:\n${proposal('a-one:1')}` +
 function intentReview(fixture, tree, body = FIRST_AND_THIRD) {
   assert.equal(run(fixture, ['review', '--tree', tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ['review', '--tree', tree, '--reviewer', 'rev-1']);
+  return run(fixture, ['review', '--tree', tree, '--reviewer', nextReviewer(tree)]);
 }
 
 /** The commit that closes and archives the intent: its folder moved under the archive, each checkbox of a-one ticked. */

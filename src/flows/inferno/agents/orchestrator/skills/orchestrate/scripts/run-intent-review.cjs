@@ -35,7 +35,8 @@ const { foldLines } = require('./run-intent-fold.cjs');
 const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
-const { dispatchHolds, dropIntentDispatch, holdIntentRead, noteIntentDispatch } = require('./run-intent-read.cjs');
+const { dispatchHolds, dropIntentDispatch, holdIntentRead, newRound, noteIntentDispatch } = require('./run-intent-read.cjs');
+const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
 const { RunError } = lib;
@@ -152,9 +153,11 @@ function verdict(tree, context, review, head) {
   };
 }
 
-async function record(tree, context, commit, restored) {
+/** Record the file the reviewer wrote; `again` says it is a round recorded before, which keeps its id. */
+async function record(tree, context, commit, restored, again = false) {
   const { intent, rel } = context;
   const reviewer = reviewerId(context.reviewer, intentRecordCall(tree));
+  refuseWarmIntent(tree, context, reviewer, again);
   // The runner runs the mutants owed here and writes what they said into the file (run-review-mutants.cjs).
   const ran = await intentMutants(tree, context);
   const review = owed.parseFor(tree, rel, intent, false, true, context.config);
@@ -189,7 +192,7 @@ async function rerun(tree, context, review, restored) {
   const recorded = fs.readFileSync(abs, 'utf8');
   reopenIntentReview(tree, context.rel);
   try {
-    return await record(tree, { ...context, reviewer: context.reviewer || review.reviewer }, lib.git(tree, ['rev-parse', 'HEAD']), restored);
+    return await record(tree, { ...context, reviewer: context.reviewer || review.reviewer }, lib.git(tree, ['rev-parse', 'HEAD']), restored, true);
   } catch (error) {
     fs.writeFileSync(abs, recorded);
     throw error;
@@ -231,7 +234,7 @@ function reviewIntent(options) {
       };
     }
     holdIntentRead(tree, rel, sent);
-    return record(tree, context, sent.head, restored);
+    return record(tree, context, sent.head, restored, !newRound(tree, rel, sent));
   }
 
   const restored = gate.refuseDirty(tree);

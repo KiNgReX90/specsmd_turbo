@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { INTENT_TREE, git, intentReviewed, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, intentReviewed, nextReviewer, repo, run, worktree, write } = require("./review-fixture.cjs");
 const { loggedPast } = require("./run-attribution-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 const { CAUGHT_ONE, INTENT_REVIEW, itemReview, mutantRepo } = require("./run-review-mutants-fixture.cjs");
@@ -43,7 +43,7 @@ function minorReviewed(options = {}) {
   else write(tree, "src/a.ts", "export const a = 1; // built\n");
   git(tree, ["commit", "-qam", "a-one built"]);
   if (options.verifyBefore) verified({ at });
-  const review = (extra = []) => at(["review", "--item", "a-one", "--reviewer", "rev-1", ...extra]);
+  const review = (extra = []) => at(["review", "--item", "a-one", "--reviewer", nextReviewer(tree), ...extra]);
   write(tree, REVIEW, options.body || MINOR);
   const recorded = review();
   assert.equal(recorded.code, 2, recorded.out + recorded.err);

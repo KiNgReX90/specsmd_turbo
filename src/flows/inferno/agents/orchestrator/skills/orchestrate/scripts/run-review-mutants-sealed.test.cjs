@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createHash } = require("node:crypto");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const {
   CAUGHT_ONE, CONFIG, INTENT_REVIEW, REVIEW, mutantRepo, proposal, read, record, runs, withMutants,
 } = require("./run-review-mutants-fixture.cjs");
@@ -151,7 +151,7 @@ function intentTree(entries, config = TOGETHER) {
 function intentReview(fixture, tree, body, args = []) {
   assert.equal(run(fixture, ["review", "--tree", tree, ...args]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1", ...args]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree), ...args]);
 }
 
 test("an intent review's proposal on the seal's own check is refused, and one the reseal writes away leaves its criterion open", () => {
@@ -163,7 +163,7 @@ test("an intent review's proposal on the seal's own check is refused, and one th
   const gone = `mutants:\n${seal("node checks/has.cjs checks/seal.expect ../runs.log", false, "a-one:2")}`;
   const again = (body) => {
     write(tree, INTENT_REVIEW, body);
-    return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+    return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   };
   const clean = again(`verdict: clean\n${gone}`);
   assert.equal(clean.code, 2, shown(clean));
@@ -198,7 +198,7 @@ test("a survivor in a sealed file given the seal's own check as its other test i
   assert.equal(git(tree, ["rev-parse", "HEAD"]), head);
 
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${value(CONTENT, false, "a-one:2")}`);
-  const taken = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const taken = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(taken.code, 0, shown(taken));
   assert.match(taken.out, /1 ran, 1 caught/);
 });
