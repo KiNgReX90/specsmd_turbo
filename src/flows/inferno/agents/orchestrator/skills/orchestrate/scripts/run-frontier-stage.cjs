@@ -20,7 +20,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { currentRecords, itemsOf } = require('./run-dispatch.cjs');
 const { dirtyFiles } = require('./run-dirt.cjs');
-const { owedReviews, nextLine } = require('./run-review.cjs');
+const { owedReviews, nextLines } = require('./run-review.cjs');
 const { notedRanges, qualityPath } = require('./run-review-quality.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
@@ -52,23 +52,23 @@ function owes(tree, ledger, intentId, item, { config, configFile }) {
 }
 
 /**
- * The stage of one started item: `state`, the `line` frontier prints, and its `detail` for --json, the `dispatch_id` or what it `owes`.
+ * The stage of one started item: `state`, the `lines` frontier prints, and its `detail` for --json, the `dispatch_id` or what it `owes`.
  * `records` are the tree's current dispatch records of the intent and `lines` its builder log lines.
  */
 function stageOf(tree, ledger, intentId, item, { inGit, records, lines, ...host }) {
   const record = records.find((entry) => itemsOf(entry).includes(item.id));
   if (record && record.phase !== 'accepted') {
-    return { state: 'dispatched', detail: { dispatch_id: record.dispatchId }, line: `dispatched ${item.id}: its dispatch ${record.dispatchId} is not accepted` };
+    return { state: 'dispatched', detail: { dispatch_id: record.dispatchId }, lines: [`dispatched ${item.id}: its dispatch ${record.dispatchId} is not accepted`] };
   }
-  if (item.review === 'fix') return { state: 'built', detail: { owes: 'correction' }, line: nextLine(item.id, item, host.config, { tree, intent: intentId }) };
+  if (item.review === 'fix') return { state: 'built', detail: { owes: 'correction' }, lines: nextLines(tree, intentId, item, host.config) };
   if (inGit && !record && !reviewed(tree, intentId, item)) {
     const [last] = lines.filter((fields) => fields[2] === item.id).slice(-1);
     // A line the runner before signed records wrote ends before the dispatch id: its moment names it.
     const id = last[6] || last[0];
-    return { state: 'dispatched', detail: { dispatch_id: id }, line: `dispatched ${item.id}: its dispatch ${id} is not accepted, and this tree holds no record of it` };
+    return { state: 'dispatched', detail: { dispatch_id: id }, lines: [`dispatched ${item.id}: its dispatch ${id} is not accepted, and this tree holds no record of it`] };
   }
   const owed = inGit ? owes(tree, ledger, intentId, item, host) : reviewLands(item.review) ? INTEGRATE : RECORD;
-  return { state: 'built', detail: { owes: owed }, line: `built ${item.id} owes its ${owed}` };
+  return { state: 'built', detail: { owes: owed }, lines: [`built ${item.id} owes its ${owed}`] };
 }
 
 /** The stage of every item of `items`, each one a builder took, by its id. `host` holds the config and the file it was read from. */

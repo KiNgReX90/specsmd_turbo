@@ -27,7 +27,7 @@ const { spawnSync } = require('child_process');
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { foldRanges, heldAt } = require('./run-fold.cjs');
-const { grantedPaths } = require('./run-grant.cjs');
+const { inherited } = require('./run-grant.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { itemReviewCall } = require('./run-call.cjs');
 
@@ -59,8 +59,8 @@ function isSibling(tree, record, id, file) {
   const { intent } = record.assignment;
   const items = lib.findIntent(lib.readLedger(tree), intent).items;
   if (dispatch.itemsOf(record).includes(id) || !items.some((item) => item.id === id)) return false;
-  const granted = dispatch.currentRecords(tree)
-    .filter((entry) => entry.assignment.intent === intent && dispatch.itemsOf(entry).includes(id)).flatMap(grantedPaths);
+  const granted = inherited(dispatch.currentRecords(tree)
+    .filter((entry) => entry.assignment.intent === intent && dispatch.itemsOf(entry).includes(id))).map((entry) => entry.path);
   return lib.ownedBy(file, (lib.readItemSpec(tree, intent, id).manifest.ownership || {}).editable, tree) || lib.ownedBy(file, granted, tree);
 }
 

@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { git, write } = require("./review-fixture.cjs");
+const { acceptedPast } = require("./run-attribution-fixture.cjs");
 const { QUALITY, REVIEW, block, contractFix, firstRound, host, ledger, qualityFix, shown } = require("./run-review-quality-fixture.cjs");
 
 // A file the orchestrator granted a dispatch of the item (run.cjs grant) is the item's as if its
@@ -27,9 +28,10 @@ function pathsOf(out, agent) {
 /**
  * A builder's turn: dispatch-log, the grants, the files written, accept-dispatch of what the
  * builder `reported` (every file written unless told), the commit. With `accept: false` the turn
- * is committed while its dispatch is still open.
+ * is committed while its dispatch is still open, and with `past: true` the accept is one from before
+ * its door, which refuses a path outside the ownership and an own one left out.
  */
-function builderTurn(h, files, granted = [], { reported = Object.keys(files), accept = true } = {}) {
+function builderTurn(h, files, granted = [], { reported = Object.keys(files), accept = true, past = false } = {}) {
   const logged = h.at(["dispatch-log", "alpha", "--item", "a-one", "--tier", "cheap", "--agent", "specsmd-inferno-builder-cheap", "--json"]);
   assert.equal(logged.code, 0, shown(logged));
   const id = JSON.parse(logged.out).dispatch_id;
@@ -38,7 +40,8 @@ function builderTurn(h, files, granted = [], { reported = Object.keys(files), ac
     assert.equal(result.code, 0, shown(result));
   }
   for (const [rel, body] of Object.entries(files)) write(h.tree, rel, body);
-  if (accept) {
+  if (past) acceptedPast(h.tree, h.fixture.cache, id, reported);
+  else if (accept) {
     const accepted = h.at(["accept-dispatch", id, "--changed-paths", JSON.stringify(reported)]);
     assert.equal(accepted.code, 0, shown(accepted));
   }
@@ -132,7 +135,7 @@ const OUTSIDE = "src/stray-helper.ts";
 
 test("a granted file the accept does not report is still read by both lenses, and a later commit on it owes the review again", () => {
   const h = recorded(host());
-  builderTurn(h, { "src/a.ts": "export const a = 3;\n", [GUARD]: "export const guard = true;\n" }, [GUARD], { reported: ["src/a.ts"] });
+  builderTurn(h, { "src/a.ts": "export const a = 3;\n", [GUARD]: "export const guard = true;\n" }, [GUARD], { reported: ["src/a.ts"], past: true });
 
   const correction = h.review();
 
@@ -166,7 +169,7 @@ test("a granted file committed while its correction dispatch is still open is re
 
 test("a file outside the item that its correction reported, with no grant, is read by both lenses", () => {
   const h = recorded(host());
-  builderTurn(h, { "src/a.ts": "export const a = 3;\n", [OUTSIDE]: "export const helper = 1;\n" });
+  builderTurn(h, { "src/a.ts": "export const a = 3;\n", [OUTSIDE]: "export const helper = 1;\n" }, [], { past: true });
 
   const result = h.review();
 
@@ -179,7 +182,7 @@ test("a file an earlier attempt wrote and the next attempt carries is read by bo
   // The first attempt of the correction writes a file outside the item and is never accepted.
   builderTurn(h, { [OUTSIDE]: "export const helper = 1;\n" }, [], { accept: false });
   // The next attempt changes src/a.ts and reports the earlier file too, which it carries.
-  builderTurn(h, { "src/a.ts": "export const a = 3;\n" }, [], { reported: ["src/a.ts", OUTSIDE] });
+  builderTurn(h, { "src/a.ts": "export const a = 3;\n" }, [], { reported: ["src/a.ts", OUTSIDE], past: true });
 
   const result = h.review();
 

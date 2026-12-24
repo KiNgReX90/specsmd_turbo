@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { fixture, spec } = require('./run-attribution-fixture.cjs');
+const { fixture, printedCalls, spec } = require('./run-attribution-fixture.cjs');
 const { dispatchDirectory } = require('./run-snapshot.cjs');
 
 /** The stat index of run-snapshot.cjs in the fixture's cache, found the way the runner's own process finds it. */
@@ -64,10 +64,20 @@ test('without the grant the same change is outside the item, as before', (t) => 
   const dispatch = f.start('--item', 'a');
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('other.cjs', 'the count this item moved\n');
-  f.accepted(dispatch, ['a.cjs', 'other.cjs']);
+  f.acceptedPast(dispatch, ['a.cjs', 'other.cjs']);
   const result = f.verify('a');
   assert.equal(result.code, 2, result.out);
   assert.deepEqual(result.data.outside, ['other.cjs']);
+  const line = f.human('verify-item', 'a', '--tree', f.root).out.split('\n').find((entry) => entry.startsWith('outside other.cjs: '));
+  assert.match(line, /a dispatch of a claims it outside its ownership\. A dispatch no builder takes moves it into that ownership: run /);
+  const calls = printedCalls(line);
+  assert.deepEqual(calls.map((call) => call.split(' ')[0]), ['dispatch-log', 'grant', 'accept-dispatch', 'verify-item']);
+  const logged = f.asPrinted(calls[0]);
+  assert.equal(logged.code, 0, logged.out);
+  for (const call of calls.slice(1)) {
+    const done = f.asPrinted(call.replace('<dispatch_id>', logged.data.dispatch_id));
+    assert.equal(done.code, 0, `${call}: ${done.out}`);
+  }
 });
 
 test('a grant outlives a correction: the next dispatch-log of the item carries it', (t) => {
@@ -171,7 +181,7 @@ test('a sibling dispatched after a grant that changes the granted path overlaps 
   f.write('other.cjs', 'both touched it\n');
   f.write('b.cjs', 'module.exports = 2;\n');
   f.accepted(one, ['other.cjs']);
-  f.accepted(two, ['b.cjs']);
+  f.acceptedPast(two, ['b.cjs']);
   const result = f.verify('b');
   assert.equal(result.code, 2, result.out);
   assert.match(result.out, /overlaps at other\.cjs/);

@@ -123,7 +123,9 @@ test('a link the item wrote is held by no commit, not even one holding a file of
   fs.rmSync(path.join(f.root, SHARED));
   f.write(SHARED, 'guide-target');
   commit(f, [SHARED], 'Item: a');
-  build(f, 'b', { [SHARED]: 'guide-target\nby b\n' });
+  const two = f.startOverlapping('b');
+  f.write(SHARED, 'guide-target\nby b\n');
+  f.accepted(two, [SHARED]);
   commit(f, [SHARED], 'Item: b');
   refused(f.verify('a'));
 });

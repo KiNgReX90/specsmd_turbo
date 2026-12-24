@@ -20,7 +20,7 @@ const { isComplete, isDeferred } = require('./state-transition.cjs');
 const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = require('./state-review.cjs');
 // The tier and the ladder live with the review that moves an item up it, so frontier and
 // `run.cjs review --item` print the same actor.
-const { LAST_MISS, actorLabel, hostActor, isBlocked, nextActor, nextLine, tierOf } = require('./run-review.cjs');
+const { LAST_MISS, actorLabel, hostActor, isBlocked, nextActor, nextLines, tierOf } = require('./run-review.cjs');
 const { integrateCall, itemReviewCall } = require('./run-call.cjs');
 const { waitFloorRefusal } = require('./run-codex-wait.cjs');
 const { RunError } = require('./run-error.cjs');
@@ -237,11 +237,11 @@ function frontier(intentId, options) {
   const out = held.map((item) => heldLine(item, tree, since, intent.id));
   for (const item of blocked) {
     out.push(`blocked ${item.id}: the ladder ended at miss ${LAST_MISS}, so no builder takes it until the user answers`);
-    out.push(nextLine(item.id, item, config));
+    out.push(...nextLines(tree, intent.id, item, config));
   }
   for (const item of given) {
     const stage = stageOf.get(item.id);
-    out.push(stage ? stage.line : `ready ${item.id} ${item.complexity} ${item.kind || 'unset'} ${actorLabel(item, config)}`);
+    out.push(...(stage ? stage.lines : [`ready ${item.id} ${item.complexity} ${item.kind || 'unset'} ${actorLabel(item, config)}`]));
   }
   const deferred = intent.items.filter((item) => isDeferred(item.status));
   const dependency = (id) => (deferred.some((item) => item.id === id) ? `${id} (deferred)` : id);

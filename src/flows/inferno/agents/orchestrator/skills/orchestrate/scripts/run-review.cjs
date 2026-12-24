@@ -43,7 +43,7 @@ const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run
 const { newestBase } = require('./run-intent-fold.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
-const { builtBy, hostActor, nextActor, nextLine } = ladder;
+const { builtBy, hostActor, nextActor, nextLines } = ladder;
 
 const { RunError } = lib;
 
@@ -209,7 +209,7 @@ function verdictResult(tree, context, review, head) {
   const told = (mutant) => review.findings.some((finding) => finding.mutant === mutant.criterion);
   for (const mutant of review.survivors.filter((one) => !told(one))) out.push(`MUTANT ${mutant.criterion} survived: ${mutant.test}`);
   const next = nextActor(item, config);
-  out.push(nextLine(item.id, item, config, { tree, intent: context.intent.id }));
+  out.push(...nextLines(tree, context.intent.id, item, config));
   return {
     exit: 2,
     payload: { ok: false, item: item.id, verdict: 'fix', findings: review.findings, survivors: review.survivors, next },

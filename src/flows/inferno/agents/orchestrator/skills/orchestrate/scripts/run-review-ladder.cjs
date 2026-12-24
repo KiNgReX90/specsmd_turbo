@@ -22,6 +22,7 @@
 
 const { missCount } = require('./state-review.cjs');
 const { askedBefore } = require('./run-oracle-route.cjs');
+const { itemDispatchCall } = require('./run-call.cjs');
 
 /** The miss that ends the ladder: from here the item waits for the user. */
 const LAST_MISS = 4;
@@ -153,4 +154,18 @@ function nextLine(id, item, config, at) {
   return `next ${label}: send every finding to the warm builder of ${id} as one correction, ${loop}`;
 }
 
-module.exports = { LAST_MISS, ROLES, actorLabel, builtBy, hostActor, isBlocked, nextActor, nextLine, tierOf };
+/**
+ * The line before a correction's: the dispatch-log it starts with, for the builder that takes it. A
+ * correction made before its dispatch-log lies in no dispatch, and no later one can claim it.
+ * Past the end of the ladder that call takes the user's answer, without which it is refused (run-dispatch-round.cjs).
+ */
+function dispatchLine(tree, intent, item, config) {
+  const { actor, builder } = nextActor(item, config);
+  return `first, right before the ${builder} builder of ${item.id} starts: ` +
+    itemDispatchCall(tree, intent, item.id, builder, hostActor(builder, config).agent) + (actor === 'user' ? ' --why "<the user\'s answer>"' : '');
+}
+
+/** What frontier and review print for a rejected item of `intent`: the dispatch-log its next builder starts with, then who that is. */
+const nextLines = (tree, intent, item, config) => [dispatchLine(tree, intent, item, config), nextLine(item.id, item, config, { tree, intent })];
+
+module.exports = { LAST_MISS, ROLES, actorLabel, builtBy, dispatchLine, hostActor, isBlocked, nextActor, nextLine, nextLines, tierOf };

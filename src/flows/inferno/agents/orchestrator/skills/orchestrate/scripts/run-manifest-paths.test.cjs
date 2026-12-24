@@ -105,7 +105,7 @@ for (const field of ["required", "reads"]) {
 
 test("a recorded review starts the item as a dispatch line does, and the frontier prints only what the review owes", () => {
   const named = assertOffered(folded("required", { state: STATE("\n        review: fix") }));
-  assert.deepEqual(named.map(kind), ["next"], named.join("\n"));
+  assert.deepEqual(named.map(kind), ["first,", "next"], named.join("\n"));
 });
 
 /** fold-harness's review file, written and not yet recorded. */

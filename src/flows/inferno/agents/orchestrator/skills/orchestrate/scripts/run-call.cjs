@@ -145,6 +145,10 @@ function chainDispatchCall(tree, intent, ids, builder = true) {
     flag('config', called.config);
 }
 
+/** The dispatch-log of item `id` for the builder `agent` of `tier`, for a site that knows them; of the intent the site names, as above. */
+const itemDispatchCall = (tree, intent, id, tier, agent) =>
+  `${RUNNER} dispatch-log ${intent} --item ${id} --tier ${tier} --agent ${agent} --tree ${tree}${flag('config', called.config)}`;
+
 /** The real-app check over a review's range, read from the item's own paths when one is named. */
 const realAppCall = (tree, range, id = null) => runCall('real-app', tree, null, ['--range', range, ...(id ? ['--item', id] : [])]);
 
@@ -165,8 +169,11 @@ const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
 const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>') => runCall('accept-dispatch', tree, null,
   [id, '--changed-paths', shellWord(changed)]);
 
+/** One path for a POSIX shell: as it is when no character of it needs a quote. */
+const shellPath = (file) => (/^[\w@%+=:,./-]+$/.test(file) ? file : shellWord(file));
+
 /** Add `file` to the ownership of the running dispatch `id`. */
-const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', /^[\w@%+=:,./-]+$/.test(file) ? file : shellWord(file)]);
+const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', shellPath(file)]);
 
 /**
  * A merge slot call for a holder by the runner's own path, for a driver that holds its own
@@ -199,6 +206,8 @@ module.exports = {
   grantCall,
   haltNotesCall,
   integrateCauseCall,
+  itemDispatchCall,
   recordStartCall,
   recordWaitCall,
+  shellPath,
 };

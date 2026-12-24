@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { INTENT_TREE, git, intentReviewed, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { loggedPast } = require("./run-attribution-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 const { CAUGHT_ONE, INTENT_REVIEW, itemReview, mutantRepo } = require("./run-review-mutants-fixture.cjs");
 
@@ -57,8 +58,13 @@ function minorReviewed(options = {}) {
 function dispatched(host, files) {
   const logged = host.at(["dispatch-log", "alpha", "--item", "a-one", "--tier", "cheap", "--agent", "specsmd-inferno-builder-cheap", "--json"]);
   assert.equal(logged.code, 0, logged.out + logged.err);
+  built(host, JSON.parse(logged.out).dispatch_id, files);
+}
+
+/** The builder's part of dispatch `id`: the files written and accepted. */
+function built(host, id, files) {
   for (const [rel, body] of Object.entries(files)) write(host.tree, rel, body);
-  const accepted = host.at(["accept-dispatch", JSON.parse(logged.out).dispatch_id, "--changed-paths", JSON.stringify(Object.keys(files))]);
+  const accepted = host.at(["accept-dispatch", id, "--changed-paths", JSON.stringify(Object.keys(files))]);
   assert.equal(accepted.code, 0, accepted.out + accepted.err);
 }
 
@@ -69,9 +75,13 @@ function verified(host) {
   return /^proof (.+)$/m.exec(result.out)[1];
 }
 
-/** The warm builder's correction: dispatched, proved with verify-item unless told not to, committed. */
-function corrected(host, files, { verify = true } = {}) {
-  dispatched(host, files);
+/**
+ * The warm builder's correction: dispatched, proved with verify-item unless told not to, committed.
+ * With `past`, its dispatch-log is one from before the door that refuses a change no dispatch made.
+ */
+function corrected(host, files, { verify = true, past = false } = {}) {
+  if (past) built(host, loggedPast(host.tree, host.fixture.cache, "a-one"), files);
+  else dispatched(host, files);
   const proof = verify ? verified(host) : null;
   git(host.tree, ["add", "--", ...Object.keys(files)]);
   git(host.tree, ["commit", "-qm", "the warm correction"]);
@@ -213,7 +223,7 @@ test("a settled item whose listed file changes again is owed a delta review from
   git(host.tree, ["commit", "-qm", "a test beside it"]);
   assert.equal(host.review().code, 0, "a file of the item the review does not list leaves it settled, as it leaves a clean one");
   // The later change the way the flow makes one: a builder's turn, then verify-item, then the commit.
-  corrected(host, { "src/a.ts": "export const count = 3; // later\n" });
+  corrected(host, { "src/a.ts": "export const count = 3; // later\n" }, { past: true });
 
   const result = host.review();
 
