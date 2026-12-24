@@ -207,6 +207,7 @@ These rows came in after the round began on 2026-12-24. They stand in no group, 
 | Row | What | Handoff | Build it | Hours on the first host |
 | --- | --- | --- | --- | --- |
 | 0ed | A host names the branches it orders into a run before the base holds them (`delivery.landings`), and their merge then reads as a fold: their files stand outside no item, a review stands over their clean merge, and their `Cases:` line answers for their own change alone, where today `verify-item` names their files as outside, the review is owed again and their `Cases: none` answers a case the run left open | `inferno-riding-landing-reads-as-the-runs-own-handoff.md` | After groups 4, 7 and 10 | None. The cost is in the proof. Three runs since 2026-12-22 held such a merge |
+| 0ee | An oracle's answer on a finding that came back reads each value of another system where it comes from and names the place, its doubles fail on a call they do not know, and an answer that rests on a value nobody read goes back before a builder takes it, where today a guess about such a value and a double that answers every call pass as proof and the next review finds the hole | `inferno-oracle-proof-rests-on-an-unread-outside-handoff.md` | With 0cs + 0ec in group 3, or right after it | 3.1 h on one item on 2026-12-24, beside a second oracle at effort max |
 
 ### Ranked by hours on the first host
 
