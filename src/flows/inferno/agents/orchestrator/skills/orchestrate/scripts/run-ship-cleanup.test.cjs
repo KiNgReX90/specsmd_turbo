@@ -60,6 +60,19 @@ test("ship runs ship_cleanup once the worktree and branch are gone, with the bra
   assert.match(result.out, /^ship cleanup: host cleaned up$/m);
 });
 
+test("ship runs ship_cleanup after the delete of a run branch that was pushed before its last commit", () => {
+  const { fixture, seen, env } = hosted('echo "host cleaned up"\n');
+  const { tree, branch } = gated(fixture, env);
+  git(tree, ["push", "-q", "origin", `HEAD~1:refs/heads/${branch}`]);
+  git(tree, ["fetch", "-q", "origin"]);
+  git(tree, ["branch", `--set-upstream-to=origin/${branch}`]);
+  const result = run(fixture, ["ship", "alpha", "--tree", tree], { env });
+
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.equal(readSeen(seen).branch_list.trim(), "");
+  assert.match(result.out, /^ship cleanup: host cleaned up$/m);
+});
+
 test("a failing ship_cleanup prints its line and the ship stands", () => {
   const { fixture, env } = hosted('echo "refused here"\nexit 1\n');
   const { tree } = gated(fixture, env);

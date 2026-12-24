@@ -160,7 +160,7 @@ function ship(intentId, options) {
     out.push(`${base} verified against ${target}`);
 
     // (6) Teardown, safe because step 5 proved the work is reachable from the base branch.
-    cleanup = removeWorktree(primary, tree, branch, out, left, options, gates.shipCleanup(config));
+    cleanup = removeWorktree(primary, tree, branch, base, out, left, options, gates.shipCleanup(config));
   } catch (error) {
     out.push(`${error.message}`, `left to do: ${left.join('; ')}`, ...after);
     return { exit: 2, payload: { ok: false, step: 'after-merge', sha, left, after_ship: proof.payload.after_ship || [] }, out };
@@ -175,15 +175,29 @@ function ship(intentId, options) {
 }
 
 /**
+ * The git calls that delete a merged run branch. `git branch -d` asks the branch's upstream whether it
+ * holds the branch, and the primary's HEAD without one, and neither is the base: a run branch pushed before
+ * its last commit is past its own upstream, and the primary may stand on another branch. So the upstream is
+ * pointed at the base first, and git's own check still keeps a branch the base does not hold.
+ */
+function branchDelete(primary, branch, base) {
+  const asks = lib.git(primary, ['remote'], { tolerate: true })
+    ? [['branch', `--set-upstream-to=origin/${base}`, branch]]
+    : lib.git(primary, ['config', `branch.${branch}.merge`], { tolerate: true }) ? [['branch', '--unset-upstream', branch]] : [];
+  return [...asks, ['branch', '-d', branch]];
+}
+
+/**
  * Stop the processes the run registered in the worktree, remove it, delete its branch, then run
  * the host's ship cleanup when one is set. A process that merely sits in the tree is never
  * signalled; see run-processes.cjs. `left` names what a failure leaves owed. Returns the
  * cleanup's `{ code, log }`, or null without one; then a branch cache folder that still stands is
  * named, since nothing else would ever remove it.
  */
-function removeWorktree(primary, tree, branch, out, left, options, command) {
+function removeWorktree(primary, tree, branch, base, out, left, options, command) {
   // The base holds the branch's work, so its merge slot ticket goes first: a failed removal never holds the slot.
-  left.push(`git -C ${primary} worktree remove ${tree}`, `git -C ${primary} branch -d ${branch}`);
+  const deletes = branchDelete(primary, branch, base);
+  left.push(`git -C ${primary} worktree remove ${tree}`, deletes.map((args) => `git -C ${primary} ${args.join(' ')}`).join(' && '));
   if (mergeSlot(lib.readConfig(primary, options.config))) slot.release(primary, branch);
   if (command) left.push(`INFERNO_BRANCH=${branch} INFERNO_TREE=${tree} ${command} (in ${primary})`);
   const killed = stopOwnedProcesses(loadOwnership(tree), options.processTransport);
@@ -191,7 +205,7 @@ function removeWorktree(primary, tree, branch, out, left, options, command) {
   out.push(...removeCopies(tree));
   lib.git(primary, ['worktree', 'remove', tree]);
   left.shift();
-  lib.git(primary, ['branch', '-d', branch]);
+  for (const args of deletes) lib.git(primary, args);
   left.shift();
   if (!command) {
     const folder = branchDir(primary, branch);
@@ -266,7 +280,7 @@ function teardown(options) {
   const left = [];
   let cleanup = null;
   try {
-    cleanup = removeWorktree(primary, tree, branch, out, left, options, gates.shipCleanup(config));
+    cleanup = removeWorktree(primary, tree, branch, base, out, left, options, gates.shipCleanup(config));
   } catch (error) {
     out.push(`${error.message}`, `left to do: ${left.join('; ')}`);
     return { exit: 2, payload: { ok: false, tree, branch, left }, out };
