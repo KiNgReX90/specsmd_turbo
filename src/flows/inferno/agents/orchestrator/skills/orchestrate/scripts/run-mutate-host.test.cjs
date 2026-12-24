@@ -281,7 +281,7 @@ test("mutate.run, mutate.wrapped and mutate.checks this runner cannot use fail a
     [`mutate:\n${runKey(f)}  wrapped: '(node'\n`, /mutate\.wrapped in \S+ must be a regex \(/],
     [`mutate:\n${runKey(f)}  wrapped: '(?:\\w+= )*'\n`, /mutate\.wrapped in \S+ must be a regex that an empty test does not match, or every test reads as wrapped\./],
     ["mutate:\n  wrapped: '^node '\n", /mutate\.wrapped in \S+ must be set beside mutate\.run, the wrapper whose spellings it marks\./],
-    ["mutate:\n  runs: x\n", /mutate in \S+ must be a map holding sealed, reseal_seconds, session, run, wrapped and checks only, not runs\./],
+    ["mutate:\n  runs: x\n", /mutate in \S+ must be a map holding sealed, reseal_seconds, session, run, wrapped, no_tests and checks only, not runs\./],
   ]) {
     const config = outsideConfig(f, body, "bad.yaml");
     const result = sessionBatch(f, [{ criterion: "AC1", file: "src/m.txt", line: 1, find: "1", replace: "7", test: "node lint.cjs" }], { config });

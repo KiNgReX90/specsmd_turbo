@@ -311,4 +311,4 @@ const ownFindings = (doc) => (Array.isArray(doc.findings) ? doc.findings.filter(
 /** The entry as a review file keeps it: the proposal, then what the runner wrote, in that order. */
 const kept = (entry) => Object.fromEntries([...MUTANT_KEYS, 'check', 'was', 'caught', 'why'].map((key) => [key, entry[key]]).filter(([, value]) => value !== undefined));
 
-module.exports = { changedSince, checkTargets, dump, kept, locate, ownFindings, previousEntries, ranLines, runEntries, survivorFinding };
+module.exports = { busy, changedSince, checkTargets, dump, kept, locate, ownFindings, previousEntries, ranLines, runEntries, survivorFinding };

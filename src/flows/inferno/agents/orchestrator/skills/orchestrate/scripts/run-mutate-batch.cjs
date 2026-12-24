@@ -123,11 +123,15 @@ async function control(hs, switched, round) {
     const signal = await signalled(session);
     if (signal) return { signal };
     const run = runOf(hs, e, OFF, `control-${round}-${index + 1}`);
-    if (run && run.code === 0 && !run.signal) hs.asIs.set(e.command, null);
-    if (!run || (run.code === 0 && !run.signal)) continue;
+    if (!run) continue;
     const { test } = e;
     const text = readLog(run.log);
     const verdict = verdictOf(run, text, null, { files, test, checks, config: hs.config });
+    if (run.code === 0 && !run.signal) {
+      // One that selects no test proves nothing on any switch, so its entries stop here.
+      hs.asIs.set(e.command, verdict.empty ? { ...verdict, code: run.code, log: run.log } : null);
+      continue;
+    }
     if (verdict.why === 'did not build') return { text };
     if (/^(?:killed|ended on|refused)\b/.test(verdict.why || '')) {
       return {
@@ -195,7 +199,7 @@ async function runSwitched(hs, entries, plans, state) {
   for (const e of switched) {
     const signal = await signalled(session);
     if (signal) return { stopped: signal };
-    const verdict = execute(hs, e, ON(e.k), `switch-${e.k}`);
+    const verdict = hs.asIs.get(e.command) || execute(hs, e, ON(e.k), `switch-${e.k}`);
     verdicts.set(e.k, verdict);
     if (verdict.signal) return { stopped: `the test of entry ${e.k} ended on ${verdict.signal}, so the batch stopped` };
   }

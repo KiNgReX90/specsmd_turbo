@@ -88,7 +88,8 @@ test("a delta review carries a check entry, and its survivor reruns as a check",
   const result = record(fixture);
 
   assert.equal(result.code, 0, shown(result));
-  assert.deepEqual(runs(fixture), ["checks/two.expect", "checks/two.expect"]);
+  assert.deepEqual(runs(fixture), ["checks/one.expect", "checks/two.expect", "checks/two.expect"],
+    "the caught check once on the tree as it is, then the survivor as a check");
   assert.match(result.out, /mutants: 1 ran, 1 caught, 0 survived/);
   assert.equal((read(fixture.root, REVIEW).match(/ {4}check: true\n {4}caught: yes\n/g) || []).length, 2);
 });
@@ -133,7 +134,8 @@ test("a check entry is withdrawn by its copy as recorded, key and all", () => {
   const result = intentReview(fixture, tree, `verdict: clean\nmutants:\n${strong}withdrawn:\n${survivor}    caught: no\n    reason: its check never reads the line\n`);
 
   assert.equal(result.code, 0, shown(result));
-  assert.deepEqual(runs(fixture), ["checks/a2.expect", "checks/a2.expect"], "only the new proposal ran, as a check");
+  assert.deepEqual(runs(fixture), ["checks/one.expect", "checks/a2.expect", "checks/a2.expect"],
+    "the item's caught check once on the tree as it is, then only the new proposal, as a check");
   assert.match(read(tree, INTENT_REVIEW), /^withdrawn:\n {2}- criterion: a-one:2\n(?:.*\n){5} {4}check: true\n {4}caught: no\n {4}reason: /m);
 });
 

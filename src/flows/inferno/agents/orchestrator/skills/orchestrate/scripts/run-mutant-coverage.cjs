@@ -13,6 +13,8 @@
  * An item review's caught mutant counts only while it can still be placed on the tree as it is, as
  * an owed proposal is placed (`placed` below): one whose line a correction or a fold rewrote proves
  * nothing about the code that replaced it, so its criterion is the intent review's again.
+ * One the intent review gave another test, its entry written again with only `test` changed, counts by
+ * that entry alone (`retaken` below), so a test that selects nothing any more never counts beside it.
  * A pin counts from either review too (run-review-pins.cjs): the intent review's once its record
  * checked it, an item review's while it still stands in the tree as it is.
  *
@@ -162,11 +164,19 @@ function itemProofs(tree, intentId, ids, config) {
       tested: tests.length > 0,
       unread: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'none'),
       tests,
-      mutants: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes' && !where(entry).why),
+      mutants: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes')
+        .map((entry) => ({ ...entry, ...where(entry) })).filter((entry) => !entry.why),
       pins: recorded(tree, intentId, id, 'pins').filter((pin) => pinProblem(tree, pin, { item: id, tests }) === null),
     };
   });
 }
+
+/** Whether `one` is the mutant `entry` with a test that `entry` never ran with. */
+const retakes = (one, entry) => one.find === entry.find && one.replace === entry.replace && ![entry.test, entry.was].includes(one.test);
+
+/** Whether an entry of the intent review's `list` gave `entry`, a mutant of `item`'s own review, another test. */
+const retaken = (item, entry, list) => list.some((one) => retakes(one, entry) &&
+  item.criteria.some((text, index) => names(entry, item, index, true) && names(one, item, index, false)));
 
 const norm = (text) => String(text).trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -205,7 +215,7 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
   const lines = [];
   const caught = intentMutants.filter((entry) => entry.caught === 'yes');
   for (const item of items) {
-    const own = [...item.mutants, ...item.pins];
+    const own = [...item.mutants.filter((entry) => !retaken(item, entry, intentMutants)), ...item.pins];
     const named = (index) => own.some((entry) => names(entry, item, index, true)) ||
       [...caught, ...intentPins].some((entry) => names(entry, item, index, false));
     const late = (index) => (item.late || []).includes(index);
@@ -245,5 +255,5 @@ const gapRefusal = (gaps) => `verdict clean while ${gaps.join('; ')}. Propose on
 
 module.exports = {
   NAMED, acceptanceCriteria, criteriaOf, gapRefusal, intentMoves, itemProofs, mutantGaps, names, owedProposals, placed,
-  recordedMutants,
+  recordedMutants, retaken, retakes,
 };

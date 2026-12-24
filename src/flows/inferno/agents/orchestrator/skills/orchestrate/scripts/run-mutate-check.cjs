@@ -43,6 +43,9 @@ function placed(host, e, commandOf) {
   return { ...e, command: e.test, refused: host.run && startsWrapped(host.run, e.test) ? WRAPPED : undefined };
 }
 
+/** Whether `why`, what `unmutated` said of a check, is that something ended its run. */
+const checkEnded = (why) => /^the unmutated run of the check was killed\b/.test(why || '');
+
 /** What an unmutated run of a check says: null when it is green, else why its entries read no verdict. */
 function unmutated(run) {
   if (run.code === 0) return null;
@@ -78,7 +81,7 @@ const redThere = (run) => `the test is red on the tree as it is (exit ${run.code
 /**
  * The verdict of `e` when its test is not green on the tree as it is, null when it is. Each test
  * runs there once, by `run(label)`, before the first mutant it is named for: a red there has another
- * cause than any mistake. A run with no verdict of its own, such as one the machine killed or the
+ * cause than any mistake, and one that selects no test never judges one. A run with no verdict of its own, such as one the machine killed or the
  * wrapper refused, holds for `e` alone, so the next mutant asks again. A check had its run before
  * the batch.
  */
@@ -87,8 +90,8 @@ function redAsIs(hs, e, run) {
   if (!hs.asIs.has(e.command)) {
     const read = run(`asis-${e.k}`);
     if (e.rust) hs.asIsBuilds += 1;
-    if (read.caught === null) return read;
-    hs.asIs.set(e.command, read.caught ? { ...read, caught: null, why: redThere(read) } : null);
+    if (read.caught === null && !read.empty) return read;
+    hs.asIs.set(e.command, read.caught ? { ...read, caught: null, why: redThere(read) } : read.empty ? read : null);
   }
   return hs.asIs.get(e.command);
 }
@@ -99,4 +102,4 @@ function leaveUnrun(hs, e, red) {
   return red.signal ? { stopped: `the run of ${e.test} on the tree as it is ended on ${red.signal}, so the batch stopped` } : {};
 }
 
-module.exports = { CHECK_HOW, CHECK_READ, baselines, leaveUnrun, placed, redAsIs, redThere, unproven };
+module.exports = { CHECK_HOW, CHECK_READ, baselines, checkEnded, leaveUnrun, placed, redAsIs, redThere, unproven };

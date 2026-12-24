@@ -24,7 +24,7 @@ const lib = require('./run-lib.cjs');
 const journals = require('./run-mutate-journal.cjs');
 const { batch } = require('./run-mutate-batch.cjs');
 const { committedFile } = require('./run-mutate-entries.cjs');
-const { readLog, verdictOf } = require('./run-mutate-verdict.cjs');
+const { readLog, selectsNone, verdictOf } = require('./run-mutate-verdict.cjs');
 const { runHere } = require('./run-mutate-oom.cjs');
 const seals = require('./run-mutate-seal.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
@@ -88,7 +88,7 @@ function single(options) {
   try {
     // First on the tree as it is, under the journal that keeps any other mutate out: not green there, no mutant is written.
     run = test(ctx.log('asis'));
-    green = run.code === 0 && !run.signal;
+    green = run.code === 0 && !run.signal && !selectsNone(readLog(run.log), config);
     if (green) {
       fs.writeFileSync(abs, mutant);
       unsealed = seals.reseal(ctx, sealed, [rel], 'mutant');

@@ -40,6 +40,12 @@ const { refusal } = require('./run-check-refused.cjs');
  * none either (run-mutate-oom.cjs). A wrapper on another machine says it by exiting 137. None of
  * these is asked of a plain check but the kernel's count, since a check prints no runner's report.
  *
+ * A green run is a survivor only when a test ran. A filter that selects none exits 0 too, as after a
+ * correction renamed the case it named, so such a run reads no verdict with NO_TEST as its reason. Cargo
+ * says it with a `running 0 tests` line for every binary and vitest with a `Tests` line of skipped ones
+ * alone. node --test counts the test file itself as one that passed, so only a regex of the host's
+ * `mutate.no_tests` can tell it there.
+ *
  * A check (a contract script, a lint) prints no runner's summary. A host that lists it under
  * `mutate.checks` names the line it prints on a finding, and a red run of it that printed that line
  * is caught (run-mutate-host.cjs). An entry that says `check: true` is read by its exit code, past
@@ -101,6 +107,18 @@ const RUNNER_SIGNAL = [
 const TAP_HOW = 'run it with --test-reporter=tap, whose report names its exit or its signal';
 const CHECK_HINT = 'a plain check reads a verdict only as a batch entry that says check: true; else end the criterion\'s line ' +
   'with (gate: <name>), or have the host list the check and its finding line under mutate.checks';
+
+/** Why a green run gives no verdict: its filter selected no test. */
+const NO_TEST = 'its test selects no test';
+
+/** Whether the log of a green run says that its command selected no test, by the defaults or a regex of the host's `mutate.no_tests`. */
+function selectsNone(text, config = {}) {
+  const clean = String(text || '').replace(ANSI, '');
+  const cargo = [...clean.matchAll(/^running (\d+) tests?$/gm)];
+  if (cargo.length > 0 && cargo.every((line) => line[1] === '0')) return true;
+  if (/^[ \t]*Tests[ \t]+\d+ skipped \(\d+\)[ \t]*$/m.test(clean)) return true;
+  return ((config.mutate && config.mutate.no_tests) || []).some((source) => new RegExp(source, 'm').test(clean));
+}
 
 /** What exit 126 and 127 say about the test's command, and about the tree it ran in. */
 const MISSING = {
@@ -247,11 +265,11 @@ function killedInside(text) {
  * the mutated files a failed build is held to (`abs` alone by default), `test` the command as the
  * reviewer wrote it, and `checks` the host's checks, each `{match, finding}` as regexes, `check`
  * true when the test is a plain check, and `config` the host's config, whose
- * `verification.refused` marks a run the wrapper refused.
+ * `verification.refused` marks a run the wrapper refused. `empty` marks a green run that selected no test.
  */
 function verdictOf(run, text, abs, { rel = null, files = abs ? [abs] : [], test = null, checks = [], check: plain = false, config = {} } = {}) {
   if (run.signal) return { caught: null, why: `ended on ${run.signal}` };
-  if (run.code === 0) return { caught: false };
+  if (run.code === 0) return !plain && selectsNone(text, config) ? { caught: null, why: NO_TEST, empty: true } : { caught: false };
   if (KILLED.has(run.code)) return { caught: null, why: `killed (exit ${run.code}${run.code === 124 ? ', past its time limit' : ''})` };
   const refused = refusal(config, run.code, run.log, 0);
   if (refused) return { caught: null, why: `refused by the host's wrapper (exit ${run.code}): ${refused}`, unrun: true };
@@ -294,4 +312,4 @@ function readLog(file) {
   }
 }
 
-module.exports = { KILLED, LINE_MAX, TAIL, commandMissing, readLog, rustBuildFailed, startsRunner, verdictOf };
+module.exports = { KILLED, LINE_MAX, NO_TEST, TAIL, commandMissing, readLog, rustBuildFailed, selectsNone, startsRunner, verdictOf };

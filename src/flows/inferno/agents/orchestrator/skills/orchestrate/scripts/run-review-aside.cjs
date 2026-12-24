@@ -24,7 +24,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { MUTANT_KEYS, bad, entries, isMap, mutantsOf, readDoc, sameMutant } = require('./run-review-file.cjs');
-const { itemProofs, mutantGaps, owedProposals } = require('./run-mutant-coverage.cjs');
+const { itemProofs, mutantGaps, owedProposals, recordedMutants, retaken } = require('./run-mutant-coverage.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
 const { held } = require('./run-criterion-proofs.cjs');
 
@@ -75,13 +75,14 @@ function deferredOf(tree, rel, doc) {
 
 /**
  * The items' proofs with each deferred survivor counted for its criterion, as a pin of the item
- * counts: the user put that proof after the release, and the deferred file names it.
+ * counts: the user put that proof after the release, and the deferred file names it. An item's caught
+ * mutant that a withdrawn entry gave another test stays uncounted: a withdrawal closes no gap.
  */
-function answered(proofs, deferred) {
+function answered(proofs, deferred, withdrawn = []) {
   return proofs.map((proof) => {
     const extra = deferred.map((entry) => /^([^:\s]+):(\d+)$/.exec(entry.mutant))
       .filter((match) => match && match[1] === proof.id).map((match) => ({ criterion: match[2] }));
-    return { ...proof, pins: [...proof.pins, ...extra] };
+    return { ...proof, mutants: proof.mutants.filter((entry) => !retaken(proof, entry, withdrawn)), pins: [...proof.pins, ...extra] };
   });
 }
 
@@ -116,6 +117,12 @@ function carryAside(tree, rel, intent, items) {
   const held = [...maps(last.mutants), ...withdrawn, ...owed];
   withdrawnOf(rel, doc).forEach((entry, index) => {
     if (!held.some((one) => sameWherever(one, entry))) {
+      const caught = items.some((item) => recordedMutants(tree, intent, item)
+        .some((one) => one.caught === 'yes' && sameWherever({ ...one, criterion: `${item}:${one.criterion}` }, entry)));
+      if (caught) {
+        throw bad(rel, `withdrawn entry ${index + 1} names a mutant its item review caught, which is never withdrawn: to give it another test, ` +
+          'as when a correction renamed the case its test selects, write that entry again under mutants with only test changed');
+      }
       throw bad(rel, `withdrawn entry ${index + 1} names no mutant of this intent: copy one as the last intent review or an item review ` +
         'recorded it, then add reason');
     }
@@ -134,7 +141,7 @@ function carryAside(tree, rel, intent, items) {
   return {
     entries: aside,
     keep: (list) => list.filter((entry) => !aside.some((one) => sameWherever(one, entry))),
-    answer: (proofs) => answered(proofs, deferred),
+    answer: (proofs) => answered(proofs, deferred, withdrawn),
   };
 }
 
@@ -171,7 +178,7 @@ function proofGaps(tree, intentId, doc, config) {
   const items = require('./run-intent-owed.cjs').intentItems(tree, intentId);
   const proofs = itemProofs(tree, intentId, items, config);
   // A reader never runs a check: every recorded review, clean or fix, ran each at its record (run-criterion-proofs.cjs).
-  return mutantGaps(answered(proofs, maps(doc.deferred)), maps(doc.mutants), maps(doc.pins), held(tree, intentId, config, proofs, maps(doc.criteria)));
+  return mutantGaps(answered(proofs, maps(doc.deferred), maps(doc.withdrawn)), maps(doc.mutants), maps(doc.pins), held(tree, intentId, config, proofs, maps(doc.criteria)));
 }
 
 /**

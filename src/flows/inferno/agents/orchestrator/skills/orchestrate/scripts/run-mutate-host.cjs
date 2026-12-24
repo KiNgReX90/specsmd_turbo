@@ -28,6 +28,10 @@
  * printed that line reads caught (run-mutate-verdict.cjs). A wrapper that refused prints no such
  * line, so it still reads no verdict.
  *
+ * `mutate.no_tests` lists regexes of what a runner prints when its command selected no test and it exits
+ * 0 all the same. A run whose log one of them matches reads no verdict (run-mutate-verdict.cjs), beside
+ * the runners read there without the key.
+ *
  * `verification.run` and `verification.wrapped` place an item's own check the same way for
  * verify-item (run-item-check.cjs). Both pairs are read and refused by `validateWrapper` and
  * `wrapperOf`, so they cannot drift apart. A leaf: it loads no script that loads the config reader.
@@ -72,10 +76,18 @@ function validateWrapper(block, section, file) {
   }
 }
 
-/** Refuse a `mutate.run`, `mutate.wrapped` or `mutate.checks` this runner cannot use, naming the file. */
+/** Refuse a `mutate.run`, `mutate.wrapped`, `mutate.no_tests` or `mutate.checks` this runner cannot use, naming the file. */
 function validateHost(mutate, file) {
   const bad = badIn(file);
   validateWrapper(mutate, 'mutate', file);
+  if (mutate.no_tests !== undefined) {
+    if (!Array.isArray(mutate.no_tests) || mutate.no_tests.length === 0) throw bad('mutate.no_tests', 'a list of regexes');
+    mutate.no_tests.forEach((source, i) => {
+      if (regexOf(bad, `mutate.no_tests[${i}]`, source).test('')) {
+        throw bad(`mutate.no_tests[${i}]`, 'a regex that an empty log does not match, or every green run reads as one that selected no test');
+      }
+    });
+  }
   if (mutate.checks === undefined) return;
   if (!Array.isArray(mutate.checks)) throw bad('mutate.checks', 'a list of {match, finding}');
   mutate.checks.forEach((entry, i) => {
