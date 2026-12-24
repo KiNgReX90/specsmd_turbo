@@ -20,8 +20,9 @@ const { standardsFor } = require('./run-standards.cjs');
 const { frontier, tierOf } = require('./run-frontier.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
 const { PARKED_VALUES } = require('./state-ledger.cjs');
-const { bootstrap, branchesFor, intentOf, leftoverWorktrees, worktreeFor } = require('./run-worktrees.cjs');
+const { bootstrap, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, worktreeFor } = require('./run-worktrees.cjs');
 const { recordOwnership } = require('./run-processes.cjs');
+const { sweepRecords } = require('./run-dispatch-cleanup.cjs');
 const { teardownCall } = require('./run-call.cjs');
 const { activity, askedBy, idleMinutes, ownership, processesIn } = require('./run-owner.cjs');
 const { resolveBudget } = require('./run-budget.cjs');
@@ -324,7 +325,7 @@ function worktree(intentId, options) {
   }
   recordOwnership(target, { intent: intentId, run_id: intent.claimed_by || branch });
 
-  const out = [`${open ? 'resume' : 'worktree'} ${target}`, `branch ${branch}`];
+  const out = [`${open ? 'resume' : 'worktree'} ${target}`, `branch ${branch}`, ...sweepRecords(root, ledger)];
   const commands = (config.worktree && config.worktree.bootstrap) || [];
   const result = bootstrap(target, intentId, commands, { root, runShell: options.runShell });
   for (const run of result.results) out.push(`bootstrap ${run.code === 0 ? 'PASS' : 'FAIL'} ${run.seconds}s ${run.command}`);
@@ -359,6 +360,7 @@ function dispatchLog(intentId, options) {
   }
   const root = lib.primaryRoot(options.cwd);
   const tree = options.tree || lib.repoRoot(options.cwd);
+  refuseOtherRecord(tree, intentId, `dispatch-log ${intentId} for ${requested.join(', ')}`);
   // A correction of one item of a chain is logged for the whole chain its current record covers.
   const { items, takenIn, editable } = scope(tree, intentId, requested);
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
@@ -413,6 +415,8 @@ function acceptDispatch(dispatchId, options) {
     }
   }
   if (!Array.isArray(changed)) throw new RunError('accept-dispatch requires --changed-paths as a JSON array', 'BAD_ARGS', 1);
+  const held = dispatch.readJson(dispatch.recordFile(tree, dispatchId));
+  if (held) refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
   const door = acceptDoor(tree, foldBase(tree, options));
   const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door });
   return {

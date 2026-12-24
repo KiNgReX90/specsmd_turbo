@@ -25,6 +25,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { refuseOtherRecord } = require('./run-worktrees.cjs');
 
 const { RunError } = lib;
 
@@ -114,6 +115,7 @@ function grantable(dispatch, tree, id) {
     throw dispatch.refuse(`no dispatch ${id} recorded for ${fs.realpathSync(tree)}: grant on the dispatch_id dispatch-log printed, ` +
       'with the --tree it used');
   }
+  refuseOtherRecord(tree, record.assignment.intent, `grant on ${id}`);
   const named = `dispatch ${id} for ${dispatch.itemsOf(record).join(', ')}`;
   try {
     dispatch.validateDispatch(tree, record, {}, false);
