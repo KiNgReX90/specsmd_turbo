@@ -85,6 +85,9 @@ test("a new entry whose test stays green is a survivor like any other", () => {
   assert.equal(result.code, 2, shown(result));
   assert.match(result.out, /^FINDING 1 src\/a\.ts:6: the runner broke src\/a\.ts:6 /m);
   assert.equal(recorded(fixture).verdict, "fix");
+  runs(fixture);
+  // Beside the caught entry of its criterion, the refusal of a wrong line names the survivor.
+  refused(fixture, /To give its survivor another test, write that entry again \(src\/a\.ts:6, /, proposal(1, { ...A3, line: 2 }));
 });
 
 test("a new entry on a line neither the correction changed nor a finding names is refused", () => {
@@ -154,9 +157,43 @@ test("a caught mutant copied as recorded stays the carried one where the correct
   const fixture = corrected({ "src/a.ts": `${[...LINES.slice(1), LINES[0]].join("\n")}\n` });
   assert.equal(correctedLines(fixture.root, REVIEW)("src/a.ts", 5), true, "the line it moved to is one the correction changed");
 
+  refused(fixture, /To give a carried mutant another test, write that entry again \(src\/a\.ts:5, /, proposal(1, { expect: "checks/rest.expect" }));
+
   const result = delta(fixture, CAUGHT_ONE);
 
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual(runs(fixture), [], "it was caught, so it does not run again");
   assert.deepEqual(recorded(fixture).mutants.map((m) => [m.criterion, m.caught]), [["1", "yes"], ["2", "yes"]]);
+});
+
+test("an answer to an entry without a verdict takes its place on any line, and an entry for another criterion on the correction's line stands beside", () => {
+  const fixture = mutantRepo();
+  write(fixture.root, REVIEW, withMutants(CAUGHT_ONE.replace(/test: .*\n/, "test: node checks/none.cjs\n"), STRONG_TWO));
+  assert.equal(record(fixture).code, 0);
+  assert.deepEqual(recorded(fixture).mutants.map((m) => m.caught), ["none", "yes"]);
+  write(fixture.root, "src/a.ts", `${read(fixture.root, "src/a.ts")}export const a3 = 3;\n`);
+  write(fixture.root, "checks/a3.expect", "src/a.ts a3 = 3\n");
+  git(fixture.root, ["add", "-A"]);
+  git(fixture.root, ["commit", "-qm", "the correction"]);
+  const line = read(fixture.root, "src/a.ts").split("\n").indexOf("export const a3 = 3;") + 1;
+  runs(fixture);
+
+  const result = delta(fixture, `${CAUGHT_ONE}    was: node checks/none.cjs\n`, proposal(2, { ...A3, line }));
+
+  assert.equal(result.code, 0, shown(result));
+  assert.deepEqual(runs(fixture), ["checks/one.expect", "checks/a3.expect"]);
+  assert.deepEqual(recorded(fixture).mutants.map((m) => [m.criterion, m.replace, m.was, m.caught]),
+    [["2", "a2 = 8", undefined, "yes"], ["1", "a = 7", undefined, "yes"], ["2", "a3 = 4", undefined, "yes"]], "a test that judged nothing is no first test");
+
+  // On the correction's own line an answer is one entry too, never an answer and a new entry.
+  const again = mutantRepo({ files: { "checks/a3.expect": "src/a.ts a3 = 3\n" } });
+  write(again.root, REVIEW, withMutants(CAUGHT_ONE.replace(/test: .*\n/, "test: node checks/none.cjs\n"), STRONG_TWO));
+  assert.equal(record(again).code, 0);
+  write(again.root, "src/a.ts", `${read(again.root, "src/a.ts")}export const a3 = 3;\n`);
+  git(again.root, ["commit", "-qam", "the correction"]);
+  runs(again);
+  const own = delta(again, proposal(1, { ...A3, line }));
+  assert.equal(own.code, 0, shown(own));
+  assert.deepEqual(runs(again), ["checks/a3.expect"]);
+  assert.deepEqual(recorded(again).mutants.map((m) => [m.criterion, m.caught]), [["2", "yes"], ["1", "yes"]]);
 });

@@ -268,7 +268,7 @@ async function untilMutant(abs, replace) {
 }
 
 /**
- * Start a mutate whose test waits for a release file, and resolve once its mutant sits in line 1
+ * Start a mutate whose test waits on its mutant for a release file, and resolve once its mutant sits in line 1
  * of `file`. `release` lets it finish and restore; `kill` ends it outright, so the mutant and
  * its journal stay behind. A hold also ends once its fixture dir is gone, so a hold that only starts after its test let go never outlives the test.
  */
@@ -276,7 +276,7 @@ async function heldMutate(fixture, tree, file = 'src/a.ts', replace = 'export co
   const landing = untilMutant(path.join(tree, file), replace);
   const release = path.join(path.dirname(fixture.root), `release-${process.hrtime.bigint()}`);
   const child = spawn(process.execPath, [RUN, 'mutate', '--tree', tree, '--file', file, '--line', '1', '--replace', replace,
-    '--test', `until [ -f ${release} ] || [ ! -d ${path.dirname(release)} ]; do sleep 0.05; done`],
+    '--test', `git diff --quiet HEAD || until [ -f ${release} ] || [ ! -d ${path.dirname(release)} ]; do sleep 0.05; done`],
   { cwd: tree, env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: fixture.cache }, stdio: 'ignore' });
   const done = new Promise((resolve) => child.on('close', resolve));
   const landed = await landing;

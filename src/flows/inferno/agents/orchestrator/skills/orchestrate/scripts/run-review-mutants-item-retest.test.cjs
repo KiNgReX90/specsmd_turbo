@@ -11,13 +11,14 @@ const { parseItemReview } = require("./run-review-file.cjs");
 // that renames or moves the case a survivor's test selects leaves that test green on code the
 // corrected case catches. The reviewer writes the entry again with only `test` changed, on the line
 // its find stands on now, and the record runs it with that test and keeps the old one as `was`. An
-// entry no run has judged takes another test the same way. A record with a survivor to run again
+// entry no run has judged and a caught one (run-review-mutants-caught.test.cjs) take one the same way. A record with a survivor to run again
 // refuses a busy tree, where the survivor would lose its verdict and leave the record.
 
 const LEDGER = ".specs-inferno/state.yaml";
 const SPEC = ".specs-inferno/intents/alpha/work-items/a-one.md";
 const OLD_TEST = "node checks/has.cjs checks/two.expect ../runs.log";
 const NEW_TEST = "node checks/has.cjs checks/new.expect ../runs.log";
+const ONE_TEST = "node checks/has.cjs checks/one.expect ../runs.log";
 const TWO = { line: 2, find: "a2 = 2", replace: "a2 = 8" };
 const shown = (result) => result.out + result.err;
 const recorded = (fixture) => parseItemReview(fixture.root, REVIEW, "a-one", { recorded: true });
@@ -113,10 +114,42 @@ test("an entry that changes anything but the test of a survivor is new, and the 
   refused(fixture, proposal(1, { ...TWO, expect: "checks/new.expect" }).replace("line: 2", "line: 1"), /is new/);
 });
 
-test("a caught entry given another test is new, and its refusal names no route", () => {
-  const fixture = survivor();
-  const result = refused(fixture, proposal(1, { expect: "checks/new.expect" }), /is new/);
-  assert.doesNotMatch(result.err, /another test/);
+test("a caught entry takes another test on the line its find stands on now, and the refusal of its old line names that one", () => {
+  const fixture = survivor({ "src/a.ts": "// the values\nexport const a = 1;\nexport const a2 = 2;\n", "checks/renamed.expect": "src/a.ts a = 1\n" });
+  const renamed = (line) => proposal(1, { line, expect: "checks/renamed.expect" });
+  refused(fixture, renamed(1), /To give a carried mutant another test, write that entry again \(src\/a\.ts:2, find "a = 1", replace "a = 7"\) with only test changed, as when a correction renamed the case its test selects/);
+
+  const result = delta(fixture, renamed(2), again({ line: 3 }));
+
+  assert.equal(result.code, 0, shown(result));
+  assert.deepEqual(runs(fixture), ["checks/renamed.expect", "checks/new.expect"], "both run, each with its new test");
+  assert.deepEqual(recorded(fixture).mutants.map((m) => [m.line, m.test, m.was, m.caught]), [
+    ["2", ONE_TEST.replace("one", "renamed"), ONE_TEST, "yes"], ["3", NEW_TEST, OLD_TEST, "yes"],
+  ]);
+});
+
+test("a caught entry given another test beside a sibling's work loses its catch and stays owed", () => {
+  const fixture = unjudged();
+  assert.equal(delta(fixture, again({ expect: "checks/a2.expect" })).code, 0);
+  assert.equal(recorded(fixture).mutants[0].caught, "yes");
+  runs(fixture);
+  corrected(fixture, { "checks/renamed.expect": "src/a.ts a = 1\n" });
+  write(fixture.root, "docs/b.md", "a-two is mid-build\n");
+
+  const result = delta(fixture, proposal(1, { expect: "checks/renamed.expect" }));
+
+  assert.equal(result.code, 0, shown(result));
+  assert.match(result.out, /no mutant ran: .*so 1 proposal stays owed to the intent review only once this item records no more: its next record runs it$/m);
+  assert.deepEqual(recorded(fixture).mutants.map((m) => [m.was, m.caught]), [[ONE_TEST, undefined], [OLD_TEST, "yes"]]);
+});
+
+test("a survivor given a test that is red on the tree as it is keeps its finding, and nothing is recorded", () => {
+  const fixture = survivor({ "checks/new.expect": "src/a.ts a2 = 3\n" });
+  const before = read(fixture.root, LEDGER);
+  const result = delta(fixture, again());
+  assert.equal(result.code, 2, shown(result));
+  assert.match(result.err, /the rerun of the survivor for 2 read nothing: the test is red on the tree as it is.*Its finding stands and nothing is recorded/);
+  assert.equal(read(fixture.root, LEDGER), before);
 });
 
 test("an entry no run has judged takes another test on the line its find stands on now", () => {
@@ -195,10 +228,15 @@ test("a copy of a survivor as recorded stays the carried one where a correction 
   assert.deepEqual(recorded(fixture).mutants.map((m) => [m.criterion, m.file, m.was])[1], ["2", "src/c.ts", undefined]);
 });
 
-test("a wrong line or a caught mutant is refused for an entry that carries its old test under was too", () => {
-  const fixture = survivor();
+test("an entry that carries its old test under was is refused on a wrong line, and gives a caught mutant its new test too", () => {
+  const fixture = survivor({ "checks/renamed.expect": "src/a.ts a = 1\n" });
   refused(fixture, `${again({ line: 1 })}    was: ${OLD_TEST}\n`, ROUTE(2, "survivor"));
-  refused(fixture, `${proposal(1, { expect: "checks/new.expect" })}    was: node checks/has.cjs checks/one.expect ../runs.log\n`, /is new/);
+
+  const result = delta(fixture, `${proposal(1, { expect: "checks/renamed.expect" })}    was: ${ONE_TEST}\n`, again());
+
+  assert.equal(result.code, 0, shown(result));
+  assert.deepEqual(runs(fixture), ["checks/renamed.expect", "checks/new.expect"]);
+  assert.deepEqual(recorded(fixture).mutants.map((m) => [m.was, m.caught]), [[ONE_TEST, "yes"], [OLD_TEST, "yes"]]);
 });
 
 test("on a line the correction changed too, a survivor's retest that names a wrong line is refused, and its copy stays the carried one", () => {

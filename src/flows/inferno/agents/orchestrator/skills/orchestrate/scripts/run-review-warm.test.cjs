@@ -140,7 +140,7 @@ test("the intent's first review dispatches cold, names no previous review and ne
   const first = run(fixture, ["review", "--tree", tree]);
   assert.equal(first.code, 3, shown(first));
   assert.match(first.out, /^dispatch specsmd-inferno-reviewer model model-review intent alpha$/m);
-  assert.doesNotMatch(first.out, /resume|rev-item|^ {2}previous /m);
+  assert.doesNotMatch(first.out, /^resume |rev-item|^ {2}previous /m);
   assert.match(first.out, new RegExp(`^then run\\.cjs review --reviewer <agent-id> --detach --tree ${tree} records it as its own process, ` +
     `and node \\S+/run\\.cjs review --wait --tree ${tree} blocks on it$`, "m"));
 });

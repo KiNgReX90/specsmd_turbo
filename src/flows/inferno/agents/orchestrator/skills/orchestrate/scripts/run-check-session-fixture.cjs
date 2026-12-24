@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 
-const { REMOTE, beside, calls, until } = require('./run-mutate-session-fixture.cjs');
+const { REMOTE, beside, calls: logged, until } = require('./run-mutate-session-fixture.cjs');
 const { reviewBefore } = require('./review-fixture.cjs');
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
@@ -25,6 +25,9 @@ const LOCAL = 'echo local';
 const sessionBlock = ({ drop = null, extra = '' } = {}) =>
   `  session:\n${[['match', "'^node remote\\.cjs direct '"], ['open', 'node remote.cjs open'], ['run', 'node remote.cjs run'],
     ['close', 'node remote.cjs close']].filter(([key]) => key !== drop).map(([key, value]) => `    ${key}: ${value}\n`).join('')}${extra}`;
+
+/** Every call the wrapper logged, or those of `mode`: a check has no mistake planted, so each of its runs counts. */
+const calls = (f, mode = null) => logged(f, mode, null);
 
 const list = (values) => values.map((value) => `    - ${value}\n`).join('');
 

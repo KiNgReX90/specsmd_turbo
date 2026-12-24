@@ -4,6 +4,7 @@
 // attempts ran after the item, not beside it, so its change to a file both own is its own.
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
@@ -74,7 +75,7 @@ test('a sibling that was open while one of the item\'s own attempts was open is 
   late.accepted(fix, ['shared.cjs']);
   const racing = late.verify('a');
   assert.equal(racing.code, 2, racing.out);
-  assert.match(racing.out, new RegExp(`overlaps at shared\\.cjs with dispatch ${sibling}: [^\\n]*--items a,b`));
+  assert.match(racing.out, new RegExp(`overlaps at shared\\.cjs with dispatch ${sibling} \\(seq 3 to 5\\): [^\\n]*--items a,b --no-builder`));
 
   // The sibling starts while the first attempt runs and is accepted before the correction began.
   const early = fixture(t, ITEMS);
@@ -167,16 +168,18 @@ test('the overlap refusal prints the calls that join both chains, and run as pri
   f.land('shared.cjs');
   const held = f.verify('r2');
   assert.equal(held.code, 2, held.out);
-  assert.match(held.out, new RegExp(`overlaps at shared\\.cjs with dispatch ${beside}: [^\\n]*joins the two histories, so the items are one chain from then on`));
+  assert.match(held.out, new RegExp(`overlaps at shared\\.cjs with dispatch ${beside} \\(seq 6 to 7\\): [^\\n]*joins the two histories, so the items are one chain from then on`));
   const [join, accept, again, ...more] = printedCalls(held.out);
-  assert.equal(join, `dispatch-log alpha --items r2,r1,l1,l2 --tier <tier> --agent <agent> --tree ${f.root}`);
+  assert.equal(join, `dispatch-log alpha --items r2,r1,l1,l2 --no-builder --tree ${f.root}`);
   assert.equal(accept, `accept-dispatch <dispatch_id> --changed-paths '[]' --tree ${f.root}`);
   assert.equal(again, `verify-item --items r2,r1 --tree ${f.root}`);
   assert.deepEqual(more, []);
 
-  const joined = f.asPrinted(join.replace('<tier>', 'strong').replace('<agent>', 'builder'));
+  const joined = f.asPrinted(join);
   assert.equal(joined.code, 0, joined.out);
   assert.equal(joined.data.log, path.join(f.cache, 'specsmd-inferno', path.basename(f.root), 'dispatch', 'alpha.log'));
+  const logged = fs.readFileSync(joined.data.log, 'utf8').trim().split('\n').slice(-4).map((line) => line.split('\t').slice(2, 5));
+  assert.deepEqual(logged, ['r2', 'r1', 'l1', 'l2'].map((item) => [item, 'none', 'orchestrator']));
   const closed = f.asPrinted(accept.replace('<dispatch_id>', joined.data.dispatch_id));
   assert.equal(closed.code, 0, closed.out);
   const cleared = f.asPrinted(again);

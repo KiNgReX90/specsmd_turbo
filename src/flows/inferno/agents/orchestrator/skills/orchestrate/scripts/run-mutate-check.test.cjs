@@ -12,7 +12,7 @@ const path = require("node:path");
 
 const { calls, checks, outsideConfig, readIn, sessionBatch, sessionBlock, sessionTree } = require("./run-mutate-session-fixture.cjs");
 const { readBatch } = require("./run-mutate-entries.cjs");
-const { verdictOf } = require("./run-mutate-verdict.cjs");
+const { startsRunner, verdictOf } = require("./run-mutate-verdict.cjs");
 const { writeFile } = require("./test-write.cjs");
 
 const GREP = "test $(git grep -n FORBIDDEN -- src | wc -l) -eq 0";
@@ -50,7 +50,7 @@ test("the check runs once on the tree as it is, before any mutant, and entries o
   ], { json: true });
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual(rows(result), [[true, undefined], [true, undefined], [true, undefined]]);
-  assert.deepEqual(checkRuns(f), ["0", "1", "1", "runner"], "one unmutated run of the check, then one run per mutant; a runner's test runs once");
+  assert.deepEqual(checkRuns(f), ["0", "1", "1", "runner", "runner"], "one unmutated run of the check, then one run per mutant; a runner's test has its own before its mutant");
 });
 
 test("a check red on the tree as it is reads no verdict, and its mutant never runs", (t) => {
@@ -63,7 +63,7 @@ test("a check red on the tree as it is reads no verdict, and its mutant never ru
   assert.equal(result.payload.entries[0].caught, null);
   assert.match(result.payload.entries[0].why, /^the check is red on the tree as it is \(exit 1 -> .*\), so its red on the mutant would prove nothing$/);
   assert.match(result.payload.entries[1].why, /^no test summary reports a failure/, "the same command without the key is no check");
-  assert.deepEqual(checkRuns(f), ["1", "1"], "the unmutated run, then only the entry that is no check");
+  assert.deepEqual(checkRuns(f), ["1", "1"], "each its run on the tree as it is, and no mutant");
 });
 
 test("a check that stays green on its mutant reads caught no, a survivor like any other", (t) => {
@@ -194,4 +194,31 @@ test("a red check's verdict holds every guard a runner's red holds", () => {
   assert.deepEqual(verdictOf({ code: 1, signal: "SIGKILL" }, "", null, { check: true }), { caught: null, why: "ended on SIGKILL" });
   assert.deepEqual(verdictOf({ code: 101, signal: null }, "error: could not compile `app` (lib)\n", null, { check: true }), { caught: null, why: "did not build" });
   assert.deepEqual(verdictOf({ code: 1, signal: null }, "test x ... (signal: 9, SIGKILL: kill)\n", null, { check: true }), { caught: null, why: "killed (SIGKILL)" });
+});
+
+test("a check that starts a test runner reads no verdict, so it runs through mutate.run and its summary is read", (t) => {
+  // Playwright in short: green on the tree as it is, and no summary when its web server cannot build.
+  const f = sessionTree(t, { "tools/playwright": [
+    "#!/bin/sh",
+    'if grep -q "beta = (" src/m.txt; then echo "Error: Process from config.webServer was not able to start. Exit code: 1"; exit 1; fi',
+    'echo "  1 passed (2.1s)"', "",
+  ].join("\n") });
+  const breaks = { criterion: "AC1", file: "src/m.txt", line: 2, find: "beta = 2", replace: "beta = (", check: true };
+  const result = sessionBatch(f, [
+    { ...breaks, test: "sh tools/playwright test a.spec.ts" },
+    { ...ADDS, criterion: "AC2", test: GREP, check: true },
+  ], { json: true });
+  assert.equal(result.payload.entries[0].caught, null);
+  assert.match(result.payload.entries[0].why, /starts a test runner.*leave check: true out/);
+  assert.equal(result.payload.entries[1].caught, true, "a plain check still reads its exit code");
+});
+
+test("a command starts a runner only where one is the first word of a part of it", () => {
+  const starts = ["npx vitest run a.test.ts", "node --test test/a.test.cjs", "cd app && cargo test alpha", "CI=1 npx playwright test a.spec.ts", "timeout 60 npm test",
+    "bash tools/build.sh; node --test a.cjs", "cargo test alpha | grep -q ok", "(cd app; ./node_modules/.bin/jest)", "! pnpm run test", "env CI=1 npm test", "nice -n 10 node --test a.cjs",
+    "bash node_modules/.bin/vitest run"];
+  const names = ["grep -c 'vitest' package.json", 'git grep -q "npm test" -- docs', "grep -rn vitest package.json", "git grep -qE '(vitest|jest)' -- docs", "test -f tools/vitest.config.ts", "node tools/lint.cjs --tests",
+    "rg -c 'node --test' README.md", 'test "$(git grep -c \'cargo test\' | wc -l)" -eq 3', "npm run check:wire"];
+  assert.deepEqual(starts.filter((command) => !startsRunner(command)), []);
+  assert.deepEqual(names.filter((command) => startsRunner(command)), []);
 });

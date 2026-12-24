@@ -30,9 +30,13 @@ const commitOnly = (tree, rel, body, message) => {
   return head(tree);
 };
 
+const GATED = CONFIG.replace("delivery:", "  finalize:\n    - echo gated\ndelivery:");
+/** The same host with a review bound to the files the intent changed. */
+const BOUND = GATED.replace("  model: model-review\n", '  model: model-review\n  outside: ["**"]\n');
+
 /** An intent with its work committed and an empty scan collected, on a host whose gate has a command to run. */
-function started() {
-  const fixture = repo({ config: CONFIG.replace("delivery:", "  finalize:\n    - echo gated\ndelivery:") });
+function started(options = {}) {
+  const fixture = repo({ config: GATED, ...options });
   const tree = worktree(fixture, INTENT_TREE);
   write(tree, "src/a.ts", "export const a = 3;\n");
   write(tree, ".specs-inferno/intents/alpha/scan.yaml", "lines: []\n");
@@ -159,4 +163,81 @@ test("the runner's rewrite of an intent review with mutants keeps the range its 
   assert.equal(recorded.code, 0, shown(recorded));
   assert.match(read(tree, REVIEW), /^ {4}caught: yes$/m, "the runner ran the mutant and wrote the file again");
   assert.match(read(tree, REVIEW), new RegExp(`^read: ${range}$`, "m"));
+});
+
+// A file the intent changes on its first line and the base on its last, so a fold of it never conflicts.
+const LONG = ["export const a = 1;", ...Array.from({ length: 12 }, (_, at) => `// line ${at}`), "export const z = 1;", ""].join("\n");
+
+/** A started intent whose one-line change stands in a file the base can change too. */
+function bound(config = BOUND) {
+  const { fixture, tree } = started({ config, files: { "src/long.ts": LONG } });
+  commitOnly(tree, "src/long.ts", LONG.replace("a = 1", "a = 3"), "the work in the long file");
+  return { fixture, tree };
+}
+
+/** A commit of `rel` on main, folded into the intent's tree. */
+function folded(fixture, tree, rel, body) {
+  commitOnly(fixture.root, rel, body, `the base changed ${rel}`);
+  git(tree, ["merge", "-q", "--no-edit", "main"]);
+}
+
+const MOVED = /the code moved since the dispatch at [0-9a-f]{7}, so \S+ reads another tree; nothing recorded/;
+
+test("under review.outside a fold of the base that touches none of the intent's files voids no dispatch, of a first review or a delta", () => {
+  const { fixture, tree } = bound();
+  assert.equal(intentReview(fixture, tree).code, 3);
+  const first = head(tree);
+  write(tree, REVIEW, "verdict: clean\n");
+  folded(fixture, tree, "mockups/x.html", "<p>a mockup</p>\n");
+  const recorded = record(fixture, tree);
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.match(read(tree, REVIEW), new RegExp(`^commit: ${first}$`, "m"));
+  const again = intentReview(fixture, tree);
+  assert.equal(again.code, 0, shown(again));
+  assert.match(again.out, /intent review clean for the current tree/);
+
+  commitOnly(tree, "src/long.ts", LONG.replace("a = 1", "a = 4"), "a fix");
+  const delta = intentReview(fixture, tree);
+  assert.equal(delta.code, 3, shown(delta));
+  const second = head(tree);
+  folded(fixture, tree, "mockups/y.html", "<p>another mockup</p>\n");
+  write(tree, REVIEW, `${read(tree, REVIEW)}read: ${rangeOf(delta.out)}\n`);
+  const held = record(fixture, tree);
+  assert.equal(held.code, 0, shown(held));
+  assert.match(read(tree, REVIEW), new RegExp(`^commit: ${second}$`, "m"));
+  assert.equal(intentReview(fixture, tree).code, 0);
+});
+
+test("a fold that changes a file of the intent, a commit of the intent's own, and any fold without review.outside still void the dispatch", () => {
+  const moves = {
+    "a fold over the intent's file": [BOUND, (f, tree) => folded(f, tree, "src/long.ts", LONG.replace("z = 1", "z = 2"))],
+    "a new file of the intent": [BOUND, (f, tree) => commitOnly(tree, "src/new.ts", "export const n = 1;\n", "one more file")],
+    "a fold on a host without the key": [GATED, (f, tree) => folded(f, tree, "mockups/x.html", "<p>a mockup</p>\n")],
+  };
+  for (const [name, [config, move]] of Object.entries(moves)) {
+    const { fixture, tree } = bound(config);
+    assert.equal(intentReview(fixture, tree).code, 3, name);
+    write(tree, REVIEW, "verdict: clean\n");
+    move(fixture, tree);
+    const refused = record(fixture, tree);
+    assert.equal(refused.code, 3, `${name}: ${shown(refused)}`);
+    assert.match(refused.out, MOVED, name);
+  }
+});
+
+test("a dispatch the released flow noted under review.outside is held to the whole tree, as that flow held it", () => {
+  const { fixture, tree } = bound();
+  assert.equal(intentReview(fixture, tree).code, 3);
+  const saved = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = fixture.cache;
+  const file = require("./run-slot.cjs").reviewDispatchPath(tree);
+  process.env.XDG_CACHE_HOME = saved;
+  const { outside, ...released } = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.match(outside, /^[0-9a-f]{64}$/);
+  writeFile(file, `${JSON.stringify(released)}\n`);
+  write(tree, REVIEW, "verdict: clean\n");
+  folded(fixture, tree, "mockups/x.html", "<p>a mockup</p>\n");
+  const refused = record(fixture, tree);
+  assert.equal(refused.code, 3, shown(refused));
+  assert.match(refused.out, MOVED);
 });

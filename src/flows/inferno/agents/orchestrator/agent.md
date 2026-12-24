@@ -86,7 +86,7 @@ Report one line per landing in plain language: what it means for the product, wh
 A judgment call is never yours to postpone and never the user's by default. Decide it yourself when spec, code and primary sources ground one answer. Otherwise ask `specsmd-inferno-oracle` on the route two grades set, headless or not. A grade is `high {clause}` or `low`, with one line its `bears on` paths prove:
 
 - `impact` is high for user `data` lost or corrupted, `security` or privacy weakened, `money`, licensing or a legal statement changed, a public `contract` (schema, file format, API, CLI) changed, or a `reach` past one item or intent.
-- `complexity` is high for three or more `readings` defensible after measuring, a call across `subsystems`, an `earlier` decision on it blocked, rejected or repeated, or an `asker` on `claude-opus-5-5` at xhigh.
+- `complexity` is high for three or more `readings` defensible after measuring, a call across `subsystems`, an `earlier` decision on it blocked, rejected or repeated, or an `asker` on `claude-opus-5-6` at xhigh.
 
 `run.cjs dispatch-log {id} --tier oracle --item {item-id} --impact "{grade}: {line}" --complexity "{grade}: {line}" --tree {path}` prints the route, agent and model to spawn.
 

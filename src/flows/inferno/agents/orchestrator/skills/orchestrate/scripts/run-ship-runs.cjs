@@ -1,0 +1,119 @@
+'use strict';
+
+/**
+ * `verification.ship_runs`: the paths whose fold ship answers itself. Ship folds the base in and
+ * reads `green` on the folded tree, and a finalize command with no scope reads every path, so a
+ * base that moved by one page of a knowledge base cost the branch a whole gate round. When all that
+ * fold brought in lies under the key's globs, ship runs each finalize command it left without a proof,
+ * in the tree and before the merge, as the gate runs one: through `runCommand`, in the host's session,
+ * with the one retry of a refused run. A green one mints its proof, and ship reads `green` again.
+ *
+ * No command reads less for it: the same commands run on the same tree, at the ship in place of
+ * the gate. So everything else stays the gate's, and ship then runs nothing and ends as it does
+ * without the key: a fold that brought in any other path, or nothing since an earlier ship folded; a
+ * review, evidence or a lane the fold leaves owed; a command that had no proof before the fold, such
+ * as one a gate or an earlier ship was red on; and, with the merge slot on, a branch behind another.
+ *
+ * A red or a refused command merges nothing. A red writes the verdict a gate's red writes
+ * (run-gate-rerun.cjs), so the gate after it is a rerun and asks for its cause. The commands take
+ * time the base can move in, so ship merges only a base the tree still holds.
+ */
+
+const path = require('path');
+
+const lib = require('./run-lib.cjs');
+const { stateDir } = require('./run-state-dir.cjs');
+const proofs = require('./run-proofs.cjs');
+const { changedPaths, describe, green, mergeBase } = require('./run-gate.cjs');
+const { settle } = require('./run-gate-rerun.cjs');
+const { mergeSlot, shipRuns } = require('./run-config-gates.cjs');
+const { configuredLanes } = require('./run-lane-config.cjs');
+const { checkRounds } = require('./run-check-session.cjs');
+const { noVerdictLine } = require('./run-check-refused.cjs');
+const { gateStartCall } = require('./run-call.cjs');
+const slot = require('./run-slot.cjs');
+
+/** The tree right before ship's fold: its commit and the finalize commands proven on it, or null without the key. */
+function beforeFold(tree, selected) {
+  const config = lib.readConfig(tree, selected);
+  if (shipRuns(config).length === 0) return null;
+  const proven = (config.verification.finalize || [])
+    .filter((command) => proofs.readProof(proofs.commandProof(tree, config, selected, command)));
+  return { head: lib.git(tree, ['rev-parse', 'HEAD']), proven };
+}
+
+/** True when the fold brought in only paths under the key, and left without a proof only commands that had one. */
+function answers(config, before, folded, missing) {
+  return folded.length > 0 && folded.every((file) => lib.matchesAny(file, shipRuns(config))) &&
+    missing.every((command) => before.proven.includes(command));
+}
+
+/** The lane the branch touched whose scope the fold reached: a gate starts it again, and `green` reads no lane but smoke. */
+function voidedLane(tree, config, base, folded) {
+  const own = changedPaths(tree, mergeBase(tree, base));
+  return configuredLanes(config)
+    .find((lane) => [own, folded].every((files) => files.some((file) => lib.matchesAny(file, lane.scope))));
+}
+
+/** True when the base, here or on origin, holds a commit the tree does not. */
+function baseMoved(tree, base) {
+  lib.git(tree, ['fetch', '--quiet', 'origin', base], { tolerate: true });
+  return [base, `origin/${base}`].filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }))
+    .some((ref) => lib.git(tree, ['merge-base', '--is-ancestor', ref, 'HEAD'], { tolerate: true }) === null);
+}
+
+/** Run `commands` in the tree up to the first red; returns their results, the lines to print and whether each has a green verdict. */
+function runMoved(tree, config, selected, commands) {
+  const hash = lib.codeTreeHash(tree);
+  const dir = path.join(stateDir(tree), `ship-${lib.stamp()}`);
+  const checked = checkRounds(tree, config, dir, (check) => {
+    const ran = [];
+    for (const [index, command] of commands.entries()) {
+      ran.push(check(index, (shell) => proofs.runCommand(tree, config, selected, command, path.join(dir, `${index}.log`), false, shell)));
+      if (ran[index].result === 'fail') break;
+    }
+    return ran;
+  });
+  const results = checked.value;
+  const failed = results.find((entry) => entry.result === 'fail');
+  const lines = [...describe(results), ...checked.notes];
+  if (failed) lines.push(...settle(tree, config, selected, {}, { hash, dir, failed, green: false }).notes);
+  else if (checked.refused.length > 0) lines.push(noVerdictLine('finalize', checked.refused.length, results.length, gateStartCall(tree)));
+  return { results, lines, passed: !failed && checked.refused.length === 0 };
+}
+
+/**
+ * What ship reads as its green after the fold: `proof`, green as it stands or read again once the
+ * commands ran, `lines`, what ran or why nothing did, and `results`. `asked` is what ship asked
+ * green, `before` what `beforeFold` returned.
+ */
+function answerFold(base, asked, before) {
+  const { tree, config: selected } = asked;
+  const proof = green(asked);
+  const asBefore = { proof, lines: [], results: [] };
+  if (proof.exit === 0 || !before || proof.payload.owed.length > 0) return asBefore;
+  const config = lib.readConfig(tree, selected);
+  const { missing } = proof.payload;
+  // Without rename detection a move names both its paths, and -z gives each as it is on disk.
+  const folded = lib.git(tree, ['diff', '--name-only', '--no-renames', '-z', before.head, 'HEAD']).split('\0').filter(Boolean);
+  if (!answers(config, before, folded, missing)) return asBefore;
+  const lane = voidedLane(tree, config, base, folded);
+  if (lane) return { ...asBefore, lines: [`the fold changed what the ${lane.name} lane reads, so ship ran nothing`] };
+  const turn = mergeSlot(config) ? slot.take(tree, { intent: asked.intent }) : { head: true, out: [] };
+  if (!turn.head) return { ...asBefore, lines: [...turn.out, `queued behind ${turn.ahead[0]} (${turn.ahead.length} ahead), so ship ran nothing`] };
+
+  const { results, lines, passed } = runMoved(tree, config, selected, missing);
+  const said = [...turn.out, `the fold of ${base} brought in only verification.ship_runs paths, so ship ran what it left without a proof:`, ...lines];
+  if (!passed) {
+    // As a red gate --wait gives its ticket up: the next step is a fix or a gate, which takes one again.
+    slot.release(tree);
+    return { proof, lines: said, results };
+  }
+  if (baseMoved(tree, base)) {
+    const out = [`${base} moved while ship ran them, so nothing is merged: run ship again`];
+    return { proof: { exit: 3, payload: { ...proof.payload, missing: [] }, out }, lines: said, results };
+  }
+  return { proof: green(asked), lines: said, results };
+}
+
+module.exports = { answerFold, beforeFold };

@@ -395,8 +395,8 @@ const itemCriterion = (itemId, criteria) => (text, entry) => {
 };
 
 /**
- * A delta review holds no mutant but the last review's, which the runner carries over itself, and those on its
- * correction's lines (run-review-mutants.cjs), both under `previous`. `how` names what the entry may be instead.
+ * A delta review holds no mutant but the last review's, which the runner carries over itself, the answers to one
+ * without a verdict and those on its correction's lines (run-review-mutants.cjs), all under `previous`. `how` names what the entry may be instead.
  */
 function refuseNew(rel, doc, previous, how = () => '') {
   mutantsOf(rel, doc).forEach((mutant, index) => {

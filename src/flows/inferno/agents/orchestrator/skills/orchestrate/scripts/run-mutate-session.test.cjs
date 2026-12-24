@@ -48,6 +48,7 @@ test("three mutants that share one test command pay for one session: one open, t
   const runs = calls(f, "run");
   assert.deepEqual(runs.map((run) => run.test), Array(3).fill(checks("alpha = 1", "gamma = 3")), "the session runs the test the match left");
   assert.deepEqual(runs.map((run) => run.held["src/m.txt"]), HELD, "each run is judged on a copy that holds its own mutant alone");
+  assert.deepEqual(calls(f, "run", true).map((run) => run.held["src/m.txt"]), [LINES], "and the test they share once on the copy as it is, before the first");
   assert.deepEqual(calls(f, "send").map((send) => send.file), Array(6).fill("src/m.txt"), "only the changed file goes in, and back");
   assert.equal(count(f, "close"), 1);
   const session = calls(f, "open")[0].session;
@@ -128,6 +129,7 @@ test("a send of the mutant that fails reads no verdict for it, the file still go
   const rows = result.payload.entries;
   assert.equal(rows[0].caught, null);
   assert.match(rows[0].why, /^the send of src\/m\.txt into the session failed \(exit 3 -> \S+\.log\)$/);
+  assert.deepEqual(rows.map((e) => e.unrun), [true, undefined, undefined], "its test never ran, so the record leaves it owed");
   assert.deepEqual(rows.slice(1).map((e) => e.caught), [false, true]);
   assert.deepEqual(calls(f, "run").map((run) => run.held["src/m.txt"]), [HELD[1], HELD[2]]);
   assert.equal(count(f, "send"), 6, "the failed send, its send back, and two of each for the others");
@@ -169,9 +171,10 @@ for (const [act, stop, ran] of [
   ["open@1=exit143", /^the session's open ended on SIGTERM, so the batch stopped$/m, 0],
   ["send@1=signal", /^the send of src\/m\.txt ended on SIGTERM, so the batch stopped$/m, 0],
   ["send@2=exit143", /^the send of src\/m\.txt ended on SIGTERM, so the batch stopped$/m, 1],
-  ["run@1=signal", /^the test of entry 1 ended on SIGTERM, so the batch stopped$/m, 1],
+  ["run@1=signal", /^the run of node remote\.cjs direct .* on the tree as it is ended on SIGTERM, so the batch stopped$/m, 0],
+  ["run@2=signal", /^the test of entry 1 ended on SIGTERM, so the batch stopped$/m, 1],
 ]) {
-  test(`a session whose ${act.replace(/@.*=/, " call ends on ")} stops the batch, closes, and restores the tree`, (t) => {
+  test(`a session whose ${act.replace(/@(.*)=/, " call $1 ends on ")} stops the batch, closes, and restores the tree`, (t) => {
     const f = sessionTree(t);
     const result = sessionBatch(f, THREE, { config: outsideConfig(f, CONFIG), act });
     assert.equal(result.code, 2, result.out + result.err);

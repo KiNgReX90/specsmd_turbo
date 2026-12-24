@@ -136,11 +136,13 @@ function planOracleCall(tree, plan) {
 }
 
 /**
- * One dispatch-log for the items `ids` names, so one builder builds them as a chain; of the
- * intent the site names, the positional one, so the call carries no other.
+ * One dispatch-log for the items `ids` names, so one builder builds them as a chain, or, without
+ * `builder`, the one no builder takes, which only joins them or takes a grant; of the intent the
+ * site names, the positional one, so the call carries no other.
  */
-function chainDispatchCall(tree, intent, ids) {
-  return `${RUNNER} dispatch-log ${intent} --items ${ids.join(',')} --tier <tier> --agent <agent> --tree ${tree}${flag('config', called.config)}`;
+function chainDispatchCall(tree, intent, ids, builder = true) {
+  return `${RUNNER} dispatch-log ${intent} --items ${ids.join(',')} ${builder ? '--tier <tier> --agent <agent>' : '--no-builder'} --tree ${tree}` +
+    flag('config', called.config);
 }
 
 /** The real-app check over a review's range, read from the item's own paths when one is named. */
@@ -162,6 +164,9 @@ const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
 /** Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows. */
 const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>') => runCall('accept-dispatch', tree, null,
   [id, '--changed-paths', shellWord(changed)]);
+
+/** Add `file` to the ownership of the running dispatch `id`. */
+const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', /^[\w@%+=:,./-]+$/.test(file) ? file : shellWord(file)]);
 
 /**
  * A merge slot call for a holder by the runner's own path, for a driver that holds its own
@@ -188,6 +193,7 @@ module.exports = {
   verifyItemCall,
   acceptDispatchCall,
   gateCauseCall,
+  grantCall,
   recordStartCall,
   recordWaitCall,
 };

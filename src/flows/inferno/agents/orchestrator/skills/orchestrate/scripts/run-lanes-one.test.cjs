@@ -39,7 +39,7 @@ test('gate --detach --lane starts only that lane while the gate job is still in 
   passed(one);
   assert.match(one.out, /^smoke lane started pid \d+$/m);
   assert.match(one.out, /^wait with: node \S+run\.cjs gate --wait --tree \S+$/m);
-  assert.doesNotMatch(one.out, /windows|gate started/);
+  assert.doesNotMatch(one.out, /^(?:windows lane|gate) started /m);
   assert.ok(jobs.alive(gateJob(f)), 'the gate job still runs its finalize commands');
   assert.deepEqual(gateJob(f).lanes, ['smoke', 'windows']);
   assert.equal(laneJob(f, 'smoke').head, require('./run-lib.cjs').git(f.tree, ['rev-parse', 'HEAD']));

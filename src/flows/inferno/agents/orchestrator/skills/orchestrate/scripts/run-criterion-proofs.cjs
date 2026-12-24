@@ -35,11 +35,9 @@ const { NAMED } = require('./run-mutant-coverage.cjs');
 const { reviewExternal, reviewOutside } = require('./run-config-gates.cjs');
 const { ownFiles } = require('./run-intent-fold.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
-const { commandMissing, readLog } = require('./run-mutate-verdict.cjs');
+const { KILLED, commandMissing, readLog } = require('./run-mutate-verdict.cjs');
 
 const KINDS = ['external', 'code'];
-/** Exit codes of a run whose child a signal ended: SIGINT, SIGKILL, SIGTERM. */
-const KILLED = new Set([130, 137, 143]);
 
 /** An entry of the review's `criteria` that names an item criterion, `<item>:<n>`, with proof external or code. */
 const ofItem = (entry) => Boolean(entry) && KINDS.includes(entry.proof) && NAMED.test(String(entry.criterion));

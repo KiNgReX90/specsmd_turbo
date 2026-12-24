@@ -28,7 +28,8 @@
  * INFERNO_MUTANT as the plain wrapper gets it), and sends those paths back once after. Per mutant
  * the line is written (and resealed when the host seals the file), the file and every path the
  * reseal changed are sent, the test runs, the file and the seal go back, and those paths are sent
- * again. A session that did not open, and a send of the mutant that failed, read no verdict. A send
+ * again. The first mutant of a test finds the test run once in the session before it, on the copy as it
+ * is (run-mutate-check.cjs `redAsIs`). A session that did not open, and a send of the mutant that failed, read no verdict. A send
  * back that failed may leave the mutant in the session, so the session's remaining entries read no
  * verdict. A session command that a signal ended, or that a shell reports killed, stops the batch,
  * as a test that a signal ended does. The close runs once the open has started, on every exit.
@@ -45,6 +46,7 @@ const fs = require('fs');
 const lib = require('./run-lib.cjs');
 const { reseal, unseal } = require('./run-mutate-seal.cjs');
 const { readLog, verdictOf } = require('./run-mutate-verdict.cjs');
+const { leaveUnrun, redAsIs } = require('./run-mutate-check.cjs');
 const { call, ending, exported, reach, validateSessionKey } = require('./run-host-session.cjs');
 
 const KEYS = ['match', 'open', 'send', 'run', 'close'];
@@ -127,7 +129,7 @@ const noVerdict = (hs) => hs.lost || hs.missed;
 /** Run entry `e`'s test in the session, behind `prefix`. */
 function runIn(hs, e, prefix, label) {
   const test = exported({ ...hs.env, INFERNO_TEST: hs.tests.get(e.k) });
-  return lib.runShell(prefix + test + hs.hosted.run, hs.session.tree, hs.session.log(label), { wrap: false });
+  return lib.runShell(prefix + test + hs.hosted.run, hs.session.tree, hs.session.log(label), { wrap: false, check: prefix + (e.command || e.test) });
 }
 
 /** Send each of `paths`; the first send that failed, with the path, or null. */
@@ -162,6 +164,13 @@ function syncBack(hs, paths) {
   return {};
 }
 
+/** Run entry `e`'s test in the session on what its copy holds now, and read the verdict. */
+function judged(hs, e, prefix, label) {
+  const run = runIn(hs, e, prefix, label);
+  const read = verdictOf(run, readLog(run.log), e.abs, { rel: e.rel, test: e.test, checks: hs.checks || [], config: hs.config });
+  return { ...read, code: run.code, log: run.log, signal: run.signal };
+}
+
 /** One mutant in the session: written, resealed, sent, run, put back and sent back. */
 function mutant(hs, e, prefix) {
   const { session, verdicts } = hs;
@@ -178,12 +187,8 @@ function mutant(hs, e, prefix) {
   const paths = [e.rel, ...session.seal.paths.map((record) => record.file)];
   const sent = send(hs, paths, `send-${e.k}`);
   if (sent && sent.signal) return stopOn(`send of ${sent.rel}`, sent.signal);
-  let verdict = sent ? { caught: null, why: `the send of ${sent.rel} into the session failed (exit ${sent.code} -> ${sent.log})`, code: sent.code, log: sent.log } : null;
-  if (!verdict) {
-    const run = runIn(hs, e, prefix, `session-${e.k}`);
-    const read = verdictOf(run, readLog(run.log), e.abs, { test: e.test, checks: hs.checks || [], config: hs.config });
-    verdict = { ...read, code: run.code, log: run.log, signal: run.signal };
-  }
+  let verdict = sent ? { caught: null, why: `the send of ${sent.rel} into the session failed (exit ${sent.code} -> ${sent.log})`, code: sent.code, log: sent.log, unrun: true } : null;
+  if (!verdict) verdict = judged(hs, e, prefix, `session-${e.k}`);
   verdicts.set(e.k, verdict);
   session.putBack(e.rel);
   if (unseal(session).length > 0) return { stopped: UNSEALED };
@@ -207,9 +212,15 @@ async function inSession(hs, e, prefix = '') {
   const opened = openOnce(hs);
   if (opened.stopped) return opened;
   if (hs.lost) {
-    hs.verdicts.set(e.k, { caught: null, ...hs.lost });
+    hs.verdicts.set(e.k, { caught: null, ...hs.lost, unrun: true });
     return {};
   }
+  // A reseal that failed for the mutant before left its paths in the tree, though never in the session.
+  if (unseal(hs.session).length > 0) return { stopped: UNSEALED };
+  const red = redAsIs(hs, e, (label) => judged(hs, e, prefix, label));
+  if (red) return leaveUnrun(hs, e, red);
+  const held = await hs.signalled(hs.session);
+  if (held) return { stopped: held };
   return { ...mutant(hs, e, prefix), ran: true };
 }
 

@@ -255,7 +255,7 @@ describe('the sync agent', () => {
 
   it('runs on Sonnet at medium effort without CLAUDE.md', () => {
     expect(frontmatter).toMatch(/^name: specsmd-aidlc-turbo-sync$/m);
-    expect(frontmatter).toMatch(/^model: claude-sonnet-5-5$/m);
+    expect(frontmatter).toMatch(/^model: claude-sonnet-5-6$/m);
     expect(frontmatter).toMatch(/^effort: medium$/m);
     expect(frontmatter).toMatch(/^omitClaudeMd: true$/m);
   });

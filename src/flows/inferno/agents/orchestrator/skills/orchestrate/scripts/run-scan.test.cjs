@@ -148,6 +148,35 @@ test("a commit landing between the scan dispatch and the collect is not recorded
   assert.equal(fs.existsSync(path.join(tree, SCAN)), false);
 });
 
+// A recorded intent review stays current over a fold that touches none of the intent's files, so the
+// scan it answers does too. The base changes the last line of a file the intent changed on its first.
+test("under review.outside a fold that touches none of the intent's files keeps the scan's results, and one that changes a file of the intent does not", () => {
+  const bound = CONFIG.replace("  model: model-review\n", '  model: model-review\n  outside: ["**"]\n');
+  const long = ["export const a = 1;", ...Array.from({ length: 12 }, (_, at) => `// line ${at}`), "export const z = 1;", ""].join("\n");
+  const folds = [
+    [bound, "mockups/x.html", "<p>a mockup</p>\n", true],
+    [bound, "src/long.ts", long.replace("z = 1", "z = 2"), false],
+    [CONFIG, "mockups/x.html", "<p>a mockup</p>\n", false],
+  ];
+  for (const [config, rel, body, kept] of folds) {
+    const { fixture, tree } = started({ config, files: { "src/long.ts": long } });
+    write(tree, "src/long.ts", long.replace("a = 1", "a = 3"));
+    git(tree, ["commit", "-qam", "the work in the long file"]);
+    const sent = dispatched(fixture, tree);
+    const at = head(tree);
+    for (const id of IDS) answer(sent[id]);
+    write(fixture.root, rel, body);
+    git(fixture.root, ["add", "--", rel]);
+    git(fixture.root, ["commit", "-qm", `the base changed ${rel}`]);
+    git(tree, ["merge", "-q", "--no-edit", "main"]);
+    const result = scan(fixture, tree, ["--collect"]);
+    assert.equal(result.code, kept ? 0 : 3, result.out + result.err);
+    assert.equal(fs.existsSync(path.join(tree, SCAN)), kept, rel);
+    if (kept) assert.match(fs.readFileSync(path.join(tree, SCAN), "utf8"), new RegExp(`^commit: ${at}$`, "m"));
+    else assert.match(result.out, /the code moved since the scan dispatch at [0-9a-f]{7}, so the results read another tree; nothing recorded/);
+  }
+});
+
 test("the plan-time cross-check reads the plan alone and hands every finding back to the planner", () => {
   const { fixture } = started();
   const plan = ["--plan", "alpha"];

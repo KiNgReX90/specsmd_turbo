@@ -3,7 +3,7 @@ const test = require("node:test");
 
 const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
 const {
-  A_EDITABLE, A_ONE, CAUGHT_ONE, INTENT_REVIEW, REVIEW, SURVIVES_TWO, itemReview, itemSpec, mutantRepo, proposal, read, record, runs, withMutants,
+  A_EDITABLE, A_ONE, CAUGHT_ONE, INTENT_REVIEW, REVIEW, SURVIVES_TWO, itemReview, itemSpec, mutantRepo, proposal, read, record, recordedByHand, runs, withMutants,
 } = require("./run-review-mutants-fixture.cjs");
 const { parseItemReview } = require("./run-review-file.cjs");
 const { itemProofs, mutantGaps, owedProposals } = require("./run-mutant-coverage.cjs");
@@ -103,6 +103,7 @@ test("a withdrawal names a mutant of the item, carries its reason and leaves mut
     [`withdrawn:\n${SURVIVES_TWO.replace("a2 = 8", "a2 = 9")}${REASON}`, /withdrawn entry 1 names no mutant of this item: copy one as its last review recorded it, then add reason/],
     [`withdrawn:\n${SURVIVES_TWO}`, /withdrawn entry 1 has no reason/],
     [`mutants:\n${SURVIVES_TWO}${WITHDRAWN}`, /mutants entry 1 is withdrawn: leave it out of mutants/],
+    [`withdrawn:\n${CAUGHT_ONE}    caught: yes\n${REASON}`, /withdrawn entry 1 names a mutant its item review caught, which is never withdrawn: .*under mutants with only test changed/],
   ]) {
     const result = delta(fixture, tree, body);
     assert.equal(result.code, 2, shown(result));
@@ -162,6 +163,23 @@ test("a withdrawn mutant whose criterion a caught mutant answers is owed to nobo
   write(tree, "src/a.ts", "export const a = 1;\nexport const a2 = 2;\nexport const a3 = 1 + 2;\n");
   git(tree, ["commit", "-qam", "the line rewritten"]);
   assert.match(delta(fixture, tree, "").out, OWED_TWO);
+});
+
+test("a withdrawn mutant is owed where the criterion's one caught mutant is a check that is red on the tree as it is", () => {
+  const { fixture, tree } = survivor();
+  const check = proposal(2, { line: 2, find: "a2 = 2", replace: "a2 = 5" }).replace(/test: .*\n/, "test: test ! -e checks/later.expect\n    check: true\n    caught: yes\n");
+  recordedByHand(tree, itemReview(`findings: []\nmutants:\n${CAUGHT_ONE}    caught: yes\n${check}${SURVIVES_TWO}    caught: no\n`));
+  const green = delta(fixture, tree, WITHDRAWN);
+  assert.equal(green.code, 0, shown(green));
+  assert.doesNotMatch(green.out, /withdrawn|no longer stands/);
+
+  write(tree, "checks/later.expect", "src/a.ts a\n");
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "a later file"]);
+  const red = delta(fixture, tree, "");
+  assert.equal(red.code, 0, shown(red));
+  assert.match(red.out, /^MUTANT 2 \(src\/a\.ts:2, find "a2 = 2"\) no longer stands: the check is red on the tree as it is/m);
+  assert.match(red.out, OWED_TWO);
 });
 
 test("a withdrawn mutant whose criterion a checked pin answers is owed to nobody", () => {
