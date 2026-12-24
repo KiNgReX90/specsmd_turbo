@@ -28,6 +28,7 @@ const { resolveBudget } = require('./run-budget.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
 const { refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
+const { refuseRound, whyOf } = require('./run-dispatch-round.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -352,6 +353,7 @@ function dispatchLog(intentId, options) {
   // A correction of one item of a chain is logged for the whole chain its current record covers.
   const { items, takenIn, editable } = scope(tree, intentId, requested);
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
+  refuseRound(root, tree, intentId, items, options);
   refuseOverlap(tree, intentId, items, editable);
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
   const standards = standardsFor(tree, editable, { config: options.config }).map((file) => `standards ${file}`);
@@ -364,7 +366,9 @@ function dispatchLog(intentId, options) {
   const log = path.join(lib.cacheDir(root), 'dispatch', `${intentId}.log`);
   const batch = options.batch || (items.length > 1 ? items.join(',') : '');
   // The seventh field, the dispatch id, tells this runner's line from the six of the runner before signed records.
-  const lines = items.map((id) => [new Date().toISOString(), intentId, id, options.tier, options.agent, batch, record.dispatchId].join('\t'));
+  const why = whyOf(options);
+  const lines = items.map((id) => [new Date().toISOString(), intentId, id, options.tier, options.agent, batch, record.dispatchId,
+    ...(why ? [`why=${why}`] : [])].join('\t'));
   fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.appendFileSync(log, `${lines.join('\n')}\n`, 'utf8');
   const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch owns its files too`);
