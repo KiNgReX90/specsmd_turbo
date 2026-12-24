@@ -12,6 +12,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { realAppPaths, realAppProve } = require('./run-real-app.cjs');
+const { movedPaths } = require('./run-manifest-paths.cjs');
 
 const { RunError } = lib;
 
@@ -184,6 +185,8 @@ function itemView(tree, itemId, options) {
     description: spec.description,
     diagnosis: spec.manifest.diagnosis,
     probes: spec.manifest.probes,
+    context: spec.manifest.context,
+    reads: spec.manifest.reads,
   };
 }
 
@@ -226,6 +229,9 @@ function probes(itemId, options) {
         : `drift ${itemId} diagnosis ${replay.command} expected ${clip(replay.shows)} got ${replay.got}`
     );
   }
+  // A cited path that only the archive holds: the spec keeps the old one, so the builder is told the new.
+  const moved = movedPaths(tree, item);
+  for (const { from, to } of moved) out.push(`drift ${itemId} ${from} now stands at ${to}`);
   if (out.length === 0) out.push(`no probes ${itemId}`);
 
   // The builder edits the real app's helpers by reading them; only real_app.prove, in verify-item, runs them.
@@ -239,8 +245,8 @@ function probes(itemId, options) {
         : 'write them and never run them'}`);
   }
 
-  const ok = results.every((entry) => entry.ok) && (!replay || replay.ok);
-  return { exit: ok ? 0 : 2, payload: { ok, probes: results, diagnosis: replay, real_app: realApp }, out };
+  const ok = results.every((entry) => entry.ok) && (!replay || replay.ok) && moved.length === 0;
+  return { exit: ok ? 0 : 2, payload: { ok, probes: results, diagnosis: replay, moved, real_app: realApp }, out };
 }
 
 module.exports = { diagnosisErrors, isCorrective, probes, replayDiagnosis, replayErrors, shapeErrors };

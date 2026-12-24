@@ -32,7 +32,7 @@ const {
   TransitionError, findKeyLine, unquote, stripInlineComment, loadState, locateIntents, locateWorkItems, getIntent,
   statusOf, isComplete, isDeferred, isClosed, setField, nowIso, writeState,
 } = require('./state-ledger.cjs');
-const { readList, listValues, removeListValues } = require('./state-lists.cjs');
+const { readList, listValues, removeListValues, scalar } = require('./state-lists.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 const { quotedScalar } = require('./state-block.cjs');
 const { archivePaths } = require('./state-archive.cjs');
@@ -131,9 +131,6 @@ function refuseRewires(context) {
     }
   }
 }
-
-/** An id as a list member: plain when it can be, else double-quoted so the list still parses. */
-const scalar = (id) => (/^[a-zA-Z0-9_./-]+$/.test(id) ? id : JSON.stringify(id));
 
 /**
  * Replace `from` by `to` in one entry's list, keeping its form and its comments, or drop `from`

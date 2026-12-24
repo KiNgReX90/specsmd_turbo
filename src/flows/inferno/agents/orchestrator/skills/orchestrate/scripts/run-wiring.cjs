@@ -6,8 +6,8 @@
  *
  * A work item declares what it adds under `provides:` and what it calls under `consumes:`.
  * A consumed entry counts as wired when an item of the same intent provides it, completed
- * items included, or when the host registry names it. The registry is the `wiring` block of
- * the config: per kind, the file that registers the host's entries, a `within` pattern that
+ * items included, when an item of an intent it depends on does (run-prerequisites.cjs), or when
+ * the host registry names it. The registry is the `wiring` block of the config: per kind, the file that registers the host's entries, a `within` pattern that
  * cuts the registering block out of it, and a `name` pattern whose last group is one name.
  */
 
@@ -86,8 +86,9 @@ function registered(tree, kind, entry) {
 }
 
 /**
- * Every consumes entry of the open items that no item of the intent provides and the host
- * does not register. `all` holds the manifests of every item of the intent, completed ones too.
+ * Every consumes entry of the open items that no item of the intent or of an intent it depends on
+ * provides and the host does not register. `all` holds the manifests of all those items, completed
+ * ones too.
  */
 function wiringErrors(tree, intentId, open, all, config) {
   const key = (kind, name) => `${kind} ${name}`;
@@ -111,11 +112,12 @@ function wiringErrors(tree, intentId, open, all, config) {
         continue;
       }
       if (read && read.names.has(entry.name)) continue;
+      const fix = 'Add it to the provides of the item that builds it, name the intent of that item under depends_on_intents';
       const host = registry
-        ? `${registry.file} does not register it. Add it to the provides of the item that builds it, or register it in that file`
-        : `no wiring.${entry.kind} file is configured to register it. Add it to the provides of the item that builds it, ` +
-          `or name the registering file under wiring.${entry.kind} in the config`;
-      errors.push(`${item.id}: consumes ${key(entry.kind, entry.name)}: no item in ${intentId} provides it and ${host}`);
+        ? `${registry.file} does not register it. ${fix}, or register it in that file`
+        : `no wiring.${entry.kind} file is configured to register it. ${fix}, or name the registering file under ` +
+          `wiring.${entry.kind} in the config`;
+      errors.push(`${item.id}: consumes ${key(entry.kind, entry.name)}: no item in ${intentId} or in an intent it depends on provides it and ${host}`);
     }
   }
   return errors;

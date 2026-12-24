@@ -2,8 +2,11 @@
 
 /** Identifier sequences in the ledger, with source locations for surgical edits. */
 const {
-  TransitionError, findKeyLine, indentOf, isSkippable, stripInlineComment,
+  TransitionError, findKeyLine, indentOf, isSkippable, setField, stripInlineComment,
 } = require('./state-ledger.cjs');
+
+/** An id as a list member: plain when it can be, else double-quoted so the list still parses. */
+const scalar = (id) => (/^[a-zA-Z0-9_./-]+$/.test(id) ? id : JSON.stringify(id));
 
 function readList(lines, entry, key) {
   const index = findKeyLine(lines, entry.start, entry.end, entry.keyIndent, key);
@@ -94,4 +97,25 @@ function removeListValues(lines, entry, key, ids) {
   return removed.map(member => member.value);
 }
 
-module.exports = { readList, listValues, removeListValues };
+/**
+ * Add each id the list does not hold yet, keeping its form and comments, and write the key under
+ * the entry's status when it has none. Returns the ids added, so adding one twice changes nothing.
+ */
+function addListValues(lines, entry, key, ids) {
+  const list = readList(lines, entry, key);
+  const held = new Set(list.members.map(member => member.value));
+  const added = [...new Set(ids)].filter(id => !held.has(id));
+  if (!added.length) return [];
+  if (list.form === 'block') {
+    const last = list.members.at(-1).line;
+    lines.splice(last + 1, 0, ...added.map(id => `${' '.repeat(indentOf(lines[last]))}- ${scalar(id)}`));
+    return added;
+  }
+  const value = `[${[...list.members.map(member => member.source), ...added.map(scalar)].join(', ')}]`;
+  const header = list.form === 'inline' ? lines[list.index] : '';
+  const comment = header.slice(stripInlineComment(header).length);
+  setField(lines, entry, key, comment ? `${value} ${comment}` : value);
+  return added;
+}
+
+module.exports = { addListValues, readList, listValues, removeListValues, scalar };

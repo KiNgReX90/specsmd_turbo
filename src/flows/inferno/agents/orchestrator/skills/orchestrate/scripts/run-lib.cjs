@@ -239,6 +239,7 @@ function readLedger(root) {
     blocked_reason: field(lines, entry, 'blocked_reason'),
     base_branch: field(lines, entry, 'base_branch'),
     depends_on_intents: listValues(lines, entry, 'depends_on_intents'),
+    shipped_prerequisites: listValues(lines, entry, 'shipped_prerequisites'),
     tester_cases: listValues(lines, entry, 'tester_cases'),
     comment: lines.slice(entry.start, entry.end).join('\n'),
     items: writer.locateWorkItems(lines, entry).map((item) => ({
