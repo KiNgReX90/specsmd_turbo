@@ -1,6 +1,6 @@
 # Handoff: plan-lint reads no `finalize_check`, so a plan can carry a check that is green while the word it bans still stands, and one that is green because it read no file
 
-Row 0ef. Met on the first host on 2026-12-24 by its tech lead, who read the checks of its 16 waiting intents and mended 17 of them (`f25606216`, on its branch `direct/window-1224b`). The flow is `915c1677` (0.1.85), whose scripts the tip `19f71608` holds unchanged. Each form was run on Alpha, and the fix was tried there on an export of that tip.
+Row 0ef. Met on the first host on 2026-12-24 by its tech lead, who read the checks of its 16 waiting intents and mended 17 of them (`f25606216`, on its branch `direct/window-after-the-legal-three`). The flow is `915c1677` (0.1.85), whose scripts the tip `19f71608` holds unchanged. Each form was run on Alpha, and the fix was tried there on an export of that tip.
 
 `S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
 
