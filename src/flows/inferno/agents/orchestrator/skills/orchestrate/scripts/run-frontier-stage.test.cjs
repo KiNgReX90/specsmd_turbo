@@ -175,16 +175,23 @@ function reviewedOnRelease() {
   return h;
 }
 
-test('a late commit of the item in a sibling\'s file owes its review record again', () => {
-  const h = reviewedOnRelease();
+/** A commit of a-one after its review, on the file a-two owns. */
+function late(h) {
   write(h.tree, 'docs/b.md', 'a late change of a-one\n');
   git(h.tree, ['commit', '-qam', 'late', '-m', 'Item: a-one']);
+}
+
+test('a late commit of the item in a sibling\'s file owes its review record again', () => {
+  const h = reviewedOnRelease();
+  late(h);
   assert.equal(h.line('a-one'), 'built a-one owes its review record');
 });
 
-test('a reviewed item whose base no ref holds owes its review record, and the review step names the base to fetch', () => {
+test('a reviewed item whose base no ref holds owes its review record once a file changed since, and the review step names the base to fetch', () => {
   const h = reviewedOnRelease();
   git(h.fixture.root, ['branch', '-D', 'release']);
+  assert.equal(h.line('a-one'), 'built a-one owes its integrate', 'nothing changed since the review');
+  late(h);
   assert.equal(h.line('a-one'), 'built a-one owes its review record');
   const review = h.at('review', '--item', 'a-one');
   assert.equal(review.code, 2, shown(review));
