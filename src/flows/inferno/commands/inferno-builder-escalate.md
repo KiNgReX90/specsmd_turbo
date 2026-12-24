@@ -2,7 +2,7 @@
 name: specsmd-inferno-builder-escalate
 description: Use when an INFERNO orchestrator hands over a work item that reviews sent back twice, with every finding so far, context manifest and editable ownership; it finds the root cause before it fixes.
 tools: Read, Write, Edit, MultiEdit, Bash, Grep, Glob, TodoWrite, Skill
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 experimental:
   cacheTtl: 1h

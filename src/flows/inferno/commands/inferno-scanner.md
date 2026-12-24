@@ -2,7 +2,7 @@
 name: specsmd-inferno-scanner
 description: Use when an INFERNO orchestrator owes the scan before the intent review, or a planner launcher owes the plan-time cross-check; starts cold, answers one of the four scan questions over the intent's diff or cross-checks a cut of its plan inside a budget of tool calls, and writes one result file in which every line carries the command that proves it; it never fixes and never commits.
 tools: Read, Grep, Glob, Bash, Write
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

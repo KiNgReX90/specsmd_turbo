@@ -20,7 +20,7 @@ const RUFF = 'ruff check . --output-format concise';
 const BEFORE = [
   '# Acme Shop: the gift card service.',
   'models:',
-  '  strong: claude-opus-5-5   # the strong tier',
+  '  strong: claude-opus-5-6   # the strong tier',
   '',
   'verification:',
   '  finalize:',
@@ -122,7 +122,7 @@ test('accepting writes each accepted line in place and nothing the owner decline
   assert.equal(config.dispatch.constraints[0], 'Builds run bare on this machine.');
   assert.match(config.dispatch.constraints[1], /^Reading roles: search code by its structure with ast-grep .* bash, python\.$/);
   assert.deepEqual(config.dispatch.tools, { 'ast-grep': '0.39.0', shellcheck: '0.10.0' });
-  assert.equal(config.models.strong, 'claude-opus-5-5');
+  assert.equal(config.models.strong, 'claude-opus-5-6');
   // Every line the host wrote stays, in its order and as written: the step only adds lines.
   const kept = text.split('\n').filter((entry) => BEFORE.split('\n').includes(entry));
   assert.deepEqual(kept.filter(Boolean), BEFORE.split('\n').filter(Boolean));

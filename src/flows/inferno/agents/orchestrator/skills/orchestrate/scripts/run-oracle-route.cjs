@@ -47,7 +47,7 @@ const RUBRIC = {
 };
 
 /** The normal route's model when the config names none, per host, and the effort of both routes. */
-const DEFAULT_MODEL = { claude: 'claude-opus-5-5', codex: 'gpt-6-astra' };
+const DEFAULT_MODEL = { claude: 'claude-opus-5-6', codex: 'gpt-6-astra' };
 const DEFAULT_EFFORT = 'xhigh';
 const AGENT = { claude: 'specsmd-inferno-oracle', codex: 'specsmd_inferno_oracle' };
 

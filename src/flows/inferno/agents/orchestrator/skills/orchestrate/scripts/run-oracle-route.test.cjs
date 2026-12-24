@@ -25,7 +25,7 @@ test("both grades high take the hard route", () => {
 test("every other pair of grades takes the normal route", () => {
   for (const [impact, complexity] of [[HIGH_IMPACT, LOW_COMPLEXITY], [LOW_IMPACT, HIGH_COMPLEXITY], [LOW_IMPACT, LOW_COMPLEXITY]]) {
     const route = oracleRoute(grades(impact, complexity), HARD);
-    assert.deepEqual(route, { route: "normal", agent: "specsmd-inferno-oracle", model: "claude-opus-5-5", effort: "xhigh" }, `${impact} / ${complexity}`);
+    assert.deepEqual(route, { route: "normal", agent: "specsmd-inferno-oracle", model: "claude-opus-5-6", effort: "xhigh" }, `${impact} / ${complexity}`);
   }
 });
 
@@ -167,7 +167,7 @@ test("without models.oracle_hard a blocked oracle is not asked again", () => {
   const fixture = repo();
   const normal = JSON.parse(ask(fixture, graded(HIGH_IMPACT, HIGH_COMPLEXITY)).out);
   assert.equal(normal.route, "normal");
-  assert.equal(normal.model, "claude-opus-5-5");
+  assert.equal(normal.model, "claude-opus-5-6");
   const retry = ask(fixture, [...graded(HIGH_IMPACT, "high earlier: the normal oracle returned blocked"), "--blocked", normal.dispatch_id]);
   assert.equal(retry.code, 2);
   assert.match(retry.err, /no hard route: models\.oracle_hard is not set/);

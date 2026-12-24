@@ -1,8 +1,8 @@
 ---
 name: specsmd-inferno-oracle
-description: Use when a builder, the INFERNO orchestrator, a planner or a session meets a judgment call (a problem, gap or issue with more than one defensible answer) that it cannot decide itself from the spec, the code and the primary sources, and its own thread is not already Opus 5.5 at effort xhigh; returns one grounded decision that the builder tier implements; it never builds.
+description: Use when a builder, the INFERNO orchestrator, a planner or a session meets a judgment call (a problem, gap or issue with more than one defensible answer) that it cannot decide itself from the spec, the code and the primary sources, and its own thread is not already Opus 5.6 at effort xhigh; returns one grounded decision that the builder tier implements; it never builds.
 tools: Read, Grep, Glob, Bash, WebFetch, WebSearch
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 ---
 

@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-cross-checker
 description: Use when the AI-DLC Turbo inception agent has rendered and linted the specs and needs a fresh reader to find conflicts, gaps, misreadings, deviations, wrong assumptions (including a right, menu entry, table or service built new while an existing one fits, and a part the Code Scaffold draws as new while it exists) and criteria a tester would check in the wrong place, between the stories, the brief and the code.
 tools: Read, Grep, Glob, LSP
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 omitClaudeMd: true
 ---
