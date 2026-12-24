@@ -8,8 +8,12 @@
  * the tree is synced once and the queue waited in once. Each command keeps its own proof, keyed
  * by its command string as without the key (run-proofs.cjs).
  *
- * The key holds the strings of `mutate.session` (run-host-session.cjs) less `send`, since no
- * check changes the tree it proves: `match`, `open`, `run` and `close`. A command `match` does not
+ * The key holds the strings of `mutate.session` (run-host-session.cjs) less `send`: `match`, `open`,
+ * `run` and `close`. The wrapper copies the tree once, at the open, and an edit of the live tree
+ * after it reaches no check of the session. So the session reads the tree just before its open and
+ * just after it (`shell.copyOf`, run-tree-read.cjs), and a check is held to those two readings: its
+ * green is filed under the bytes the copy holds and never under the live tree's, and a check whose
+ * scope moved between the two runs nothing (run-proofs.cjs). A command `match` does not
  * reach at its start runs here as before, so a host's local checks stand beside its remote ones.
  * Each session command runs in the tree under bash with INFERNO_TREE, the tree, and
  * INFERNO_SESSION, an empty directory of this session beside the step's logs, outside the tree;
@@ -42,6 +46,7 @@ const { stateDir } = require('./run-state-dir.cjs');
 const { alive, owner } = require('./run-mutate-journal.cjs');
 const { call, ending, exported, reach, validateSessionKey } = require('./run-host-session.cjs');
 const { refusal } = require('./run-check-refused.cjs');
+const { readTree } = require('./run-tree-read.cjs');
 
 const KEYS = ['match', 'open', 'run', 'close'];
 
@@ -66,6 +71,7 @@ function checkSession(tree, config, dir) {
   const env = { INFERNO_TREE: tree, INFERNO_SESSION: null };
   const record = path.join(recordsOf(tree), `${lib.stamp()}-${process.pid}.json`);
   let opened = null;
+  let copy = null;
 
   // A step's log folder is named by the second, so two steps in one second share it; the session's folder is its own.
   const open = () => {
@@ -73,10 +79,13 @@ function checkSession(tree, config, dir) {
     env.INFERNO_SESSION = fs.mkdtempSync(path.join(dir, 'session-'));
     fs.mkdirSync(path.dirname(record), { recursive: true });
     fs.writeFileSync(record, `${JSON.stringify({ ...owner(), close: key.close, dir: env.INFERNO_SESSION, tree })}\n`);
-    return call(key.open, env, `${env.INFERNO_SESSION}-open.log`);
+    const before = readTree(tree, config);
+    const run = call(key.open, env, `${env.INFERNO_SESSION}-open.log`);
+    copy = { before, after: readTree(tree, config) };
+    return run;
   };
 
-  return {
+  const session = {
     shell(command, cwd, log, options = {}) {
       const inner = reach(match, command);
       if (inner === null) return lib.runShell(command, cwd, log, options.wrap === false ? { wrap: false } : {});
@@ -95,6 +104,13 @@ function checkSession(tree, config, dir) {
       return closed.code === 0 ? [] : [`the close of the host session ${ending(closed)}; close it on the host`];
     },
   };
+  /** The tree before and after the open of the session `command` runs in, opened now when it was not; null for a command that runs here, or when it did not open. */
+  session.shell.copyOf = (command) => {
+    if (reach(match, command) === null) return null;
+    if (!opened) opened = open();
+    return opened.code === 0 ? copy : null;
+  };
+  return session;
 }
 
 /**

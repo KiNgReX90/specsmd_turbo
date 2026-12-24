@@ -123,7 +123,8 @@ Options
   --blocked <id>    dispatch-log --tier oracle: the normal oracle that returned blocked, asked once more on the hard route
   --intent <id>     verify-item, integrate, review and probes: the intent owning the item, when the id is ambiguous;
                     scan, review, gate and green: the intent a tree on no intent branch builds
-  --force           gate: rerun every finalize command, revoking each proof before its run
+  --force           gate: rerun every finalize command, revoking each proof before its run. A proof stands only for the bytes
+                    its command read, so an edit beside a run needs no --force
   --minutes <n>     gate --wait: how long one call blocks before exiting 4 (default 9)
                     review --wait: the same for the record
   --job             review: record in this process as review --detach starts it, and print its exit code, lines and payload as one JSON line

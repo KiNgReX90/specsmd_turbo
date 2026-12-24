@@ -197,7 +197,7 @@ function gateNow(options) {
   });
   const { ran: results, failed } = checked.value;
   const moved = !failed && checked.refused.length === 0 &&
-    (proofs.scopeHash(tree) !== started || JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition);
+    (proofs.movedUnder(tree, config, options.config, { started }, results) || JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition);
   // The verdict on this code is the next gate's to read; its lines and the close's ride in the result, so a detached gate's --wait prints them.
   const verdict = rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, failed, green: !failed && checked.refused.length === 0 && !moved });
   const notes = [...checked.notes, ...verdict.notes];

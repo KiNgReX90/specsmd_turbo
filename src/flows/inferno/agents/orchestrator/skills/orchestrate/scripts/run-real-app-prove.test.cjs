@@ -223,3 +223,21 @@ test('a real_app.prove that is no command, or that has no real_app.paths to read
   assert.equal(alone.code, 2, alone.out);
   assert.match(alone.out, /real_app\.prove in \S+config\.yaml needs real_app\.paths/);
 });
+
+test('an edit of the item\'s file while real_app.prove runs is in no run for certain: no proof, the file named, and a rewrite listed for the command is none', (t) => {
+  const f = setup(t, HOST);
+  const same = 'cp a.cjs ../kept; cat ../kept > a.cjs';
+  configure(f, `${HOST}${PATHS}  prove: ${JSON.stringify('echo "module.exports = 3;" > a.cjs')}\n`);
+  work(f, JOURNEY, { land: false });
+  const edited = f.human('verify-item', 'a', '--tree', f.root);
+  assert.equal(edited.code, 2, edited.out);
+  assert.match(edited.out, /^PASS \d+s real_app\.prove /m, 'the run itself was green');
+  assert.match(edited.out, /^no proof: a\.cjs written while the checks of a ran/m);
+  assert.equal(readItemProof(f.root, 'alpha', 'a'), null);
+
+  f.write('a.cjs', JOURNEY['a.cjs']);
+  configure(f, `${HOST}verification:\n  rewrites:\n    ${JSON.stringify(same)}: ["a.cjs"]\n${PATHS}  prove: ${JSON.stringify(same)}\n`);
+  const listed = f.human('verify-item', 'a', '--tree', f.root);
+  assert.equal(listed.code, 0, listed.out);
+  assert.equal(readItemProof(f.root, 'alpha', 'a').passed, true);
+});

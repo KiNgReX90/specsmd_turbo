@@ -242,3 +242,47 @@ test('without verification.run the check runs in the tree as before: no wrapper,
   assert.equal(proof.passed, false);
   assert.deepEqual(proof.commands.map((entry) => [entry.command, entry.exit]), [[spelled, 3]]);
 });
+
+/** A check that copies `../edit` over a.cjs when a test left one beside the tree, then runs `then`. */
+const EDITS = (then = 'true') => `if [ -f ../edit ]; then cp a.cjs ../kept; cp ../edit a.cjs; ${then}; fi`;
+
+for (const [what, then] of [['stands', 'true'], ['is put back before the check ends', 'cp ../kept a.cjs']]) {
+  test(`an edit of the item's own file while its check runs is in no proof when it ${what}: the last proof stays, and the line names the file`, (t) => {
+    const f = host(t, { a: EDITS(then) }, configOf({ run: false }));
+    assert.equal(f.verify('a').code, 0);
+    const before = proofText(f);
+    writeFile(path.join(path.dirname(f.root), 'edit'), 'module.exports = 3;\n');
+    const shown = human(f);
+    assert.equal(shown.code, 2, shown.out);
+    assert.match(shown.out, new RegExp(`^no proof: a\\.cjs written while the checks of a ran, so no run read it for certain\\. Run it again: ${literal(verifyItemCall(f.root, ['a']))}$`, 'm'));
+    assert.doesNotMatch(shown.out, /^proof /m);
+    assert.equal(proofText(f), before, 'the proof before it is as it was');
+    f.write('a.cjs', 'module.exports = 2;\n');
+    const { data } = f.verify('a');
+    assert.deepEqual([data.proof, data.moved], [null, ['a.cjs']]);
+  });
+}
+
+test('a file no item under proof owns may be written while the check runs, and a check that writes its own file with the same bytes is listed under verification.rewrites', (t) => {
+  const f = host(t, { a: 'echo beside > beside.txt' }, configOf({ run: false }));
+  assert.equal(f.verify('a').code, 0);
+
+  const same = 'cp a.cjs ../kept; cat ../kept > a.cjs';
+  const g = host(t, { a: same }, configOf({ run: false }));
+  const unlisted = human(g);
+  assert.equal(unlisted.code, 2, unlisted.out);
+  assert.match(unlisted.out, /^written with the bytes it held: a\.cjs; when a check does that itself on every run, list the path under verification\.rewrites by that check's command$/m);
+  g.write('.specs-inferno/config.yaml', `verification:\n  rewrites:\n    ${JSON.stringify(same)}: ["a.cjs"]\n`);
+  assert.equal(g.verify('a').code, 0);
+  assert.equal(proofOf(g).passed, true);
+});
+
+test('a file a dispatch of the item was granted is the item\'s too, so an edit of it while the check runs leaves no proof', (t) => {
+  const f = hostOf(fixture(t, { a: { editable: ['a.cjs'], check: 'echo edited > other.cjs' } }));
+  const dispatch = f.start('--item', 'a');
+  assert.equal(f.call('grant', dispatch, '--path', 'other.cjs', '--tree', f.root).code, 0);
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.accepted(dispatch, ['a.cjs']);
+  const { data } = f.verify('a');
+  assert.deepEqual([data.proof, data.moved], [null, ['other.cjs']]);
+});

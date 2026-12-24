@@ -3,61 +3,28 @@
 const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
-const { spawnSync } = require('child_process');
 const lib = require('./run-lib.cjs');
 const { readRun } = require('./run-check-refused.cjs');
-const { baseScoped } = require('./run-config-gates.cjs');
+const { baseScoped, rewritesOf } = require('./run-config-gates.cjs');
+const { entriesOf, movedPaths, namePaths, readTree, readsBase, rewriteLine, takes } = require('./run-tree-read.cjs');
 
 const DEFAULT_CONFIG = `${lib.SPECS_DIR}/config.yaml`;
 const digest = (value) => createHash('sha256').update(value).digest('hex');
-
-function gitFields(tree, args) {
-  const result = spawnSync('git', args, { cwd: tree, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-  if (result.status !== 0) throw new lib.RunError(`cannot read verification inputs: ${result.stderr}`, 'GIT');
-  return result.stdout.split('\0').filter(Boolean);
-}
 
 /**
  * Hash the effective code contents under a command's globs. With `exact`, the scope is a list
  * of literal paths instead, which is how an item review binds exactly the files it read: a
  * glob without a slash would match the same name in every folder. A file `options.skip`
  * returns true for is left out, which is how the intent review leaves out a kb the base synced.
- * With `options.ref` it hashes that commit as committed, with no working-tree file on top.
+ * With `options.ref` it hashes that commit as committed, with no working-tree file on top, and
+ * with `options.reading` the tree as that reading holds it (run-tree-read.cjs), not as it stands now.
  */
 function scopeHash(tree, scope, options = {}) {
-  const inScope = (file) => (options.exact ? scope.includes(file) : lib.matchesAny(file, scope));
-  const included = (file) => !lib.inLedger(file) &&
-    (!scope || inScope(file)) && !(options.skip && options.skip(file));
-  const entries = new Map();
-  for (const row of gitFields(tree, ['ls-tree', '-rz', options.ref || 'HEAD'])) {
-    const separator = row.indexOf('\t');
-    const file = row.slice(separator + 1);
-    if (included(file)) entries.set(file, row.slice(0, separator));
-  }
-  const dirty = options.ref ? new Set() : new Set([
-    ...gitFields(tree, ['diff', '--name-only', '--no-renames', '-z', 'HEAD']),
-    ...gitFields(tree, ['ls-files', '--others', '--exclude-standard', '-z']),
-  ]);
-  for (const file of dirty) {
-    if (!included(file)) continue;
-    const full = path.join(tree, file);
-    let stat;
-    try { stat = fs.lstatSync(full); } catch (error) {
-      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
-      entries.delete(file);
-      continue;
-    }
-    if (stat.isDirectory()) {
-      entries.set(file, `160000 commit ${lib.git(full, ['rev-parse', 'HEAD'])}`);
-      continue;
-    }
-    const content = stat.isSymbolicLink() ? fs.readlinkSync(full, { encoding: 'buffer' }) : fs.readFileSync(full);
-    const object = spawnSync('git', ['hash-object', '--stdin'], { cwd: tree, input: content, encoding: 'utf8' });
-    if (object.status !== 0) throw new lib.RunError(`cannot hash verification input: ${file}`, 'GIT');
-    const mode = stat.isSymbolicLink() ? '120000' : stat.mode & 0o100 ? '100755' : '100644';
-    entries.set(file, `${mode} blob ${object.stdout.trim()}`);
-  }
-  const sorted = [...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const inScope = (file) => (options.exact ? !lib.inLedger(file) && scope.includes(file) : takes(scope, file));
+  const included = (file) => inScope(file) && !(options.skip && options.skip(file));
+  const entries = options.reading
+    ? [...options.reading.entries].filter(([file]) => included(file)) : [...entriesOf(tree, included, options.ref)];
+  const sorted = entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   return digest(JSON.stringify([scope ? [...scope].sort() : null, sorted]));
 }
 
@@ -130,29 +97,27 @@ function revokeFlakeProofs(tree) {
   writeJson(ledger, done);
 }
 
+/** The globs a command is scoped to by `finalize_scopes`, or undefined for one that reads the whole tree. */
+const scopeOf = (config, command) =>
+  config.verification && config.verification.finalize_scopes && config.verification.finalize_scopes[command];
+
 /**
- * The merge base a `verification.base_scoped` command reads: `git merge-base HEAD <base>` off the
- * base, as integrate anchors a landing there (run-since.cjs). On the base itself, on a detached tree
- * with no base to name, or with no such base branch, there is no merge base to bind: the proof binds
- * HEAD, so green reads only what the last run minted there, and `rerun` makes every run spawn.
+ * What a proof's `read` holds since a proof is of the bytes its command read. A record without it was
+ * filed under the tree as it stood beside the run, and a false one looks like a true one, so none is read.
  */
-function readsBase(tree, config) {
-  const base = require('./run-intents.cjs').resolveBase(config, null, tree);
-  const sha = base === lib.currentBranch(tree) ? null : lib.git(tree, ['merge-base', 'HEAD', base], { tolerate: true });
-  return sha ? { base: sha } : { base: lib.git(tree, ['rev-parse', 'HEAD']), rerun: true };
-}
+const READ = 2;
 
 /**
  * A command's proof, keyed by its `finalize_scopes` entry unless the caller names a scope, as a lane
  * does, and by the merge base it reads when the config lists it in `base_scoped`. Any other command
- * keeps the key it always had, so none of its proofs goes stale.
+ * keeps the key it always had, so none of its proofs goes stale. With a `reading` (run-tree-read.cjs)
+ * it is the proof of the tree as that reading holds it, else of the tree as it stands.
  */
-function commandProof(tree, config, selected, command,
-  scope = config.verification && config.verification.finalize_scopes && config.verification.finalize_scopes[command]) {
+function commandProof(tree, config, selected, command, scope = scopeOf(config, command), reading = null) {
   revokeFlakeProofs(tree);
   const file = path.relative(tree, path.resolve(tree, selected || DEFAULT_CONFIG));
-  const hash = scopeHash(tree, scope);
-  const bound = baseScoped(config).includes(command) ? readsBase(tree, config) : null;
+  const hash = scopeHash(tree, scope, { reading });
+  const bound = baseScoped(config).includes(command) ? (reading ? reading.bound : readsBase(tree, config)) : null;
   const key = digest(JSON.stringify(bound ? [command, file, hash, bound.base] : [command, file, hash]));
   return { command, config: file, hash, ...bound, file: path.join(lib.cacheDir(tree), 'green-commands', key) };
 }
@@ -160,7 +125,8 @@ function commandProof(tree, config, selected, command,
 function readProof(proof) {
   try {
     const record = JSON.parse(fs.readFileSync(proof.file, 'utf8'));
-    return record.command === proof.command && record.config === proof.config && record.hash === proof.hash && record.base === proof.base &&
+    return record.read === READ &&
+      record.command === proof.command && record.config === proof.config && record.hash === proof.hash && record.base === proof.base &&
       Number.isFinite(record.seconds) && record.seconds >= 0 && Number.isFinite(Date.parse(record.stamp)) &&
       typeof record.branch === 'string' ? record : null;
   } catch (error) {
@@ -168,29 +134,80 @@ function readProof(proof) {
   }
 }
 
+/** File `proof` as earned in `seconds`: only for a run that exited 0 on exactly the bytes the proof is keyed by. */
+function mint(tree, proof, seconds) {
+  const { file, rerun, ...identity } = proof;
+  writeJson(file, { ...identity, read: READ, stamp: new Date().toISOString(), seconds, branch: lib.currentBranch(tree) });
+}
+
+/** What a green ends as when its inputs moved: a red that is no verdict on the code, its log naming the paths written and `lines`, what to do. */
+function movedRun(command, log, seconds, paths, when, ...lines) {
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const written = `written ${when}: ${namePaths(paths) || 'the config, or the merge base it reads'}`;
+  fs.appendFileSync(log, `\n${[written, ...lines].filter(Boolean).join('\n')}\n`);
+  return { command, result: 'fail', seconds, log, moved: true };
+}
+
 /**
- * Only a successful command on unchanged inputs can mint a proof. `force` reruns a command
+ * Only a successful command can mint a proof, and only of the bytes it read. `force` reruns a command
  * whose proof still holds, and revokes that proof first so a run that never finishes cannot
  * leave the old success standing. `shell` runs the command as lib.runShell does, which a host
  * session replaces (run-check-session.cjs); the proof is keyed the same either way. A run that
  * exits non-zero with the host's `verification.refused` line in what it wrote is `refused`: the
  * wrapper ran nothing, so it is no verdict and no failure (run-check-refused.cjs).
+ *
+ * Which bytes a command read depends on where it ran. Here it read the tree while it ran, so a path
+ * of its scope that differs or was written between its start and its end, its bytes back or not,
+ * makes its green `moved`, which files nothing; `verification.rewrites` names the paths a command
+ * writes itself with the bytes they hold. In a host session it read the copy the session's open made
+ * (`shell.copyOf`): its green is filed under the tree at that open, whatever the tree holds by then,
+ * and when a path of its scope moved during the open it runs nothing and is `moved` too, since
+ * nobody can tell whether the copy holds the write.
  */
 function runCommand(tree, config, selected, command, log, force = false, shell = lib.runShell) {
-  const proof = commandProof(tree, config, selected, command);
+  const scope = scopeOf(config, command);
+  const before = readTree(tree, config);
+  let proof = commandProof(tree, config, selected, command, scope, before);
   const previous = readProof(proof);
   if (previous && !force && !proof.rerun) return { command, result: 'green', seconds: previous.seconds, stamp: previous.stamp };
   fs.rmSync(proof.file, { force: true });
+  const copy = shell.copyOf ? shell.copyOf(command) : null;
+  if (copy) {
+    const paths = movedPaths(copy.before, copy.after, scope);
+    proof = commandProof(tree, config, selected, command, scope, copy.before);
+    if (paths.length > 0 || commandProof(tree, config, selected, command, scope, copy.after).file !== proof.file) {
+      return movedRun(command, log, 0, paths, 'while the host session opened, so nobody knows which bytes its copy holds',
+        'verification inputs changed before the command could run, so it did not run. Run it again.');
+    }
+    fs.rmSync(proof.file, { force: true });
+  }
   const { run, line } = readRun(config, shell, command, tree, log);
   if (line) return { command, result: 'refused', seconds: run.seconds, log: run.log, line };
-  const moved = run.code === 0 && commandProof(tree, lib.readConfig(tree, selected), selected, command).file !== proof.file;
-  if (run.code !== 0 || moved) {
-    if (moved) fs.appendFileSync(log, '\nverification inputs changed while the command ran. Run it again.\n');
-    return { command, result: 'fail', seconds: run.seconds, log: run.log, ...(moved ? { moved: true } : {}) };
+  if (run.code !== 0) return { command, result: 'fail', seconds: run.seconds, log: run.log };
+  if (!copy) {
+    const now = lib.readConfig(tree, selected);
+    const after = readTree(tree, now);
+    const paths = movedPaths(before, after, scope, rewritesOf(config, command));
+    if (paths.length > 0 || commandProof(tree, now, selected, command, scopeOf(now, command), after).file !== proof.file) {
+      return movedRun(command, log, run.seconds, paths, 'while the command ran', rewriteLine(before, after, paths, command),
+        'verification inputs changed while the command ran. Run it again.');
+    }
   }
-  const { file, rerun, ...identity } = proof;
-  writeJson(file, { ...identity, stamp: new Date().toISOString(), seconds: run.seconds, branch: lib.currentBranch(tree) });
+  mint(tree, proof, run.seconds);
   return { command, result: 'pass', seconds: run.seconds };
 }
 
-module.exports = { commandProof, readProof, revokeFlakeProofs, runCommand, scopeHash };
+/**
+ * Whether the tree moved under a step: what its checks read, `scope`, no longer hashes as at the
+ * step's start, or a command of `results` that passed or read green has no proof of the tree as it
+ * stands. An edit that stood only while one command ran, and was gone before the step ended, moves
+ * no hash and no other command, and that command's green is of the edited bytes.
+ */
+function movedUnder(tree, config, selected, { scope, started }, results) {
+  const now = readTree(tree, config);
+  return scopeHash(tree, scope, { reading: now }) !== started || results
+    .filter((entry) => entry.result === 'pass' || entry.result === 'green')
+    .some((entry) => !readProof(commandProof(tree, config, selected, entry.command, scopeOf(config, entry.command), now)));
+}
+
+module.exports = { commandProof, mint, movedUnder, readProof, revokeFlakeProofs, runCommand, scopeHash };
