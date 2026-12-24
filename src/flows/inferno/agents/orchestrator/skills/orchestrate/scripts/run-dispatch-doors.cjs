@@ -35,10 +35,10 @@ function lastSnapshot(tree, records) {
 }
 
 /**
- * Refuse a dispatch-log of `items` over a change no dispatch made since the tree's last snapshot.
- * `editable` is what the items' specs own and `base` the branch whose fold is the base's.
+ * Refuse a dispatch-log of `items`, signed with `ownership`, over a change no dispatch made since the
+ * tree's last snapshot. `base` is the branch whose fold is the base's.
  */
-function refuseUndispatched(tree, intent, items, editable, base) {
+function refuseUndispatched(tree, items, { ownership }, base) {
   const records = dispatch.currentRecords(tree);
   if (records.some((record) => record.phase !== 'accepted')) return;
   const last = lastSnapshot(tree, records);
@@ -47,7 +47,6 @@ function refuseUndispatched(tree, intent, items, editable, base) {
   const folded = foldReader(tree, base);
   const files = dispatch.snapshotDelta(last, now).filter((file) => !lib.inLedger(file) && !folded(last, now, file));
   if (files.length === 0) return;
-  const { ownership } = dispatch.planned(tree, intent, items, editable);
   const owners = new Map();
   for (const file of files.filter((entry) => !lib.ownedBy(entry, ownership.editable, tree))) {
     const owner = records.find((record) => lib.ownedBy(file, record.assignment.ownership.editable, tree));

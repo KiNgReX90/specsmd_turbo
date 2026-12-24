@@ -27,7 +27,7 @@ const { ownership } = require('./run-owner.cjs');
 const { resolveBudget } = require('./run-budget.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
-const { builderOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
+const { builderOf, ownsOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
 const { acceptDoor, refuseUndispatched } = require('./run-dispatch-doors.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
@@ -354,9 +354,11 @@ function dispatchLog(intentId, options) {
   // A correction of one item of a chain is logged for the whole chain its current record covers.
   const { items, takenIn, editable } = scope(tree, intentId, requested);
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
-  if (options.no_builder) refuseNoBuilder(tree, intentId, items, editable);
-  refuseOverlap(tree, intentId, items, editable);
-  refuseUndispatched(tree, intentId, items, editable, foldBase(tree, options));
+  const owns = ownsOf(options);
+  const plan = dispatch.planned(tree, intentId, items, editable, owns);
+  if (options.no_builder) refuseNoBuilder(tree, items, plan);
+  refuseOverlap(tree, intentId, items, plan);
+  refuseUndispatched(tree, items, plan, foldBase(tree, options));
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
   const standards = standardsFor(tree, editable, { config: options.config }).map((file) => `standards ${file}`);
   const record = dispatch.recordDispatch(tree, {
@@ -364,6 +366,7 @@ function dispatchLog(intentId, options) {
     items,
     dispatch_id: options.dispatch_id || crypto.randomUUID(),
     editable,
+    owns,
   });
   const log = path.join(lib.cacheDir(root), 'dispatch', `${intentId}.log`);
   const batch = options.batch || (items.length > 1 ? items.join(',') : '');
@@ -371,7 +374,9 @@ function dispatchLog(intentId, options) {
   const lines = items.map((id) => [new Date().toISOString(), intentId, id, tier, agent, batch, record.dispatchId].join('\t'));
   fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.appendFileSync(log, `${lines.join('\n')}\n`, 'utf8');
-  const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch owns its files too`);
+  const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch ` +
+    (owns ? 'answers for it too' : 'owns its files too'));
+  if (owns) taken.push(`owns ${owns.join(', ')} alone, and a grant adds a file`);
   return {
     exit: 0,
     payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn },

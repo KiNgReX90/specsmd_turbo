@@ -13,9 +13,9 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { foldReader, foldedAlone } = require('./run-fold.cjs');
-const { grantedPaths } = require('./run-grant.cjs');
+const { grantedPaths, inherited } = require('./run-grant.cjs');
 const { changedSinceAccept, outsideLines } = require('./run-outside.cjs');
-const { ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
+const { claimedBeyond, ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
 const { integratedBefore, siblingCommits, siblingLines } = require('./run-sibling.cjs');
 
 const { RunError } = lib;
@@ -81,7 +81,7 @@ function newlyHidden(tree, before, now) {
  */
 function verifyDispatch(tree, record, specEditable, options = {}) {
   dispatch.validateDispatch(tree, record);
-  const editable = [...specEditable, ...grantedPaths(record)];
+  const editable = [...specEditable, ...inherited([record]).map((entry) => entry.path)];
   const own = dispatch.effective(tree, record);
   for (const entry of own.members.filter((member) => member.phase === 'accepted')) {
     const patch = dispatch.snapshotDelta(entry.beforeSnapshot, entry.acceptedSnapshot);
@@ -111,10 +111,11 @@ function verifyDispatch(tree, record, specEditable, options = {}) {
   const peers = options.peers || dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
   const open = options.open || [];
   const { flagged, between } = unexplainedChanges(tree, own, editable, peers, snapshot, folded, open, excused);
-  const owned = (file) => lib.ownedBy(file, editable, tree) && lib.ownedBy(file, record.assignment.ownership.editable, tree);
-  const outside = own.claimed.filter((file) => !owned(file));
+  const beyond = claimedBeyond(tree, own);
+  const outside = own.claimed.filter((file) => beyond.includes(file) || !lib.ownedBy(file, editable, tree));
+  const held = (file) => own.members.some((member) => lib.ownedBy(file, member.assignment.ownership.editable, tree));
   const unreported = [];
-  for (const file of flagged.keys()) (owned(file) ? unreported : outside).push(file);
+  for (const file of flagged.keys()) (lib.ownedBy(file, editable, tree) && held(file) ? unreported : outside).push(file);
   return {
     since: own.before.head_sha,
     seq: own.before.seq,

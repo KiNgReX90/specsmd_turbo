@@ -151,15 +151,17 @@ function effective(tree, record) {
 
 /**
  * What a new dispatch of `items` is signed with: the current records it supersedes, by id, and its
- * frozen ownership, the spec's `editable` with every grant of those records.
+ * frozen ownership, the spec's `editable` with every grant of those records, or the part of it `owns`
+ * names.
  */
-function planned(tree, intent, items, editable) {
+function planned(tree, intent, items, editable, owns = null) {
   const previous = new Map();
   for (const item of items) {
     const current = readJson(currentFile(tree, intent, item));
     if (current) previous.set(validateSigned(tree, current).dispatchId, current);
   }
-  return { previous, ownership: grants.withGrants({ editable }, grants.inherited([...previous.values()])) };
+  const whole = grants.withGrants({ editable }, grants.inherited([...previous.values()]));
+  return { previous, ownership: owns ? grants.narrowed(whole, owns, tree) : whole };
 }
 
 /** The orchestrator captures this immediately before it launches the builder of an item or a chain. */
@@ -172,12 +174,13 @@ function recordDispatch(tree, options) {
   const prior = readJson(recordFile(tree, id));
   if (prior) {
     validateDispatch(tree, prior, { intent: options.intent }, false);
-    if (hash([itemsOf(prior), grants.startedWith(prior)]) !== hash([items, options.editable])) {
+    const signed = options.owns ? [grants.ownedAtStart(prior), options.owns] : [grants.startedWith(prior), options.editable];
+    if (hash([itemsOf(prior), signed[0]]) !== hash([items, signed[1]])) {
       throw refuse('dispatch ownership is immutable');
     }
     return prior;
   }
-  const { previous, ownership } = planned(tree, options.intent, items, options.editable);
+  const { previous, ownership } = planned(tree, options.intent, items, options.editable, options.owns);
   return saveDispatch(tree, {
     version: 2,
     tree: fs.realpathSync(tree),
