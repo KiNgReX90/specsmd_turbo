@@ -323,10 +323,11 @@ test("an item no signed dispatch names, or whose lineage the cache lost, reads f
   f.write('a.cjs', 'module.exports = 2;\n');
   f.land('a.cjs');
   assert.equal(startOf(f, block(review(f).out)), fork, 'never dispatched');
-  const first = build(f, ['--item', 'a', ...OVER], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
-  build(f, ['--item', 'a', ...OVER], { 'a.cjs': 'module.exports = 4;\n' }, { verify: false });
-  fs.rmSync(recordFile(f.root, first));
-  assert.equal(startOf(f, block(review(f).out)), fork, 'the first attempt left the cache');
+  const lost = afterEarlier(t);
+  const first = build(lost, ['--item', 'a'], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
+  build(lost, ['--item', 'a'], { 'a.cjs': 'module.exports = 4;\n' }, { verify: false });
+  fs.rmSync(recordFile(lost.root, first));
+  assert.equal(startOf(lost, block(review(lost).out)), lost.git('merge-base', 'HEAD', 'main'), 'the first attempt left the cache');
 });
 
 test('a delta review keeps the range from the commit the last review read and its paths, and names the proof of the fix', (t) => {
