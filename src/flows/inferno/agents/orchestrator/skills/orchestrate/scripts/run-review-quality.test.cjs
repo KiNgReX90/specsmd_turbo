@@ -69,6 +69,7 @@ test("a first review prints the contract and the quality dispatch, to be sent in
     "  name under standards: in the file each rule file above that you read whole, by its path; the record refuses a file that leaves one out",
     "  lint npm run lint",
     "  lint cargo clippy",
+    "  describe a-one - reviewer-quality",
     `  copy ${h.tree}-review-a-one-quality: read, break and run in this folder alone; the tree in the write line takes your review file and nothing else; ` +
       `to clear what a reviewer before you left there, run git checkout -qf --detach ${git(h.tree, ["rev-parse", "HEAD"])} && git clean -fdq`,
     `  write ${path.join(h.tree, QUALITY)}`,
@@ -86,7 +87,7 @@ test("a host with no lint, no rule files and no role pin dispatches the lens on 
   const h = host({ config: CONFIG.replace("models:\n", "models:\n  quality: model-wrong\n") });
   const lens = block(h.review().out, "specsmd-inferno-reviewer-quality");
   assert.equal(lens[0], "dispatch specsmd-inferno-reviewer-quality item a-one");
-  assert.deepEqual(lens.slice(1).map((line) => line.trim().split(" ")[0]), ["range", "spec", "brief", "copy", "write"]);
+  assert.deepEqual(lens.slice(1).map((line) => line.trim().split(" ")[0]), ["range", "spec", "brief", "describe", "copy", "write"]);
 });
 
 test("a lint key that is no list of commands is refused before any dispatch", () => {

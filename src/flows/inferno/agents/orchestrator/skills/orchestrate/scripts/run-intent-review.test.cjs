@@ -45,6 +45,8 @@ test("review without --item dispatches the intent reviewer with the range, the b
   assert.match(result.out, /brief \.specs-inferno\/intents\/alpha\/brief\.md/);
   assert.match(result.out, /a-one\.md/);
   assert.match(result.out, /a-two\.md/);
+  assert.match(result.out, /^ {2}describe intent alpha reviewer$/m);
+  assert.equal(JSON.parse(review(fixture, tree, ["--json"]).out).describe, "intent alpha reviewer");
   assert.ok(result.out.includes(`\n  write ${path.join(tree, ".specs-inferno/intents/alpha/review.yaml")}\n`), result.out);
 });
 

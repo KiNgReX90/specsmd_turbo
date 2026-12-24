@@ -34,6 +34,7 @@ const { IDS, PLAN_ID, QUESTIONS, SLICE_ID, SLICE_KINDS, readResult, renderScan }
 const { planItems } = require('./run-scan-slices.cjs');
 const { planCollect, planDispatch } = require('./run-scan-plan.cjs');
 const { itemCollect, itemDispatch } = require('./run-scan-item.cjs');
+const { readerHandle } = require('./run-describe.cjs');
 
 const { RunError } = lib;
 
@@ -142,13 +143,14 @@ function dispatch(tree, context) {
   const size = GROUP[config.host === 'codex' ? 'codex' : 'claude'];
   const groups = [];
   for (let i = 0; i < entries.length; i += size) groups.push(entries.slice(i, i + size).map(({ text, ...entry }) => entry));
+  const describe = readerHandle(tree, intent, options.item, agent);
   const out = [lead];
   groups.forEach((group, index) => {
     out.push(groupLine(index, group.length));
-    for (const entry of group) out.push(`dispatch ${agent}${model ? ` model ${model}` : ''} scan ${entry.question} brief ${entry.brief}`);
+    for (const entry of group) out.push(`dispatch ${agent}${model ? ` model ${model}` : ''} scan ${entry.question} brief ${entry.brief}`, `  describe ${describe}`);
   });
   out.push(`then ${callFor(tree, options, true)} collects ${options.item ? 'it' : 'them'}`);
-  return { exit: 3, payload: { ok: false, intent, owed: 'scan', agent, model, range, round, groups }, out };
+  return { exit: 3, whole: true, payload: { ok: false, intent, owed: 'scan', agent, model, describe, range, round, groups }, out };
 }
 
 /** The work items added to or dropped from the plan since its cross-check was dispatched, or null. */

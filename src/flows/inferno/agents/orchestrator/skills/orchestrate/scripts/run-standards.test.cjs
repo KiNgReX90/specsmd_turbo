@@ -202,7 +202,7 @@ test('a dispatch on a host without the standards folder prints what it printed b
   const tree = repository(t, {});
   const result = dispatchLog(tree, 'cards');
   assert.equal(result.exit, 0);
-  assert.deepEqual(result.out.map((line) => line.split(' ')[0]), ['logged', 'dispatch']);
+  assert.deepEqual(result.out.map((line) => line.split(' ')[0]), ['logged', 'dispatch', 'describe']);
 });
 
 test('a dispatch whose config lists a missing standards file is refused before it records anything', (t) => {

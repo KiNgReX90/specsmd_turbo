@@ -46,6 +46,7 @@ const { newestBase } = require('./run-intent-fold.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
+const { readerHandle } = require('./run-describe.cjs');
 
 const { builtBy, hostActor, nextActor, nextLines } = ladder;
 
@@ -172,8 +173,9 @@ function lensDispatch(tree, context, which, span, proof) {
   const ranged = rangeLines(tree, context, which, range, paths, gone);
   const lines = [...ranged.lines, ...goneLine(gone)];
   const copy = reviewerCopy(tree, config, copyName(item.id, which));
-  const payload = { agent, model, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
-  const last = [copy.line, `  write ${path.join(tree, rel)}`];
+  const describe = readerHandle(tree, intent.id, item.id, agent);
+  const payload = { agent, model, describe, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
+  const last = [`  describe ${describe}`, copy.line, `  write ${path.join(tree, rel)}`];
   if (quality) {
     const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last });
     return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality') };

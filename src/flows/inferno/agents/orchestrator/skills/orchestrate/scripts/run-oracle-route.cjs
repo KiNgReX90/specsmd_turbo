@@ -26,6 +26,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { readerHandle } = require('./run-describe.cjs');
 
 const { RunError } = lib;
 
@@ -124,6 +125,7 @@ function dispatchOracle(intentId, options) {
   }
   const chosen = oracleRoute(lib.readConfig(tree, options.config), Boolean(again));
   const dispatchId = options.dispatch_id || crypto.randomUUID();
+  const describe = readerHandle(tree, intentId, id, chosen.agent);
   const line = [
     new Date().toISOString(), intentId, id, 'oracle', chosen.agent, '', dispatchId,
     ...(again ? [`again=${again}`] : []), ...(differs ? [`new=${differs}`] : []),
@@ -132,10 +134,11 @@ function dispatchOracle(intentId, options) {
   fs.appendFileSync(log, `${line}\n`, 'utf8');
   return {
     exit: 0,
-    payload: { log, line, dispatch_id: dispatchId, tree, ...chosen, again },
+    payload: { log, line, dispatch_id: dispatchId, tree, ...chosen, again, describe },
     out: [
       `oracle ${again ? 'second' : 'first'} ask: dispatch ${chosen.agent} model ${chosen.model} effort ${chosen.effort}`,
       `dispatch ${dispatchId}`,
+      `describe ${describe}`,
       `logged ${id || intentId} -> ${log}`,
     ],
   };

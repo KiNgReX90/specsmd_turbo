@@ -30,6 +30,7 @@ const { baseStart, ledgerOnBases, onBase, refuseUnpushed, resolveBase } = requir
 const { baseRefs, newestBase } = require('./run-intent-fold.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
+const { builderHandle } = require('./run-describe.cjs');
 const { builderOf, ownsOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
 const { meetLines } = require('./run-busy.cjs');
 const { refuseRound, refuseWaiting, whyOf } = require('./run-dispatch-round.cjs');
@@ -396,12 +397,14 @@ function dispatchLog(intentId, options) {
   const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch ` +
     (owns ? 'answers for it too' : 'owns its files too'));
   if (owns) taken.push(`owns ${owns.join(', ')} alone, and a grant adds a file`);
+  // A dispatch no builder takes spawns nobody, so it names no one.
+  const describe = options.no_builder ? null : builderHandle(items, record.dispatchId, agent);
   const paste = measuredLines(tree, intentId, items, options);
   return {
     exit: 0,
     whole: true,
-    payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, paste },
-    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...paste, ...standards, ...meetLines(tree, record.assignment.ownership.editable)],
+    payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, describe, paste },
+    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }
 
