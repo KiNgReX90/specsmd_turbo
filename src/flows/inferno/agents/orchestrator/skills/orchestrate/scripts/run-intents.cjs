@@ -28,6 +28,7 @@ const { resolveBudget } = require('./run-budget.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
 const { builderOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
+const { acceptDoor, refuseUndispatched } = require('./run-dispatch-doors.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -355,6 +356,7 @@ function dispatchLog(intentId, options) {
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
   if (options.no_builder) refuseNoBuilder(tree, intentId, items, editable);
   refuseOverlap(tree, intentId, items, editable);
+  refuseUndispatched(tree, intentId, items, editable, foldBase(tree, options));
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
   const standards = standardsFor(tree, editable, { config: options.config }).map((file) => `standards ${file}`);
   const record = dispatch.recordDispatch(tree, {
@@ -377,7 +379,10 @@ function dispatchLog(intentId, options) {
   };
 }
 
-/** Freeze a builder's result against its dispatch: each reported path has to have changed. */
+/** The branch whose fold is the base's, read as verify-item reads it. */
+const foldBase = (tree, options) => options.base || resolveBase(lib.readConfig(tree, options.config), null, tree);
+
+/** Freeze a builder's result against its dispatch: each reported path has to have changed and to be its own, and each own one that changed reported. */
 function acceptDispatch(dispatchId, options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
   let changed = options.changed_paths;
@@ -389,7 +394,8 @@ function acceptDispatch(dispatchId, options) {
     }
   }
   if (!Array.isArray(changed)) throw new RunError('accept-dispatch requires --changed-paths as a JSON array', 'BAD_ARGS', 1);
-  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed });
+  const door = acceptDoor(tree, foldBase(tree, options));
+  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door });
   return {
     exit: 0,
     payload: { dispatch_id: record.dispatchId, phase: record.phase, tree },

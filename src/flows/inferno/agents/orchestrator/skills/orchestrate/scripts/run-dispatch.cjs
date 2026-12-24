@@ -212,7 +212,8 @@ function coveredItems(tree, intent, items) {
  * Freeze the accepted result, checked against the baseline: every reported path changed since
  * this dispatch, or since the item's first attempt, accepted or not, which this one carries. A
  * second accept with the same list is a no-op and with another list a refusal, never a silent keep.
- * A path of the ledger stays in `reported` alone.
+ * A path of the ledger stays in `reported` alone. `options.door` reads the accept before it is
+ * written and may refuse it (run-dispatch-doors.cjs).
  */
 function acceptDispatch(tree, options) {
   const record = readJson(recordFile(tree, options.dispatch_id));
@@ -236,6 +237,7 @@ function acceptDispatch(tree, options) {
   const carried = code.filter((file) => !changed.includes(file) && earlier.has(file));
   const missing = reported.filter((file) => !changed.includes(file) && !earlier.has(file));
   if (missing.length > 0) throw refuse(`accepted paths have no dispatch patch: ${missing.join(', ')}`);
+  if (options.door) options.door({ record, view, snapshot, changed, reported });
   return saveDispatch(tree, {
     ...record,
     phase: 'accepted',

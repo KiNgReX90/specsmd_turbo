@@ -42,7 +42,7 @@
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,
  *                    whose red fails verify-item, or null when the diff changed none
- *                    (run-real-app-prove.cjs)
+ *                    (run-real-app-prove.cjs). Absent too on a proof that was red before it
  *
  * A check the host's wrapper refused twice is no verdict: verify-item exits 5 (NO_VERDICT) and
  * leaves the last proof as it was.
@@ -67,7 +67,7 @@ const { resolveBase } = require('./run-intents.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { isSwitchOff, isTestFile, parseAddedLines } = require('./run-test-files.cjs');
 const { movedSwitchOffs } = require('./run-test-moves.cjs');
-const { owedProof, proveItem } = require('./run-real-app-prove.cjs');
+const { owedProof, proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
@@ -441,9 +441,10 @@ function verifyItem(itemId, options) {
   const switchedOff = read.tests_changed ? read.tests_changed.switched_off : [];
   if (switchedOff.length > 0) failed = true;
   for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
-  // On a host with real_app.prove the journeys the diff changed run here, and a red fails the item.
+  // On a host with real_app.prove the journeys the diff changed run here, and a red fails the item. A signed proof that is red already walks none.
   const realApp = proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'),
-    read.diff ? read.diff.paths : [], items[0].id, (output) => ({ counts: parseCounts(output), tail: tailLines(output) }));
+    read.diff ? read.diff.paths : [], items[0].id, (output) => ({ counts: parseCounts(output), tail: tailLines(output) }),
+    attribution && voidedBy(attributed, outside, checks));
   if (realApp) out.push(...realApp.out);
   if (realApp && realApp.record && realApp.record.exit !== 0) failed = true;
   const rewrites = [...items.map((entry) => entry.spec.manifest.finalize_check), realApp && realApp.record && realApp.record.command]

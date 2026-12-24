@@ -14,7 +14,7 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { foldReader, foldedAlone } = require('./run-fold.cjs');
 const { grantedPaths } = require('./run-grant.cjs');
-const { changedSinceAccept, escapeLines } = require('./run-outside.cjs');
+const { changedSinceAccept, outsideLines } = require('./run-outside.cjs');
 const { ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
 const { integratedBefore, siblingCommits, siblingLines } = require('./run-sibling.cjs');
 
@@ -32,6 +32,13 @@ function openDispatches(tree, own) {
     .filter((entry) => entry.phase !== 'accepted' && !own.ids.has(entry.dispatchId))
     .filter((entry) => startsFrom(tree, own.before.head_sha, entry.beforeSnapshot.head_sha));
 }
+
+/**
+ * Whether the builder of the open `record` may explain one of the changes in `flagged`, which no
+ * dispatch claims: the path changed while that builder ran, or its frozen ownership covers it.
+ */
+const mayExplain = (tree, record, flagged) => [...flagged].some(([file, changes]) =>
+  changes.some((change) => change.ran.includes(record.dispatchId)) || lib.ownedBy(file, record.assignment.ownership.editable, tree));
 
 /** The wait for an open dispatch, the one refusal verify-item gives while that builder runs. */
 function stillOpen(record) {
@@ -61,7 +68,7 @@ function newlyHidden(tree, before, now) {
 /**
  * The item's claimed paths outside its ownership, and the changes since its first baseline that
  * no dispatch claims (run-peers.cjs), as `unreported` when owned by the spec and the record and
- * as `outside` otherwise; `unclaimed` lists those changes alone. A change a fold of `options.base`
+ * as `outside` otherwise; `flagged` holds those changes alone, by path. A change a fold of `options.base`
  * made is the base's. Any other commit since the baseline, a sibling's landing or a
  * builder's own, counts like an uncommitted change, at a path a fold changed too. `options.open`
  * are the records still running beside the item, each claiming what its frozen ownership covers.
@@ -116,10 +123,10 @@ function verifyDispatch(tree, record, specEditable, options = {}) {
     changed: own.claimed,
     outside: [...new Set(outside)].sort(),
     unreported: unreported.sort(),
-    unclaimed: [...flagged.keys()].sort(),
+    flagged,
     between: [...between].sort(),
     siblings,
-    lines: escapeLines(tree, own, [...new Set(outside)].sort(), flagged, { peers, open, now: snapshot }),
+    lines: outsideLines(tree, own, [...new Set(outside)].sort(), flagged, { peers, open, now: snapshot }),
   };
 }
 
@@ -186,7 +193,7 @@ function recordFor(tree, entry, options) {
  * instead when an item predates signed records. The ledger is the single writer's and never a
  * builder's, so it is never outside. An open dispatch whose frozen ownership overlaps the item's
  * frozen or spec ownership is waited for. A disjoint one runs beside it, and is waited for only
- * when a change no dispatch claims remains, which may be that builder's escape.
+ * when it may explain a change no dispatch claims. Any other such change is judged now.
  */
 function attribute(tree, items, options) {
   if (options.dispatch_id && items.length > 1) {
@@ -215,7 +222,8 @@ function attribute(tree, items, options) {
     const overlapping = open.find((entry) => ownershipOverlaps(entry.assignment.ownership.editable, frozen, tree));
     if (overlapping) throw stillOpen(overlapping);
     const result = verifyDispatch(tree, record, editable, { peers, base: options.base, open });
-    if (open.length > 0 && result.unclaimed.some((file) => !ledger(file))) throw stillOpen(open[0]);
+    const waiting = open.find((entry) => mayExplain(tree, entry, result.flagged));
+    if (waiting) throw stillOpen(waiting);
     for (const file of result.outside) if (!ledger(file)) outside.add(file);
     for (const file of result.unreported) if (!ledger(file)) unreported.add(file);
     attributed.push({ items: ids, dispatch_id: result.dispatch_id, since: result.since, seq: result.seq, changed: result.changed, granted: grantedPaths(record),

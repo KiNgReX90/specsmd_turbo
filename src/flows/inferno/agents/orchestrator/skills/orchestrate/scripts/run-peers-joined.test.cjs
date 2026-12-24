@@ -100,7 +100,7 @@ test('a peer beside the batch\'s own attempt is refused at a file the batch clai
     f.accepted(peer, ['shared.cjs', 'c.cjs']);
     f.write('a.cjs', 'module.exports = 3;\n');
     if (claims) f.write('shared.cjs', 'c\nfixed\n');
-    f.accepted(batch, claims ? ['a.cjs', 'shared.cjs'] : ['a.cjs']);
+    f.acceptedPast(batch, claims ? ['a.cjs', 'shared.cjs'] : ['a.cjs']);
     const result = f.verify('--items', 'a,b');
     assert.equal(result.code, 2, `claims ${claims}: ${result.out}`);
     assert.match(result.out, new RegExp(`overlaps at shared\\.cjs with dispatch ${peer}`));
@@ -128,7 +128,7 @@ test('a peer beside the batch\'s own attempt is refused at a file only an item o
   f.write('late.cjs', 'c\n');
   f.accepted(peer, ['late.cjs']);
   f.write('a.cjs', 'module.exports = 3;\n');
-  f.accepted(batch, ['a.cjs']);
+  f.acceptedPast(batch, ['a.cjs']);
   const result = f.verify('--items', 'a,b,e');
   assert.equal(result.code, 2, result.out);
   assert.match(result.out, new RegExp(`overlaps at late\\.cjs with dispatch ${peer}`));
@@ -145,7 +145,7 @@ test('a peer beside the batch\'s own attempt is refused at a file the batch clai
   f.write('other.cjs', 'c\n');
   f.accepted(peer, ['other.cjs']);
   f.write('other.cjs', 'c\nbatch\n');
-  f.accepted(batch, ['other.cjs']);
+  f.acceptedPast(batch, ['other.cjs']);
   const result = f.verify('--items', 'a,b');
   assert.equal(result.code, 2, result.out);
   assert.match(result.out, new RegExp(`overlaps at other\\.cjs with dispatch ${peer}`));
@@ -161,7 +161,7 @@ test('a peer beside an item of the batch is refused at a file that item claimed 
     const b = carried ? f.startOverlapping('b') : first;
     f.write('b.cjs', 'module.exports = 2;\n');
     f.accepted(peer, ['other.cjs']);
-    f.accepted(b, ['b.cjs', 'other.cjs']);
+    f.acceptedPast(b, ['b.cjs', 'other.cjs']);
     builtA(f);
     batched(f);
     const result = f.verify('--items', 'a,b');

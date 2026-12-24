@@ -18,6 +18,33 @@ const [tree, ...named] = process.argv.slice(1);
 const { items, editable } = scope(tree, 'alpha', named);
 process.stdout.write(recordDispatch(tree, { intent: 'alpha', items, dispatch_id: require('node:crypto').randomUUID(), editable }).dispatchId);`;
 
+/** The accept of a dispatch without its door, run with the tree, the dispatch id and the reported paths as JSON. */
+const ACCEPT_PAST = `const { acceptDispatch } = require(${JSON.stringify(path.join(__dirname, 'run-dispatch.cjs'))});
+const [tree, id, paths] = process.argv.slice(1);
+acceptDispatch(tree, { dispatch_id: id, changed_paths: JSON.parse(paths) });`;
+
+/** `script` run on the tree `root` and `args`, with its state under `cache`; returns what it printed. */
+function pastTheDoor(script, root, cache, args) {
+  const result = spawnSync(process.execPath, ['-e', script, root, ...args], { encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache } });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+
+/**
+ * The record dispatch-log signs for `items` of intent alpha and the chains their current records
+ * cover, written past the door that refuses it beside an open record its ownership overlaps, or over
+ * a change no dispatch made: the state a case of what verify-item reads afterwards starts on purpose,
+ * and one from before the door. Returns the dispatch id.
+ */
+const loggedPast = (root, cache, ...items) => pastTheDoor(PAST_THE_DOOR, root, cache, items);
+
+/**
+ * The accept of `dispatch` with `paths`, written past the door that refuses a path it does not own
+ * and an own one the list leaves out: the state a case of what is read afterwards starts on
+ * purpose, and one from before the door.
+ */
+const acceptedPast = (root, cache, dispatch, paths) => pastTheDoor(ACCEPT_PAST, root, cache, [dispatch, JSON.stringify(paths)]);
+
 /** Each runner call a line prints, in order: the words after `run.cjs`, up to the clause after the call. */
 function printedCalls(text) {
   return [...text.matchAll(/run\.cjs (.+?)(?=; |, or |$)/gm)].map((match) => match[1]);
@@ -95,17 +122,7 @@ function fixture(t, items) {
     assert.equal(result.code, 0, result.out);
     return result.data.dispatch_id;
   }
-  /**
-   * The record dispatch-log signs for `items` and the chains their current records cover, written
-   * past the door that refuses it beside an open record its ownership overlaps, or over a change no
-   * dispatch made: the state a case of what verify-item reads afterwards starts on purpose, and one
-   * from before the door. Returns the dispatch id.
-   */
-  function startOverlapping(...items) {
-    const result = spawnSync(process.execPath, ['-e', PAST_THE_DOOR, root, ...items], { encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache } });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout;
-  }
+  const startOverlapping = (...items) => loggedPast(root, cache, ...items);
   /** One call a line printed, run as printed through a shell from the project root, the runner named by its path. */
   function asPrinted(line) {
     const result = spawnSync('sh', ['-c', `node '${RUN}' ${line} --json`], { cwd: root, encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache } });
@@ -135,7 +152,7 @@ function fixture(t, items) {
     git(base, 'commit', '-qm', 'the base moved');
   }
   return { root, cache, call, human, start, accept, accepted, verify, verifyCounted, land, moveBase, write: (file, value) => write(root, file, value), git: (...args) => git(root, ...args),
-    startOverlapping, asPrinted };
+    acceptedPast: (dispatch, paths) => { acceptedPast(root, cache, dispatch, paths); }, startOverlapping, asPrinted };
 }
 
-module.exports = { fixture, git, printedCalls, spec, write };
+module.exports = { acceptedPast, fixture, git, loggedPast, printedCalls, spec, write };

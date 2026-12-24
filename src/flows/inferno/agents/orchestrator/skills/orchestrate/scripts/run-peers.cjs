@@ -252,8 +252,8 @@ function betweenAttempts(attempts, before, after) {
  * made between two of the item's attempts is no work of the item, so a path the item neither owns
  * nor claims goes to `between`: a dispatch over several items joins an older baseline to its own and
  * then spans such changes, which no later record can claim. `flagged` maps each other path to the
- * stretches that changed it, as `{ from, to, during }` on the tree's sequence, `during` true when one
- * of the item's attempts ran across it.
+ * stretches that changed it, as `{ from, to, during, ran }` on the tree's sequence, `during` true when
+ * one of the item's attempts ran across it and `ran` the dispatch ids of the peers that did.
  */
 function unexplainedChanges(tree, own, editable, peers, now, folded, open, excused) {
   const { runs, attempts, timeline } = layout(tree, own, peers, open, now, editable);
@@ -290,7 +290,10 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
       const last = stretch.parts[stretch.parts.length - 1];
       const part = last && last.apart === apart ? last : { apart, found, changes: [] };
       if (part !== last) stretch.parts.push(part);
-      part.changes.push({ from: before.seq, to: after.seq, during: attempts.some((own) => own.start <= before.seq && after.seq <= own.end) });
+      const across = (run) => run.start <= before.seq && after.seq <= run.end;
+      // An open record's accepted attempts are no run of the builder it still waits for.
+      const ran = runs.filter((run) => across(run) && (run.peer.phase === 'accepted' || run.claims.frozen)).map((run) => run.peer.dispatchId);
+      part.changes.push({ from: before.seq, to: after.seq, during: attempts.some(across), ran });
       part.left = stretch.left = left;
       stretches.set(file, stretch);
     }
@@ -298,6 +301,12 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
   if (strays.length > 0) throw strayRefusal(tree, own, strays);
   for (const file of [...stretches.keys()]) close(file);
   return { flagged, between };
+}
+
+/** The current records of other lineages than `own`'s with an attempt that ran in a part of the stretch between `from` and `to`. */
+function ranDuring(tree, own, from, to) {
+  return dispatch.currentRecords(tree).filter((record) => !own.ids.has(record.dispatchId) &&
+    windows(tree, record).some((run) => run.start < to && from < run.end));
 }
 
 /**
@@ -320,4 +329,4 @@ function besideAt(tree, own, file, peers, open, now, excused) {
   return null;
 }
 
-module.exports = { besideAt, firstShared, ownershipOverlaps, unexplainedChanges };
+module.exports = { besideAt, firstShared, ownershipOverlaps, ranDuring, unexplainedChanges };
