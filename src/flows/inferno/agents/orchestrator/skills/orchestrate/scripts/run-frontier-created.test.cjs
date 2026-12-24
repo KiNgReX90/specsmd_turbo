@@ -95,7 +95,7 @@ for (const field of ["required", "reads"]) {
     const result = run(built(field), ["frontier", "alpha"]);
     assert.equal(result.code, 0, result.out + result.err);
     assert.match(result.out, /^ready a-two /m);
-    assert.match(result.out, /^ready a-one /m);
+    assert.match(result.out, /^dispatched a-one: /m);
     assert.doesNotMatch(result.out, /INVALID|FINDING/);
   });
 

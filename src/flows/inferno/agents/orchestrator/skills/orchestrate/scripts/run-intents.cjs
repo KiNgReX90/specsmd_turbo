@@ -28,7 +28,7 @@ const { resolveBudget } = require('./run-budget.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
 const { refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
-const { refuseRound, whyOf } = require('./run-dispatch-round.cjs');
+const { refuseRound, refuseWaiting, whyOf } = require('./run-dispatch-round.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -353,6 +353,7 @@ function dispatchLog(intentId, options) {
   // A correction of one item of a chain is logged for the whole chain its current record covers.
   const { items, takenIn, editable } = scope(tree, intentId, requested);
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
+  refuseWaiting(tree, intentId, items, options);
   refuseRound(root, tree, intentId, items, options);
   refuseOverlap(tree, intentId, items, editable);
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.

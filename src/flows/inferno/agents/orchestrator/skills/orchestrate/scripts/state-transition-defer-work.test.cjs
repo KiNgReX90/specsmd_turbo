@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-const { CONFIG, INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { CONFIG, INTENT_TREE, STATE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 
 // Where defer-item draws the line: the item's first builder dispatch. Before it the item is a
@@ -36,7 +36,7 @@ function commit(tree, file, body) {
 }
 
 test("an item a builder was dispatched on is refused, naming the dispatch", () => {
-  const { fixture, tree } = started();
+  const { fixture, tree } = started({ state: STATE.replace("        depends_on: [a-one]", "        depends_on: []") });
   const logged = run(fixture, ["dispatch-log", "alpha", "--item", "a-two", "--tier", "strong", "--agent", "specsmd-inferno-builder", "--tree", tree, "--json"]);
   assert.equal(logged.code, 0, logged.out + logged.err);
   const id = JSON.parse(logged.out).dispatch_id;

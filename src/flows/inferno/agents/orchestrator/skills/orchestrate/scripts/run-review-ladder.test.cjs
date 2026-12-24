@@ -300,11 +300,10 @@ test("miss 4 blocks the item: frontier gives out an unrelated item and holds bac
   assert.deepEqual(payload.waiting.map((item) => item.id), ["a-two"]);
 });
 
-test("an item at miss 3 is no blocked item: frontier gives it out with its oracle line", () => {
+test("an item at miss 3 is no blocked item: frontier prints its oracle line", () => {
   const fixture = repo({ state: blockedAt(3), files: { ".specs-inferno/intents/alpha/work-items/a-three.md": A_THREE } });
   const result = run(fixture, ["frontier", "alpha"]);
   assert.equal(result.code, 0, result.out + result.err);
   assert.doesNotMatch(result.out, /^blocked /m);
-  assert.match(result.out, /^ready a-one low behavior oracle$/m);
   assert.match(result.out, /^next oracle specsmd-inferno-oracle: a-one missed 3 reviews/m);
 });

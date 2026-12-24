@@ -183,8 +183,8 @@ test("frontier prints the same next line as review once an item was rejected", (
 
   const result = run(fixture, ["frontier", "alpha", "--json"]);
   const payload = JSON.parse(result.out);
-  assert.equal(payload.ready[0].tier, "strong");
-  assert.equal(payload.ready[0].model, "model-strong");
+  assert.deepEqual(payload.ready, []);
+  assert.deepEqual([payload.built[0].id, payload.built[0].tier, payload.built[0].model], ["a-one", "strong", "model-strong"]);
   assert.ok(run(fixture, ["frontier", "alpha"]).out.includes(nextLine), nextLine);
 });
 
@@ -355,7 +355,7 @@ delivery:
 
   assert.match(review(fixture, args).out, /next strong codex-strong specsmd_inferno_builder_strong:/);
   const frontier = run(fixture, ["frontier", "alpha", ...args]).out;
-  assert.match(frontier, /^ready a-one low behavior strong codex-strong$/m);
+  assert.match(frontier, /^next strong codex-strong specsmd_inferno_builder_strong: .*a-one/m);
 
   const state = ledger(fixture).replace("review_tier: cheap", "review_tier: strong").replace("review_misses: 1", "review_misses: 2");
   writeFile(path.join(fixture.root, ".specs-inferno/state.yaml"), state);
