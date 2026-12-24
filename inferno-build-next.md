@@ -173,10 +173,10 @@ On 2026-12-24 every handoff was read again against the code at `1eb4a145`. All n
 
 | Group | Intent | Work items, in order | Status |
 | --- | --- | --- | --- |
-| 1 | A green stands only for the bytes its command read | 0cb, 0do, 0dp + 0ci, 0dk + point 7 of 0at, the other points of 0at, 0bf (point 3 only), 0bg + 0ai | open |
-| 2 | A mutant counts as caught only when its test ran and judged it | 0du + 0ds + 0dw + 0bx, 0dr + 0dg, 0be, 0bl, 0bt, 0dj, 0ca | open |
+| 1 | A green stands only for the bytes its command read | 0cb, 0do, 0dp + 0ci, 0dk + point 7 of 0at, the other points of 0at, 0bf (point 3 only), 0bg + 0ai | building since 2026-12-24 |
+| 2 | A mutant counts as caught only when its test ran and judged it | 0du + 0ds + 0dw + 0bx, 0dr + 0dg, 0be, 0bl, 0bt, 0dj, 0ca | building since 2026-12-24 |
 | 3 | A round is recorded before the next one, and the ladder counts it | 0ea, 0dq, 0am, 0cs + 0ec | open |
-| 4 | Every change in the tree belongs to one item | 0cn, 0aw, 0cp + 0cw, 0dz + points 2 to 5 of 0ah, 0av + 0cz + point 1 of 0ah, 0co, point 6 of 0ah | open |
+| 4 | Every change in the tree belongs to one item | 0cn, 0aw, 0cp + 0cw, 0dz + points 2 to 5 of 0ah, 0av + 0cz + point 1 of 0ah, 0co, point 6 of 0ah | building since 2026-12-24 |
 | 5 | An item is proven once, where the proof is used | 0cc, 0da, 0by, 0dv + 0cq, 0bz, 0dn, 0as, 0bq, 0dm | open |
 | 6 | Integrate and the gate start work as soon as it can run | 0bo, 0bv, 0bd, 0bu, 0bw, 0ax + 0cr | open |
 | 7 | A review settles only what was corrected and reads every change | 0di + 0bh + 0bs + 0au + the item half of 0cx + 0eb, the intent half of 0cx, 0cv, 0ct, 0ck + 0cj + 0bb | open |
