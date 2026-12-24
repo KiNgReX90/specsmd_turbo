@@ -152,7 +152,8 @@ test("the mutate block config.example.yaml documents parses once it is uncomment
   const command = commandOf(host, f.tree, "node --test test/a.test.mjs");
   assert.equal(hosted.match.exec(command).index, 0, "the session reaches a bare test the wrapper wrapped");
   assert.equal(commandOf(host, f.tree, "tools/remote-test.sh . node --test test/a.test.mjs"), "tools/remote-test.sh . node --test test/a.test.mjs");
-  assert.equal(host.checks.length, 1);
+  assert.deepEqual(host.checks.map((entry) => entry.exit), [false, true]);
+  assert.ok(host.checks[1].match.test("npm run lint:copy") && host.checks[1].match.test("npx playwright test shelf.spec.ts"));
   assert.ok(host.checks[0].match.test("npm run check:wire"));
   assert.ok(host.checks[0].finding.test("WIRE MISMATCH: amount"));
 });

@@ -225,7 +225,7 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
     clear(entry);
     return Object.assign(entry, { skipped: row.why });
   });
-  return { ran: runnable.length, builds: payload.builds, warned: notices(payload) };
+  return { ran: runnable.length, builds: payload.builds, warned: [...(payload.notes || []), ...notices(payload)] };
 }
 
 const listed = (items) => items.slice(0, 5).join(', ') + (items.length > 5 ? ` and ${items.length - 5} more` : '');

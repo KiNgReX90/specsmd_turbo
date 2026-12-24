@@ -45,6 +45,8 @@ const fs = require('fs');
 const lib = require('./run-lib.cjs');
 const { reseal, unseal } = require('./run-mutate-seal.cjs');
 const { readLog, verdictOf } = require('./run-mutate-verdict.cjs');
+const { ask } = require('./run-check-exit.cjs');
+const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { call, ending, exported, reach, validateSessionKey } = require('./run-host-session.cjs');
 
 const KEYS = ['match', 'open', 'send', 'run', 'close'];
@@ -124,10 +126,35 @@ function closeOnce(hs) {
 /** Why an entry the session serves reads no verdict now, or null when it can run there. */
 const noVerdict = (hs) => hs.lost || hs.missed;
 
-/** Run entry `e`'s test in the session, behind `prefix`. */
-function runIn(hs, e, prefix, label) {
-  const test = exported({ ...hs.env, INFERNO_TEST: hs.tests.get(e.k) });
-  return lib.runShell(prefix + test + hs.hosted.run, hs.session.tree, hs.session.log(label), { wrap: false });
+/** Run entry `e`'s test in the session, behind `prefix`; `test` is the text it runs there. */
+function runIn(hs, e, prefix, label, test = hs.tests.get(e.k)) {
+  const env = exported({ ...hs.env, INFERNO_TEST: test });
+  return lib.runShell(prefix + env + hs.hosted.run, hs.session.tree, hs.session.log(label), { wrap: false });
+}
+
+/** Run the check of `e` that the host names, in the session when it serves `e` and through `mutate.run` otherwise (run-check-exit.cjs). */
+function askHost(hs, e, prefix, label) {
+  const { session } = hs;
+  return ask(e.test, hs.config, (text) => (hs.tests.has(e.k) ? runIn(hs, e, prefix, label, text)
+    : lib.runShell(prefix + commandOf(hostOf(hs.config), session.tree, text), session.tree, session.log(label), { wrap: false })));
+}
+
+/** The check of `e` that the host names, on the tree as it is, as `baselines` asks for it; the session opens for it when it serves `e`. */
+function askAsIs(hs, e, label) {
+  if (hs.tests.has(e.k)) {
+    const opened = openOnce(hs);
+    if (opened.stopped) return opened;
+    if (hs.lost) return { lost: hs.lost.why };
+  }
+  return askHost(hs, e, '', label);
+}
+
+/** The verdict of a mutant on the check of `e` that the host names: the check's own exit, and none with `unrun` set when the host never ran it. */
+function hostVerdict(hs, e, prefix, label) {
+  const { run, lost } = askHost(hs, e, prefix, label);
+  const read = lost ? { caught: null, why: lost, unrun: true }
+    : verdictOf(run, readLog(run.log), e.abs, { rel: e.rel, test: e.test, check: true, config: hs.config });
+  return { ...read, code: run.code, log: run.log, signal: run.signal };
 }
 
 /** Send each of `paths`; the first send that failed, with the path, or null. */
@@ -179,6 +206,7 @@ function mutant(hs, e, prefix) {
   const sent = send(hs, paths, `send-${e.k}`);
   if (sent && sent.signal) return stopOn(`send of ${sent.rel}`, sent.signal);
   let verdict = sent ? { caught: null, why: `the send of ${sent.rel} into the session failed (exit ${sent.code} -> ${sent.log})`, code: sent.code, log: sent.log } : null;
+  if (!verdict && e.exit) verdict = hostVerdict(hs, e, prefix, `session-${e.k}`);
   if (!verdict) {
     const run = runIn(hs, e, prefix, `session-${e.k}`);
     const read = verdictOf(run, readLog(run.log), e.abs, { test: e.test, checks: hs.checks || [], config: hs.config });
@@ -229,6 +257,7 @@ function closeLeft(tree, entry, journal) {
 }
 
 module.exports = {
+  askAsIs, hostVerdict,
   closeLeft, closeOnce, hostSession, inSession, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild,
   unsealedVerdict, validateSession,
 };

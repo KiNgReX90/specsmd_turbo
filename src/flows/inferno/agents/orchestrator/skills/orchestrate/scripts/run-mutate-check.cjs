@@ -17,7 +17,9 @@
  * machine's build wrapper (run-lib.cjs runShell), and never on a Rust switch, so a Rust check runs
  * on a build of its own in place. A check written behind the wrapper's own words, or a spelling
  * `mutate.wrapped` marks, would go through it, so it reads no verdict. A host's `mutate.checks`
- * entry is another way: its check runs through the wrapper and reads caught on its finding line.
+ * entry is another way: its check runs through the wrapper and reads caught on its finding line, or
+ * with `exit: true` keeps its exit as its verdict, which the check's own shell prints, so there too no
+ * wrapper's failure reads as caught (run-check-exit.cjs).
  */
 
 const lib = require('./run-lib.cjs');
@@ -27,6 +29,7 @@ const { commandMissing, readLog } = require('./run-mutate-verdict.cjs');
 const CHECK_HOW = 'write check: true for a test that is a plain check, or leave it out';
 /** Why a Rust check takes no switch: it runs as written, so it never reads one. */
 const CHECK_READ = 'a check runs as written, in place';
+const EXIT_READ = 'a check runs as written, where the host places it';
 const WRAPPED = 'a check runs as written in the tree, never through the host\'s wrapper, whose own failure would read as caught; ' +
   'write the bare check';
 /** Exit codes of a run whose child a signal ended: SIGINT, SIGKILL, SIGTERM. */
@@ -49,22 +52,31 @@ function unmutated(run) {
 
 /**
  * Each distinct check of `entries` once, on the tree as it is, before any mutant is written: `{ base }`,
- * a map from each check to `unmutated`'s answer, or `{ stopped }` once a signal is held or ended a run.
+ * a map from each check to null when it is green, else the `why` its entries read no verdict for, or
+ * `{ stopped }` once a signal is held or ended a run. `ask(e, label)` runs the check of `e` where it
+ * belongs, in place unless the caller says otherwise, and returns `{ run }`, with `lost` set when the
+ * host never ran it, or `{ stopped }`.
  */
-async function baselines(session, entries, signalled) {
+async function baselines(session, entries, signalled, ask = (e, label) => ({ run: lib.runShell(e.test, session.tree, session.log(label), { wrap: false }) })) {
   const base = new Map();
   for (const e of entries) {
     if (!e.check || e.refused || base.has(e.test)) continue;
     const signal = await signalled(session);
     if (signal) return { stopped: signal };
-    const run = lib.runShell(e.test, session.tree, session.log(`unmutated-${base.size + 1}`), { wrap: false });
+    const { run, lost, stopped } = ask(e, `unmutated-${base.size + 1}`);
+    if (stopped) return { stopped };
+    if (lost) {
+      base.set(e.test, { why: lost, unrun: true });
+      continue;
+    }
     if (run.signal) return { stopped: `the unmutated run of ${e.test} ended on ${run.signal}, so the batch stopped` };
-    base.set(e.test, unmutated(run));
+    const why = unmutated(run);
+    base.set(e.test, why && { why });
   }
   return { base };
 }
 
-/** Why a check entry reads no verdict before its mutant runs, or null. */
-const unproven = (base, e) => (e.check ? e.refused || base.get(e.test) || null : null);
+/** Why a check entry reads no verdict before its mutant runs, as its verdict's `why` and `unrun`, or null. */
+const unproven = (base, e) => (e.refused ? { why: e.refused } : (e.check && base.get(e.test)) || null);
 
-module.exports = { CHECK_HOW, CHECK_READ, baselines, placed, unproven };
+module.exports = { CHECK_HOW, CHECK_READ, EXIT_READ, baselines, placed, unproven };

@@ -26,7 +26,8 @@
  * that marks a test command as that check where it matches the command as the reviewer wrote it,
  * and `finding`, a regex of the line the check prints on a finding. A red run of a check that
  * printed that line reads caught (run-mutate-verdict.cjs). A wrapper that refused prints no such
- * line, so it still reads no verdict.
+ * line, so it still reads no verdict. An entry `{match, exit: true}` names a check, or a diagnosis
+ * probe, whose exit is its verdict and that goes through the wrapper all the same (run-check-exit.cjs).
  *
  * `verification.run` and `verification.wrapped` place an item's own check the same way for
  * verify-item (run-item-check.cjs). Both pairs are read and refused by `validateWrapper` and
@@ -36,6 +37,7 @@
 const { RunError } = require('./run-error.cjs');
 
 const PART = /\{(tree|test)\}/g;
+const CHECK_SHAPE = 'a map of match and finding, or of match and exit: true';
 const RUN_SHAPE = 'the wrapper\'s command with {tree} and {test} once each, after its own words';
 
 /** One single-quoted shell word holding `value`, as a session command's variables are exported. */
@@ -77,14 +79,20 @@ function validateHost(mutate, file) {
   const bad = badIn(file);
   validateWrapper(mutate, 'mutate', file);
   if (mutate.checks === undefined) return;
-  if (!Array.isArray(mutate.checks)) throw bad('mutate.checks', 'a list of {match, finding}');
+  if (!Array.isArray(mutate.checks)) throw bad('mutate.checks', 'a list of {match, finding} or {match, exit: true}');
   mutate.checks.forEach((entry, i) => {
     const at = `mutate.checks[${i}]`;
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw bad(at, 'a map of match and finding');
-    const extra = Object.keys(entry).filter((key) => key !== 'match' && key !== 'finding');
-    if (extra.length > 0) throw bad(at, `a map of match and finding only, not ${extra.join(', ')}`);
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw bad(at, CHECK_SHAPE);
+    const extra = Object.keys(entry).filter((key) => !['match', 'finding', 'exit'].includes(key));
+    if (extra.length > 0) throw bad(at, `${CHECK_SHAPE}, not ${extra.join(', ')}`);
     regexOf(bad, `${at}.match`, entry.match);
-    regexOf(bad, `${at}.finding`, entry.finding);
+    if (entry.exit === undefined) {
+      regexOf(bad, `${at}.finding`, entry.finding);
+      return;
+    }
+    if (![true, 'true'].includes(entry.exit)) throw bad(`${at}.exit`, 'true, or left out');
+    if (entry.finding !== undefined) throw bad(at, `${CHECK_SHAPE}, never of both: one check has one verdict`);
+    if (mutate.run === undefined) throw bad(`${at}.exit`, 'set beside mutate.run, the wrapper the check goes through');
   });
 }
 
@@ -102,10 +110,15 @@ function wrapperOf(block) {
   } : null;
 }
 
-/** The host's wrapper and checks a config names: `run` as `wrapperOf` reads `mutate`; `checks` empty without any. */
+/**
+ * The host's wrapper and checks a config names: `run` as `wrapperOf` reads `mutate`; `checks` empty
+ * without any, each with its `finding` line, or `exit` true and a `finding` of null.
+ */
 function hostOf(config) {
   const mutate = (config && config.mutate) || {};
-  const checks = (mutate.checks || []).map((entry) => ({ match: new RegExp(entry.match, 'm'), finding: new RegExp(entry.finding, 'm') }));
+  const checks = (mutate.checks || []).map((entry) => ({
+    match: new RegExp(entry.match, 'm'), finding: entry.finding === undefined ? null : new RegExp(entry.finding, 'm'), exit: entry.exit !== undefined,
+  }));
   return { run: wrapperOf(mutate), checks };
 }
 

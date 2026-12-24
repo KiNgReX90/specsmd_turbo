@@ -129,6 +129,8 @@ wiring:                           # optional: per kind (command, table or event)
 #   checks:                       # optional: the host's checks (a contract script, a lint), which print no test runner's summary; a red run of a listed check that printed its finding line reads caught, and one that printed no such line (a wrapper error) reads no verdict
 #     - match: '^npm run check:wire\b'     # a regex in single quotes that marks a test command, as the reviewer wrote it, as this check
 #       finding: '^WIRE MISMATCH: '         # a regex in single quotes of the line the check prints on a finding
+#     - match: '^npm run lint:copy\b|playwright'   # a heavy check:true mutant, or an item's diagnosis probe, that must not run on the session's own machine
+#       exit: true                          # in place of finding, beside run: the check goes through run (and session, where its match reaches the wrapped command) and the probe through verification.run (run without it), and its own exit and output stay its verdict; a wrapper that ended before the command did gives none; every other check and probe runs on the session's machine, and one that took over 60 s there is named in a line
 
 # standards:                      # optional: the project's rule files under .specs-inferno/standards/, each with the path globs it applies to; dispatch-log prints every file that applies to a builder's ownership.editable, and a listed file that does not exist refuses the dispatch; /specsmd-inferno-standards drafts them; a --config file without the block takes this one
 #   - file: typescript.md

@@ -180,13 +180,14 @@ function frontier(intentId, options) {
   // The existence check of an item's paths asks the same startedItems (run-manifest-paths.cjs).
   const started = startedItems(tree, intent.id, open);
   const stale = [];
+  const notes = [];
   const ready = open.filter((item) => {
-    const errors = started.has(item.id) ? [] : probes.replayErrors(tree, [item]);
+    const errors = started.has(item.id) ? [] : probes.replayErrors(tree, [item], { config, notes });
     stale.push(...errors);
     return errors.length === 0;
   });
   if (stale.length > 0 && ready.length === 0) {
-    return { exit: 2, payload: { ok: false, errors: stale }, out: stale.map((error) => `INVALID ${error}`) };
+    return { exit: 2, payload: { ok: false, errors: stale }, out: [...stale.map((error) => `INVALID ${error}`), ...notes] };
   }
 
   const waiting = items.filter((item) => !unblocked.includes(item));
@@ -246,6 +247,7 @@ function frontier(intentId, options) {
   out.push(...stale.map((error) => `INVALID ${error}`));
   if (out.length === 0) out.push('no item left in this intent');
   for (const item of deferred) out.push(`deferred ${item.id}: ${item.deferred_reason || 'no reason recorded'}`);
+  out.push(...notes);
   return {
     exit: held.length > 0 ? 3 : 0,
     payload: {

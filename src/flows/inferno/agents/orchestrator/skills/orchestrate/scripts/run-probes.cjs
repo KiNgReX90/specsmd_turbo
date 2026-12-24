@@ -12,11 +12,13 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { realAppPaths, realAppProve } = require('./run-real-app.cjs');
+const { ask, inPlace, nameSlow, placeOf } = require('./run-check-exit.cjs');
+const { commandOf } = require('./run-mutate-host.cjs');
 
 const { RunError } = lib;
 
 /** A probe is a grep or a count, so a minute is already generous. */
-const TIMEOUT_SECONDS = 60;
+const TIMEOUT_SECONDS = inPlace.seconds;
 const MAX_GOT = 120;
 
 /**
@@ -105,21 +107,38 @@ function clip(text) {
  * Run one probe in the tree and hand back what it printed, on both streams as the log holds
  * them, and how it ended.
  *
- * A `probes:` measurement is a grep or a count, so it carries its own minute-long cap. A
- * diagnosis probe is whatever shows the cause, a browser run included, so it goes bare through
- * the machine's build wrapper with no cap of its own.
+ * A `probes:` measurement is a grep or a count, so it carries its own minute-long cap and runs
+ * here. A diagnosis probe is whatever shows the cause, a browser run included, so it has no cap of
+ * its own: it goes through the wrapper of a host that names it (`diagnose`), and else bare through
+ * the machine's build wrapper.
  */
-function measure(command, tree, logDir, index, options = {}) {
+function measure(command, tree, logDir, index) {
   const log = path.join(logDir, `probe-${index}.log`);
-  const capped = options.cap === false;
-  const result = lib.runShell(
-    capped ? command : `timeout ${TIMEOUT_SECONDS} bash -c ${quote(command)}`,
-    tree,
-    log,
-    { wrap: capped }
-  );
-  const printed = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim() : '';
-  return { printed, code: result.code, signal: result.signal };
+  return measured(lib.runShell(`timeout ${TIMEOUT_SECONDS} bash -c ${quote(command)}`, tree, log, { wrap: false }));
+}
+
+/** What a run printed, on both streams as its log holds them, and how it ended. */
+function measured(run) {
+  const printed = fs.existsSync(run.log) ? fs.readFileSync(run.log, 'utf8').trim() : '';
+  return { printed, code: run.code, signal: run.signal };
+}
+
+/**
+ * Run a diagnosis probe where the host places it (run-check-exit.cjs), and hand back what `measure`
+ * does, with `lost` set when the log of a wrapper holds no whole answer. A probe that took past the
+ * limit on this machine is named in `notes`.
+ */
+function diagnose(command, tree, logDir, config, notes) {
+  const log = path.join(logDir, 'probe-diagnosis.log');
+  const { wrapper, here } = placeOf(config, command);
+  if (!wrapper) {
+    const run = lib.runShell(command, tree, log, { wrap: true });
+    if (here) nameSlow(notes, command, run.seconds, config);
+    return measured(run);
+  }
+  const { run, lost, printed } = ask(command, config, (text) => lib.runShell(commandOf({ run: wrapper }, tree, text), tree, log, { wrap: false }));
+  // This log goes with its folder once the probe is read, so the reason names no path.
+  return { ...measured(run), ...(printed === undefined ? {} : { printed }), lost: lost && lost.replace(` -> ${log}`, '') };
 }
 
 /**
@@ -128,39 +147,43 @@ function measure(command, tree, logDir, index, options = {}) {
  * fatally or by a signal (128 and up) never answered, so it never reads as planned, and the
  * drift line names that end beside what it printed.
  */
-function compare(measured, shows) {
-  const printed = clip(measured.printed);
-  const answered = measured.code === 0 || (measured.code < 124 && !measured.signal && measured.printed !== '');
-  const ok = answered && measured.printed === shows;
-  if (ok || measured.code === 0) return { ok, got: printed };
-  const ended = measured.signal ? `signal ${measured.signal}` : `exit ${measured.code}`;
+function compare(run, shows) {
+  const printed = clip(run.printed);
+  if (run.lost) return { ok: false, got: `no answer, ${run.lost}, printed ${printed || 'nothing'}`, lost: true };
+  const answered = run.code === 0 || (run.code < 124 && !run.signal && run.printed !== '');
+  const ok = answered && run.printed === shows;
+  if (ok || run.code === 0) return { ok, got: printed };
+  const ended = run.signal ? `signal ${run.signal}` : `exit ${run.code}`;
   return { ok, got: `${ended}, printed ${printed || 'nothing'}` };
 }
 
-/** Replay one item's diagnosis probe. Stale evidence is evidence nobody measured on this tree. */
-function replayDiagnosis(tree, item) {
+/**
+ * Replay one item's diagnosis probe. Stale evidence is evidence nobody measured on this tree. `notes`
+ * takes the line on a probe that was slow on this machine, which is no error.
+ */
+function replayDiagnosis(tree, item, { config = {}, notes = [] } = {}) {
   const block = item && item.diagnosis;
   if (!block || typeof block !== 'object' || typeof block.probe !== 'string') return null;
   const command = block.probe.trim();
   const shows = String(block.shows).trim();
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inferno-diagnosis-'));
   try {
-    const { got, ok } = compare(measure(command, tree, logDir, 'diagnosis', { cap: false }), shows);
-    return { command, shows, got, ok };
+    return { command, shows, ...compare(diagnose(command, tree, logDir, config, notes), shows) };
   } finally {
     fs.rmSync(logDir, { recursive: true, force: true });
   }
 }
 
-/** The diagnosis probes of the items about to be dispatched, replayed on the dispatch tree. */
-function replayErrors(tree, items) {
+/** The diagnosis probes of the items about to be dispatched, replayed on the dispatch tree; `options` as `replayDiagnosis` takes them. */
+function replayErrors(tree, items, options = {}) {
   const errors = [];
   for (const item of items) {
-    const replay = replayDiagnosis(tree, item);
+    const replay = replayDiagnosis(tree, item, options);
     if (replay && !replay.ok) {
       errors.push(
         `${item.id}: diagnosis probe ${replay.command} expected ${clip(replay.shows)} got ${replay.got}. ` +
-          'Measure the cause again on this tree and plan the fix at what it shows.'
+          (replay.lost ? 'Nothing was measured: run the same command again once that machine answers.'
+            : 'Measure the cause again on this tree and plan the fix at what it shows.')
       );
     }
   }
@@ -218,7 +241,9 @@ function probes(itemId, options) {
     }
   }
 
-  const replay = replayDiagnosis(tree, item);
+  const config = lib.readConfig(tree, options.config);
+  const notes = [];
+  const replay = replayDiagnosis(tree, item, { config, notes });
   if (replay) {
     out.push(
       replay.ok
@@ -226,10 +251,10 @@ function probes(itemId, options) {
         : `drift ${itemId} diagnosis ${replay.command} expected ${clip(replay.shows)} got ${replay.got}`
     );
   }
+  out.push(...notes);
   if (out.length === 0) out.push(`no probes ${itemId}`);
 
   // The builder edits the real app's helpers by reading them; only real_app.prove, in verify-item, runs them.
-  const config = lib.readConfig(tree, options.config);
   const label = options.config || path.join(lib.SPECS_DIR, 'config.yaml');
   const realApp = realAppPaths(config, label);
   if (realApp.length > 0) {
