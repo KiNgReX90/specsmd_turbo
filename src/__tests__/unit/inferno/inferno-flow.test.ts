@@ -232,7 +232,12 @@ describe('inferno flow', () => {
       'A criterion whose test pins reader-facing copy verbatim gets no mutant: read the pin and list it under `pins`; the runner checks its text.',
       'A pattern, a count or a computed value keeps its mutant.',
       'Every criterion with a test needs a caught mutant or a checked pin, in its item review or the intent review.',
-      'In item mode propose no mutant or pin and leave both out',
+      // An item's delta review proposes where its fix worked and withdraws a survivor filed by mistake (row 0bt).
+      "In item mode propose one new mutant for each criterion whose code the range changed, with its number and opening words from the spec: " +
+        "on a line of that range's diff, or on the line a finding of the last review names when the fix answered it with a test alone. " +
+        'Propose no other mutant and no pin and leave both out, except',
+      "A survivor whose criterion's command should not read the line it breaks was filed by mistake: copy it under `withdrawn`, with a reason that " +
+        'names the criterion whose test catches it. A survivor whose command should read its line is a gap in that command, never a withdrawal.',
       'Propose a mutant or a pin as in item mode',
     ]) expect(text).toContain(sentence);
     expect(text).not.toMatch(/needs a caught mutant, in its item review/);
@@ -240,7 +245,7 @@ describe('inferno flow', () => {
 
   // The record runs a test on the tree as it is before its mutant (run-mutate-check.cjs redAsIs), and a
   // delta review may answer a mutant read without a verdict or give a carried one another test
-  // (run-review-mutants.cjs answersOf and retest), and nothing else.
+  // (run-review-mutants.cjs answersOf and retest), and nothing else beside the new ones where its fix worked.
   it.each(['agents/reviewer/agent.md', 'commands/inferno-reviewer.md'])('%s says what caught means and which mutant a delta review may write', (rel) => {
     const text = readFileSync(path.join(INFERNO, rel), 'utf8');
     for (const sentence of [

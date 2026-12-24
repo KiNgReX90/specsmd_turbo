@@ -20,11 +20,17 @@
  *
  * Only a file being recorded is held to this. A review already on record, of the released flow
  * or a delta recorded before this rule, is never read through it.
+ *
+ * An item's delta review may put a new mutant where that fix worked, and nowhere else
+ * (`correctedLines`): on a line the range changed, or on the line a finding of the previous review
+ * names, since a fix may answer a finding with a test alone.
  */
 
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { carried, hunksOf } = require('./run-fold.cjs');
+const { parseAddedLines } = require('./run-test-files.cjs');
 
 /** The fields that make a finding the one an earlier review held, per kind of review. */
 const SAME_ITEM = ['criterion', 'file', 'evidence', 'fix'];
@@ -82,4 +88,25 @@ function deltaProblem(tree, rel, findings, same) {
   return null;
 }
 
-module.exports = { SAME_INTENT, SAME_ITEM, deltaProblem, previousReview };
+/**
+ * Whether a line of the tree, `(file, line)` with the number it has at HEAD, is one the correction
+ * since the previous review of `rel` worked on: the range changed it, or a finding its reviewer wrote
+ * names it, followed through the range to where it stands now. A survivor's finding names none, since
+ * the runner breaks that line again itself. Every line is one when history no longer holds the commit
+ * that review read, and none is without a previous review.
+ */
+function correctedLines(tree, rel) {
+  const previous = previousReview(tree, rel);
+  if (!previous) return () => false;
+  const commit = previous.commit.trim();
+  if (rangeFiles(tree, commit) === null) return () => true;
+  const named = (Array.isArray(previous.findings) ? previous.findings : []).filter((one) => isMap(one) && one.mutant === undefined);
+  return (file, line) => {
+    const diff = lib.git(tree, ['diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', `${commit}..HEAD`, '--', `:(literal)${file}`]);
+    const hunks = hunksOf(diff);
+    return parseAddedLines(diff).some((added) => added.line === Number(line)) ||
+      named.some((finding) => path.posix.normalize(text(finding.file)) === file && carried(hunks, Number(finding.line)) === Number(line));
+  };
+}
+
+module.exports = { SAME_INTENT, SAME_ITEM, correctedLines, deltaProblem, previousReview };
