@@ -6,6 +6,8 @@ const path = require("node:path");
 const { CONFIG, INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
 const proofs = require("./run-proofs.cjs");
 const { writeFile } = require("./test-write.cjs");
+const { renderScan } = require("./run-scan-file.cjs");
+const { parseYaml } = require("./run-yaml.cjs");
 
 // The scan: four scanners each answer one question over the intent's whole diff before the
 // intent review, because some leaks live between items and pass every item review.
@@ -273,4 +275,12 @@ test("an install without the scanner role is refused with the fix, never skipped
     assert.match(result.err, /reinstall the flow/);
     assert.match(result.err, /run\.cjs scan --tree/);
   }
+});
+
+test('the scan file is printable ASCII, whatever character a scanner quotes, and reads back as the same text', () => {
+  const claim = `a "quoted" \\ path, an ellipsis ${String.fromCodePoint(0x2026)}, a face ${String.fromCodePoint(0x1f600)}\tand a bell ${String.fromCodePoint(7)}`;
+  const line = { file: 'src/a.js', line: 3, claim, proof: 'git grep -n a -- src' };
+  const { text } = renderScan({ intent: 'alpha', range: 'a..b', results: { [IDS[0]]: [line] }, tree: 'abc', commit: 'def' });
+  assert.match(text, /^[\n -~]*$/);
+  assert.equal(parseYaml(text).lines[0].claim, claim);
 });

@@ -32,6 +32,9 @@
  * after a gate's first red, and after an error. A close that failed is a line beside the result,
  * and the host closes that session by hand.
  *
+ * With `verification.groups` each group of a step has a session of its own, whose commands also get
+ * INFERNO_GROUP, the group's name, so a wrapper can send each group elsewhere (run-check-groups.cjs).
+ *
  * Before the open starts, a record of the session's close goes into the branch's cache folder,
  * and it goes once the close has run. A kill between the two leaves the record, and the next
  * integrate, gate, or verify-item with `verification.run` (run-item-check.cjs) in the tree runs
@@ -58,17 +61,20 @@ function validateChecks(verification, file) {
 /** The folder of the records of the sessions open in this tree's branch. */
 const recordsOf = (tree) => path.join(stateDir(tree), 'check-sessions');
 
+/** What a session's commands get beside its tree and folder: the group it is of, when it is one group's. */
+const groupEnv = (group) => (group ? { INFERNO_GROUP: group } : {});
+
 /**
- * The session of one step whose logs go to `dir`, or null when the config sets no key. `shell`
+ * The session of one step whose logs go to `dir`, or of its group `group`, or null when the config sets no key. `shell`
  * runs one command as lib.runShell does, through the session when `match` reaches it, on
  * `options.test` when the caller placed the command around that check, else on what `match` left; `close`
  * closes the session when its open started and returns the lines to print beside the result.
  */
-function checkSession(tree, config, dir) {
+function checkSession(tree, config, dir, group) {
   const key = config.verification && config.verification.session;
   if (!key) return null;
   const match = new RegExp(key.match);
-  const env = { INFERNO_TREE: tree, INFERNO_SESSION: null };
+  const env = { INFERNO_TREE: tree, INFERNO_SESSION: null, ...groupEnv(group) };
   const record = path.join(recordsOf(tree), `${lib.stamp()}-${process.pid}.json`);
   let opened = null;
   let copy = null;
@@ -78,7 +84,7 @@ function checkSession(tree, config, dir) {
     fs.mkdirSync(dir, { recursive: true });
     env.INFERNO_SESSION = fs.mkdtempSync(path.join(dir, 'session-'));
     fs.mkdirSync(path.dirname(record), { recursive: true });
-    fs.writeFileSync(record, `${JSON.stringify({ ...owner(), close: key.close, dir: env.INFERNO_SESSION, tree })}\n`);
+    fs.writeFileSync(record, `${JSON.stringify({ ...owner(), close: key.close, dir: env.INFERNO_SESSION, tree, group })}\n`);
     const before = readTree(tree, config);
     const run = call(key.open, env, `${env.INFERNO_SESSION}-open.log`);
     copy = { before, after: readTree(tree, config) };
@@ -117,8 +123,8 @@ function checkSession(tree, config, dir) {
  * Run `steps` with the shell of this step's session, or lib.runShell without a key. The session
  * closes on every exit; returns what `steps` returned and the lines the close left to print.
  */
-function inSession(tree, config, dir, steps) {
-  const session = checkSession(tree, config, dir);
+function inSession(tree, config, dir, steps, group) {
+  const session = checkSession(tree, config, dir, group);
   if (!session) return { value: steps(lib.runShell), notes: [] };
   let value;
   let notes = [];
@@ -139,25 +145,28 @@ function inSession(tree, config, dir, steps) {
  * result without running, and one refused once runs again. A check outside the session runs once
  * more the same way, and a check a round first reaches, such as the browser step after the others
  * passed, gets its own second run. Returns what the last `plan` returned, the lines every close
- * left, and the checks refused twice.
+ * left, and the checks refused twice. A group of a step names itself with `group`, and `halted` says that
+ * a red of another ended the step: from then on no check starts, a first run or a second one, and
+ * `check` returns null for one that never ran.
  */
-function checkRounds(tree, config, dir, plan) {
+function checkRounds(tree, config, dir, plan, { group, halted = () => false } = {}) {
   const done = new Map();
   const notes = [];
   const again = (entry) => entry.result.result === 'refused' && entry.runs < 2;
   const round = () => {
     const ran = inSession(tree, config, dir, (shell) => plan((key, run) => {
       const before = done.get(key);
-      if (before && !again(before)) return before.result;
+      if (before && (!again(before) || halted())) return before.result;
+      if (halted()) return null;
       const result = run(shell);
       done.set(key, { result, runs: before ? before.runs + 1 : 1 });
       return result;
-    }));
+    }), group);
     notes.push(...ran.notes);
     return ran.value;
   };
   let value = round();
-  while ([...done.values()].some(again)) value = round();
+  while (!halted() && [...done.values()].some(again)) value = round();
   return { value, notes, refused: [...done.values()].map((entry) => entry.result).filter((result) => result.result === 'refused') };
 }
 
@@ -191,7 +200,7 @@ function closeLeft(tree) {
     // One on its way from a record to the next (run-record-turn.cjs) was left by no kill.
     const whose = entry.handed ? 'a record left open for the next one' : 'an interrupted check run left open';
     const log = path.join(path.dirname(dir), `check-session-recover-${name.replace(/\.json$/, '')}-close.log`);
-    const closed = call(entry.close, { INFERNO_TREE: tree, INFERNO_SESSION: entry.dir }, log);
+    const closed = call(entry.close, { INFERNO_TREE: tree, INFERNO_SESSION: entry.dir, ...groupEnv(entry.group) }, log);
     fs.rmSync(file, { force: true });
     out.push(closed.code === 0 ? `closed the host session ${whose}`
       : `the close of the host session ${whose} ${ending(closed)}; close it on the host by hand`);

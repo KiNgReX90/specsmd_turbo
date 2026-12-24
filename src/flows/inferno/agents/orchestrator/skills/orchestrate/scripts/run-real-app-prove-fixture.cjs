@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { nextReviewer } = require('./review-fixture.cjs');
 const { fixture } = require('./run-attribution-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 
@@ -119,8 +120,8 @@ function lensFiles(f, data, verdict, { item = 'a', severity = 'major', extra = '
   f.write(QUALITY(item), `item: ${item}\nverdict: ${quality}\nfiles: [${(data.quality || data).paths.join(', ')}]\n${own}`);
 }
 
-/** The record of both lens files under their reviewers' ids. */
-const record = (f, item = 'a') => f.human('review', '--item', item, '--tree', f.root, '--reviewer', 'rev-1', '--quality-reviewer', 'rev-q');
+/** The record of both lens files under their reviewers' ids, new ones each round. */
+const record = (f, item = 'a') => f.human('review', '--item', item, '--tree', f.root, '--reviewer', nextReviewer(f.root), '--quality-reviewer', `${nextReviewer(f.root)}-q`);
 
 /** The start and the wait of a step's printed call, as a regex reads them: `names` after the step, and `own` flags of the start. */
 const inTwo = (f, step, names, own) => `run\\.cjs ${step}${names}${own} --detach --tree ${f.root}, then node \\S+/run\\.cjs ${step}${names} --wait --tree ${f.root}`;

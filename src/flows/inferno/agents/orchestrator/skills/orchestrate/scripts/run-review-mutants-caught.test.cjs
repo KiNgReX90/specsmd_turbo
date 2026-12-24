@@ -6,7 +6,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { git, run, write } = require('./review-fixture.cjs');
+const { git, nextReviewer, run, write } = require('./review-fixture.cjs');
 const {
   CAUGHT_ONE, INTENT_REVIEW, REVIEW, STRONG_TWO, SURVIVES_TWO, caughtTree, itemReview, mutantRepo, proposal, read, record, recordedByHand, runs,
   withMutants,
@@ -44,7 +44,7 @@ function corrected(expect) {
 function intentReview(fixture, tree, body, again = false) {
   if (!again) assert.equal(run(fixture, ['review', '--tree', tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ['review', '--tree', tree, '--reviewer', 'rev-2']);
+  return run(fixture, ['review', '--tree', tree, '--reviewer', nextReviewer(tree)]);
 }
 
 test("an item's delta review gives a caught mutant the renamed test: it runs, reads caught yes and keeps its first test as was", () => {
@@ -107,7 +107,7 @@ test("the intent review gives an item's caught mutant another test, which counts
   const result = intentReview(fixture, tree, `verdict: clean\nmutants:\n${renamed('a-one:1')}`, true);
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual([...new Set(runs(fixture))], ['checks/renamed.expect']);
-  assert.match(read(tree, INTENT_REVIEW), new RegExp(`criterion: a-one:1\\n(?:.*\\n){4} {4}test: ${NEW}\\n {4}was: ${OLD}\\n {4}caught: yes\\n`));
+  assert.match(read(tree, INTENT_REVIEW), new RegExp(`criterion: a-one:1\\n {4}says: a reads one\\n(?:.*\\n){4} {4}test: ${NEW}\\n {4}was: ${OLD}\\n {4}caught: yes\\n`));
   write(tree, 'docs/b.md', 'a-two is done\n');
   git(tree, ['commit', '-qam', 'a-two built']);
   const later = intentReview(fixture, tree, 'verdict: clean\n');
@@ -211,7 +211,7 @@ test("an item's delta record says that its caught check is red on the tree as it
     assert.equal(run(fixture, ['review', '--item', 'a-one', '--tree', tree]).code, 3);
     write(tree, REVIEW, itemReview(''));
     write(tree, REVIEW.replace('a-one', 'quality/a-one'), 'item: a-one\nverdict: clean\nfiles: [src/a.ts]\n');
-    return record(fixture, ['--quality-reviewer', 'rev-q'], tree);
+    return record(fixture, ['--quality-reviewer', `${nextReviewer(tree)}-q`], tree);
   };
   const first = delta();
   assert.equal(first.code, 0, shown(first));

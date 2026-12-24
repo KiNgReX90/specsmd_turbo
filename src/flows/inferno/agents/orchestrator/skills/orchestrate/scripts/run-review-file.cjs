@@ -14,8 +14,9 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { SAME_ITEM, deltaProblem } = require('./run-review-delta.cjs');
-const { NO_SAYS, saysProblem } = require('./run-criterion-says.cjs');
+const { NO_SAYS, agree, saysProblem } = require('./run-criterion-says.cjs');
 const { CHECK_HOW } = require('./run-mutate-check.cjs');
+const { startsRunner } = require('./run-mutate-verdict.cjs');
 const { readsNone } = require('./run-review-span.cjs');
 
 const { RunError } = lib;
@@ -313,11 +314,12 @@ const samePin = (a, b) => PIN_KEYS.every((key) => (a[key] || '') === (b[key] || 
 
 /**
  * Two mutants are one when they break the same text the same way for the same test; a moved line
- * is the same mutant, and so is a survivor given another test, which keeps its first as `was`.
+ * is the same mutant, and so is a survivor given another test, which keeps its first as `was`. Two that
+ * repeat words of different criteria are two, whatever number a change of the spec left each with.
  */
 const testsOf = (mutant) => [mutant.test || '', ...(mutant.was ? [mutant.was] : [])];
 const sameMutant = (a, b) => ['criterion', 'file', 'find', 'replace'].every((key) => (a[key] || '') === (b[key] || '')) &&
-  testsOf(a).some((test) => testsOf(b).includes(test));
+  testsOf(a).some((test) => testsOf(b).includes(test)) && agree(a, b);
 /** Whether `entry`, as a reviewer wrote it, is `one`, an entry the runner carries: by its own test, never by a `was` it copied. */
 const isCarried = (one, entry) => sameMutant(one, { ...entry, was: undefined });
 
@@ -365,10 +367,12 @@ function commentMarker(file, text) {
 
 /**
  * Refuse a proposal on a comment line: no test can tell it from the original, so it survives and
- * proves nothing. A file or line the tree does not hold is left to the batch's own refusal.
+ * proves nothing. A plain check, `check: true`, reads the file's text and tells it, so it may break
+ * one. A file or line the tree does not hold is left to the batch's own refusal.
  */
 function refuseComments(tree, rel, proposals) {
   proposals.forEach((proposal, index) => {
+    if (proposal.check !== undefined && !startsRunner(proposal.test)) return;
     let lines;
     try {
       lines = fs.readFileSync(path.join(tree, proposal.file), 'utf8').split('\n');
@@ -378,7 +382,7 @@ function refuseComments(tree, rel, proposals) {
     const marker = commentMarker(proposal.file, lines[Number(proposal.line) - 1] || '');
     if (marker) {
       throw bad(rel, `mutants entry ${index + 1} breaks ${proposal.file}:${proposal.line}, a line that opens with the comment marker ${marker}, ` +
-        'so no test can tell; propose a mutant on a line that runs');
+        'so no test can tell; propose a mutant on a line that runs, or a plain check that reads the text, with check: true');
     }
   });
 }

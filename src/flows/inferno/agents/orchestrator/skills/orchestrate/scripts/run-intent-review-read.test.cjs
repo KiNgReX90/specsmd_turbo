@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { CONFIG, INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { CONFIG, INTENT_TREE, git, nextReviewer, repo, run, worktree, write } = require("./review-fixture.cjs");
 const { CHECK, proposal } = require("./run-review-mutants-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -20,7 +20,7 @@ const head = (tree) => git(tree, ["rev-parse", "HEAD"]);
 const read = (tree, rel) => fs.readFileSync(path.join(tree, rel), "utf8");
 const shown = (result) => result.out + result.err;
 const intentReview = (fixture, tree, args = []) => run(fixture, ["review", "--tree", tree, ...args]);
-const record = (fixture, tree) => intentReview(fixture, tree, ["--reviewer", "rev-1"]);
+const record = (fixture, tree) => intentReview(fixture, tree, ["--reviewer", nextReviewer(tree)]);
 const rangeOf = (out) => /^ {2}range (\S+)$/m.exec(out)[1];
 const readLine = (out) => (/^ {2}read .*$/m.exec(out) || [undefined])[0];
 const commitOnly = (tree, rel, body, message) => {

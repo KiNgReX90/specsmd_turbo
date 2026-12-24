@@ -6,9 +6,11 @@
  * It folds the base in first, so the gate's own fold is a no-op unless the base moves again,
  * and prints the reviewer dispatch line. After the reviewer writes review.yaml, the same call
  * validates it, records the tree it read and commits that one file. A fix review sends each
- * finding to the item that owns it; the next intent review reads only what changed since. The
+ * finding to the item that owns it, and one on a spec or the brief to the orchestrator, since no
+ * builder edits the ledger; the next intent review reads only what changed since. The
  * dispatch names each item that settled a minor-only fix with no second item review, with the
- * range of that correction. A current fix review with a surviving mutant names `--rerun
+ * range of that correction, and each criterion rewritten since its item's last review, whose words
+ * no item review read. A current fix review with a surviving mutant names `--rerun
  * survivors`, which records the same review again and runs its survivors, for a survivor that
  * would now be caught with no change to the code under review.
  */
@@ -35,7 +37,9 @@ const { caseWordsLines } = require('./run-case-words.cjs');
 const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
-const { dispatchHolds, dropIntentDispatch, holdIntentRead, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
+const { rewrittenNames } = require('./run-mutant-coverage.cjs');
+const { dispatchHolds, dropIntentDispatch, holdIntentRead, newRound, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
+const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
 const { RunError } = lib;
@@ -88,6 +92,8 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const scanned = fs.existsSync(path.join(tree, scan));
   // The corrections of minor findings no item review re-read, which this reviewer reads closely.
   const settled = owed.settledItems(tree, intent, from);
+  // The criteria whose words no item review read, which this reviewer judges against the code and proposes for.
+  const rewritten = rewrittenNames(tree, intent, items);
   noteIntentDispatch(tree, context, range, readDispatch(tree, intent), {
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
@@ -96,7 +102,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
     exit: 3,
     payload: {
       ok: false, intent, owed: reasons, agent, model, range, previous, brief,
-      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, write: rel, copy: copy.dir,
+      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, write: rel, copy: copy.dir,
     },
     out: [
       ...folded,
@@ -110,6 +116,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...deferred,
         ...(scanned ? [`  scan ${scan}`] : []),
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
+        ...rewritten.map((name) => `  rewritten ${name}`),
         ...caseWordsLines(tree, base, from),
         copy.line,
         `  write ${path.join(tree, rel)}`,
@@ -137,17 +144,25 @@ function verdict(tree, context, review, head) {
     };
   }
   const out = [head];
-  const owners = [...new Set(review.findings.map((finding) => finding.owner))];
+  const label = (finding) => `${finding.criterion} ${finding.file}:${finding.line}: ${finding.evidence}. fix: ${finding.fix}`;
+  const inLedger = (finding) => lib.inLedger(path.posix.normalize(finding.file));
+  const [own, built] = [review.findings.filter(inLedger), review.findings.filter((finding) => !inLedger(finding))];
+  const owners = [...new Set(built.map((finding) => finding.owner))];
   const { items } = lib.findIntent(lib.readLedger(tree), intent);
   for (const owner of owners) {
-    for (const finding of review.findings.filter((entry) => entry.owner === owner)) {
-      out.push(`FIX ${owner}: ${finding.criterion} ${finding.file}:${finding.line}: ${finding.evidence}. fix: ${finding.fix}`);
-    }
+    out.push(...built.filter((entry) => entry.owner === owner).map((finding) => `FIX ${owner}: ${label(finding)}`));
     out.push(...items.filter((item) => item.id === owner).map((item) => dispatchLine(tree, intent, item, context.config)));
   }
   for (const mutant of review.survivors) out.push(`MUTANT ${mutant.criterion} survived: ${mutant.test}`);
-  out.push('send each item its findings as one correction to its warm builder, commit, ' +
-    `${itemReviewCall(tree, '<id>')}, then ${intentReviewCall(tree)} again`);
+  out.push(...own.map((finding) => `FIX orchestrator: ${label(finding)}`));
+  if (own.length === 0 || built.length > 0 || review.survivors.length > 0) {
+    out.push('send each item its findings as one correction to its warm builder, commit, ' +
+      `${itemReviewCall(tree, '<id>')}, then ${intentReviewCall(tree)} again`);
+  }
+  if (own.length > 0) {
+    out.push('no builder may edit the ledger: commit the orchestrator\'s fixes yourself, in one commit that changes no code, ' +
+      `then ${intentReviewCall(tree)} again`);
+  }
   return {
     exit: 2,
     payload: { ok: false, intent, verdict: 'fix', owners, findings: review.findings, survivors: review.survivors },
@@ -155,9 +170,11 @@ function verdict(tree, context, review, head) {
   };
 }
 
-async function record(tree, context, commit, restored) {
+/** Record the file the reviewer wrote; `again` says it is a round recorded before, which keeps its id. */
+async function record(tree, context, commit, restored, again = false) {
   const { intent, rel } = context;
   const reviewer = reviewerId(context.reviewer, intentRecordCall(tree));
+  refuseWarmIntent(tree, context, reviewer, again);
   // The runner runs the mutants owed here and writes what they said into the file (run-review-mutants.cjs).
   const ran = await intentMutants(tree, context);
   const review = owed.parseFor(tree, rel, intent, false, true, context.config, context.whole);
@@ -192,7 +209,7 @@ async function rerun(tree, context, review, restored) {
   const recorded = fs.readFileSync(abs, 'utf8');
   reopenIntentReview(tree, context.rel);
   try {
-    return await record(tree, { ...context, reviewer: context.reviewer || review.reviewer, base_commit: review.base_commit }, lib.git(tree, ['rev-parse', 'HEAD']), restored);
+    return await record(tree, { ...context, reviewer: context.reviewer || review.reviewer, base_commit: review.base_commit }, lib.git(tree, ['rev-parse', 'HEAD']), restored, true);
   } catch (error) {
     fs.writeFileSync(abs, recorded);
     throw error;
@@ -237,7 +254,8 @@ function reviewIntent(options) {
     }
     holdIntentRead(tree, rel, sent);
     // The record binds what its dispatch read, so the base is the one that dispatch was given, whatever this call names.
-    return record(tree, { ...context, config: onItsBase(config, sent.base), base_commit: sent.base_commit, whole: sent.whole }, sent.head, restored);
+    const read = { config: onItsBase(config, sent.base), base_commit: sent.base_commit, whole: sent.whole };
+    return record(tree, { ...context, ...read }, sent.head, restored, !newRound(tree, rel, sent));
   }
 
   const restored = gate.refuseDirty(tree);
@@ -247,7 +265,9 @@ function reviewIntent(options) {
   if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, folded);
   const state = owed.intentReviewState(tree, context.config, intent);
   // A fix review whose every finding is deferred owes its reviewer for the criteria still without a proof (run-review-aside.cjs).
-  const current = state.review && owed.reviewCurrent(tree, context.config, state.review) && !proofOwed(tree, intent, state.review, context.config);
+  // One whose finding names a file changed since owes the delta that reads the fix.
+  const current = state.review && owed.reviewCurrent(tree, context.config, state.review) && (state.fixed || []).length === 0 &&
+    !proofOwed(tree, intent, state.review, context.config);
   if (current) {
     if (options.rerun) return rerun(tree, context, state.review, folded);
     const head = `intent review ${state.review.verdict} for the current tree (read at ${state.review.commit.slice(0, 7)})`;

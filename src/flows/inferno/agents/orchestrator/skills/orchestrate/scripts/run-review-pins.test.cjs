@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { INTENT_TREE, git, run, worktree, write } = require('./review-fixture.cjs');
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require('./review-fixture.cjs');
 const { CAUGHT_ONE, INTENT_REVIEW, REVIEW, itemSpec, A_ONE, A_EDITABLE, mutantRepo, read, record, runs, withMutants } =
   require('./run-review-mutants-fixture.cjs');
 const { parseItemReview } = require('./run-review-file.cjs');
@@ -172,7 +172,7 @@ function intentTree() {
 function intentReview(fixture, tree, body) {
   assert.equal(run(fixture, ['review', '--tree', tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ['review', '--tree', tree, '--reviewer', 'rev-1']);
+  return run(fixture, ['review', '--tree', tree, '--reviewer', nextReviewer(tree)]);
 }
 
 test("an item review's checked pin counts at the intent review, and stops counting once its copy changed", () => {
@@ -188,7 +188,7 @@ test("an item review's checked pin counts at the intent review, and stops counti
   write(tree, 'src/notice.html', COPY['src/notice.html']);
   git(tree, ['commit', '-qam', 'the copy is back']);
   // The review sent back read the tree before that commit, so its record asks for a fresh dispatch.
-  const moved = run(fixture, ['review', '--tree', tree, '--reviewer', 'rev-1']);
+  const moved = run(fixture, ['review', '--tree', tree, '--reviewer', nextReviewer(tree)]);
   assert.equal(moved.code, 3, shown(moved));
   assert.match(moved.out, /the code moved since the dispatch at [0-9a-f]{7}/);
   fs.rmSync(path.join(tree, INTENT_REVIEW));
@@ -207,11 +207,11 @@ test('the intent review closes a criterion with a pin of its own, checked the sa
   assert.match(refused.err, /a-one owes a caught mutant or a checked pin for criteria 2 "a2 reads two"\. Propose one mutant for each under mutants, its criterion written <item>:<n>, or a pin under pins where its test pins reader-facing copy verbatim/);
 
   write(tree, INTENT_REVIEW, `verdict: clean\npins:\n${pin('a-one:2', { text: 'Gift cards never expire and keep their whole value.' })}`);
-  const wrong = run(fixture, ['review', '--tree', tree, '--reviewer', 'rev-1']);
+  const wrong = run(fixture, ['review', '--tree', tree, '--reviewer', nextReviewer(tree)]);
   assert.equal(wrong.code, 2, shown(wrong));
   assert.match(wrong.err, /pins entry 1 text does not stand verbatim in src\/notice\.html/);
   write(tree, INTENT_REVIEW, `verdict: clean\npins:\n${pin('2')}`);
-  const unnamed = run(fixture, ['review', '--tree', tree, '--reviewer', 'rev-1']);
+  const unnamed = run(fixture, ['review', '--tree', tree, '--reviewer', nextReviewer(tree)]);
   assert.equal(unnamed.code, 2, shown(unnamed));
   assert.match(unnamed.err, /pins entry 1 criterion reads 2; name it <item>:<n>/);
 

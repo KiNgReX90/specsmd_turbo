@@ -138,7 +138,7 @@ function repo(t, body = config()) {
   write(root, 'src/input.txt', 'source\n');
   write(root, 'docs/input.txt', 'docs\n');
   write(root, 'outside.txt', 'outside\n');
-  write(root, '.specs-inferno/state.yaml', 'ledger\n');
+  write(root, '.specs-inferno/state.yaml', 'intents:\n');
   write(root, CONFIG, body);
   commit(root);
   // A real host gates on an intent branch, after a clean intent review of the tree it gates.
@@ -203,7 +203,7 @@ test('scope edits invalidate only matching commands and unlisted commands', (t) 
   assert.deepEqual(verdict(fixture, 'green', 3).missing, [COMMANDS[2]]);
   verdict(fixture, 'gate', 0);
   assert.deepEqual(counts(fixture), [2, 1, 3]);
-  write(fixture.root, '.specs-inferno/state.yaml', 'bookkeeping\n');
+  write(fixture.root, '.specs-inferno/state.yaml', 'intents:\n# bookkeeping\n');
   commit(fixture.root);
   verdict(fixture, 'green', 0);
   verdict(fixture, 'gate', 0);

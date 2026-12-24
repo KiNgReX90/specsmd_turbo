@@ -17,6 +17,7 @@
 const fs = require('fs');
 
 const lib = require('./run-lib.cjs');
+const { quoted } = require('./run-yaml.cjs');
 
 const { RunError } = lib;
 
@@ -120,14 +121,6 @@ function readResult(file, id, fix, scanner = id, kinds = null) {
     const read = { file: line.file, line: line.line, claim: line.claim, proof: line.proof };
     return plan ? { ...read, kind: line.kind } : read;
   });
-}
-
-/** Double-quoted for the flow's own YAML parser, which reads \" \\ \n \t \r and no other escape. */
-function quoted(value) {
-  const text = String(value)
-    .replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\t/g, '\\t').replace(/\r/g, '\\r')
-    .replace(/[\u0000-\u001f\u007f]/g, ''); // eslint-disable-line no-control-regex
-  return `"${text}"`;
 }
 
 /**

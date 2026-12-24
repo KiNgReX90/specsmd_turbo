@@ -18,11 +18,19 @@
  * A fix review whose findings are all minor is no miss: the warm builder corrects and the item
  * settles. A finding that repeats an earlier round goes to the oracle at once, below miss 4, and
  * the warm builder of its tier builds the decision; it counts as a miss when it weighs serious.
+ *
+ * A finding on the brief or an item spec goes to no builder, since a builder never edits the ledger:
+ * the orchestrator commits its fix (nextStep). The oracle and the user keep their rungs over it.
  */
+
+const path = require('path');
 
 const { missCount } = require('./state-review.cjs');
 const { askedBefore } = require('./run-oracle-route.cjs');
-const { itemDispatchCall } = require('./run-call.cjs');
+const { itemDispatchCall, itemReviewCall } = require('./run-call.cjs');
+const { planFile } = require('./run-review-delta.cjs');
+const { reviewPath } = require('./run-review-file.cjs');
+const { readItemReview } = require('./run-review-quality.cjs');
 
 /** The miss that ends the ladder: from here the item waits for the user. */
 const LAST_MISS = 4;
@@ -149,7 +157,7 @@ function nextLine(id, item, config, at) {
   if (next.fresh) return `next ${label}: a fresh builder takes ${id} over with every finding so far, ${loop}`;
   if (item.review_weight === 'minor') {
     return `next ${label}: every finding is minor, so send them to the warm builder of ${id} as one correction, run verify-item on it, ` +
-      'commit and run review again: a correction inside the files the review lists settles with no second review';
+      'commit and run review again: a correction inside the files the review lists or its findings name settles with no second review';
   }
   return `next ${label}: send every finding to the warm builder of ${id} as one correction, ${loop}`;
 }
@@ -165,7 +173,40 @@ function dispatchLine(tree, intent, item, config) {
     itemDispatchCall(tree, intent, item.id, builder, hostActor(builder, config).agent) + (actor === 'user' ? ' --why "<the user\'s answer>"' : '');
 }
 
-/** What frontier and review print for a rejected item of `intent`: the dispatch-log its next builder starts with, then who that is. */
-const nextLines = (tree, intent, item, config) => [dispatchLine(tree, intent, item, config), nextLine(item.id, item, config, { tree, intent })];
+/** The files of the plan the findings of the item's recorded review ask to change, and whether it asks for anything else. A review that does not read asks for no plan file. */
+function planAsked(tree, intent, id) {
+  const rel = reviewPath(intent, id);
+  let review;
+  try {
+    review = readItemReview(tree, intent, id, { recorded: true });
+  } catch (error) {
+    if (error.code !== 'BAD_REVIEW' && error.code !== 'ENOENT') throw error;
+    return { plan: [], code: true };
+  }
+  const named = review.findings.map((finding) => path.posix.normalize(finding.file));
+  const plan = [...new Set(named.filter((file) => planFile(rel, file)))];
+  return { plan, code: review.survivors.length > 0 || named.some((file) => !plan.includes(file)) };
+}
 
-module.exports = { LAST_MISS, ROLES, actorLabel, builtBy, dispatchLine, hostActor, isBlocked, nextActor, nextLine, nextLines, tierOf };
+/**
+ * Who takes a rejected item of `intent` next, and the lines frontier and review print for it: the
+ * dispatch-log its next builder starts with, then who that is, then the plan files whose finding the
+ * orchestrator answers itself. With no finding on anything else no builder goes out below the oracle.
+ */
+function nextStep(tree, intent, item, config) {
+  const next = nextActor(item, config);
+  const lines = [dispatchLine(tree, intent, item, config), nextLine(item.id, item, config, { tree, intent })];
+  const { plan, code } = planAsked(tree, intent, item.id);
+  if (plan.length === 0) return { next, lines };
+  const own = `next orchestrator: a finding asks to change ${plan.join(' and ')}, which no builder may edit: commit that fix yourself, ` +
+    `in one commit that changes no code, then run ${itemReviewCall(tree, item.id, intent)}`;
+  if (code || ['oracle', 'user'].includes(next.actor)) return { next, lines: [...lines, own] };
+  return { next: { actor: 'orchestrator', agent: null, builder: null, fresh: false, misses: next.misses }, lines: [own] };
+}
+
+const nextLines = (tree, intent, item, config) => nextStep(tree, intent, item, config).lines;
+
+module.exports = {
+  LAST_MISS, ROLES, actorLabel, builtBy, dispatchLine, hostActor, isBlocked, nextActor, nextLine, nextLines, tierOf,
+  nextStep,
+};

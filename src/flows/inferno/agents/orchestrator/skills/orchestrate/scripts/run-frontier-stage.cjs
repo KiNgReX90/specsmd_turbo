@@ -42,7 +42,14 @@ function owes(tree, ledger, intentId, item, { config, configFile }) {
   const files = [...(item.ownership.editable || []), ...dispatchClaims(tree, intentId, item.id)];
   if (dirtyFiles(tree).some((file) => lib.ownedBy(file, files, tree))) return VERIFY;
   if (reviewLands(item.review)) {
-    return owedReviews(tree, ledger, [item.id], { intent: intentId, config: configFile }).length === 0 ? INTEGRATE : RECORD;
+    try {
+      return owedReviews(tree, ledger, [item.id], { intent: intentId, config: configFile }).length === 0 ? INTEGRATE : RECORD;
+    } catch (error) {
+      // With no merge base nothing says what the review left unread. Its review step names the base to
+      // fetch, and one item's missing base never hides where the others stand.
+      if (error.code !== 'NO_MERGE_BASE') throw error;
+      return RECORD;
+    }
   }
   if (reviewed(tree, intentId, item)) return RECORD;
   // Required here, not at the top: run-item-proof loads run-intents, which loads run-frontier, which loads this file.

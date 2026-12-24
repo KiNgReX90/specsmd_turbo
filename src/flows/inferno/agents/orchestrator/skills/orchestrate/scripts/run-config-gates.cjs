@@ -5,7 +5,8 @@
  * a merge waits its turn in the slot across worktrees, `verification.ship_cleanup`, the host's
  * one shell command ship runs once a shipped worktree is gone, `verification.ship_runs`, the globs
  * whose fold ship answers itself (run-ship-runs.cjs), `verification.session`, the host
- * session the checks of one integrate or gate share (run-check-session.cjs), `verification.refused`,
+ * session the checks of one integrate or gate share (run-check-session.cjs), `verification.groups`, the
+ * commands that run side by side (run-check-groups.cjs), `verification.refused`,
  * the line the host's wrapper prints when it ran nothing (run-check-refused.cjs), `verification.waited`,
  * the line it prints while it waits its turn (run-journal.cjs), `verification.run`
  * and `verification.wrapped`, the wrapper an item's own check runs through and the other spellings of
@@ -35,6 +36,8 @@ const globList = (value) => Array.isArray(value) && value.length > 0 &&
 const command = (value) => typeof value === 'string' && value.trim().length > 0;
 /** The configs whose verification.base_scoped a --config file took from the project config, which may name commands it does not run. */
 const inheritedScoped = new WeakSet();
+/** The same for verification.groups. */
+const inheritedGroups = new WeakSet();
 /** The file each validated config was read from, so a proof read for it is keyed as the call that selected it keys one. */
 const sources = new WeakMap();
 
@@ -65,6 +68,7 @@ function validateGates(config, file) {
   require('./run-journal.cjs').validateWaited(verification, file);
   validateWrapper(verification, 'verification', file);
   validateBaseScoped(verification, file, inheritedScoped.has(config));
+  validateGroups(verification, file, inheritedGroups.has(config));
   validateRewrites(verification.rewrites, file);
   validateItemChecks(verification.item_checks, file);
   const review = isMap(config.review) ? config.review : {};
@@ -100,6 +104,7 @@ function inheritGates(config, defaults) {
     ['verification', 'refused_exit'],
     ['verification', 'waited'],
     ['verification', 'base_scoped'],
+    ['verification', 'groups'],
     ['verification', 'rewrites'],
     ['verification', 'item_checks'],
     ['verification', 'run'], ['verification', 'wrapped'], ['review', 'outside'], ['review', 'external']];
@@ -110,6 +115,7 @@ function inheritGates(config, defaults) {
     const own = config[section];
     if (isMap(own) && own[key] === undefined) own[key] = from[key];
     if (key === 'base_scoped' && own[key] === from[key]) inheritedScoped.add(config);
+    if (key === 'groups' && own[key] === from[key]) inheritedGroups.add(config);
   }
 }
 
@@ -136,6 +142,49 @@ function validateBaseScoped(verification, file, inherited) {
       'BAD_CONFIG'
     );
   }
+}
+
+const GROUP = /^[A-Za-z0-9][\w.-]*$/;
+
+/**
+ * `verification.groups`: a map from a group's name to the commands that run in it, one after another
+ * and beside the other groups (run-check-groups.cjs). An entry names a command of `verification.finalize`
+ * or `verification.integrate` verbatim, and one command stands in one group, since it runs once. An
+ * inherited map is not held to the --config file's own commands, as `base_scoped` is not.
+ */
+function validateGroups(verification, file, inherited) {
+  const value = verification.groups;
+  if (value === undefined) return;
+  const groups = isMap(value) ? Object.entries(value) : [];
+  if (groups.length === 0 || !groups.every(([name, commands]) => GROUP.test(name) && globList(commands))) {
+    throw new RunError(
+      `verification.groups in ${file} must be a map from a group's name, of letters, digits, dots, dashes and underscores, to a list of commands, ` +
+        'each one not empty: "groups:" under verification:, then "rust: [\"<command>\"]" under it.',
+      'BAD_CONFIG'
+    );
+  }
+  const owner = new Map();
+  for (const [name, commands] of groups) {
+    for (const entry of commands) {
+      if (owner.has(entry)) {
+        throw new RunError(`verification.groups in ${file} names "${entry}" twice, in ${owner.get(entry)} and in ${name}: a command belongs to one group.`, 'BAD_CONFIG');
+      }
+      owner.set(entry, name);
+    }
+  }
+  const ran = [...(verification.finalize || []), ...(verification.integrate || [])];
+  const stray = inherited ? undefined : [...owner.keys()].find((entry) => !ran.includes(entry));
+  if (stray !== undefined) {
+    throw new RunError(
+      `verification.groups "${stray}" in ${file} names no command in verification.finalize or verification.integrate: list one verbatim or remove it.`,
+      'BAD_CONFIG'
+    );
+  }
+}
+
+/** The groups of the config, each a list of commands by its name, or none. */
+function groupsOf(config) {
+  return (isMap(config.verification) && config.verification.groups) || {};
 }
 
 /** The commands whose proof is keyed by the merge base, or none. */
@@ -229,5 +278,5 @@ function reviewExternal(config) {
 
 module.exports = {
   baseScoped, configFile, configWith, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates,
-  itemChecks,
+  groupsOf, itemChecks,
 };

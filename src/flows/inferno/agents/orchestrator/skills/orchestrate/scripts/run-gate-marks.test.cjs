@@ -37,6 +37,11 @@ const gateResult = (exit, results, extra = {}) => ({
 const PASSED = [{ command: "npm run check", result: "pass" }, { command: "npm run size", result: "green" }];
 const marked = (result, root) => withMarks({ tree: root, intent: "alpha" }, result).out.filter((line) => line.startsWith("MARKED "));
 
+test("a mark with the full stop of its sentence after it gets its line like any other", () => {
+  const root = tree({ "a-one": ["the size cap holds (gate: npm run size).", "the check passes (gate: npm run check), on Linux"] });
+  assert.deepEqual(marked(gateResult(0, PASSED), root), ["MARKED a-one:1 (gate: npm run size): GREEN, unchanged since its last pass"]);
+});
+
 test("each marked criterion stands beside the verdict of its finalize command, and a lane is not run by a gate in this process", () => {
   const root = tree(MARKED);
   // The start call it names carries the tree, intent and host config of this gate call.

@@ -12,11 +12,12 @@
  * between the dispatch and the record lies after the stamp, so the next review call owes the delta
  * that reads it, and the record says so in place of the verdict's next line. The commit read is the
  * end of the range the dispatch printed. The review step notes every range it prints, per lens, in
- * the lens note (noteDispatched in run-review-quality.cjs), and the record stamps the end of the
- * first one printed since the last record: a dispatch printed again has a newer end, and nobody can
- * tell which print the reviewer read, so the older end costs at most one delta too many and never
- * hides a correction. With no range noted, as for a dispatch the released flow printed or a cache
- * someone removed, the record stamps HEAD as it always did.
+ * the lens note (noteDispatched in run-review-quality.cjs). A dispatch printed again has a newer end,
+ * so it asks for the range its reviewer read under `read`, a first review's too, and the record stamps
+ * the end of the print each lens names. For a lens that names none it is the first one printed since
+ * the last record, and of two lenses' prints the older end counts: that costs at most one delta too
+ * many and never hides a correction. With no range noted, as for a dispatch the released flow printed
+ * or a cache someone removed, the record stamps HEAD as it always did.
  *
  * The files hash is taken at that same commit, so whether the review holds is decided on the bytes
  * its reviewer read (itemReviewCurrent in run-review-hash.cjs, the step, the settle and the landing).
@@ -39,6 +40,7 @@ const { READ_KEY, bad, readDoc } = require('./run-review-file.cjs');
 const { fullRange, notedRanges } = require('./run-review-quality.cjs');
 const { changedSince } = require('./run-review-span.cjs');
 const { filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
+const { listedBy, ownChange, unreadFiles } = require('./run-review-answer.cjs');
 const { itemReviewCall } = require('./run-call.cjs');
 
 const { RunError } = lib;
@@ -71,64 +73,80 @@ function itemStart(tree, { intent, item }, fork) {
 
 /**
  * The line under a delta's dispatch, of an item lens or of the intent review, that asks its reviewer
- * to name the range it read, the range `body` prints. A first review, with no `previous`, gets none.
+ * to name the range it read, the range `body` prints. The first print of a first review, with no
+ * `previous`, gets none; one printed `again` for its lens since the last record does.
  */
-function readLine(previous, body) {
-  const range = previous && body.map((line) => /^ {2}range (\S+)/.exec(line)).find(Boolean);
+function readLine(previous, body, again = false) {
+  const range = (previous || again) && body.map((line) => /^ {2}range (\S+)/.exec(line)).find(Boolean);
   return range ? [`  ${READ_KEY} ${range[1]}: write ${READ_KEY}: ${range[1]} into the file, also when the earlier verdict still holds`] : [];
 }
 
 /**
- * Refuse the review file `file` when its `read` line names no range of `printed`, the ranges its
- * dispatch printed since the last record as noted (`{ range, printed }`). A file without the line,
- * or with no range noted, reads as before.
+ * The range of `printed`, the ranges its dispatch printed since the last record as noted (`{ range,
+ * printed }`), that the review file `file` was written from: the one its `read` line names, and the
+ * first for a file without the line. A line that names none of them is refused. Undefined with no
+ * range noted.
  */
 function holdRead(tree, file, printed) {
   const named = readDoc(tree, file)[READ_KEY];
-  if (named === undefined || printed.length === 0) return;
-  if (typeof named === 'string' && printed.some((one) => one.range === fullRange(tree, named))) return;
+  if (named === undefined || printed.length === 0) return printed[0];
+  const match = typeof named === 'string' && printed.find((one) => one.range === fullRange(tree, named));
+  if (match) return match;
   const shown = [...new Set(printed.map((one) => one.printed))].join(' or ');
   throw bad(file, `${READ_KEY} names ${JSON.stringify(named)}, and its dispatch printed ${shown}: write the range it printed`);
 }
 
 /**
- * The ranges the dispatches of the item printed since its last record, once the `read` line of each
- * file the record signs (`files`, the contract file at `context.rel`) is held to those of its lens.
+ * The ranges the files the record signs were written from (`files`, the contract file at
+ * `context.rel`), each file's `read` line held to those of its lens, in the order the dispatches
+ * printed them. With no range noted for one of the lenses, every range noted since the last record.
  */
 function heldRanges(tree, context, files) {
   const { intent, item, rel } = context;
   const ranges = notedRanges(tree, intent.id, item.id);
-  for (const file of files) holdRead(tree, file, ranges.filter((one) => one.lens === (file === rel ? 'contract' : 'quality')));
-  return ranges;
+  const read = files.map((file) => holdRead(tree, file, ranges.filter((one) => one.lens === (file === rel ? 'contract' : 'quality'))));
+  return read.every(Boolean) ? ranges.filter((one) => read.includes(one)) : ranges;
 }
 
 /**
- * The commit the record stamps and the hash of `files` at the commit read: the end of the first
- * range noted since the last record, else HEAD. The stamp is the newest commit both that commit and
+ * The commit `read`, the end of the first of `ranges`, else HEAD, with the `commit` the record stamps
+ * and the hash of `files` at the commit read. The stamp is the newest commit both that commit and
  * HEAD hold, which is the commit read itself unless history was rewritten since.
  */
 function stampOf(tree, ranges, files) {
   const read = ranges.length > 0 ? ranges[0].range.split('..')[1] : lib.git(tree, ['rev-parse', 'HEAD']);
-  return { commit: lib.git(tree, ['merge-base', read, 'HEAD']), hash: filesHash(tree, files, read) };
+  return { read, commit: lib.git(tree, ['merge-base', read, 'HEAD']), hash: filesHash(tree, files, read) };
 }
 
 /**
- * The record's result, `result`, once the item changed after `commit`, the commit its reviewer read:
- * a fix review whose item's paths or listed files changed since, or a clean one that no longer holds.
- * The next review call owes the review of that change, so its line takes the place of the verdict's
- * next one, which would send the findings to a builder or land the item as if nothing had landed.
- * `context.item` is the item as the record left it.
+ * Whether the item itself changed after `stamp.read`, the commit its reviewer read, in a file a fix
+ * review reads again. The bytes are compared with those of the commit read and not of the stamp: a
+ * rewrite that changed no byte, as an amend that adds a trailer, drops the stamp to before the item's
+ * own commits and leaves nothing unread. What a peer changed is read by the delta after the correction
+ * (run-review-answer.cjs).
  */
-function afterRecord(tree, context, commit, review, result) {
+const movedSince = (tree, context, { read }, review) =>
+  ownChange(tree, context.item.id, read, 'HEAD', changedSince(tree, context, read, listedBy(review)));
+
+/**
+ * The record's result, `result`, once the item changed after its reviewer read it (`stamp`): a fix
+ * review whose item's paths or listed files the item changed since, or a clean one that no longer
+ * holds or lists not every file of the item changed since. The next review call owes the review of
+ * that change, so its line takes the place of the verdict's `closing` ones, which would send the
+ * findings to a builder or land the item as if nothing had landed. `context.item` is the item as the
+ * record left it.
+ */
+function afterRecord(tree, context, stamp, review, { closing, ...result }) {
   const { intent, item, config } = context;
+  const { commit } = stamp;
   const fix = review.verdict === 'fix';
-  const holds = fix ? changedSince(tree, context, commit, review.files).length === 0
-    : itemReviewCurrent(tree, { intent, item, files: review.files, config });
+  const holds = fix ? !movedSince(tree, context, stamp, review)
+    : itemReviewCurrent(tree, { intent, item, files: review.files, config }) && unreadFiles(tree, context, review.files).length === 0;
   if (holds) return result;
   return {
     exit: 3,
     payload: { ...result.payload, ok: false, owed: 'review' },
-    out: [...result.out.slice(0, -1), `then ${itemReviewCall(tree, item.id)}: the item changed after its reviewer read it at ` +
+    out: [...result.out.slice(0, -closing), `then ${itemReviewCall(tree, item.id)}: the item changed after its reviewer read it at ` +
       `${short(tree, commit)}, and that change is read before ${fix ? 'a builder takes a finding' : 'the item lands'}`],
   };
 }

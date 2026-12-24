@@ -196,13 +196,23 @@ function asPrintedByPath(fixture, text) {
 }
 
 /**
+ * A reviewer id no recorded round of `intent` carries: `rev-round-1` for its first record,
+ * `rev-round-2` for the next. A record that was refused left none, so its reviewer mends the file
+ * under the same id.
+ */
+const nextReviewer = (tree, intent = 'alpha') => {
+  const dir = `.specs-inferno/intents/${intent}`;
+  return `rev-round-${Number(git(tree, ['rev-list', '--count', 'HEAD', '--', `${dir}/reviews`, `${dir}/review.yaml`])) + 1}`;
+};
+
+/**
  * Record a clean item review for each id through `run.cjs review`, so an integrate --item
  * call meets the review it requires. `runner` is the caller's own CLI driver.
  */
 function reviewed(runner, fixture, tree, ids, files = ['src/a.ts'], intent = 'alpha') {
   for (const id of ids) {
     write(tree, `.specs-inferno/intents/${intent}/reviews/${id}.yaml`, `item: ${id}\nverdict: clean\nfiles: [${files.join(', ')}]\n`);
-    const result = runner(fixture, ['review', '--item', id, '--tree', tree, '--reviewer', 'rev-1']);
+    const result = runner(fixture, ['review', '--item', id, '--tree', tree, '--reviewer', nextReviewer(tree, intent)]);
     assert.equal(result.code, 0, result.out + result.err);
   }
 }
@@ -310,5 +320,6 @@ function markReviewed(state, ids, intent = 'alpha') {
 
 module.exports = {
   CONFIG, INTENT_TREE, LOCK_PATH, STATE, asPrinted, asPrintedByPath, codexStub, git, heldMutate, hostLock, intentReviewed, killedMutate, markReviewed,
+  nextReviewer,
   printed, repo, reviewBefore, reviewed, run, untilMutant, worktree, write,
 };

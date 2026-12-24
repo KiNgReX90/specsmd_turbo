@@ -306,23 +306,23 @@ test("the records of a tree stand in the order they started, each names those be
   const fixture = mutantRepo();
   const tree = fixture.root;
   inCache(t, fixture);
-  const started = async (name, item) => {
+  const started = async (name, fields) => {
     const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "run.cjs"], { stdio: "ignore" });
     t.after(() => child.kill("SIGKILL"));
     await until(() => jobs.alive({ pid: child.pid }), "the process never started");
-    writeFile(path.join(folder(fixture), `review-${name}-job.json`), JSON.stringify({ pid: child.pid, item, started: `at ${name}` }));
+    writeFile(path.join(folder(fixture), `${name}-job.json`), JSON.stringify({ pid: child.pid, started: `at ${name}`, ...fields }));
     // A start time counts in hundredths of a second.
     await new Promise((resolve) => setTimeout(resolve, 50));
     return child.pid;
   };
   const queued = (item) => () => busy.refuseRacing(tree, item);
-  const pids = [await started("item-c", "c"), await started("item-b", "b"), await started("item-a", "a")];
+  const pids = [await started("review-item-c", { item: "c" }), await started("review-item-b", { item: "b" }), await started("review-item-a", { item: "a" })];
   assert.deepEqual(busy.records(tree).map((entry) => [entry.pid, entry.items, entry.ahead.map((one) => one.item)]),
     [[pids[0], ["c"], []], [pids[1], ["b"], ["c"]], [pids[2], ["a"], ["c", "b"]]]);
   assert.deepEqual(busy.running(tree).map(busy.say), [
-    `a record of c (pid ${pids[0]}, started at item-c)`,
-    `a record of b (pid ${pids[1]}, started at item-b), waiting its turn behind the record of item c`,
-    `a record of a (pid ${pids[2]}, started at item-a), waiting its turn behind the records of item c and item b`,
+    `a record of c (pid ${pids[0]}, started at review-item-c)`,
+    `a record of b (pid ${pids[1]}, started at review-item-b), waiting its turn behind the record of item c`,
+    `a record of a (pid ${pids[2]}, started at review-item-a), waiting its turn behind the records of item c and item b`,
   ]);
   assert.throws(queued(), { message: /^a record of item c is .*, with the records of item b and item a behind it; wait for the last: .* --item a --wait / });
   assert.throws(queued("b"), { message: /^a record of item b is .*, waiting its turn behind the record of item c; wait for it: .* --item b --wait / });
@@ -331,8 +331,16 @@ test("the records of a tree stand in the order they started, each names those be
   // A record in the foreground, of any item, is no part of the queue.
   assert.throws(() => busy.refuseBusy(tree, "record"), { code: "TREE_BUSY" });
   assert.equal(handOn(tree, { close: "c" }, { dir: "there", head: "h" }), false, "none of them waits for this process");
-  const intent = await started("intent", undefined);
-  assert.throws(queued("d"), { message: new RegExp(`^a record of the intent review is running in this tree \\(pid ${intent}, started at intent\\); wait for it: `) });
+  // The queue and a step that reads the tree each refuse the other at its start, so neither waits on the other. The
+  // refusal names the step alone: the records ahead are what the new one would wait for.
+  assert.throws(() => busy.begin(tree, "integrate", { items: ["x"] }), { code: "RECORD_RUNNING" });
+  busy.end(tree, "integrate");
+  const reader = await started("integrate-item-x", { step: "integrate", items: ["x"] });
+  assert.throws(() => busy.refuseBusy(tree, "record", "d"), {
+    code: "TREE_BUSY", message: new RegExp(`^an integrate of x \\(pid ${reader}, started at integrate-item-x\\) reads this tree now, .*: wait for it with [^,]* --item x --wait [^,]*, then run this again$`),
+  });
+  const intent = await started("review-intent", {});
+  assert.throws(queued("d"), { message: new RegExp(`^a record of the intent review is running in this tree \\(pid ${intent}, started at review-intent\\); wait for it: `) });
 });
 
 test("a record in its turn is not kept out by those that wait behind it, and leaves its session to the oldest of them", async (t) => {

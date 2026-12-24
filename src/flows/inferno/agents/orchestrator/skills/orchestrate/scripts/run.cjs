@@ -87,6 +87,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs gate [--tree <dir>] [--config <file>] [--force] run the finalize commands without matching proofs
   node run.cjs gate --detach [--tree <dir>]              start the gate and each lane the branch touched (verification.smoke, .windows) and return; 4 queued behind another intent's ticket (merge_slot)
   node run.cjs gate --detach --lanes-only [--since <ref>] [--tree <dir>] start only the lanes the diff since <ref> touched (default the merge base, origin/<base> on the base branch): no fold, no finalize command, no ticket
+  node run.cjs gate --detach --early [--supersede] [--tree <dir>] once every item landed, beside the scan and the intent review: fold the base, run the finalize commands in <tree>.lanes and start each lane the branch touched only when all are green; no ticket and no intent review asked, the gate reuses each proof whose code stands, and gate --wait waits on it; 3 while an item is open
   node run.cjs gate --detach --supersede [--tree <dir>] stop the tree's running lanes a fix touched, prove each stopped by its verification.<lane>.stop, then start the gate: 2 refused or not proven stopped
   node run.cjs gate --detach --lane <name> [--tree <dir>] walk that one lane again, also while the gate job runs, and make gate --wait wait on it: 2 while that lane still runs
   node run.cjs gate --detach --cause "<why>" --by <who> [--tree <dir>] run the gate again on the code a finalize command was red on, with why that red is not the branch's work: ship writes it into the merge commit; refused on any other gate, and past two causes under its name on the base since a "Fixes-intermittent: <name>" commit
@@ -124,6 +125,7 @@ Options
                     integrate: diff the landing from this ref (on the base branch the default is origin/<base>; with neither, every scoped check runs);
                     doubles: on the base branch, count against this ref
   --lanes-only      gate --detach: start only the lanes, for a driver that holds its own slot ticket
+  --early           gate --detach: the gate's own checks before the intent review, in a tree of their own, the lanes after the commands
   --supersede       gate --detach: stop the running lanes the fix touched first, proven by each lane's stop command
   --holder <name>   slot: the holder whose ticket is taken, renewed or released;
                     gate --detach --lanes-only: the ticket a red wait releases (default the one this tree took)
@@ -223,7 +225,7 @@ const OWNING = new Set(['frontier', 'probes', 'verify-item', 'scan', 'review', '
 
 /** Options that take no value. Everything else starting with `--` takes the next argument. */
 const FLAGS = new Set([
-  '--json', '--detach', '--wait', '--force', '--collect', '--accept', '--accept-intermittent', '--take', '--renew', '--release', '--lanes-only', '--supersede',
+  '--json', '--detach', '--wait', '--force', '--collect', '--accept', '--accept-intermittent', '--take', '--renew', '--release', '--lanes-only', '--supersede', '--early',
   '--job',
   '--no-prove',
   '--no-builder',
