@@ -182,6 +182,12 @@ function holds(tree, [mode, id], file, named) {
   return is('file', bytesOf(tree, id)) || is('file', bytesOf(tree, id, ['--filters', `--path=${file}`]));
 }
 
+/** Whether a snapshot that names `file` as `named` holds there what `commit` holds. */
+function heldAt(tree, commit, file, named) {
+  const [mode, , id] = (lib.git(tree, ['ls-tree', commit, '--', file], { tolerate: true }) || '').split(/\s/);
+  return holds(tree, [mode, id], file, named);
+}
+
 /** Each path `to` changed since `from`, with what git holds there on both sides as `[mode, id]`. */
 function changesOf(tree, from, to) {
   const fields = lib.git(tree, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', from, to]).split('\0');
@@ -230,4 +236,4 @@ function foldReader(tree, base) {
   };
 }
 
-module.exports = { baseLines, carried, foldRanges, foldReader, foldedAlone, hunksOf };
+module.exports = { baseLines, carried, foldRanges, foldReader, foldedAlone, heldAt, hunksOf };

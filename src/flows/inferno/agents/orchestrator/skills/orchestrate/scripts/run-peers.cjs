@@ -181,6 +181,12 @@ function histories(tree, own, editable) {
   return lines;
 }
 
+/** Which attempt of a lineage a run was, when it is not the lineage's current record, and its stretch of the tree's sequence. */
+function attemptOf({ peer, member, start, end }) {
+  const attempt = member.dispatchId === peer.dispatchId ? '' : `its attempt ${member.dispatchId}, `;
+  return `(${attempt}seq ${start} to ${end})`;
+}
+
 /**
  * A peer's change must lie inside its own ownership, and outside this item's when it ran beside the
  * item, but where `excused` reads it as a sibling's run after the item (run-attribute.cjs). `own` is
@@ -235,22 +241,27 @@ function layout(tree, own, peers, open, now, editable = []) {
   return { runs, timeline: [...[...snapshots.keys()].sort((left, right) => left - right).map((seq) => snapshots.get(seq)), now] };
 }
 
+/** The peer runs across the stretch between two neighbouring snapshots that claim `file`. A frozen claim yields to a path the item claims. */
+function runsAcross(runs, before, after, file, claimed) {
+  return runs.filter((entry) => entry.start <= before.seq && after.seq <= entry.end && entry.claims.has(file) &&
+    !(claimed && entry.claims.frozen));
+}
+
 /**
  * The peer run a change of `file` between two neighbouring snapshots is read as: one that ran
- * across that stretch and claims the path, a run that overlaps the item there before one beside
- * it, and that before one after it. A frozen claim yields to a path the item claims.
+ * across that stretch and claims the path, an overlap that `excused` does not explain before a run
+ * beside the item, and that before one after it.
  */
-function runAt(runs, before, after, file, claimed) {
-  const across = runs.filter((entry) => entry.start <= before.seq && after.seq <= entry.end && entry.claims.has(file) &&
-    !(claimed && entry.claims.frozen));
-  return across.find((entry) => entry.overlaps(file)) || across.find((entry) => entry.beside) || across[0];
+function runAt(runs, before, after, file, claimed, excused) {
+  const across = runsAcross(runs, before, after, file, claimed);
+  return across.find((entry) => entry.overlaps(file) && !excused(entry, file)) || across.find((entry) => entry.beside) || across[0];
 }
 
 /**
  * The paths that nobody's changes since the item's first baseline leave on other bytes. `now`
  * is the tree as verify-item reads it, and `folded` tells whether a fold of the base made a change.
  * `peers` are accepted records, `open` the records still running beside the item, and `excused`
- * the overlaps a sibling's commit explains.
+ * the overlaps a sibling's commit explains (run-attribute.cjs).
  */
 function unexplainedChanges(tree, own, editable, peers, now, folded, open, excused) {
   const { runs, timeline } = layout(tree, own, peers, open, now, editable);
@@ -269,7 +280,7 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
         close(file);
         continue;
       }
-      const run = runAt(runs, before, after, file, claimed);
+      const run = runAt(runs, before, after, file, claimed, excused);
       if (run) checkPeerChange(tree, own, run, file, excused);
       if (run || claimed) {
         close(file);
@@ -287,20 +298,21 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
 /**
  * The record of the dispatch that stands in the way of the item owning `file`, the check
  * verify-item runs once the item claims it: an open one whose frozen ownership covers the path,
- * or one whose change to it lies in a stretch it ran beside the item, as `{ record, open }`, `open`
- * telling the first from the second. Null when no dispatch stands in the way.
+ * or one whose change to it lies in a stretch it ran beside the item and that `excused` does not
+ * explain, as `{ record, open, run }`, `open` telling the first from the second and `run` naming the
+ * attempt that changed it. Null when no dispatch stands in the way.
  */
-function besideAt(tree, own, file, peers, open, now) {
+function besideAt(tree, own, file, peers, open, now, excused) {
   const holder = open.find((record) => !own.ids.has(record.dispatchId) && lib.ownedBy(file, record.assignment.ownership.editable, tree));
   if (holder) return { record: holder, open: true };
   const { runs, timeline } = layout(tree, own, peers, open, now);
   for (let index = 1; index < timeline.length; index += 1) {
     const [before, after] = [timeline[index - 1], timeline[index]];
     if (!dispatch.snapshotDelta(before, after, true).includes(file)) continue;
-    const run = runAt(runs, before, after, file, true);
-    if (run && run.beside) return { record: run.peer, open: false };
+    const run = runsAcross(runs, before, after, file, true).find((entry) => entry.beside && !excused(entry));
+    if (run) return { record: run.peer, open: false, run };
   }
   return null;
 }
 
-module.exports = { besideAt, firstShared, joinCall, ownershipOverlaps, unexplainedChanges };
+module.exports = { attemptOf, besideAt, firstShared, joinCall, ownershipOverlaps, unexplainedChanges };

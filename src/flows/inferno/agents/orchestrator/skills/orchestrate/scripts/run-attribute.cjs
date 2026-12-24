@@ -15,7 +15,7 @@ const dispatch = require('./run-dispatch.cjs');
 const { foldReader, foldedAlone } = require('./run-fold.cjs');
 const { grantedPaths } = require('./run-grant.cjs');
 const { ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
-const { siblingCommits, siblingLines } = require('./run-sibling.cjs');
+const { integratedBefore, siblingCommits, siblingLines } = require('./run-sibling.cjs');
 
 const { RunError } = lib;
 const refuse = dispatch.refuse;
@@ -66,7 +66,8 @@ function newlyHidden(tree, before, now) {
  * are the records still running beside the item, each claiming what its frozen ownership covers.
  * A path the orchestrator granted the dispatch (run-grant.cjs) is the item's as if its spec listed
  * it. Accepted bytes a sibling's commits changed since (run-sibling.cjs) are that sibling's,
- * `siblings` names those commits, and the sibling's run after the accept is no overlap at that path.
+ * `siblings` names those commits, and the sibling's run after the accept is no overlap at that
+ * path. Nor is a run integrated before the item took the path (`integratedBefore` there).
  */
 function verifyDispatch(tree, record, specEditable, options = {}) {
   dispatch.validateDispatch(tree, record);
@@ -96,9 +97,10 @@ function verifyDispatch(tree, record, specEditable, options = {}) {
   }
   const after = (run, file) => run.start > record.acceptedSnapshot.seq &&
     siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)));
+  const excused = (run, file) => after(run, file) || integratedBefore(tree, own, run, file);
   const folded = foldReader(tree, options.base);
   const peers = options.peers || dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
-  const flagged = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], after);
+  const flagged = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], excused);
   const owned = (file) => lib.ownedBy(file, editable, tree) && lib.ownedBy(file, record.assignment.ownership.editable, tree);
   const outside = own.claimed.filter((file) => !owned(file));
   const unreported = [];

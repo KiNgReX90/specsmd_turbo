@@ -26,7 +26,7 @@ const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { foldRanges } = require('./run-fold.cjs');
+const { foldRanges, heldAt } = require('./run-fold.cjs');
 const { grantedPaths } = require('./run-grant.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { itemReviewCall } = require('./run-call.cjs');
@@ -131,4 +131,25 @@ function otherItemCommit(tree, id, from, files) {
   return null;
 }
 
-module.exports = { otherItemCommit, siblingCommits, siblingLines };
+/**
+ * Whether `run`, a peer's run that changed `file`, was integrated before the item took the path, so
+ * its change is not one made beside the item. The run ended before the first attempt of `own` that
+ * owns or claims the path began (`taking`, the attempt a grant goes on, when none does yet), and
+ * that attempt's baseline holds the sibling's change: a commit made since the run and the item
+ * began changed the path and names an item of the run in its trailers, and the baseline holds the
+ * path as its commit does. A change nobody has committed stays beside the item, so an item's commit
+ * never carries a sibling's bytes.
+ */
+function integratedBefore(tree, own, run, file, taking = null) {
+  const claims = ({ phase, completion }) => phase === 'accepted' && [...completion.filesModified, ...(completion.carried || [])].includes(file);
+  const takes = own.members.filter((entry) => entry === taking || claims(entry) || lib.ownedBy(file, entry.assignment.ownership.editable, tree))
+    .map((entry) => entry.beforeSnapshot);
+  if (takes.length === 0) return false;
+  const first = takes.reduce((left, right) => (right.seq < left.seq ? right : left));
+  if (run.end >= first.seq || !heldAt(tree, first.head_sha, file, dispatch.identity(first, file))) return false;
+  const since = [own.before, run.member.beforeSnapshot].map((snapshot) => `^${snapshot.head_sha}`);
+  return lib.gitLines(tree, ['--literal-pathspecs', 'rev-list', first.head_sha, ...since, '--', file])
+    .some((commit) => trailerItems(tree, commit).some((id) => dispatch.itemsOf(run.peer).includes(id)));
+}
+
+module.exports = { integratedBefore, otherItemCommit, siblingCommits, siblingLines };
