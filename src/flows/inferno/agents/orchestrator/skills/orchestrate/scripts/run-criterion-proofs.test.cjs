@@ -106,7 +106,7 @@ test("4. a mark added after the first review beside other work is late; in a com
   const refused = intentReview(late.fixture, late.tree, reviewed(external(lateWalk)));
 
   assert.equal(refused.code, 2, shown(refused));
-  assert.ok(refused.err.includes(`${OWES} "${EXTERNAL}" (its proof mark came after the item's first review, outside a commit of its spec alone).`),
+  assert.ok(refused.err.includes(`${OWES} "${EXTERNAL}" (its proof mark came after the item's first review, outside a commit of its intent's specs alone).`),
     shown(refused));
 
   const alone = planned(UNMARKED);

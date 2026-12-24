@@ -20,11 +20,13 @@
  *
  * A criterion whose line ends in a gate mark, `(gate: <name>)`, owes neither: the gate proves it
  * (run-criterion-marks.cjs). It keeps its number, so every recorded mutant names what it named,
- * unless its mark came after the item's first review outside a commit of its spec alone, or names
+ * unless its mark came after the item's first review outside a commit of its intent's specs alone, or names
  * a command or lane the config the call runs with does not hold (`gateHeld`), or an integrate
  * command with no green proof for the tree (`markGap`). The plan lint holds an open item's marks to
  * the config; this holds every mark that counts, a completed item's too, so a mark added to it later
- * in a commit of its spec alone counts only when the gate, or integrate, runs what it names.
+ * in a commit of its intent's specs alone counts only when the gate, or integrate, runs what it names.
+ * A criterion struck in place, `~~<text>~~`, as when a later item removed what it asks for, is owed
+ * like any other until its line ends in such a mark, and its owed line says so.
  *
  * A criterion whose line ends in a proof mark, `(proof: external)` or `(proof: code)`, not late, is
  * held as well by an entry of the intent review's `criteria` of that proof that names it with no
@@ -185,7 +187,7 @@ function names(mutant, item, index, own) {
   return Boolean(number) && Number(number[1]) === index + 1;
 }
 
-const LATE = (kind) => ` (its ${kind} mark came after the item's first review, outside a commit of its spec alone)`;
+const LATE = (kind) => ` (its ${kind} mark came after the item's first review, outside a commit of its intent's specs alone)`;
 const RECORD = {
   code: (name) => ` (its line ends in (proof: code): record ${name} under criteria with proof: code and where, ` +
     'a check the record runs green on the tree)',
@@ -193,9 +195,11 @@ const RECORD = {
     "a file under the intent's evidence folder, at, the commit it was taken on, and where, a check of that file the record runs green)",
 };
 const UNHELD = (name) => ` (its gate mark names ${name}, which the config's verification block does not hold: ` +
-  'correct the mark in a commit of its spec alone, or prove the criterion)';
+  "correct the mark in a commit of its intent's specs alone, or prove the criterion)";
 const UNREAD = (kind) => ` (its line holds a ${kind} mark that does not end it: end the line on the mark` +
-  `${kind === 'proof' ? ', (proof: external) or (proof: code),' : ''} in a commit of its spec alone)`;
+  `${kind === 'proof' ? ', (proof: external) or (proof: code),' : ''} in a commit of its intent's specs alone)`;
+const STRUCK = ' (struck: end its line with the gate mark of the command that runs the pin that holds its absence, ' +
+  "in a commit of its intent's specs alone, or prove it)";
 const UNPROVEN = (name, call, under) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree under ${under}: ` +
   `run ${call} to prove it, or prove the criterion)`;
 
@@ -230,7 +234,9 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
       if (unheld(index)) return UNHELD(gateMark(item.criteria[index]));
       if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate, item.under);
       if (kind(index) !== null) return marked(index);
-      return unread(item.criteria[index]).slice(0, 1).map(UNREAD).join('');
+      const [missed] = unread(item.criteria[index]);
+      if (missed) return UNREAD(missed);
+      return item.criteria[index].startsWith('~~') ? STRUCK : '';
     };
     // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged.
     const asked = (index) => item.tested || (item.unread || []).some((entry) => names(entry, item, index, true)) ||

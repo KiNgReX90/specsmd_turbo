@@ -1,10 +1,11 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const fs = require("node:fs");
 const path = require("node:path");
 
 const { REVIEW, itemReview, runs } = require("./run-review-mutants-fixture.cjs");
 const { CONFIG, git, run, write } = require("./review-fixture.cjs");
-const { GATE, MARKED, SPEC, aOne, intentReview, itemReviewed, lint, planned, shown } = require("./run-criterion-marks-fixture.cjs");
+const { ARCHIVED_SPEC, GATE, MARKED, SPEC, aOne, archived, intentReview, itemReviewed, lint, planned, shown } = require("./run-criterion-marks-fixture.cjs");
 const { itemProofs, mutantGaps } = require("./run-mutant-coverage.cjs");
 const { gateCommand, gateHeld, gateMark } = require("./run-criterion-marks.cjs");
 const { tempDir } = require("./test-temp.cjs");
@@ -12,7 +13,7 @@ const { tempDir } = require("./test-temp.cjs");
 // A criterion no mutant can turn red carries a gate mark on its own line, `(gate: <name>)`: the
 // command of verification.finalize or the lane the gate proves it with. It owes no mutant, it
 // keeps its number, and the plan lint holds the name to the config. A mark the item's review
-// did not see when it was planned counts only from a commit of its spec alone.
+// did not see when it was planned counts only from a commit of its intent's specs alone.
 
 test("a criterion marked with a gate command owes no mutant, and one the config does not hold is refused by the plan lint", () => {
   const { fixture, tree } = planned();
@@ -60,7 +61,7 @@ test("a mark added after the item's review in a commit that is not its spec's al
 
   assert.equal(result.code, 2, shown(result));
   assert.match(result.err, new RegExp("a-one owes a caught mutant or a checked pin for criteria 2 \"the size cap holds on every file \\(gate: echo gate ran\\)\" " +
-    "\\(its gate mark came after the item's first review, outside a commit of its spec alone\\)\\."));
+    "\\(its gate mark came after the item's first review, outside a commit of its intent's specs alone\\)\\."));
 });
 
 test("a mark the orchestrator adds after the item's review in a commit of its spec alone counts", () => {
@@ -74,6 +75,60 @@ test("a mark the orchestrator adds after the item's review in a commit of its sp
   assert.equal(result.code, 0, shown(result));
 });
 
+const TWO_SPEC = SPEC.replace("a-one.md", "a-two.md");
+const TWO_REVIEW = REVIEW.replace("a-one.yaml", "a-two.yaml");
+const NOTES = "the notes read docs (`docs/b.md`)";
+
+/** a-one and a-two reviewed, then one criterion of each marked in one commit, beside the files of `beside`. */
+function markedTogether(beside = {}) {
+  const { fixture, tree } = planned("the size cap holds on every file (`scripts/size.sh`)");
+  itemReviewed(fixture, tree);
+  write(tree, TWO_REVIEW, "item: a-two\nverdict: clean\nfiles: [docs/b.md]\n");
+  write(tree, ".specs-inferno/intents/beta/work-items/a-one.md", aOne("the size cap holds on every file (`scripts/size.sh`)"));
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "a-two reviewed"]);
+  write(tree, SPEC, aOne());
+  write(tree, TWO_SPEC, fs.readFileSync(path.join(tree, TWO_SPEC), "utf8").replace(NOTES, `${NOTES} (gate: ${GATE})`));
+  for (const [rel, body] of Object.entries(beside)) write(tree, rel, body);
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "one removal ends a criterion of each"]);
+  return tree;
+}
+
+const lateOf = (tree) => itemProofs(tree, "alpha", ["a-one", "a-two"]).map((proof) => proof.late);
+
+test("marks one commit adds to several specs of its intent and to nothing else all count, after the archive too", () => {
+  const tree = markedTogether();
+  assert.equal(git(tree, ["show", "--name-only", "--format=", "HEAD"]).split("\n").filter(Boolean).length, 2);
+  assert.deepEqual(lateOf(tree), [[], []]);
+  archived(tree);
+  assert.deepEqual(lateOf(tree), [[], []]);
+});
+
+test("marks one commit adds to several archived specs of its intent alone all count", () => {
+  const { fixture, tree } = planned("the size cap holds on every file (`scripts/size.sh`)");
+  itemReviewed(fixture, tree);
+  write(tree, TWO_REVIEW, "item: a-two\nverdict: clean\nfiles: [docs/b.md]\n");
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "a-two reviewed"]);
+  archived(tree);
+  const two = ARCHIVED_SPEC.replace("a-one.md", "a-two.md");
+  write(tree, ARCHIVED_SPEC, aOne());
+  write(tree, two, fs.readFileSync(path.join(tree, two), "utf8").replace(NOTES, `${NOTES} (gate: ${GATE})`));
+  git(tree, ["commit", "-qam", "one removal ends a criterion of each"]);
+  assert.deepEqual(lateOf(tree), [[], []]);
+});
+
+for (const [what, rel] of [
+  ["a review file", TWO_REVIEW], ["a source file", "src/a.ts"], ["the intent's brief", ".specs-inferno/intents/alpha/brief.md"],
+  ["a spec of another intent", ".specs-inferno/intents/beta/work-items/a-one.md"], ["a file of the spec folder that is no spec", SPEC.replace(".md", ".yaml")],
+]) {
+  test(`marks one commit adds to several specs beside ${what} are all late`, () => {
+    const body = rel === TWO_REVIEW ? "item: a-two\nverdict: clean\nfiles: [docs/b.md, src/b.ts]\n" : "moved: too\n";
+    assert.deepEqual(lateOf(markedTogether({ [rel]: body })), [[1], [0]]);
+  });
+}
+
 test("a mark that arrives in the commit that first records the item's review counts for nothing", () => {
   const { tree } = planned("the size cap holds on every file (`scripts/size.sh`)");
   write(tree, SPEC, aOne());
@@ -85,7 +140,7 @@ test("a mark that arrives in the commit that first records the item's review cou
 
   assert.deepEqual(proofs[0].late, [1]);
   assert.deepEqual(mutantGaps(proofs, [{ criterion: "a-one:1", caught: "yes" }, { criterion: "a-one:3", caught: "yes" }]), [
-    `a-one owes a caught mutant or a checked pin for criteria 2 "${MARKED}" (its gate mark came after the item's first review, outside a commit of its spec alone)`,
+    `a-one owes a caught mutant or a checked pin for criteria 2 "${MARKED}" (its gate mark came after the item's first review, outside a commit of its intent's specs alone)`,
   ]);
   write(tree, REVIEW, itemReview("", "fix"));
   git(tree, ["commit", "-qam", "a later review"]);

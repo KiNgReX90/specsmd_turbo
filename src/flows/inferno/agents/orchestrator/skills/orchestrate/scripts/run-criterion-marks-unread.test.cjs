@@ -89,10 +89,10 @@ test("the owed line of a criterion past the lint says which mark was not read, a
 
   assert.equal(refused.code, 2, shown(refused));
   assert.ok(refused.err.includes(`criteria 2 "${MARKED}, on every platform" (its line holds a gate mark that does not end it: ` +
-    "end the line on the mark in a commit of its spec alone)."), shown(refused));
+    "end the line on the mark in a commit of its intent's specs alone)."), shown(refused));
 
   const owed = (text, extra = {}) => mutantGaps([{ id: "a-one", tested: true, criteria: [text], mutants: [], pins: [], ...extra }], []);
   assert.deepEqual(owed("prints 0 (proof: walk)"), ['a-one owes a caught mutant or a checked pin for criteria 1 "prints 0 (proof: walk)" ' +
-    "(its line holds a proof mark that does not end it: end the line on the mark, (proof: external) or (proof: code), in a commit of its spec alone)"]);
+    "(its line holds a proof mark that does not end it: end the line on the mark, (proof: external) or (proof: code), in a commit of its intent's specs alone)"]);
   assert.deepEqual(owed("prints 0"), ['a-one owes a caught mutant or a checked pin for criteria 1 "prints 0"']);
 });

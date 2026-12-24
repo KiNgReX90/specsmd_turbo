@@ -19,7 +19,7 @@ const { itemProofs, mutantGaps } = require("./run-mutant-coverage.cjs");
 const caught = [{ criterion: "a-one:1", caught: "yes" }, { criterion: "a-one:3", caught: "yes" }];
 const late = (tree) => itemProofs(tree, "alpha", ["a-one"])[0].late;
 const LATE = `a-one owes a caught mutant or a checked pin for criteria 2 "${MARKED}" ` +
-  "(its gate mark came after the item's first review, outside a commit of its spec alone)";
+  "(its gate mark came after the item's first review, outside a commit of its intent's specs alone)";
 
 test("a mark the plan held from its first commit still counts once the archive moved the spec and ticked it", () => {
   const { fixture, tree } = planned();

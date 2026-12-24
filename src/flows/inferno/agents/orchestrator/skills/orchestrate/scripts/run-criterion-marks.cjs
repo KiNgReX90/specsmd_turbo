@@ -27,9 +27,10 @@
  * save on the base branch, where a base-scoped command's proof binds HEAD (run-proofs.cjs).
  *
  * The reviewer never adds a mark: a criterion that turns out unreachable goes to the
- * orchestrator, which amends the spec in one commit that changes that spec alone. So once the
- * item's first review is committed, a mark counts only when the commit that last changed its
- * criterion's text came before that review, or changed nothing but the spec. A mark that is not
+ * orchestrator, which amends the spec in one commit that changes work item specs of its intent
+ * alone: one removal may end criteria of several items, and one commit then marks them all. So
+ * once the item's first review is committed, a mark counts only when the commit that last changed
+ * its criterion's text came before that review, or changed nothing but such specs. A mark that is not
  * committed, or that came with the review or beside other work, counts for nothing. The whole
  * criterion, not the mark alone, is what is looked for: two criteria may carry the same mark.
  *
@@ -181,13 +182,14 @@ function lastChange({ commits, at }, text) {
   return commits.find((commit) => times(commit) !== times(`${commit}^`)) || null;
 }
 
-/** Whether a marked criterion's text came before the review, or in a commit that changed its spec alone. */
+/** Whether a marked criterion's text came before the review, or in a commit that changed work item specs of its intent alone. */
 function planned(tree, specs, past, text, review) {
   const commit = lastChange(past, text);
   if (!commit) return false;
   if (commit !== review && lib.git(tree, ['merge-base', '--is-ancestor', commit, review], { tolerate: true }) !== null) return true;
   const changed = lib.gitLines(tree, ['show', '--no-renames', '--name-only', '--format=', commit]);
-  return changed.every((file) => specs.includes(file));
+  const folders = specs.map((spec) => path.posix.dirname(spec));
+  return changed.every((file) => file.endsWith('.md') && folders.includes(path.posix.dirname(file)));
 }
 
 /**
