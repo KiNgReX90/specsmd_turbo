@@ -162,6 +162,35 @@ test('whether a review still stands is asked with the config the frontier was gi
   assert.match(h.at('frontier', 'alpha', '--config', config).out, /^built a-one owes its integrate$/m);
 });
 
+/** a-one built, committed and reviewed clean over src/a.ts, in a plan whose base is `release`. */
+function reviewedOnRelease() {
+  const h = plan({ state: STATE.replace('base_branch: main', 'base_branch: release') });
+  git(h.fixture.root, ['branch', 'release', 'main']);
+  const id = h.sent('a-one');
+  write(h.tree, 'src/a.ts', 'export const a = 2;\n');
+  h.accept(id, 'src/a.ts');
+  commit(h, 'a-one built');
+  reviewed(run, h.fixture, h.tree, ['a-one']);
+  assert.equal(h.line('a-one'), 'built a-one owes its integrate');
+  return h;
+}
+
+test('a late commit of the item in a sibling\'s file owes its review record again', () => {
+  const h = reviewedOnRelease();
+  write(h.tree, 'docs/b.md', 'a late change of a-one\n');
+  git(h.tree, ['commit', '-qam', 'late', '-m', 'Item: a-one']);
+  assert.equal(h.line('a-one'), 'built a-one owes its review record');
+});
+
+test('a reviewed item whose base no ref holds owes its review record, and the review step names the base to fetch', () => {
+  const h = reviewedOnRelease();
+  git(h.fixture.root, ['branch', '-D', 'release']);
+  assert.equal(h.line('a-one'), 'built a-one owes its review record');
+  const review = h.at('review', '--item', 'a-one');
+  assert.equal(review.code, 2, shown(review));
+  assert.match(review.err, /NO_MERGE_BASE.*fetch release/);
+});
+
 test('an item whose files a builder holds is serialized beside it and never in dispatch, wherever it stands in the plan', () => {
   const h = plan({ first: { 'a-three': 'src/a.ts' } });
   h.sent('a-one');

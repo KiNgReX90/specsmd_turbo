@@ -19,15 +19,15 @@ const LENSES = ['specsmd-inferno-reviewer', 'specsmd-inferno-reviewer-quality'];
 const field = (h, key) => new RegExp(`${key}: (\\S+)`).exec(ledger(h.tree))[1];
 const verify = (h) => assert.equal(h.at(['verify-item', 'a-one']).code, 0);
 
-/** One builder's turn on a-one: logged, its grants, written, accepted and committed under a-one's trailer. */
-function turn(h, files, granted = [], why = []) {
+/** One builder's turn on a-one: logged, its grants, written, accepted and committed, under a-one's trailer unless `message` says otherwise. */
+function turn(h, files, granted = [], why = [], message = 'a turn\n\nItem: a-one') {
   const id = JSON.parse(h.at(['dispatch-log', 'alpha', '--item', 'a-one', '--tier', 'cheap', '--agent', 'b', ...why, '--json']).out).dispatch_id;
   for (const file of granted) assert.equal(h.at(['grant', id, '--path', file]).code, 0);
   for (const [file, body] of Object.entries(files)) write(h.tree, file, body);
   const accepted = h.at(['accept-dispatch', id, '--changed-paths', JSON.stringify(Object.keys(files))]);
   assert.equal(accepted.code, 0, shown(accepted));
   git(h.tree, ['add', '-A']);
-  git(h.tree, ['commit', '-qm', 'a turn\n\nItem: a-one']);
+  git(h.tree, ['commit', '-qm', message]);
 }
 
 function recorded(h, contract, quality = QCLEAN) {
@@ -72,6 +72,12 @@ test('a granted file committed after a clean review owes the delta, and a clean 
   const again = recorded(h, CLEAN.replace('files: [src/a.ts]', read), QCLEAN.replace('files: [src/a.ts]', read));
   assert.equal(again.code, 0, shown(again));
   assert.equal(h.at(['integrate', '--item', 'a-one']).code, 0);
+});
+
+test('a granted file committed with no item trailer after a clean review owes the delta by the claim its dispatch signed', () => {
+  const h = clean();
+  turn(h, { [GUARD]: 'export const guard = 1;\n' }, [GUARD], [], 'a turn');
+  owes(h, GUARD);
 });
 
 test('a file the spec owns that the item first changes after its clean review owes the delta', () => {

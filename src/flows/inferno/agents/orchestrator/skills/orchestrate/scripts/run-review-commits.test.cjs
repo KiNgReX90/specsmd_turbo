@@ -88,7 +88,7 @@ test('a correction of the item in a sibling\'s file is read by its next review',
   assert.deepEqual(sent(f, 'b').paths, ['b.cjs', 'a.cjs']);
 });
 
-test('a late commit of the item in a sibling\'s file owes the delta at the review step, at the landing and in the frontier alike', (t) => {
+test('a late commit of the item in a sibling\'s file owes the delta at the review step and at the landing alike', (t) => {
   const f = pair(t);
   batch(f, ['b.cjs'], () => commit(f, { 'b.cjs': 'the work of b\n' }, 'b'));
   sent(f, 'b');
@@ -101,7 +101,6 @@ test('a late commit of the item in a sibling\'s file owes the delta at the revie
   const landing = f.human('integrate', '--item', 'b', '--tree', f.root);
   assert.equal(landing.code, 3, landing.out);
   assert.match(landing.out, /ITEM_REVIEW_OWED.* b: a\.cjs changed since its review, which does not list it, run /);
-  assert.match(f.human('frontier', 'alpha', '--tree', f.root).out, /^built b owes its review record$/m);
 });
 
 test('a move names both its paths, and a file the range no longer holds a change of is not named', (t) => {
