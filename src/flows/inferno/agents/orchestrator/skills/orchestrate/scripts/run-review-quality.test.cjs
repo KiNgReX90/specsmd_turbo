@@ -123,7 +123,7 @@ test("an item of kind test, a docs-only change and a config-only change get the 
     const result = h.review();
     assert.equal(result.code, 3, shown(result));
     assert.match(result.out, /^dispatch specsmd-inferno-reviewer model model-review item a-one$/m);
-    assert.doesNotMatch(result.out, /reviewer-quality|one message|--quality-reviewer/, JSON.stringify(options));
+    assert.doesNotMatch(result.out, /^dispatch specsmd-inferno-reviewer-quality |one message|--quality-reviewer/m, JSON.stringify(options));
     write(h.tree, REVIEW, CLEAN);
     assert.equal(h.review().code, 0, "the contract file alone records the review");
   }

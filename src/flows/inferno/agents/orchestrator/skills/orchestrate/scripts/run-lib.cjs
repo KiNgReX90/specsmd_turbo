@@ -31,14 +31,17 @@ const { validateWiring } = require('./run-wiring.cjs');
 // git
 // ---------------------------------------------------------------------------
 
+/** Node cuts a read at 1 MiB unless told otherwise, and a listing of a whole tree grows past that. */
+const GIT_OUTPUT_CAP = 256 * 1024 * 1024;
+
 function git(cwd, args, options = {}) {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
-  if (result.status !== 0) {
-    if (options.tolerate) return null;
-    throw new RunError(
-      `git ${args.join(' ')} failed in ${cwd}: ${(result.stderr || '').trim().split('\n')[0]}`,
-      'GIT'
-    );
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: options.maxBuffer || GIT_OUTPUT_CAP });
+  // A read past the cap is never git's answer, even where git itself exited 0, so no caller may tolerate it.
+  const cut = result.error && result.error.code === 'ENOBUFS' ? 'ENOBUFS' : '';
+  if (cut || result.status !== 0) {
+    if (options.tolerate && !cut) return null;
+    const why = cut || (result.stderr || '').trim().split('\n')[0] || result.signal || '';
+    throw new RunError(`git ${args.join(' ')} failed in ${cwd}: ${why}`, 'GIT');
   }
   return (result.stdout || '').trim();
 }
