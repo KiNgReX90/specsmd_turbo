@@ -1,6 +1,6 @@
 # Handoff: a check mutant and a diagnosis probe run on the session's own machine, and no host key sends them where the host's tests run, so a session hosted where heavy work must not run would run a heavy check or a browser probe there
 
-Row 0bl. Read on the first host on 2026-11-24 in the build installed there, `a8873ebb`, which the tip holds unchanged, while it set up its first session hosted on Alpha, a machine where builds and tests must not run. No run has met it yet: that session starts at or after 2026-11-24 23:00Z.
+Row 0bl. Read on the first host on 2026-11-24 in the build installed there, `a8873ebb`, which the branch's tip `1eb4a145` holds unchanged in these files, while it set up its first session hosted on Alpha, a machine where builds and tests must not run. No run has met it yet: that session starts at or after 2026-11-24 23:00Z.
 
 ## What is wrong
 
@@ -19,9 +19,31 @@ Row 0bl. Read on the first host on 2026-11-24 in the build installed there, `a88
 
 ## How to fix
 
-1. **A check mutant is placed as a test mutant is.** With the host's `mutate.run` set and `verification.refused_exit` declared, a `check: true` entry and its run on the tree as it is go through `mutate.run`, and through `mutate.session` when its `match` reaches the placed command, as a test does (`S/run-mutate-session.cjs:67-78`, `:130`). Its verdict stays its exit code: green on the tree and red on the mutant reads caught, green on the mutant a survivor. A refusal read through `S/run-check-refused.cjs` reads no verdict, so the wrapper can never pass for the check's own red. Without `refused_exit` the flow cannot tell a refusal from the check's red, so the check stays in place, bare, as today. `placed` stops marking a check written through the wrapper as WRAPPED when `refused_exit` is declared.
-2. **A diagnosis probe is placed as an item's check is.** `measure` with `cap: false` runs the probe through `wrapperOf(config.verification)` and `commandOf`, as `S/run-item-check.cjs:46` and `:57` do, reads a refusal as never answered, and matches `shows` against the wrapped run's output. A `probes:` measurement, a grep or a count under its 60 s cap, stays in place.
-3. **The tests.** In `S/run-mutate-check.test.cjs`: with `mutate.run` and `refused_exit` in the fixture config, a check entry runs through the run template (its log carries the template's marker), reads caught on a green tree and a red mutant, and reads no verdict on the refusal exit; without `refused_exit` it runs in place as today. In `S/run-probes-exit.test.cjs`: with `verification.run` set, a diagnosis probe runs through it and its `shows` line is read from the wrapped output, a refusal reads never answered, and a `probes:` measurement still runs in place under its cap.
+1. **The host names which checks go to its test machine.** An entry of `mutate.checks` may read `{match, exit: true}` in place of `{match, finding}`. A `check: true` entry whose test `match` reaches goes through `mutate.run`, and through `mutate.session` when its `match` reaches the placed command, and its verdict stays its exit code. Every other check stays in place, bare, as today. `exit: true` without `mutate.run`, or beside `finding` in one entry, is refused as `BAD_CONFIG`. The keys are read and refused in `validateHost` and `hostOf` (`S/run-mutate-host.cjs:76-92`, `:106-110`), and `verdictOf` must not read `finding` of an entry that has none (`S/run-mutate-verdict.cjs:211-212`).
+   A check or a diagnosis probe that ran in place for over 60 s, the cap a `probes:` entry has (`S/run-probes.cjs`, `TIMEOUT_SECONDS`), prints one line: `ran <n> s on this machine: name it under mutate.checks with exit: true`, with the command before it. One line for each distinct check, whatever the number of its runs. A check's line goes with the batch's `notes`. A record drops those today: `runEntries` hands on `notices(payload)` alone (`S/run-mutant-runs.cjs:228`), so it takes the `notes` in as well. A probe's line needs a way out of `replayErrors`, which returns errors alone today, and it is no error.
+2. **The check's own exit is read from a line the check's shell prints, never from the wrapper's exit.** The placed command is the check in a subshell, then one line with a word made for this run and the exit: `( <check>` newline `); code=$?; echo "inferno-check <word> $code"; exit $code`. The word is drawn per run, so no text in the tree can hold it. A log without that line has no verdict and its entry carries `unrun: true` (row 0bx), for the run on the tree as it is and for the mutant. Without this any failure of the wrapper reads as caught: rsync ends 2, ssh ends 255, and neither prints the refusal line. A kill and a refusal are still read first (row 0dw).
+3. **`placed` stops marking such a check as WRAPPED only when it writes the wrapper itself.** A check the reviewer wrote through the wrapper by hand has no such line, so it stays refused. A check that starts a test runner stays refused too (row 0dg).
+4. **A diagnosis probe goes the same way.** `measure` with `cap: false` places a probe that an `exit: true` entry matches through `wrapperOf(config.verification)` and `commandOf`, as `S/run-item-check.cjs:46` and `:57` do. Without `verification.run` it goes through `mutate.run`, which an `exit: true` entry always has beside it, so a matched probe never falls back to the session's machine unseen. `compare` asks for the printed text to equal `shows` exactly (`S/run-probes.cjs:133`), and a wrapper prints lines of its own, so the probe's text is what stands between a first and a last line with the run's word. Without the last line the probe never answered. `replayErrors` and `replayDiagnosis` get no config today: `S/run-frontier.cjs:184` hands it on. A `probes:` measurement, a grep or a count under its 60 s cap, stays in place.
+5. **Document the form** in `src/flows/inferno/agents/orchestrator/config.example.yaml`, beside `mutate.checks`.
+
+**Order.** After rows 0du, 0ds, 0dw, 0bx, 0dr and 0dg. The first four decide what a kill, a refusal and a run that never started read. Nothing of this row was tried.
+
+## Tests
+
+In `S/run-mutate-check.test.cjs`, with `mutate.run` and an `exit: true` entry in the fixture config:
+
+- the check runs through the template, reads caught on a green tree and a red mutant, and reads survived on a green mutant,
+- a wrapper that ends 2 or 255 before the check ran, without the refusal line, reads no verdict and stays owed,
+- a wrapper that refuses reads no verdict,
+- a check no entry matches runs in place, so the case "a check runs as written in the tree, never through mutate.run" stays green as it is,
+- an entry with `exit: true` and no `mutate.run` is `BAD_CONFIG`, and so is one with `exit: true` and `finding`,
+- a check in place that takes over the limit prints the line once, and one under it prints none. The test sets the limit low, it does not wait a minute.
+
+In `S/run-probes-exit.test.cjs`: a matched diagnosis probe whose wrapper prints lines of its own still equals its `shows`, one whose wrapper fails reads never answered, and a `probes:` measurement runs in place under its cap. A matched probe on a host with `mutate.run` and no `verification.run` goes through `mutate.run`. A probe in place over the limit prints the line, and the item is dispatched all the same.
+
+## Why only the checks the host names
+
+Decided by the oracle on 2026-12-24. The place changes the load, not how a verdict is read. On the host's main, 211 recorded check mutants split roughly into 139 greps, counts and awk lines, 40 node scripts and 32 that name npm or a runner. Each grep would take a turn in the machine's line. 23 of the 211 read git state, which on another machine is that machine's. A heavy check the host forgot runs on the session's machine, as today, and the printed line of point 1 names it. Row 0dg refuses the test runners among them.
 
 ## Until it is built
 

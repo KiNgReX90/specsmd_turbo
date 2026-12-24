@@ -20,7 +20,7 @@ Row 0bc. Found on the first host on 2026-11-21, when its lead asked whether fini
 ## How to fix
 
 1. **The gate's base reaches the review.** `gateRefusal`, `intentReviewState`, `reviewCurrent`, `outsideHashes` and `foldBound` take the base the caller folded, and fall back to `resolveBase(config)` only without one. `gateNow` and `gateDetach` pass the `base` they folded (`S/run-gate.cjs:172`, `:281`), and `green --base` passes it to `mergeOwed` (`:400`).
-2. **The review records against the same base.** `run.cjs review --tree <t> --base <ref>` records `tree_outside` and prints its fold lines (`foldLines`, `S/run-intent-fold.cjs:94-105`) against `<ref>`. A stacked tree whose head ahead changed one of its files then gets a delta that reads only that file's change.
+2. **The review records against the same base.** `run.cjs review --tree <t> --base <ref>` records `tree_outside` and prints its fold lines (`foldLines`, `S/run-intent-fold.cjs:94-105`) against `<ref>`. The record is a second call that may name no `--base`, and the call the dispatch prints carries only the tree, the intent and the config (`S/run-call.cjs`). So `noteIntentDispatch` keeps the base, the record reads it from the note, and the printed record call names it. A stacked tree whose head ahead changed one of its files then gets a delta that reads only that file's change.
 3. **Ship stays as it is.** Once the head ahead is on the base, the binding read against the base is the recorded one (the probe above), and `green` finds every proof the stacked gate minted, since no proof is keyed on a commit (`S/run-proofs.cjs:150-157`).
 4. **With row 0ar.** An explicit `--base` outranks both the intent's `base_branch` and `delivery.base_branch` for the readers of point 1. The merge target stays the intent's base.
 
@@ -30,6 +30,12 @@ Tests, beside `S/run-review-outside.test.cjs`:
 - A head ahead that changed one of the intent's own files still owes the review, and the refusal names only that file (`changed what the review binds: <file>`).
 - `gate` with no `--base` reads as today.
 - After the head ahead merges into main and the tree folds main, `green` with no `--base` exits 0 on the proofs `gate --base` minted.
+
+`ship` calls `green` without a base (`S/run-ship.cjs:114`), so its reading stays against the real base, as point 3 needs.
+
+**What still reads the head ahead's files.** That head has its own item reviews, its own intent review and its own gate. A file both intents changed still owes the review here.
+
+**Neighbours.** Row 0ar changes `resolveBase` itself, and this row comes before it or with it. Row 0cd puts the outside hash into the dispatch note, over the same base.
 
 ## Which part is the flow and which the host
 

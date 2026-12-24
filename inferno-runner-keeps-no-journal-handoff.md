@@ -23,7 +23,7 @@ Measured on the first host on 2026-11-20 by the oracle, by script over the orche
 
 1. **A journal outside every branch folder.** `<cacheDir>/journal/<UTC day>.jsonl` (`lib.cacheDir`, `S/run-lib.cjs:370-373`), which a host's cleanup of `<cacheDir>/<branch>` leaves standing. One JSON line per call, appended whole, from `finish` and `fail` in `S/run.cjs` and from the promise path of a batch mutate: `t` (UTC, ms), `step`, `argv` (each cut to 200 characters, a `--changed-paths` list as its count), `tree`, `branch`, `head`, `exit`, `ms`, `code` (the `ERROR [CODE]`), `err` (its first 300 characters) and `next` (the call the step printed as `then`), and per check its command, start, end, `seconds` from `call` and its log path. A host may set `verification.waited`, a regex for its wrapper's wait line; up to three matching lines of each check's log ride that check's entry, since the log goes at ship.
 2. **The detached jobs write their own lines.** The gate job, each lane job and the review record's job write `started` (pid, job, tree, branch, head) and `ended` (exit, ms, result path) to the same journal.
-3. **It never costs a step.** A write that fails is dropped in silence. A day file stops at 8 MB with one `capped` line, files older than 14 days go at the first write of a day, and `SPECSMD_INFERNO_JOURNAL=off` writes nothing. The flow's own fixtures set `XDG_CACHE_HOME` to a temp folder, so its tests journal there.
+3. **It never costs a step.** A write that fails is dropped in silence. A call outside a repository, as `help` or an unknown step can be, has no `<cacheDir>` (`lib.cacheDir` asks git for the primary checkout), so it writes no line and prints what it prints today. A line holds words a person typed (`--reason`, `--cause`), so the journal stays in the user's cache folder with mode 0600 and no step prints it. A day file stops at 8 MB with one `capped` line, files older than 14 days go at the first write of a day, and `SPECSMD_INFERNO_JOURNAL=off` writes nothing. The flow's own fixtures set `XDG_CACHE_HOME` to a temp folder, so its tests journal there.
 
 Tests, beside `S/run.test.cjs` and `S/run-gate-cli.test.cjs`, with a journal suite of their own:
 
@@ -31,6 +31,9 @@ Tests, beside `S/run.test.cjs` and `S/run-gate-cli.test.cjs`, with a journal sui
 - A `gate --detach` writes `started` and, when the job ends, `ended` with its exit, and both lines stand after the branch folder is removed.
 - A journal folder that cannot be written changes no step's output or exit.
 - `SPECSMD_INFERNO_JOURNAL=off` writes nothing.
+- `run.cjs help` in a folder that is no repository exits 0 as today and writes no line.
+
+No check runs on less, and no proof is read from the journal. Row 0bo's detached jobs write the same two lines once both rows stand.
 
 ## Which part is the flow and which the host
 

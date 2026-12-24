@@ -2,7 +2,7 @@
 
 Row 0dx. Reported by a session of the first host on 2026-12-23 (its mail 16), in the intent `a-refused-or-refunded-buyer-keeps-no-key-and-the-portal-keeps-the-screened-address`, on the build at `915c1677`. Read in the code of the tip `6760416b`, which holds the same `src/`. Replayed on Alpha the same day on that session's commits, and reproduced with the flow's own fixture.
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `915c1677`, whose `src/` the branch's tip `1eb4a145` holds.
 
 ## What is wrong
 
@@ -41,9 +41,9 @@ Hours: none to speak of. One refused record and three commits, in the last hour 
 1. **Compare whole criteria.** The last change of a criterion is the last commit after which the spec holds that criterion, as `acceptanceCriteria` reads it, more or less often than before.
 2. **Ask every commit that touched the spec**, in either home, newest first, and leave merges out as `-S` does. Each version of the spec is read once for all marks of the item.
 3. **One reader of criteria.** `acceptanceCriteria` moves to `S/run-criterion-marks.cjs`, and `S/run-mutant-coverage.cjs` hands it on to its readers.
-4. **Build it with row 0al**, whose advice leads into it. Row 0dd changes the last line of `planned`, which this leaves as it is.
+4. **Build it with row 0al**, whose advice leads into it. Row 0dd changes the last line of `planned`, which this leaves as it is. This row goes in first of the rows on criteria: 0dx, 0al, 0dd, 0aj, 0dy, then 0cf. Row 0dy's diff meets this one on two lines that list names, and says how they join.
 
-**Tried on an export of the tip** on Alpha on 2026-12-23. The four tests below are red on the tip and green with the diff. The flow's 18 test files that name marks or criteria pass with it, 205 of 205. The diffs of rows 0du, 0ds, 0dw and this one apply on each other in that order, and with all four the 75 test files that name mutants, marks or criteria pass, 834 of 834.
+**Tried on an export of the tip** on Alpha on 2026-12-23. The four tests below are red on the tip and green with the diff. The flow's 18 test files that name marks or criteria pass with it, 205 of 205. The diffs of rows 0du, 0ds, 0dw and this one apply on each other in that order, and with all four the 75 test files that name mutants, marks or criteria pass, 834 of 834. Checked again on 2026-12-24 at the tip `1eb4a145`: the diff applies, and its four tests are red without it and green with it.
 
 ```diff
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-criterion-marks.cjs

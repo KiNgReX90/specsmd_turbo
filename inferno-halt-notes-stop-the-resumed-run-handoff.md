@@ -1,6 +1,6 @@
 # Handoff: the halt notes a halted run writes stay in its tree as untracked files that nothing removes, and every whole-tree dirt check refuses them, so the resumed run stops at its intent review until someone deletes them by hand
 
-Row 0cl. Found on the first host on 2026-12-02, in a read of the build at `a8873ebb` for the host's question whether a halted intent can resume on another machine, and measured on Alpha. No session has met it yet. Since 2026-12-02 the host halts the run on its Omega machine before each power-off, so every such resume will meet it. The tip `5c99a718` holds the same code and texts.
+Row 0cl. Found on the first host on 2026-12-02, in a read of the build at `a8873ebb` for the host's question whether a halted intent can resume on another machine, and measured on Alpha. No session has met it yet. Since 2026-12-02 the host halts the run on its Omega machine before each power-off, so every such resume will meet it. The tip `1eb4a145` holds the same code and texts, read there on 2026-12-24.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
 
@@ -18,9 +18,15 @@ Row 0cl. Found on the first host on 2026-12-02, in a read of the build at `a8873
 
 ## How to fix
 
-1. **The resume takes the notes out of the tree once it has read them.** `state-transition.cjs check --intent <id>`, the first step of a recovery (`agent.md:37`), moves every file under `.specs-inferno/halt-notes/` into the tree's git dir (`git rev-parse --git-path inferno-halt-notes/<stamp>/`) and prints each new path. The orchestrator text points each resumed builder at its note's new path (`agent.md:105`). After that no dirt check meets a note, and the next recovery finds no stale one.
+1. **The resume takes the notes out of the tree once it has read them.** `state-transition.cjs check --intent <id>`, the first step of a recovery (`agent.md:37`), moves that intent's halt notes into the tree's git dir (`git rev-parse --git-path inferno-halt-notes/<stamp>/`) and prints each new path. The orchestrator text points each resumed builder at its note's new path (`agent.md:105`). After that no dirt check meets a note, and the next recovery finds no stale one.
+   - **Only that intent's notes**: `_intent-<id>.md` and `<item-id>.md` for each item its ledger entry holds. The primary checkout may hold the note of another intent.
+   - **Only in the command.** The move stands in the `command === 'check'` branch of `S/state-cli.cjs:265`, never in the `check` function of `S/state-check.cjs`. `select` calls that function for every recovery candidate (`checkLine`, `S/run-intents.cjs:84`), so a move there would take the notes away before anyone resumes. The module's own doc says that it never writes, and that stays true.
+   - `--json` carries the new paths under `notes`, and the exit code stays that of the drift.
+   - The orchestrator runs `check` again when it reconciles (`agent.md:114`). There is no note left then, and it prints none.
+   - **The question note goes the same way.** An oracle that settles nothing leaves its question in `.specs-inferno/halt-notes/<item-id>.md` (`agent.md:97`) while the rest builds. That note is also untracked, and it is written in a run that is not halted. The same command takes it out once it is written, and `agent.md:97` says so in one clause.
+   - The Codex procedure runs `check` at the same step (`codex/skills/specsmd-inferno/references/procedure.md:41-47`), so it needs no more words.
 2. **A note left in the tree is named with that step.** `refuseDirty` and the intent review's record name a path under `.specs-inferno/halt-notes/` apart from the rest: "a halt note no resume has taken out: run `state-transition.cjs check --intent <id>`".
-3. **The tests.** In `S/state-transition-check.test.cjs`: a fixture run halted with the intent's note and one item's note, then `check`. The tree holds no note, both read back at the printed paths, and the intent review and `gate` meet no `DIRTY`. In `S/run-gate.test.cjs`: a note written after `check` is refused, and the refusal names the step.
+3. **The tests.** In `S/state-transition-check.test.cjs`: a fixture run halted with the intent's note and one item's note, then `check`. The tree holds no note, both read back at the printed paths, and the intent review and `gate` meet no `DIRTY`. A note of another intent beside them stays where it is, and `run.cjs select` alone moves nothing. In `S/run-gate.test.cjs`: a note written after `check` is refused, and the refusal names the step.
 
 ## Until it is built
 

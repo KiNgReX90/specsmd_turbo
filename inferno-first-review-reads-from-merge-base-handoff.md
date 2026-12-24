@@ -37,7 +37,7 @@ Met again on Delta on 2026-12-07 by the session of intent `every-machine-starts-
 
 ## How to fix
 
-1. One owner for where an item's work starts. `itemStart(tree, context)` returns the first baseline of the item's signed dispatch, the commit `attribute` gives `verify-item` as `since` (`S/run-attribute.cjs:198-232`, `S/run-dispatch.cjs:129-139`). Only an item with no signed dispatch falls back to the merge base: a record of the released flow, or a dispatch that stayed on another machine (row 0bm).
+1. One owner for where an item's work starts. `itemStart(tree, context)` returns the first baseline of the item's signed dispatch, the commit `attribute` gives `verify-item` as `since` (`S/run-attribute.cjs:198-232`, `S/run-dispatch.cjs:129-139`). Read it as `effective(tree, record).before.head_sha` of the item's record in `currentRecords(tree)`. `loadDispatch` does not serve here, since it refuses a dispatch that is still open. When history was rewritten since, take the `git merge-base` of that commit and HEAD. Only an item with no signed dispatch, or one whose lineage cannot be read, falls back to the merge base: a record of the released flow, or a dispatch that stayed on another machine (row 0bm).
 2. `step` (`S/run-review.cjs:331`), the call of `qualityOwed` (`:115`), `fork` (`:217`), `whole` (`:154`) and the delta's fallback (`:350`) read `itemStart`. `forkPoint` keeps only a use that means the intent's fork, and its doc line no longer says an item starts there.
 3. A current proof keeps `proof.from`, which is the same commit. A print before `verify-item` and one after it then name one range, and the record stamps the same end whichever came first.
 
@@ -49,6 +49,10 @@ The test, in `run-review-proof.test.cjs`, whose fixture already puts a sibling's
 - A new case lands an earlier item's change to a file the item also owns, then the item's own change to it, and asserts that a first review with no proof prints the item's baseline, and that `git diff` over the printed range and paths holds only the item's line.
 - A second new case folds the base after the item's commit and asserts the same start.
 - A third asserts that `qualityOwed` reads only the item's own change: an item whose own change owes no quality lens owes none when an earlier item changed a source file it owns.
+
+**What still reads the lines that leave the range.** They are commits of earlier items. Each of those had its own item review, and the intent review reads the whole range. An item with a current proof gets this same narrower range today.
+
+**Neighbours.** Row 0by sends more first reviews out before a full proof, so this row comes before it or with it. The end of the range is row 0bh's. Row 0bm owns the dispatch that stayed on another machine.
 
 ## Until it is built
 

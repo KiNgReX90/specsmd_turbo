@@ -2,15 +2,15 @@
 
 Row 0al. Widened on 2026-12-23 to the proof marks (point 5). Found on the first host on 2026-11-20, at the intent review of `the-article-14-drafts-cite-ask-and-print-what-the-law-owes`, on the build at `a8873ebb`, the tip. Measured there with the flow's own functions on the intent's specs and review, counted over every plan of the host, and reproduced on `a8873ebb` and the tip `84c5eabd` with the script at the end.
 
-`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `a8873ebb`, whose `src/` the tip holds byte for byte.
+`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `915c1677`, whose `src/` the branch's tip `1eb4a145` holds.
 
 ## What is wrong
 
-1. **The reader takes a mark only when `)` ends the line.** `MARK` is `/(?:^|\s)\(gate:\s*(.*?)\s*\)$/` (`S/run-criterion-marks.cjs:48`). A criterion is a sentence, and the planner ends it with a full stop: `` `npm run lint:copy` exits 0 (gate: npm run check). `` gives `gateMark` null. Every reader goes through it: the coverage (`S/run-mutant-coverage.cjs:129`, `:200`), the plan lint (`S/run-plan-lint.cjs:281`) and the gate's `MARKED` lines (`S/run-gate-marks.cjs:38`).
+1. **The reader takes a mark only when `)` ends the line.** `MARK` is `/(?:^|\s)\(gate:\s*(.*?)\s*\)$/` (`S/run-criterion-marks.cjs:53`). A criterion is a sentence, and the planner ends it with a full stop: `` `npm run lint:copy` exits 0 (gate: npm run check). `` gives `gateMark` null. Every reader goes through it: the coverage (`S/run-mutant-coverage.cjs:134`, `:213`), the plan lint (`S/run-plan-lint.cjs:281`) and the gate's `MARKED` lines (`S/run-gate-marks.cjs:38`).
 2. **The plan lint passes such a line in silence.** With `gateMark` null, the lint asks only for a code span (`S/run-plan-lint.cjs:281-284`), and a criterion that names its command in backticks has one. So the mark's name is never held to the config either. The flow already guards the other mark this way: the after-ship mark has `NEAR`, "any spelling of the mark, so plan-lint can refuse one the scripts would not read" (`S/run-after-ship.cjs:27-28`, read at `S/run-plan-lint.cjs:126` and `:278`). The gate mark has no such check.
-3. **The intent review then owes the criterion with no reason.** `mutantGaps` (`S/run-mutant-coverage.cjs:190-209`) names a late, unheld or unproven mark in the owed line, and a mark it cannot read gets the bare line. The orchestrator and the reviewer see a criterion that ends in `(gate: <name>).` reported as owing a mutant, with nothing that says the mark was not read. The criterion is one no mutant can reach, as its mark says, so the reviewer has nothing to propose. The gate prints no `MARKED` line for it either.
+3. **The intent review then owes the criterion with no reason.** `mutantGaps` (`S/run-mutant-coverage.cjs:203-235`) names a late, unheld or unproven mark in the owed line, and a mark it cannot read gets the bare line. The orchestrator and the reviewer see a criterion that ends in `(gate: <name>).` reported as owing a mutant, with nothing that says the mark was not read. The criterion is one no mutant can reach, as its mark says, so the reviewer has nothing to propose. The gate prints no `MARKED` line for it either.
 4. **The planner text asks for the right thing, and the planner does not keep to it.** `agents/planner/agent.md:156` says the criterion "ends its line with `(gate: <name>)`". On the first host, 73 of the 327 criteria that hold a gate mark end on `).`.
-5. **A proof mark is lost the same way.** The build at `915c1677` added `(proof: external)` and `(proof: code)`. `PROOF_MARK` (`S/run-criterion-marks.cjs:54` on the tip `6760416b`) needs `)` at the line's end too, so `(proof: code).` is no mark. The plan lint reads no proof mark at all, so it passes the line when it holds a code span.
+5. **A proof mark is lost the same way.** The build at `915c1677` added `(proof: external)` and `(proof: code)`. `PROOF_MARK` (`S/run-criterion-marks.cjs:54`) needs `)` at the line's end too, so `(proof: code).` is no mark. The plan lint reads no proof mark at all, so it passes the line when it holds a code span.
 
 ## Evidence
 
@@ -37,16 +37,31 @@ The script's output on Alpha, 2026-11-20 16:30:56Z, on `a8873ebb` and again on t
 
 ## How to fix
 
-1. **The reader takes the full stop of the sentence.** In `MARK` (`S/run-criterion-marks.cjs:48`) allow one full stop after the closing parenthesis: `/(?:^|\s)\(gate:\s*(.*?)\s*\)\.?$/`. The criterion's text is unchanged, so the late rule (`planned`, `:129-135`) reads it as before, and every plan already written with the full stop reads as its planner meant it. `PROOF_MARK` takes the same full stop. The planner text needs no word more, and no host has to touch a plan.
-2. **The plan lint refuses any other `(gate:` or `(proof:` it cannot read.** Beside `NEAR` of the after-ship mark, a `GATE_NEAR` in `S/run-criterion-marks.cjs` (`/\(\s*gate\b\s*:?/i`), and in `itemFindings` (`S/run-plan-lint.cjs:281-284`) a criterion that matches it while `gateMark` is null is the finding `acceptance criterion <n> holds a gate mark that does not end its line: end the line with (gate: <name>)`. The mid-line mark above is that case. Once read, a mark's name is held to the config as today, so the 9 unheld names surface at plan time, not at the intent review.
-3. **The owed line names it for a criterion past the lint.** A completed or in-flight item is never linted again, so in `mutantGaps` (`S/run-mutant-coverage.cjs:201-202`) a criterion that matches `GATE_NEAR` with no mark read gets the reason ` (its line holds a gate mark that does not end it: end the line on the mark in a commit of its spec alone)`, beside `LATE`, `UNHELD` and `UNPROVEN`.
+1. **The reader takes the full stop of the sentence.** In `MARK` (`S/run-criterion-marks.cjs:53`) allow one full stop after the closing parenthesis: `/(?:^|\s)\(gate:\s*(.*?)\s*\)\.?$/`. The criterion's text is unchanged, so the late rule (`planned`, `:141-147`) reads it as before, and every plan already written with the full stop reads as its planner meant it. `PROOF_MARK` takes the same full stop. The planner text needs no word more, and no host has to touch a plan.
+2. **The plan lint refuses any other gate or proof mark it cannot read.** Beside `NEAR` of the after-ship mark, two regexes in `S/run-criterion-marks.cjs`, asked of the criterion with the text inside its code spans left out:
 
-Tests, beside `S/run-criterion-marks.test.cjs` and the plan lint's. The script's cases 1 and 2 are red on `a8873ebb`, and its two controls green; after the fix all four are green, and:
+   ```js
+   const GATE_NEAR = /\(\s*gate\s*:|\(\s*gate\b[^()]*\)\.?\s*$/i;
+   const PROOF_NEAR = /\(\s*proof\s*:|\(\s*proof\b[^()]*\)\.?\s*$/i;
+   ```
+
+   A bare `/\(\s*gate\b/` would also refuse a sentence such as "the guard closes (gate keeper first)", and a mark quoted in backticks is a value the criterion shows, never a mark. In `itemFindings` (`S/run-plan-lint.cjs:281-284`) a criterion that matches `GATE_NEAR` while `gateMark` is null is the finding `acceptance criterion <n> holds a gate mark that does not end its line: end the line with (gate: <name>)`. One that matches `PROOF_NEAR` while `proofMark` is null is the finding `acceptance criterion <n> holds a proof mark the runner does not read: end the line with (proof: external) or (proof: code)`. The mid-line mark above is the first case. Once read, a mark's name is held to the config as today, so the 9 unheld names surface at plan time, not at the intent review.
+3. **The owed line names it for a criterion past the lint.** A completed or in-flight item is never linted again, so in `mutantGaps` (`why`, `S/run-mutant-coverage.cjs:222-227`) a criterion that matches `GATE_NEAR` or `PROOF_NEAR` with no mark read gets the reason ` (its line holds a gate mark that does not end it: end the line on the mark in a commit of its spec alone)`, or the same with "proof mark", beside `LATE`, `UNHELD` and `UNPROVEN`.
+
+A mark that reads owes no mutant, so point 1 lets 73 criteria of the first host off a mutant they owe today. Their planner meant that, their mark is held to the config by the lint and the count, and the gate runs what it names.
+
+Tests, beside `S/run-criterion-marks.test.cjs` and the plan lint's. The script's cases 1 and 2 are red on the tip, and its two controls green. With point 1's two regexes in, case 1 is green too. Case 2 needs point 2, which was not built. After the fix all four are green, and:
 
 - `gateMark` reads `npm run check` from a line ending `(gate: npm run check).`, and null from one ending `(gate: npm run check)..` or `(gate: npm run check) and more`. `proofMark` reads `code` from a line ending `(proof: code).`.
+- The plan lint finds `(proof: walk)`, `(proof: code) and more` and `(gate npm run check)`, and says nothing of a mark quoted in a code span or of "(gate keeper first)". The two regexes read twelve such lines right on Alpha on 2026-12-24.
 - The gate prints a `MARKED` line for a mark with the full stop after it (`S/run-gate-marks.test.cjs`).
 - The intent review's owed line for a completed item whose criterion holds a mark mid-line carries the reason of point 3.
 - A full stop after a mark that names nothing the config holds is the plan lint's unheld finding, as without it.
+
+## Order
+
+- After row 0dx or in one item with it: point 3 sends the orchestrator to the edit that row 0dx makes count.
+- Before rows 0dd, 0an and 0dy, which read marks with the same regexes.
 
 ## Which part is the flow and which the host
 

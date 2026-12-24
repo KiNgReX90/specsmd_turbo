@@ -42,10 +42,10 @@ The 98 are every builder thread that started in the window in these sessions, th
 
 ## How to fix
 
-1. **Both steps keep a receipt on the tree.** `probes` writes `<state>/probes/<item>.txt`: the base's merge base with the tree it measured (`gate.mergeBase`, as `S/run-scan-item.cjs:89` reads it) and its printed lines. `scan --item` writes its done file for an item with no predecessor too, with that line.
-2. **`dispatch-log` refuses a builder dispatch without them.** For each item of `--item` or `--items`, never for `--tier oracle`, before `refuseOverlap`: no probes receipt, or one whose merge base is not the tree's merge base now (a fold came after it), refuses with `PROBES_OWED`; no scan receipt refuses with `SCAN_OWED`. Each refusal prints the command to run and leaves no record, as every refusal there does.
-3. **`dispatch-log` prints what the receipts hold.** Under the dispatch id, each receipt's `drift`, `real-app` and `SLICE` lines, with the line "paste these into the dispatch", so they reach the builder whatever the orchestrator still remembers. The same holds for a correction's `dispatch-log` after a fold.
-4. **The text names the guard.** `agents/orchestrator/agent.md:44` says `dispatch-log` refuses until both ran.
+1. **Both steps keep a receipt on the tree.** `probes` writes `<state>/probes/<item>.txt`: the HEAD of the tree it measured and its printed lines. Not the merge base with the base branch: after a fold of `origin/<base>` that merge base stands still while the local base lags, and it moves with no fold when the local base catches up. `scan --item` writes its done file for an item with no predecessor too, with that line. A receipt that says "no predecessor" is read again when the item has one now.
+2. **`dispatch-log` refuses a builder dispatch without them.** For each item of `--item` or `--items`, never for `--tier oracle`, before `refuseOverlap`: no probes receipt, or one with a fold between its HEAD and HEAD now (`foldRanges`, `S/run-fold.cjs:35`), or whose HEAD is no ancestor of HEAD now, refuses with `PROBES_OWED`. No scan receipt refuses with `SCAN_OWED`, and only for an item that has no dispatch on record yet: the slice check runs once, and an item in flight when the flow is upgraded is not stopped. A dispatch no builder takes (`--no-builder`, tier `none`, rows 0cp and 0cj) is asked for neither. Each refusal prints the command to run and leaves no record, as every refusal there does.
+3. **`dispatch-log` prints what the receipts hold.** Under the dispatch id, each receipt's `drift`, `real-app` and `SLICE` lines, with the line "paste these into the dispatch", so they reach the builder whatever the orchestrator still remembers. That answer is printed whole (row 0bn), since the cap of 30 lines would cut it. The same holds for a correction's `dispatch-log` after a fold.
+4. **The text names the guard.** `agents/orchestrator/agent.md:44` says `dispatch-log` refuses until both ran. The Codex orchestrator has 4 words left under its ceiling, so there the sentence replaces words.
 
 Tests, beside the dispatch-log tests on the overlap fixture (`S/run-dispatch-overlap.test.cjs`):
 
@@ -53,6 +53,11 @@ Tests, beside the dispatch-log tests on the overlap fixture (`S/run-dispatch-ove
 - A fold of the base after `probes` refuses the next `dispatch-log` of that item until `probes` runs again.
 - An item with no predecessor records after `scan --item` has written its no-predecessor receipt.
 - `--tier oracle` records with no receipt.
+- An item with a dispatch on record and no scan receipt records.
+
+About 27 test files and fixtures call `dispatch-log` with no receipt today and turn red. Give the shared fixtures one helper that writes both receipts, and start there: `S/run-attribution-fixture.cjs`, `S/run-sibling-fixture.cjs` and the `run-dispatch*`, `run-frontier-*` and `run-sibling*` tests. That makes this row larger than its code.
+
+**Neighbours.** Row 0bn comes first. Rows 0dq and 0aq change `dispatch-log` too, and row 0cj logs the dispatch that is exempt here.
 
 ## Until it is built
 

@@ -30,17 +30,121 @@ Again on 2026-12-03 on Delta, intent `every-machine-starts-on-the-cut-and-earns-
 
 ## How to fix
 
-1. **A path's history with the item starts at the first attempt that owned it.** In `layout` (`S/run-peers.cjs:210-236`) and `besideAt`, a peer run is beside the item at a path only against the item's attempts that owned that path: for a grant, from the attempt its grant entry names (`granted[].dispatch`) on; for a spec path, from the first attempt whose `assignment.ownership.editable` holds it. A run that ended before that attempt began is not beside the item at that path.
-2. **Only when the sibling's change is integrated.** Excuse such a run only when the owning attempt's baseline holds the sibling's change. That means a commit in the history of the baseline's `head_sha`, after the item's root, changes the path and names the run's item in its `Item:` trailer, as `run-sibling.cjs` reads trailers. An accepted change that is not yet committed stays beside, as today, so an item's commit never carries a sibling's bytes.
+1. **A path's history with the item starts at the first attempt that owned it.** A peer run is beside the item at a path only against the item's attempts that owned that path: for a grant, from the attempt its grant entry names (`granted[].dispatch`) on; for a spec path, from the first attempt whose `assignment.ownership.editable` holds it. A run that ended before that attempt began is not beside the item at that path. The place is the excuse both readers can share, not `layout`: `verifyDispatch` already hands `checkPeerChange` one (`after`, `S/run-attribute.cjs:112-113`), and `besideAt` takes the same one. The histories row 0cp keeps apart stay as they are.
+2. **Only when the sibling's change is integrated.** Excuse such a run only when the owning attempt's baseline holds the sibling's change. That means a commit in the history of the baseline's `head_sha`, after the item's root, changes the path and names the run's item in its `Item:` trailer, as `run-sibling.cjs` reads trailers. That baseline must also hold the path as its commit does. Without that second test, a sibling that committed once and then changed the path again, accepted and uncommitted, would pass on its first commit. An accepted change that is not yet committed stays beside, as today, so an item's commit never carries a sibling's bytes.
 3. **One rule for both readers.** The grant's check and verify-item's overlap read the same per-path attempts, so a grant that passes is never refused at verify-item for that path, and the refusal's "dispatch <item> again" holds once the sibling is integrated.
 4. **The refusal names the record that changed the path.** It names the attempt whose window changed it (`run.member`), not the lineage's current record.
 
+Points 1 to 3 as they ran on Alpha on 2026-12-24, in a copy of the tip's `S/`. The change applies with `git apply` after row 0cn's, whose `identityAt` it uses:
+
+```diff
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-attribute.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-attribute.cjs
+@@ -15,7 +15,7 @@ const dispatch = require('./run-dispatch.cjs');
+ const { foldReader, foldedAlone } = require('./run-fold.cjs');
+ const { grantedPaths } = require('./run-grant.cjs');
+ const { ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
+-const { siblingCommits, siblingLines } = require('./run-sibling.cjs');
++const { integratedBefore, siblingCommits, siblingLines } = require('./run-sibling.cjs');
+ 
+ const { RunError } = lib;
+ const refuse = dispatch.refuse;
+@@ -94,8 +94,9 @@ function verifyDispatch(tree, record, specEditable, options = {}) {
+       siblings.push(...theirs);
+     }
+   }
+-  const after = (run, file) => run.start > record.acceptedSnapshot.seq &&
+-    siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)));
++  const after = (run, file) => (run.start > record.acceptedSnapshot.seq &&
++    siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)))) ||
++    integratedBefore(tree, own, run, file);
+   const folded = foldReader(tree, options.base);
+   const peers = options.peers || dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
+   const flagged = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], after);
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-grant.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-grant.cjs
+@@ -108,10 +108,11 @@ function checkBeside(dispatch, tree, record, file) {
+   // Loaded here: run-attribute.cjs loads this file for the paths a dispatch was granted.
+   const { openDispatches } = require('./run-attribute.cjs');
+   const { besideAt, joinCall } = require('./run-peers.cjs');
++  const { integratedBefore } = require('./run-sibling.cjs');
+   const own = dispatch.effective(tree, record);
+   const peers = dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
+   const now = { ...dispatch.captureSnapshot(tree), seq: Infinity };
+-  const found = besideAt(tree, own, file, peers, openDispatches(tree, own), now);
++  const found = besideAt(tree, own, file, peers, openDispatches(tree, own), now, (run, path) => integratedBefore(tree, own, run, path, own.record));
+   if (!found) return;
+   const other = found.record;
+   const theirs = dispatch.itemsOf(other);
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-peers.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-peers.cjs
+@@ -287,7 +287,7 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
+  * or one whose change to it lies in a stretch it ran beside the item, as `{ record, open }`, `open`
+  * telling the first from the second. Null when no dispatch stands in the way.
+  */
+-function besideAt(tree, own, file, peers, open, now) {
++function besideAt(tree, own, file, peers, open, now, excused = () => false) {
+   const holder = open.find((record) => !own.ids.has(record.dispatchId) && lib.ownedBy(file, record.assignment.ownership.editable, tree));
+   if (holder) return { record: holder, open: true };
+   const { runs, timeline } = layout(tree, own, peers, open, now);
+@@ -295,7 +295,7 @@ function besideAt(tree, own, file, peers, open, now) {
+     const [before, after] = [timeline[index - 1], timeline[index]];
+     if (!dispatch.snapshotDelta(before, after, true).includes(file)) continue;
+     const run = runAt(runs, before, after, file, true);
+-    if (run && run.beside) return { record: run.peer, open: false };
++    if (run && run.beside && !excused(run, file)) return { record: run.peer, open: false };
+   }
+   return null;
+ }
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-sibling.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-sibling.cjs
+@@ -26,7 +26,7 @@ const { spawnSync } = require('child_process');
+ 
+ const lib = require('./run-lib.cjs');
+ const dispatch = require('./run-dispatch.cjs');
+-const { foldRanges } = require('./run-fold.cjs');
++const { foldRanges, identityAt } = require('./run-fold.cjs');
+ const { grantedPaths } = require('./run-grant.cjs');
+ const { dispatchClaims } = require('./run-review-span.cjs');
+ const { itemReviewCall } = require('./run-call.cjs');
+@@ -131,4 +131,20 @@ function otherItemCommit(tree, id, from, files) {
+   return null;
+ }
+ 
+-module.exports = { otherItemCommit, siblingCommits, siblingLines };
++/**
++ * Whether `run`, a peer's run, changed `file` before the item owned it and is integrated: it ended
++ * before the first attempt of `own` that owns the path began (`taking`, the attempt a grant goes
++ * on, when none does yet), that attempt's baseline holds the path as its commit does, and a commit
++ * since the item's first baseline names an item of the run in its trailers and changed the path.
++ */
++function integratedBefore(tree, own, run, file, taking = null) {
++  const owning = own.members.filter((entry) => entry === taking || lib.ownedBy(file, entry.assignment.ownership.editable, tree));
++  if (owning.length === 0) return false;
++  const first = owning.reduce((left, right) => (right.beforeSnapshot.seq < left.beforeSnapshot.seq ? right : left)).beforeSnapshot;
++  if (run.end >= first.seq || identityAt(tree, first.head_sha, file) !== dispatch.identity(first, file)) return false;
++  const items = dispatch.itemsOf(run.peer);
++  return lib.gitLines(tree, ['rev-list', `${own.before.head_sha}..${first.head_sha}`, '--', file])
++    .some((commit) => trailerItems(tree, commit).some((id) => items.includes(id)));
++}
++
++module.exports = { integratedBefore, otherItemCommit, siblingCommits, siblingLines };
+```
+
+With it the first three tests below and the one on a second, uncommitted change are green, and the script's two tests fail at their refusal asserts, as they should. The flow's own test files were not run with it. Point 4 was not tried: `besideAt` returns `run.member` beside `run.peer`, and the grant's line names both, in the form of row 0cp's point 2.
+
 Tests, beside `S/run-grant.test.cjs`:
+
 
 - The script's first test turns: a grant on a correction dispatched after the sibling's `Item:` commit is accepted, and verify-item of the item after its builder changes the path passes with `outside` empty.
 - The script's second test turns the same way: the item owns the path by its spec from the correction on, and verify-item passes.
 - A sibling accepted but not committed before the correction began still refuses the grant, as today, and the refusal names the attempt that changed the path.
+- A sibling that landed its change under its trailer and then changed the path again, accepted and not committed, still refuses the grant.
 - The existing case `a grant of a path an accepted dispatch changed inside the item's window is refused` stays refused.
+
+**What still reads the sibling's change.** The excuse needs the sibling's own commit, so its own review has read that change. The item's proof runs from its first baseline, so its review reads the path whole.
+
+**Neighbours.** Row 0cn comes first. Rows 0cp, 0ah, 0cw and 0co change the same file, and this change applies beside those of 0cp and 0ah. The second case of row 0ah's second script pins the refusal this row ends: its sibling had landed under its trailer. That case turns with this row.
 
 ## Which part is the flow and which the host
 

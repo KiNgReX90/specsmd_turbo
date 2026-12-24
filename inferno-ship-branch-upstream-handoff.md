@@ -2,11 +2,11 @@
 
 Row 0ao. Found on the first host on 2026-11-20 by an observer that read the shipped intent `candidate-1-the-ground` from its records, checked against the orchestrator's transcript and the code, and reproduced on `a8873ebb` and the tip `d4a64f2f` with the script at the end.
 
-`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `a8873ebb`, whose `src/` the tip holds byte for byte.
+`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `1eb4a145`, read on 2026-12-24, when fix point 1 was changed to the one form that also serves row 0ar.
 
 ## What is wrong
 
-1. **The delete asks the upstream, not the base.** `removeWorktree` (`S/run-ship.cjs:177-195`) deletes the run branch with `git branch -d` (`:186`). For a branch with an upstream, git asks whether the upstream holds the branch, and refuses when it does not, even when the base it was just merged into does: "not deleting branch ... that is not yet merged to refs/remotes/origin/..., even though it is merged to HEAD".
+1. **The delete asks the upstream, not the base.** `removeWorktree` (`S/run-ship.cjs:178-197`) deletes the run branch with `git branch -d` (`:187`). For a branch with an upstream, git asks whether the upstream holds the branch, and refuses when it does not, even when the base it was just merged into does: "not deleting branch ... that is not yet merged to refs/remotes/origin/..., even though it is merged to HEAD".
 2. **A pushed run branch is one commit past its upstream at ship.** A host that pushes the run branch before the close and archive commit has exactly that branch at ship. The first host pushes it when the intent review is clean, and the flow's own `merge-request` mode pushes it too (`agents/orchestrator/agent.md:116`). The close and archive commit comes after (`agents/orchestrator/agent.md:115`).
 3. **Ship stops before the host's cleanup and prints a step that cannot pass.** Ship has merged and verified the base, then exits 2 before `ship_cleanup` runs, and its `left to do:` line is the same `git branch -d`, which fails the same way. The orchestrator text says "Exit 2 after the merge prints what is left to do: do it" (`agents/orchestrator/agent.md:116`).
 
@@ -22,13 +22,26 @@ The first host's Delta (Debian), intent `candidate-1-the-ground`, orchestrator t
 
 ## How to fix
 
-1. **Delete against the base.** In `removeWorktree`, before the delete, `git -C <primary> branch --unset-upstream <branch>` when the branch has one, so `git branch -d` asks the primary's HEAD, the base ship has just merged into and verified. The delete keeps git's own merged check, so a branch the base does not hold still stops ship with exit 2 and stays.
-2. **The left-to-do line names the call that passes.** When the delete still fails, `left` prints the two commands of point 1, never the bare `git branch -d`.
+1. **Delete against the base.** `removeWorktree` gets the base from `ship` and `teardown`. Before the delete it points the branch's upstream at it: `git -C <primary> branch --set-upstream-to=origin/<base> <branch>` where the host has a remote, after the fetch both callers already make, and `git -C <primary> branch --unset-upstream <branch>`, when it has an upstream, where there is none. So `git branch -d` asks the base that was just verified. The delete keeps git's own merged check, so a branch the base does not hold still stops ship with exit 2 and stays.
+
+   This file first asked for `--unset-upstream` alone. That makes git ask the primary's HEAD, which is the wrong branch in two states. Run on git 2.43.0 on Alpha on 2026-12-24, in a scratch repository with a bare origin, each run branch one commit past its own upstream:
+
+   | The run branch | Bare `-d` | Upstream unset | Upstream at `origin/<base>` |
+   | --- | --- | --- | --- |
+   | merged into `origin/main`, the primary's `main` lags | refused | refused | deleted |
+   | merged into `origin/release`, the primary on `main` (row 0ar) | not run | refused | deleted |
+   | merged nowhere | not run | not run | refused |
+
+2. **The left-to-do line names the call that passes.** When the delete still fails, `left` prints the two commands of point 1, never the bare `git branch -d`. That line is built at the top of the function (`:180`), before the delete runs.
 
 Tests, beside `S/run-ship.test.cjs` with its fixture. The script's case 1 is red on `a8873ebb` and the tip and its control green; after the fix both are green, and:
 
+- `teardown --base release` of a branch merged into `origin/release`, with the primary on `main`, deletes it.
+- In a repository with no remote, a merged branch is deleted as today.
 - A run branch the base does not hold is kept, and ship exits 2 with the left-to-do line of point 2.
 - The host's `ship_cleanup` runs after the delete of a branch that had an upstream (`S/run-ship-cleanup.test.cjs`).
+
+No check runs on less, and git's merged check stays. Row 0ar's fix point 3 is this point 1, so build this row first.
 
 ## Which part is the flow and which the host
 

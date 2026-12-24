@@ -67,10 +67,14 @@ About 4.6 h of second walks from 2026-12-07 to 12-22, the host's evaluation, ins
    - **No stop under `--since`**, until row 0bm's fix has it take the item's grants and the base's fold.
    - **No stop on a path no dispatch claims.** Such a path is outside too, and no grant clears it (row 0ah), so a stop would leave a journey item without a prove, and so without a review, for good. On Delta on 2026-12-23 three groups of one session read 33 or 34 such paths, and their proofs must still walk. The first form of this point stopped on every path outside. The fourth case below is red on that form.
    - **No stop on a switched-off line**, until row 0cv's fix tells a guard from a mute. The line is still printed before the prove and still fails the proof.
-2. **accept-dispatch names an outside path while a grant may still go on.** In `acceptDispatch` (`S/run-dispatch.cjs:216-241`), a reported path the dispatch's effective ownership lacks, a ledger path excepted (row 0cw, point 2), refuses the accept. The refusal prints `grant <dispatch_id> --path <file>` for each such path and then the same accept call. The orchestrator text's accept line (`agents/orchestrator/agent.md:66`) says that the builder's out-of-ownership edits named in `notes` are granted before the accept. Then a builder's new file never reaches verify-item as outside, and no grant route follows.
+2. **accept-dispatch names an outside path while a grant may still go on.** In `acceptDispatch` (`S/run-dispatch.cjs:216-241`), a reported path the dispatch's effective ownership lacks, a ledger path excepted (row 0cw, point 2), refuses the accept. The check is a door: `acceptDispatch` of `S/run-intents.cjs` passes it in, the function of `S/run-dispatch.cjs` does not run it on its own, and row 0av's point 1 uses the same door. The refusal prints `grant <dispatch_id> --path <file>` for each such path and then the same accept call. The orchestrator text's accept line (`agents/orchestrator/agent.md:66`) says that the builder's out-of-ownership edits named in `notes` are granted before the accept. Then a builder's new file never reaches verify-item as outside, and no grant route follows.
+   - **When the grant itself is refused.** Another item may own the path or have changed it beside this dispatch. The grant then says so. The accept's refusal names the two ways on: the joined chain the grant prints, or the edit taken back.
+   - **Tried on Alpha on 2026-12-24** in a copy of the tip's `S/`: a reported path outside the ownership is refused until it is granted, and a ledger path is free.
 3. **Not proposed: carrying a passed record.** A verify-item at the same clean head, over the same journeys and the same prove command, could carry the last proof's passed `real_app` record instead of walking again. That holds only while not one byte the prove read has changed, and it is a proof change. With points 1 and 2 no prove walks twice at one head, so it buys nothing more.
 
 Tests: the four cases below go into `S/run-real-app-prove.test.cjs`, on its lines 1 to 78, in place of the test above. In `S/run-dispatch.test.cjs`, an accept that reports a path outside the dispatch's ownership exits with `DISPATCH_PROOF` and prints the grant call. The grant it prints, run as printed, followed by the same accept, ends in exit 0. A ledger path reported beside it stays outside the refusal.
+
+These existing cases report a path outside the ownership through the accept, as read and not run. They take the accept past the door with the fixture's `acceptedPast` (row 0av): `S/run-attribution.test.cjs:130`, `S/run-peers-after.test.cjs:108`, `S/run-peers-joined.test.cjs:137` and `:154`, `S/run-grant.test.cjs:61`, `S/run-item-proof-move.test.cjs:86` and `:97`, and the scripts of row 0cw.
 
 The change of point 1 as it ran, the ownership half alone. It prints its line on every host, which the builder narrows to a diff that holds a journey:
 
@@ -156,6 +160,15 @@ test('a path no dispatch claims does not stop the prove, since no grant clears i
   assert.match(review(f).out, /review owed for a/);
 });
 ```
+
+**Neighbours.**
+
+- Row 0av's point 1 and row 0cw's point 2 change the same accept. The three go in one work item, after row 0cn.
+- Row 0bz changes what a red real-app run prints, on the lines right below point 1's. Build this row first.
+- Row 0dv changes `claimed` a few lines above. The two diffs apply in either order. Its first reproduction needs one more line with point 1, which its file gives.
+- The stop under `--since` waits for row 0bm, and the stop on a switched-off line for row 0cv.
+
+**Does any check run on less.** No. Point 1 leaves out only a prove whose proof is red already, and the review of a journey item still asks for a proof that holds a prove.
 
 ## Which part is the flow and which the host
 

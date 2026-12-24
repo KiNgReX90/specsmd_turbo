@@ -34,8 +34,11 @@ Met again on the first host's Omega (Debian), intent `the-app-says-why-too`, tre
 
 ## How to fix
 
-1. **No attempt, no miss.** In the record (`S/state-review.cjs:125-160`), when the item's last record was `fix` and no correction of the item lies between that record's commit and this one (no `dispatch-log` of the item since, and no commit whose message carries `Item: <id>`), a `fix` record keeps the previous `review_misses`, `review_weight` and `review_tier`. Its findings replace the old ones, so a finding the peer's change added still reaches the builder. "That record's commit" is the commit that wrote the record, never its `review_commit`: a rewrite drops the stamp to before the item's own commits, and on Omega the stamp `4ca1031e5` stands before the amended `6ecb09d1f`, whose `Item:` line would read as a correction.
-2. **The correction comes first.** After a `fix` record with no correction yet, `review --item` for a review a peer's change re-owed prints the correction owed (the open findings, to the actor the ladder names) instead of a delta dispatch. The correction's own review then reads the peer's change too, so nothing goes unread.
+1. **No attempt, no miss.** When the item's last record was `fix` and nothing tried it since, a `fix` record keeps the previous `review_misses` and `review_tier`. An attempt is a commit of the item itself since that record that changed a file it reads, or an accepted builder dispatch of the item since then. Row 0di's points 2 and 3 use the same test. A commit with no `Item:` trailer counts as the item's: 26 of 56 honest settles on the first host have none. A commit that names other items alone does not count. "That record" is the commit that wrote the record, never its `review_commit`: a rewrite drops the stamp to before the item's own commits, and on Omega the stamp `4ca1031e5` stands before the amended `6ecb09d1f`, whose `Item:` line would read as a correction.
+   - **The weight is that of the new findings, never the old one.** A finding a peer's change added may be major where the old one was minor. A kept `minor` would send the item to a settle that the writer then refuses.
+   - **`repeat: true` on a finding nobody tried reads as its severity**, unless the weight on record is `repeat` already. Else the delta sends an untried finding to the oracle.
+   - **`record` tells the writer.** `S/state-review.cjs` reads no git, so `record` (`S/run-review.cjs:241-244`) works the answer out and passes it as a flag, with the old `review_tier` in place of `builtBy(item)`.
+2. **The correction comes first.** After a `fix` record with no correction yet, `review --item` for a review a peer's change re-owed prints the correction owed (the open findings, to the actor the ladder names) instead of a delta dispatch. The correction's own review then reads the peer's change too, so nothing goes unread. A minor-only fix does not settle over the peer's commit: `otherItemCommit` owes its review, as today.
 3. **A rewrite that changed no byte owes nothing.** `stampOf` (`S/run-review-read.cjs:78-81`) also returns the commit read, and `afterRecord` (`:90-102`) judges a fix record by `changedSince` from that commit, a tree diff that needs no shared history, not from the stamp. The stamp stays the merge-base, so a range that starts at `review_commit` still starts on a commit of HEAD's history. When the commit read is gone from the object store (`git cat-file -e <read>^{commit}` fails), the check falls back to the stamp, since `changedSince` reads a failed diff as no change (`tolerate`).
 
 Tests, beside `S/state-review.test.cjs`, the review ladder's and the record's:
@@ -45,6 +48,12 @@ Tests, beside `S/state-review.test.cjs`, the review ladder's and the record's:
 - After a `fix` record and a peer's change, `review --item` prints the correction, not a delta dispatch.
 - A first review printed at commit C, an amend of C that adds only a `Cases:` line, then a `fix` record: the record prints the verdict's next line, not the owed review, and its `review_commit` is the merge-base. The same amend with one byte changed in a listed file still owes the review.
 - Two serious `fix` records whose stamp stands before an amended commit carrying `Item: <id>`, with no commit and no dispatch of the item between the records: the second keeps `review_misses`.
+
+**Tried on 2026-12-24** on an export of the tip, with rows 0di, 0bh, 0bs and 0cx (item half). The second and third case of that test are this row. Both are red on the tip and green with the diff.
+
+**What still catches a change no longer read at once.** After a peer's commit the finding goes to its builder first. The review after that correction starts at the same `review_commit`, so its range holds the peer's change too.
+
+**Neighbours.** Build it as one change with those four rows. The diff and the test stand in `inferno-settle-takes-an-earlier-change-as-the-correction-handoff.md`. Row 0dq refuses a builder over an open round and reads the same ladder. Row 0cj's dispatch that no builder takes is no attempt.
 
 ## Which part is the flow and which the host
 

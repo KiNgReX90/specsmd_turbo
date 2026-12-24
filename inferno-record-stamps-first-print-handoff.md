@@ -57,8 +57,8 @@ Met again on Omega on 2026-12-22, before the session's pause of 08:35Z, on the b
 
 ## How to fix
 
-1. **Stamp the print each lens names.** `heldRanges` (`S/run-review-read.cjs:66-71`) returns, for each signed lens, the end of the range its file names. A lens whose file names none returns the end of its first noted range. `stampOf` (`:78-81`) stamps the oldest of those ends, the `git merge-base` of them and HEAD, and takes the hash there as now. With no range noted, it stamps HEAD as before. A lens that names the first print keeps today's stamp, so a correction it did not read stays owed. `holdRead` already finds the range a file names (`:57`).
-2. **Ask for the line whenever a dispatch is printed again.** `readLine` (`:44-47`) also asks for `read` when its lens already has a range noted since the last record (`notedRanges`, read before `owed` notes the new print at `S/run-review.cjs:117`). This covers a first review too. The first print of a first review still gets no line.
+1. **Stamp the print each lens names.** `holdRead` returns the noted range a file names, and the first range noted for its lens when the file names none. `heldRanges` (`S/run-review-read.cjs:66-71`) returns only those ranges, in the order they were printed. `stampOf` (`:78-81`) stays as it is and takes the first of them: the commit is the `git merge-base` of that print's end and HEAD, and the hash is taken at that same end. Do not take one `git merge-base` over all the ends: with three commits it does not return the ancestor all of them share, and the hash would have no one commit. With no range noted, it stamps HEAD as before. A lens that names the first print keeps today's stamp, so a correction it did not read stays owed.
+2. **Ask for the line whenever a dispatch is printed again.** `readLine` (`:44-47`) also asks for `read` when its lens already has a range noted since the last record (`notedRanges`, read before `owed` notes the new print at `S/run-review.cjs:117`). This covers a first review too. The first print of a first review still gets no line. The intent review calls `reviewerLines` too (`S/run-intent-review.cjs:97`), so the new argument defaults to off and its dispatch does not change.
 3. **Fix the words.** The header (`:10-13`) and the CHANGELOG entry ("A dispatch printed twice stamps the oldest end printed since the last record") now say that the oldest end is stamped only for a lens whose file names no print.
 
 Tests, beside `S/run-review-read.test.cjs` and `S/run-review-read-holds.test.cjs`:
@@ -68,6 +68,12 @@ Tests, beside `S/run-review-read.test.cjs` and `S/run-review-read-holds.test.cjs
 - A first review printed again after a correction asks each lens for `read` naming the new range. Its first print still asks for none (`S/run-review-read-holds.test.cjs:44` stays).
 - After a record whose lenses name the second print, a clean fold of the base that changes a listed file owes no review, and one that conflicts in it owes the fold alone, from the stamp.
 - `S/run-review-read.test.cjs:144` ("a dispatch printed again with a newer end stamps the oldest end printed since the last record") stays green, since its files name no print.
+
+**Tried on 2026-12-24** on an export of the tip. The script's two cases fail at their stamp assert, as they should. Over three prints with the two lenses naming each other's, the same and no print, the stamp is always the older of the prints named, and the first print when a lens names none.
+
+**What still catches a change no longer read again.** A delta over lines both lenses named as read is no longer printed. `holdRead` refuses a name its lens was not given, one lens that names the first print still owes the delta, and the record still runs the mutants on the tree as it stands.
+
+**Neighbours.** Build it as one change with rows 0di, 0bs, 0cx (item half) and 0au. The diff of the five stands in `inferno-settle-takes-an-earlier-change-as-the-correction-handoff.md`. Row 0ct comes after this row: it refuses the warm reviewers that the workaround below uses, and that workaround is needed until this row is built.
 
 ## Which part is the flow and which the host
 

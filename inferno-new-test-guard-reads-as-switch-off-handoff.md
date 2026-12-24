@@ -162,7 +162,7 @@ test("refused though the base held the test with this very guard: an edit of its
    | `if (<condition>) t.skip(...)` on one line | `t.skip(...)` with no `if` on its line, and `if (true) t.skip(...)` |
 
    In the second row the call ends on its line and holds no function and no object, and it has one argument, or a string as its second, or a `!`, a comparison, `&&` or `||` in its first. In `readDiff` (`S/run-item-proof.cjs:282-305`) a guard on a test the base did not hold goes into `tests_changed.guarded` as `{ file, line, text }` and fails nothing. On a test the base held it stays a switch-off, since there it can mute that test where the proof runs, unless the base held that test with the same guard. The base holds the test when the file at `from`, or at the move's source as `S/run-test-moves.cjs` pairs it, calls `it`, `test`, `describe` or `suite` with the same title literal. A guard inside a test's body belongs to the nearest `it(` or `test(` above it. One outside any test covers the whole file, so it is a guard only in a file the base did not hold. verify-item prints `guard: <file>:<line>: <text>`.
-2. **The reviewer weighs each guard.** The item dispatch (`lensDispatch` in `S/run-review.cjs`) prints the proof's guards. `agents/reviewer/agent.md:21` says a guard that no criterion or edge case names is a finding, and a case the proof's runs skipped is unproven on that machine.
+2. **The reviewer weighs each guard.** The item dispatch (`lensDispatch` in `S/run-review.cjs`) prints the proof's guards. `agents/reviewer/agent.md:21` and its copy `src/flows/inferno/commands/inferno-reviewer.md:23` say a guard that no criterion or edge case names is a finding, and a case the proof's runs skipped is unproven on that machine.
 3. **The settle asks that the proof holds the correction.** `settle` hands `touched` to `proofProblem`, which refuses a proof whose `diff.paths` miss a touched path with "its verify-item proof does not hold <path>, which the correction changed". A proof from the first baseline or from the review's commit settles as today, and a `--since HEAD` proof settles nothing.
 4. **A marker in a string is none.** Before the patterns read a line, what its string and template literals hold is blanked and their quotes stay. A line whose quotes do not balance is read as it stands, as today.
 5. **A held test cannot be muted unseen.** `fixme` is read wherever `skip` is. `readDiff` reads every `.rs` file of the item for `#[ignore]`, a test file by its path or not, since that attribute stands only on a test. `modified` and `deleted` keep `isTestFile`.
@@ -171,6 +171,14 @@ test("refused though the base held the test with this very guard: an edit of its
 Points 1 and 4 were tried as a throwaway reading of lines, `inferno-manager/switch-off-forms-20261223/proto.cjs`, over every line of the count above and over main's JS and TS test files at `8b8870268`. Each guard and each planted string of the count reads as one. Of main's 273 lines the rule refuses today, 193 are guards, 71 are strings, 69 of them in the flow's own tests, and 9 stay refused. The 29 lines of the conditional callee read as guards, and no other line that passes today turns red.
 
 The session's second form, keeping the guard where `real_app` ran the case, is not the one to build. The run's output is the host's own, and TC-372, which Delta's llvmpipe skips as the spec allows, would still fail the item on every machine without GL.
+
+**Order and neighbours.** Points 3 and 6 stand on their own. Points 1, 2, 4 and 5 change one reader and go in together.
+
+- Row 0cz keeps its prove running on a switched-off line until this row is built. With this row a line under `switched_off` mutes something, so its stop can take that case then.
+- Row 0bm's `--since` half makes a granted path the item's own there. Point 3 refuses a proof whose diff misses the correction, so neither lets the other's hole back.
+- Row 0di settles a fix from the same `settle`. Both change the call of `proofProblem`.
+
+**What still catches a real mute.** A guard on a test the base held stays a switch-off. A guard on a new test fails nothing at verify-item, is printed there, and is weighed by the contract reviewer (point 2), who treats a case the proof skipped as unproven.
 
 Tests:
 

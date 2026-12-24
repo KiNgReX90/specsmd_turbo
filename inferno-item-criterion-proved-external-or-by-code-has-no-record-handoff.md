@@ -2,7 +2,7 @@
 
 Row 0de. The form this row first asked for is built on this branch. An item criterion whose line ends in `(proof: external)` or `(proof: code)` is held by the intent review's `criteria` entry `<item>:<n>`, its check run green by the record and its evidence bound to the files `review.external` names. It stands in `97f4de5f`, `2988f0f0`, `652d7f4e`, `0eedaf09`, `ad29b136` and `915c1677`, as the first host's Fable oracle ruled on 2026-12-13. A cold Fable review passed `915c1677` on 2026-12-14. The text of that part is in history at `a7c7adca`. Two points stay open, both read and reproduced on `915c1677`.
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `915c1677`, whose `src/` the branch's tip `1eb4a145` holds.
 
 ## What is wrong
 
@@ -18,7 +18,7 @@ Row 0de. The form this row first asked for is built on this branch. An item crit
 ## How to fix
 
 1. **The lint refuses a lead-in.** Beside the code span check (`S/run-plan-lint.cjs:284`), a criterion whose text ends in a colon is a finding: `acceptance criterion <n> ends in a colon and claims nothing: write it as a sentence above the list, or give it the claim of the lines it leads`. The `ONCE` tail (`:260`) adds the item's way: `, or its item criterion ends in (proof: external)`.
-2. **An `SC-<n>` entry that carries `at` is held as an item's entry is.** `ofItem` (`S/run-criterion-proofs.cjs:45`) takes an external entry of a success criterion that carries `at`. Its evidence is then a file that names that commit, its `where` is a check of that file the record runs green, and a bound file changed since refuses it by name. `mergeOwed` asks the static problem again, so a later change of the intent owes the walk again. An entry without `at` reads as today, since the evidence of a success criterion may come after the record and may be a person's reading (test 10 of `S/run-criterion-proofs.test.cjs`). The reviewer text asks for `at` on an external entry whose evidence exists.
+2. **An `SC-<n>` entry that carries `at` is held as an item's entry is.** `ofItem` (`S/run-criterion-proofs.cjs:45`) stays as it is, since `marked` (`:51-59`) reads the item and the number out of every entry it lets through and would throw on `SC-1`. A second predicate beside it takes an external entry whose criterion opens with an SC id (`criterionId`, `S/run-after-ship.cjs`) and that carries `at`. `recordProofs` (`:155-164`) takes the entries of both. Its evidence is then a file that names that commit, its `where` is a check of that file the record runs green, and a bound file changed since refuses it by name. `mergeOwed` (`S/run-intent-owed.cjs:244-262`) asks `problem` of `S/run-criterion-proofs.cjs` again for each such entry, so a later change of the intent owes the walk again. An entry without `at` reads as today, since the evidence of a success criterion may come after the record and may be a person's reading (test 10 of `S/run-criterion-proofs.test.cjs`). The reviewer text (`agents/reviewer/agent.md` and `commands/inferno-reviewer.md`, the same body) asks for `at` on an external entry whose evidence exists.
 
 Row 0cf's hand runs stand in the `where` of such entries on the first host today, and a `where` with prose in it is no check. Build row 0cf first, or write those entries without `at` until it is built.
 

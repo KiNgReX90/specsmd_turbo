@@ -1,6 +1,6 @@
 # Handoff: the planner keeps one mechanism over any number of surfaces in one item, even when each surface has its own sources to read, so one builder carries every surface's reading and work to its last call
 
-Row 0bi. Measured on the first host on 2026-11-23 in one builder on Delta, on an item planned on 2026-11-08 by the planner text that the build at `a8873ebb` carries; the tip `ebbdbc5a` holds the same text (no commit since `a8873ebb` touches `src/`).
+Row 0bi. Measured on the first host on 2026-11-23 in one builder on Delta, on an item planned on 2026-11-08 by the planner text that the build at `a8873ebb` carries; the tip `1eb4a145` holds the same lines at the same numbers.
 
 ## What is wrong
 
@@ -17,10 +17,16 @@ Row 0bi. Measured on the first host on 2026-11-23 in one builder on Delta, on an
 
 ## How to fix
 
-1. `agent.md:102` and its copy at `commands/inferno-planner.md:102` (while row 0az leaves the copy standing): after "Split by surface only where the mechanisms differ." add "An item stops at three surfaces when each surface has its own sources to read (a text the builder fetches, a research file, a module it reads whole). Past three, split by surface: the part the surfaces share (the test file, a table every surface fills) goes in the first item and the others wait on it."
+1. `agent.md:102` and its copy at `commands/inferno-planner.md:102` (row 0az leaves that file standing, since `.claude/agents/` is written from it): after "Split by surface only where the mechanisms differ." add "An item stops at three surfaces when each surface has its own sources to read (a text the builder fetches, a research file, a module it reads whole). Past three, split by surface: the part the surfaces share (the test file, a table every surface fills) goes in the first item and the others wait on it."
 2. `agent.md:162` and its copy: "Split an item past about six required files, counting each surface's own sources as files, or past two concerns".
-3. `procedure.md:127`: the same two rules in the Codex procedure.
-4. The test: `src/flows/inferno/agents/planner/scripts/team-work-item-contract.test.cjs:30` ("planner body carries the blast radius rule and the per-surface test count") asserts the three-surface sentence in every planner text, `agent.md` and `codexSkillFile("specsmd-inferno-planner", "references/procedure.md")`, as the tests at `:116` and `:226` do. It is red before the change. Then `evals/planner-ab` on one statement of this shape (the host's R4 privacy statement) on both hosts, per the standing rule under section 2 of `inferno-build-next.md`.
+3. `procedure.md:127`: the same two rules in the Codex procedure. The sentence about one mechanism over several surfaces in the same file (`:141`) gives every surface to one item, so it gets the same bound.
+4. **The orchestrator must not join them again.** `agents/orchestrator/agent.md:60` says "A chain that applies one mechanism to several surfaces ... is one dispatch whatever its grade". The split items are such a chain, so one builder would carry them all after all. That sentence gains "unless each surface has its own sources to read", and the Claude orchestrator has 249 words free for it. The Codex orchestrator's sentence on batches keeps the combined context "near six files" (`codex/skills/specsmd-inferno/references/procedure.md:60`) and has no such exception, so it stays.
+5. **The words.** Points 1 to 3 add about 60 words, and both planners stand at their ceiling (3165 of 3165 on Claude, 2946 of 2946 on Codex, `src/__tests__/unit/inferno/text-budget.test.ts` at `1eb4a145`). See Open choice.
+6. The test: `src/flows/inferno/agents/planner/scripts/team-work-item-contract.test.cjs:30` ("planner body carries the blast radius rule and the per-surface test count") asserts the three-surface sentence in every planner text, `agent.md` and `codexSkillFile("specsmd-inferno-planner", "references/procedure.md")`, as the tests at `:116` and `:226` do. It is red before the change. Then `evals/planner-ab` on one statement of this shape (the host's R4 privacy statement) on both hosts, per the standing rule under section 2 of `inferno-build-next.md`.
+
+## Open choice
+
+Rows 0ba, 0bi, 0bj, 0bk and 0cy all add to a planner text with no word free. Cut words, or raise the ceiling? Advice: build the five as one text change, cut first, and raise the ceiling only by what is left over. It moves in `text-budget.test.ts` and `evals/fixtures/acme-shop/scripts/flow-text-budget.py` in one commit, as `2988f0f0` did with 40 words.
 
 ## Which part is the flow and which the host
 

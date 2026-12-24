@@ -4,7 +4,7 @@ Row 0dj. Met on the first host on 2026-12-15 on Delta by the session of `an-iden
 
 Met again on 2026-12-23 on Delta by the session of `the-intake-asks-every-limb-of-the-scope-and-class-tests-and-the-site-check-states-the-reach`, on the same build, in a second form: three mutants in the seal itself. The scripts at the tip `8deef574` are those of `915c1677`. Points 5 and 6 below, the second part of the evidence and fix points 6 and 7 are that form.
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `915c1677`, whose `src/` the branch's tip `1eb4a145` holds.
 
 ## What is wrong
 
@@ -73,7 +73,7 @@ a sealed value on the same test, any change: by hand exit 0 | record exit 0 | mu
 
 ## How to fix
 
-1. **Such an entry is refused before anything runs.** `checkTargets` also takes the record's config. It refuses an entry whose file lies under the `paths` of a `mutate.sealed` entry and whose test is that entry's `reseal` command with other options or none. A seal with an entry of its own (point 7) may take its own check, since that entry's `reseal` is another command. The refusal goes through `bad(rel, ...)`, as a wrong target's does: nothing is recorded, no miss is counted, and the reviewer gets it back. Two commands are the same here when their words are equal once each word that starts with `-` is left out. A test that starts with the host's own wrapper (`startsWrapped`, `S/run-mutate-host.cjs:113`) is read past it. A longer command is not refused, since a chain that also runs a content test can go red. The rule holds with and without `check: true`. The comparison belongs in `S/run-mutate-seal.cjs`, beside `sealOf`.
+1. **Such an entry is refused before anything runs.** `checkTargets` also takes the record's config from every caller, row 0bx's `answersOf` among them once that row is in. It refuses an entry whose file lies under the `paths` of a `mutate.sealed` entry and whose test is that entry's `reseal` command with other options or none. A seal with an entry of its own (point 7) may take its own check, since that entry's `reseal` is another command. The refusal goes through `bad(rel, ...)`, as a wrong target's does: nothing is recorded, no miss is counted, and the reviewer gets it back. Two commands are the same here when their words are equal once each word that starts with `-` is left out. A test that starts with the host's own wrapper (`startsWrapped`, `S/run-mutate-host.cjs:113`) is read past it. A longer command is not refused, since a chain that also runs a content test can go red. The rule holds with and without `check: true`. The comparison belongs in `S/run-mutate-seal.cjs`, beside `sealOf`.
 2. **The refusal says what to do**: "mutants entry 1 breaks defs/value.txt, a sealed file, and its test `node seal.cjs` only checks the seal. The runner reseals before the test, so it stays green whatever the line says. Name a test that reads the content of that file. For a criterion on the seal, break the seal itself." The second way out holds once point 7 stands.
 3. **A retest is held to the same rule.** `retest` (`S/run-review-mutants.cjs:223-228`) gives a survivor another test and checks nothing of it. It refuses the seal's own check in the intent review, and in an item's delta review once row 0bt is built.
 4. **The survivor's finding names the reseal.** For an entry in a sealed file `survivorFinding` adds: "the file is sealed and was resealed before the test, so a test that only checks the seal stays green". That covers a seal's check under another name, such as an npm script, which point 1 cannot recognise, and it costs no run.
@@ -97,6 +97,12 @@ Tests:
 - There too, with the seal under an entry of its own: the first mutant reads `caught: yes` on the seal's own check, and a mutant in `defs/` is resealed as before.
 - In `S/run-review-mutants-intent.test.cjs`: a proposal the reseal writes away is recorded without a finding, and a clean review with one is refused for the criterion it leaves open.
 - A shared Rust build with one entry in a file the reseal writes whole again: that entry reads no verdict and the others theirs.
+
+## Order
+
+- After rows 0du, 0ds, 0dw and 0bx. An entry the reseal wrote away ran without a verdict, so it reads `caught: none` and gets no `unrun` mark: running it again changes nothing. Row 0bx's line then asks its reviewer for another entry at once.
+- After row 0dr or beside it. Its run on the tree as it is comes before the reseal, so nothing here changes it.
+- Point 3 reaches an item's delta review only once row 0bt is in. The intent review's half needs no other row.
 
 ## Which part is the flow and which the host
 

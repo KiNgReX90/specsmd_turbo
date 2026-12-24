@@ -2,7 +2,7 @@
 
 Row 0ax. Met on the first host on 2026-11-21 by its test-manager on Delta, on the build at `a8873ebb`, and measured again on Alpha with the code the tip `e58e40bd` holds byte for byte. Row 0ak is a builder that waits by its own loop; this row is the runner's own wait.
 
-`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
+`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip, read again on 2026-12-24 at `1eb4a145`. Fix points 1 and 2 were corrected that day.
 
 ## What is wrong
 
@@ -18,15 +18,18 @@ Row 0ax. Met on the first host on 2026-11-21 by its test-manager on Delta, on th
 
 ## How to fix
 
-1. **A lane's verdict is computed once per wait.** In `waitAll`, keep each ended lane's `describeLane` result by its lane and run id, and compute it again only when its result file names another run. `laneProof`, `readAccepted` and `proven` then run once per ended lane per call of `gate --wait`.
-2. **The wait polls at the queue's pace.** `waitAll` sleeps `QUEUE_POLL_MS` (moved to one owner that `run-gate.cjs` and `run-lanes.cjs` both read), capped by the deadline as `slotWait` does (`S/run-gate.cjs:333`). A lane's red line then ends the wait within 5 s, which is fine for a lane that walks for minutes.
+1. **A lane's verdict is computed when it ends and once more before the wait answers.** In `waitAll`, keep each ended lane's `describeLane` result by its lane and run id, and compute it again when its result file names another run. A pass that is about to return computes every ended lane afresh and decides on that. The kept verdict alone would be wrong there: an accept made while another lane walks turns `unbounded` into `hold`, and a commit that lands turns a held red back. The wait would then exit 3 on an accepted lane, or 0 on a tree the accept does not cover. So `laneProof`, `readAccepted` and `proven` run at most twice per ended lane per call of `gate --wait`.
+2. **The wait polls at the queue's pace once it lasts.** For its first 10 s `waitAll` sleeps 500 ms as today, so a short wait and the flow's own tests end as fast as now. After that it sleeps `QUEUE_POLL_MS` (moved to one owner that `run-gate.cjs` and `run-lanes.cjs` both read), capped by the deadline as `slotWait` does (`S/run-gate.cjs:333`). A lane's red line then ends the wait within 5 s, which is fine for a lane that walks for minutes.
 3. **A running lane's red line is read from where the last pass stopped.** `redLine` keeps the byte offset of the run log per wait and reads only what was appended, with the line split across the boundary kept.
 
 Tests, beside `S/run-lanes.test.cjs`, counting calls the way `run-attribution-fixture.cjs` does with `NODE_V8_COVERAGE`:
 
-- With a fake gate job alive for 12 s and a lane result `instrument-red`, one `gate --wait --minutes 1` calls `commandProof` once, not once per pass, and prints the same lines as today.
-- The same wait makes at most four passes in 12 s.
+- With a fake gate job alive for 12 s and a lane result `instrument-red`, one `gate --wait --minutes 1` calls `commandProof` at most twice, not once per pass, and prints the same lines as today.
+- A wait of 25 s makes at most 25 passes, where today it makes about 50.
+- A lane that ended instrument red and is accepted while the gate job still runs ends the same wait with exit 0. A commit inside the lane's scope during the wait, after an accept, does not end it with 0.
 - A lane whose log gains its red line while the wait runs ends the wait with exit 2 within one poll, and a red line split across two passes is still found.
+
+No check runs on less: the wait reads results and runs nothing. Row 0cr changes `describeLane` and `laneState` in the same file, so build the two as one item.
 
 ## Which part is the flow and which the host
 

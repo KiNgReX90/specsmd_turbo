@@ -19,7 +19,8 @@ Row 0bb. Met on the first host on 2026-11-21 by the Omega session `vuln-policy` 
 
 ## How to fix
 
-1. **One owner for the clean merge.** `mergeBytes` (`S/run-fold.cjs:131-145`) merges as git does for that path. Read `git check-attr merge -- <file>`: `union` passes `--union` to `git merge-file`, and `binary`, unset or another driver keep today's reading (no clean merge, except where the range's start bytes equal ours, `:165`). Or both readers call one function that asks `git merge-tree` for the file.
+1. **One owner for the clean merge.** `mergeBytes` (`S/run-fold.cjs:131-145`) merges as git does for that path. Read `git check-attr merge -- <file>`: `union` passes `--union` to `git merge-file`, and `binary`, unset or another driver keep today's reading (no clean merge, except where the range's start bytes equal ours, `:165`). Read the attribute with `git check-attr -z merge -- <file>`, whose fields a path with a colon does not break.
+   Take `git merge-file --union` and not `git merge-tree` here: this reader merges three blobs, and `merge-tree` wants commits or trees. The two gave the same bytes on 120 random three-way merges of short files with a union attribute (2026-12-24, git on the first host's desktop).
 2. **The review binding stays as it is.** It already reads the union fold as clean. No fold-only exemption is added for a hand resolution, which stays a re-owed review.
 
 Tests, beside `S/run-attribution.test.cjs`:
@@ -27,6 +28,10 @@ Tests, beside `S/run-attribution.test.cjs`:
 - The script's case turns: verify-item of `a` after the union fold exits 0 and lists nothing outside.
 - Without the attribute, the same two appends make the fold conflict, and after a hand resolution verify-item still refuses as today.
 - A `merge=binary` file the base and the item both changed still refuses.
+
+**What still checks a union fold that owes no dispatch.** verify-item runs the item's checks on the folded bytes, and the review binding reads such a fold as clean today.
+
+**Neighbours.** Rows 0cj and 0ck are about folds that did conflict. This row takes the union folds out of both.
 
 ## Which part is the flow and which the host
 

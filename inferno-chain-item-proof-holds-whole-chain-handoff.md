@@ -63,7 +63,7 @@ The cut does not belong at `:161`. `S/run-review-proof.test.cjs:141` pins that t
 
 The test is `S/run-item-proof-chain-paths.test.cjs`, the reproduction below. Its three cases are red on the tip and green with the change. With the change and row 0cq's beside it, `run-item-proof*`, `run-sibling*`, `run-attribution*`, `run-review*`, `run-grant*`, `run-dispatch*` and `run-real-app*` are green on Alpha, 527 of 527 tests (2026-12-23 04:30Z). The third case was added after that run. The whole flow suite was not run.
 
-The change, proven in a copy of the tip's `S/`, applies with `git apply` from the repository root, before or after row 0cq's:
+The change, proven in a copy of the tip's `S/`, applies with `git apply` from the repository root, before or after the first point of row 0cq:
 
 ```diff
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs
@@ -136,7 +136,16 @@ For a joined chain `dispatchClaims` keeps each attempt with the items it covered
        claimed.add(file);
 ```
 
-For a batch sent out as one, the review print of an item also lists what the item's own commits touched: a commit in the range whose message holds an `Item:` line for this item alone claims its files for it, a sibling's own file included. A commit that names several items claims nothing more than today, and the print says so in one line, since it hides whose work a file holds. Not tried as a change.
+**Order with row 0cq.** Both diffs of this row go in first, then row 0cq's. Its cache of claims rewrites the same lines of `dispatchClaims` and is written on top of the second diff. It also keeps a grant claimed where it is carried when the cache no longer holds the attempt it was signed on. When this row is built alone, `claimsOf` needs that line too, or such a path drops out of the item's review in silence: `attempts` falls back to the current record alone when the lineage cannot be read, and that record carries grants signed on others.
+
+**Order with row 0cz.** Its two points change what the reproductions here can set up:
+
+- Its point 1 skips the prove when a dispatch claims a path outside its ownership. The first reproduction reports `shared.cjs`, which no spec owns, so its third case would find no walk for `b`. Its `turn` then grants the file right after `f.start`: `if (files.includes('shared.cjs')) f.call('grant', id, '--path', `${f.root}/shared.cjs`, '--tree', f.root);`. All three cases were green with that line and both rows (Alpha, 2026-12-24).
+- Its point 2 refuses an accept that reports a path outside the ownership. The first case of the third reproduction then stops at the accept, and takes it past the door with the fixture's `acceptedPast` (row 0av).
+
+**What still reads the files a proof no longer holds.** Each file belongs to an item of the chain that owns it, or to each item when no spec owns it. That item's own proof and review hold it, `integrate` asks both of every item, and the intent review reads the whole diff.
+
+For a batch sent out as one, the review print of an item also lists what the item's own commits touched: a commit in the range whose message holds an `Item:` line for this item alone claims its files for it, a sibling's own file included. A commit that names several items claims nothing more than today, and the print says so in one line, since it hides whose work a file holds. Not tried as a change. It belongs in the range a review prints, beside `dispatchClaims`, and not in the proof: a commit of the item's own names the file, whatever the signed records claim. `trailerItems` in `S/run-sibling.cjs` already reads the `Item:` lines of a commit. It can be a work item of its own, after the two diffs.
 
 ## Until it is built
 

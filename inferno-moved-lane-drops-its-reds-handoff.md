@@ -2,7 +2,7 @@
 
 Row 0cr. Met on the first host on 2026-12-03 by the Alpha session of `the-declaration-names-every-act-body-and-language-it-owes`, on the build at `a8873ebb`. The host's test-manager read it in the lane's log and the session's transcript, and it is read here in the tip `23cb2ff4`, whose `S/run-lanes.cjs` equals the installed one byte for byte.
 
-`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
+`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip, read again on 2026-12-24 at `1eb4a145`. Fix point 1 was corrected that day.
 
 ## What is wrong
 
@@ -22,12 +22,15 @@ The cost: the reds sat unread from 09:51Z to 13:39Z, 3.8 h on the intent's criti
 
 ## How to fix
 
-1. **A moved lane keeps its findings.** `describeLane` reads a `moved` result whose `code` is not 0 through the same reader as the red it would have been: `productRed` for the product red exit, the instrument lines otherwise. It prints those lines under one head line that names the walked head and the log, for example `RED lane smoke at 0aaf3fa, the head it walked; the code moved since, so the gate walks again for HEAD -> <log>`. The verdict stays red. A moved lane that exited 0 says only that the gate walks again, and names its log.
+1. **A moved lane keeps its findings.** `describeLane` prints, for a `moved` result whose `code` is not 0, the lines the lane found: every line of its log the lane's `red_line` matches, at most ten, and the last five lines of the log. It does not go through `productRed` or the instrument branch, as this file first asked. Those two also decide: the instrument branch reads `unbounded`, so the wait would exit 3 and print an accept call for a tree the lane never walked, and `productRed` ends on `no product red of the lane on this tree to accept`. The lines stand under one head line that names the walked head and the log, for example `RED lane smoke at 0aaf3fa, the head it walked; the code moved since, so the gate walks again for HEAD -> <log>`. The verdict stays red. A moved lane that exited 0 says only that the gate walks again, and names its log.
 2. **A red line after a move is shown as the walked head's.** While a lane runs and HEAD has moved, its entry stays `running` and carries the red line and the walked head. `describeLane` prints `lane smoke still running pid <pid>; red at the walked head <head>: <line> -> <log>`, and the wait goes on as `:178-179` want.
+
+No check runs on less. The lane still owes its walk for HEAD, and no proof is written for either head. Row 0ax changes `waitAll` and `redLine` in the same file, so build the two as one item: point 2 here reads the red line row 0ax's point 3 keeps. Row 0dk makes a lane read `moved` in more cases, for an edit put back while it walked, so more lanes end here.
 
 The tests, in `S/run-lanes-wait.test.cjs` with `S/run-lanes-fixture.cjs`:
 
 - A lane whose command prints a red line and exits with the product red code, while a commit lands in its tree during the walk. `gate --wait` exits 2, and prints the red line, the walked head and the log beside the re-run.
+- The same lane exiting with an instrument red code exits 2 too, never 3, and prints no accept call.
 - The same lane exiting 0 after a commit prints its log and the re-run, never a red line.
 - A running lane whose log holds a red line after a commit prints that line with the walked head, and the wait keeps running until the result.
 

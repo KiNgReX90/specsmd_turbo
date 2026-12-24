@@ -66,15 +66,243 @@ About 2.5 min of the orchestrator's wall time on Alpha on 2026-12-11, from the r
 
 ## How to fix
 
-1. **One reading for both sides of the stale rule.** In the case gate only, a gone label whose `labelPattern` matches a string that a screen source still holds at the range end is no stale hit. A string here is a quoted string or an element text on a line of a source `goneKeys` already reads at `to`, the parts `finder` splits a line into (`S/run-real-app-keys.cjs:197-203`), so a template literal counts and a comment does not. Over the host's main at `1e3d2e85a` that pass finds exactly the six strings above among 218,455 quoted parts of 1,119 sources, in about 1.05 s with the blob reads included, measured on Alpha. `goneKeys` and the real-app stale lines (`staleOf`, `S/run-real-app.cjs:233-246`) keep their exact reading, since a helper quotes a label whole.
-2. **Such a hit is reached, not dropped.** It joins rule 2 with the line that still holds the words, as `unanswered TC-104 in integration/TEST-CASES.md: names the words of label "Cannot be checked" that the range removed, which src/lib/i18n/en.watch.ts:2 still holds`. An edit of the block in the range or a `Cases:` line naming the id answers it, as for every reached case. A stale-only file such as the host's runbook gets the same line and the same answers, though rule 2 reads no stale-only file today (`S/run-cases.cjs:111-113`, `:134`). A case that names the gone control itself, as TC-280 did, is still put before the author, who edits it. A label whose words no string holds any more stays stale as today, and only an edit that takes them out answers it.
-3. **The header says it.** Rule 1 in the header of `S/run-cases.cjs` (`:10-11`) says the rule reads a label's words on both sides, and that a case whose words a live string still holds is reached instead.
-4. **No gate leaves a session with an edit of the case as its only way on.** A host may ask a red first of every test of a case whose block the branch changed (point 4 of what is wrong), so a case edited only for words cannot pass such a host, and the flow's gate may not make that edit the one answer. Points 1 and 2 reach a hit a live string explains. TC-138 shows the other kind: its own prose holds the words ("Vulnerability checks skip it") and no string does. A hit whose matched words stand outside quotation marks and differ from the label in letter case is reached in the same way, its line naming the label and the words, and a `Cases:` line naming the id answers it with the block left as the base holds it. A hit that quotes the label, or matches it in the label's own letter case, stays stale: it names the control, so the edit is a true change of the case's claim, and its tests change with it. The refusal line of rule 1 (`S/run-cases.cjs:254`) and the header say which answer each kind takes.
-5. **The builder's text leaves room for the host's rule.** `agents/builder/agent.md:105` says of the `cases:` line: "a case it made untrue is edited in your item, never listed". Point 4 leaves one edit that is words alone. A case whose own prose opens a sentence with the label's words, in the label's letter case, still reads stale. A host that asks a red first of every changed case wants that edit on the base, and the builder's text orders it in the item. The sentence gains "unless the host's rules send that line to the base first". The builder then leaves the block as it stands, and names the case and the new words under `notes`. The sentence stands in seven texts: `agents/builder/agent.md:105`, `agents/builder-cheap/agent.md:105`, `agents/builder-escalate/agent.md:105`, `commands/inferno-builder.md:107`, `commands/inferno-builder-cheap.md:105`, `commands/inferno-builder-escalate.md:107` and `codex/skills/specsmd-inferno-builder/references/procedure.md:102`. The line has to give back the words it gains: the first host's builder stands at 4,099 of its 4,100 words (its `flow-text-budget.py`, 2026-12-15).
+Decided by the oracle on 2026-12-24. An earlier form of this fix had a `Cases:` line answer such a hit. It is dropped, since it can hide a stale case: the first host's commit `0e03f8f3c` carried `Cases: TC-075 TC-176 TC-221 TC-280`, and that line alone would have passed TC-280, which was truly stale.
 
-Neither form the session proposed is enough alone. An exact `labelPattern` breaks the match across case that the flow pins (point 3 above). Keeping a label live whenever a string holds its words would have let TC-280, a true find, through in silence.
+1. **A stale hit gets an answer of its own.** It stays stale until the case is edited, or until a commit in the range says `Case-words: TC-138 "Skip it"`. It is a git trailer, so it stands beside `Cases:` and `Item:` in the message's last paragraph. A spelling with a space would take those `Item:` trailers away from git there, and `trailerItems` (`S/run-sibling.cjs:38`) reads them (run on git 2.43.0 on Alpha on 2026-12-24). The line claims that this case only shares these words, for that one id and that one label. It answers nothing else, and a `Cases:` line still never answers a stale case. `trailers` (`S/run-cases-blocks.cjs:88`) reads such lines into pairs of id and label, and the stale list leaves an answered pair out (`S/run-cases.cjs:232`).
+2. **Rule 2 skips the same pair.** The removed label is also a label that a changed source line declares, so with the stale hit gone the label loop of `reachedCases` (`S/run-cases.cjs:163-167`) still refuses the case: `unanswered TC-104 ...: names label ... a changed source line declares`. It leaves out the pair too. Any other reason the range reaches the case still needs a `Cases:` line, such as a change of its own test.
+3. **The refusal prints the line.** Under each stale case stands the line that answers it, ready to copy, after the choice to edit. Where a source string still holds the label's words, the stale line names that file and line, as `which src/lib/i18n/en.watch.ts:2 still holds`, so the author sees why. A string here is a quoted string or an element text of a source `goneKeys` already reads at `to`, the parts `finder` splits a line into (`S/run-real-app-keys.cjs:197-203`). The scan only names the string and decides nothing. Over the host's main at `1e3d2e85a` it finds six strings among 218,455 quoted parts of 1,119 sources, in about 1.05 s, measured on Alpha.
+4. **A block that quotes the label names the control.** When the block holds the label alone between quotation marks, backticks or asterisks, in the label's own letter case, only an edit answers. The pair is then left out of neither list.
+5. **The reviewers are given each such line.** The orders to a reviewer name `git diff <range>` (`agents/reviewer/agent.md:17`), which shows no commit message, and the line often comes after the item's review. So the item's contract dispatch (`lensDispatch`, `S/run-review.cjs:145-181`) and the intent dispatch (`dispatch`, `S/run-intent-review.cjs:72-111`) print one line for each `Case-words:` line in a commit of their range that the base does not hold: `case-words TC-138 "Skip it": claims this case names nothing the range removed; read that block, a false claim is a finding`. No role text changes.
+6. **A line the intent review never read makes that review owed again.** A commit that only carries the line changes no file, so today a recorded review still binds the tree and nobody is sent the claim. `reviewCurrent` (`S/run-intent-owed.cjs:151-157`) is the one place both `intentReviewState` (`:194`) and the review call itself (`S/run-intent-review.cjs:227`) ask. It also reads the messages of the commits after the review's recorded `commit`, leaving out what the base holds (`baseRefs`, `S/run-intent-fold.cjs:23`). One `Case-words:` line there makes the review owed, with a reason of its own: `a Case-words line came after the commit the review read, <commit>`. The gate, `green` and so ship refuse until it is read. The dispatch then reads from that commit to HEAD, so its reviewer gets the line of point 5.
+7. **The header says it.** Rule 1 in the header of `S/run-cases.cjs` (`:10-11`) says that an edit or a `Case-words:` line for the id and the label answers it.
 
-Tests: the test above, turned. Its first check exits 0 with no stale line and no unanswered case, since the `Cases: TC-104` line answers the reached case. The same landing without that line exits 2 with the unanswered line of point 2. The existing test at `S/run-cases.test.cjs:174` holds unchanged, since no string holds "requests per run" after its landing. A runbook check that quotes a live sentence holding a removed label's words is answered by a `Cases:` line naming its id. For point 4: a case whose prose holds a removed label's words outside quotation marks and in another letter case, with no string holding them (TC-138's shape), is reached and not stale; a landing that carries `Cases: <id>` and leaves the block as the base holds it exits 0, and without that line it exits 2 with the unanswered line naming the label. The same case quoting the label (`"Skip it"`) stays stale, and only an edit answers it.
+`goneKeys`, `labelPattern` and the real-app stale lines (`staleOf`, `S/run-real-app.cjs:233-246`) stay as they are. No case is reworded for its words alone, so a host that asks a red first of every changed case asks nothing here.
+
+### The diff
+
+Points 1, 2 and 6, and the intent dispatch's half of point 5. Points 1 and 2 are the oracle's of 2026-12-24, with the line spelled as a trailer. With the oracle's own form the flow's case and real-app tests passed, 69 of 69 with its probe cases. The two tests below ran on Alpha that day on scratch copies: both red on the tip `1eb4a145`, both green with this diff. No other test of the flow ran with the added part, so run those of the intent review, the gate and ship.
+
+It does not hold yet: the printed answer line and the scan (point 3), the quoted label (4), the item's contract dispatch (5) and the header of `S/run-cases.cjs` (7).
+
+```diff
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-cases-blocks.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-cases-blocks.cjs
+@@ -84,7 +84,7 @@
+   return found;
+ }
+ 
+-/** The ids and the `none` the `Cases:` lines of some commit messages name. */
++/** The ids and the `none` the `Cases:` lines of some commit messages name, and the id and label of each `Case-words:` line. */
+ function trailers(messages) {
+   const ids = new Set();
+   let none = false;
+@@ -98,7 +98,11 @@
+       }
+     }
+   }
+-  return { any, none, ids };
++  const words = new Set();
++  for (const message of messages) {
++    for (const match of message.matchAll(/^Case-words:[ \t]*(\S+)[ \t]+"(.+)"[ \t]*$/gm)) words.add(`${match[1]}\0${match[2]}`);
++  }
++  return { any, none, ids, words };
+ }
+ 
+ const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-cases.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-cases.cjs
+@@ -128,7 +128,7 @@
+ }
+ 
+ /** Rule 2: each case the range reaches, with the first reason it was reached. */
+-function reachedCases(tree, from, to, settings, diff, state, isSource) {
++function reachedCases(tree, from, to, settings, diff, state, isSource, words = new Set()) {
+   const reached = new Map();
+   const reach = (id, why) => {
+     if (state.ids.has(id) && !reached.has(id)) reached.set(id, why);
+@@ -162,7 +162,7 @@
+   }
+   for (const file of state.full) {
+     for (const block of file.now) {
+-      for (const [key, pattern] of labels) if (pattern && pattern.test(block.text)) reach(block.id, `names label "${key}" a changed source line declares`);
++      for (const [key, pattern] of labels) if (pattern && !words.has(`${block.id}\0${key}`) && pattern.test(block.text)) reach(block.id, `names label "${key}" a changed source line declares`);
+     }
+   }
+   if (keys.size === 0) return reached;
+@@ -229,11 +229,11 @@
+   const state = caseState(tree, from, to, settings, diff);
+   const listed = lib.gitLines(tree, ['ls-tree', '-r', '--name-only', to]);
+   const gone = realApp.goneKeys(tree, to, listed, diff, (file) => !isSource(file), isSource);
+-  const stale = staleCases(state, gone);
+   const answers = trailers(lib.git(tree, ['log', '--format=%B%x00', `${from}..${to}`]).split('\0'));
++  const stale = staleCases(state, gone).filter((entry) => !answers.words.has(`${entry.case}\0${entry.key}`));
+   const answered = (id) => state.edited.has(id) || answers.ids.has(id);
+   const staleIds = new Set(stale.map((entry) => entry.case));
+-  const reached = reachedCases(tree, from, to, settings, diff, state, isSource);
++  const reached = reachedCases(tree, from, to, settings, diff, state, isSource, answers.words);
+   // A case the brief names and the branch never wrote is unanswered too, so it is reached whether or not it exists.
+   for (const id of options.proves || []) if (!reached.has(id)) reached.set(id, "the brief's Tester proves line names it");
+   const fileOf = (id) => (state.full.find((file) => [...file.now, ...file.old].some((block) => block.id === id)) || state.full[0] || {}).path;
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-intent-fold.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-intent-fold.cjs
+@@ -104,4 +104,4 @@
+     'and what calls them, not the rest of the base delta'];
+ }
+ 
+-module.exports = { foldBound, foldLines, isLedger, ownFiles };
++module.exports = { baseRefs, foldBound, foldLines, isLedger, ownFiles };
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-intent-owed.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-intent-owed.cjs
+@@ -25,7 +25,8 @@
+ const { intentRecordCall, intentReviewCall, scanCall } = require('./run-call.cjs');
+ const { resolveBase } = require('./run-intents.cjs');
+ const { reviewOutside } = require('./run-config-gates.cjs');
+-const { foldBound, isLedger, ownFiles } = require('./run-intent-fold.cjs');
++const { baseRefs, foldBound, isLedger, ownFiles } = require('./run-intent-fold.cjs');
++const { trailers } = require('./run-cases-blocks.cjs');
+ const { reviewPath, sentBack } = require('./run-review-file.cjs');
+ const { previousReview } = require('./run-review-delta.cjs');
+ const { deferredItems } = require('./state-defer.cjs');
+@@ -147,8 +148,30 @@
+ const treeHolds = (tree, review) => review.tree === proofs.scopeHash(tree) ||
+   (review.tree === proofs.scopeHash(tree, null, { skip: lib.inStandards }) && rulesHeld(tree, review));
+ 
+-/** The review reads the tree as it stands, whole or with the kb the base synced left out. */
++/**
++ * Each `Case-words:` claim in the commits from `from` to HEAD that the base does not hold, as `[id, label]`.
++ * A commit that is gone, as after a rebase, bounds nothing, so every claim of the branch then counts.
++ */
++function caseWords(tree, config, from) {
++  const known = (ref) => ref && lib.git(tree, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { tolerate: true });
++  const held = [from, ...baseRefs(tree, resolveBase(config, null, tree))].filter(known);
++  const messages = lib.git(tree, ['log', '--format=%B%x00', 'HEAD', ...(held.length > 0 ? ['--not', ...held] : [])]);
++  return [...trailers(messages.split('\0')).words].map((pair) => pair.split('\0'));
++}
++
++/** What a reviewer is told of each such claim, which no diff shows. */
++const caseWordsLines = (tree, config, from) => caseWords(tree, config, from).map(([id, label]) =>
++  `  case-words ${id} "${label}": claims this case names nothing the range removed; read that block, a false claim is a finding`);
++
++/**
++ * The review reads the tree as it stands, whole or with the kb the base synced left out, and every
++ * `Case-words:` claim: one in a commit after the one it read changes no file, and no reviewer saw it.
++ */
+ function reviewCurrent(tree, config, review) {
++  return treeCurrent(tree, config, review) && caseWords(tree, config, review.commit).length === 0;
++}
++
++function treeCurrent(tree, config, review) {
+   if (treeHolds(tree, review)) return true;
+   if (typeof review.tree_outside !== 'string') return false;
+   const released = rulesHeld(tree, review) && outsideHashes(tree, config, true);
+@@ -192,7 +215,9 @@
+     return { rel, review: null, refused: Boolean(error.refused), owed: [...owed, sentBack(error, intentRecordCall(tree))] };
+   }
+   if (!reviewCurrent(tree, config, review)) {
+-    owed.push(changedLine(review));
++    owed.push(treeCurrent(tree, config, review)
++      ? `a Case-words line came after the commit the review read, ${(review.commit || 'an unknown commit').slice(0, 7)}`
++      : changedLine(review));
+   } else if (review.verdict !== 'clean') {
+     owed.push(proofOwed(tree, intentId, review, config) || 'the review says fix and its findings are not fixed');
+   }
+@@ -261,6 +286,6 @@
+ }
+ 
+ module.exports = {
+-  gateRefusal, intentFor, intentItems, intentReviewPath, intentReviewState, mergeOwed, outsideHash, parseFor, reviewCurrent,
++  caseWordsLines, gateRefusal, intentFor, intentItems, intentReviewPath, intentReviewState, mergeOwed, outsideHash, parseFor, reviewCurrent,
+   scanOwed, scanPath, settledItems,
+ };
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-intent-review.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-intent-review.cjs
+@@ -103,6 +103,7 @@
+         ...deferred,
+         ...(scanned ? [`  scan ${scan}`] : []),
+         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
++        ...owed.caseWordsLines(tree, config, from),
+         `  write ${rel}`,
+       ]),
+       `then ${recordStartCall(tree)} records it as its own process, and ${recordWaitCall(tree)} blocks on it`,
+```
+
+### Tests
+
+The first, in `S/run-cases.test.cjs` after the test of the Evidence section, whose `WATCH` and `QUOTES` it uses:
+
+```js
+test("a Case-words line answers a stale hit for its one id and label, and a Cases line still never does", () => {
+  const live = { "src/lib/i18n/en.watch.ts": WATCH([["watch.coverage.cannot.one", "1 cannot be checked."]]) };
+  const landed = (files, body) => {
+    const fixture = repo(CONFIG, {
+      "integration/TEST-CASES.md": QUOTES,
+      "src/lib/i18n/en.watch.ts": WATCH([["watch.filter.unchecked", "Cannot be checked"], ["watch.coverage.cannot.one", "1 cannot be checked."]]),
+    });
+    land(fixture, { ...live, ...files }, body);
+    return check(fixture);
+  };
+  const line = 'Case-words: TC-104 "Cannot be checked"';
+  const alone = landed({}, line);
+  assert.equal(alone.code, 0, alone.out + alone.err);
+  for (const body of ["Cases: TC-104", 'Case-words: TC-104 "Something else"\nCases: TC-104', 'Case-words: TC-101 "Cannot be checked"']) {
+    const red = landed({}, body);
+    assert.equal(red.code, 2, body);
+    assert.match(red.out, /^stale TC-104 /m, body);
+  }
+  const own = landed({ "integration/settings.test.mjs": `${PROVING}\ntest('TC-104 the count', async () => {\n\tawait read('x');\n});\n` }, line);
+  assert.equal(own.code, 2, own.out);
+  assert.match(own.out, /^unanswered TC-104 .*its test block in integration\/settings\.test\.mjs changed$/m);
+  // A trailer git reads: beside it in the last paragraph the commit keeps its item (run-sibling.cjs).
+  const fixture = repo();
+  land(fixture, {}, `Cases: TC-104\n${line}\nItem: a-one`);
+  assert.equal(git(fixture.root, ["log", "-1", "--format=%(trailers:key=Item,valueonly)"]), "a-one");
+});
+```
+
+The second, in `S/run-gate-review.test.cjs`:
+
+```js
+test("a Case-words line in a commit after the one the intent review read makes that review owed again, over that range", () => {
+  const { fixture, tree } = opened();
+  const claim = (dir, id) => git(dir, ["commit", "-q", "--allow-empty", "-m", "the answer", "-m", `Case-words: ${id} "Skip it"`]);
+  claim(tree, "TC-101");
+  intentReviewed(tree);
+  assert.equal(gate(fixture, tree).code, 0, "a line the review read owes nothing");
+
+  // Another landing's line comes in with the fold, and its own reviewer read it.
+  claim(fixture.root, "TC-7");
+  assert.equal(gate(fixture, tree).code, 0, "a line the base holds owes nothing");
+
+  const read = git(tree, ["rev-parse", "HEAD"]);
+  intentReviewed(tree);
+  claim(tree, "TC-138");
+  const red = gate(fixture, tree);
+  assert.equal(red.code, 3, red.out + red.err);
+  assert.match(red.out, /^intent review owed: a Case-words line came after the commit the review read, /m);
+  assert.ok(JSON.parse(green(fixture, tree).out).owed.includes("review"));
+
+  const sent = run(fixture, ["review", "--tree", tree]);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  assert.match(sent.out, new RegExp(`^ {2}range ${read.slice(0, 7)}[0-9a-f]*\\.\\.`, "m"));
+  assert.match(sent.out, /^ {2}case-words TC-138 "Skip it": claims this case names nothing the range removed; /m);
+  assert.doesNotMatch(sent.out, /TC-101|TC-7/);
+
+  intentReviewed(tree);
+  assert.equal(gate(fixture, tree).code, 0, "read once, it owes nothing more");
+});
+```
+
+- The test of the Evidence section and the one at `S/run-cases.test.cjs:174` stay untouched and green: a `Cases:` line answers no stale case.
+- A stale refusal prints `Case-words: TC-104 "Cannot be checked"` and names `src/lib/i18n/en.watch.ts` with the line of the string that still holds the words. For TC-101 of `:174` it names no such string.
+- A block that holds `"Skip it"` in quotation marks stays stale beside `Case-words: TC-104 "Skip it"`, and an edit answers it.
+- A runbook check (`rules: [stale]`) is answered by a `Case-words:` line that names its id.
+- In the item's contract dispatch and in the intent dispatch, a range with such a commit prints the `case-words` line. The quality dispatch prints none. A range without one prints as today, and so does one whose only such commit came in with a fold of the base.
+
+## Does any check run on less
+
+The gate refuses less in one case: a stale hit gets an answer that is no edit. What it lets through is a deliberately false claim, for one id and one label. The reviewer who gets that line in the dispatch catches it, and so does the case's own test when it drives the control that is gone.
+
+No claim of an intent ships unread. A direct build has no reviewer in the flow, so there the claim is its author's alone. One that comes after the item's review goes to the intent review, and one that comes after the intent review makes it owed again (point 6).
 
 ## Which part is the flow and which the host
 

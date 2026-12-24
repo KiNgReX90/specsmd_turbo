@@ -42,6 +42,12 @@ Times are UTC.
 5. **The printed line says it.** The `then` line of `review --item` says that the record can be started while another item's runs. The standing texts stay as they are: the Codex orchestrator's skill and procedure hold 3,402 words by my count, and their ceiling is 3,406 (`src/__tests__/unit/inferno/text-budget.test.ts`).
 6. **The host's contract says it too.** In the comment of `mutate.session` in `src/flows/inferno/agents/orchestrator/config.example.yaml`, "the slot taken once per batch, not once per mutant" gains "and once for the item records that wait behind each other in one tree". One clause follows: "a session can pass from one record's process to the next, so the wrapper knows it by INFERNO_SESSION and never by the process that called it". This point is not in the diff.
 
+Checked on 2026-12-24: the change applies to the tip `1eb4a145` as it stands, and also after row 0dk's change. The new test file passed 5 of 5 on a copy of the tip with the change, on Alpha. No other test ran that day.
+
+**Does any check run on less.** No. Every mutant of every record runs as today. A record takes a session over only while nothing outside the ledger moved since its copy was made (point 3), so its mutants stand on the bytes its own open would have copied. That comparison is of content, as in row 0dk before its stamps: an edit made and put back while a session's open runs is not seen. A mutant's verdict is read against a baseline in the same copy, so such a copy shows as a red baseline and never as a catch.
+
+**Neighbours.** Row 0at keeps a record out of a tree a check runs in, and a record that waits its turn counts as running there only from its first mutant. Row 0bw's step 10 moves the record's lock to the proof tree and builds on this row. Build this one first.
+
 The change, against `fb8322bf`:
 
 ```diff

@@ -2,7 +2,7 @@
 
 Row 0bv. Met on the first host on 2026-11-26 on Omega and Delta, in the integrate runs of the five items it integrated that day, on the build installed there, `a8873ebb`. The tip holds the same `src/`.
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte.
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte. Read again on 2026-12-24 at `1eb4a145`: they hold, and fix points 1 and 3 were corrected.
 
 ## What is wrong
 
@@ -26,16 +26,25 @@ So the 12 to 13 min needs two machines, each with a warm copy of the tree. On on
 
 ## How to fix
 
-1. **A host key that groups commands.** `verification.groups`, a map from a group's name to a list of command strings out of `verification.integrate` and `verification.finalize`. Each command is in at most one group, and a command no group names runs in the first group the map lists. It is validated beside `verification.session` (`validateChecks`, `S/run-check-session.cjs:49-51`), naming the file.
+1. **A host key that groups commands.** `verification.groups`, a map from a group's name to a list of command strings out of `verification.integrate` and `verification.finalize`. Each command is in at most one group. **A command no group names runs before the groups start, in list order, and a red among them starts no group in the gate.** This file first put such a command in the first group. That would let the other groups start while a command that prepares the tree still runs: the first host's `finalize` begins with `npm install`, which rewrites `node_modules` under the Node suites and touches its lock file. In integrate, which names every red in one result, the groups still start after a red of a plain check. It is validated beside `verification.session` (`validateChecks`, `S/run-check-session.cjs:49-51`), naming the file.
 2. **Integrate and the gate run the groups at once.** Each group runs as its own child process of the step, in the same tree and log folder, with its own `verification.session` open, run and close. Its session commands get `INFERNO_GROUP`, the group's name, beside `INFERNO_TREE` and `INFERNO_SESSION` (`S/run-check-session.cjs:66`), so a host's wrapper can place each group on a machine of its own choice. Within a group the commands run in list order. The step waits for every group.
-3. **Proofs and verdicts are unchanged.** Each command keeps its own proof, keyed as today (`S/run-proofs.cjs:150-158`). Integrate still runs every command and names every red in one result (`S/run-integrate.cjs:277-299`). In the gate a red stops its own group at once, and the other group stops after the command it is running, whose proof or red stands. The refused round (`checkRounds`, `S/run-check-session.cjs:128-146`) runs per group, and the moved check (`S/run-integrate.cjs:320-323`) and the browser step after every group passed run as today. The lines print in the config's order.
+3. **Proofs and verdicts are unchanged.** Each command keeps its own proof, keyed as today (`S/run-proofs.cjs:150-158`). Integrate still runs every command and names every red in one result (`S/run-integrate.cjs:277-299`). In the gate a red stops its own group at once, and the other group stops after the command it is running, whose proof or red stands. Under row 0dk every command and every session has its own readings of the tree, taken in its group's process, and the check at the step's end stands in the parent, once, over all of them. So the groups' results reach the parent whole, with those readings. A command that writes a tracked file another group reads voids that group's run, so such a command belongs before the groups. The verdict file (`settle`, `S/run-gate-rerun.cjs:143-164`) is written once by the parent and may then hold two reds. The refused round (`checkRounds`, `S/run-check-session.cjs:128-146`) runs per group, and the moved check (`S/run-integrate.cjs:320-323`) and the browser step after every group passed run as today. The lines print in the config's order.
 4. **Without the key nothing changes.** One group holds every command, as today.
+5. **A `--config` file inherits it.** The key joins `inheritGates` (`S/run-config-gates.cjs:83-87`), and is described in `src/flows/inferno/agents/orchestrator/config.example.yaml`, `src/flows/inferno/commands/inferno-config.md` and `src/flows/inferno/codex/skills/specsmd-inferno-config/references/procedure.md`. An inherited list that names a command the file does not have is let through, as `base_scoped` does (`:98-104`).
+
+## Does any check run on less
+
+No. Every command runs on the same tree and keeps its own proof and key. A green gate ran every command, as today. In a red gate the group beside the red one may have run one command more than today, or stopped before one that today's order had reached: nothing passes on that, since the gate is red and the next one runs what has no proof. Suites that share a folder, a port or a compile lock can turn each other red, so what goes in one group is the host's to choose.
+
+Order: row 0dk first, in whose functions the groups' readings live. Row 0bw does not wait for it and it does not wait for row 0bw.
 
 Tests, beside `S/run-integrate-session.test.cjs` and `S/run-gate-session.test.cjs`:
 
 - With two groups whose commands each sleep 2 s, an integrate ends in about 2 s and not 4, with a proof for each command.
 - Each group opens its own session: two open logs, two close logs, and each session's commands read their own `INFERNO_GROUP`.
 - A red in one group leaves the other group's proof, and the result names the red.
+- A command no group names, listed first, ends before the first command of either group starts.
+- A tracked file one group's command writes inside the other group's scope ends the step as moved, and mints no proof for the commands that read it.
 - A command in two groups is refused with the file named.
 - Without the key, one session runs every command in order, as today.
 

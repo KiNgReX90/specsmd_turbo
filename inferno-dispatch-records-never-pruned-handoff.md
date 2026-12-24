@@ -117,6 +117,13 @@ None in hours. The cost is disk: about 0.16 GiB a day on the first host's busies
 3. **A current file is a signed pointer.** `saveDispatch` writes the record once, and each `current-` file as `{ version, intent, item, dispatchId, signature }`, signed as a record is. `isCurrent`, `planned`, `coveredItems`, `loadDispatch` and `currentRecords` read the record it names. A pointer whose signature or names do not match is refused with `DISPATCH_PROOF`, as a record is today.
 4. **A record names its snapshots and does not copy them.** Each sequenced snapshot is written once per tree as the paths that changed since the tree's previous one, with a full listing every 64 snapshots, and a record carries only `seq`, `head_sha` and `digest`. `checkSnapshot` (`S/run-snapshot.cjs:237`) rebuilds the listing and checks the digest the signature covers, so a hand edit is still refused. On the first host a record would fall from 5.6 MB to a few KB (expectation, from the median of 4 changed paths).
 
+5. **Both forms are read while old trees stand (added 2026-12-24).** A tree in flight when the runner is updated holds full copies in its `current-` files and records with their snapshots inside. Points 3 and 4 as written would refuse them with `DISPATCH_PROOF`, and every running intent would lose its attribution. So a `current-` file that holds a whole signed record is read as today, and a record that carries `files` in its snapshot is read as today. Only what is written new takes the new form. Records of version 2 stay version 2, and the new ones get version 3, since `validateSigned` (`S/run-dispatch.cjs:85-93`) asks for the number.
+6. **What point 4 must keep.** The digest covers `files` alone. The `hidden` paths of a snapshot (`S/run-snapshot.cjs:128-137`) are read by `entryIn` and stand under the record's signature today, so the listing kept apart holds them too, and the record signs a digest of both. The listing is written before the record that names it, both through a rename, so a killed run leaves no record without its listing.
+
+**Build it as two items.** Points 1 and 2 are small and bound the cache alone. Points 3 to 6 change the format of a record. Row 0bm's carry reads and writes that format, and row 0cq keys its cache by the record's signature. So points 3 to 6 come after 0cq, and before 0bm's carry or in one plan with it.
+
+**What must not change.** Points 1 and 2 remove nothing of a tree that stands or of an intent that is open. `dispatch/<intent>.log` and `proof-key` stay.
+
 Points 1 and 2 bound the cache by the trees that stand. Point 4 cuts what a standing tree costs, and point 3 is its cheapest share.
 
 The tests that pin it:

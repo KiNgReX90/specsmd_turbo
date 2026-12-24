@@ -1,6 +1,6 @@
 # Handoff: a glob that starts with a slash matches nothing and nothing refuses it, so no scope names a root file alone, and a proof scoped that way never goes stale
 
-Row 0df. Met on the first host on 2026-12-14 at the install of `915c1677`, when `review.external` was to bind the inputs of the release binary and nothing else. Read and reproduced on that tip.
+Row 0df. Met on the first host on 2026-12-14 at the install of `915c1677`, when `review.external` was to bind the inputs of the release binary and nothing else. Read and reproduced on that tip, and again at `1eb4a145` on 2026-12-24.
 
 `S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
@@ -21,6 +21,10 @@ Row 0df. Met on the first host on 2026-12-14 at the install of `915c1677`, when 
 
 In `globToRegExp`, a leading slash is dropped and the rest is tied to the root. `/package.json` is then the root file alone, and `/src/**` reads as `src/**`. Every other glob keeps its meaning, so no recorded proof moves. The comment above it names the form.
 
+The same rule goes in a second place. `automaton` (`S/run-standards.cjs:73`) compiles the same globs once more, to find whether a rule file's globs and an item's own globs share a path. Without the change there, a rule file scoped to `/src/**` never reaches an item that owns `src/*.ts`. Both read the pattern through one small helper that drops the leading slash and says whether the glob is tied to the root.
+
+`ownership.editable` keeps refusing a path that starts with a slash (`S/run-owned.cjs`). AI-DLC Turbo has a `globToRegExp` of its own (`src/flows/aidlc-turbo/scripts/lib/tooling-run.cjs:38`), which this row leaves alone.
+
 The test, red today, in `S/run-lib.test.cjs`:
 
 ```js
@@ -31,6 +35,8 @@ test("a glob that starts with a slash names the root file alone", () => {
   assert.equal(lib.matchesAny("src/a.ts", ["/src/**"]), true);
 });
 ```
+
+A second one in `S/run-standards.test.cjs`: `overlaps("/src/**", "src/*.ts")` is true, and `overlaps("/src/**", "web/*.ts")` is false. The first is false today (run on Alpha, 2026-12-24).
 
 ## Which part is the flow and which the host
 

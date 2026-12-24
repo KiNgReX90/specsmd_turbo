@@ -25,15 +25,21 @@ Read on Delta between 01:39Z and 01:49Z on 2026-12-02, read only, in the tree of
 
 1. **One reader of the folds in a range that conflicted in a file.** `autoMerge` (`S/run-review-hash.cjs:156-161`) is already the binding's reader. Run it over each merge on HEAD's first-parent line inside the range whose second parent is on the base's line (`onBaseLine`, `:150`). Keep the files the review reads that the merge conflicted in.
 2. **The item review's dispatch prints the resolution.** `lensDispatch` (`S/run-review.cjs:145-180`) prints `git show --remerge-diff <fold> -- <files>` beside the range for each such fold, with one line: "<fold> resolved <files> by hand: read it as part of the change, and judge whether both sides' goals survive."
-3. **So does the intent review's dispatch, for every fold of the intent that conflicted, and a delta dispatch for every fold in its range.** This holds whatever item claims the files, so a path whose items have all landed still reaches a reviewer.
-4. **Both reviewer texts read the printed resolution as part of the range** (`commands/inferno-reviewer.md:35` and `:39`, `commands/inferno-reviewer-quality.md:55`, and their agent copies). A side the resolution dropped is a finding unless the item's spec or the brief says that side goes.
-5. **The binding stays as it is.** It still re-owes the review for a conflicted fold; this row changes only what the re-owed review is shown. git prints `--remerge-diff` from 2.36 on, and the binding's `merge-tree --write-tree` already needs 2.38, so no host needs a newer git.
+3. **So does the intent review's dispatch, for every fold of the intent that conflicted, and a delta dispatch for every fold in its range.** This holds whatever item claims the files, so a path whose items have all landed still reaches a reviewer. This point is needed for a second case too: a resolution that keeps the item's side whole leaves the files hash as it was, so no item review is owed and only the intent review can show what was dropped.
+4. **Both reviewer texts read the printed resolution as part of the range** (`commands/inferno-reviewer.md:37` and `:41`, `agents/reviewer/agent.md:35` and `:39`, and line 55 of both quality copies). A side the resolution dropped is a finding unless the item's spec or the brief says that side goes.
+5. **A finding on such a file is allowed.** `deltaProblem` (`S/run-review-delta.cjs:75`) refuses a new finding on a file the range did not change. A resolution that kept the item's side whole is not in `git diff --name-only`, so the finding of point 4 would be refused `BAD_REVIEW`. The files that a fold in the range conflicted in count as files of the range.
+6. **The binding stays as it is.** It still re-owes the review for a conflicted fold; this row changes only what the re-owed review is shown. git prints `--remerge-diff` from 2.36 on, and the binding's `merge-tree --write-tree` already needs 2.38, so no host needs a newer git.
 
 Tests, in `S/run-review-fold.test.cjs`:
 
 - The script's case turns. The review that the fold re-owes for `a` prints the line with `spec.cjs`, and that line's output shows `-the base`.
 - A clean fold in the range prints no such line.
 - The intent review's dispatch prints the line for a fold that conflicted in a path only an integrated item claims.
+- A delta records a `major` finding on a file whose resolution kept the item's side whole.
+
+`autoMerge` and `onBaseLine` are private to `S/run-review-hash.cjs` today and need an export.
+
+**Neighbours.** Rows 0cj and 0bb read the same folds: one reader of a conflicted fold serves all three. Rows 0bh and 0cx (item half) change `lensDispatch` and `deltaProblem` too, so this row comes after that group.
 
 ## Which part is the flow and which the host
 

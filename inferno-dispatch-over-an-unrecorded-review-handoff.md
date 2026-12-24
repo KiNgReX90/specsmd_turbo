@@ -52,9 +52,15 @@ Row 0dq. Met on the first host from 2026-12-16 to 2026-12-22 by the Delta sessio
 2. **Refuse a builder the ladder did not name.** It refuses while `nextActor` says `user`, and while it says `oracle` and the log holds no oracle ask for the item since `reviewed_at`.
 3. **One way out, on record.** `--why "<the red and its log, the grant, or the user's answer>"` sends the builder out all the same, and the log line keeps the words. The host's dispatches above need it: a red beside a running review, a grant that only verifies again, a probe, and the user's answer after the fourth miss. `--cause` is the gate's (`causeUsage`, `S/run-gate-rerun.cjs:65-73`). `S/run.cjs` names the option in the usage of `dispatch-log`.
 4. **The whole chain counts.** `scope` (`S/run-intents.cjs:353`) already widens a correction of one item to the chain its record covers, and the builder owns all those files. So an open round of any item of the chain refuses the dispatch.
-5. **The text says when.** `agents/orchestrator/agent.md:75` and the Codex procedure's step 3 get two sentences: "Record a round before one of its findings goes to a builder. A finding marked `repeat: true` goes to the oracle, also when its fix looks obvious."
+5. **The text says when.** `agents/orchestrator/agent.md:75` and the Codex procedure's step 3 get two sentences: "Record a round before one of its findings goes to a builder. A finding marked `repeat: true` goes to the oracle, also when its fix looks obvious." The Claude orchestrator has room for them (3136 of 3385 words at `1eb4a145`). The Codex one has 4 words free (3402 of 3406), so its step 3 gives up about as many words in the same commit.
 
-**Tried on an export of the tip**, on Alpha on 2026-12-22 between 15:20Z and 15:36Z. The new test was red in 4 of its first 5 cases before the change and is green in all 6 with it. 45 test files that dispatch, about 502 tests, gave 6 reds, all in fixtures. `S/run-dispatch.test.cjs` and `S/run-standards.test.cjs` write a ledger without their intent, which `findIntent` refuses, and now name it. `S/run-review-gone-paths.test.cjs` builds twice over one print and now passes `--why`. The three fixture lines are in `inferno-manager/unrecorded-20261222/trial/existing-files.diff`. The usage text and the two sentences of point 5 were not written in the trial.
+**Tried on an export of the tip**, on Alpha on 2026-12-22 between 15:20Z and 15:36Z. The new test was red in 4 of its first 5 cases before the change and is green in all 6 with it. 45 test files that dispatch, about 502 tests, gave 6 reds, all in fixtures. `S/run-dispatch.test.cjs` and `S/run-standards.test.cjs` write a ledger without their intent, which `findIntent` refuses, and now name it. `S/run-review-gone-paths.test.cjs` builds twice over one print and now passes `--why`. The three lines:
+
+- `S/run-dispatch.test.cjs:29`: `'intents: []\n'` becomes `'intents:\n  - id: demo\n    status: in_progress\n'`.
+- `S/run-standards.test.cjs:165`: the same change, with `id: shop`.
+- `S/run-review-gone-paths.test.cjs:46`: `f.start('--item', 'a')` becomes `f.start('--item', 'a', '--why', 'the case builds again before the record')`.
+
+Tried again on 2026-12-24 on an export of `1eb4a145`, with the module as it stands below: the new test is green in all 6, and the script at the end fails in all 4 as it should. The usage text and the two sentences of point 5 were not written in the trial.
 
 The new module, `S/run-dispatch-round.cjs`:
 
@@ -85,12 +91,14 @@ function askedSince(root, intentId, item, at) {
   return lines.map((line) => line.split('\t')).some(([time, , id, tier]) => id === item && tier === 'oracle' && Date.parse(time) > Date.parse(at));
 }
 
-function refuseRound(root, tree, intentId, items, why) {
+function refuseRound(root, tree, intentId, items, { why, config: selected } = {}) {
   if (typeof why === 'string' && why.trim() !== '') return;
   // Required here, not at the top: run-review loads run-frontier, which run-intents loads.
   const { nextActor, nextLine } = require('./run-review.cjs');
   const { dispatchedLenses, notedRanges } = require('./run-review-quality.cjs');
   const intent = lib.findIntent(lib.readLedger(tree), intentId);
+  // Without the host's config the next line names the Claude agent on a Codex host.
+  const config = lib.readConfig(tree, selected);
   for (const id of items) {
     const noted = notedRanges(tree, intentId, id);
     if (noted.length > 0) {
@@ -99,9 +107,9 @@ function refuseRound(root, tree, intentId, items, why) {
         `so the ladder has not counted it. Run ${record} and follow the next line it prints; ${WHY}`, 'REVIEW_UNRECORDED');
     }
     const item = intent && intent.items.find((other) => other.id === id);
-    const { actor } = item ? nextActor(item) : {};
+    const { actor } = item ? nextActor(item, config) : {};
     if (actor === 'user' || (actor === 'oracle' && !askedSince(root, intentId, id, item.reviewed_at))) {
-      throw new RunError(`refusing a builder for ${id}: ${nextLine(id, item)}; ${WHY}`, 'LADDER');
+      throw new RunError(`refusing a builder for ${id}: ${nextLine(id, item, config)}; ${WHY}`, 'LADDER');
     }
   }
 }
@@ -126,7 +134,7 @@ Its call and the log line:
    // A correction of one item of a chain is logged for the whole chain its current record covers.
    const { items, takenIn, editable } = scope(tree, intentId, requested);
    // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
-+  refuseRound(root, tree, intentId, items, options.why);
++  refuseRound(root, tree, intentId, items, { why: options.why, config: options.config });
    refuseOverlap(tree, intentId, items, editable);
    // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
    const standards = standardsFor(tree, editable, { config: options.config }).map((file) => `standards ${file}`);

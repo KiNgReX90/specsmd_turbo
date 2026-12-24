@@ -26,7 +26,18 @@ Row 0bq. Read on the first host on 2026-11-25 from a running prove on Delta, on 
 
 1. **Hand the item's range.** `proveItem` also sets `INFERNO_SINCE`: the commit the item's verify-item proves from, which is its dispatch baseline, or `--since`. It sits beside `INFERNO_TREE` and `INFERNO_JOURNEYS`. The header comment and the key's documentation say that a prove may narrow its cases, red-first tests and mutants to what changed since that commit. The gate's lanes keep walking whole.
 2. **The test.** Beside `S/run-real-app-prove.test.cjs`: a `real_app.prove` that writes its environment to a file sees `INFERNO_SINCE` equal to the item's dispatch baseline, and equal to `<ref>` under `verify-item --since <ref>`.
-3. **A Fable oracle first (added 2026-12-10).** Point 1 lets an item's prove walk less than the branch's range, so it changes what an item proof walks. Today a later journey item's prove may find first an earlier item's case that the later item's code broke. With the narrowed walk only the gate's lanes find it. A Fable oracle judges that trade before a builder takes the row.
+3. **Where the value comes from.** `verifyItem` holds it as `from` (`S/run-item-proof.cjs:430`), the resolved commit of `since`. It goes to `proveItem` as one more argument, since the function gets only the paths today (`:440-441`). Without a readable baseline the variable is not set, and a host command that misses it walks the branch's range as it does now.
+4. **The documentation has two places.** `src/flows/inferno/agents/orchestrator/config.example.yaml:103` and `src/flows/inferno/codex/skills/specsmd-inferno-config/references/procedure.md:93`, beside `INFERNO_JOURNEYS`.
+
+**What must not change.** The journeys file, the proof's `real_app` record and what `owedProof` asks stay as they are. The flow itself narrows nothing.
+
+**Neighbours.** Row 0dz makes `since` of a batch the earliest baseline of its items. Without it a batch would hand the first named item's baseline and a narrowed walk would miss the older item's cases, so row 0dz comes first.
+
+## Open choice
+
+A later item's code may break an earlier item's case. Today that later item's prove may find it first, because it walks the branch's range. On a host that narrows its walk to `INFERNO_SINCE`, only the gate's lanes find it, since they walk whole. Is that trade wanted?
+
+Advice: build the variable, and leave the narrowing to the host. The flow's own proofs do not change by it. The builder of this row needs no answer first. The host decides before its lane reads the variable.
 
 ## Which part is the flow and which the host
 

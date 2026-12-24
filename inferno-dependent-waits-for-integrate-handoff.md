@@ -2,7 +2,7 @@
 
 Row 0bw. Met on the first host on 2026-11-26 on Omega and Delta, in the single chains of its running intents, on the build installed there, `a8873ebb`. The tip holds the same `src/`.
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte. Row 0am, still open, makes `dispatch-log` refuse what frontier holds. This row moves the point frontier releases at, and so changes 0am's refusal. Widened on 2026-12-02 from the first host's harness decisions of 2026-12-01: the waits for a clean tree inside one intent, the prove on a committed item (step 9), and the record's lock, which that plan asked to narrow to its item (step 10). Step 10 was fitted to row 0ea on 2026-12-24, and its cost was met on Delta the evening before.
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte. They hold at `1eb4a145` too (read on 2026-12-24). Row 0am, still open, makes `dispatch-log` refuse what frontier holds. This row moves the point frontier releases at, and so changes 0am's refusal. Widened on 2026-12-02 from the first host's harness decisions of 2026-12-01: the waits for a clean tree inside one intent, the prove on a committed item (step 9), and the record's lock, which that plan asked to narrow to its item (step 10). Step 10 was fitted to row 0ea on 2026-12-24, and its cost was met on Delta the evening before.
 
 ## What is wrong
 
@@ -55,13 +55,29 @@ The session of `the-catalogue-the-mails-the-feedback-and-the-publish-job-keep-wh
 7. **One compile tree still takes one builder at a time.** `agent.md:60` serializes builders that share a compile tree. So the dependency's correction goes to its warm builder once the dependent's builder has handed back, and neither compiles the other's half-made edit. That is one reason the 0.6 h is an upper bound.
 8. **Text.** `agent.md:78` also runs frontier after each item's commit, and dispatches what it released in the round of that item's review.
 
+   The Codex text of steps 4 and 8 is `src/flows/inferno/codex/skills/specsmd-inferno/references/procedure.md:57-66` and `:123`, with 4 words left in its budget, so a sentence there replaces one.
 9. **A committed item's prove runs in the proof tree.** Row 0by's order walks the whole verify-item on the corrected commit. There `real_app.prove` (`S/run-real-app-prove.cjs:64`) gets the proof tree, at that HEAD, as its working folder and its `INFERNO_TREE`, and the proof binds HEAD's bytes, so no sibling's uncommitted file is in what it builds and it waits for none. It waits for what runs in the proof tree, or runs on another machine under row 0bv's groups. verify-item before the commit stays in the live tree, where the files it judges are.
 10. **A record's lock goes where its mutants go.** The job file, `running()` and `refuseRacing` (`S/run-review-job.cjs:55-68`) are kept on the tree the mutants are planted in, the proof tree after step 3. So a verify-item in the live tree runs beside a record, of whichever item. Integrate, the gate and a prove, which use the proof tree, wait as today. A detached record of another item waits its turn there and takes over the host session the one before it leaves (row 0ea). While it waits, the proof tree stays at its commit when that commit holds the item's files as its review read them, so a commit in the live tree does not end that session. An early lane is in neither tree: row 0bd gives it one of its own, so it and a record never wait for each other. The lock is never narrowed to its item while the mutants stand in a tree another step reads. A sibling's verify-item would run its check over a planted mutant, and its verdict would be that mutant's (the file's own reason, `S/run-review-job.cjs:16-24`, and row 0at).
 
+11. **The proof tree gives the live tree's key, or it proves nothing for it.** Added on 2026-12-24 from the code. Four things decide it:
+    - **The config.** The key holds the config's path relative to the tree (`S/run-proofs.cjs:153`). A `--config` file git ignores, as the first host's `<tree>/.cache/gate-config.yaml`, is not in a detached checkout. The step copies it to the same relative path in the proof tree.
+    - **The command line.** The key holds the command as written. A line that spells the live tree's absolute path would, run in the proof tree, still send the live tree to the test machine and file its green for the commit. The step refuses such a command before it runs anything, naming it and asking for `.` in its place. The first host's own script writes `.` since 2026-11-19 (`scripts/remote-config.mjs`, a file of that host).
+    - **Leftovers.** An untracked file a run left there is part of the hash (`S/run-proofs.cjs:27-60`). Before each checkout the step removes what git calls untracked and not ignored, and it refuses when a tracked file is changed.
+    - **Dependencies.** After each checkout it calls `bootstrap` again, which runs only the phases whose dependency files changed (`S/run-worktrees.cjs:124`).
+
 Weighed and not chosen: a tree of its own for the next builder. It would leave integrate and the record as they are and spare step 7's wait. It would carry each dispatch record between trees, since `dispatchDirectory` keys them by the tree's real path (`S/run-snapshot.cjs:61-63`), and the dependent's review would wait until its commit joins the branch.
+
+## Does any check run on less
+
+No. Every command of an integrate, every mutant of a record and every real-app prove still runs, on the item's commit in place of the live tree. The commit is what ships. One thing a live-tree check could see is gone: an uncommitted file. Today a landing refuses that file, so no landed item was ever proven with one. The order of landing stays, by step 5.
+
+## Order
+
+This row needs a plan of its own. Rows 0dk and 0at (points 1 and 2) come first. Row 0ea comes before step 10. Rows 0am and 0by change the same refusals and the same verify-item, so they are planned with it or before it. Row 0bu's order and row 0bo's pair can be built before it and stay. Steps 1, 2 and 11 are one item and pay on their own: no builder's edit voids an integrate after them.
 
 Tests:
 
+- In `S/run-integrate-beside.test.cjs`: with a `--config` file git ignores, the proof tree's green is read by the landing. A command that spells the live tree's path is refused before any command runs. An untracked file an earlier run left in the proof tree does not change the key.
 - In `S/run-frontier.test.cjs`: a dependency committed with a current verify-item proof releases its dependent as `ready`. A dependent that shares an editable or granted path prints `waiting ... (shares <path>)`. A dependency with no current proof keeps its dependent waiting.
 - In `S/run-dispatch.test.cjs`: row 0am's cases under the new rule, and a dependent that shares a path is refused `WAITING` with the path.
 - In `S/run-integrate-beside.test.cjs`: with a dependent's uncommitted file inside a running check's scope, integrate runs its checks in the proof tree, goes green and completes the item. A landing on the same commit runs nothing. `integrate --item <dependent>` is refused `WAITING` before its dependency integrates.

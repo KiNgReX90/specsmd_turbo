@@ -2,7 +2,7 @@
 
 Row 0ag. Found on the first host on 2026-11-19, while moving a running intent from one machine to another: the intent's tree is made on the new machine from the pushed run branch, and the session that resumes it starts in that tree. Read in the code at `f3be640a`, the build on the first host's main, and at `50721c90`, the tip that holds rows 0ae and 0af, and reproduced on both with the script at the end: the tip behaves the same.
 
-`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `50721c90`. Between the two, `S/run-lib.cjs` differs only by the standards helpers of `c1a015a7`, `S/run-owner.cjs` by the state folder of row 0af, which names the same folder for a tree on a branch, and `S/run-intents.cjs` by row 0ae's change to `dispatch-log`, which `select` does not run. `S/run-worktrees.cjs` and `S/run.test.cjs` are byte-identical.
+`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `50721c90`. Between the two, `S/run-lib.cjs` differs only by the standards helpers of `c1a015a7`, `S/run-owner.cjs` by the state folder of row 0af, which names the same folder for a tree on a branch, and `S/run-intents.cjs` by row 0ae's change to `dispatch-log`, which `select` does not run. The line numbers hold at `1eb4a145`, and the script prints the same three lines there (Alpha, 2026-12-24). `S/run-worktrees.cjs` and `S/run.test.cjs` are byte-identical.
 
 ## What is wrong
 
@@ -27,17 +27,28 @@ The cap, measured on Alpha at 06:16Z the same day, on the build at `f3be640a`, w
 
 ## How to fix
 
-1. **`select` leaves its own process chain out.** `processesIn` takes a set of pids to skip. `select` passes its own pid and every ancestor's, read from `PPid` in `/proc/<pid>/status` the way `sessionProcess` walks it (`S/run-owner.cjs:46-64`). The asking session and its shell then never make a tree busy, and any other process with its cwd in the tree still does.
+1. **`select` leaves its own session out.** `processesIn` takes a set of pids to skip. `select` passes:
+   - its own pid and every ancestor's, read from `PPid` in `/proc/<pid>/status` the way `sessionProcess` walks it (`S/run-owner.cjs:46-64`);
+   - every process whose parent chain passes through the asking session, the pid `sessionProcess()` returns. Skipping the ancestors alone is not enough: a session's other tool shells and background commands are its children, not its ancestors, and they sit in the same cwd (24 such shells counted on Alpha on 2026-12-24).
+
+   Where `sessionProcess()` finds no session, only the pid and its ancestors are skipped. Any other process with its cwd in the tree still makes it busy.
 2. **A busy tree with no owner gets a list of its own.** `select` puts it in `busy`, with the reason it read: `busy <id>  process <pid>, <pid> in the worktree` or `busy <id>  last work <n> min ago, inside the <m> min recovery window`. The payload gains `busy: [{ id, tree, reason }]`. A `busy` intent is never offered and never recovered on its own.
 3. **The lines a session acts on come first.** The human output prints the `running`, `busy`, `recover`, `leftover` and `owed` lines before the `claimable`, `blocked` and `parked` ones, so the cap cuts the least actionable lines first.
-4. **The text.** Step 1 of `src/flows/inferno/agents/orchestrator/agent.md` gains one sentence: "A `busy` line is an intent whose worktree shows a process or recent work with no live session on record: never offer it, and resume a named intent from it only when the user says its run moved here or its session is gone." That is about forty-five words, and the flow's own budget eval is the ceiling that binds: on `814b3c28` it measured the codex orchestrator at 3986 of 3992 words (PR 5's text), so the sentence takes its words from step 1 itself or the ceiling moves with it. The first host's text budget leaves more room: 297 words under its claude orchestrator ceiling and 73 under its codex orchestrator ceiling, measured on a scratch install of `50721c90` on 2026-11-19. `CHANGELOG.md` says it.
+4. **The text.** Step 1 of `src/flows/inferno/agents/orchestrator/agent.md` gains one sentence: "A `busy` line is an intent whose worktree shows a process or recent work with no live session on record: never offer it, and resume a named intent from it only when the user says its run moved here or its session is gone." That is about forty-five words. The Claude orchestrator has 249 words free at `1eb4a145` (3136 of 3385, `src/__tests__/unit/inferno/text-budget.test.ts`), so the sentence fits there. The Codex orchestrator has 4 free (3402 of 3406). There, step 3 of `codex/skills/specsmd-inferno/references/procedure.md` (`:26`) only names `busy` beside running, parked and recoverable, and step 6 (`:29`) already says that a live process or an advancing branch is running elsewhere. `CHANGELOG.md` says it.
 
 Tests, in `S/run.test.cjs` with the fixture's `opened()`. Each is red on `50721c90`, and the first two are cases 1 and 3 of the script:
 
 - The test at `S/run.test.cjs:62-68` also asserts that the edited intent is in `busy`, with a reason that names the recent work. Today it is in no list.
 - A claimed intent whose tree is idle past the window, asked through a shell started inside its tree (`sh -c` with `cwd: tree`), is in `recovery`. Today it is in no list.
-- A process the test starts with its cwd in that tree, a `sleep`, keeps the intent off `recovery` and puts it in `busy` with that pid. Today it is in no list.
+- A process the test starts with its cwd in that tree, a `sleep` that is no child of the test (`sh -c 'sleep 60 >/dev/null & echo $!'`, so it is handed to init), keeps the intent off `recovery` and puts it in `busy` with that pid. Today it is in no list.
 - A ledger with more than 29 claimable, blocked and parked intents still prints every `recover` line in the human output. Today they are cut.
+
+The second test is run with no `claude` or `codex` above it as well as under one, since the skipped set differs.
+
+## What it meets
+
+- **Row 0cm** corrects `idleMinutes`, the other half of the same busy reading. Both are one work item.
+- **Row 0cy** adds words to the `blocked` line of the same `select`. The order of the lines in point 3 stands for both.
 
 ## Which part is the flow and which the host
 

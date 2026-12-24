@@ -1,6 +1,8 @@
 # Handoff: the quality reviewer asks for the one-hour cache, which 98% of its calls never use and every write of it pays for, and the cheap builder, resumed warm as its siblings are, does not ask for it
 
-Row 0ci. Named by the first host's cache analysis of 2026-12-01 and its harness decisions (cache finding C5), and measured again that day on the host's call data, on the build installed there, `a8873ebb`. The tip holds the same `src/`.
+Row 0ci. **Half of it is built.** `e16eb920` (2026-12-07) took the two lines out of the quality reviewer and filed it under five minutes in the pins test with the comment below. What is left is the cheap builder: point 2 of How to fix, and its half of point 3. The rest of this file is kept for its measurement.
+
+Named by the first host's cache analysis of 2026-12-01 and its harness decisions (cache finding C5), and measured again that day on the host's call data, on the build installed there, `a8873ebb`. `What is wrong` point 1 tells how it was then.
 
 Host paths are under `/home/ruben/.local/share/skoft-agents/Skoft_CRA/` on Alpha. Prices are list prices for Opus 5.5: a five-minute cache write 5 USD a million tokens, a one-hour write 8 USD, a read 0.20 USD.
 
@@ -25,13 +27,17 @@ The host's `tech-lead/harness-spar/data/cache-settings-scripts/gaps.py` prices e
 
 ## How to fix
 
-1. Delete lines 7 and 8 (`experimental:` and `  cacheTtl: 1h`) of `src/flows/inferno/commands/inferno-reviewer-quality.md`.
+1. Built in `e16eb920`: delete lines 7 and 8 (`experimental:` and `  cacheTtl: 1h`) of `src/flows/inferno/commands/inferno-reviewer-quality.md`.
 2. Add the same two lines to `src/flows/inferno/commands/inferno-builder-cheap.md`, after `effort: high`.
-3. In `src/__tests__/unit/installer/role-pins.test.ts`: `CACHE_1H_ROLES` (`:49`) becomes `['builder', 'builder-cheap', 'builder-escalate', 'reviewer']` and `CACHE_5M_ROLES` (`:50`) `['config', 'oracle', 'planner', 'reviewer-quality', 'scanner']`. The test at `:96` is renamed to "the builders and the contract reviewer only". Its comment (`:48`) says why the quality reviewer is out: "It reads a diff and writes one file, and 98% of its calls follow the last within five minutes." Red on the tip for both files, green after.
+3. In `src/__tests__/unit/installer/role-pins.test.ts`: `CACHE_1H_ROLES` (`:49`) becomes `['builder', 'builder-cheap', 'builder-escalate', 'reviewer']` and `CACHE_5M_ROLES` (`:50`) `['config', 'oracle', 'planner', 'reviewer-quality', 'scanner']`. The test at `:96` is renamed to "the builders and the contract reviewer only". Red on the tip for the cheap builder, green after. The comment (`:48`) already says why the quality reviewer is out.
 
 Nothing else reads the key: the installer copies a role's front matter and writes only `model` and `effort` from the host's `roles` (the test at `:107-114` keeps the key for a role a host pins).
 
 No proof moves. The reviewer reads and judges the same diff, and the builder builds the same item.
+
+## Open choice
+
+Build the cheap builder's half, or strike the row? No saving is measured for it: its 38 calls cost the same either way. Advice: build it beside row 0dp, which opens the same file. It is two lines and one test list, and then the three builders follow one rule.
 
 ## Which part is the flow and which the host
 

@@ -104,6 +104,10 @@ The tests:
 - `run-intent-review-read.test.cjs`, under `outside: ["**"]`: the second case above records with exit 0, its file's `commit:` names the dispatch head, the `read:` line printed at the dispatch holds, and `reviewCurrent` holds after the record. A fold of a base commit that changes `src/a.ts` between the dispatch and the record still exits 3 with `moved since the dispatch`.
 - `run-scan.test.cjs`, under `outside: ["**"]`: a fold of a base commit of `mockups/x.html` between `scan` and `scan --collect` records the results, and one that changes a file the intent changed still refuses.
 
+**What still reads what the fold brought.** The paths that moved are the base's own and the intent never touched them. The same rule keeps a recorded review current over such a fold today. The record runs the mutants on the folded tree, and the gate walks that tree.
+
+**Neighbours.** Row 0bc gives the outside hash a base of the caller's own. When both are built, the note, the record and the scan's collect take that base, or a stacked tree compares hashes over two bases. Row 0cx's intent half changes `reviewCurrent` and `reviewIntent` too.
+
 ## Until it is built
 
 The first host folds main into an intent's tree only outside two windows: between `scan` and its `--collect`, and between `review --tree` and the record that follows it. `review --tree` folds main itself at its dispatch (`S/run-intent-review.cjs:223`), so the review needs no fold before it. A fold that lands in a window costs a fresh dispatch. The session moves the unrecorded review file aside, runs `review --tree`, and puts the file back. The same reviewer then confirms that `git diff --name-only <dispatch head> HEAD` names none of the intent's files but the ledger, writes its `read:` line to the fresh range, and the session records.

@@ -1,6 +1,6 @@
 # Handoff: the planner's first batch reads all of state.yaml, which one Read cannot return and which the planner needs only as a list of the open intents, so each planner carries a slice of its own choosing, up to 114k characters, through every call
 
-Row 0bj. Measured on the first host on 2026-11-23 over its planners' transcripts on Alpha, on the planner text that the build at `a8873ebb` carries; the tip `ebbdbc5a` holds the same text (no commit since `a8873ebb` touches `src/`).
+Row 0bj. Measured on the first host on 2026-11-23 over its planners' transcripts on Alpha, on the planner text that the build at `a8873ebb` carries; the tip `1eb4a145` holds the same lines at the same numbers.
 
 ## What is wrong
 
@@ -17,10 +17,18 @@ Row 0bj. Measured on the first host on 2026-11-23 over its planners' transcripts
 
 ## How to fix
 
-1. A step that prints the outline: `run.cjs intents`, reading `state.yaml` as `select` does (`S/run-intents.cjs:98`, `S/` being `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`). One line per entry: the entry's first and last line in the file, its id, status and title, and `after <id>` per `depends_on_intents`, then the line of any ON HOLD banner. Its own test: a fixture state with a pending, an in-progress and a blocked intent, each with a comment block and work items, prints three lines with no comment or work-item text, and each printed range starts at its entry's `- id:` line and ends on the line before the next entry.
+1. A step that prints the outline: `run.cjs intents`, reading `state.yaml` as `select` does (`S/run-intents.cjs:98`, `S/` being `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`). One line per entry: the entry's first and last line in the file, its id, status and title, and `after <id>` per `depends_on_intents`, then the line of any ON HOLD banner. Its own test: a fixture state with a pending, an in-progress and a blocked intent, each with a comment block and work items, prints three lines with no comment or work-item text, and each printed range starts at its entry's `- id:` line and ends on the entry's last non-blank line, which is where the flow's own ledger reader ends it (`findEntries`, `S/state-ledger.cjs:90`).
+   - **It prints every entry.** `finish` cuts every human answer to 30 lines (`capLines`, `S/run.cjs:271`), and the host's ledger already holds 31 entries. The step's result carries a flag, such as `full: true`, that `finish` reads to skip the cap. A second test has 31 entries and prints 31 lines. No other step sets the flag.
+   - **It works before there is a ledger.** `loadState` refuses a missing `state.yaml` (`STATE_MISSING`), and the first plan of a repository has none. The step then prints `no ledger yet` and exits 0. A third test pins that.
+   - It is named in the usage of `S/run.cjs`, and in `STEPS` of `src/__tests__/unit/inferno/printed-calls.test.ts:29`, the list of the runner's steps.
 2. `agent.md:19` and its copy: the first batch names `run.cjs intents` in place of `.specs-inferno/state.yaml`. `:89`: classify against the outline's intents, read an entry's range (Read with offset and limit) only when its title is a plausible overlap, and run the file-level sweep only past that. `:92`: APPEND reads the range of the entry it extends. `:180`: the write reads the range at its anchor, never the whole file.
 3. The Codex launcher `SKILL.md:13` and `references/procedure.md`: the same.
+   - **Both planners stand at their ceiling**, 3165 of 3165 on Claude and 2946 of 2946 on Codex (`src/__tests__/unit/inferno/text-budget.test.ts` at `1eb4a145`). Points 2 and 3 are written word for word in place of what they replace, or the same commit cuts elsewhere in the text. A ceiling moves only in that test and in `evals/fixtures/acme-shop/scripts/flow-text-budget.py` together.
 4. The test that pins the text: `src/flows/inferno/agents/planner/scripts/team-work-item-contract.test.cjs` asserts that no planner text's first batch names `.specs-inferno/state.yaml` and that each names `run.cjs intents`, for `agent.md` and `codexSkillFile("specsmd-inferno-planner", "SKILL.md")`, as the tests at `:116` and `:226` read the Codex texts. It is red today. Then `evals/planner-ab` on both hosts, per the standing rule under section 2 of `inferno-build-next.md`.
+
+## What it meets
+
+Rows 0ba, 0bi, 0bk and 0cy change the same planner text. They are one text change, so the words are cut once and `evals/planner-ab` runs once.
 
 ## Which part is the flow and which the host
 

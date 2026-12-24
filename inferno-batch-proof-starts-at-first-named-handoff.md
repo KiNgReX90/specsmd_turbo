@@ -35,6 +35,10 @@ The call writes one proof, so it starts where the first of its items did: the sm
 
 The test is `S/run-item-proof-batch-start.test.cjs` below. Of its two cases the one that names the younger item first is red on the tip, and both are green with the change (Delta, 2026-12-23). The 12 test files that read `attribute`'s result ran there with it, 133 of 133 cases green.
 
+Row 0ah's diff changes the same `attributed.push` line, so `git apply` refuses the second of the two. The merged line carries both fields: `since: result.since, seq: result.seq, changed: ...` and `siblings: result.siblings, between: result.between`. Both scripts were green with that line on Alpha on 2026-12-24.
+
+What must not change: `attributed` keeps the order the items were named in, and each entry keeps its own `since`. Only the `since` of the whole call moves.
+
 Row 0cc is built beside it. Its point 3 lets a current proof's `from` stand for the item's own start, which for a batch holds only once the proof starts no later than any of its items.
 
 ```diff

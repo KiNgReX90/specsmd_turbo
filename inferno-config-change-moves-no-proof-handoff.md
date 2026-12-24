@@ -2,7 +2,7 @@
 
 Row 0bg. Met on the first host on 2026-11-23 by a direct build that changed the host's config alone, on the build at `a8873ebb`; the tip `71746911` holds the same code.
 
-`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
+`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip, read again on 2026-12-24 at `1eb4a145`.
 
 ## What is wrong
 
@@ -20,10 +20,17 @@ Row 0bg. Met on the first host on 2026-11-23 by a direct build that changed the 
 
 ## How to fix
 
-1. **A command's own scope may take a ledger path in.** In `scopeHash`, a path `lib.inLedger` names stays out unless a glob of the command's own scope that starts with `.specs-inferno/` matches it. An unscoped command and the exact list of an item review keep leaving the whole ledger out, so no record moves a proof that did not ask for it. `dirt.reads` follows the same rule. A host that names `state.yaml` pays a rerun per record, and that trade is its own.
-2. **The rerun line reads what the command reads.** `rerunOf` compares each red command's own scope hash, recorded with the red, rather than `codeTreeHash`, so a fix of the config alone is a new run and not a rerun on unchanged code.
+1. **A command's own scope may take a ledger path in.** In `scopeHash`, a path `lib.inLedger` names stays out unless a glob of the command's own scope that starts with `.specs-inferno/` matches it. An unscoped command and the exact list of an item review keep leaving the whole ledger out, so no record moves a proof that did not ask for it. `dirt.reads` follows the same rule, so an uncommitted config stops an integrate whose check names it. A lane's scope follows it too, since a lane is keyed through the same function. A host that names `state.yaml` pays a rerun per record, and that trade is its own.
+2. **The rerun line reads what the command reads.** Each red in the verdict file records its command's own scope hash (`commandProof(...).hash`) beside its log. `redOn` (`S/run-gate-rerun.cjs:76-79`) returns the reds whose command hashes the same now, and no longer asks `codeTreeHash` of the whole tree. So a fix of the config alone is a new run and not a rerun on unchanged code. A red written before this row holds no such hash and is read by `codeTreeHash`, as today.
+3. **After row 0dk the rule stands in one predicate.** Row 0dk's `readTree` reads the tree once and drops the ledger there, before any scope is known. It then has to read each ledger path that some configured scope names, with its stamp. `scopeHash` and `movedPaths` both filter by the one predicate "does this scope take this path": a ledger path only through a glob that starts with `.specs-inferno/`, every other path as today. Without that filter in `movedPaths` a record's commit beside an unscoped check would read as an input that moved.
 
-Build it beside row 0bf: both change `included` in `scopeHash` (`S/run-proofs.cjs:29-30`). Row 0bf leaves host-named paths out of every proof, and this row lets a command's own scope take a ledger path in.
+## Does any check run on less
+
+No. Every command reads what it reads today, and a command whose scope names a ledger path runs in more cases than now. The one line that goes silent is the rerun line after a config fix, which was false there.
+
+## Neighbours
+
+Row 0dk comes first, since it splits the function this row changes. Row 0ai changes `rerunOf`, `redOn` and `settle` too: build point 2 in its item or after it, so the verdict file gets its new fields once. Of row 0bf only point 3 is built, and that touches no proof key, so nothing here waits for it.
 
 Tests, beside `S/run-proofs.test.cjs`, `S/run-integrate.test.cjs` and `S/run-gate-rerun.test.cjs`:
 

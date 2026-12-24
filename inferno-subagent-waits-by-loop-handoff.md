@@ -2,7 +2,7 @@
 
 Row 0ak. Found on the first host on 2026-11-20, in a builder of `the-article-14-drafts-cite-ask-and-print-what-the-law-owes`, on the build at `a8873ebb`, the tip. Read in the builder's and the orchestrator's transcripts, and measured over every subagent transcript on that machine with the script at the end. Reworded on 2026-12-07 from the first host's count of the sentence first proposed here: as a dispatch line it drew background runs, and a foreground sentence drew none (Evidence, last part). Point 1 of How to fix now proposes that foreground sentence.
 
-Line numbers are those of `163eb980`, and they hold at `5eac21af`.
+Line numbers are those of `163eb980`, and they hold at `1eb4a145`.
 
 ## What is wrong
 
@@ -60,11 +60,15 @@ Counted with the first host's `~/.local/share/skoft-agents/Skoft_CRA/tech-lead/f
 
    "- Run every command in the foreground: one that can run past 10 minutes names its own Bash timeout, up to 7200000 ms. A command its timeout stopped has no verdict. Never wait by a loop or `sleep` over a command's output. A wait for a line it prints runs under `timeout 1800` at most. Return only when nothing you started still runs: your result is held until it ends."
 
-   70 words, the first host's dispatch line since 2026-12-07, verbatim. Not the "exit notification" sentence this point first proposed: it drew the background runs in Evidence. The parity tests carry it into `agents/builder-cheap/agent.md`, `agents/builder-escalate/agent.md` and the three `commands/inferno-builder*.md` (`src/__tests__/unit/inferno/inferno-flow.test.ts:37-51`). The flow's ceiling is 2353 words per builder file (`src/__tests__/unit/inferno/text-budget.test.ts:32-34`). The escalate builder, the largest, counts 2289 installed (the first host's main at `9915e9a0f`, 2026-12-07), so 2359 after: the same commit cuts at least 6 words from the escalate builder's text, in the body the three builder files share or in its own part. 7200000 ms is the ceiling the first host's launcher sets in `BASH_MAX_TIMEOUT_MS`. Claude Code's own ceiling is 600000 ms, and a Bash call that names 7200000 in a session at that ceiling is taken without error (Alpha, 2026-12-07 14:26Z), so the number ships as it stands.
+   70 words, the first host's dispatch line since 2026-12-07, verbatim. Not the "exit notification" sentence this point first proposed: it drew the background runs in Evidence. The parity tests carry it into `agents/builder-cheap/agent.md`, `agents/builder-escalate/agent.md` and the three `commands/inferno-builder*.md` (`src/__tests__/unit/inferno/inferno-flow.test.ts:37-51`). The flow's ceiling is 2353 words per builder file (`src/__tests__/unit/inferno/text-budget.test.ts:32-34`). The escalate builder, the largest, counts 2288 at `1eb4a145`, so 2358 after: the same commit cuts at least 5 words from the escalate builder's text, in the body the three builder files share or in its own part. 7200000 ms is the ceiling the first host's launcher sets in `BASH_MAX_TIMEOUT_MS`. Claude Code's own ceiling is 600000 ms, and a Bash call that names 7200000 in a session at that ceiling is taken without error (Alpha, 2026-12-07 14:26Z), so the number ships as it stands.
 2. **The same sentence in the other roles that run commands**: the opening paragraph of `agents/reviewer/agent.md` (line 11) and of `agents/reviewer-quality/agent.md`, and the Constraints of `agents/oracle/agent.md` beside line 24, with their command bodies by the parity tests (`inferno-flow.test.ts:84-94`, `src/__tests__/unit/inferno/reviewer-quality.test.ts:30`). These roles have no ceiling in the budget test.
 3. **Nothing else.** No new tool: `Monitor` or `TaskStop` would give a subagent a second way to keep work past its return, while a foreground call with its own timeout is the one way to wait. No script, no key, no orchestrator text. The Codex texts keep their own rule.
 
-Test, in `src/__tests__/unit/inferno/inferno-flow.test.ts`: one `it.each` over `agents/builder/agent.md`, `agents/reviewer/agent.md`, `agents/reviewer-quality/agent.md` and `agents/oracle/agent.md` that each text contains the sentence and none contains "exit notification". Red on the tip, green after. The parity tests then hold it in every wrapper and command. `text-budget.test.ts` stays green once the 6 words are cut, and reads the escalate builder at 2359 of 2353 without the cut.
+Test, in `src/__tests__/unit/inferno/inferno-flow.test.ts`: one `it.each` over `agents/builder/agent.md`, `agents/reviewer/agent.md`, `agents/reviewer-quality/agent.md` and `agents/oracle/agent.md` that each text contains the sentence and none contains "exit notification". Red on the tip, green after. The parity tests then hold it in every wrapper and command. `text-budget.test.ts` stays green once the 5 words are cut, and reads the escalate builder at 2358 of 2353 without the cut.
+
+## What it meets
+
+Row 0ay changes the reviewers' tools and text, and row 0dp the model names in the same files. Neither touches the lines this row adds, and the three can be one text change.
 
 ## Which part is the flow and which the host
 

@@ -2,7 +2,7 @@
 
 Row 0bu. Met on the first host on 2026-11-26 on Omega and Delta, over the five items it integrated that day, on the build installed there, `a8873ebb`. The tip holds the same `src/`.
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte.
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip `49d32594`, whose orchestrator files equal the installed copy byte for byte. Read again on 2026-12-24 at `1eb4a145`: they hold.
 
 ## What is wrong
 
@@ -26,7 +26,12 @@ The measurements are the item-speed oracle's of 2026-11-26, `/home/ruben/.local/
 1. **The order in the text.** `agent.md:72-78` becomes: commit the item (as `:74`). In one round, start `run.cjs integrate --tree {path} --detach` with no `--item` and dispatch the item's cold reviews (`review --item`). Record the review only once `run.cjs integrate --tree {path} --wait` exits other than 4, as row 0at holds. Send the warm builder one correction that holds every review finding and every red of that run. After the correction's commit, do the same again beside the delta review. When the review is clean and the run was green, `integrate --item {item-id}` lands on the proofs that run minted.
 2. **`integrate --detach` returns after its fold.** It folds the base in the foreground, then starts the checks as its own process and returns. The reviewers dispatched after it then read the tree the checks prove. The pair is row 0bo's `integrate --detach` and `--wait`.
 3. **The runner prints the order.** The exit 3 lines of `review --item` (`S/run-review.cjs:122-129`) print the `integrate --tree <tree> --detach` start before the lens dispatches, and the record line says to record once its `--wait` exits other than 4. A fix verdict (`:189-200`) adds one line: every FAIL of the last checks-only run of the tree goes in the same correction. Once row 0at is built, the record refuses `TREE_BUSY` while that run is alive, so the order is held by the runner and not only by the text.
+   The Codex text of the same order is `src/flows/inferno/codex/skills/specsmd-inferno/references/procedure.md:113-123`. Its skill and procedure count 3,402 words of 3,406 (`src/__tests__/unit/inferno/text-budget.test.ts`), so the new order replaces the old one there and adds nothing. The Claude text counts 3,136 of 3,385.
 4. **No proof moves.** The landing `integrate --item` is unchanged. It reuses each proof whose inputs did not move and runs again each command whose scope a later commit or a moved base reached (`S/run-proofs.cjs:182`).
+
+## Does any check run on less
+
+No. The same commands run on the item's commit with the base folded in, and the landing runs again what a later commit or fold reached. The landing does lean on greens minted while reviewers, and later a record's mutants, are at work in the same tree. So three things come first: row 0dk, or such a green can stand for bytes no check read. Row 0at's points 1 and 2, or a record's mutants turn the run red. Row 0bo's `integrate --detach` and `--wait`, which this order starts.
 
 Tests:
 

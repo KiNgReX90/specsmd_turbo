@@ -2,7 +2,7 @@
 
 Row 0ds. The first host's tech lead reported it on 2026-12-22, after the memory guard on Delta had killed tests of running intents that evening. Read in the code of the tip `3a215d35`, whose `src/` equals the build `915c1677` the host runs. Reproduced on Alpha the same day. No recorded verdict of the host rests on it (Evidence).
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip.
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip, whose `src/` still holds the build `915c1677`. A bare `:<n>` is a line of `S/run-mutate-verdict.cjs`.
 
 ## What is wrong
 
@@ -42,16 +42,16 @@ Hours: none on record. The cost is in the proof.
 2. **Read no verdict from a spec report that fails a whole file without saying why**: no failing test in it, and no error above it. The reason tells the reader to run it with `--test-reporter=tap`, which names the exit or the signal.
 3. **Write the wrapper's part into `config.example.yaml`**, at `mutate.run` and `mutate.session.run`: when the machine ended a process of the run, the wrapper says so in one line and exits 137. `verdictOf` reads that as a kill today, and the third test below pins it. It is the only way to see the kinds of point 5.
 4. **Without a wrapper, compare `oom_kill` in `/proc/vmstat`** before and after a red run on Linux. A rise gives no verdict. It sees the kernel's kills alone. Not tried.
-5. **Build row 0bx with it.** A killed run is recorded `caught: none`, and today a clean record never runs such an entry again.
+5. **Build row 0bx with it.** A killed run is recorded `caught: none`, and today a clean record never runs such an entry again. Row 0bx does not change that value, since its mark is for a run that never started. It names the entry to the reviewer who wrote it, who may answer it in the item's next record. The criterion stays owed to the intent review until then.
 6. **Build row 0dr with it or after it.** Without it a killed run on the tree as it is reads red, and holds back every mutant of that test.
-7. Row 0du changes the same function. Its diff goes in first, and this one applies on top.
+7. **Row 0du goes in first.** Point 2 sends the reviewer to the TAP report. Without point 4 of row 0du a mutant that does not parse reads `caught: true` in that report.
 
-**Tried on an export of the tip** on Alpha on 2026-12-22, points 1 and 2. On the tip the first and the last test below are red. With the diff all three are green. The flow's 64 test files that name mutate or mutants pass with it, 724 of 724.
+**Tried on an export of the tip** on Alpha on 2026-12-22, points 1 and 2. On the tip the first and the last test below are red. With the diff all three are green. The flow's 64 test files that name mutate or mutants pass with it, 724 of 724. The diff is written on top of row 0du's.
 
 ```diff
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-verdict.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-verdict.cjs
-@@ -71,6 +71,13 @@
+@@ -71,6 +71,13 @@ const RUNNER = new RegExp([
    /(?:^|[\s;&|('"/])playwright\s+test\b/.source,
    /(?:^|[\s;&|('"])(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b/.source,
  ].join('|'));
@@ -65,10 +65,11 @@ Hours: none on record. The cost is in the proof.
  const CHECK_HINT = 'a plain check reads a verdict only as a batch entry that says check: true; else end the criterion\'s line ' +
    'with (gate: <name>), or have the host list the check and its finding line under mutate.checks';
  
-@@ -182,6 +189,30 @@
+@@ -189,6 +196,30 @@ function commandMissing(run, text, config = {}) {
+   };
  }
  
- /**
++/**
 + * The test file node --test's spec report fails as a whole, without a failing test in it and without
 + * the error that ended it, or null. That is what a killed test file leaves there, since that report
 + * drops the signal. A file that crashed printed node's closing line, or the error that came after
@@ -92,11 +93,10 @@ Hours: none on record. The cost is in the proof.
 +  return file ? `${file} ended without a failing test and without an error, as a killed test file does; ${TAP_HOW}` : null;
 +}
 +
-+/**
+ /**
   * The verdict of one run: `caught` true or false, or null with `why`. `abs` is the mutated file;
-  * without it only a build failure and a kill are read. `files` are the mutated files a failed build
-  * is held to (`abs` alone by default), `test` the command as the reviewer wrote it, and `checks`
-@@ -195,6 +226,8 @@
+  * without it only a build failure and a kill are read. `rel` is its path in the tree. `files` are
+@@ -204,6 +235,8 @@ function verdictOf(run, text, abs, { rel = null, files = abs ? [abs] : [], test
    const clean = String(text || '').replace(ANSI, '');
    const signal = /\(signal: \d+, (SIG[A-Z]+)/.exec(clean);
    if (signal && KILL_SIGNALS.has(signal[1])) return { caught: null, why: `killed (${signal[1]})` };
@@ -178,6 +178,15 @@ test('review --item holds no criterion proven by a killed test', () => {
   assert.deepEqual(recorded.mutants.map((m) => [m.criterion, m.caught]), [['1', 'yes'], ['2', 'none']]);
 });
 ```
+
+## Joint order with rows 0du, 0ds, 0dw and 0bx
+
+These four are one work item. All four change `verdictOf` in `S/run-mutate-verdict.cjs` or what reads its answer.
+
+- **Order of the diffs: 0du, 0ds, 0dw, 0bx.** Each diff is written on top of the one before it and applies there with `git apply`.
+- **Order inside `verdictOf` once all four are in**, first answer wins: the signal, exit 0, the kill codes with 124, the refusal (with `unrun: true`), cargo's signal line, a killed process of the runner (not for a plain check), a failed build, a file that does not parse (in the tree or in the wrapper's copy), a plain check, the check's finding line, the missing command, the failing summary. An answer that takes a verdict away stands above every answer that gives a catch.
+- **They do not undo each other.** On an export of the tip on 2026-12-24, node 24.14.1, the four tests of the four rows ran on all four diffs together: 16 cases, all green. The flow's other tests were read for pins and not run on the four together, so the build runs them.
+- **After these four: row 0dr, with row 0dg.** Row 0dr runs the test on the tree as it is and reads that run with this same `verdictOf`.
 
 ## Which part is the flow and which the host
 

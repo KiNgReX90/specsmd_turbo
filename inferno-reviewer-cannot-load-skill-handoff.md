@@ -1,6 +1,6 @@
 # Handoff: the contract and quality reviewers have no Skill tool, so a review of what a skill governs never loads that skill, while the builder it judges does
 
-Row 0ay. Met on the first host on 2026-11-21 by its session `skoft-cra-6e` on Alpha, on the build at `a8873ebb`; the tip `02533b18` ships the same agent texts.
+Row 0ay. Met on the first host on 2026-11-21 by its session `skoft-cra-6e` on Alpha, on the build at `a8873ebb`; the tip `1eb4a145` ships the same `tools:` lines.
 
 ## What is wrong
 
@@ -14,14 +14,22 @@ Row 0ay. Met on the first host on 2026-11-21 by its session `skoft-cra-6e` on Al
 
 ## How to fix
 
-1. **Both reviewers get `Skill`.** Add it to the `tools:` line of `inferno-reviewer.md` and `inferno-reviewer-quality.md`, and to the Codex skill copies where a host there has the same tool.
-2. **The review procedure says when to load one.** One rule in each: a `standards` file, the brief or the item spec that names a skill for the changed paths is loaded with the Skill tool before those paths are judged, and a finding against it names the skill and its rule. The contract reviewer's dispatch carries the same `standards` lines the quality reviewer's does when a standard names a skill.
+1. **Both reviewers get `Skill`.** Add it to the `tools:` line of `inferno-reviewer.md` and `inferno-reviewer-quality.md`. That line stands in `commands/` alone; the bodies in `agents/` have none. Codex has no such tool: its reviewer reads the skill's `SKILL.md`, and the rule of point 2 says so in `codex/skills/specsmd-inferno-reviewer/` and `codex/skills/specsmd-inferno-reviewer-quality/`.
+2. **The review procedure says when to load one.** One rule in each: a `standards` file, the brief or the item spec that names a skill for the changed paths is loaded with the Skill tool before those paths are judged, and a finding against it names the skill and its rule.
+   - The quality reviewer loads a skill that a `standards` file, the brief or the item spec names. The contract reviewer loads one that the brief or the item spec names. The planner already puts it there for reader-facing copy: such an item "tells the builder to invoke the writing skill the host's rules name" (`agents/planner/agent.md:173`).
+   - The contract reviewer's dispatch gets no `standards` lines. This file first asked for them "when a standard names a skill", but no script can read that from a rule file, and the contract lens judges the criteria and not the host's rules.
+   - The rule stands in both bodies of each role, `agents/reviewer/agent.md` with `commands/inferno-reviewer.md` and the quality pair, which the parity tests hold equal. These roles have no word ceiling.
 3. **A skill loaded by a reviewer changes no write rule.** The reviewers still write only their review file.
 
 Tests, beside `src/__tests__/unit/inferno/inferno-flow.test.ts`:
 
+- Two tests pin the exact list of tools and turn red, so they take `Skill` in: `inferno-flow.test.ts:143-146` and `reviewer-quality.test.ts:39-42`.
 - Both installed reviewer agents list `Skill` in `tools:`.
-- Each reviewer text holds the rule that loads a skill a standard names before judging the paths it covers.
+- Each reviewer text holds its rule of point 2, the skill loaded before the paths it covers are judged.
+
+## What it meets
+
+Row 0ak adds a sentence to the same two reviewer texts. Both are one text change.
 
 ## Which part is the flow and which the host
 

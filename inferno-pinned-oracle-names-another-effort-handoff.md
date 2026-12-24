@@ -1,6 +1,6 @@
 # Handoff: the oracle's route knows one effort and no second ask of the same question, it still offers a Fable model, and its texts turn away an asker on the oracle's own model and effort
 
-Row 0cs. Met by the first host's flow evaluation of 2026-12-07 in its installed copies of the oracle, on the build at `a8873ebb`. Rewritten on 2026-12-22 after the owner's order of that day, and read again in the code of the tip `4ad48140`, whose `src/` equals the build `915c1677` the host runs. The order replaces the first version's fix point 3, which let an asker on the oracle's model and effort skip the oracle.
+Row 0cs. Met by the first host's flow evaluation of 2026-12-07 in its installed copies of the oracle, on the build at `a8873ebb`. Rewritten on 2026-12-22 after the owner's order of that day, and read again in the code of the tip `4ad48140`, whose `src/` is that of `1eb4a145` too and equals the build `915c1677` the host runs. The order replaces the first version's fix point 3, which let an asker on the oracle's model and effort skip the oracle.
 
 `S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Paths without a root are under `src/flows/inferno/`. Host paths are under `/home/ruben/.local/share/skoft-agents/Skoft_CRA/` on Alpha.
 
@@ -37,8 +37,12 @@ The host wrote it into its own ladder the same day (`8817d68b5` on its branch `d
    - It is refused when the ask it names was itself an `--again`, or was asked again already. The refusal says that the question goes with both answers to the user, or to the session the host puts above this one, and that the item is held while the rest builds.
    - When the log already holds an ask for `--item`, a call without `--again` is refused until it says what it is: `--again <dispatch_id>` for the same question, `--new "<what differs>"` for another, which the log line keeps. Without this a second ask goes out as a first one, as in the count above.
    - On Codex the spawned agent's pin wins over a dispatch (`:12-14`). There the second ask runs on the pin, once, and a third is refused the same way.
+   - **An ask at plan time names no item** (`planOracleCall`, `S/run-call.cjs:132`, and the launcher's section 2). The rule on an item that already has an ask does not reach it, so there only `--again` tells a second ask from a first. The launcher's text says so in one clause: the same question once more goes with `--again <dispatch_id>`.
+   - **The review ladder sends an item to the oracle more than once.** Its line (`S/run-review-ladder.cjs:132`) then names the two forms when the log holds an ask for the item: `--again <dispatch_id>` when the same finding came back, `--new "<what differs>"` when it is another. Without that the ladder orders a call that is refused.
 2. **The hard route goes.** `models.oracle_hard`, the `hard` half of `routes`, `oracleRoute` and `retryRoute` go, with the config line and the four texts of point 3. No configured host has to move.
-3. **The grades go with it.** Without a second route they decide nothing, and the log's one reader counts `route` alone (`evals/review-loop/stats.cjs:65`). `--impact`, `--complexity`, the rubric and its three texts go, and that readout counts first and second asks. The order holds without this step, so it may come later.
+   - The other places that name the route or `--blocked`: the usage of `S/run.cjs` (`:95`, `:123`), `agents/orchestrator/agent.md:97`, `agents/orchestrator/config.example.yaml:20` (the comment on `oracle`), `README.md:29`, `codex/skills/specsmd-inferno/references/procedure.md:104` and `claude/commands/inferno-planner.md:32`.
+   - The body in `codex/agents/specsmd_inferno_oracle.toml` points at `agents/oracle/agent.md` and holds no route, so it stays.
+3. **The grades go with it.** Without a second route they decide nothing, and the log's one reader counts `route` alone (`evals/review-loop/stats.cjs:65`). `--impact`, `--complexity`, the rubric and its three texts go, and that readout counts first and second asks. The order holds without this step, so it may come later (Open choice). The other places that carry the grades: the usage of `S/run.cjs` (`:95`, `:122`), `planOracleCall` (`S/run-call.cjs:132-136`), `ladderComplexity` and `ladderGrades` with their use at `S/run-review-ladder.cjs:132`, `README.md:29`, and `claude/commands/inferno-planner.md:28` and `:32`.
 4. **Nobody skips the oracle for its own model.** The skip clause leaves the description, and the `asker` clause leaves the rubric and both ladders. One sentence takes their place in the orchestrator's oracle section and in the oracle's description: a thread on the oracle's own model and effort asks too, because the fresh context is what the oracle adds.
 5. **The texts name no effort a host can pin.** The body says "You run on the frontier tier, at the model and effort your dispatch passes, because ...". The command's role list names `roles.oracle`. `agents/orchestrator/agent.md:91` says that the call prints the agent, the model and the effort, and that the spawn passes both, since the definition's own pin holds for a spawn that names none.
 
@@ -46,9 +50,14 @@ Tests:
 
 - In `S/run-oracle-route.test.cjs`: a first ask prints the pin's effort. `--again` prints `max` on the same model and logs the ask it answers. An `--again` on an `--again`, and a second one on the same ask, are refused with the words about the user. An item with an ask on record is refused without `--again` or `--new`. On Codex `--again` prints the pin's effort, and a third is refused.
 - In `src/__tests__/unit/installer/role-pins.test.ts`: with `roles: {oracle: {effort: max}}` the installed oracle, agent and command copy, holds `effort: max` and no `xhigh` anywhere. Without a pin it holds `xhigh` in its frontmatter alone.
-- In `src/__tests__/unit/inferno/inferno-flow.test.ts`: no text under `src/flows/inferno/` names `oracle_hard`, a hard route or a Fable model, and none names effort xhigh for the oracle outside a frontmatter `effort:` line and `DEFAULT_EFFORT`.
+- In `src/__tests__/unit/inferno/inferno-flow.test.ts`: no text under `src/flows/inferno/` names `oracle_hard`, a hard route or a Fable model, and none names effort xhigh for the oracle outside a frontmatter `effort:` line and `DEFAULT_EFFORT`. Two more places may keep it: the commented `roles:` example in `agents/orchestrator/config.example.yaml:31`, which shows a pin, and the effort key of `codex/agents/specsmd_inferno_oracle.toml`, which is one.
+- Tests that hold today's form and change with it: `S/run-oracle-route.test.cjs`, `S/run-printed-calls.test.cjs:251`, `S/run-scan-rounds.test.cjs:78`, and `evals/review-loop/oracle-route.test.cjs` with `stats.cjs:65`. When the grades go, also the calls that only pass them: `S/run-dispatch-overlap.test.cjs:97`, `S/run-frontier-created.test.cjs:111`, `S/run-manifest-paths.test.cjs:69` and `S/state-transition-defer-work.test.cjs:70`.
 
 Read in the code and not tried.
+
+## Open choice
+
+Do the grades go in the same work item as the hard route, or later? Advice: in the same item. Once the hard route is gone they decide nothing, every ask still has to fill them in, and the same lines of the same texts would be opened twice.
 
 ## What it meets
 

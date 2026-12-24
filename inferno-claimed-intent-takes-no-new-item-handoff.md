@@ -1,6 +1,6 @@
 # Handoff: a claimed intent has no documented way to take a new item, since the planner appends only into a pending intent and `state-transition.cjs` has no verb for it
 
-Row 0ba. Met on the first host on 2026-11-21 by the Omega session `licence-forbids` (its outbox line 96), on the build at `a8873ebb`; the tip `aa221d96` holds the same texts.
+Row 0ba. Met on the first host on 2026-11-21 by the Omega session `licence-forbids` (its outbox line 96), on the build at `a8873ebb`; the tip `1eb4a145` holds the same texts.
 
 ## What is wrong
 
@@ -28,13 +28,28 @@ On Omega, intent `a-help-says-what-to-enter-first-and-a-long-one-folds-behind-re
 
 1. **The planner's append takes a claimed intent.** In `agent.md` and `inferno-planner.md`, `integrate` covers an `in_progress` intent too. It writes in that intent's run tree and on its run branch, never on the base, and wires the new item behind the items it depends on. `plan-lint` and the plan-time cross-check run as for a pending intent.
 2. **The orchestrator names it.** One line in the orchestrator's procedure: a new item for the claimed intent goes through the planner launcher in the run tree, and the ledger is never edited by hand.
+   - It commits the planner's spec and ledger change on the run branch before it asks `frontier` again.
+   - The launcher's `plan-lint` and `scan --plan` calls read the tree they run in. For a claimed intent they run in the run tree, or carry `--tree <run tree>`.
+   - The launcher's last section says "An intent the planner wrote stays unclaimed" (`claude/commands/inferno-planner.md:77`). It gains the exception of an item added to a claimed intent, whose own session goes on with it.
 3. **A repair of a claimed intent rewires an edge whose reason is gone (added 2026-12-09).** A new verb, `state-transition.cjs rewire-item --intent <id> --item <a> --depends-on <b,c|none> --reason "<why>"`, changes one pending item's `depends_on` in the ledger and in its spec front matter together, the way `defer-item --rewire` does (`parseRewires` and `specEdits`, `S/state-defer.cjs:55-73`, `:178-196`, specs written first and put back when the ledger write is refused, `:24-25`), and refuses an item a builder was dispatched on, a completed one, an id outside the intent and a cycle. The planner text's line 183 names it as the one way a repair drops or moves an edge of a claimed intent, with the evidence that the dependent no longer reads a file, symbol or behaviour its dependency creates (row 0bk's evidence rule, for items). `plan-lint` and `frontier` run after it as after any repair.
+   - **Where the verb goes**: the usage and a branch in `S/state-cli.cjs`, `lockedCommands` in `S/state-transition.cjs:350`, a call in `S/run-call.cjs` when a script prints it, and `WRITER` in `src/__tests__/unit/inferno/printed-calls.test.ts:28`.
+   - Whether a builder was dispatched is `workOn` (`S/state-defer-work.cjs:77`), which `defer-item` asks too. `rewireList` swaps one edge for another, so writing a whole list needs a function of its own.
+   - A dropped edge can leave a line in the item's Test Plan that names the other item ("Integration with ..."). `plan-lint` reports it, and the planner repairs it in the same change.
+4. **The Codex copies.** The planner's `integrate` class is at `codex/skills/specsmd-inferno-planner/references/procedure.md:59`, and the orchestrator's line goes into `codex/skills/specsmd-inferno/references/procedure.md`.
+5. **The words.** Both planners stand at their ceiling (3165 on Claude, 2946 on Codex) and the Codex orchestrator has 4 words free (`src/__tests__/unit/inferno/text-budget.test.ts` at `1eb4a145`). Each sentence there takes the place of words the text holds now. The Claude orchestrator has 249 free.
 
 Tests, beside `src/__tests__/unit/inferno/inferno-flow.test.ts`:
 
 - The planner text's `integrate` class names an `in_progress` intent and its run branch.
 - The orchestrator text names the planner for a new item of the claimed intent.
 - Beside `S/state-transition-defer.test.cjs`, a new `S/state-transition-rewire.test.cjs` on `S/state-defer-fixture.cjs`: a pending item's edge dropped with `none` leaves the ledger and its spec with `depends_on: []`, frontier lists it ready, and the verb refuses a dispatched item, a completed item and an edge that closes a cycle.
+
+## What it meets
+
+- **Rows 0bi, 0bj, 0bk and 0cy** change the same planner text. They are one text change. Point 3's verb is code and can land on its own.
+- **Row 0dt** keeps a plan's rounds over the claim. A collect that found nothing has cleared them, so the check of an added item is a pass over the whole plan.
+
+What must not change: `defer-item` and its `--rewire`, and the append into a `pending` intent.
 
 ## Which part is the flow and which the host
 

@@ -27,12 +27,17 @@ Hours: about 8 min of wall time and five cross-checkers on the first two, on 202
 
 ## How to fix
 
-1. **Keep a plan's rounds per intent**, in one folder of the repository's cache that every tree of it shares. `.plans/<intent>` clashes with no branch, since no part of a branch name starts with a dot.
+1. **Keep a plan's rounds per intent**, in one folder of the repository's cache that every tree of it shares. `.plans/<intent>` clashes with no branch, since no part of a branch name starts with a dot. The scan's own folder is `.plans/<intent>/plan`, one level deeper, because the rounds and the gaps file stand beside that folder and not in it (`<dir>-rounds.json`, `<dir>-rounds/`, `<dir>-gaps.txt`). All of a plan then stands under `.plans/<intent>`, and one removal clears it.
 2. **Nothing else moves.** The scan of the diff and the item scans stay with their branch, whose code they read.
-3. **The ship clears it.** Today the rounds go with the branch's folder, which the host's `ship_cleanup` removes. Remove `.plans/<intent>` at the ship, or name it to that command. Not tried.
+3. **The ship clears it.** Today the rounds go with the branch's folder, which the host's `ship_cleanup` removes. `removeWorktree` (`S/run-ship.cjs:178-200`), which ship and teardown share, removes the folder itself right after `git branch -d`: `fs.rmSync(path.dirname(planDir(primary, id)), { recursive: true, force: true })` with `id = intentOf(branch)`.
+   - Only when `lib.readLedger(primary)` no longer holds the intent, or holds it as completed. A teardown of an intent that was given back as `pending` keeps its rounds, since its plan still stands.
+   - It needs no host command, so a host without `ship_cleanup` is served too.
+   - Read, not tried.
 4. A round kept under a branch before the update is not found after it, so a plan in between has one more first pass.
 
-**Tried on an export of the tip** on Alpha on 2026-12-22, points 1 and 2. The first test below is red on the tip and green with the diff. The second proves the workaround: it copies the rounds by hand and passes on the tip. With the diff it has nothing to copy and returns at once, so it leaves with the fix. The seven test files on scans and state folders pass, 56 of 56.
+**Tried on an export of the tip** on Alpha on 2026-12-22, points 1 and 2. The first test below is red on the tip and green with the diff. The second proves the workaround: it copies the rounds by hand and passes on the tip. With the diff it has nothing to copy and returns at once, so it leaves with the fix. The seven test files on scans and state folders pass, 56 of 56. Tried again on 2026-12-24 on an export of `1eb4a145` with the deeper folder of point 1: both tests are green.
+
+A collect that finds nothing clears the record, as today. An item added to a checked intent (row 0ba) then gets a pass over the whole plan, which is right, since nobody has read it.
 
 ```diff
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-scan.cjs
@@ -57,15 +62,16 @@ Hours: about 8 min of wall time and five cross-checkers on the first two, on 202
    if (!options.plan && !options.item && !owed.scanOwed(tree, intent)) {
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-state-dir.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-state-dir.cjs
-@@ -61,7 +61,13 @@
+@@ -61,7 +61,14 @@
  /** The folder of the tree's run records. */
  const stateDir = (tree) => place(tree).dir;
  
 +/**
 + * The folder of a plan's cross-check: one per intent, whatever tree or branch the call runs in, since
 + * a plan is checked on the base and repaired in its intent's own tree. No branch maps there either.
++ * The rounds and the gaps file stand beside it, so its parent folder holds all there is of a plan.
 + */
-+const planDir = (tree, intent) => path.join(lib.cacheDir(tree), '.plans', intent);
++const planDir = (tree, intent) => path.join(lib.cacheDir(tree), '.plans', intent, 'plan');
 +
  /** The merge slot holder a tree takes, renews and releases by default: its branch, or its detached folder's name. */
  const holderOf = (tree) => place(tree).holder;
@@ -137,6 +143,10 @@ test('until then the first round, copied by hand to the intent\'s branch, gives 
   assert.match(again.out, /fix round 1 of 2, one cross-checker/);
 });
 ```
+
+A third test, in `S/run-ship-cleanup.test.cjs`: a ship of a completed intent leaves no `.plans/<intent>` in the cache, without `ship_cleanup` too, and a teardown of an intent the ledger holds as `pending` leaves it. Red without point 3.
+
+What must not change: a second first pass still starts when the whole plan has no round on record. What the shorter pass no longer reads twice is still held by the fix round over the earlier findings and every changed hunk, by each item's own check at its dispatch and by its cold review.
 
 ## Which part is the flow and which the host
 

@@ -2,7 +2,7 @@
 
 Row 0dw. The first host's tech lead reported it on 2026-12-23, after an investigator had called `verdictOf` on sample logs. Read in the code of the tip `6760416b`, whose `src/` holds the scripts of the build `915c1677` the host runs. Reproduced on Alpha the same day. No recorded verdict of the host's last seven days rests on it (Evidence).
 
-`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip. `claude-build`, `remote-run.sh` and `remote-session.sh` are the host's own wrappers, read on Alpha.
+`S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of the tip, whose `src/` still holds the build `915c1677`. A bare `:<n>` is a line of `S/run-mutate-verdict.cjs`. `claude-build`, `remote-run.sh` and `remote-session.sh` are the host's own wrappers, read on Alpha.
 
 ## What is wrong
 
@@ -44,17 +44,64 @@ Hours: none on record. The cost is in the proof.
 1. **124 joins the kill codes**, with a reason that says what it is: "killed (exit 124, past its time limit)". It opens with "killed", so the control run stops the batch to be run again and the single call exits 2, as for 137.
 2. **`verdictOf` asks for a refusal at every red exit**, before it reads the log: "refused by the host's wrapper (exit 75): <its line>". The control run and the single call treat it as a kill.
 3. **One set of kill codes.** `S/run-mutate-check.cjs:33` and `S/run-criterion-proofs.cjs:42` hold copies. There a check that was cut reads "red on the tree as it is", which sends the reviewer to the code.
-4. **Four pins take the new words.** They hold "no test summary reports a failure (exit 127)" for a refused run: `S/run-mutate-batch-missing.test.cjs:202`, `:275`, `:293` and `S/run-mutate-verdict-missing.test.cjs:118`. The single call of `:293` then exits 2.
-5. **Build it with rows 0du, 0ds and 0bx.** The first two change the same function. Their diffs go in first and this one applies on top. Point 2 is the line row 0bx's second fix point asks for, and the mark of that row keeps the entry owed. Without it a cut or refused run is recorded `caught: none` and never runs again.
+4. **Four pins take the new words.** They hold "no test summary reports a failure (exit 127)" for a refused run: `S/run-mutate-batch-missing.test.cjs:202`, `:275`, `:293` and `S/run-mutate-verdict-missing.test.cjs:118`. The single call of `S/run-mutate-batch-missing.test.cjs:293` then exits 2, so the helper `single` of that file, which asserts exit 0, takes the expected exit as an argument.
+5. **Build it with rows 0du, 0ds and 0bx.** The first two change the same function. Their diffs go in first and this one applies on top. Point 2 is the line row 0bx's second fix point asks for, and the mark of that row keeps the entry owed. Only the refused run stays owed by that mark. A cut run, exit 124, ran and is recorded `caught: none` as a killed one is: row 0bx names it to the reviewer who wrote it, and its criterion stays owed to the intent review.
+6. **Two maps stay as they are.** `S/run-host-session.cjs:23` and `S/run-mutate-seal.cjs:41` map an exit to the name of a signal. 124 names none.
 
 A mutant that makes its test run without end reads no verdict too, as it does today at 137. The reviewer breaks another line, or names the tests that end. Telling such a catch from a loaded machine's red would need a reader of the failures per runner, for one verdict in 5,083, and is not proposed.
 
-**Tried on an export of the tip** on Alpha on 2026-12-23, all four points. On the tip the four tests below are red, and with the diff all four are green. The flow's 70 test files that name mutate or mutants pass with it, 811 of 811, the four pins changed. On top of the diffs of rows 0du and 0ds the pins of all three rows pass together, 67 of 67 in six files.
+**Tried on an export of the tip** on Alpha on 2026-12-23, all four points. On the tip the four tests below are red, and with the diff all four are green. The flow's 70 test files that name mutate or mutants pass with it, 811 of 811, the four pins changed. On top of the diffs of rows 0du and 0ds the pins of all three rows pass together, 67 of 67 in six files. The diff is written on top of those two.
 
 ```diff
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-criterion-proofs.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-criterion-proofs.cjs
+@@ -35,11 +35,9 @@ const { NAMED } = require('./run-mutant-coverage.cjs');
+ const { reviewExternal, reviewOutside } = require('./run-config-gates.cjs');
+ const { ownFiles } = require('./run-intent-fold.cjs');
+ const { stateDir } = require('./run-state-dir.cjs');
+-const { commandMissing, readLog } = require('./run-mutate-verdict.cjs');
++const { KILLED, commandMissing, readLog } = require('./run-mutate-verdict.cjs');
+ 
+ const KINDS = ['external', 'code'];
+-/** Exit codes of a run whose child a signal ended: SIGINT, SIGKILL, SIGTERM. */
+-const KILLED = new Set([130, 137, 143]);
+ 
+ /** An entry of the review's `criteria` that names an item criterion, `<item>:<n>`, with proof external or code. */
+ const ofItem = (entry) => Boolean(entry) && KINDS.includes(entry.proof) && NAMED.test(String(entry.criterion));
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-batch.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-batch.cjs
+@@ -119,7 +119,7 @@ async function control(hs, switched, round) {
+     const text = readLog(run.log);
+     const verdict = verdictOf(run, text, null, { files, test, checks, config: hs.config });
+     if (verdict.why === 'did not build') return { text };
+-    if (/^(?:killed|ended on)\b/.test(verdict.why || '')) {
++    if (/^(?:killed|ended on|refused)\b/.test(verdict.why || '')) {
+       return {
+         killed: true,
+         stop: `the run of ${test} with every switch off reads ${verdict.why} (-> ${run.log}): the machine ended it, so the batch stopped before it built any mutant alone`,
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-check.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-check.cjs
+@@ -22,15 +22,13 @@
+ 
+ const lib = require('./run-lib.cjs');
+ const { startsWrapped } = require('./run-mutate-host.cjs');
+-const { commandMissing, readLog } = require('./run-mutate-verdict.cjs');
++const { KILLED, commandMissing, readLog } = require('./run-mutate-verdict.cjs');
+ 
+ const CHECK_HOW = 'write check: true for a test that is a plain check, or leave it out';
+ /** Why a Rust check takes no switch: it runs as written, so it never reads one. */
+ const CHECK_READ = 'a check runs as written, in place';
+ const WRAPPED = 'a check runs as written in the tree, never through the host\'s wrapper, whose own failure would read as caught; ' +
+   'write the bare check';
+-/** Exit codes of a run whose child a signal ended: SIGINT, SIGKILL, SIGTERM. */
+-const KILLED = new Set([130, 137, 143]);
+ 
+ /** The command `e` runs as: a check as written, any other test as `commandOf` places it; `refused` when a check would go through the wrapper. */
+ function placed(host, e, commandOf) {
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-verdict.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-verdict.cjs
-@@ -44,11 +44,15 @@
+@@ -43,13 +43,17 @@ const { refusal } = require('./run-check-refused.cjs');
+  * the last line of the log's tail that names why a command could not run (else its last line), and
   * what the host does. A failing summary or a check's finding line still reads caught, since the test
   * ran and noticed, and so does an entry that says `check: true`: its check was green on the tree as
 - * it is, so the command is there and a 126 or 127 on the mutant is the mutant's. A run whose last
@@ -75,7 +122,9 @@ A mutant that makes its test run without end reads no verdict too, as it does to
 +const KILLED = new Set([124, 130, 137, 143]);
  const KILL_SIGNALS = new Set(['SIGINT', 'SIGKILL', 'SIGTERM']);
  const SIGNAL_NAMES = { 2: 'SIGINT', 9: 'SIGKILL', 15: 'SIGTERM' };
-@@ -192,5 +196,7 @@
+ const ANSI = /\x1b\[[0-9;]*m/g;
+@@ -231,7 +235,9 @@ function killedInside(text) {
+ function verdictOf(run, text, abs, { rel = null, files = abs ? [abs] : [], test = null, checks = [], check: plain = false, config = {} } = {}) {
    if (run.signal) return { caught: null, why: `ended on ${run.signal}` };
    if (run.code === 0) return { caught: false };
 -  if (KILLED.has(run.code)) return { caught: null, why: `killed (exit ${run.code})` };
@@ -84,23 +133,17 @@ A mutant that makes its test run without end reads no verdict too, as it does to
 +  if (refused) return { caught: null, why: `refused by the host's wrapper (exit ${run.code}): ${refused}` };
    const clean = String(text || '').replace(ANSI, '');
    const signal = /\(signal: \d+, (SIG[A-Z]+)/.exec(clean);
-@@ -228,3 +234,3 @@
+   if (signal && KILL_SIGNALS.has(signal[1])) return { caught: null, why: `killed (${signal[1]})` };
+@@ -270,4 +276,4 @@ function readLog(file) {
+   }
  }
  
 -module.exports = { LINE_MAX, TAIL, commandMissing, readLog, rustBuildFailed, verdictOf };
 +module.exports = { KILLED, LINE_MAX, TAIL, commandMissing, readLog, rustBuildFailed, verdictOf };
---- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-batch.cjs
-+++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-batch.cjs
-@@ -120,5 +120,5 @@
-     const verdict = verdictOf(run, text, null, { files, test, checks, config: hs.config });
-     if (verdict.why === 'did not build') return { text };
--    if (/^(?:killed|ended on)\b/.test(verdict.why || '')) {
-+    if (/^(?:killed|ended on|refused)\b/.test(verdict.why || '')) {
-       return {
-         killed: true,
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate.cjs
-@@ -112,6 +112,6 @@
+@@ -111,8 +111,8 @@ function outcome(out, options, { rel, abs, n, checks, config }, unsealed, run) {
+   const verdict = verdictOf(run, readLog(run.log), abs, { rel, test: options.test, checks, config });
    const said = verdict.caught === null ? `no verdict: ${verdict.why}` : `caught ${verdict.caught ? 'yes' : 'no'}`;
    return {
 -    // A killed run is this machine's failure, not the mutant's; a build that failed is the mutant's.
@@ -109,35 +152,7 @@ A mutant that makes its test run without end reads no verdict too, as it does to
 +    exit: verdict.caught === null && /^(?:killed|refused)\b/.test(verdict.why) ? 2 : 0,
      payload: { caught: verdict.caught, why: verdict.why, file: rel, line: n, test: options.test, code: run.code, log: run.log },
      out: [...out, said, `  mutant ${at}`, `  test exit ${run.code} -> ${run.log}`],
---- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-check.cjs
-+++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-mutate-check.cjs
-@@ -23,5 +23,5 @@
- const lib = require('./run-lib.cjs');
- const { startsWrapped } = require('./run-mutate-host.cjs');
--const { commandMissing, readLog } = require('./run-mutate-verdict.cjs');
-+const { KILLED, commandMissing, readLog } = require('./run-mutate-verdict.cjs');
- 
- const CHECK_HOW = 'write check: true for a test that is a plain check, or leave it out';
-@@ -30,6 +30,4 @@
- const WRAPPED = 'a check runs as written in the tree, never through the host\'s wrapper, whose own failure would read as caught; ' +
-   'write the bare check';
--/** Exit codes of a run whose child a signal ended: SIGINT, SIGKILL, SIGTERM. */
--const KILLED = new Set([130, 137, 143]);
- 
- /** The command `e` runs as: a check as written, any other test as `commandOf` places it; `refused` when a check would go through the wrapper. */
---- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-criterion-proofs.cjs
-+++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-criterion-proofs.cjs
-@@ -36,9 +36,7 @@
- const { ownFiles } = require('./run-intent-fold.cjs');
- const { stateDir } = require('./run-state-dir.cjs');
--const { commandMissing, readLog } = require('./run-mutate-verdict.cjs');
-+const { KILLED, commandMissing, readLog } = require('./run-mutate-verdict.cjs');
- 
- const KINDS = ['external', 'code'];
--/** Exit codes of a run whose child a signal ended: SIGINT, SIGKILL, SIGTERM. */
--const KILLED = new Set([130, 137, 143]);
- 
- /** An entry of the review's `criteria` that names an item criterion, `<item>:<n>`, with proof external or code. */
+   };
 ```
 
 The test, `S/run-mutate-cut-run.test.cjs`:
@@ -223,6 +238,15 @@ test('review --item holds no criterion proven by such a run', () => {
   assert.deepEqual(recorded.mutants.map((m) => [m.criterion, m.caught]), [['1', 'yes'], ['2', 'none']]);
 });
 ```
+
+## Joint order with rows 0du, 0ds, 0dw and 0bx
+
+These four are one work item. All four change `verdictOf` in `S/run-mutate-verdict.cjs` or what reads its answer.
+
+- **Order of the diffs: 0du, 0ds, 0dw, 0bx.** Each diff is written on top of the one before it and applies there with `git apply`.
+- **Order inside `verdictOf` once all four are in**, first answer wins: the signal, exit 0, the kill codes with 124, the refusal (with `unrun: true`), cargo's signal line, a killed process of the runner (not for a plain check), a failed build, a file that does not parse (in the tree or in the wrapper's copy), a plain check, the check's finding line, the missing command, the failing summary. An answer that takes a verdict away stands above every answer that gives a catch.
+- **They do not undo each other.** On an export of the tip on 2026-12-24, node 24.14.1, the four tests of the four rows ran on all four diffs together: 16 cases, all green. The flow's other tests were read for pins and not run on the four together, so the build runs them.
+- **After these four: row 0dr, with row 0dg.** Row 0dr runs the test on the tree as it is and reads that run with this same `verdictOf`.
 
 ## Which part is the flow and which the host
 

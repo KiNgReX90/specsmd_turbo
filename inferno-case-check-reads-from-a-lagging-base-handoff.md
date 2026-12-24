@@ -28,7 +28,18 @@ Row 0dh. Met on the first host on 2026-12-14 at the ship of `the-inventory-wears
 ## How to fix
 
 1. `mergeBase` measures from the newest base the tree knows. `baseRefs` (`S/run-intent-fold.cjs:23`) already answers that for the intent's own files: of the local base and `origin/<base>` the one that holds the other, both when they diverged, and the local one without an origin. When they diverged it takes `origin/<base>`, since the push sends from there.
+   One more reader takes the merge base from the local branch by itself: `forkPoint` (`S/run-review.cjs:75-80`), whose range then starts too early. It takes the last of `baseRefs` too. The try below did not hold it.
+
+   **`readsBase` stays as it is** (`S/run-proofs.cjs:139-142`). It keys the proof of a `base_scoped` command by the merge base that command reads, and the command is the host's: a ratchet run with `--base main` reads the local `main`. A key taken from `origin/<base>` would file its green under a base it never compared with.
 2. Every caller in point 4 above reads it through the same function and needs no change of its own.
+
+## Does any check run on less
+
+For the cases, more: an answer another landing gave no longer counts. For the scoped commands and the lanes, less in one state only. While the local base lags, they run today for files other landings changed, and after this they run for the branch's own files alone. That is what they do whenever the local base is level. Those files were proven by the gate of the landing that brought them, and this branch's gate still runs every finalize command on the folded tree.
+
+## Neighbours
+
+Row 0ar needs the same answer where no local base exists at all, which `baseRefs` gives already. One function owns it for both rows, so this row is built first and row 0ar's `baseRef` is this one. Row 0dk changes the callers of `readsBase` and not its base.
 
 Tried in a scratch worktree, not committed here: `mergeBase` that takes the last of `baseRefs(tree, base)` turns the test below green. The 46 test files of the case check, the gate, integrate, the folds, the lanes, the scans, the intent review and ship stay green with it. `run-gate.cjs` then needs `baseRefs` exported, two changed lines and one new one in all.
 

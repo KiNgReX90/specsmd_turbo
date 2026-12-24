@@ -2,12 +2,12 @@
 
 Row 0as. Met on the first host on 2026-11-20 by its test-manager, building the host's fix for a cost an observer measured in the shipped intent `candidate-1-the-ground`, on the build at `a8873ebb`. Read in the code there; the tip `fc8d6d99` holds the same `src/`. Named again on 2026-12-01 by the host's harness decisions (change 11), for a check no path list of the flow's can name; widened on 2026-12-02.
 
-`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `a8873ebb`.
+`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Line numbers are those of `a8873ebb`. They hold at `1eb4a145` too, except in `S/run-config-gates.cjs`, whose lines below are those of `1eb4a145` (read on 2026-12-24).
 
 ## What is wrong
 
 1. **An item's checks come from its own spec only.** `verify-item` runs each item's `finalize_check` and nothing else (`S/run-item-proof.cjs:380-381`); an item with none prints `PASS <id> carries no finalize_check` (`:385`) and runs nothing. The planner writes `finalize_check`, item by item.
-2. **The host has scoping for integrate and none for verify-item.** `verification.finalize_scopes` selects an integrate command by the paths a landing changed (`S/run-integrate.cjs:157-162`, validated beside `S/run-config-gates.cjs:85`). No key says "run this check at verify-item for every item whose change reaches these paths". A host guard that knows exactly which paths it covers then first runs inside a suite at integrate, minutes or hours later and after the item committed.
+2. **The host has scoping for integrate and none for verify-item.** `verification.finalize_scopes` selects an integrate command by the paths a landing changed (`S/run-integrate.cjs:157-162`, validated in `S/run-lib.cjs:135-146`). No key says "run this check at verify-item for every item whose change reaches these paths". A host guard that knows exactly which paths it covers then first runs inside a suite at integrate, minutes or hours later and after the item committed.
 3. **So the host reaches into the flow's internals.** The only place a host can add a check to every verify-item is its session run step, and the only way that step can tell a verify-item from an integrate or a gate is the folder name the flow gives the session, `verify-<stamp>` (`S/run-item-check.cjs:55`, beside `integrate-<stamp>` and `gate-<stamp>`). A rename in the flow silently skips the host's guard, and an item with no `finalize_check` never reaches the step at all.
 
 ## Evidence
@@ -24,10 +24,22 @@ Row 0as. Met on the first host on 2026-11-20 by its test-manager, building the h
 
 ## How to fix
 
-1. **A host key.** `verification.item_checks`, a list of `{ paths: [<glob>, ...], check: "<command>" }`, validated as `finalize_scopes` globs are (`globList`).
-2. **verify-item adds what reaches.** In `S/run-item-proof.cjs` before `runItemChecks` (`:380`), each entry whose `paths` match a path the verified change touches (the paths verify-item already reads for ownership: the item's diff since its baseline and its uncommitted and untracked files) joins the checks, after the items' own `finalize_check`s and once per command, an item with no `finalize_check` included. They run through `runItemChecks` as the item's own do, so `verification.run`, `verification.session` and the refused reading place them alike, and a red is the item's red, back to its builder. The proof records them, so an unchanged tree does not run them again.
+1. **A host key.** `verification.item_checks`, a list of `{ paths: [<glob>, ...], check: "<command>" }`, validated in `validateGates` (`S/run-config-gates.cjs:35`): each entry is a map with `paths`, which `globList` (`:28`) takes, and `check`, which `command` (`:30`) takes, and nothing else. A bad entry is `BAD_CONFIG`.
+   - **A `--config` file inherits it.** Add `['verification', 'item_checks']` to the keys of `inheritGates` (`:84-87`). Without it a session on its own config file runs no such check and says nothing.
+   - **The key is written as a block list.** The flow's YAML reader takes the block form. It reads an inline list of maps as strings (run on Alpha, 2026-12-24):
+
+     ```yaml
+     verification:
+       item_checks:
+         - paths: ["src-tauri/**"]
+           check: "node --test scripts/guard.test.mjs"
+     ```
+
+2. **verify-item adds what reaches.** In `S/run-item-proof.cjs` before `runItemChecks` (`:380`), each entry whose `paths` match a path the verified change touches (the files of the item's diff since its baseline, its uncommitted and untracked files included: `itemFiles` over `claimed`, which today are read after the checks at `:430-434` and move above them; `outside` paths count too, since the item changed them) joins the checks, after the items' own `finalize_check`s and once per command, an item with no `finalize_check` included. They run through `runItemChecks` as the item's own do, so `verification.run`, `verification.session` and the refused reading place them alike, and a red is the item's red, back to its builder. The proof records them in `commands`. Every verify-item runs its checks anew, these too: it reads no earlier proof.
+   - **An entry's check needs a name of its own.** `runItemChecks` names a check by its item: its log is `verify-<item>-<stamp>.log` (`S/run-item-check.cjs`), a session round keys its result by the item, and verify-item prints and records with `ran.runs.find((one) => one.item === entry.id)` (`:383`). A second check under the same item would share the log and the key, and its result would never be printed or fail the item. Give each entry a name such as `item-check-<n>`, and let the loop at `:382-402` walk every run, the entries after the items.
+   - **A red is every item's red.** For `--items a,b` the run is one, and its record in `commands` names the items of the call.
 3. **The usage and the config text** name the key beside `finalize_scopes`.
-4. **A list only the host can compute is one entry.** `item_checks: [{ paths: ["**"], check: "node scripts/item-guards.mjs --owed --run" }]` runs the host's command once at every verify-item whose change holds a path, and the host's script decides what the tree owes. So the key needs no list per check and no second form. Weighed and not chosen: one run of `verification.session.run` with an empty `INFERNO_TEST` at a verify-item without a check, as the host asked. It would hand every host's run step an empty command, whose meaning no host has defined, and it keeps the host keyed on the `verify-<stamp>` folder name that this row ends.
+4. **A list only the host can compute is one entry.** An entry with `paths: ["**"]` and `check: "node scripts/item-guards.mjs --owed --run"` runs the host's command once at every verify-item whose change holds a path, and the host's script decides what the tree owes. So the key needs no list per check and no second form. Weighed and not chosen: one run of `verification.session.run` with an empty `INFERNO_TEST` at a verify-item without a check, as the host asked. It would hand every host's run step an empty command, whose meaning no host has defined, and it keeps the host keyed on the `verify-<stamp>` folder name that this row ends.
 
 Tests, beside `S/run-item-check.test.cjs` and the verify-item suite:
 
@@ -37,7 +49,17 @@ Tests, beside `S/run-item-check.test.cjs` and the verify-item suite:
 - With `verification.session`, the entry's check runs in the same session as the item's own.
 - An entry on `**` runs once at the verify-item of an item with no `finalize_check`, opens the session for it, and the proof's `commands` holds it, so the reviewer reads it as it reads the item's own. `verify-item --items a,b` runs it once for both.
 
+- A `--config` file that sets no `item_checks` runs the project config's. An entry with no `paths`, or with an unknown key, is refused as `BAD_CONFIG`.
+- An entry whose check is red while the item's own check is green fails verify-item and prints both.
+
+**What must not change.** A host without the key sees the same output and the same proof. `finalize_scopes` and integrate read nothing of it.
+
+**Neighbours.** Row 0dk reads the item's diff before the checks as well as after them, in the same lines of verify-item: the two are built one after the other, and the diff is read once before the checks for both. Row 0cz's point 1 skips the prove when a check failed, and an entry's red counts there as an item check.
+
 ## Which part is the flow and which the host
+
+`scripts/item-guards.mjs`, `scripts/embedded-bytes.test.mjs` and every other `scripts/` path here are files of the host's own repository. They are evidence and no build target.
+
 
 The key is the flow's. The host's part, not for the builder of the row: at the install the host drops `scripts/item-guards.mjs` from `verification.session.run`, sets `item_checks: [{ paths: ["src-tauri/**"], check: "node --import ./scripts/headless-env.mjs --test scripts/embedded-bytes.test.mjs scripts/consumer-edges.test.mjs" }]`, and items that change `src-tauri/` no longer need a `finalize_check` for the guards to run. Where the host's `--owed --run` stands by then, it sets the one entry of point 4 in place of that list, its run step drops `item-guards.mjs` and the folder name, and the brief line leaves.
 

@@ -25,15 +25,32 @@ The first host's Delta (Debian), intent `candidate-1-the-ground`, tree `~/dev/Sk
 
 ## How to fix
 
-1. **dispatch-log refuses an item that waits.** In `dispatchLog` (`S/run-intents.cjs:343`), before `refuseOverlap`, for each requested item that has no dispatch or review yet (`startedItems`, `S/run-manifest-paths.cjs`): every item in its `depends_on` is integrated (`itemIntegrated`, `S/run-frontier.cjs:55`) or is in the same dispatch. Otherwise refuse with exit 2 and the code `WAITING`, before anything is written: `refusing to dispatch <item>: it waits on <dependency>, which is not integrated. Integrate <dependency>, then run frontier.` A correction of an item that holds a record and a join of chains already dispatched (row 0ae's clearing step) log as today, since neither puts a new builder ahead of an integrate.
-2. **frontier prints a built item apart.** In the out lines (`S/run-frontier.cjs:233-235`), an item in `started` that is not integrated prints `built <item> owes <its review record | its integrate>`, never `ready`, and `--json` lists it under `built`. It stays in the serialize and candidate computations as today, so only its line changes, and `ready` means one thing: dispatch this.
+1. **dispatch-log refuses an item that waits.** In `dispatchLog` (`S/run-intents.cjs:343`), before `refuseOverlap`, for each requested item that has no dispatch or review yet (`startedItems`, `S/run-manifest-paths.cjs`): every item in its `depends_on` is integrated (`itemIntegrated`, `S/run-frontier.cjs:55`) or is in the same dispatch. Otherwise refuse with exit 2 and the code `WAITING`, before anything is written: `refusing to dispatch <item>: it waits on <dependency>, which is not integrated. Integrate <dependency>, then run frontier.` `itemIntegrated` is exported for it, and `run-intents.cjs` already loads `run-frontier.cjs`, so no require cycle comes in. A correction of an item that holds a record and a join of chains already dispatched (row 0ae's clearing step) log as today, since neither puts a new builder ahead of an integrate.
+2. **frontier prints a built item apart.** In the out lines (`S/run-frontier.cjs:233-235`), an item in `started` that is not integrated is never `ready`. `started` says only that a builder line or a review exists (`S/run-manifest-paths.cjs:93-107`), so one word for all of them would call an item built whose builder still runs or was halted, and a resumed session would never send it on. It prints one of three lines:
+   - `dispatched <item>: its dispatch <id> is not accepted` while its current record is open. A resumed session reads that its builder runs or has to be sent again.
+   - `built <item> owes <its verify-item and commit | its review record | its integrate>` once its record is accepted.
+   - The line of today for `review: fix` or `blocked`, which names who takes it (`nextLine`).
+
+   `--json` lists the first under `dispatched` and the other two under `built`. An item with a builder line and no record in this tree's cache, as after a move, prints `dispatched`. It stays in the serialize and candidate computations as today. It leaves `payload.dispatch` and the `batch` lines, which are drawn from `ready` too (`:204-226`) and would otherwise still name it. So `ready` means one thing: dispatch this.
 3. **No text change.** `agents/orchestrator/agent.md:40`, `:60` and `:78` already say it.
 
 Tests, beside `S/run-frontier.test.cjs` and the dispatch-log suite. The script's cases 1 and 2 are red on `a8873ebb` and the tip, and its two controls green; after the fix all four are green, and:
 
 - An item whose dependency is integrated is logged.
 - A `dispatch-log` over an item of each of two chains already dispatched, as row 0ae clears an overlap, is logged.
-- `frontier --json` lists the built item under `built` and not under `ready`.
+- `frontier --json` lists the built item under `built` and not under `ready`, nor in `dispatch` or a `batch`.
+- An item whose dispatch is logged and not accepted prints `dispatched`, and its dependent is refused `WAITING`.
+
+Existing tests that pin what this row ends, as read and not run:
+
+- `ready` for a started item: `S/run-frontier-stale-probe.test.cjs:26-28`, `:36`, `:47` and `:57-61`, `S/run-manifest-paths.test.cjs:157`, and `S/run-frontier-created.test.cjs:97-98`. Each takes the new word, and keeps its assert that no `INVALID` is printed.
+- A `dispatch-log` of `a-two`, which waits on `a-one`: `S/run.test.cjs:347-356` and `S/state-transition-defer-work.test.cjs:38-47`. Give each a fixture without that edge.
+
+**Neighbours.**
+
+- Row 0bw moves the point at which a dependent is released from the integrate to the commit. It keeps this row's refusal and its `built` line and changes only the test that decides, so this row can be built first.
+- Rows 0cu and 0dq put checks of their own at the same door in `dispatchLog`. The order there is: this refusal, 0dq's, 0cu's, then `refuseOverlap`. All refuse before anything is written.
+- Row 0ah's point 1 and row 0co stand at that door too and read other things.
 
 ## Which part is the flow and which the host
 

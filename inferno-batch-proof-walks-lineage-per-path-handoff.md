@@ -90,9 +90,9 @@ The tests are the two reproductions below, both red on the tip `061aab7b`:
 - `S/run-item-proof-walks.test.cjs` makes a batch proof over `--items a,b` with 40 paths, counts the calls of `dispatch.lineage`, and allows at most 2. The tip makes 42, point 1 makes 2, both points make 1.
 - `S/run-sibling-walks.test.cjs` lets a sibling change 12 files of a chain of two items, runs `verify-item` over the chain, and allows at most 6. The tip makes 27, point 1 makes 5, both points make 2.
 
-With both points built, set the two limits to 1 and 2. With both, `run-item-proof*`, `run-sibling*`, `run-attribution*`, `run-review*`, `run-grant*` and `run-dispatch*` are green on Alpha, 489 of 489 tests with these two (2026-12-23 04:07Z). With row 0dv's change beside them and `run-real-app*` too, 527 of 527 (04:30Z). The whole flow suite was not run.
+With both points built, set the two limits to 1 and 2. With the first form of both, `run-item-proof*`, `run-sibling*`, `run-attribution*`, `run-review*`, `run-grant*` and `run-dispatch*` are green on Alpha, 489 of 489 tests with these two (2026-12-23 04:07Z). With row 0dv's change beside them and `run-real-app*` too, 527 of 527 (04:30Z). The whole flow suite was not run.
 
-The change for both points, proven in a copy of the tip's `S/`, applies with `git apply` from the repository root, before or after row 0dv's:
+The change for point 1, proven in a copy of the tip's `S/`, applies with `git apply` from the repository root, before or after row 0dv's:
 
 ```diff
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs
@@ -107,37 +107,6 @@ The change for both points, proven in a copy of the tip's `S/`, applies with `gi
    const owned = items.flatMap(files);
    const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
      .filter((entry) => !inLedger(entry) && lib.ownedBy(entry, owned, tree));
---- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-review-span.cjs
-+++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-review-span.cjs
-@@ -56,6 +56,19 @@ function claimsOf(record) {
-     .filter((file) => typeof file === 'string');
- }
- 
-+/**
-+ * What a record and the attempts behind it claim, walked once in a process: a record's signature
-+ * covers its grants, what it reported and the ids it superseded, so a record that changed is
-+ * another key. The paths are kept and never the records, whose snapshots are megabytes each.
-+ */
-+const walked = new Map();
-+
-+function claimsBehind(tree, record) {
-+  const id = `${record.dispatchId} ${record.signature}`;
-+  if (!walked.has(id)) walked.set(id, [...new Set(attempts(tree, record).flatMap(claimsOf))]);
-+  return walked.get(id);
-+}
-+
- /**
-  * The paths any dispatch of the item claimed, grants included, outside the ledger. A dispatch of a
-  * chain claims for every item it built, so a path another item of the chain owns by its spec, and
-@@ -69,7 +82,7 @@ function dispatchClaims(tree, intentId, itemId) {
-   const claimed = new Set();
-   for (const record of records) {
-     const others = dispatch.itemsOf(record).filter((id) => id !== itemId).flatMap((id) => specOwned(tree, intentId, id));
--    for (const file of attempts(tree, record).flatMap(claimsOf)) {
-+    for (const file of claimsBehind(tree, record)) {
-       if (inLedger(file)) continue;
-       if (!lib.ownedBy(file, own) && lib.ownedBy(file, others)) continue;
-       claimed.add(file);
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-sibling.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-sibling.cjs
 @@ -109,9 +109,11 @@ function siblingCommits(tree, record, file, base) {
@@ -154,6 +123,82 @@ The change for both points, proven in a copy of the tip's `S/`, applies with `gi
        `so verify-item took the proof again with no new dispatch, and the review of ${owners.join(', ')} is owed for ` +
        `${short(tree, from)}..${short(tree, commit)}: run ${owners.map((id) => itemReviewCall(tree, id)).join(' and ')}`;
 ```
+
+Point 2, on top of both changes of row 0dv, which this row is built with and after:
+
+```diff
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-review-span.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-review-span.cjs
+@@ -49,13 +49,34 @@ function attempts(tree, record) {
+   }
+ }
+ 
+-/** The paths one attempt claims: every grant signed on it, and once accepted, what it reported. */
+-function claimsOf(record) {
++/**
++ * The paths one attempt claims: every grant signed on it, and once accepted, what it reported. A
++ * grant signed on an attempt the cache no longer holds, by `known`, is claimed where it is carried.
++ */
++function claimsOf(record, known) {
+   const completion = record.phase === 'accepted' && record.completion ? record.completion : {};
+-  const granted = grantsOf(record).filter((entry) => entry.dispatch === record.dispatchId).map((entry) => entry.path);
++  const granted = grantsOf(record).filter((entry) => entry.dispatch === record.dispatchId || !known.has(entry.dispatch)).map((entry) => entry.path);
+   return [...granted, ...(completion.filesModified || []), ...(completion.carried || [])].filter((file) => typeof file === 'string');
+ }
+ 
++/**
++ * What a record and each attempt behind it claim, with the items that attempt covered, walked once
++ * in a process: a record's signature covers its grants, what it reported and the ids it superseded,
++ * so a record that changed is another key. The paths are kept and never the records, whose
++ * snapshots are megabytes each.
++ */
++const walked = new Map();
++
++function claimsBehind(tree, record) {
++  const id = `${record.dispatchId} ${record.signature}`;
++  if (!walked.has(id)) {
++    const members = attempts(tree, record);
++    const known = new Set(members.map((entry) => entry.dispatchId));
++    walked.set(id, members.map((entry) => ({ items: dispatch.itemsOf(entry), files: claimsOf(entry, known) })));
++  }
++  return walked.get(id);
++}
++
+ /**
+  * The paths any dispatch of the item claimed, grants included, outside the ledger. A dispatch of a
+  * chain claims for every item it built, so a path another item of the chain owns by its spec, and
+@@ -64,15 +85,16 @@ function claimsOf(record) {
+  * claims nothing.
+  */
+ function dispatchClaims(tree, intentId, itemId) {
+-  const own = specOwned(tree, intentId, itemId);
++  const specs = new Map();
++  const owns = (id) => specs.get(id) || specs.set(id, specOwned(tree, intentId, id)).get(id);
++  const claimed = new Set();
+   const records = dispatch.currentRecords(tree)
+     .filter((record) => record.assignment && record.assignment.intent === intentId && dispatch.itemsOf(record).includes(itemId));
+-  const claimed = new Set();
+-  for (const attempt of records.flatMap((record) => attempts(tree, record)).filter((entry) => dispatch.itemsOf(entry).includes(itemId))) {
+-    const others = dispatch.itemsOf(attempt).filter((id) => id !== itemId).flatMap((id) => specOwned(tree, intentId, id));
+-    for (const file of claimsOf(attempt)) {
++  for (const { items, files } of records.flatMap((record) => claimsBehind(tree, record)).filter((attempt) => attempt.items.includes(itemId))) {
++    const others = items.filter((id) => id !== itemId).flatMap(owns);
++    for (const file of files) {
+       if (inLedger(file)) continue;
+-      if (!lib.ownedBy(file, own) && lib.ownedBy(file, others)) continue;
++      if (!lib.ownedBy(file, owns(itemId)) && lib.ownedBy(file, others)) continue;
+       claimed.add(file);
+     }
+   }
+```
+
+**Why point 2 stands on row 0dv's.** Row 0dv's second diff rewrites the same lines of `dispatchClaims`, so `git apply` refuses the second of the two. The first form of point 2 kept one flat list of paths for a whole lineage. That would undo row 0dv, which needs to know which attempt covered which item. So the cache keeps the paths per attempt, with the items that attempt covered.
+
+A grant whose signing attempt is gone from the cache is claimed where a later record carries it. Without that line the path would drop out of the item's review in silence.
+
+On Alpha on 2026-12-24, in a copy of the tip's `S/` with both changes of row 0dv and both points here, the two tests below were green at the limits 1 and 2, and row 0dv's two were green too. The flow's own test files ran on the first form of point 2 alone, not on this one.
+
+**What must not change.** The paths of a proof and of a review are the same before and after this row. It only reads them fewer times.
 
 ## Until it is built
 

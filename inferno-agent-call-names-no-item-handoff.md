@@ -18,10 +18,16 @@ Counted on Alpha 2026-11-20 20:2xZ by script over the orchestrator transcript `7
 
 ## How to fix
 
-1. **The runner prints the handle.** `dispatch-log` and every dispatch line the runner prints for a reviewer, a scanner or an oracle (`run-review.cjs`, `run-review-quality.cjs`, `run-scan.cjs`, `run-intent-review.cjs`, and `dispatchOracle` in `run-intents.cjs`) print one more line, `describe <item-id> <first 8 of the dispatch id> <role>`, with `intent` in place of the item for an intent-level dispatch.
-2. **The text says to use it.** One sentence after the `dispatch-log` sentence of `agents/orchestrator/agent.md:66`: "Each spawn's description opens with the `describe` line its dispatch printed, and a correction's message summary opens with the same." About 20 words. The host's text budget for the Claude orchestrator read 4803 of 5100 at its last measure; the Codex procedure has no description field on `spawn_agent` (`codex/skills/specsmd-inferno/references/procedure.md:66`) and needs no change, unless a parity test asks for one.
+1. **The runner prints the handle.** `dispatch-log` and every dispatch line the runner prints for a reviewer, a scanner or an oracle (`run-review.cjs`, `run-review-quality.cjs`, `run-scan.cjs`, `run-intent-review.cjs`, and `dispatchOracle` in `run-oracle-route.cjs:177`) print one more line, `describe <item-id> <first 8 of the dispatch id> <role>`, with `intent` in place of the item for an intent-level dispatch.
+   - A reviewer, a scanner or an oracle has no dispatch id of its own. Its line carries the id of the item's dispatch on record, and `-` when there is none.
+   - An intent-level line is `describe intent <intent-id> <role>`.
+   - A chain names its items joined by commas.
+   - `reviewerLines` in `run-review.cjs` prints the line for both lenses and the intent review, and `dispatch-log` prints its own at `S/run-intents.cjs:374`. The `--json` payload carries it as `describe`.
+2. **The text says to use it.** One sentence after the `dispatch-log` sentence of `agents/orchestrator/agent.md:66`: "Each spawn's description opens with the `describe` line its dispatch printed, and a correction's message summary opens with the same." About 20 words. The flow's own ceiling for that text is 3385 words, of which it holds 3136 at `1eb4a145` (`src/__tests__/unit/inferno/text-budget.test.ts`); the Codex procedure has no description field on `spawn_agent` (`codex/skills/specsmd-inferno/references/procedure.md:66`) and needs no change, unless a parity test asks for one.
 
 Tests: the dispatch-log suite and the review, scan and oracle dispatch suites assert the `describe` line; the role text test (`src/__tests__/unit/inferno/inferno-flow.test.ts`) pins the sentence.
+
+**Neighbours.** Row 0bn comes first, since this line lengthens every dispatch. Row 0cu changes the answer of `dispatch-log` too.
 
 ## Which part is the flow and which the host
 

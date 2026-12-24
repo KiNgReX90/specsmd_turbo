@@ -1,5 +1,7 @@
 # Handoff: the runner's git helper reads git's output with Node's 1 MiB default buffer, so once a tree lists more than about 1 MiB of tracked paths no intent can open its tree, integrate or gate
 
+Row 0cb. Checked again on 2026-12-24 at the tip `1eb4a145`: the lines below hold, and the first host's `main` has passed the cap since. Its `git ls-files` reads 1,215,225 bytes, so every one of its sessions now depends on the preload at the end of this file.
+
 ## What is wrong
 
 `git()` in `run-lib.cjs:34-44` calls `spawnSync('git', args, { cwd, encoding: 'utf8' })` with no `maxBuffer` (`:35`). Node's default cap for `spawnSync` is 1 MiB (1,048,576 bytes). Past it Node sets `result.error` to ENOBUFS and sends git SIGTERM, so `result.status` is `null`. The helper reads only `status` (`:36`). It throws `RunError` `GIT` with the first line of git's stderr, which is empty. `run.cjs` then prints `ERROR [GIT] git ... failed in <tree>: ` with nothing after the colon and exits 2, the exit a refusal also uses. Under `tolerate: true` (`:37`) the same failure returns `null`, which a caller reads as no output: an empty list from `gitLines`, an absent file from a `show HEAD:<file>` caller.
@@ -46,8 +48,10 @@ Measured on Alpha (Node v24.14.1, git 2.43.0) on 2026-12-01 from 09:30Z to 09:36
 2. It reads `result.error` before `status`. An ENOBUFS throws whatever `options.tolerate` says, since a read that passed the cap is never git's answer, even when git exited 0. The message names the code: `git ls-tree -r --name-only <sha> failed in <tree>: ENOBUFS`. `tolerate` keeps covering git's own non-zero exit, and other spawn errors keep today's handling.
 3. A non-zero status with empty stderr names `result.signal` in the message, so a killed git says SIGTERM instead of nothing.
 4. The tests, in `run-lib.test.cjs`:
-   - A temp repo whose HEAD lists more than 1 MiB plus 64 KiB of paths: 20,000 entries of one empty blob through `git update-index --add --index-info`, then `write-tree` and `commit-tree`, with no work tree (well under a second on Alpha). `gitLines(tree, ['ls-tree', '-r', '--name-only', 'HEAD'])` returns all 20,000 paths, and `gitLines` of `ls-files` after `read-tree HEAD` returns as many. This case fails today and pins `run-cases.cjs:170`, `:230` and `run-worktrees.cjs:82` through the helper they share.
+   - A temp repo whose HEAD lists more than 1 MiB plus 64 KiB of paths: 20,000 entries of one empty blob through `git update-index --add --index-info`, then `write-tree` and `commit-tree`, with no work tree (well under a second on Alpha). `gitLines(tree, ['ls-tree', '-r', '--name-only', 'HEAD'])` returns all 20,000 paths, and `gitLines` of `ls-files` after `read-tree HEAD` returns as many. This case fails today, and with `tolerate: true` the list comes back empty (both run on Alpha, 2026-12-24). It pins `run-cases.cjs:170`, `:230` and `run-worktrees.cjs:82` through the helper they share.
    - In a small repo, `git(tree, ['ls-tree', '-r', '--name-only', 'HEAD'], { maxBuffer: 64, tolerate: true })` throws a `RunError` whose message names ENOBUFS. Today the helper drops the option and returns the listing.
+   - **Both run in a child node whose `NODE_OPTIONS` is empty.** On a machine that loads the preload below, the first case passes on today's code, since the preload lifts the cap: 20,000 paths with it, a throw without it.
+5. Nothing else changes. The three readers of `git status` with the default cap (`run-lib.cjs:76`, `run-mutant-runs.cjs:41`, `run-mutate-seal.cjs:85`) grow with the uncommitted files and not with the tree, and they throw when git fails.
 
 ## Until it is built
 
