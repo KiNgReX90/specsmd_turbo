@@ -61,7 +61,7 @@ test('a review dispatch over 64 KiB read through a pipe arrives whole, ending on
   const contract = text.stdout.split('\n').indexOf('dispatch specsmd-inferno-reviewer item a');
   assert.ok(contract >= 0, text.stdout);
   assert.equal(lineOf(text.stdout, '  range ', contract).split(' paths ')[1], files.join(' '));
-  assert.doesNotMatch(text.stdout, /paths-file/);
+  assert.doesNotMatch(text.stdout, /^ {2}paths-file |in the paths-file below$/m);
 
   const json = piped(f, 'review', '--item', 'a', '--tree', f.root, '--json');
   assert.equal(json.code, 3, json.stderr);

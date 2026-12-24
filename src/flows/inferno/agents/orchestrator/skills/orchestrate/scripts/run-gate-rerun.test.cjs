@@ -307,7 +307,7 @@ test('a red the released flow left, with no code hash, makes the next gate no re
   assert.doesNotMatch(green.out, /rerun|RERUN/);
 });
 
-test('a cause given wrongly is refused before anything runs, and only a gate takes one', (t) => {
+test('a cause given wrongly is refused before anything runs, and only integrate and a gate take one', (t) => {
   const f = fixture(t);
   redGate(f);
   for (const args of [
@@ -324,11 +324,10 @@ test('a cause given wrongly is refused before anything runs, and only a gate tak
     assert.equal(refused.code, 1, `${args.join(' ')}: ${refused.out}${refused.err}`);
     assert.match(refused.err, USAGE);
   }
-  for (const [step, ...args] of [['integrate', '--cause', 'why', '--by', 'lead'], ['verify-item', 'a-one', '--cause', 'why']]) {
-    const refused = run(f, step, ...args);
-    assert.equal(refused.code, 1, refused.out + refused.err);
-    assert.match(refused.err, new RegExp(`^ERROR \\[BAD_ARGS\\] ${step} takes no --cause: only a gate run again on the code a finalize command was red on records one$`, 'm'));
-  }
+  // Integrate takes one on its own reds: run-integrate-rerun.test.cjs.
+  const item = run(f, 'verify-item', 'a-one', '--cause', 'why');
+  assert.equal(item.code, 1, item.out + item.err);
+  assert.match(item.err, /^ERROR \[BAD_ARGS\] verify-item takes no --cause: only integrate or a gate run again on the code a command of it was red on records one$/m);
   assert.deepEqual(ran(f), ['flaky']);
   passed(run(f, 'gate', '--cause', ' why\n', '--by', ' lead '));
   assert.equal(records(f)[0].cause, 'why');

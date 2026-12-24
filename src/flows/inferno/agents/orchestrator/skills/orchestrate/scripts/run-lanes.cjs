@@ -22,7 +22,8 @@ const { stateDir } = require('./run-state-dir.cjs');
 const proofs = require('./run-proofs.cjs');
 const jobs = require('./run-jobs.cjs');
 const { configuredLanes } = require('./run-lane-config.cjs');
-const { mergeSlot } = require('./run-config-gates.cjs');
+const { mergeSlot, rewritesOf } = require('./run-config-gates.cjs');
+const { movedPaths, namePaths, readTree, rewriteLine } = require('./run-tree-read.cjs');
 const slot = require('./run-slot.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const intermittent = require('./run-lanes-intermittent.cjs');
@@ -49,9 +50,9 @@ function laneInputs(lane, config) {
   return { command: `${lane.command} (folds windows: ${windows.command})`, scope: [...new Set([...lane.scope, ...windows.scope])].sort() };
 }
 
-function laneProof(tree, selected, lane, config) {
+function laneProof(tree, selected, lane, config, reading = null) {
   const { command, scope } = laneInputs(lane, config);
-  return proofs.commandProof(tree, {}, selected, command, scope);
+  return proofs.commandProof(tree, {}, selected, command, scope, reading);
 }
 
 function writeRecord(file, record) {
@@ -118,7 +119,11 @@ function startLanes(tree, options, config, changed) {
   return { started, out };
 }
 
-/** `gate --lane <name>`: run one lane's command in this process and classify its exit. */
+/**
+ * `gate --lane <name>`: run one lane's command in this process and classify its exit. The lane reads
+ * the tree while it walks, so a path of its scope written meanwhile, its bytes back or not, makes the
+ * walk `moved`, whatever its exit, and files nothing, as it does a command's green (run-proofs.cjs).
+ */
 function laneNow(options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
   const config = lib.readConfig(tree, options.config);
@@ -135,18 +140,19 @@ function laneNow(options) {
   writeRecord(jobs.jobPaths(tree, lane.name).run, { run: runId, log, started });
   // runShell inherits this one-shot process's environment, so the lane reads the config the gate used.
   process.env.INFERNO_GATE_CONFIG = proof.config;
+  const before = readTree(tree, config);
   const run = lib.runShell(lane.command, tree, log);
   const now = lib.readConfig(tree, options.config);
-  const moved = laneProof(tree, options.config, laneOf(now, lane.name), now).file !== proof.file;
+  const after = readTree(tree, now);
+  const written = movedPaths(before, after, laneInputs(lane, config).scope, rewritesOf(config, lane.name));
+  const moved = written.length > 0 || laneProof(tree, options.config, laneOf(now, lane.name), now, after).file !== proof.file;
   let result = 'instrument-red';
   if (moved) result = 'moved';
   else if (run.code === 0) result = 'green';
   else if (run.code === PRODUCT_RED) result = 'product-red';
-  if (result === 'green') {
-    const { file, ...identity } = proof;
-    writeRecord(file, { ...identity, stamp: new Date().toISOString(), seconds: run.seconds, branch: lib.currentBranch(tree) });
-  }
-  const payload = { lane: lane.name, run: runId, result, code: run.code, seconds: run.seconds, log, hash: proof.hash, head, started };
+  if (result === 'green') proofs.mint(tree, proof, run.seconds);
+  const payload = { lane: lane.name, run: runId, result, code: run.code, seconds: run.seconds, log, hash: proof.hash, head, started,
+    ...(moved ? { written, rewrite: rewriteLine(before, after, written, lane.name) } : {}) };
   return { exit: result === 'green' ? 0 : 2, payload, out: [`${result} lane ${lane.name} exit ${run.code} -> ${log}`] };
 }
 
@@ -214,7 +220,10 @@ function describeLane(tree, selected, config, entry) {
   if (entry.state === 'running-red') return { verdict: 'red', out: [`RED lane ${entry.lane} while it walks: ${entry.line} -> ${entry.log}`] };
   if (entry.state === 'green') return { verdict: 'hold', out: [`GREEN lane ${entry.lane} ${entry.seconds}s`] };
   if (entry.state === 'product-red') return productRed(tree, selected, config, entry);
-  if (entry.state === 'moved') return { verdict: 'red', out: [`RED lane ${entry.lane}: the code changed while the lane ran. Re-run the gate.`] };
+  if (entry.state === 'moved') {
+    const written = Array.isArray(entry.written) && entry.written.length > 0 ? ` (${namePaths(entry.written)})` : '';
+    return { verdict: 'red', out: [`RED lane ${entry.lane}: the code changed while the lane ran${written}. Re-run the gate.`, ...(entry.rewrite ? [entry.rewrite] : [])] };
+  }
   if (entry.state === 'died') return { verdict: 'red', out: [`lane ${entry.lane} process ${entry.pid} ended without a result -> ${entry.log}`, ...lib.tail(entry.log, 5)] };
   const lane = laneOf(config, entry.lane, selected);
   const accepted = readAccepted(tree, lane, config, laneProof(tree, selected, lane, config));

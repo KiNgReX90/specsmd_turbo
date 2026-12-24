@@ -136,7 +136,8 @@ function diagnose(command, tree, logDir, config, notes) {
     if (here) nameSlow(notes, command, run.seconds, config);
     return measured(run);
   }
-  const { run, lost, printed } = ask(command, config, (text) => lib.runShell(commandOf({ run: wrapper }, tree, text), tree, log, { wrap: false }));
+  const place = (text) => commandOf({ run: wrapper }, tree, text);
+  const { run, lost, printed } = ask(command, config, (text) => lib.runShell(place(text), tree, log, { wrap: false, check: place(command) }));
   // This log goes with its folder once the probe is read, so the reason names no path.
   return { ...measured(run), ...(printed === undefined ? {} : { printed }), lost: lost && lost.replace(` -> ${log}`, '') };
 }

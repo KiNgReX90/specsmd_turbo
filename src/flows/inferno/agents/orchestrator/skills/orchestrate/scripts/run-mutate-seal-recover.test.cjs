@@ -17,11 +17,11 @@ const JOURNAL = path.join(__dirname, "run-mutate-journal.cjs");
 const SEALS = [".seal-stamp", "defs/seal.lock", "defs/stamp.lock", "manifest.txt"];
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Start `args` with a test that marks its start and holds; kill it outright once the test runs. */
+/** Start `args` with a test that marks its start on the mutant and holds; kill it outright once it runs. */
 async function killedDuringTest(f, args) {
   const started = path.join(f.dir, "started");
   const release = path.join(f.dir, "release");
-  const child = spawn(process.execPath, args(`touch ${started}; until [ -f ${release} ] || [ ! -d ${f.dir} ]; do sleep 0.05; done; true`),
+  const child = spawn(process.execPath, args(`git diff --quiet HEAD && exit 0; touch ${started}; until [ -f ${release} ] || [ ! -d ${f.dir} ]; do sleep 0.05; done; true`),
     { cwd: f.tree, env: sealEnv(f), stdio: "ignore" });
   const done = new Promise((resolve) => child.on("close", resolve));
   const ran = await until(() => fs.existsSync(started));
@@ -145,7 +145,7 @@ test("a live mutate whose seal path the caller reads refuses the caller's recove
   const f = sealTree(t);
   const started = path.join(f.dir, "started");
   const release = path.join(f.dir, "release");
-  const hold = `touch ${started}; until [ -f ${release} ] || [ ! -d ${f.dir} ]; do sleep 0.05; done; node check.cjs strict`;
+  const hold = `git diff --quiet HEAD && exit 0; touch ${started}; until [ -f ${release} ] || [ ! -d ${f.dir} ]; do sleep 0.05; done; node check.cjs strict`;
   const child = spawn(process.execPath, singleArgs(f, hold), { cwd: f.tree, env: sealEnv(f), stdio: ["ignore", "pipe", "ignore"] });
   let out = "";
   child.stdout.on("data", (chunk) => { out += chunk; });

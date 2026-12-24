@@ -274,6 +274,18 @@ test("a named diagnosis probe goes through the host's wrapper and still equals w
   }
 });
 
+test("the journal names a placed probe by the command the host runs, never by the lines around it", (t) => {
+  const f = placed(t, mutated);
+  const dir = path.dirname(f.tree);
+  const result = run({ root: f.tree, dir }, ["probes", "p-named", "--config", f.config]);
+  assert.equal(result.code, 0, result.out + result.err);
+  const [journal] = fs.readdirSync(path.join(dir, "cache"), { recursive: true }).filter((name) => /journal\/[^/]+\.jsonl$/.test(name));
+  const commands = JSON.parse(fs.readFileSync(path.join(dir, "cache", journal), "utf8").trim().split("\n").pop()).checks.map((check) => check.command);
+  const [diagnosis] = commands.filter((command) => command.includes(f.host.wrap));
+  assert.match(diagnosis, /foot 104/);
+  assert.deepEqual(commands.filter((command) => command.includes("inferno-check")), []);
+});
+
 test("a named probe whose wrapper failed or refused never answered, whatever the wrapper printed or ended with", (t) => {
   const ended = (code, said) => `no answer, the host's wrapper ended before the command did (exit ${code}), printed wrapper: syncing the tree\n${said}`;
   const refused = "wrapper: REFUSED no machine is free";

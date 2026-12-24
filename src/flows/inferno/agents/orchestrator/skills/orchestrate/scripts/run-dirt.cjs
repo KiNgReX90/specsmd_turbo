@@ -12,14 +12,17 @@
  * Integrate lands an item while sibling builders and reviewers work in the same tree, so it
  * refuses only what it would read or commit. A check reads the tree it runs in, uncommitted
  * sibling bytes included: one with a `finalize_scopes` entry reads its globs, one without reads
- * every path outside the ledger (lib.inLedger), exactly what `proofs.scopeHash` hashes for it.
+ * every path outside the ledger (lib.inLedger), exactly what `proofs.scopeHash` hashes for it: both
+ * ask `takes` (run-tree-read.cjs), so a config a check names is refused uncommitted too.
  *
- * Requires `run-lib.cjs` only, so `run-gate.cjs` and `run-review.cjs` load it without a cycle.
+ * Requires `run-lib.cjs` and `run-tree-read.cjs` only, so `run-gate.cjs` and `run-review.cjs` load it
+ * without a cycle.
  */
 
 const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
+const { ledgerGlobs, takes } = require('./run-tree-read.cjs');
 
 const { RunError } = lib;
 
@@ -43,19 +46,19 @@ function dirtyFiles(tree) {
 
 /**
  * What a set of checks reads, one scope per check, null for a check with no scope entry: the
- * union of their globs, or null, every path outside the ledger, once one is unscoped. No
- * check reads nothing.
+ * union of their globs, or null, every path outside the ledger, once one is unscoped. A ledger
+ * path another of them names is read all the same, so it then stands beside a glob for every
+ * path. No check reads nothing.
  */
 function scopeOf(scopes) {
-  if (scopes.some((scope) => !scope)) return null;
-  return [...new Set(scopes.flat())];
+  const named = [...new Set(scopes.filter(Boolean).flat())];
+  if (scopes.every(Boolean)) return named;
+  const ledger = ledgerGlobs(named);
+  return ledger.length > 0 ? ['**', ...ledger] : null;
 }
 
 /** Whether checks reading `scope` (from scopeOf) read `file`. */
-function reads(scope, file) {
-  if (lib.inLedger(file)) return false;
-  return scope === null || lib.matchesAny(file, scope);
-}
+const reads = takes;
 
 /**
  * The uncommitted files git refuses to merge `ref` over before it starts: the dirty files the

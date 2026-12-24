@@ -71,11 +71,11 @@ test("a carried survivor given another test runs with it, reads caught yes and k
   assert.equal((read(tree, INTENT_REVIEW).match(/criterion: a-one:2\n/g) || []).length, 1);
 });
 
-test("an entry for a survivor's criterion that differs in anything but its test, or one for a caught entry, is still a second mutant", () => {
+test("an entry for a criterion that differs from its carried entry in anything but its test is still a second mutant", () => {
   const { fixture, tree } = survivor();
   newTest(tree);
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
-  const caughtOne = proposal("a-one:1", { expect: "checks/new.expect" });
+  const caughtOne = proposal("a-one:1", { replace: "a = 9", expect: "checks/new.expect" });
   for (const entry of [retest({ replace: "a2 = 9" }), retest({ line: 1 }), caughtOne]) {
     write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${entry}`);
     const result = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);

@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-breaker
 description: Use when the AI-DLC Turbo construction agent, at finish, asks to attack the running application on the stories marked break_test and report every real defect, or to recheck the attacks that broke it.
 tools: Read, Write, Bash
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

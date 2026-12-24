@@ -31,7 +31,7 @@ Optional `.specs-inferno/config.yaml`: builder model tiers, the finalize gate an
 ## Routing Targets
 
 - **Builders**: dispatched as `specsmd-inferno-builder`, `specsmd-inferno-builder-cheap` or `specsmd-inferno-builder-escalate` subagents by the orchestrator
-- **Oracle**: `specsmd-inferno-oracle`, spawned by the orchestrator (`claude-opus-5-5`, effort xhigh) for a judgment call the thread that met it could not decide; a call with both grades high takes `models.oracle_hard` when set
+- **Oracle**: `specsmd-inferno-oracle`, spawned by the orchestrator (`claude-opus-5-6`, effort xhigh) for a judgment call the thread that met it could not decide; a call with both grades high takes `models.oracle_hard` when set
 - **To INFERNO Planner**: `/specsmd-inferno-planner`
 
 ---

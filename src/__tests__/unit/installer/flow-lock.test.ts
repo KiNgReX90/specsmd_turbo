@@ -6,7 +6,7 @@ const { installFlow } = require('../../../lib/installer');
 const CodexInstaller = require('../../../lib/installers/CodexInstaller');
 
 const COMMAND = '.claude/commands/specsmd-inferno.md';
-const AGENT = '.claude/agents/specsmd-inferno.md';
+const AGENT = '.claude/agents/specsmd-inferno-builder.md';
 
 function managedBlock(text: string) {
   const start = text.indexOf(CodexInstaller.MANAGED_START);
@@ -67,7 +67,7 @@ describe.sequential('flow.lock', { timeout: 30_000 }, () => {
 
   it('names every host file it overwrites on a first install and writes it anyway', async () => {
     write(COMMAND, 'host owned command\n');
-    write(AGENT, readFileSync(`${SRC}/flows/inferno/commands/inferno.md`, 'utf8'));
+    write(AGENT, readFileSync(`${SRC}/flows/inferno/commands/inferno-builder.md`, 'utf8'));
 
     await installFlow('inferno', ['claude']);
 

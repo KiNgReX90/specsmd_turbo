@@ -397,7 +397,8 @@ function refuseNew(rel, doc, previous) {
   mutantsOf(rel, doc).forEach((mutant, index) => {
     if (previous.some((entry) => sameMutant(entry, mutant))) return;
     throw bad(rel, `mutants entry ${index + 1} is new: a delta review proposes no mutant. Leave mutants out: the runner carries ` +
-      'the last review\'s over and reruns its survivors, and a criterion still without a caught mutant or a checked pin is the intent review\'s');
+      'the last review\'s over and reruns its survivors. To give a carried mutant another test, as when a correction renamed the case its ' +
+      'test selects, write that entry again with only test changed. A criterion still without a caught mutant or a checked pin is the intent review\'s');
   });
 }
 

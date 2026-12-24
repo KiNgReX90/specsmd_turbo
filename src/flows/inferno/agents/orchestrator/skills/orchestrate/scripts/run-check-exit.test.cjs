@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const fs = require("node:fs");
 const path = require("node:path");
 
 // A session may run on a machine where heavy work must not run. The host then names the checks that
@@ -35,6 +36,12 @@ const run = (f, entries, { env = {}, config = hostConfig(f) } = {}) =>
   sessionBatch(f, entries, { config: outsideConfig(f, config), json: true, env: { WRAP_LOG: f.log, ...env } });
 const shown = (result) => result.out + result.err;
 const rows = (result) => result.payload.entries.map((row) => [row.caught, row.why]);
+/** The command of each run the runner journalled for a tree with its cache at `f.cache`. */
+function journalled(f) {
+  const files = fs.readdirSync(f.cache, { recursive: true }).filter((name) => /journal\/[^/]+\.jsonl$/.test(name));
+  return files.flatMap((name) => fs.readFileSync(path.join(f.cache, name), "utf8").split("\n").filter(Boolean))
+    .flatMap((line) => JSON.parse(line).checks || []).map((check) => check.command);
+}
 
 test("a check the host names with exit: true runs through mutate.run, and its own exit is its verdict whatever the wrapper ends with", (t) => {
   for (const ends of ["", "0", "9"]) {
@@ -43,6 +50,9 @@ test("a check the host names with exit: true runs through mutate.run, and its ow
     assert.equal(result.code, 0, shown(result));
     assert.deepEqual(rows(result), [[true, undefined], [false, undefined]], `a wrapper that ends with ${ends || "the check's exit"}`);
     assert.equal(f.ran().length, 3, "one run on the tree as it is, then one per mutant");
+    const commands = journalled(f);
+    assert.equal(commands.length, 3);
+    for (const command of commands) assert.match(command, /wrap\.sh .* 'printf counted; test /, "the journal names the check, never the lines around it");
     assert.equal(readIn(f, "src/m.txt"), LINES);
   }
 });
@@ -72,6 +82,31 @@ test("a wrapper that ends before the check ran gives no verdict, on the tree as 
     assert.equal(second.payload.entries[0].unrun, true);
     assert.equal(readIn(later, "src/m.txt"), LINES);
   }
+});
+
+test("a wrapper that refused or lost the run on the tree as it is, or a kill there, is asked again for the next entry, and its answer holds for all", (t) => {
+  for (const env of [{ WRAP_FAILS: "75", WRAP_SAYS: "wrapper: REFUSED no machine is free" }, { WRAP_FAILS: "255" }, { WRAP_FAILS: "137" }]) {
+    const f = hostTree(t);
+    const entries = [ADDS, HARMLESS, { ...HARMLESS, criterion: "AC3", test: "git grep -n ABSENT -- src" }];
+    const result = run(f, entries, { env: { ...env, WRAP_UNTIL: "1" }, config: hostConfig(f, REFUSES) });
+    assert.deepEqual(rows(result).slice(0, 2), [[true, undefined], [false, undefined]], `${env.WRAP_FAILS}: ${shown(result)}`);
+    assert.match(result.payload.entries[2].why, /^the check is red on the tree as it is .*unmutated-3\.log\)/, "each run there has a log of its own");
+    assert.equal(f.ran().length, 5, "the lost run, the run asked again, the other check's, then one per mutant");
+  }
+  const red = hostTree(t, { "src/m.txt": "alpha = 1\nbeta = 2\nFORBIDDEN = 3\n" });
+  run(red, [ADDS, HARMLESS]);
+  assert.equal(red.ran().length, 1, "a red there is an answer, and nobody asks again");
+});
+
+test("a package script named test stays refused as a check, also where an entry names it with exit: true", (t) => {
+  const f = hostTree(t);
+  const config = `mutate:\n  run: "sh ${f.wrap} {tree} {test}"\n  checks:\n    - match: '^npm '\n      exit: true\n`;
+  const result = run(f, [{ ...ADDS, test: "npm run test:wire" }, { ...HARMLESS, test: "npm run test:wire && npx vitest run a.test.ts" }], { config });
+  const [script, runner] = result.payload.entries;
+  assert.deepEqual([script.caught, runner.caught], [null, null], shown(result));
+  assert.match(script.why, /^a package script named test may start a test runner, .*write the bare command it runs in its place/);
+  assert.match(runner.why, /^this test starts a test runner/);
+  assert.deepEqual(f.ran(), [], "neither ran anywhere");
 });
 
 test("a wrapper that refuses a named check gives no verdict and names its line, and one a kill ended reads killed", (t) => {
@@ -115,7 +150,7 @@ test("an entry a named check matches that does not say check: true is still read
   const result = run(f, [{ ...ADDS, check: undefined }]);
   assert.equal(result.code, 0, shown(result));
   assert.equal(result.payload.entries[0].caught, null, "red with no summary proves nothing for a test");
-  assert.equal(f.ran().length, 1, "no run on the tree as it is, which only a check gets");
+  assert.equal(f.ran().length, 2, "one on the tree as it is, before its first mutant as any test has, then its mutant");
 });
 
 test("a named check whose placed command the session reaches runs there, on the tree as it is and on its mutant", (t) => {
@@ -126,8 +161,15 @@ test("a named check whose placed command the session reaches runs there, on the 
   const result = sessionBatch(f, [reads, { ...HARMLESS, test: reads.test }], { config: outsideConfig(f, config), json: true });
   assert.equal(result.code, 0, shown(result));
   assert.deepEqual(result.payload.entries.map((row) => [row.form, row.caught]), [["session", true], ["session", false]]);
-  assert.deepEqual(["open", "run", "close", "direct"].map((mode) => calls(f, mode).length), [1, 3, 1, 0], "one session holds all three runs");
-  assert.ok(calls(f, "run")[0].held["src/m.txt"] === LINES, "the first run is on the tree as it is");
+  assert.deepEqual(["open", "run", "close", "direct"].map((mode) => calls(f, mode, null).length), [1, 3, 1, 0], "one session holds all three runs");
+  assert.deepEqual(calls(f, "run", true).map((call) => call.held["src/m.txt"]), [LINES], "and the first is on the tree as it is");
+  assert.equal(journalled(f).filter((command) => command.startsWith("node remote.cjs direct ")).length, 3, "the journal names each run by the check as the host places it");
+  assert.deepEqual(journalled(f).filter((command) => command.includes("inferno-check")), []);
+
+  const unsent = sessionBatch(f, [reads], { config: outsideConfig(f, config), json: true, act: `send@${calls(f, "send").length + 1}=fail` });
+  assert.equal(unsent.payload.entries[0].caught, null, shown(unsent));
+  assert.match(unsent.payload.entries[0].why, /^the send of src\/m\.txt into the session failed \(exit 3 -> /);
+  assert.equal(unsent.payload.entries[0].unrun, true, "the check never ran on the mutant");
 
   const lost = sessionBatch(f, [reads], { config: outsideConfig(f, config), json: true, act: `open@${calls(f, "open").length + 1}=fail` });
   assert.equal(lost.payload.entries[0].caught, null, shown(lost));
@@ -145,7 +187,7 @@ test("a named check that is red on the tree as it is opens its session and runs 
   const config = `mutate:\n  run: "node remote.cjs direct {tree} {test}"\n  checks:\n    - match: 'FORBIDDEN'\n      exit: true\n${sessionBlock({ match: "^node remote\\.cjs direct \\S+ " })}`;
   const result = sessionBatch(f, [{ ...ADDS, test: "! grep -q FORBIDDEN src/m.txt" }], { config: outsideConfig(f, config), json: true });
   assert.match(result.payload.entries[0].why, /^the check is red on the tree as it is \(exit 1 -> /, shown(result));
-  assert.equal(calls(f, "run").length, 1);
+  assert.equal(calls(f, "run", null).length, 1);
   assert.deepEqual(calls(f, "send"), [], "the mutant never reached the session");
 });
 
@@ -194,4 +236,27 @@ test("a check in place that ran past the limit is named once, in the batch and i
   assert.equal(limit, 60);
   const quiet = await batch({ tree: f.tree, batch: file, config: outsideConfig(f, hostConfig(f)) });
   assert.equal(quiet.payload.notes, undefined);
+});
+
+test("a check that ran past the limit here is named also when the kernel ended a process under it, and then reads killed, on a host whose wrapper carries every test", async (t) => {
+  const f = hostTree(t);
+  const saved = { ...process.env };
+  const [limit, readFile] = [inPlace.seconds, fs.readFileSync];
+  t.after(() => {
+    inPlace.seconds = limit;
+    fs.readFileSync = readFile;
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  });
+  Object.assign(process.env, sessionEnv(f, { WRAP_LOG: f.log }));
+  let kills = 0;
+  fs.readFileSync = (file, ...rest) => (file === "/proc/vmstat" ? `oom_kill ${kills += 1}\n` : readFile(file, ...rest));
+  inPlace.seconds = -1;
+  const file = path.join(f.dir, "batch.json");
+  const here = "! grep -q FORBIDDEN src/m.txt";
+  writeFile(file, JSON.stringify([{ ...ADDS, test: here }]));
+  const { payload } = await batch({ tree: f.tree, batch: file, config: outsideConfig(f, hostConfig(f)) });
+  assert.match(payload.entries[0].why, /^killed \(the kernel ended 1 process of this machine /);
+  assert.equal(payload.notes.length, 1);
+  assert.ok(payload.notes[0].startsWith(`${here} ran `), payload.notes[0]);
 });

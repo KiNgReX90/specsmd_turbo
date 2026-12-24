@@ -31,14 +31,17 @@ const { validateWiring } = require('./run-wiring.cjs');
 // git
 // ---------------------------------------------------------------------------
 
+/** Node cuts a read at 1 MiB unless told otherwise, and a listing of a whole tree grows past that. */
+const GIT_OUTPUT_CAP = 256 * 1024 * 1024;
+
 function git(cwd, args, options = {}) {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
-  if (result.status !== 0) {
-    if (options.tolerate) return null;
-    throw new RunError(
-      `git ${args.join(' ')} failed in ${cwd}: ${(result.stderr || '').trim().split('\n')[0]}`,
-      'GIT'
-    );
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: options.maxBuffer || GIT_OUTPUT_CAP });
+  // A read past the cap is never git's answer, even where git itself exited 0, so no caller may tolerate it.
+  const cut = result.error && result.error.code === 'ENOBUFS' ? 'ENOBUFS' : '';
+  if (cut || result.status !== 0) {
+    if (options.tolerate && !cut) return null;
+    const why = cut || (result.stderr || '').trim().split('\n')[0] || result.signal || '';
+    throw new RunError(`git ${args.join(' ')} failed in ${cwd}: ${why}`, 'GIT');
   }
   return (result.stdout || '').trim();
 }
@@ -284,13 +287,16 @@ function findIntent(ledger, id) {
 // Globs, shell runs, the cache
 // ---------------------------------------------------------------------------
 
+/** A glob as every reader takes it: a trailing slash is `/**`, a leading one is dropped, and any slash ties it to the root. */
+const readGlob = (pattern) => ({ source: pattern.replace(/\/+$/, '/**').replace(/^\/+/, ''), anchored: pattern.includes('/') });
+
 /**
  * gitignore-style glob to RegExp: `**` spans path segments, `*` and `?` stay inside one,
- * and a pattern with no slash matches a name at any depth.
+ * and a pattern with no slash matches a name at any depth. A leading slash ties the rest to
+ * the root, so `/package.json` is the root's file alone and `/src/**` reads as `src/**`.
  */
 function globToRegExp(pattern) {
-  const anchored = pattern.includes('/');
-  const source = pattern.replace(/\/+$/, '/**');
+  const { source, anchored } = readGlob(pattern);
   let out = '';
   for (let i = 0; i < source.length; i += 1) {
     const char = source[i];
@@ -334,28 +340,28 @@ function onPath(binary) {
   });
 }
 
-/** Run one shell command with its whole output in a log file, never in memory; `options.env` adds to its environment. */
+/** Run one shell command with its whole output in a log file, never in memory; `options.env` adds to its environment, `options.check` names it in the journal. */
 function runShell(command, cwd, logFile, options = {}) {
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const wrapped = options.wrap !== false && isHeavy(command) && onPath('claude-build');
   const handle = fs.openSync(logFile, 'a');
   // A duration is read on the monotonic clock, because a host that steps its wall clock back
   // gave a negative one, and a proof with negative seconds is refused as unreadable.
-  const started = performance.now();
+  const run = require('./run-journal.cjs').watch(options.check || command, logFile);
   const result = spawnSync(
     wrapped ? 'claude-build' : 'bash',
     wrapped ? ['--', 'bash', '-c', command] : ['-c', command],
     { cwd, stdio: ['ignore', handle, handle], ...(options.env ? { env: { ...process.env, ...options.env } } : {}) }
   );
   fs.closeSync(handle);
-  return {
+  return run.done({
     command,
     code: result.status === null ? 1 : result.status,
     signal: result.signal || null,
-    seconds: Math.round((performance.now() - started) / 1000),
+    seconds: Math.round((performance.now() - run.started) / 1000),
     log: logFile,
     wrapped,
-  };
+  });
 }
 
 function tail(file, count) {
@@ -390,52 +396,6 @@ function codeTreeHash(tree) {
   return result.stdout.trim();
 }
 
-/** Pids whose cwd is inside `dir`, or null where /proc cannot answer. */
-function processesIn(dir) {
-  let entries;
-  try {
-    entries = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name));
-  } catch (error) {
-    return null;
-  }
-  const found = [];
-  for (const entry of entries) {
-    let cwd;
-    try {
-      cwd = fs.readlinkSync(path.join('/proc', entry, 'cwd'));
-    } catch (error) {
-      continue;
-    }
-    if (cwd === dir || cwd.startsWith(`${dir}${path.sep}`)) found.push(Number(entry));
-  }
-  return found;
-}
-
-/**
- * Minutes since the worktree last showed work: its tip commit, or the newest
- * edit among its changed and untracked (non-ignored) paths. A process check
- * alone misses every interactive orchestrator, which sits in the primary
- * checkout while its builders edit here; the edits and commits are the signal.
- * Null when nothing can be read.
- */
-function idleMinutes(dir, now = Date.now()) {
-  let newest = null;
-  const tip = git(dir, ['log', '-1', '--format=%ct'], { tolerate: true });
-  if (tip && /^\d+$/.test(tip)) newest = Number(tip) * 1000;
-  const changed = gitLines(dir, ['status', '--porcelain', '--untracked-files=all'], { tolerate: true });
-  for (const line of changed.slice(0, 2000)) {
-    const rel = line.slice(3).split(' -> ').pop();
-    try {
-      const mtime = fs.statSync(path.join(dir, rel)).mtimeMs;
-      if (newest === null || mtime > newest) newest = mtime;
-    } catch (error) {
-      continue;
-    }
-  }
-  if (newest === null) return null;
-  return Math.max(0, Math.floor((now - newest) / 60000));
-}
-
 /** A UTC branch stamp: 20260903T061242Z. */
 function stamp(now) {
   return (now || new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
@@ -462,7 +422,6 @@ module.exports = {
   git,
   gitLines,
   globToRegExp,
-  idleMinutes,
   inLedger,
   inStandards,
   isHeavy,
@@ -472,8 +431,8 @@ module.exports = {
   ownedBy: owned.ownedBy,
   parseYaml,
   primaryRoot,
-  processesIn,
   readConfig,
+  readGlob,
   readItemSpec,
   readLedger,
   repoRoot,

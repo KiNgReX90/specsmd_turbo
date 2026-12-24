@@ -13,7 +13,10 @@
  * binds, which costs at most one dispatch too many and never hides a commit. A refusal of a moved
  * tree drops the note, so the fresh dispatch it asks for binds the tree as it stands. The record
  * binds the tree outside the ledger: a commit that changes only `.specs-inferno/` outside its
- * standards (the state file, the review files, the briefs and specs) moves nothing it binds.
+ * standards (the state file, the review files, the briefs and specs) moves nothing it binds. Under
+ * `review.outside` neither does a fold of the base that touches none of the intent's files
+ * (`dispatchHolds`): a recorded review stays current over that fold, so a dispatched one is not void
+ * over it either. The scan's collect holds its dispatch the same way (run-scan.cjs).
  *
  * A delta's dispatch carries the `read` line of run-review-read.cjs, so a reviewer whose earlier
  * verdict still holds writes its file anew, and the record holds the line to the ranges printed.
@@ -23,6 +26,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const owed = require('./run-intent-owed.cjs');
 const proofs = require('./run-proofs.cjs');
 const slot = require('./run-slot.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
@@ -30,6 +34,20 @@ const { fullRange } = require('./run-review-quality.cjs');
 const { holdRead } = require('./run-review-read.cjs');
 
 const dispatchPath = slot.reviewDispatchPath;
+
+/** What a dispatch keeps of the tree it reads: its commit, its whole hash, and the hash `review.outside` holds a review to, null without the key. */
+const dispatchedTree = (tree, config) => ({
+  head: lib.git(tree, ['rev-parse', 'HEAD']), hash: proofs.scopeHash(tree), outside: owed.outsideHash(tree, config),
+});
+
+/**
+ * Whether the tree still reads as the dispatch `sent` noted it: unmoved, or moved only in paths the
+ * base synced and the intent never touched, the rule reviewCurrent holds a recorded review to. A
+ * note without that hash, as the released flow wrote one or as `review.outside` unset leaves it, holds
+ * for the unmoved tree alone.
+ */
+const dispatchHolds = (tree, config, sent) => sent.hash === proofs.scopeHash(tree) ||
+  (typeof sent.outside === 'string' && sent.outside === owed.outsideHash(tree, config));
 
 /** The commit the intent review on record read, or null: a note taken after it is a print since that record. */
 function recordedAt(tree, rel) {
@@ -45,10 +63,10 @@ function recordedAt(tree, rel) {
 function noteIntentDispatch(tree, context, range, held) {
   const after = recordedAt(tree, context.rel);
   const open = held && held.after === after ? held : null;
-  const at = open || { head: lib.git(tree, ['rev-parse', 'HEAD']), hash: proofs.scopeHash(tree) };
+  const at = open || dispatchedTree(tree, context.config);
   const ranges = [...(open ? open.ranges : []), { range: fullRange(tree, range), printed: range }];
   fs.mkdirSync(path.dirname(dispatchPath(tree)), { recursive: true });
-  fs.writeFileSync(dispatchPath(tree), `${JSON.stringify({ intent: context.intent, head: at.head, hash: at.hash, after, ranges })}\n`);
+  fs.writeFileSync(dispatchPath(tree), `${JSON.stringify({ intent: context.intent, head: at.head, hash: at.hash, outside: at.outside, after, ranges })}\n`);
 }
 
 /** Drop the note after a refusal of a moved tree, so the fresh dispatch binds the tree as it stands. */
@@ -57,4 +75,4 @@ const dropIntentDispatch = (tree) => fs.rmSync(dispatchPath(tree), { force: true
 /** Hold the `read` line of the intent review being recorded to the ranges `held` noted; a note the released flow wrote holds none. */
 const holdIntentRead = (tree, rel, held) => holdRead(tree, rel, Array.isArray(held.ranges) ? held.ranges : []);
 
-module.exports = { dropIntentDispatch, holdIntentRead, noteIntentDispatch };
+module.exports = { dispatchHolds, dispatchedTree, dropIntentDispatch, holdIntentRead, noteIntentDispatch };

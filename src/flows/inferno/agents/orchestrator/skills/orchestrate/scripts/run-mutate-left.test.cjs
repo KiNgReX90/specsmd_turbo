@@ -42,7 +42,7 @@ test("a single mutant whose test appends to a tracked file reads restored false 
   assert.deepEqual(result.payload.left, ["README.md"]);
   assert.equal(result.payload.caught, true, "the verdict is still reported");
   assert.equal(read(f, "src/m.js"), FILES["src/m.js"], "the mutant itself is back");
-  assert.equal(read(f, "README.md"), "readme\nmore\n", "the change the test made is left for the host to see");
+  assert.equal(read(f, "README.md"), "readme\nmore\nmore\n", "the change both its runs made is left for the host to see");
   git(f.root, "checkout", "--", "README.md");
   const out = human(f, `echo again >> README.md; ${CHECK}`);
   assert.match(out, /^not restored: the test command left README\.md changed/m);
@@ -179,7 +179,7 @@ test("a path an open dispatch of another item owns, changed during the batch, re
   assert.equal(result.code, 0, result.out + result.err);
   assert.equal(result.payload.restored, true);
   assert.deepEqual(result.payload.moved, [{ file: "README.md", by: "owned by dispatch build-b-two of b-two" }]);
-  assert.equal(read(f, "README.md"), "readme\nmore\n", "the sibling's change stays");
+  assert.equal(read(f, "README.md"), "readme\nmore\nmore\n", "the sibling's change stays");
 });
 
 test("beside an open dispatch, a path nobody owns reads changed, may be another dispatch's work, and keeps the hint for the test command", (t) => {

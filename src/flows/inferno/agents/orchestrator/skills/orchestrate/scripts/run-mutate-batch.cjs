@@ -23,10 +23,16 @@
  * entry that says `check: true` runs as written, in place, after its check ran once on the tree as
  * it is, and its exit code is its verdict (run-mutate-check.cjs).
  *
- * An entry on a run of its own whose run reads that its test's command was not found
- * (run-mutate-verdict.cjs) has no control run to tell it from the rest, so every later entry of the
- * batch with that test, the same command as the batch runs it, is not written and not run: it reads
- * not run, marked `skipped`, and the record leaves it owed. A check's run on the tree as it is
+ * The control run is the rule for every test. An entry on a run of its own has its test run once on
+ * the tree as it is, in place or in the session, before the first mutant that test is named for: red
+ * there it has another cause than any mistake, so none of its mutants runs and each reads no verdict
+ * (run-mutate-check.cjs `redAsIs`). A test the control run proved needs no second one, and a Rust one
+ * counts as the build it is.
+ *
+ * Once a run of an entry's test, that one or its mutant's, reads that the test's command was not found
+ * (run-mutate-verdict.cjs), every later entry of the batch with that test, the same command as the
+ * batch runs it, is not written and not run: it reads not run, marked `skipped`, and the record leaves
+ * it owed. A check's run on the tree as it is
  * proved its command, so its 126 or 127 on a mutant reads caught and it is never skipped.
  *
  * A clean tree only, every touched file restored in a finally, and signals held until then.
@@ -46,14 +52,15 @@ const { afterRecovery, openSession, recoverInterrupted } = require('./run-mutate
 const { readBatch } = require('./run-mutate-entries.cjs');
 const { applySwitches, blame, planRust, runsCompiled } = require('./run-mutate-rust.cjs');
 const { readLog, verdictOf } = require('./run-mutate-verdict.cjs');
-const { reseal, sealOf } = require('./run-mutate-seal.cjs');
+const { runHere } = require('./run-mutate-oom.cjs');
+const { reseal, sealOf, unseal } = require('./run-mutate-seal.cjs');
 const {
   askAsIs, hostVerdict,
   closeOnce, hostSession, inSession, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
 } = require('./run-mutate-session.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
-const { CHECK_READ, EXIT_READ, baselines, placed, unproven } = require('./run-mutate-check.cjs');
+const { CHECK_READ, EXIT_READ, baselines, leaveUnrun, placed, redAsIs, unproven } = require('./run-mutate-check.cjs');
 const { nameSlow, sendCheck } = require('./run-check-exit.cjs');
 
 const { RunError } = lib;
@@ -101,7 +108,9 @@ async function signalled(session) {
  */
 function runOf(hs, e, prefix, label) {
   if (!hs.tests.has(e.k)) {
-    const run = lib.runShell(prefix + e.command, hs.session.tree, hs.session.log(label), { wrap: !e.check && !hs.carried });
+    // A check runs here even where a wrapper carries every other test.
+    const shell = hs.carried && !e.check ? lib.runShell : runHere;
+    const run = shell(prefix + e.command, hs.session.tree, hs.session.log(label), { wrap: !e.check && !hs.carried });
     if (e.check) nameSlow(hs.notes, e.test, run.seconds, hs.config);
     return run;
   }
@@ -120,12 +129,17 @@ async function control(hs, switched, round) {
     const signal = await signalled(session);
     if (signal) return { signal };
     const run = runOf(hs, e, OFF, `control-${round}-${index + 1}`);
-    if (!run || (run.code === 0 && !run.signal)) continue;
+    if (!run) continue;
     const { test } = e;
     const text = readLog(run.log);
     const verdict = verdictOf(run, text, null, { files, test, checks, config: hs.config });
+    if (run.code === 0 && !run.signal) {
+      // One that selects no test proves nothing on any switch, so its entries stop here.
+      hs.asIs.set(e.command, verdict.empty ? { ...verdict, code: run.code, log: run.log } : null);
+      continue;
+    }
     if (verdict.why === 'did not build') return { text };
-    if (/^(?:killed|ended on)\b/.test(verdict.why || '')) {
+    if (/^(?:killed|ended on|refused)\b/.test(verdict.why || '')) {
       return {
         killed: true,
         stop: `the run of ${test} with every switch off reads ${verdict.why} (-> ${run.log}): the machine ended it, so the batch stopped before it built any mutant alone`,
@@ -142,8 +156,8 @@ async function control(hs, switched, round) {
 function execute(hs, e, prefix, label) {
   if (e.exit) return hostVerdict(hs, e, prefix, label);
   const run = runOf(hs, e, prefix, label);
-  if (!run) return { caught: null, ...noVerdict(hs) };
-  const verdict = verdictOf(run, readLog(run.log), e.abs, { test: e.test, checks: hs.checks, check: e.check, config: hs.config });
+  if (!run) return { caught: null, ...noVerdict(hs), unrun: true };
+  const verdict = verdictOf(run, readLog(run.log), e.abs, { rel: e.rel, test: e.test, checks: hs.checks, check: e.check, config: hs.config });
   return { ...verdict, code: run.code, log: run.log, signal: run.signal };
 }
 
@@ -192,7 +206,7 @@ async function runSwitched(hs, entries, plans, state) {
   for (const e of switched) {
     const signal = await signalled(session);
     if (signal) return { stopped: signal };
-    const verdict = execute(hs, e, ON(e.k), `switch-${e.k}`);
+    const verdict = hs.asIs.get(e.command) || execute(hs, e, ON(e.k), `switch-${e.k}`);
     verdicts.set(e.k, verdict);
     if (verdict.signal) return { stopped: `the test of entry ${e.k} ended on ${verdict.signal}, so the batch stopped` };
   }
@@ -234,6 +248,16 @@ async function runOwn(hs, entries, plans, state) {
     }
     const signal = await signalled(session);
     if (signal) return { stopped: signal };
+    if (unseal(session).length > 0) return { stopped: 'the batch stopped, since a seal could not be put back' };
+    const red = redAsIs(hs, e, (label) => execute(hs, e, OFF, label));
+    if (red) {
+      const out = leaveUnrun(hs, e, red);
+      remember(hs, e);
+      if (out.stopped) return out;
+      continue;
+    }
+    const held = await signalled(session);
+    if (held) return { stopped: held };
     const line = session.original(e.rel).split('\n')[e.n - 1];
     session.write(e.rel, new Map([[e.n, line.slice(0, e.col) + e.replace + line.slice(e.col + e.find.length)]]));
     const failed = reseal(session, sealed, [e.rel], `own-${e.k}`);
@@ -263,7 +287,7 @@ async function runAll(session, sealed, entries, plans, groups) {
   const verdicts = new Map();
   const hs = hostSession({
     session, sealed, hosted: groups.hosted, carried: Boolean(groups.host.run), tests: groups.tests, checks: groups.host.checks, verdicts, signalled,
-    config: groups.config, missing: new Map(),
+    config: groups.config, missing: new Map(), asIs: new Map(), asIsBuilds: 0,
   });
   const state = { builds: 0 };
   let out = {};
@@ -277,7 +301,7 @@ async function runAll(session, sealed, entries, plans, groups) {
     if (closed.stopped && !out.stopped) out = closed;
   }
   return {
-    builds: state.builds, verdicts: out.bare ? undefined : verdicts, stopped: out.stopped, killed: out.killed,
+    builds: state.builds + hs.asIsBuilds, verdicts: out.bare ? undefined : verdicts, stopped: out.stopped, killed: out.killed,
     sessions: hs.sessions, notes: hs.notes, served: hs.tests,
   };
 }

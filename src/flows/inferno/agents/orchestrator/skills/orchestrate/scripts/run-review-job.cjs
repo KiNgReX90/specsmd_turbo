@@ -20,7 +20,9 @@
  * planted mutant, and integrate's own guard sees a batch only while its journal is open. The gate
  * was refused by the record's pending review file all along; it now names the wait. A dispatch
  * and a commit of another item's own files stay free: neither runs a check, and neither writes a
- * file the batch breaks or the record commits.
+ * file the batch breaks or the record commits. The other direction stands in the same table
+ * (run-busy.cjs): a record with a mutant to run and a mutate are kept out while an integrate, a
+ * gate, a lane or a verify-item runs in the tree, a detached record before its job starts.
  */
 
 const fs = require('fs');
@@ -33,14 +35,13 @@ const { reviewIntent } = require('./run-intent-review.cjs');
 const { recoverInterrupted } = require('./run-mutate.cjs');
 const { TransitionError } = require('./state-transition.cjs');
 const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
+const busy = require('./run-busy.cjs');
+const { mutantsDue } = require('./run-review-due.cjs');
 
 const { RunError } = lib;
 
 /** The flags of the call that started a record that its job runs with, as given. */
 const CARRIED = ['--tree', '--item', '--reviewer', '--quality-reviewer', '--rerun', '--intent', '--config'];
-
-/** The calls a running record keeps out of its tree, beside every other call that records. */
-const KEPT_OUT = new Set(['verify-item', 'integrate', 'gate']);
 
 const treeOf = (options) => options.tree || lib.repoRoot(options.cwd);
 
@@ -52,24 +53,10 @@ function recordPaths(tree, id) {
   return { job: `${stem}.json`, result: `${stem}.result.json`, log: `${stem}.log` };
 }
 
-/** The record job running in the tree, other than this process, or null. */
-function running(tree) {
-  const dir = path.dirname(jobs.jobPaths(tree).job);
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => /^review-.+-job\.json$/.test(name)) : [];
-  return files.map((name) => jobs.readJson(path.join(dir, name))).find((job) => jobs.alive(job) && job.pid !== process.pid) || null;
-}
-
-/** Refuse, with the wait on it, a call that would race the record job running in `tree`. */
-function refuseRacing(tree) {
-  const job = running(tree);
-  if (!job) return;
-  throw new RunError(`a record of ${named(job.item)} is running in this tree (pid ${job.pid}, started ${job.started}); ` +
-    `wait for it: ${recordWaitCall(tree, job.item)}`, 'RECORD_RUNNING');
-}
-
-/** run.cjs refuses each call a record job keeps out of its tree before it starts; a --wait only waits. */
+/** run.cjs refuses each call a step running in its tree keeps out, before the call starts; a --wait only waits. */
 function keepOut(command, options) {
-  if (KEPT_OUT.has(command) && !options.wait) refuseRacing(treeOf(options));
+  if (busy.keepsOut('record', command) && !options.wait) busy.refuseRacing(treeOf(options));
+  if (command === 'mutate') busy.refuseBusy(treeOf(options), 'mutate');
 }
 
 const foreground = (options) => (options.item ? review(options) : reviewIntent(options));
@@ -91,8 +78,8 @@ function start(options) {
   };
 }
 
-/** What a job prints: one JSON line, and the same JSON as its payload. */
-const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)] });
+/** What a job prints: one JSON line, and the same JSON as its payload; `record` is what the journal reads as its end. */
+const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)], record: record.refused || record });
 
 /**
  * The job's own run: the record as the call runs it, or its refusal, as one JSON line on its
@@ -100,12 +87,12 @@ const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)] 
  */
 async function asJob(options) {
   try {
-    refuseRacing(treeOf(options));
+    busy.refuseRacing(treeOf(options));
     const { exit, payload, out } = await foreground(options);
     return jobResult({ exit, payload, out });
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof TransitionError)) throw error;
-    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit } });
+    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 } });
   }
 }
 
@@ -160,8 +147,11 @@ function reviewCall(options) {
   }
   if (options.job) return asJob(options);
   if (options.wait) return wait(options);
-  if (options.reviewer || options.rerun) refuseRacing(treeOf(options));
-  if (options.detach) return start(options);
+  if (options.reviewer || options.rerun) busy.refuseRacing(treeOf(options));
+  if (options.detach) {
+    if (mutantsDue(treeOf(options), options)) busy.refuseBusy(treeOf(options), 'record');
+    return start(options);
+  }
   return foreground(options);
 }
 

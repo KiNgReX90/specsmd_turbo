@@ -202,3 +202,17 @@ test("a survivor in a sealed file given the seal's own check as its other test i
   assert.equal(taken.code, 0, shown(taken));
   assert.match(taken.out, /1 ran, 1 caught/);
 });
+
+test("a delta review's answer to an entry without a verdict is held to the seal of the config the call selected", () => {
+  const { fixture, tree } = intentTree([onTest(1, {}, "node checks/none.cjs")], CONFIG);
+  assert.deepEqual(recorded(tree).mutants.map((entry) => entry.caught), ["none"]);
+  const answer = (command, check) => {
+    write(tree, REVIEW, withMutants(value(command, check)).replace("files: [", `files: [${VALUE}, `));
+    return record(fixture, SELECTED, tree);
+  };
+  const refused = answer("node seal.cjs", true);
+  assert.equal(refused.code, 2, shown(refused));
+  assert.match(refused.err, /BAD_REVIEW.*mutants entry 1 breaks defs\/value\.txt, a sealed file/);
+  const taken = answer(CONTENT);
+  assert.match(taken.out, /mutants: 1 ran, 1 caught/, shown(taken));
+});

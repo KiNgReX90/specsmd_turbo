@@ -28,14 +28,14 @@ const headings = (text: string) => text.split('\n').filter((l) => /^## /.test(l)
 
 describe('aidlc-turbo construction agents', () => {
   it.each([
-    ['commands/aidlc-turbo-builder.md', 'claude-opus-5-5', 'high', 'Read, Write, Edit, MultiEdit, Bash, Grep, Glob, TodoWrite, LSP'],
-    ['commands/aidlc-turbo-builder-low.md', 'claude-sonnet-5-5', 'high', 'Read, Write, Edit, MultiEdit, Bash, Grep, Glob, TodoWrite, LSP'],
-    ['commands/aidlc-turbo-reviewer.md', 'claude-opus-5-5', 'high', 'Read, Grep, Glob, Bash, LSP'],
-    ['commands/aidlc-turbo-intent-reviewer.md', 'claude-opus-5-5', 'xhigh', 'Read, Grep, Glob, Bash, LSP'],
-    ['commands/aidlc-turbo-debugger.md', 'claude-opus-5-5', 'high', 'Read, Grep, Glob, Bash, LSP'],
-    ['commands/aidlc-turbo-test-writer.md', 'claude-sonnet-5-5', 'high', 'Read, Write, Edit, Bash, Grep, Glob'],
-    ['commands/aidlc-turbo-live-tester.md', 'claude-sonnet-5-5', 'high', 'Read, Write, Bash, Grep, Glob'],
-    ['commands/aidlc-turbo-breaker.md', 'claude-opus-5-5', 'high', 'Read, Write, Bash'],
+    ['commands/aidlc-turbo-builder.md', 'claude-opus-5-6', 'high', 'Read, Write, Edit, MultiEdit, Bash, Grep, Glob, TodoWrite, LSP'],
+    ['commands/aidlc-turbo-builder-low.md', 'claude-sonnet-5-6', 'high', 'Read, Write, Edit, MultiEdit, Bash, Grep, Glob, TodoWrite, LSP'],
+    ['commands/aidlc-turbo-reviewer.md', 'claude-opus-5-6', 'high', 'Read, Grep, Glob, Bash, LSP'],
+    ['commands/aidlc-turbo-intent-reviewer.md', 'claude-opus-5-6', 'xhigh', 'Read, Grep, Glob, Bash, LSP'],
+    ['commands/aidlc-turbo-debugger.md', 'claude-opus-5-6', 'high', 'Read, Grep, Glob, Bash, LSP'],
+    ['commands/aidlc-turbo-test-writer.md', 'claude-sonnet-5-6', 'high', 'Read, Write, Edit, Bash, Grep, Glob'],
+    ['commands/aidlc-turbo-live-tester.md', 'claude-sonnet-5-6', 'high', 'Read, Write, Bash, Grep, Glob'],
+    ['commands/aidlc-turbo-breaker.md', 'claude-opus-5-6', 'high', 'Read, Write, Bash'],
   ])('%s pins %s at effort %s with its tools', (rel, model, effort, tools) => {
     const fm = frontmatter(rel);
     expect(fm).toMatch(new RegExp(`^model: ${model}$`, 'm'));

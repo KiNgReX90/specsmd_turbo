@@ -167,7 +167,19 @@ test("no summary on a command that is no known runner names the check key, the g
 
 test("no summary on a known runner's command says only that", () => {
   for (const test of ["cargo test --manifest-path core/Cargo.toml one", "node --test test/a.test.cjs", "npx vitest run a.test.ts",
-    "npm test", "npm run test:unit", "npx playwright test", "npx jest a", "tools/remote.sh . cargo test one"]) {
+    "npx playwright test", "npx jest a", "tools/remote.sh . cargo test one", "npm test && npx vitest run a.test.ts"]) {
     assert.equal(verdictOf(run(2), REFUSED, ABS, { test }).why, "no test summary reports a failure (exit 2)", test);
   }
+});
+
+// Its name does not say whether a package script named test starts a runner, so one with no summary may be
+// a plain check. The gate mark is not named there, nor check: true on the script itself, which is refused.
+test("no summary on a package script named test names the bare command and the host key, the ways out that give it a verdict", () => {
+  for (const test of ["npm test", "npm run test:unit", "pnpm test:contracts", "tools/remote.sh . npm run test:contracts"]) {
+    const { why } = verdictOf(run(2), REFUSED, ABS, { test });
+    assert.match(why, /^no test summary reports a failure \(exit 2\): .*the bare command it runs, in an entry that says check: true, .*mutate\.checks/, test);
+    assert.doesNotMatch(why, /gate:/, test);
+  }
+  const wrapperError = verdictOf(run(2), REFUSED, ABS, { test: "npm run test:contracts", checks: [{ match: /^npm run test:contracts\b/, finding: /^CONTRACT BROKEN/m }] });
+  assert.equal(wrapperError.why, "no test summary reports a failure (exit 2)", "a listed one has its way out already");
 });

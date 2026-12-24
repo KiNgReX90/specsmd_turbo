@@ -14,7 +14,8 @@
  * its result, and a superseded one answers for nothing, so both are refused. A correction starts
  * with a fresh dispatch-log, which carries every grant of the attempts before it. A path another
  * item's dispatch owns while it runs, or changed beside this item, is refused before the builder
- * builds on it, by the check verify-item runs later.
+ * builds on it, by the check verify-item runs later. Both read a sibling's change as beside the item
+ * only when it was not integrated before the attempt that takes the path (run-sibling.cjs).
  */
 
 const fs = require('fs');
@@ -56,6 +57,9 @@ function withGrants(ownership, entries) {
 /** The grants of the attempts a new dispatch-log supersedes, which the new record carries. */
 const inherited = (previous) => previous.flatMap(grantsOf);
 
+/** Whether `file` holds no character of a pattern: a grant takes one exact path. */
+const exactPath = (file) => !/[*?[\]{}]/.test(file);
+
 /**
  * The granted path relative to the tree. run.cjs resolves `--path` from the current directory,
  * so a path that lands in the tree is taken from there, and any other is the path as typed,
@@ -69,7 +73,7 @@ function treePath(tree, options) {
   file = file.split(path.sep).join('/');
   const refuse = (why) => new RunError(`grant ${options.path}: ${why}`, 'DISPATCH_PROOF');
   if (!inside(file) || path.posix.normalize(file) !== file) throw refuse('name one path inside the tree, relative to it');
-  if (/[*?[\]{}]/.test(file)) throw refuse('a grant is one exact path, never a pattern');
+  if (!exactPath(file)) throw refuse('a grant is one exact path, never a pattern');
   if (lib.inLedger(file)) {
     throw refuse('the ledger is the single writer\'s and never a builder\'s');
   }
@@ -102,22 +106,26 @@ function grantable(dispatch, tree, id) {
 /**
  * Refuse a path another item's dispatch stands in the way of, by the check verify-item runs once
  * the item claims it (run-peers.cjs): an open dispatch that owns it, or one that changed it while
- * it ran beside this item. The refusal names that dispatch and the two ways on.
+ * it ran beside this item and was not integrated before this dispatch began. The refusal names that
+ * dispatch, with the attempt that changed the path, and the two ways on.
  */
 function checkBeside(dispatch, tree, record, file) {
   // Loaded here: run-attribute.cjs loads this file for the paths a dispatch was granted.
   const { openDispatches } = require('./run-attribute.cjs');
-  const { besideAt, joinCall } = require('./run-peers.cjs');
+  const { besideAt } = require('./run-peers.cjs');
+  const { attemptOf, joinCall } = require('./run-peer-refusals.cjs');
+  const { integratedBefore } = require('./run-sibling.cjs');
   const own = dispatch.effective(tree, record);
   const peers = dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
   const now = { ...dispatch.captureSnapshot(tree), seq: Infinity };
-  const found = besideAt(tree, own, file, peers, openDispatches(tree, own), now);
+  const found = besideAt(tree, own, file, peers, openDispatches(tree, own), now,
+    (run) => integratedBefore(tree, own, run, file, own.record));
   if (!found) return;
   const other = found.record;
   const theirs = dispatch.itemsOf(other);
   const mine = dispatch.itemsOf(record);
   throw dispatch.refuse(`grant ${file}: dispatch ${other.dispatchId} for ${theirs.join(', ')} ` +
-    `${found.open ? 'owns it and is still open' : 'changed it beside this item'}, so verify-item would refuse ${mine.join(', ')} ` +
+    `${found.open ? 'owns it and is still open' : `changed it beside this item ${attemptOf(found.run)}`}, so verify-item would refuse ${mine.join(', ')} ` +
     `at it. Build both as one chain with ${joinCall(tree, record.assignment.intent, mine, own.before.seq, other)}, or let the change wait ` +
     `until ${theirs.join(', ')} is integrated and dispatch ${mine.join(', ')} again`);
 }
@@ -144,4 +152,4 @@ function grant(id, options) {
   };
 }
 
-module.exports = { grant, grantedPaths, grantsOf, inherited, startedWith, withGrants };
+module.exports = { exactPath, grant, grantedPaths, grantsOf, inherited, startedWith, withGrants };

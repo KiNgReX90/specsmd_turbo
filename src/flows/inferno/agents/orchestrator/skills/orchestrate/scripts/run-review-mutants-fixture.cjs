@@ -8,7 +8,8 @@
  * A test is `node checks/has.cjs <expect file> ../runs.log`: it is green while every line of the
  * expect file (`<path> <text>`) finds its text in that path, prints node --test's summary either
  * way, and logs the expect file it read to runs.log beside the tree, so a test can tell which
- * mutants ran without dirtying the tree.
+ * mutants ran without dirtying the tree. Its run on the tree as it is, once before its first mutant
+ * (run-mutate-batch.cjs), is logged as one, so it never reads as a mutant's.
  */
 
 const assert = require('node:assert/strict');
@@ -26,7 +27,8 @@ const INTENT_REVIEW = '.specs-inferno/intents/alpha/review.yaml';
 const CHECK = String.raw`'use strict';
 const fs = require('fs');
 const [spec, log] = process.argv.slice(2);
-if (log) fs.appendFileSync(log, spec + '\n');
+const asIs = () => require('child_process').spawnSync('git', ['diff', '--quiet', 'HEAD', '--', '.', ':!.specs-inferno/intents']).status === 0;
+if (log) fs.appendFileSync(log, spec + (asIs() ? ' as it is' : '') + '\n');
 const missed = fs.readFileSync(spec, 'utf8').split('\n').filter(Boolean).filter((line) => {
   const at = line.indexOf(' ');
   return !fs.readFileSync(line.slice(0, at), 'utf8').includes(line.slice(at + 1));
@@ -107,13 +109,14 @@ function caughtTree(options = {}, body = withMutants(CAUGHT_ONE, STRONG_TWO)) {
   return { fixture, tree };
 }
 
-/** The expect files the tests read, in the order they ran, since the last call. */
-function runs(fixture) {
+/** The expect files the mutants' tests read, in the order they ran, since the last call; with `asIs` those of the runs on the tree as it is. */
+function runs(fixture, asIs = false) {
   const log = path.join(path.dirname(fixture.root), 'runs.log');
   if (!fs.existsSync(log)) return [];
   const lines = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
   fs.rmSync(log);
-  return lines;
+  const own = (line) => line.endsWith(' as it is');
+  return lines.filter((line) => own(line) === asIs).map((line) => line.replace(/ as it is$/, ''));
 }
 
 const read = (tree, rel) => fs.readFileSync(path.join(tree, rel), 'utf8');

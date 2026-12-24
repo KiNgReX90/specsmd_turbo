@@ -40,7 +40,7 @@ test("review with no review file prints the reviewer dispatch line and exits 3",
   assert.match(result.out, /range [0-9a-f]{7,}\.\.[0-9a-f]{7,}/);
   assert.match(result.out, /spec \.specs-inferno\/intents\/alpha\/work-items\/a-one\.md/);
   assert.match(result.out, /brief \.specs-inferno\/intents\/alpha\/brief\.md/);
-  assert.match(result.out, /write \.specs-inferno\/intents\/alpha\/reviews\/a-one\.yaml/);
+  assert.ok(result.out.includes(`\n  write ${path.join(fixture.root, REVIEW)}\n`), result.out);
 });
 
 test("review refuses an item whose work is not committed yet and names the fix", () => {

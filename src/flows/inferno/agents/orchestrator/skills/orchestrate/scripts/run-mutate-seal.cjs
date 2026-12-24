@@ -56,9 +56,9 @@ function validateSealed(config, file) {
   if (config.mutate === undefined) return;
   const bad = (key, what) => new RunError(`${key} in ${file} must be ${what}.`, 'BAD_CONFIG');
   const mutate = config.mutate;
-  const holding = 'a map holding sealed, reseal_seconds, session, run, wrapped and checks';
+  const holding = 'a map holding sealed, reseal_seconds, session, run, wrapped, no_tests and checks';
   if (!mutate || typeof mutate !== 'object' || Array.isArray(mutate)) throw bad('mutate', holding);
-  const unknown = Object.keys(mutate).filter((key) => !['sealed', 'reseal_seconds', 'session', 'run', 'wrapped', 'checks'].includes(key));
+  const unknown = Object.keys(mutate).filter((key) => !['sealed', 'reseal_seconds', 'session', 'run', 'wrapped', 'no_tests', 'checks'].includes(key));
   if (unknown.length > 0) throw bad('mutate', `${holding} only, not ${unknown.join(', ')}`);
   // Required here: run-mutate-session.cjs loads this file.
   require('./run-mutate-session.cjs').validateSession(mutate, file);
@@ -105,7 +105,7 @@ function sealCheck(config, file, test) {
   if (!sealing(config, file).some((entry) => runs.includes(wordsOf(entry.reseal)))) return null;
   return `breaks ${file}, a sealed file, and its test \`${test}\` only checks the seal. The runner reseals before the test, so it stays green ` +
     'whatever the line says. Name a test that reads the content of that file. For a criterion on the seal, break the seal itself, ' +
-    'which has an entry of its own under mutate.sealed.';
+    'which has an entry of its own under mutate.sealed';
 }
 
 /** Whether a mutant in `file` is resealed before its test, by a command that does something. */
@@ -129,7 +129,10 @@ function changedPaths(tree) {
 const bytesAt = (abs) => (fs.existsSync(abs) ? fs.readFileSync(abs) : null);
 
 /** The directory a glob cannot match outside of, for git to list from; `.` for a glob of any depth. */
-const rootOf = (glob) => (glob.includes('/') ? glob.slice(0, glob.search(/[*?]|$/)).replace(/[^/]*$/, '') : '') || '.';
+function rootOf(glob) {
+  const { source, anchored } = lib.readGlob(glob);
+  return (anchored ? source.slice(0, source.search(/[*?]|$/)).replace(/[^/]*$/, '') : '') || '.';
+}
 
 /** Every file git ignores under `globs`, with its bytes: what a reseal may write that git status never names. */
 function ignoredUnder(tree, globs) {

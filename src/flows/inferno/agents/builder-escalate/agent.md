@@ -2,7 +2,7 @@
 name: inferno-builder-escalate-agent
 description: Single-work-item implementation specialist that takes over an INFERNO item that reviews sent back twice, and finds the root cause before it fixes.
 version: 2.7.0
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 ---
 

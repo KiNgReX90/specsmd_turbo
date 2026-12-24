@@ -8,7 +8,7 @@ const { theme } = CLIUtils;
 // subagents the flow dispatches. A file with a `name:` in its frontmatter is a
 // subagent and goes to .claude/agents only; any other file is a command and goes
 // to .claude/commands only. Other flows install every file as both.
-const SPLIT_FLOWS = ['aidlc-turbo'];
+const SPLIT_FLOWS = ['aidlc-turbo', 'inferno'];
 
 /** True when the file's frontmatter has a `name:`: a subagent, not a command. */
 function isSubagent(content) {
@@ -45,9 +45,10 @@ class ClaudeInstaller extends ToolInstaller {
     }
 
     /**
-     * Installs the shared commands as both commands and agents, then the Claude
-     * command-only files from claude/commands/. A command-only file with the name of a
-     * shared one replaces it at the command path only, so the agent keeps the full body.
+     * Installs the shared commands as both commands and agents (in a split flow each as
+     * one of the two), then the Claude command-only files from claude/commands/. A
+     * command-only file with the name of a shared one takes the command path only, so the
+     * agent keeps the full body.
      */
     async installCommands(flowPath, config) {
         const installedCommands = await super.installCommands(flowPath, config);

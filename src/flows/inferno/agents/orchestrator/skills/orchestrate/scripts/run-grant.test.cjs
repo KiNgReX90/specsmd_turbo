@@ -26,13 +26,14 @@ function statIndex(f) {
 /**
  * Every file of the fixture's cache with its bytes, where the signed dispatch records live. The stat index is no
  * part of the record: every snapshot may warm it, and it fills in once the fixture's files are two seconds old.
+ * Nor is the journal, which tells of every call, a refused one too.
  */
 function cacheBytes(f) {
   const index = statIndex(f);
   const files = {};
   for (const name of fs.readdirSync(f.cache, { recursive: true })) {
     const file = path.join(f.cache, name);
-    if (file !== index && fs.statSync(file).isFile()) files[name] = fs.readFileSync(file, 'utf8');
+    if (file !== index && path.basename(path.dirname(file)) !== 'journal' && fs.statSync(file).isFile()) files[name] = fs.readFileSync(file, 'utf8');
   }
   return files;
 }

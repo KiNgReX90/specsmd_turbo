@@ -193,20 +193,35 @@ describe('inferno flow', () => {
   });
 
   // Both reviewers read beside the checks integrate runs on the same tree, so a line broken there by
-  // hand voids those checks or becomes a proof of bytes they never read (row 0at, point 6).
+  // hand voids those checks or becomes a proof of bytes they never read. The runner makes and removes
+  // the copy each one works in (run-review-copy.cjs), so no text tells a reviewer to.
   it.each([
     'agents/reviewer/agent.md',
     'commands/inferno-reviewer.md',
     'agents/reviewer-quality/agent.md',
     'commands/inferno-reviewer-quality.md',
-  ])('%s writes no file in the tree but its review file and breaks a line only in a copy', (rel) => {
+  ])('%s reads, breaks and runs in the copy its dispatch names, and writes nothing in the intent tree but its review file', (rel) => {
     const text = readFileSync(path.join(INFERNO, rel), 'utf8');
-    expect(text).toContain(
-      'The only file you write is the review file, not for a moment another, since the checks of this commit may be running on this tree.'
-    );
-    expect(text).toContain(
-      'To see a test go red on a broken line, break it in a copy (`git worktree add --detach <folder> HEAD` outside the tree) and remove the copy.'
-    );
+    for (const sentence of [
+      "The dispatch's `copy` is the one tree you read, break and run in; on `copy none`, do what that line says.",
+      'In the intent tree you write the review file at `write` and nothing else, not for a moment, since the checks of this commit may be running there.',
+      '`run.cjs review` validates, records and commits that file, and removes the copy it made.',
+      'With an earlier review, the dispatch names it under `previous`',
+    ]) expect(text).toContain(sentence);
+    expect(text).not.toMatch(/git worktree|in the worktree|names the worktree|--tree <tree>|on this tree/);
+    const copy = readFileSync(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-review-copy.cjs'), 'utf8');
+    expect(copy).toContain('`  copy none: ${');
+    expect(copy).toContain('`  copy ${dir}: read, break and run in this folder alone');
+  });
+
+  it.each([
+    'codex/skills/specsmd-inferno-reviewer/SKILL.md',
+    'codex/skills/specsmd-inferno-reviewer-quality/SKILL.md',
+  ])("%s runs its commands in the dispatch's copy and stops without its line", (rel) => {
+    const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+    expect(text).toContain("read and search files and run commands in the dispatch's `copy`, and write the review file at `write`.");
+    expect(text).toMatch(/If the dispatch lacks the (?:mode, the )?range, the `copy` line or the `write` line, report what is missing and stop\./);
+    expect(text).not.toMatch(/worktree/);
   });
 
   // A criterion whose test pins reader-facing copy verbatim is held by a pin the reviewer read, which
@@ -221,6 +236,36 @@ describe('inferno flow', () => {
       'Propose a mutant or a pin as in item mode',
     ]) expect(text).toContain(sentence);
     expect(text).not.toMatch(/needs a caught mutant, in its item review/);
+  });
+
+  // The record runs a test on the tree as it is before its mutant (run-mutate-check.cjs redAsIs), and a
+  // delta review may answer a mutant read without a verdict or give a carried one another test
+  // (run-review-mutants.cjs answersOf and retest), and nothing else.
+  it.each(['agents/reviewer/agent.md', 'commands/inferno-reviewer.md'])('%s says what caught means and which mutant a delta review may write', (rel) => {
+    const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+    for (const sentence of [
+      'Each test runs once on the tree as it is first, so `caught: yes` means green there and red on the mutant.',
+      'leave both out, except a mutant to answer one the record names as read without a verdict (`caught: none`): the runner carries',
+      "When the fix renamed or moved a case that a carried mutant's `test` selects, caught or not, write that entry again with only `test` changed.",
+    ]) expect(text).toContain(sentence);
+  });
+
+  // Each host's wizard names the same keys, with what the scripts do with them.
+  it.each([
+    'commands/inferno-config.md',
+    'codex/skills/specsmd-inferno-config/references/procedure.md',
+  ])('%s names the keys of a fold ship answers, a wait line, a run of no test and a killed run', (rel) => {
+    const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+    for (const key of ['verification.ship_runs', 'verification.waited', 'verification.rewrites', 'mutate.no_tests']) {
+      expect(text.split(`\`${key}\``), key).toHaveLength(2);
+    }
+    for (const sentence of [
+      'hen the base brought in only such paths since the gate and left no lane or review owed, ship runs the finalize commands that fold ' +
+        'left without a proof, in place of a new gate round',
+      "the runner's journal keeps up to three matching lines per check",
+      'when its filter selected no test and it exits 0 all the same, so such a mutant reads no verdict',
+      'it must exit 137 when the test machine ended a process of the run, since only it can see that',
+    ]) expect(text).toContain(sentence);
   });
 
   it('the Codex reviewer skill proposes pins beside mutants', () => {
@@ -256,27 +301,44 @@ describe('inferno flow', () => {
   });
 
   it.each([
-    ['commands/inferno-planner.md', 'claude-opus-5-5', 'xhigh'],
-    ['commands/inferno-builder.md', 'claude-opus-5-5', 'high'],
-    ['commands/inferno-builder-cheap.md', 'claude-sonnet-5-5', 'high'],
-    ['commands/inferno-builder-escalate.md', 'claude-opus-5-5', 'xhigh'],
-    ['commands/inferno-config.md', 'claude-sonnet-5-5', 'high'],
-    ['commands/inferno-oracle.md', 'claude-opus-5-5', 'xhigh'],
-    ['agents/planner/agent.md', 'claude-opus-5-5', 'xhigh'],
-    ['agents/builder/agent.md', 'claude-opus-5-5', 'high'],
-    ['agents/builder-cheap/agent.md', 'claude-sonnet-5-5', 'high'],
-    ['agents/builder-escalate/agent.md', 'claude-opus-5-5', 'xhigh'],
-    ['agents/oracle/agent.md', 'claude-opus-5-5', 'xhigh'],
-    ['commands/inferno-reviewer.md', 'claude-opus-5-5', 'xhigh'],
-    ['agents/reviewer/agent.md', 'claude-opus-5-5', 'xhigh'],
-    ['commands/inferno-reviewer-quality.md', 'claude-opus-5-5', 'high'],
-    ['agents/reviewer-quality/agent.md', 'claude-opus-5-5', 'high'],
-    ['commands/inferno-scanner.md', 'claude-opus-5-5', 'high'],
-    ['agents/scanner/agent.md', 'claude-opus-5-5', 'high'],
+    ['commands/inferno-planner.md', 'claude-opus-5-6', 'xhigh'],
+    ['commands/inferno-builder.md', 'claude-opus-5-6', 'high'],
+    ['commands/inferno-builder-cheap.md', 'claude-sonnet-5-6', 'high'],
+    ['commands/inferno-builder-escalate.md', 'claude-opus-5-6', 'xhigh'],
+    ['commands/inferno-config.md', 'claude-sonnet-5-6', 'high'],
+    ['commands/inferno-oracle.md', 'claude-opus-5-6', 'xhigh'],
+    ['agents/planner/agent.md', 'claude-opus-5-6', 'xhigh'],
+    ['agents/builder/agent.md', 'claude-opus-5-6', 'high'],
+    ['agents/builder-cheap/agent.md', 'claude-sonnet-5-6', 'high'],
+    ['agents/builder-escalate/agent.md', 'claude-opus-5-6', 'xhigh'],
+    ['agents/oracle/agent.md', 'claude-opus-5-6', 'xhigh'],
+    ['commands/inferno-reviewer.md', 'claude-opus-5-6', 'xhigh'],
+    ['agents/reviewer/agent.md', 'claude-opus-5-6', 'xhigh'],
+    ['commands/inferno-reviewer-quality.md', 'claude-opus-5-6', 'high'],
+    ['agents/reviewer-quality/agent.md', 'claude-opus-5-6', 'high'],
+    ['commands/inferno-scanner.md', 'claude-opus-5-6', 'high'],
+    ['agents/scanner/agent.md', 'claude-opus-5-6', 'high'],
   ])('%s pins model %s at effort %s', (rel, model, level) => {
     const fm = frontmatter(readFileSync(path.join(INFERNO, rel), 'utf8'));
     expect(fm).toMatch(new RegExp(`^model:\\s*${model}\\s*$`, 'm'));
     expect(fm).toMatch(new RegExp(`^effort:\\s*${level}\\s*$`, 'm'));
+  });
+
+  // A host's pin reaches a role's frontmatter alone, so a text left on an older model stays wrong there.
+  it.each([
+    ['Opus', 'claude-opus-5-6'],
+    ['Sonnet', 'claude-sonnet-5-6'],
+  ])('names one %s model, in every pin and in every text', (family, model) => {
+    const id = `claude-${family.toLowerCase()}-`;
+    const named = new RegExp(`${id}\\d+(?:-\\d+)*|${family} \\d+(?:\\.\\d+)*`, 'g');
+    const names = new Set<string>();
+    for (const file of readdirSync(INFERNO, { recursive: true, encoding: 'utf8' }) as string[]) {
+      if (!statSync(path.join(INFERNO, file)).isFile()) continue;
+      for (const [name] of readFileSync(path.join(INFERNO, file), 'utf8').matchAll(named)) {
+        names.add(name.replace(`${family} `, id).replace(/\./g, '-'));
+      }
+    }
+    expect([...names]).toEqual([model]);
   });
 
   // The orchestrator is the main thread: it inherits the session's model and
@@ -320,12 +382,12 @@ describe('inferno flow', () => {
       path.join(INFERNO, 'agents/orchestrator/config.example.yaml'),
       'utf8'
     );
-    expect(config).toMatch(/^\s*strong:\s*claude-opus-5-5\b/m);
-    expect(config).toMatch(/^\s*cheap:\s*claude-sonnet-5-5\b/m);
-    // Every scan and review runs on Opus 5.5, never on Sonnet (the owner's decision of 2026-10-25).
-    expect(config).toMatch(/^review:\s*\n\s*model:\s*claude-opus-5-5\b/m);
-    expect(config).toMatch(/^scan:\s*\n\s*model:\s*claude-opus-5-5\b/m);
-    expect(config).toMatch(/^#\s*scanner:\s*\{model:\s*claude-opus-5-5, effort:\s*high\}/m);
+    expect(config).toMatch(/^\s*strong:\s*claude-opus-5-6\b/m);
+    expect(config).toMatch(/^\s*cheap:\s*claude-sonnet-5-6\b/m);
+    // Every scan and review runs on Opus 5.6, never on Sonnet (the owner's decision of 2026-10-25).
+    expect(config).toMatch(/^review:\s*\n\s*model:\s*claude-opus-5-6\b/m);
+    expect(config).toMatch(/^scan:\s*\n\s*model:\s*claude-opus-5-6\b/m);
+    expect(config).toMatch(/^#\s*scanner:\s*\{model:\s*claude-opus-5-6, effort:\s*high\}/m);
     // No run dispatches a tester, so the example offers no tester tier.
     expect(config).not.toMatch(/^\s*tester(?:_high)?:/m);
     // The planner writes its own work items, so the scribe tier is gone.
@@ -433,7 +495,7 @@ describe('inferno flow', () => {
       path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-intents.cjs'),
       'utf8'
     );
-    for (const prefix of ['claimable', 'no claimable intent', 'blocked', 'parked', 'running', 'recover', 'leftover']) {
+    for (const prefix of ['claimable', 'no claimable intent', 'blocked', 'parked', 'running', 'busy', 'recover', 'leftover']) {
       expect(selector, prefix).toMatch(new RegExp(`out\\.push\\([\\s\\S]{0,80}?[\`']${prefix}\\b`));
       expect(command, prefix).toContain(`\`${prefix}\``);
     }

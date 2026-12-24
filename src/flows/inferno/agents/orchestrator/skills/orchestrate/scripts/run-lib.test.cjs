@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 
 const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
@@ -296,4 +296,81 @@ test("a finalize_scopes key naming no finalize or integrate command is refused",
 test("finalize_scopes keyed by a finalize or an integrate command reads", () => {
   const config = lib.readConfig(scopedConfig('    "echo a": ["src/**"]\n    "echo i": ["docs/**"]'));
   assert.deepEqual(config.verification.finalize_scopes, { "echo a": ["src/**"], "echo i": ["docs/**"] });
+});
+
+// --- git's output past Node's default buffer --------------------------------
+
+const FILES = 20000;
+
+/** A repository whose HEAD lists 20,000 paths, about 1.3 MB of them, with nothing checked out. */
+function wideRepo() {
+  const root = tempdir("inferno-lib-wide-");
+  const git = (args, input = "") => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root, input, encoding: "utf8" }).trim();
+  git(["init", "-q"]);
+  const blob = git(["hash-object", "-w", "--stdin"]);
+  const entry = (at) => `100644 ${blob}\tgift-cards/${"catalogue-".repeat(4)}${String(at).padStart(5, "0")}.txt`;
+  git(["update-index", "--add", "--index-info"], `${Array.from({ length: FILES }, (_, at) => entry(at)).join("\n")}\n`);
+  git(["update-ref", "HEAD", git(["commit-tree", git(["write-tree"]), "-m", "wide"])]);
+  git(["read-tree", "HEAD"]);
+  return root;
+}
+
+/** What `expression` gives in a child node with no NODE_OPTIONS, since a preload there can lift the cap this reads. */
+function inPlainNode(root, expression, env = {}) {
+  const script = `const lib = require(${JSON.stringify(path.join(__dirname, "run-lib.cjs"))});
+    const tree = ${JSON.stringify(root)};
+    let seen;
+    try { seen = { value: ${expression} }; } catch (error) { seen = { name: error.name, code: error.code, message: error.message }; }
+    process.stdout.write(JSON.stringify(seen));`;
+  const result = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", env: { ...process.env, ...env, NODE_OPTIONS: "" } });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+test("a tree that lists more than 1 MiB of tracked paths is read whole, from its commit and from its index", () => {
+  const root = wideRepo();
+  const listed = execFileSync("git", ["ls-files"], { cwd: root, maxBuffer: 64 * 1024 * 1024 }).length;
+  assert.ok(listed > 1024 * 1024 + 64 * 1024, `${listed} bytes`);
+  for (const args of [["ls-tree", "-r", "--name-only", "HEAD"], ["ls-files"]]) {
+    for (const options of [{}, { tolerate: true }]) {
+      const seen = inPlainNode(root, `lib.gitLines(tree, ${JSON.stringify(args)}, ${JSON.stringify(options)}).length`);
+      assert.deepEqual(seen, { value: FILES }, `${args[0]} ${JSON.stringify(options)}`);
+    }
+  }
+});
+
+test("a read past the cap throws and names ENOBUFS, also where git's own failure is tolerated", () => {
+  const root = tempdir("inferno-lib-cap-");
+  const git = (...args) => execFileSync("git", args, { cwd: root });
+  git("init", "-q");
+  for (const name of ["a", "b", "c"]) writeFile(path.join(root, `${name.repeat(40)}.txt`), `${name}\n`);
+  git("add", "-A");
+  // git is done before the kill reaches it on a listing this short, so its exit is often 0. The read is cut all the same.
+  for (const tolerate of [true, false]) {
+    const seen = inPlainNode(root, `lib.git(tree, ["ls-files"], { maxBuffer: 64, tolerate: ${tolerate} })`);
+    assert.equal(seen.code, "GIT", JSON.stringify(seen));
+    assert.equal(seen.message, `git ls-files failed in ${root}: ENOBUFS`);
+  }
+  assert.deepEqual(inPlainNode(root, 'lib.git(tree, ["rev-parse", "HEAD:absent"], { tolerate: true })'), { value: null });
+});
+
+test("a failed git is named by its own first line, and by the signal that ended it where it printed none", () => {
+  const root = tempdir("inferno-lib-signal-");
+  assert.match(inPlainNode(root, 'lib.git(tree, ["rev-parse", "HEAD"])', { LC_ALL: "C" }).message, /^git rev-parse HEAD failed in \S+: fatal: .+$/);
+  writeFile(path.join(root, "git"), `#!${process.execPath}\nprocess.kill(process.pid, "SIGTERM");\nsetTimeout(() => {}, 60000);\n`, { mode: 0o755 });
+  const env = { PATH: `${root}${path.delimiter}${process.env.PATH}` };
+  const seen = inPlainNode(root, 'lib.git(tree, ["ls-files"])', env);
+  assert.equal(seen.message, `git ls-files failed in ${root}: SIGTERM`);
+  assert.deepEqual(inPlainNode(root, 'lib.git(tree, ["ls-files"], { tolerate: true })', env), { value: null });
+});
+
+test("a glob that starts with a slash names the root file alone", () => {
+  const named = (glob) => ["package.json", "site/package.json"].filter((file) => lib.matchesAny(file, [glob]));
+  assert.deepEqual(named("package.json"), ["package.json", "site/package.json"]);
+  assert.deepEqual(named("/package.json"), ["package.json"]);
+  assert.equal(lib.matchesAny("src/a.ts", ["/src/**"]), true);
+  assert.equal(lib.matchesAny("src/a.ts", ["/src/"]), true);
+  assert.equal(lib.matchesAny("web/src/a.ts", ["/src/"]), false);
+  // The root itself is every file, never a scope that binds none.
+  assert.deepEqual(named("/"), ["package.json", "site/package.json"]);
 });

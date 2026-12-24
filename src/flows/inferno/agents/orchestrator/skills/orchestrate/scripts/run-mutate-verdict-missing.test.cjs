@@ -103,7 +103,7 @@ test("a plain check's 127 on its mutant reads caught, and a command no runner st
 });
 
 // A run whose last line is the host's refusal (`verification.refused`) never reached the test: the
-// wrapper ran nothing, so its exit names no command of the test and it reads as it did before.
+// wrapper ran nothing, so its exit names no command of the test and its entry stays owed.
 function refusedLog(text) {
   const file = path.join(tempDir("inferno-verdict-missing-"), "run.log");
   writeFile(file, text);
@@ -111,11 +111,11 @@ function refusedLog(text) {
 }
 const REFUSED = { verification: { refused: "^wrapper: no machine free" } };
 
-test("a refusal of the host's wrapper that exits 127 reads as before, and no other line is taken for it", () => {
+test("a refusal of the host's wrapper that exits 127 is no missing command, and no other line is taken for it", () => {
   const log = refusedLog("sh: 1: ssh: not found\nwrapper: no machine free, refusing\n");
   const text = "sh: 1: ssh: not found\nwrapper: no machine free, refusing\n";
   const test = "npm test";
-  assert.deepEqual(verdictOf(run(127, { log }), text, ABS, { test, config: REFUSED }), { caught: null, why: "no test summary reports a failure (exit 127)" });
+  assert.deepEqual(verdictOf(run(127, { log }), text, ABS, { test, config: REFUSED }), { caught: null, why: "refused by the host's wrapper (exit 127): wrapper: no machine free, refusing", unrun: true });
   assert.equal(verdictOf(run(127, { log }), text, ABS, { test }).why, NOT_FOUND("sh: 1: ssh: not found"), "without the key it is a missing command");
   const narrowed = { verification: { ...REFUSED.verification, refused_exit: "75" } };
   assert.equal(verdictOf(run(127, { log }), text, ABS, { test, config: narrowed }).why, NOT_FOUND("sh: 1: ssh: not found"), "a refusal exits 75 only");

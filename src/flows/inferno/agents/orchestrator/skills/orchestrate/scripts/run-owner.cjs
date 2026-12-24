@@ -15,13 +15,19 @@
  * branch's gate job, and `select` treats a live owner session, or a live gate job, as ownership.
  * Recovery is offered only when both are gone.
  *
+ * A tree with neither is read by the older signals: the processes working inside it, those of
+ * the asking session left out, and the age of its last commit or edit. `select` prints either as
+ * a `busy` line, so an intent another session may still build is listed and not offered.
+ *
  * Zero dependencies, like everything in this directory. Linux /proc only: elsewhere the session
  * cannot be found, nothing is recorded, and the older signals decide as before.
  */
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
+const lib = require('./run-lib.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const { RUNNER } = require('./run-call.cjs');
 const { everyJob } = require('./run-jobs.cjs');
@@ -61,6 +67,96 @@ function sessionProcess(pid = process.pid) {
     current = Number(parent[1]);
   }
   return null;
+}
+
+/** `pid` and every process above it, nearest first. */
+function lineage(pid) {
+  const chain = [];
+  let at = pid;
+  while (at) {
+    chain.push(at);
+    try {
+      at = Number((/^PPid:\s*(\d+)/m.exec(fs.readFileSync(`/proc/${at}/status`, 'utf8')) || [])[1]);
+    } catch (error) {
+      at = 0;
+    }
+  }
+  return chain;
+}
+
+/**
+ * Whether a pid is the asker's own: `pid`, a process above it, or any process under the session
+ * it serves. A session's other shells and background commands are its children and no ancestors
+ * of this one, and they sit in the same folder, so a session made its own tree busy by asking.
+ */
+function askedBy(pid = process.pid) {
+  const above = lineage(pid);
+  const session = sessionProcess(pid);
+  return (other) => above.includes(other) || (session !== null && lineage(other).includes(session.pid));
+}
+
+/** Pids whose cwd is inside `dir`, those `skip` answers for left out, or null where /proc cannot answer. */
+function processesIn(dir, skip = () => false) {
+  let entries;
+  try {
+    entries = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name));
+  } catch (error) {
+    return null;
+  }
+  const found = [];
+  for (const entry of entries) {
+    let cwd;
+    try {
+      cwd = fs.readlinkSync(path.join('/proc', entry, 'cwd'));
+    } catch (error) {
+      continue;
+    }
+    if ((cwd === dir || cwd.startsWith(`${dir}${path.sep}`)) && !skip(Number(entry))) found.push(Number(entry));
+  }
+  return found;
+}
+
+/**
+ * Minutes since the worktree last showed work: its tip commit, or the newest
+ * edit among its changed and untracked (non-ignored) paths. A process check
+ * alone misses every interactive orchestrator, which sits in the primary
+ * checkout while its builders edit here; the edits and commits are the signal.
+ * Null when nothing can be read.
+ *
+ * Read with `-z` and untrimmed: a blank index letter opens the first record, and git quotes no
+ * name there. A rename or a copy is two records, the second its old name alone.
+ */
+function idleMinutes(dir, now = Date.now()) {
+  let newest = null;
+  const tip = lib.git(dir, ['log', '-1', '--format=%ct'], { tolerate: true });
+  if (tip && /^\d+$/.test(tip)) newest = Number(tip) * 1000;
+  const status = spawnSync('git', ['status', '--porcelain', '-z', '--untracked-files=all'],
+    { cwd: dir, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+  const records = status.status === 0 ? status.stdout.split('\0').slice(0, -1) : [];
+  for (let at = 0, read = 0; at < records.length && read < 2000; at += 1, read += 1) {
+    const file = records[at].slice(3);
+    if (/[RC]/.test(records[at].slice(0, 2))) at += 1;
+    try {
+      const mtime = fs.statSync(path.join(dir, file)).mtimeMs;
+      if (newest === null || mtime > newest) newest = mtime;
+    } catch (error) {
+      continue;
+    }
+  }
+  if (newest === null) return null;
+  return Math.max(0, Math.floor((now - newest) / 60000));
+}
+
+/**
+ * What a tree nobody is on record for shows, from the pids inside it, its idle minutes and the
+ * recovery window: busy with what was read, or free to recover with why.
+ */
+function activity(live, idle, window) {
+  if (live && live.length > 0) return { busy: true, reason: `process ${live.join(', ')} in the worktree` };
+  if (idle !== null && idle < window) return { busy: true, reason: `last work ${idle} min ago, inside the ${window} min recovery window` };
+  if (idle !== null) return { busy: false, reason: `no process in the worktree and idle for ${idle} min` };
+  if (live) return { busy: false, reason: 'no process running in the worktree' };
+  return { busy: true, reason: 'neither a process nor the last work in the worktree can be read here' };
 }
 
 function ownerFile(tree) {
@@ -121,4 +217,6 @@ function ownership(tree, now = Date.now()) {
   return null;
 }
 
-module.exports = { gateJobAlive, ownerAlive, ownerFile, ownership, processStart, readOwner, recordOwner, sessionProcess };
+module.exports = {
+  activity, askedBy, gateJobAlive, idleMinutes, ownerAlive, ownerFile, ownership, processStart, processesIn, readOwner, recordOwner, sessionProcess,
+};

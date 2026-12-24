@@ -42,6 +42,7 @@ test("three mutants with three test commands open one session and close one, and
   assert.equal(result.payload.sessions, 1);
   assert.deepEqual(calls(f, "run").map((run) => run.test), [checks("alpha = 1"), checks("beta = 2"), checks("alpha = 1", "beta = 2")]);
   assert.deepEqual(calls(f, "run").map((run) => run.held["src/m.txt"]), HELD, "each run holds its own mutant alone");
+  assert.deepEqual(calls(f, "run", true).map((run) => run.held["src/m.txt"]), [LINES, LINES, LINES], "each test once on the copy as it is");
   const session = calls(f, "open")[0].session;
   assert.ok(calls(f).every((call) => call.session === session), "every call names the one session");
   const human = sessionBatch(f, THREE, { config: outsideConfig(f, CONFIG) });
@@ -107,7 +108,7 @@ test("a session that does not open leaves every entry it serves with no verdict,
   const result = sessionBatch(f, [...mixed(f), reader], { config: outsideConfig(f, CONFIG), act: "open@1=fail", json: true });
   assert.equal(result.code, 0, result.out + result.err);
   for (const row of result.payload.entries) {
-    assert.equal(row.caught, null);
+    assert.deepEqual([row.caught, row.unrun], [null, true], "no test ran, so the record leaves each owed");
     assert.match(row.why, /^the session did not open \(exit 3 -> \S+\.log\)$/);
   }
   assert.deepEqual([count(f, "open"), count(f, "send"), count(f, "run"), count(f, "close"), builds(f)], [1, 0, 0, 1, 0]);
@@ -126,7 +127,7 @@ test("a send of the shared build into the session that fails leaves its entries 
     assert.match(row.why, /^the send of src\/lib\.rs into the session failed \(exit 3 -> \S+\.log\)$/);
   }
   assert.deepEqual(rows.slice(2).map((e) => [e.form, e.caught]), [["session", true], ["classic", true]], "the send back made the copy whole");
-  assert.equal(result.payload.builds, 1, "the reader's own build, not the shared one no test ran");
+  assert.equal(result.payload.builds, 2, "the reader's own two, on the tree as it is and on its mutant, not the shared one no test ran");
   assert.deepEqual(calls(f, "send").map((send) => send.file), ["src/lib.rs", "src/lib.rs", "src/lib.rs", "src/lib.rs", "src/m.txt", "src/m.txt"],
     "the build in and back, then the reader on its own build, then the other entry");
   assert.deepEqual([count(f, "open"), count(f, "close")], [1, 1]);

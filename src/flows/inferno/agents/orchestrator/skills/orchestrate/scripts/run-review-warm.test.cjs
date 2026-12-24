@@ -93,9 +93,10 @@ test("a review owed after a recorded one is a fresh dispatch that names the prev
   assert.equal(lines[at + 2], `  range ${range} paths src/a.ts`);
   assert.equal(lines[at + 3], "  spec .specs-inferno/intents/alpha/work-items/a-one.md");
   assert.equal(lines[at + 4], "  brief .specs-inferno/intents/alpha/brief.md");
-  assert.equal(lines[at + 5], `  write ${ITEM_REVIEW}`);
-  assert.equal(lines[at + 6], `  read ${range}: write read: ${range} into the file, also when the earlier verdict still holds`);
-  assert.match(lines[at + 7], /^then run\.cjs review --item a-one --reviewer <agent-id> --detach --tree /);
+  assert.match(lines[at + 5], /^ {2}copy \S+-review-a-one-contract: /);
+  assert.equal(lines[at + 6], `  write ${path.join(fixture.root, ITEM_REVIEW)}`);
+  assert.equal(lines[at + 7], `  read ${range}: write read: ${range} into the file, also when the earlier verdict still holds`);
+  assert.match(lines[at + 8], /^then run\.cjs review --item a-one --reviewer <agent-id> --detach --tree /);
   const payload = JSON.parse(run(fixture, ["review", "--item", "a-one", "--tree", fixture.root, "--json"]).out);
   assert.equal(payload.previous, ITEM_REVIEW);
   assert.equal(payload.range, range);
@@ -140,7 +141,7 @@ test("the intent's first review dispatches cold, names no previous review and ne
   const first = run(fixture, ["review", "--tree", tree]);
   assert.equal(first.code, 3, shown(first));
   assert.match(first.out, /^dispatch specsmd-inferno-reviewer model model-review intent alpha$/m);
-  assert.doesNotMatch(first.out, /resume|rev-item|^ {2}previous /m);
+  assert.doesNotMatch(first.out, /^resume |rev-item|^ {2}previous /m);
   assert.match(first.out, new RegExp(`^then run\\.cjs review --reviewer <agent-id> --detach --tree ${tree} records it as its own process, ` +
     `and node \\S+/run\\.cjs review --wait --tree ${tree} blocks on it$`, "m"));
 });

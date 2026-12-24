@@ -118,10 +118,10 @@ function lintCommands(config, label) {
 /**
  * The lines under the quality dispatch line: its range and paths (`ranged`, as run-review.cjs
  * prints them for both lenses), the spec and the brief, one `standards` line per rule file that
- * applies to those paths, one `lint` line per host command, and the file to write. No proof and
- * no real-app line: those are the contract lens's.
+ * applies to those paths, one `lint` line per host command, and `last`, its copy and the file to
+ * write. No proof and no real-app line: those are the contract lens's.
  */
-function qualityBody(tree, context, { ranged, read, spec, brief }) {
+function qualityBody(tree, context, { ranged, read, spec, brief, last }) {
   const standards = standardsFor(tree, read, { config: context.configFile });
   const lint = lintCommands(context.config, context.configFile || path.join(lib.SPECS_DIR, 'config.yaml'));
   const lines = [
@@ -130,7 +130,7 @@ function qualityBody(tree, context, { ranged, read, spec, brief }) {
     `  brief ${brief}`,
     ...standards.map((file) => `  standards ${file}`),
     ...lint.map((command) => `  lint ${command}`),
-    `  write ${context.qualityRel}`,
+    ...last,
   ];
   return { lines, standards, lint };
 }
@@ -212,6 +212,25 @@ function lensesWaiting(tree, context, { fork, dispatch }) {
       `then ${itemRecordCall(tree, item.id, null, dispatched.includes('quality'))} records ${dispatched.length > 1 ? 'both files' : 'it'}`,
     ],
   };
+}
+
+/**
+ * Whether the pending contract file of an item is the answer to a mutant without a verdict alone
+ * (run-review-mutants.cjs), so its record needs no new quality file: the item reads clean, nothing of it
+ * changed since both lenses read it, the review on record holds an entry that read none, and the file
+ * says clean over the same files with a proposal beside. Any other edit of a recorded file waits.
+ */
+function qualityStands(tree, context) {
+  const { item, rel, qualityRel, isPending } = context;
+  if (item.review !== 'clean' || !item.review_commit || !isPending(rel) || isPending(qualityRel)) return false;
+  const [last, quality] = [rel, qualityRel].map((file) => previousReview(tree, file));
+  const now = readDoc(tree, rel);
+  if (!last || !quality || !isMap(now) || now.verdict !== 'clean' || JSON.stringify(now.files) !== JSON.stringify(last.files)) return false;
+  const holds = (doc, caught) => Array.isArray(doc.mutants) && doc.mutants.some((mutant) => isMap(mutant) && mutant.caught === caught);
+  if (!holds(last, 'none') || !holds(now, undefined)) return false;
+  // A commit this history does not hold would list no change at all.
+  if (lib.git(tree, ['merge-base', '--is-ancestor', item.review_commit, 'HEAD'], { tolerate: true }) === null) return false;
+  return changedSince(tree, context, item.review_commit, [last, quality].flatMap((doc) => (Array.isArray(doc.files) ? doc.files : []))).length === 0;
 }
 
 /** The agent id the quality review is recorded under, the quality reviewer that wrote it. */
@@ -329,7 +348,7 @@ function findingLabel(finding) {
 module.exports = {
   CHECKS, ONE_MESSAGE, QUALITY_FINDING_KEYS, QUALITY_KEYS, SAME_QUALITY, changedPaths, dispatchedLenses, findingLabel, isConfig, isDoc,
   lensesWaiting, lintCommands, mergeReviews, noteDispatched, parseQualityReview, qualityBody, qualityLens, qualityOwed, qualityPath,
-  qualityReviewerId, readItemReview, readQuality,
+  qualityReviewerId, qualityStands, readItemReview, readQuality,
   fullRange,
   notedRanges,
 };

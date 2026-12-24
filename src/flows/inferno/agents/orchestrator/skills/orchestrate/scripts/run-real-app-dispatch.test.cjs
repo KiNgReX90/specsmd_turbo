@@ -9,7 +9,7 @@ const frontier = require("./run-frontier-fixture.cjs");
 
 const REAL_APP = `${CONFIG}real_app:\n  paths: ["integration/lib/**", "integration/TEST-CASES.md"]\n`;
 
-const realAppLines = (text) => text.split("\n").filter((line) => /\breal-app\b/.test(line));
+const realAppLines = (text) => text.split("\n").filter((line) => /^ *real-app /.test(line));
 
 test("the item reviewer dispatch carries the check over the item's range and its own paths", () => {
   const fixture = repo({ config: REAL_APP });

@@ -68,18 +68,20 @@ req .specsmd/inferno/README.codex.md
 req .specsmd/inferno/check-lock.cjs
 req .specsmd/inferno/flow.lock
 
-# Claude Code: every role has its command and its agent wrapper.
-for n in inferno inferno-planner inferno-builder inferno-builder-cheap inferno-builder-escalate \
-         inferno-config inferno-oracle inferno-reviewer inferno-reviewer-quality inferno-scanner; do
-  req ".claude/commands/specsmd-$n.md"
+# Claude Code: a role the flow dispatches is an agent and no command, so a
+# session lists it once. What a person types is a command and no agent.
+for n in inferno-builder inferno-builder-cheap inferno-builder-escalate inferno-oracle \
+         inferno-reviewer inferno-reviewer-quality inferno-scanner; do
   req ".claude/agents/specsmd-$n.md"
+  absent ".claude/commands/specsmd-$n.md"
 done
-# The files under claude/commands/ are Claude command-only: they install as a
-# command and never as an agent.
-for n in inferno-intents inferno-standards; do
+for n in inferno inferno-config inferno-intents inferno-standards; do
   req ".claude/commands/specsmd-$n.md"
   absent ".claude/agents/specsmd-$n.md"
 done
+# The planner is both: the command is a launcher, the agent holds the full body.
+req .claude/commands/specsmd-inferno-planner.md
+req .claude/agents/specsmd-inferno-planner.md
 
 # Codex installs its native project skills and custom agents, not converted
 # Claude command bodies under .codex/skills.
@@ -109,14 +111,14 @@ absent .codex/skills/specsmd-inferno
 # The orchestrator is the main thread and inherits the session's model and
 # effort, so its command pins neither.
 for key in model effort; do
-  if grep -q "^$key:" .claude/agents/specsmd-inferno.md; then
+  if grep -q "^$key:" .claude/commands/specsmd-inferno.md; then
     note "FAIL Claude orchestrator pins $key"; FAIL=1
   else
     note "OK   Claude orchestrator pins no $key"
   fi
 done
 claude_pin() {
-  local file=".claude/agents/specsmd-$1.md"
+  local file=".claude/${4:-agents}/specsmd-$1.md"
   if grep -q "^model: $2\$" "$file" && grep -q "^effort: $3\$" "$file"; then
     note "OK   Claude $1 on $2 at $3"
   else
@@ -131,17 +133,17 @@ codex_pin() {
     note "FAIL Codex $1 is not on $2 at $3: $(grep -E '^(model|model_reasoning_effort) =' "$file" | tr '\n' ' ')"; FAIL=1
   fi
 }
-claude_pin inferno-planner claude-opus-5-5 xhigh
-claude_pin inferno-builder claude-opus-5-5 high
-claude_pin inferno-builder-cheap claude-sonnet-5-5 high
-claude_pin inferno-builder-escalate claude-opus-5-5 xhigh
-claude_pin inferno-config claude-sonnet-5-5 high
+claude_pin inferno-planner claude-opus-5-6 xhigh
+claude_pin inferno-builder claude-opus-5-6 high
+claude_pin inferno-builder-cheap claude-sonnet-5-6 high
+claude_pin inferno-builder-escalate claude-opus-5-6 xhigh
+claude_pin inferno-config claude-sonnet-5-6 high commands
 # The oracle decides what a builder or the orchestrator would otherwise postpone,
 # so it is pinned to the frontier tier and never tiered down.
-claude_pin inferno-oracle claude-opus-5-5 xhigh
-claude_pin inferno-reviewer claude-opus-5-5 xhigh
-claude_pin inferno-reviewer-quality claude-opus-5-5 high
-claude_pin inferno-scanner claude-opus-5-5 high
+claude_pin inferno-oracle claude-opus-5-6 xhigh
+claude_pin inferno-reviewer claude-opus-5-6 xhigh
+claude_pin inferno-reviewer-quality claude-opus-5-6 high
+claude_pin inferno-scanner claude-opus-5-6 high
 codex_pin planner gpt-5.6-sol xhigh
 codex_pin builder_strong gpt-6.1-sol xhigh
 codex_pin builder_escalate gpt-6.1-sol xhigh

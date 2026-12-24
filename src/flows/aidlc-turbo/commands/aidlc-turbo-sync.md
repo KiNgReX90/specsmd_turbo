@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-sync
 description: Use when an AI-DLC Turbo phase agent dispatches one Confluence or Jira sync step (pull, resolve, push, intent-pages, after-inception or after-build) for one intent, or project-init dispatches the project pull.
 disallowedTools: Bash, Edit, MultiEdit, NotebookEdit
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 omitClaudeMd: true
 ---

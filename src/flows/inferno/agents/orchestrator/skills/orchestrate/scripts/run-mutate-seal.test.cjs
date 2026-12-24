@@ -44,6 +44,15 @@ test("after the revert the seal git tracks and the seal git ignores hold their b
   assertSealed(f);
 });
 
+test("sealed globs that start with a slash cover the seal git ignores too", (t) => {
+  const reseal = `node seal.cjs ${VALUE}`;
+  const f = sealTree(t, { ".specs-inferno/config.yaml": sealConfig(reseal).replace(/paths: .*/, 'paths: ["/defs/**", "/*.txt"]') });
+  const result = sealMutate(f, "node check.cjs any");
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.equal(reseals(f), 1);
+  assertSealed(f);
+});
+
 test("a batch puts the ignored seal back between entries and at the end", (t) => {
   const f = sealTree(t);
   const result = sealBatch(f, [
@@ -257,22 +266,22 @@ const APART = `${sealConfig(`node seal.cjs ${VALUE}`)}    - paths: ["manifest.tx
 const writtenTree = (t, files = {}) => ({ ...sealTree(t, { "manifest.txt": WRITTEN, ...files }), manifest: WRITTEN });
 const inSeal = (criterion, test, extra = {}) => ({ criterion, file: "manifest.txt", line: 1, find: WRITTEN.slice(0, 8), replace: "xxxxxxxx", test, ...extra });
 
-test("a mutant in the seal that the reseal writes away reads no verdict and its test never runs, alone and in a batch whose next entry runs", (t) => {
+test("a mutant in the seal that the reseal writes away reads no verdict and its test never runs on it, alone and in a batch whose next entry runs", (t) => {
   const f = writtenTree(t);
   const config = ["--config", configFile(f, "together.yaml", TOGETHER)];
   const ran = path.join(f.dir, "ran");
-  const args = [RUN, "mutate", "--tree", f.tree, "--file", "manifest.txt", "--line", "1", "--replace", "broken", "--test", `touch ${ran}`, ...config];
+  const args = [RUN, "mutate", "--tree", f.tree, "--file", "manifest.txt", "--line", "1", "--replace", "broken", "--test", `echo x >> ${ran}`, ...config];
   const single = spawnSync(process.execPath, args, { cwd: f.tree, encoding: "utf8", env: sealEnv(f) });
   assert.equal(single.status, 0, single.stdout + single.stderr);
   assert.ok(single.stdout.includes(`no verdict: ${GONE}\n`), single.stdout);
   assert.match(single.stdout, /^ {2}reseal exit 0 -> \S+-reseal-1\.log$/m);
   assertSealed(f);
 
-  const result = sealBatch(f, [inSeal("AC1", `touch ${ran}`), { criterion: "AC2", file: VALUE, line: 1, find: "1", replace: "2", test: "node check.cjs strict" }], config);
+  const result = sealBatch(f, [inSeal("AC1", `echo x >> ${ran}`), { criterion: "AC2", file: VALUE, line: 1, find: "1", replace: "2", test: "node check.cjs strict" }], config);
   assert.equal(result.code, 0, result.out + result.err);
   assert.deepEqual(result.payload.entries.map((e) => [e.caught, e.why]), [[null, GONE], [true, undefined]]);
   assert.equal(result.payload.entries[0].unrun, undefined, "running it again changes nothing, so its reviewer answers it");
-  assert.equal(fs.existsSync(ran), false);
+  assert.equal(fs.readFileSync(ran, "utf8"), "x\nx\n", "each call ran it on the tree as it is, and never on the mutant");
   assertSealed(f);
 });
 

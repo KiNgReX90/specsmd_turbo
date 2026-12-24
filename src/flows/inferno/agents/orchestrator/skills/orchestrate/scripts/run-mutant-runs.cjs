@@ -33,6 +33,7 @@ const { journalPath } = require('./run-mutate-journal.cjs');
 const { notices, reviewedBy } = require('./run-mutate-left.cjs');
 const { resealed, sealCheck, sealOf } = require('./run-mutate-seal.cjs');
 const { MUTANT_KEYS, bad, isMap } = require('./run-review-file.cjs');
+const { refuseBusy } = require('./run-busy.cjs');
 
 const { RunError } = lib;
 
@@ -207,6 +208,8 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
     else runnable.push(Object.assign(entry, at, { tried: true }));
   }
   if (runnable.length === 0) return { ran: 0, builds: 0 };
+  // Nothing is planted under a check that reads the tree now, and nothing is recorded (run-busy.cjs).
+  refuseBusy(tree, 'record');
   const file = batchFile(tree, runnable);
   let result;
   try {
@@ -233,12 +236,13 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
     throw new RunError(`the runner's mutants stopped: ${payload.stopped}. Every file is back and nothing is recorded: run the same command again`,
       'MUTATE_STOPPED', 2);
   }
-  // An entry the batch skipped, as an earlier run of its test found no command, never ran: it keeps no caught and stays owed.
+  // An entry whose test never ran keeps no caught and stays owed: the batch skipped it, as an earlier run of its
+  // test found no command, or the host lost its session or refused its run (`unrun`).
   runnable.forEach((entry, index) => {
     const row = payload.entries[index];
-    if (!row.skipped) return Object.assign(entry, verdictOf(row), { ran: true, resealed: resealed(config, entry.file) });
+    if (!row.skipped && !row.unrun) return Object.assign(entry, verdictOf(row), { ran: true, resealed: resealed(config, entry.file) });
     clear(entry);
-    return Object.assign(entry, { skipped: row.why });
+    return Object.assign(entry, { skipped: row.why, unrun: row.unrun });
   });
   return { ran: runnable.length, builds: payload.builds, warned: [...(payload.notes || []), ...notices(payload)] };
 }
@@ -326,4 +330,4 @@ const ownFindings = (doc) => (Array.isArray(doc.findings) ? doc.findings.filter(
 /** The entry as a review file keeps it: the proposal, then what the runner wrote, in that order. */
 const kept = (entry) => Object.fromEntries([...MUTANT_KEYS, 'check', 'was', 'caught', 'why'].map((key) => [key, entry[key]]).filter(([, value]) => value !== undefined));
 
-module.exports = { changedSince, checkTargets, dump, kept, locate, ownFindings, previousEntries, ranLines, runEntries, survivorFinding };
+module.exports = { busy, changedSince, checkTargets, dump, kept, locate, ownFindings, previousEntries, ranLines, runEntries, survivorFinding };

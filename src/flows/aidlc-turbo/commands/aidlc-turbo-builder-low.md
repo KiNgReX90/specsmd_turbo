@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-builder-low
 description: Use when the AI-DLC Turbo construction agent assigns exactly one low-complexity story to build with TDD in its own worktree.
 tools: Read, Write, Edit, MultiEdit, Bash, Grep, Glob, TodoWrite, LSP
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 ---
 

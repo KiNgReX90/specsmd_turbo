@@ -2,9 +2,11 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
 const { completeItem, closeIntent, check } = require("./state-transition.cjs");
 const { FIXTURE, sandbox, NOW } = require("./state-transition-fixture.cjs");
+const { git, opened, repo, run, write } = require("./run-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 
 // --- close-intent --------------------------------------------------------
@@ -308,4 +310,97 @@ test("close-intent still refuses over a parked item", () => {
     () => closeIntent({ file, intent: "parked-item", now: NOW }),
     (error) => error.code === "ITEMS_OUTSTANDING" && /item-1 \(on_hold\)/.test(error.message)
   );
+});
+
+// --- the halt notes a resume starts from -----------------------------------
+
+const NOTES = ".specs-inferno/halt-notes";
+
+/** `state-transition.cjs check` as a session runs it, from the primary checkout unless `cwd` names another tree. */
+function checked(fixture, args, cwd = fixture.root) {
+  const result = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "check", ...args], {
+    cwd, encoding: "utf8", env: { ...process.env, XDG_CACHE_HOME: fixture.cache },
+  });
+  return { code: result.status, out: result.stdout, err: result.stderr };
+}
+
+/** Alpha halted in its worktree: the intent's own note and one builder's, neither committed. */
+function halted(options) {
+  const fixture = repo(options);
+  const { tree } = opened(fixture);
+  write(tree, `${NOTES}/_intent-alpha.md`, "frontier: a-one\n");
+  write(tree, `${NOTES}/a-one.md`, "half done\n");
+  return { fixture, tree };
+}
+
+test("check takes a halted intent's notes out of its worktree, so its review and its gate meet no dirt", () => {
+  const { fixture, tree } = halted();
+  run(fixture, ["select"]);
+  assert.equal(fs.readdirSync(path.join(tree, NOTES)).length, 2, "select reads the ledger of a recovery and moves nothing");
+
+  const result = checked(fixture, ["--intent", "alpha", "--json"]);
+
+  assert.equal(result.code, 0, result.out + result.err);
+  const { notes } = JSON.parse(result.out);
+  assert.deepEqual(notes.map((file) => [path.basename(file), fs.readFileSync(file, "utf8")]),
+    [["_intent-alpha.md", "frontier: a-one\n"], ["a-one.md", "half done\n"]]);
+  const kept = path.resolve(tree, git(tree, ["rev-parse", "--git-path", "inferno-halt-notes"]).trim());
+  assert.ok(notes.every((file) => file.startsWith(`${kept}${path.sep}`)), notes.join(", "));
+  assert.equal(git(tree, ["status", "--porcelain"]), "");
+  assert.equal(run(fixture, ["review", "--tree", tree]).code, 3, "the intent review is owed, and no dirt stops it");
+  const gate = run(fixture, ["gate", "--tree", tree]);
+  assert.equal(gate.code, 0, gate.out + gate.err);
+  assert.doesNotMatch(checked(fixture, ["--intent", "alpha"]).out, /halt note/, "the next resume finds no older halt");
+});
+
+test("check takes the notes of the ledger's own tree too and prints each new path, whatever the drift says", () => {
+  const { fixture, tree } = halted();
+  const state = path.join(tree, ".specs-inferno/state.yaml");
+  writeFile(state, fs.readFileSync(state, "utf8").replace(/status: pending/g, "status: completed"));
+  write(fixture.root, `${NOTES}/_intent-alpha.md`, "written in the primary checkout\n");
+  const clean = checked(fixture, ["--intent", "alpha"]);
+  assert.equal(clean.code, 0, clean.out + clean.err);
+  const paths = [...clean.out.matchAll(/^halt note, out of the tree now: (.+)$/gm)].map((match) => fs.readFileSync(match[1], "utf8"));
+  assert.deepEqual(paths, ["written in the primary checkout\n", "frontier: a-one\n", "half done\n"]);
+
+  write(tree, `${NOTES}/a-two.md`, "a later halt\n");
+  const drifted = checked(fixture, ["--intent", "alpha"], tree);
+  assert.equal(drifted.code, 1, drifted.out + drifted.err);
+  assert.match(drifted.out, /^DRIFT alpha: .*\nhalt note, out of the tree now: .*a-two\.md$/m);
+});
+
+test("check leaves the notes of another intent and moves none without --intent, and two halts in one second keep both notes", () => {
+  const { fixture, tree } = halted();
+  write(tree, `${NOTES}/_intent-beta.md`, "beta\n");
+  write(tree, `${NOTES}/b-one.md`, "beta's builder\n");
+  assert.equal(JSON.parse(checked(fixture, ["--json"], tree).out).notes.length, 0);
+  // Another intent's builder may work on an item of the same name, in a worktree of its own.
+  const other = path.join(fixture.dir, "other");
+  git(fixture.root, ["worktree", "add", "-q", other, "-b", "inferno-intent/alpha-two-20261202T000000Z"]);
+  write(other, `${NOTES}/a-one.md`, "alpha-two's builder\n");
+  const now = ["--now", "2026-12-02T12:00:00Z", "--json"];
+  const [first] = JSON.parse(checked(fixture, ["--intent", "alpha", ...now]).out).notes;
+  assert.match(first, /\/inferno-halt-notes\/20261202T120000Z\/_intent-alpha\.md$/);
+  assert.deepEqual(fs.readdirSync(path.join(tree, NOTES)).sort(), ["_intent-beta.md", "b-one.md"]);
+  assert.ok(fs.existsSync(path.join(other, NOTES, "a-one.md")));
+
+  write(tree, `${NOTES}/_intent-alpha.md`, "halted again\n");
+  const [second] = JSON.parse(checked(fixture, ["--intent", "alpha", ...now]).out).notes;
+  assert.deepEqual([first, second].map((file) => fs.readFileSync(file, "utf8")), ["frontier: a-one\n", "halted again\n"]);
+  // The gate names the intent whose notes are left, with a call that takes them out of this tree.
+  const gate = run(fixture, ["gate", "--tree", tree]);
+  assert.equal(gate.code, 2, gate.out + gate.err);
+  const [, call] = /run state-transition\.cjs check (.+?), then this command again/.exec(gate.err);
+  assert.equal(call, `--intent beta --tree ${tree}`);
+  assert.equal(checked(fixture, call.split(" ")).code, 1, "beta names no triage criterion, and its notes go all the same");
+  assert.equal(git(tree, ["status", "--porcelain"]), "");
+});
+
+test("check outside a git repository leaves the notes where they are", () => {
+  const { dir, file } = sandbox();
+  fs.mkdirSync(path.join(dir, "halt-notes"));
+  writeFile(path.join(dir, "halt-notes", "menu-shell.md"), "half done\n");
+  const result = checked({ root: dir, cache: path.join(dir, "cache") }, ["--intent", "tools-menu", "--file", file, "--json"]);
+  assert.deepEqual(JSON.parse(result.out).notes, []);
+  assert.ok(fs.existsSync(path.join(dir, "halt-notes", "menu-shell.md")));
 });
