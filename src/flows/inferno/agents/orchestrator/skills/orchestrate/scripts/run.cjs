@@ -44,6 +44,7 @@ const { exitAfter } = require('./run-exit.cjs');
 const { slotCommand } = require('./run-slot.cjs');
 const runConfig = require('./run-config-record.cjs');
 const { causeUsage } = require('./run-gate-rerun.cjs');
+const journal = require('./run-journal.cjs');
 
 const { RunError } = lib;
 
@@ -235,6 +236,7 @@ function main(argv) {
   const named = options.config;
   runConfig.recallInto(command, args, options);
   caller(options);
+  journal.runsWith(options);
 
   if (!command || ['--help', '-h', 'help'].includes(command)) {
     process.stdout.write(`${USAGE}\n`);
@@ -265,6 +267,7 @@ function main(argv) {
 }
 
 function finish(command, options, result) {
+  journal.answered(result);
   if (command === 'worktree' && result.payload && result.payload.path) recordOwner(result.payload.path, command);
   if (options.json) process.stdout.write(`${JSON.stringify(result.payload)}\n`);
   // A step whose every line is a finding prints nothing when it has none.
@@ -275,6 +278,7 @@ function finish(command, options, result) {
 function fail(error) {
   // A refusal from the single writer is this run's failure too, not a crash.
   const code = error instanceof RunError ? error.exit : error instanceof TransitionError ? 2 : null;
+  journal.end(code === null ? 1 : code, error);
   if (code === null) throw error;
   process.stderr.write(`ERROR [${error.code}] ${error.message}\n`);
   exitAfter(process.stderr, code);
@@ -282,9 +286,14 @@ function fail(error) {
 
 // The runner exits once its answer has left the process, so a reader that pipes it reads it whole
 // (run-exit.cjs). A batch mutate yields to the event loop between its runs, so main may return a promise.
+// Every way out of it writes the call's line in the journal first (run-journal.cjs).
 if (require.main === module) {
+  journal.begin(process.argv.slice(2));
   try {
-    Promise.resolve(main(process.argv.slice(2))).then((code) => exitAfter(process.stdout, code), fail);
+    Promise.resolve(main(process.argv.slice(2))).then((code) => {
+      journal.end(code);
+      exitAfter(process.stdout, code);
+    }, fail);
   } catch (error) {
     fail(error);
   }

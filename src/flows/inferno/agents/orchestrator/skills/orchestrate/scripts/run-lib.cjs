@@ -337,28 +337,28 @@ function onPath(binary) {
   });
 }
 
-/** Run one shell command with its whole output in a log file, never in memory; `options.env` adds to its environment. */
+/** Run one shell command with its whole output in a log file, never in memory; `options.env` adds to its environment, `options.check` names it in the journal. */
 function runShell(command, cwd, logFile, options = {}) {
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const wrapped = options.wrap !== false && isHeavy(command) && onPath('claude-build');
   const handle = fs.openSync(logFile, 'a');
   // A duration is read on the monotonic clock, because a host that steps its wall clock back
   // gave a negative one, and a proof with negative seconds is refused as unreadable.
-  const started = performance.now();
+  const run = require('./run-journal.cjs').watch(options.check || command, logFile);
   const result = spawnSync(
     wrapped ? 'claude-build' : 'bash',
     wrapped ? ['--', 'bash', '-c', command] : ['-c', command],
     { cwd, stdio: ['ignore', handle, handle], ...(options.env ? { env: { ...process.env, ...options.env } } : {}) }
   );
   fs.closeSync(handle);
-  return {
+  return run.done({
     command,
     code: result.status === null ? 1 : result.status,
     signal: result.signal || null,
-    seconds: Math.round((performance.now() - started) / 1000),
+    seconds: Math.round((performance.now() - run.started) / 1000),
     log: logFile,
     wrapped,
-  };
+  });
 }
 
 function tail(file, count) {

@@ -15,6 +15,7 @@ const { sameTree, stateDir } = require('./run-state-dir.cjs');
 const processes = require('./run-processes.cjs');
 const { LANES } = require('./run-lane-config.cjs');
 const { RUNNER, RUNNER_PATH, gateStartCall } = require('./run-call.cjs');
+const { jobEnv } = require('./run-journal.cjs');
 
 /** The gate's files, or a lane's when `lane` names one; `run` is where a running lane names its own log. */
 function jobPaths(tree, lane) {
@@ -85,7 +86,7 @@ function detach(tree, args, paths, fields) {
   const out = fs.openSync(paths.result, 'w');
   const err = fs.openSync(paths.log, 'w');
   const child = spawn(process.execPath, [RUNNER_PATH, ...args], {
-    cwd: tree, detached: true, stdio: ['ignore', out, err],
+    cwd: tree, detached: true, stdio: ['ignore', out, err], env: jobEnv(paths),
   });
   fs.closeSync(out);
   fs.closeSync(err);

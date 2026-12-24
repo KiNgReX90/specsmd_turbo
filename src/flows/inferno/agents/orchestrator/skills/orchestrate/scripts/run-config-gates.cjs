@@ -5,7 +5,8 @@
  * a merge waits its turn in the slot across worktrees, `verification.ship_cleanup`, the host's
  * one shell command ship runs once a shipped worktree is gone, `verification.session`, the host
  * session the checks of one integrate or gate share (run-check-session.cjs), `verification.refused`,
- * the line the host's wrapper prints when it ran nothing (run-check-refused.cjs), `verification.run`
+ * the line the host's wrapper prints when it ran nothing (run-check-refused.cjs), `verification.waited`,
+ * the line it prints while it waits its turn (run-journal.cjs), `verification.run`
  * and `verification.wrapped`, the wrapper an item's own check runs through and the other spellings of
  * a check already wrapped (run-item-check.cjs, read as `mutate.run` is), and `review.outside`,
  * the globs whose folded changes keep the intent review current where the intent never touched the
@@ -51,6 +52,7 @@ function validateGates(config, file) {
   // Required here: run-check-session.cjs loads run-lib.cjs, which loads this file.
   require('./run-check-session.cjs').validateChecks(verification, file);
   validateRefused(verification, file);
+  require('./run-journal.cjs').validateWaited(verification, file);
   validateWrapper(verification, 'verification', file);
   validateBaseScoped(verification, file, inheritedScoped.has(config));
   const review = isMap(config.review) ? config.review : {};
@@ -83,6 +85,7 @@ function validateExternal(value, file) {
 function inheritGates(config, defaults) {
   const keys = [['verification', 'merge_slot'], ['verification', 'ship_cleanup'], ['verification', 'session'], ['verification', 'refused'],
     ['verification', 'refused_exit'],
+    ['verification', 'waited'],
     ['verification', 'base_scoped'],
     ['verification', 'run'], ['verification', 'wrapped'], ['review', 'outside'], ['review', 'external']];
   for (const [section, key] of keys) {

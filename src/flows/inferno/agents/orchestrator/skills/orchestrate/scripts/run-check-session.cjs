@@ -81,7 +81,7 @@ function checkSession(tree, config, dir) {
       const inner = reach(match, command);
       if (inner === null) return lib.runShell(command, cwd, log, options.wrap === false ? { wrap: false } : {});
       if (!opened) opened = open();
-      if (opened.code === 0) return lib.runShell(exported({ ...env, INFERNO_TEST: options.test === undefined ? inner : options.test }) + key.run, tree, log, { wrap: false });
+      if (opened.code === 0) return lib.runShell(exported({ ...env, INFERNO_TEST: options.test === undefined ? inner : options.test }) + key.run, tree, log, { wrap: false, check: command });
       fs.mkdirSync(path.dirname(log), { recursive: true });
       // The open's refusal line goes into the check's own log, where runCommand reads it as no verdict.
       const line = refusal(config, opened.code, opened.log, 0);

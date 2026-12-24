@@ -45,3 +45,9 @@ The orchestrator dispatches builders by complexity: medium/high → the strong t
 ## Per-project config
 
 Optional `.specs-inferno/config.yaml` carries worker model tiers (`strong` / `cheap`), the finalize verification gate, the delivery mode, and optional budget-halt / knowledge-base settings. First run shows the defaults in plain language and lets you confirm or adjust. See `agents/orchestrator/config.example.yaml` or run `/specsmd-inferno-config`. Every key is optional; without the file the flow runs on host/project defaults.
+
+## The runner's journal
+
+Every `run.cjs` call appends one JSON line to `<cache>/journal/<UTC day>.jsonl`, where `<cache>` is `$XDG_CACHE_HOME/specsmd-inferno/<project>` (default `~/.cache/specsmd-inferno/<project>`): the step and its arguments, the tree, branch and head, the exit, the time it took, a refusal's code, the call it printed to run next, and per check its start, end, seconds and log. A detached gate, lane or review record also writes when it started and when it ended. The folder sits outside every branch folder, so it stays when a ship cleanup removes the run's own logs.
+
+A line holds words a person typed, so a day file is readable by its user alone and no step prints it. A day file stops at 8 MB, and files older than 14 days go. `SPECSMD_INFERNO_JOURNAL=off` writes nothing, and `verification.waited` in the config adds the wait lines of a host's test wrapper to each check. No check and no proof reads the journal.
