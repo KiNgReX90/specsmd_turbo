@@ -202,7 +202,7 @@ function removeWorktree(primary, tree, branch, base, out, left, options, command
   left.shift();
   for (const args of deletes) lib.git(primary, args);
   left.shift();
-  out.push(...removeRecords(primary, tree, records));
+  out.push(...removeRecords(primary, tree, records, lib.readConfig(primary, options.config)));
   if (!command) {
     const folder = branchDir(primary, branch);
     if (fs.existsSync(folder)) out.push(`left ${folder}: set verification.ship_cleanup to remove it`);

@@ -24,6 +24,7 @@ const lib = require('./run-lib.cjs');
 const { hash, readJson } = require('./run-snapshot.cjs');
 const { isComplete } = require('./state-transition.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
+const { ledgerOnBases } = require('./run-base.cjs');
 
 /** A record's own file: a `current-` file beside it is a copy. */
 const RECORD = /^[a-f0-9]{64}\.json$/;
@@ -110,12 +111,13 @@ function whyKept(folder, records, { closed, naming }) {
 
 /**
  * Remove `folder`, the dispatch folder of `tree`, which ship or teardown just removed, and say so, or say
- * why it stays. Nothing here throws: the ship already stands.
+ * why it stays. An intent on a base the primary checkout does not stand on is closed in that base's ledger
+ * alone, so each is read there; `config` is the one the step runs with. Nothing here throws: the ship already stands.
  */
-function removeRecords(root, tree, folder) {
+function removeRecords(root, tree, folder, config = null) {
   try {
     if (!fs.existsSync(folder)) return [];
-    const why = whyKept(folder, recordsIn(folder), context(root, lib.readLedger(root)));
+    const why = whyKept(folder, recordsIn(folder), context(root, ledgerOnBases(root, config || lib.readConfig(root))));
     if (why) return [`left ${folder}, the dispatch records of ${tree}: ${why}`];
     fs.rmSync(folder, { recursive: true, force: true });
     return [`removed ${folder}, the dispatch records of ${tree}`];

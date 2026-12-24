@@ -7,6 +7,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 const { STATE, closed, git, opened, repo, run, write } = require("./run-fixture.cjs");
+const { dispatchDirectory } = require("./run-snapshot.cjs");
 
 const shown = (result) => result.out + result.err;
 const at = (fixture, ref) => git(fixture.root, ["rev-parse", ref]).trim();
@@ -58,6 +59,22 @@ test("ship of an intent based on release merges into origin's release and leaves
   assert.equal(git(fixture.root, ["worktree", "list"]).trim().split("\n").length, 1, "the tree of the merge is gone too");
   assert.deepEqual(JSON.parse(run(fixture, ["select", "--json"]).out).claimable.map((entry) => entry.id), ["beta"],
     "main's ledger lists alpha pending, and the base it shipped into does not");
+});
+
+test("ship of an intent on another base removes its dispatch records, which only that base's ledger calls closed", () => {
+  const fixture = releaseLine();
+  const { tree } = opened(fixture);
+  const log = run(fixture, ["dispatch-log", "alpha", "--item", "a-one", "--tier", "strong", "--agent", "builder", "--dispatch-id", "d-1"], { cwd: tree });
+  assert.equal(log.code, 0, shown(log));
+  const folder = path.join(fixture.cache, "specsmd-inferno", path.basename(fixture.root), "dispatch", path.basename(dispatchDirectory(tree)));
+  assert.equal(fs.existsSync(folder), true);
+  gated(fixture);
+
+  const result = run(fixture, ["ship", "alpha", "--tree", tree]);
+
+  assert.equal(result.code, 0, shown(result));
+  assert.ok(result.out.includes(`removed ${folder}, the dispatch records of ${tree}`), result.out);
+  assert.equal(fs.existsSync(folder), false);
 });
 
 test("a ship whose push origin refuses merged nothing, and the same call ships it later", () => {
