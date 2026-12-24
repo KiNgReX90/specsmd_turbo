@@ -3,8 +3,10 @@
 // What keeps a sibling's `Item:` trailer honest is the item's review. Once verify-item read a
 // sibling's commit to a file both items own (run-sibling.test.cjs), the item's review is owed
 // over a range that holds that commit, and integrate refuses with ITEM_REVIEW_OWED until that
-// review is on record: from a first review on record with every verdict the flow has. A minor
-// fix never settles over another item's commit, which no reviewer of this item read.
+// review is on record: from a first review on record with every verdict the flow has. A fix
+// review's findings go to the item's builder first, since a sibling's commit answers none of them,
+// and the review after that correction reads both. A minor fix never settles over another item's
+// commit, which no reviewer of this item read.
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
@@ -78,12 +80,30 @@ function siblingLands(host, extra = []) {
 /** The lines an item commit carries beside its Item line: the builder's cases and a host's co-author. */
 const BESIDE = ["Cases: TC-1", "Co-Authored-By: A Builder <builder@example.test>"];
 
+/** verify-item reads the sibling's commit and says whose review is owed for it. */
+const siblingRead = (host) => assert.match(verified(host).out,
+  /^docs\/b\.md: commit [0-9a-f]+ of a-two changed it after the accepted dispatch of a-one, .* is owed for /m);
+
 /**
- * The sibling's commit read by verify-item owes a-one's review over a range from the commit the
- * review read that holds the sibling's commit, integrate refuses until it is on record, and lands once it is.
+ * The sibling's commit read by verify-item, a-one's fix review prints its findings again and lands
+ * nothing, and a-one's builder corrects them on top of the sibling's commit.
+ */
+function correctedOver(host) {
+  siblingRead(host);
+  const open = host.at("review", "--item", "a-one");
+  assert.equal(open.code, 2, open.out + open.err);
+  assert.match(open.out, /^review a-one fix, read at [0-9a-f]+: no correction of its findings since\nFINDING /m);
+  assert.match(host.at("integrate", "--item", "a-one").err, /ERROR \[ITEM_REVIEW_OWED\]/);
+  turn(host, "a-one", { "src/a.ts": "export const count = 1; // built\n" });
+  verified(host);
+  land(host, "a-one", ["src/a.ts"]);
+}
+
+/**
+ * a-one's review is owed over a range from the commit the review read that holds the sibling's
+ * commit, integrate refuses until it is on record, and lands once it is.
  */
 function owedUntilReviewed(host, sibling, reason) {
-  assert.match(verified(host).out, /^docs\/b\.md: commit [0-9a-f]+ of a-two changed it after the accepted dispatch of a-one, .* is owed for /m);
   const owed = host.at("review", "--item", "a-one", "--json");
   assert.equal(owed.code, 3, owed.out + owed.err);
   const payload = JSON.parse(owed.out);
@@ -106,17 +126,22 @@ function owedUntilReviewed(host, sibling, reason) {
 
 test("a clean review on record is owed again over the sibling's commit, and integrate waits for it", () => {
   const host = reviewed(CLEAN, 0);
-  owedUntilReviewed(host, siblingLands(host), /^the item changed since the last review$/);
+  const sibling = siblingLands(host);
+  siblingRead(host);
+  owedUntilReviewed(host, sibling, /^the item changed since the last review$/);
 });
 
-test("a serious fix review on record is owed again over the sibling's commit, and integrate waits for it", () => {
+test("a serious fix review on record prints its findings over the sibling's commit, and the review after their correction reads both", () => {
   const host = reviewed(fix("major"), 2);
-  owedUntilReviewed(host, siblingLands(host), /^the item changed since the last review$/);
+  const sibling = siblingLands(host);
+  correctedOver(host);
+  owedUntilReviewed(host, sibling, /^the item changed since the last review$/);
 });
 
 test("a minor fix review on record never settles over the sibling's commit: its review is owed, and integrate waits for it", () => {
   const host = reviewed(fix("minor"), 2);
   const sibling = siblingLands(host);
+  correctedOver(host);
   owedUntilReviewed(host, sibling, new RegExp(`^commit ${sibling.slice(0, 7)}[0-9a-f]* of a-two changed a file the review lists, and a settle takes only the warm builder's correction$`));
 });
 
@@ -129,7 +154,9 @@ test("a settled review on record is owed again over the sibling's commit, and in
   const settled = host.at("review", "--item", "a-one");
   assert.equal(settled.code, 0, settled.out + settled.err);
   assert.match(settled.out, /^review a-one settled at /m);
-  owedUntilReviewed(host, siblingLands(host), /^a file the settled review lists changed since it settled$/);
+  const sibling = siblingLands(host);
+  siblingRead(host);
+  owedUntilReviewed(host, sibling, /^a file the settled review lists changed since it settled$/);
 });
 
 test("a sibling's commit to its own files only leaves a minor fix to settle", () => {
@@ -173,6 +200,7 @@ test("a minor fix whose correction touches a file named with a leading dash sett
 test("a sibling's commit naming another item beside its Cases and co-author lines still owes the minor fix a review", () => {
   const host = reviewed(fix("minor"), 2);
   const sibling = siblingLands(host, BESIDE);
+  correctedOver(host);
   owedUntilReviewed(host, sibling, new RegExp(`^commit ${sibling.slice(0, 7)}[0-9a-f]* of a-two changed a file the review lists, and a settle takes only the warm builder's correction$`));
 });
 

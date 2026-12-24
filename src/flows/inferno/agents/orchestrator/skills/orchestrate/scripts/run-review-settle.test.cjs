@@ -12,7 +12,8 @@ const { CAUGHT_ONE, INTENT_REVIEW, itemReview, mutantRepo } = require("./run-rev
 // A fix review whose findings are all minor is no miss. The warm builder corrects, verify-item
 // proves the correction, and when every path of the item changed since that review is a file
 // the review lists, `review --item` records `settled` at HEAD and prints the integrate call:
-// no second review. A correction that touches any other file of the item owes a delta review,
+// no second review. A file a finding names counts as listed (run-review-answer.test.cjs). A
+// correction that touches any other file of the item owes a delta review,
 // and a settled item whose listed files change again owes one too. The intent review is told
 // which corrections no item review re-read.
 
@@ -221,7 +222,7 @@ test("a settled item whose listed file changes again is owed a delta review from
   write(host.tree, "src/a2.test.ts", "// a test of the later change\n");
   git(host.tree, ["add", "-A"]);
   git(host.tree, ["commit", "-qm", "a test beside it"]);
-  assert.equal(host.review().code, 0, "a file of the item the review does not list leaves it settled, as it leaves a clean one");
+  assert.equal(host.review().code, 3, "a file of the item the review does not list owes the delta, as it does after a clean one");
   // The later change the way the flow makes one: a builder's turn, then verify-item, then the commit.
   corrected(host, { "src/a.ts": "export const count = 3; // later\n" }, { past: true });
 

@@ -81,6 +81,20 @@ test("review-item writes the verdict, the hash, the commit, the tier and the cou
   assert.match(fs.readFileSync(file, "utf8"), /# load-bearing comment/);
 });
 
+test("review-item counts no miss for a fix nobody tried since the last one, and weighs its findings as they are", () => {
+  const { file } = sandbox();
+  review(file);
+  assert.equal(review(file, { untried: true }).misses, 1);
+  // A finding nobody tried is no repeat; what a later round found keeps its own weight.
+  reviewFile(file, findingOf("major", "    repeat: true\n"));
+  assert.deepEqual([review(file, { untried: true })].map(({ misses, weight }) => [misses, weight]), [[1, "serious"]]);
+  reviewFile(file, findingOf("minor", "    repeat: true\n"));
+  assert.equal(review(file, { untried: true }).weight, "minor");
+  // One the oracle was sent for already stays a repeat.
+  assert.deepEqual([review(file)].map(({ misses, weight }) => [misses, weight]), [[1, "repeat"]]);
+  assert.equal(review(file, { untried: true }).weight, "repeat");
+});
+
 test("review-item counts misses per item and never starts over when the tier changes", () => {
   const { file } = sandbox();
   review(file);

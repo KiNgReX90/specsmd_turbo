@@ -379,6 +379,7 @@ function dispatchLog(intentId, options) {
     dispatch_id: options.dispatch_id || crypto.randomUUID(),
     editable,
     owns,
+    tier,
   });
   const log = path.join(lib.cacheDir(root), 'dispatch', `${intentId}.log`);
   const batch = options.batch || (items.length > 1 ? items.join(',') : '');

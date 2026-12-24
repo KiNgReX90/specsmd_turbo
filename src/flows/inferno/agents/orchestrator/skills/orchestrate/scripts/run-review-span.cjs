@@ -9,8 +9,9 @@
  * in the spec, so a reader of the spec alone would leave a granted file unread. The paths of a
  * correction round are the item's files and the files the last review listed that changed since
  * the review on record; the same set decides whether a fix review is owed again and whether a
- * minor correction stayed inside the listed files. A path of the ledger is never among them: the
- * proof leaves it out and the review binds none (run-review-file.cjs).
+ * minor correction stayed inside the listed files. A path of the ledger is never among them, since
+ * the proof leaves it out and the review binds none (run-review-file.cjs), but for the brief or an
+ * item spec of the intent a finding names: the commit that changes it is that finding's correction.
  *
  * The set is read from the dispatch records, not from the item's proof: the step decides whether a
  * review is owed before it asks for a proof, a fix that lands without a verify-item behind it
@@ -23,6 +24,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { grantedPaths } = require('./run-grant.cjs');
+const { planFile } = require('./run-review-delta.cjs');
 
 const { RunError } = lib;
 
@@ -82,14 +84,15 @@ function dispatchClaims(tree, intentId, itemId) {
 const itemFiles = (context) => [...new Set([...(context.editable || []), ...(context.claimed || [])])];
 
 /**
- * The files changed from `from` to HEAD that a correction round reads: those of the item and
- * those `listed`, the files the last review lists, never one of the ledger. A move names both of
- * its paths, so one that takes an owned file away is a change of the item too.
+ * The files changed from `from` to `to` that a correction round reads: those of the item and those
+ * `listed`, the files the last review lists and its findings name (listedIn in run-review-delta.cjs),
+ * of the ledger only a listed brief or item spec. A move names both of its paths, so one that takes
+ * an owned file away is a change of the item too.
  */
-function changedSince(tree, context, from, listed) {
+function changedSince(tree, context, from, listed, to = 'HEAD') {
   const owned = itemFiles(context);
-  return lib.gitLines(tree, ['diff', '--name-only', '--no-renames', `${from}..HEAD`], { tolerate: true })
-    .filter((file) => !inLedger(file) && (lib.ownedBy(file, owned) || listed.includes(file)));
+  return lib.gitLines(tree, ['diff', '--name-only', '--no-renames', `${from}..${to}`], { tolerate: true })
+    .filter((file) => (inLedger(file) ? listed.includes(file) && planFile(context.rel, file) : lib.ownedBy(file, owned) || listed.includes(file)));
 }
 
 /** The most paths a range line lists itself. */
@@ -153,4 +156,8 @@ function goneLine(gone) {
   return [`  gone ${gone.join(' ')}: the range deleted ${it}, so read the removal in the range and leave ${it} out of files`];
 }
 
-module.exports = { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, readsNone, splitGone };
+module.exports = {
+  changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, readsNone, splitGone,
+  attempts,
+  specOwned,
+};
