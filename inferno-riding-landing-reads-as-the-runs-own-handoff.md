@@ -48,7 +48,7 @@ None on record. The session found `--base` at once: its correction was committed
 
 **What must not change.** A merge of any other branch stays the run's own change: `S/run-attribution-rewritten.test.cjs:91` and `:124`, `S/run-review-fold.test.cjs:200`.
 
-**Tried on 2026-12-24** on Alpha. Of the seven cases of the new `S/run-landing.test.cjs`, five are red without the change, and all seven are green with it. The 28 test files around folds, attribution, siblings, item and intent reviews, cases, integrate and the gate pass with it, 312 tests. On the host's real branch `foldRanges` finds the landing as its own range, in 87 ms where it took 61 ms.
+**Tried on 2026-12-24** on Alpha. Of the seven cases of the new `S/run-landing.test.cjs`, five are red without the change, and all seven are green with it. The 28 test files around folds, attribution, siblings, item and intent reviews, cases, integrate and the gate pass with it, 312 tests. So do all the flow's unit tests in `src/__tests__/unit/inferno`, the whole script suite among them: 333 tests, none red. On the host's real branch `foldRanges` finds the landing as its own range, in 87 ms where it took 61 ms.
 
 **Does any check run on less.** No. The case check runs on more.
 
