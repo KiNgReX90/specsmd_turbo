@@ -118,6 +118,17 @@ test('dispatch-log records the baseline and accept-dispatch checks the result ag
   assert.deepEqual(verifyDispatch(f.tree, record, ['src/**']).outside, []);
 });
 
+test('a path of the ledger stays among what a builder reported and out of what its dispatch claims, now and when a correction carries it', (t) => {
+  const f = fixture(t); const proof = require('./run-dispatch.cjs');
+  const spec = '.specs-inferno/intents/demo/work-items/a.md';
+  begin(f, 'a', ['src/a.ts']); f.write('src/a.ts', 'new'); f.write(spec, 'amended by the builder');
+  const first = accept(f, 'a', ['src/a.ts', spec]);
+  assert.deepEqual(first.completion, { filesModified: ['src/a.ts'], carried: [], reported: [spec, 'src/a.ts'] });
+  assert.equal(proof.acceptDispatch(f.tree, { dispatch_id: first.dispatchId, changed_paths: [spec, 'src/a.ts'] }).phase, 'accepted');
+  proof.recordDispatch(f.tree, { intent: 'alpha', item: 'a', dispatch_id: 'fix', editable: ['src/a.ts'] }); f.write('src/a.ts', 'fixed');
+  assert.deepEqual(accept(f, 'fix', ['src/a.ts', spec]).completion, { filesModified: ['src/a.ts'], carried: [], reported: [spec, 'src/a.ts'] });
+});
+
 test('a record rewritten without the key is refused by its signature', (t) => {
   const f = fixture(t); const proof = require('./run-dispatch.cjs');
   begin(f, 'a', ['src/a.ts']); f.write('src/a.ts', 'new'); f.write('src/b.ts', 'escaped');

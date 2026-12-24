@@ -16,11 +16,13 @@
  * and before the next began, ran after the item: its change is its own. A dispatch over several
  * completed items keeps their histories apart: a peer beside one of them overlaps only at a path
  * that one claims or owns, and beside the batch's own attempt at every path the batch claims or owns.
+ *
+ * A path of the ledger is no item's: whoever reported one answers for nothing with it here.
  */
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { acceptDispatchCall, chainDispatchCall, verifyItemCall } = require('./run-call.cjs');
+const { overlapRefusal, strayRefusal } = require('./run-peer-refusals.cjs');
 
 function seqOf(snapshot) {
   if (!snapshot || !Number.isInteger(snapshot.seq)) {
@@ -42,17 +44,6 @@ function firstShared(left, right, tree) {
 /** Whether any entry of one frozen ownership list can name a file an entry of the other names. */
 function ownershipOverlaps(left, right, tree) {
   return firstShared(left, right, tree) !== null;
-}
-
-/**
- * The one dispatch-log that builds the items `mine` of a dispatch, whose first baseline is `first`
- * on the tree's sequence, and the items of `other` as one chain, the one whose first baseline came
- * first leading. The refusals of grant, verify-item and dispatch-log all print it, so they never drift.
- */
-function joinCall(tree, intent, mine, first, other) {
-  const theirs = dispatch.itemsOf(other);
-  const ahead = first <= dispatch.effective(tree, other).before.seq;
-  return chainDispatchCall(tree, intent, ahead ? [...mine, ...theirs] : [...theirs, ...mine]);
 }
 
 /** Each attempt of a lineage by the id of the attempt it superseded. */
@@ -136,75 +127,60 @@ function claimsOf(members) {
   return claims;
 }
 
-/** The attempt `id` names and every attempt behind it. */
-function behind(byId, id) {
-  const found = new Set();
-  const queue = [byId.get(id)];
-  while (queue.length > 0) {
-    const member = queue.shift();
-    if (!member || found.has(member)) continue;
-    found.add(member);
-    queue.push(...(member.previous || []).map((prior) => byId.get(prior)));
+/** The attempt `head` and the attempts it continues one by one, down to the first that supersedes none or more than one. */
+function segment(byId, head) {
+  const found = [];
+  for (let entry = head; entry && !found.includes(entry); entry = byId.get(entry.previous[0])) {
+    found.push(entry);
+    if ((entry.previous || []).length !== 1) break;
   }
-  return [...found];
+  return found;
 }
 
 /**
- * The histories a dispatch over several completed items joins, kept apart. The trunk is the
- * record and the attempts it continues one by one, down to the first that supersedes more than
- * one: every path the trunk claims and every path the items own are its own. Each record that one
- * superseded heads a branch, which holds what its attempts claim and what its items own, and
- * runs across its own attempts and the trunk's, since the batch's attempt counts for every item.
- * A peer overlaps at a path only beside the attempts of a history that holds it. Null for one
- * history, which is read whole as before.
+ * The histories a dispatch over several completed items joins, kept apart at every join. The
+ * trunk is the record's segment: every path it claims and every path the items own are its own.
+ * Each record a join superseded heads a branch, its segment, which holds what its attempts claim
+ * and what its items own, and runs across its own attempts and every attempt after it up to the
+ * record, since a batch's attempt counts for every item it covers. A branch that ends in a join
+ * is split there the same way. A peer overlaps at a path only beside the attempts of a history
+ * that holds it. Null for one history, which is read whole as before.
  */
 function histories(tree, own, editable) {
   const byId = new Map(own.members.map((member) => [member.dispatchId, member]));
   const next = successors(own.members);
-  const trunk = [];
-  for (let entry = own.record; entry && !trunk.includes(entry); entry = byId.get(entry.previous[0])) {
-    trunk.push(entry);
-    if ((entry.previous || []).length !== 1) break;
-  }
+  const trunk = segment(byId, own.record);
   const split = trunk[trunk.length - 1];
   if (!split || (split.previous || []).length < 2) return null;
   const owned = (file) => lib.ownedBy(file, editable, tree);
   const along = trunk.map((member) => span(member, next));
   const claimed = claimsOf(trunk);
   const lines = [{ attempts: along, holds: (file) => claimed.has(file) || owned(file) }];
-  for (const id of split.previous) {
-    const branch = behind(byId, id);
-    const claims = claimsOf(branch);
-    const ownedHere = (file) => owned(file) && branch.some((member) => lib.ownedBy(file, member.assignment.ownership.editable, tree));
-    lines.push({ attempts: [...along, ...branch.map((member) => span(member, next))], holds: (file) => claims.has(file) || ownedHere(file) });
+  const joins = [[split, along]];
+  while (joins.length > 0) {
+    const [join, after] = joins.shift();
+    for (const id of join.previous) {
+      const branch = segment(byId, byId.get(id));
+      const claims = claimsOf(branch);
+      const ownedHere = (file) => owned(file) && branch.some((member) => lib.ownedBy(file, member.assignment.ownership.editable, tree));
+      const attempts = [...after, ...branch.map((member) => span(member, next))];
+      lines.push({ attempts, holds: (file) => claims.has(file) || ownedHere(file) });
+      const end = branch[branch.length - 1];
+      if (end && (end.previous || []).length > 1) joins.push([end, attempts]);
+    }
   }
   return lines;
 }
 
-/** Which attempt of a lineage a run was, when it is not the lineage's current record, and its stretch of the tree's sequence. */
-function attemptOf({ peer, member, start, end }) {
-  const attempt = member.dispatchId === peer.dispatchId ? '' : `its attempt ${member.dispatchId}, `;
-  return `(${attempt}seq ${start} to ${end})`;
-}
-
 /**
  * A peer's change must lie inside its own ownership, and outside this item's when it ran beside the
- * item, but where `excused` reads it as a sibling's run after the item (run-attribute.cjs). `own` is
- * the item's history: its record names the items the refusal's join call puts beside the peer's.
+ * item, but where `excused` reads it as a sibling's run after the item or one integrated before the
+ * item took the path (run-attribute.cjs). `own` is the item's history. One outside the peer's own
+ * ownership joins `strays`, refused once the whole timeline is read, so that refusal names them all.
  */
-function checkPeerChange(tree, own, run, file, excused) {
-  const { peer } = run;
-  if (!lib.ownedBy(file, peer.assignment.ownership.editable, tree)) {
-    throw dispatch.refuse(`dispatch ${peer.dispatchId} for ${dispatch.itemsOf(peer).join(', ')} claims ${file} outside its ` +
-      'ownership: review that item first, its verify-item names the file');
-  }
-  if (run.overlaps(file) && !excused(run, file)) {
-    const mine = dispatch.itemsOf(own.record);
-    throw dispatch.refuse(`dispatch ownership overlaps at ${file} with dispatch ${peer.dispatchId}: one dispatch-log over the items ` +
-      'of both joins the two histories, so the items are one chain from then on. ' +
-      `Run ${joinCall(tree, own.record.assignment.intent, mine, own.before.seq, peer)}; then, with the dispatch_id it prints, ` +
-      `${acceptDispatchCall(tree, '<dispatch_id>', '[]')}; then ${verifyItemCall(tree, mine)}`);
-  }
+function checkPeerChange(tree, own, run, file, excused, strays) {
+  if (!lib.ownedBy(file, run.peer.assignment.ownership.editable, tree)) strays.push({ run, file });
+  else if (run.overlaps(file) && !excused(run, file)) throw overlapRefusal(tree, own, run, file);
 }
 
 /**
@@ -261,11 +237,12 @@ function runAt(runs, before, after, file, claimed, excused) {
  * The paths that nobody's changes since the item's first baseline leave on other bytes. `now`
  * is the tree as verify-item reads it, and `folded` tells whether a fold of the base made a change.
  * `peers` are accepted records, `open` the records still running beside the item, and `excused`
- * the overlaps a sibling's commit explains (run-attribute.cjs).
+ * the overlaps a sibling's commit explains (run-attribute.cjs). A path of the ledger is skipped.
  */
 function unexplainedChanges(tree, own, editable, peers, now, folded, open, excused) {
   const { runs, timeline } = layout(tree, own, peers, open, now, editable);
   const flagged = new Set();
+  const strays = [];
   const stretches = new Map();
   const close = (file) => {
     const stretch = stretches.get(file);
@@ -275,13 +252,14 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
   for (let index = 1; index < timeline.length; index += 1) {
     const [before, after] = [timeline[index - 1], timeline[index]];
     for (const file of dispatch.snapshotDelta(before, after, true)) {
+      if (lib.inLedger(file)) continue;
       const claimed = own.claimed.includes(file);
       if (!claimed && folded(before, after, file)) {
         close(file);
         continue;
       }
       const run = runAt(runs, before, after, file, claimed, excused);
-      if (run) checkPeerChange(tree, own, run, file, excused);
+      if (run) checkPeerChange(tree, own, run, file, excused, strays);
       if (run || claimed) {
         close(file);
         continue;
@@ -291,6 +269,7 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
       stretches.set(file, stretch);
     }
   }
+  if (strays.length > 0) throw strayRefusal(tree, own, strays);
   for (const file of [...stretches.keys()]) close(file);
   return flagged;
 }
@@ -315,4 +294,4 @@ function besideAt(tree, own, file, peers, open, now, excused) {
   return null;
 }
 
-module.exports = { attemptOf, besideAt, firstShared, joinCall, ownershipOverlaps, unexplainedChanges };
+module.exports = { besideAt, firstShared, ownershipOverlaps, unexplainedChanges };

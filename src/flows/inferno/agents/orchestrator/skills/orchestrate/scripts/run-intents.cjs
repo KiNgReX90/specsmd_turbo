@@ -27,7 +27,7 @@ const { ownership } = require('./run-owner.cjs');
 const { resolveBudget } = require('./run-budget.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
-const { refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
+const { builderOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -341,17 +341,19 @@ function worktree(intentId, options) {
  * they are a record of one run's dispatches, never work anyone builds from.
  */
 function dispatchLog(intentId, options) {
+  const { tier, agent } = builderOf(options);
   // An oracle ask is graded, routed and logged, and takes no baseline: an oracle edits nothing.
   if (isOracleDispatch(options)) return dispatchOracle(intentId, options);
   const requested = options.items ? String(options.items).split(',').map((id) => id.trim()).filter(Boolean) : [options.item].filter(Boolean);
-  if (requested.length === 0 || !options.tier || !options.agent) {
-    throw new RunError('dispatch-log requires --item (or --items a,b for a chain one builder builds), --tier and --agent', 'BAD_ARGS', 1);
+  if (requested.length === 0 || !tier || !agent) {
+    throw new RunError('dispatch-log requires --item (or --items a,b for a chain one builder builds), --tier and --agent, or --no-builder', 'BAD_ARGS', 1);
   }
   const root = lib.primaryRoot(options.cwd);
   const tree = options.tree || lib.repoRoot(options.cwd);
   // A correction of one item of a chain is logged for the whole chain its current record covers.
   const { items, takenIn, editable } = scope(tree, intentId, requested);
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
+  if (options.no_builder) refuseNoBuilder(tree, intentId, items, editable);
   refuseOverlap(tree, intentId, items, editable);
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
   const standards = standardsFor(tree, editable, { config: options.config }).map((file) => `standards ${file}`);
@@ -364,7 +366,7 @@ function dispatchLog(intentId, options) {
   const log = path.join(lib.cacheDir(root), 'dispatch', `${intentId}.log`);
   const batch = options.batch || (items.length > 1 ? items.join(',') : '');
   // The seventh field, the dispatch id, tells this runner's line from the six of the runner before signed records.
-  const lines = items.map((id) => [new Date().toISOString(), intentId, id, options.tier, options.agent, batch, record.dispatchId].join('\t'));
+  const lines = items.map((id) => [new Date().toISOString(), intentId, id, tier, agent, batch, record.dispatchId].join('\t'));
   fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.appendFileSync(log, `${lines.join('\n')}\n`, 'utf8');
   const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch owns its files too`);

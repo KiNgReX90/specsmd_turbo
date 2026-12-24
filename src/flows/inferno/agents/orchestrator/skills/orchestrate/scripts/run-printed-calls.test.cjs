@@ -253,6 +253,11 @@ test("each call builder prints its exact line from its own flags, the site's dec
     ],
     chainDispatchCall: [
       [["/w", "beta", ["b-one", "b-two"]], `run.cjs dispatch-log beta --items b-one,b-two --tier <tier> --agent <agent> --tree /w --config ${CODEX}`],
+      [["/w", "beta", ["b-one", "b-two"], false], `run.cjs dispatch-log beta --items b-one,b-two --no-builder --tree /w --config ${CODEX}`],
+    ],
+    grantCall: [
+      [["/w", "d-1", "src/a.ts"], `run.cjs grant d-1 --path src/a.ts --tree /w${tail}`],
+      [["/w", "d-1", "src/it's $a.ts"], `run.cjs grant d-1 --path 'src/it'\\''s $a.ts' --tree /w${tail}`],
     ],
     acceptDispatchCall: [
       [["/w", "d-1", "[]"], `run.cjs accept-dispatch d-1 --changed-paths '[]' --tree /w${tail}`],
