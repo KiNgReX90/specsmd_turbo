@@ -10,7 +10,8 @@
  * mutant there costs a full install or compile. That is safe only on a clean tree, so a dirty
  * one is refused. The restore runs in a finally, a signal is held until it has run, and a run
  * killed outright leaves a journal that the next call restores from before it starts
- * (run-mutate-journal.cjs). A red run counts as caught only when the test ran and its summary
+ * (run-mutate-journal.cjs). The test runs once before the line is broken: red on the tree as it is, it
+ * proves nothing, and the mutant is not written. A red run counts as caught only when the test ran and its summary
  * reports a failure: a build that failed, a file that does not parse, a killed run and a red run
  * with no failing test summary read no verdict (run-mutate-verdict.cjs). A mutant in a file the
  * host seals is resealed before the test, and the seal is put back after (run-mutate-seal.cjs).
@@ -28,6 +29,7 @@ const { runHere } = require('./run-mutate-oom.cjs');
 const seals = require('./run-mutate-seal.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
+const { redThere } = require('./run-mutate-check.cjs');
 
 const { RunError } = lib;
 const { afterRecovery, recoverInterrupted, sha } = journals;
@@ -78,24 +80,31 @@ function single(options) {
   };
   ctx.save();
   const release = journals.holdSignals();
+  const test = (log) => (host.run ? lib.runShell : runHere)(commandOf(host, tree, options.test), tree, log, { wrap: !host.run });
   let run = null;
+  let green = false;
   let unsealed = null;
   let failed = [];
   try {
-    fs.writeFileSync(abs, mutant);
-    unsealed = seals.reseal(ctx, sealed, [rel], 'mutant');
-    if (!unsealed) run = (host.run ? lib.runShell : runHere)(commandOf(host, tree, options.test), tree, path.join(path.dirname(journal), `${logs}.log`), { wrap: !host.run });
+    // First on the tree as it is, under the journal that keeps any other mutate out: not green there, no mutant is written.
+    run = test(ctx.log('asis'));
+    green = run.code === 0 && !run.signal;
+    if (green) {
+      fs.writeFileSync(abs, mutant);
+      unsealed = seals.reseal(ctx, sealed, [rel], 'mutant');
+      run = unsealed ? null : test(path.join(path.dirname(journal), `${logs}.log`));
+    }
   } finally {
     failed = [journals.restore(tree, rel, abs, original), ...seals.unseal(ctx)].filter(Boolean);
     if (failed.length === 0) fs.rmSync(journal, { force: true });
     release();
   }
   if (failed.length > 0) return { exit: 2, payload: { restored: false, file: rel, line: n, failed }, out: [...out, ...failed] };
-  return settle(outcome(out, options, { rel, abs, n, checks: host.checks, config }, unsealed, run), leftBehind(tree, before));
+  return settle(outcome(out, options, { rel, abs, n, checks: host.checks, config, asIs: !green }, unsealed, run), leftBehind(tree, before));
 }
 
 /** The verdict of a mutant whose files are all back: no verdict, or caught yes or no. */
-function outcome(out, options, { rel, abs, n, checks, config }, unsealed, run) {
+function outcome(out, options, { rel, abs, n, checks, config, asIs = false }, unsealed, run) {
   const at = `${rel}:${n}`;
   if (unsealed) {
     return {
@@ -109,7 +118,8 @@ function outcome(out, options, { rel, abs, n, checks, config }, unsealed, run) {
     const how = run ? `ended on ${run.signal}` : 'never ran';
     return { exit: 2, payload: { file: rel, line: n, signal: run && run.signal }, out: [...out, `the test ${how}, so there is no verdict; ${at} is restored`] };
   }
-  const verdict = verdictOf(run, readLog(run.log), abs, { rel, test: options.test, checks, config });
+  const read = verdictOf(run, readLog(run.log), abs, { rel, test: options.test, checks, config });
+  const verdict = asIs && read.caught ? { caught: null, why: redThere(run) } : read;
   const said = verdict.caught === null ? `no verdict: ${verdict.why}` : `caught ${verdict.caught ? 'yes' : 'no'}`;
   return {
     // A killed or refused run is the machine's failure, not the mutant's; a build that failed is the mutant's.

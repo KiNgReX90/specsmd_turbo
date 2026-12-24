@@ -42,6 +42,7 @@ test("three mutants with three test commands open one session and close one, and
   assert.equal(result.payload.sessions, 1);
   assert.deepEqual(calls(f, "run").map((run) => run.test), [checks("alpha = 1"), checks("beta = 2"), checks("alpha = 1", "beta = 2")]);
   assert.deepEqual(calls(f, "run").map((run) => run.held["src/m.txt"]), HELD, "each run holds its own mutant alone");
+  assert.deepEqual(calls(f, "run", true).map((run) => run.held["src/m.txt"]), [LINES, LINES, LINES], "each test once on the copy as it is");
   const session = calls(f, "open")[0].session;
   assert.ok(calls(f).every((call) => call.session === session), "every call names the one session");
   const human = sessionBatch(f, THREE, { config: outsideConfig(f, CONFIG) });
@@ -126,7 +127,7 @@ test("a send of the shared build into the session that fails leaves its entries 
     assert.match(row.why, /^the send of src\/lib\.rs into the session failed \(exit 3 -> \S+\.log\)$/);
   }
   assert.deepEqual(rows.slice(2).map((e) => [e.form, e.caught]), [["session", true], ["classic", true]], "the send back made the copy whole");
-  assert.equal(result.payload.builds, 1, "the reader's own build, not the shared one no test ran");
+  assert.equal(result.payload.builds, 2, "the reader's own two, on the tree as it is and on its mutant, not the shared one no test ran");
   assert.deepEqual(calls(f, "send").map((send) => send.file), ["src/lib.rs", "src/lib.rs", "src/lib.rs", "src/lib.rs", "src/m.txt", "src/m.txt"],
     "the build in and back, then the reader on its own build, then the other entry");
   assert.deepEqual([count(f, "open"), count(f, "close")], [1, 1]);

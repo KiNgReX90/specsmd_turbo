@@ -134,8 +134,9 @@ test("a real cargo batch shares its build across the switches and gives honest v
   ]);
   assert.equal(by.AC4.why, "did not build");
   assert.match(by.AC7.own, /attribute/);
-  // Two control rounds (the first refused AC4's switch), then AC4 and AC7 on their own.
-  assert.equal(payload.builds, 4);
+  // Two control rounds (the first refused AC4's switch), then AC4 on the tree as it is and on its own, and AC7 on its own:
+  // the control run proved its test.
+  assert.equal(payload.builds, 5);
   for (const name of ["AC1", "AC2", "AC3", "AC5", "AC6"]) {
     assert.doesNotMatch(fs.readFileSync(by[name].log, "utf8"), /^\s*Compiling fixture/m, `${name} rebuilt`);
   }

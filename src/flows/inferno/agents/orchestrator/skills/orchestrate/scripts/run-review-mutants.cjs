@@ -105,8 +105,19 @@ function carriedPins(tree, rel, doc, owner, out) {
 /** Whether `why` is a reason run-mutate-verdict.cjs or run-mutate-check.cjs gives a run that a kill or its time limit ended. */
 const endedByMachine = (why) => /^killed\b|\bas a killed test file does\b|^the unmutated run of the check was killed\b/.test(why || '');
 
-/** A survivor leaves a record by a catch or with its line, never by a rerun the machine ended or the host never started. */
+/** Whether `why` is the reason run-mutate-check.cjs gives a test or a check that is red before any mistake. */
+const redAlready = (why) => /^the (?:test|check) is red on the tree as it is\b/.test(why || '');
+
+/**
+ * A survivor leaves a record by a catch or with its line, never by a rerun the machine ended, the host never
+ * started, or a test that is red on the tree as it is held back.
+ */
 function refuseLost(survived) {
+  const red = survived.find((entry) => entry.caught === 'none' && redAlready(entry.why));
+  if (red) {
+    throw new RunError(`the rerun of the survivor for ${red.criterion} read nothing: ${red.why}. Its finding stands and nothing is recorded: ` +
+      'send it back to the builder, whose test has to be green on the tree as it is and red on that change, commit, then run the same command again', 'MUTATE_STOPPED', 2);
+  }
   const lost = survived.find((entry) => entry.unrun || (entry.caught === 'none' && endedByMachine(entry.why)));
   if (!lost) return;
   throw new RunError(`the rerun of the survivor for ${lost.criterion} read nothing: ${lost.why || lost.skipped}. Its finding stands and nothing is recorded: ` +

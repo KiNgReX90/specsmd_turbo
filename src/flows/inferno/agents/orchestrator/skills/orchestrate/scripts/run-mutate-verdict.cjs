@@ -84,6 +84,14 @@ const RUNNER = new RegExp([
   /(?:^|[\s;&|('"/])playwright\s+test\b/.source,
   /(?:^|[\s;&|('"])(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b/.source,
 ].join('|'));
+// What may stand before the runner in its own part of a command: a variable, a shell, a limit, and the path to it.
+const LEAD = /^\s*(?:(?:!|\w+=\S*|env|sh|bash|npx|timeout\s+\S+|nice\s+-n\s+\S+)\s+)*(?:\S*\/)?/;
+
+/** Whether a part of `command` starts a test runner. A runner's name inside an argument or a quoted text starts none. */
+function startsRunner(command) {
+  const bare = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '""');
+  return bare.split(/[;&|(\n]+/).some((part) => (RUNNER.exec(part.replace(LEAD, '')) || { index: -1 }).index === 0);
+}
 // The line a runner prints for a process of the run that a signal ended: node --test's TAP report of
 // a test file, and Playwright's of a worker.
 const RUNNER_SIGNAL = [
@@ -286,4 +294,4 @@ function readLog(file) {
   }
 }
 
-module.exports = { KILLED, LINE_MAX, TAIL, commandMissing, readLog, rustBuildFailed, verdictOf };
+module.exports = { KILLED, LINE_MAX, TAIL, commandMissing, readLog, rustBuildFailed, startsRunner, verdictOf };

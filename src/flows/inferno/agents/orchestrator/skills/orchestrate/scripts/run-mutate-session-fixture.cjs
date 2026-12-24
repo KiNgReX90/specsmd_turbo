@@ -6,7 +6,8 @@
 // there when the tree no longer holds it), `run` runs INFERNO_TEST in the copy, `close` does
 // nothing. Each call logs one JSON line to calls.log beside the tree, with what the copy held when a
 // test ran, so a test can count the opens, the sends and the runs and see which mutant each run was
-// judged on.
+// judged on. A run while the tree holds no mistake, the one each test has on the tree as it is before its
+// first mutant (run-mutate-check.cjs), is marked `asIs`, so no count of the mutants' runs takes it in.
 // FAKE_ACT makes one call misbehave, as `<mode>@<n>=<action>` for the n-th call of that mode:
 // `fail` exits 3 before doing anything, `exit143` exits 143 as a shell reports a killed child,
 // `signal` ends the shell that runs it with SIGTERM, and `hold` waits for a release file beside the
@@ -36,6 +37,7 @@ const call = { call: mode, nth, action: act ? act[3] : null, session: process.en
 if (mode === 'send') call.file = process.env.INFERNO_FILE;
 if (mode === 'run') call.test = process.env.INFERNO_TEST;
 if (mode === 'direct') call.test = rest.join(' ');
+if (mode === 'run' || mode === 'direct') call.asIs = spawnSync('git', ['diff', '--quiet', 'HEAD'], { cwd: tree }).status === 0;
 const log = () => fs.appendFileSync(calls, JSON.stringify(call) + '\n');
 if (call.action === 'fail') { log(); console.log('the wrapper refused'); process.exit(3); }
 if (call.action === 'exit143') { log(); process.exit(143); }
@@ -130,10 +132,10 @@ function sessionBatch(f, entries, { config = null, json = false, act = '', env =
   return { code: result.status, out: result.stdout, err: result.stderr, payload };
 }
 
-/** Every call the wrapper logged, in order, or those of `mode`. */
-function calls(f, mode = null) {
+/** Every call the wrapper logged, in order, or those of `mode`: none of a run on the tree as it is, with `asIs` true those alone, with null both. */
+function calls(f, mode = null, asIs = false) {
   const all = fs.existsSync(f.calls) ? fs.readFileSync(f.calls, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
-  return mode ? all.filter((call) => call.call === mode) : all;
+  return all.filter((call) => (!mode || call.call === mode) && (asIs === null || Boolean(call.asIs) === asIs));
 }
 
 /** Poll until `done()` holds, up to ten seconds. */

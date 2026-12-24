@@ -19,12 +19,14 @@ const { writeFile } = require("./test-write.cjs");
 const LIB = "pub fn alpha() -> usize { ONE + TEN }\npub fn beta() -> usize { 2 }\n";
 
 // The host's wrapper: it logs each call beside the tree and runs the test it was given in the tree
-// it was given, or refuses with WRAP_REFUSE as a wrapper with no machine free does.
+// it was given, or refuses with WRAP_REFUSE as a wrapper with no machine free does. A call while the
+// tree holds no mistake, the one each test has before its first mutant, is marked `asIs`.
 const WRAP = String.raw`'use strict';
 const fs = require('fs');
 const { spawnSync } = require('child_process');
 const [mode, tree, test, ...rest] = process.argv.slice(2);
-fs.appendFileSync(process.env.WRAP_LOG, JSON.stringify({ mode, tree, test, rest, mutant: process.env.INFERNO_MUTANT || null, machines: process.env.WRAP_MACHINES || null }) + '\n');
+const asIs = spawnSync('git', ['diff', '--quiet', 'HEAD'], { cwd: tree }).status === 0;
+fs.appendFileSync(process.env.WRAP_LOG, JSON.stringify({ asIs, mode, tree, test, rest, mutant: process.env.INFERNO_MUTANT || null, machines: process.env.WRAP_MACHINES || null }) + '\n');
 if (process.env.WRAP_REFUSE) { console.log('wrapper: no machine free, refusing'); process.exit(3); }
 const run = spawnSync('bash', ['-c', test], { cwd: tree, stdio: 'inherit' });
 process.exit(run.status === null ? 1 : run.status);
@@ -36,13 +38,14 @@ const text = require('fs').readFileSync('src/m.txt', 'utf8');
 if (!text.includes('alpha = 1')) { console.log('LINT FINDING: alpha is not 1'); process.exit(1); }
 `;
 
-/** A session tree with the wrapper beside it; `wrap` is its path, `log` the calls it logged. */
+/** A session tree with the wrapper beside it; `wrap` is its path, `wrapped()` the calls it logged on a mistake, `wrapped(true)` those on the tree as it is. */
 function hostTree(t, files = {}) {
   const f = sessionTree(t, { "lint.cjs": LINT, ...files });
   const wrap = path.join(f.dir, "wrap.cjs");
   writeFile(wrap, WRAP);
   const log = path.join(f.dir, "wrap.log");
-  const wrapped = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
+  const wrapped = (asIs = false) => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [])
+    .filter((call) => call.asIs === asIs);
   return { ...f, wrap, log, wrapped };
 }
 
@@ -60,6 +63,7 @@ test("with mutate.run a bare test runs through the wrapper with the tree and the
   assert.equal(result.code, 0, result.out + result.err);
   assert.deepEqual(result.payload.entries.map((e) => [e.test, e.caught]), [[bare, true], [bare, false]], "each row keeps the test the reviewer wrote");
   assert.deepEqual(f.wrapped().map((call) => [call.mode, call.tree, call.test, call.rest.length]), Array(2).fill(["auto", f.tree, bare, 0]));
+  assert.deepEqual(f.wrapped(true).map((call) => [call.mode, call.tree, call.test]), [["auto", f.tree, bare]], "and once on the tree as it is, for both");
   assert.equal(git(f.tree, "status", "--porcelain"), "");
 });
 
@@ -193,7 +197,7 @@ test("a test that runs through mutate.run takes no seat on this machine's build 
   const local = sessionBatch(f, [entry], { json: true, env });
   assert.equal(local.code, 0, local.out + local.err);
   assert.deepEqual(local.payload.entries.map((e) => e.caught), [true]);
-  assert.equal(seated().length, 1, "a test that runs here is queued here");
+  assert.equal(seated().length, 2, "a test that runs here is queued here, on the tree as it is and on its mutant");
 });
 
 test("a listed check that printed its finding line reads caught, and the same check ended by a wrapper error reads no verdict", (t) => {
@@ -286,7 +290,7 @@ test("mutate.run, mutate.wrapped and mutate.checks this runner cannot use fail a
     assert.match(result.err, key);
     assert.ok(result.err.includes(config), result.err);
   }
-  assert.deepEqual(f.wrapped(), [], "a refused config runs nothing");
+  assert.deepEqual([...f.wrapped(), ...f.wrapped(true)], [], "a refused config runs nothing");
 });
 
 test("a --config file without a mutate block inherits mutate.run, mutate.wrapped and mutate.checks, and a bad one is refused against the file that holds it", (t) => {

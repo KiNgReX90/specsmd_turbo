@@ -23,10 +23,16 @@
  * entry that says `check: true` runs as written, in place, after its check ran once on the tree as
  * it is, and its exit code is its verdict (run-mutate-check.cjs).
  *
- * An entry on a run of its own whose run reads that its test's command was not found
- * (run-mutate-verdict.cjs) has no control run to tell it from the rest, so every later entry of the
- * batch with that test, the same command as the batch runs it, is not written and not run: it reads
- * not run, marked `skipped`, and the record leaves it owed. A check's run on the tree as it is
+ * The control run is the rule for every test. An entry on a run of its own has its test run once on
+ * the tree as it is, in place or in the session, before the first mutant that test is named for: red
+ * there it has another cause than any mistake, so none of its mutants runs and each reads no verdict
+ * (run-mutate-check.cjs `redAsIs`). A test the control run proved needs no second one, and a Rust one
+ * counts as the build it is.
+ *
+ * Once a run of an entry's test, that one or its mutant's, reads that the test's command was not found
+ * (run-mutate-verdict.cjs), every later entry of the batch with that test, the same command as the
+ * batch runs it, is not written and not run: it reads not run, marked `skipped`, and the record leaves
+ * it owed. A check's run on the tree as it is
  * proved its command, so its 126 or 127 on a mutant reads caught and it is never skipped.
  *
  * A clean tree only, every touched file restored in a finally, and signals held until then.
@@ -47,13 +53,13 @@ const { readBatch } = require('./run-mutate-entries.cjs');
 const { applySwitches, blame, planRust, runsCompiled } = require('./run-mutate-rust.cjs');
 const { readLog, verdictOf } = require('./run-mutate-verdict.cjs');
 const { runHere } = require('./run-mutate-oom.cjs');
-const { reseal, sealOf } = require('./run-mutate-seal.cjs');
+const { reseal, sealOf, unseal } = require('./run-mutate-seal.cjs');
 const {
   closeOnce, hostSession, inSession, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
 } = require('./run-mutate-session.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
-const { CHECK_READ, baselines, placed, unproven } = require('./run-mutate-check.cjs');
+const { CHECK_READ, baselines, leaveUnrun, placed, redAsIs, unproven } = require('./run-mutate-check.cjs');
 
 const { RunError } = lib;
 const OFF = 'unset INFERNO_MUTANT; ';
@@ -117,6 +123,7 @@ async function control(hs, switched, round) {
     const signal = await signalled(session);
     if (signal) return { signal };
     const run = runOf(hs, e, OFF, `control-${round}-${index + 1}`);
+    if (run && run.code === 0 && !run.signal) hs.asIs.set(e.command, null);
     if (!run || (run.code === 0 && !run.signal)) continue;
     const { test } = e;
     const text = readLog(run.log);
@@ -225,6 +232,16 @@ async function runOwn(hs, entries, plans, state) {
     }
     const signal = await signalled(session);
     if (signal) return { stopped: signal };
+    if (unseal(session).length > 0) return { stopped: 'the batch stopped, since a seal could not be put back' };
+    const red = redAsIs(hs, e, (label) => execute(hs, e, OFF, label));
+    if (red) {
+      const out = leaveUnrun(hs, e, red);
+      remember(hs, e);
+      if (out.stopped) return out;
+      continue;
+    }
+    const held = await signalled(session);
+    if (held) return { stopped: held };
     const line = session.original(e.rel).split('\n')[e.n - 1];
     session.write(e.rel, new Map([[e.n, line.slice(0, e.col) + e.replace + line.slice(e.col + e.find.length)]]));
     const failed = reseal(session, sealed, [e.rel], `own-${e.k}`);
@@ -254,7 +271,7 @@ async function runAll(session, sealed, entries, plans, groups) {
   const verdicts = new Map();
   const hs = hostSession({
     session, sealed, hosted: groups.hosted, carried: Boolean(groups.host.run), tests: groups.tests, checks: groups.host.checks, verdicts, signalled,
-    config: groups.config, missing: new Map(),
+    config: groups.config, missing: new Map(), asIs: new Map(), asIsBuilds: 0,
   });
   const state = { builds: 0 };
   let out = {};
@@ -268,7 +285,7 @@ async function runAll(session, sealed, entries, plans, groups) {
     if (closed.stopped && !out.stopped) out = closed;
   }
   return {
-    builds: state.builds, verdicts: out.bare ? undefined : verdicts, stopped: out.stopped, killed: out.killed,
+    builds: state.builds + hs.asIsBuilds, verdicts: out.bare ? undefined : verdicts, stopped: out.stopped, killed: out.killed,
     sessions: hs.sessions, notes: hs.notes, served: hs.tests,
   };
 }
