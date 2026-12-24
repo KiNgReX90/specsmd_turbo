@@ -56,7 +56,7 @@ test('a red under a file another item\'s open dispatch owns names both, and inte
     `${literal(HALF)}, whose inputs were written while it ran: run\\.cjs integrate --tree ${literal(f.root)}$`, 'm'));
   f.git('checkout', '--', 'a.cjs');
   const { data } = f.call('integrate', '--tree', f.root);
-  assert.deepEqual(data.results.map(({ log, seconds, ...entry }) => entry), [
+  assert.deepEqual(data.results.map(({ log, seconds, hash, ...entry }) => entry), [
     { command: HALF, result: 'fail', beside: [{ path: 'a.cjs', by: `dispatch ${f.dispatch} for a` }] }, { command: RED, result: 'fail' },
   ], 'a red carries no moved');
 });

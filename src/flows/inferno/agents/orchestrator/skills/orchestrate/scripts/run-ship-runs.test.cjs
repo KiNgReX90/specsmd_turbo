@@ -2,12 +2,14 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
 const { CONFIG, closed, git, repo, run, write } = require("./run-fixture.cjs");
 const { intentReviewed } = require("./review-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 const lib = require("./run-lib.cjs");
+const busy = require("./run-busy.cjs");
 const slot = require("./run-slot.cjs");
-const { beforeFold } = require("./run-ship-runs.cjs");
+const { answerFold, beforeFold } = require("./run-ship-runs.cjs");
 
 // verification.ship_runs names the paths whose fold ship answers itself. A base that moved by only
 // such paths since the gate used to cost a whole gate round, since the fold moves the proof of every
@@ -20,7 +22,7 @@ const OUTSIDE = 'review:\n  outside: ["kb/**"]\n';
 
 /** A finalize command that logs its name and folder beside the tree, then does what the mode file outside the tree says. */
 const command = (fixture, name) => `const fs = require("node:fs");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const { writeFile } = require(${JSON.stringify(require.resolve("./test-write.cjs"))});
 fs.appendFileSync(${JSON.stringify(fixture.runs)}, "${name} " + process.cwd() + "\\n");
 const mode = fs.existsSync(${JSON.stringify(fixture.mode)}) ? fs.readFileSync(${JSON.stringify(fixture.mode)}, "utf8") : "";
@@ -40,6 +42,12 @@ if (mode === "${name} sees a push") {
   execFileSync("git", ["push", "-q", "origin", "main"], { cwd: other });
 }
 if (mode === "${name} commits here") commit(process.cwd(), "src/late.ts");
+if (mode.startsWith("${name} mutates")) {
+  const call = ["mutate", "--tree", process.cwd(), "--file", "src/a.ts", "--line", "1", "--replace", "export const a = 8;", "--test", "true"];
+  const { status, stdout, stderr } = spawnSync(process.execPath, [${JSON.stringify(require.resolve("./run.cjs"))}, ...call], { encoding: "utf8" });
+  writeFile(${JSON.stringify(path.join(fixture.dir, "mutate"))}, status + " " + stdout + stderr);
+  if (mode.endsWith("fails")) process.exit(1);
+}
 `;
 
 /**
@@ -213,6 +221,72 @@ test("a page moved into ship_runs names both its paths, so ship runs nothing", (
   assert.deepEqual(ranSince(fixture), []);
 });
 
+/** Another intent claimed on main: a commit of the ledger alone, or one with `rel` beside it. */
+function baseClaims(fixture, rel) {
+  const state = ".specs-inferno/state.yaml";
+  write(fixture.root, state, `${fs.readFileSync(path.join(fixture.root, state), "utf8").trimEnd()}
+  - id: delta
+    title: "Delta"
+    status: in_progress
+    depends_on_intents: []
+    work_items: []
+`);
+  if (rel) write(fixture.root, rel, `${rel} on main\n`);
+  landed(fixture, "another intent claimed");
+}
+
+test("a ledger path no check names is left out of the fold: a page beside another intent's claim ships as either does alone", () => {
+  // The lane's glob matches the ledger file too, and its proof never reads one: only a glob inside .specs-inferno/ takes it there.
+  const lane = '  windows:\n    command: node lane.cjs\n    scope: ["src/**", "**/*.yaml"]\n';
+  for (const [verification, rel, ran] of [["", "kb/note.md", 1], [lane, "kb/note.md", 1], ["", null, 0]]) {
+    const { fixture, tree } = gated({ verification });
+    baseClaims(fixture, rel);
+    const result = ship(fixture, tree);
+    assert.equal(result.code, 0, result.out + result.err);
+    assert.match(result.out, /^shipped$/m);
+    assert.equal(ranSince(fixture).length, ran);
+    assert.equal(result.out.includes("no path a check reads but those of verification.ship_runs"), ran === 1, result.out);
+  }
+});
+
+test("a ledger path a check or a lane names is read, so its fold is the gate's until ship_runs covers it", () => {
+  const STATE_FILE = ".specs-inferno/state.yaml";
+  const lane = `  windows:\n    command: node lane.cjs\n    scope: ["src/**", "${STATE_FILE}"]\n`;
+  const both = `  ship_runs: ["kb/**", "${STATE_FILE}"]\n`;
+  for (const options of [{ scoped: STATE_FILE }, { verification: lane }]) {
+    const { fixture, tree } = gated(options);
+    baseClaims(fixture, "kb/note.md");
+    const owed = owesGate(fixture, tree, main(fixture));
+    assert.doesNotMatch(owed.out, /so ship ran/);
+    assert.deepEqual(ranSince(fixture), []);
+  }
+
+  const covered = gated({ scoped: STATE_FILE, key: both });
+  baseClaims(covered.fixture, "kb/note.md");
+  const shipped = ship(covered.fixture, covered.tree);
+  assert.equal(shipped.code, 0, shipped.out + shipped.err);
+  assert.equal(ranSince(covered.fixture).length, 2, "the scan and the command that reads the ledger file");
+
+  // Covered or not, a lane that reads it is walked by a gate.
+  const walked = gated({ verification: lane, key: both });
+  baseClaims(walked.fixture, "kb/note.md");
+  assert.match(owesGate(walked.fixture, walked.tree, main(walked.fixture)).out, /the fold changed what the windows lane reads, so ship ran nothing/);
+  assert.deepEqual(ranSince(walked.fixture), []);
+});
+
+test("the ledger alone is no fold ship answers, and a rule file under .specs-inferno/standards/ is product", () => {
+  const moved = gated({ verification: `  base_scoped: ["${SCAN}"]\n` });
+  baseClaims(moved.fixture);
+  owesGate(moved.fixture, moved.tree, main(moved.fixture));
+  assert.deepEqual(ranSince(moved.fixture), []);
+
+  const ruled = gated({ review: 'review:\n  outside: ["**"]\n' });
+  write(ruled.fixture.root, "kb/note.md", "a note\n");
+  baseCommits(ruled.fixture, ".specs-inferno/standards/rules.md");
+  owesGate(ruled.fixture, ruled.tree, main(ruled.fixture));
+  assert.deepEqual(ranSince(ruled.fixture), []);
+});
+
 test("a review the fold leaves owed is no ship's to answer", () => {
   const { fixture, tree } = gated({ review: "" });
   baseCommits(fixture, "kb/note.md");
@@ -293,6 +367,49 @@ test("ship reads green again after the commands: one that changed the tree anoth
   assert.deepEqual(JSON.parse(result.out).results.map((entry) => [entry.command, entry.result]), [[SCAN, "pass"], [SCOPED, "pass"]]);
   assert.equal(main(fixture), before);
   assert.equal(ranSince(fixture).length, 2, "both passed, and the scan read a tree without the late file");
+});
+
+test("ship marks the tree while it runs the commands, so a mutate started then plants nothing, and takes the mark away on a green and on a red", () => {
+  for (const [mode, code] of [["scan mutates", 0], ["scan mutates and fails", 3]]) {
+    const { fixture, tree, branch } = gated();
+    baseCommits(fixture, "kb/note.md");
+    writeFile(fixture.mode, mode);
+    const result = ship(fixture, tree);
+    assert.equal(result.code, code, result.out + result.err);
+    assert.match(fs.readFileSync(path.join(fixture.dir, "mutate"), "utf8"),
+      /^2 ERROR \[TREE_BUSY\] a ship \(pid \d+, started \S+\) reads this tree now, .* so nothing was planted: wait until that process has ended, then run this again$/m);
+    const left = fs.readdirSync(path.join(fixture.cache, "specsmd-inferno", "app", branch));
+    assert.ok(left.some((name) => name.startsWith("ship-")), "the folder ship wrote its logs in");
+    assert.deepEqual(left.filter((name) => /-run-\d+\.json$/.test(name)), []);
+  }
+  assert.deepEqual(busy.KEEPS_OUT.ship, ["record", "mutate"]);
+});
+
+test("a record that runs keeps ship out before the fold, and one that starts during it before a command runs, with no mark left", (t) => {
+  const { fixture, tree, branch } = gated();
+  baseCommits(fixture, "kb/note.md");
+  const dir = path.join(fixture.cache, "specsmd-inferno", "app", branch);
+  const job = path.join(dir, "review-item-a-one-job.json");
+  const record = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)", require.resolve("./run.cjs")], { stdio: "ignore" });
+  t.after(() => record.kill());
+  const starts = () => writeFile(job, JSON.stringify({ pid: record.pid, item: "a-one", started: "just now" }));
+  const stood = [main(fixture), git(tree, ["rev-parse", "HEAD"])];
+  starts();
+  const refused = ship(fixture, tree);
+  assert.equal(refused.code, 2, refused.out + refused.err);
+  assert.match(refused.err, /^ERROR \[RECORD_RUNNING\] a record of item a-one is running in this tree \(pid \d+, started just now\); wait for it: /m);
+  assert.deepEqual([main(fixture), git(tree, ["rev-parse", "HEAD"])], stood, "the base is not folded, so the ship after the record answers it");
+
+  const cache = process.env.XDG_CACHE_HOME;
+  t.after(() => (cache === undefined ? delete process.env.XDG_CACHE_HOME : Object.assign(process.env, { XDG_CACHE_HOME: cache })));
+  process.env.XDG_CACHE_HOME = fixture.cache;
+  fs.rmSync(job);
+  const before = beforeFold(tree);
+  git(tree, ["merge", "-q", "--no-edit", "main"]);
+  starts();
+  assert.throws(() => answerFold("main", { tree, intent: "alpha" }, before), { code: "RECORD_RUNNING" });
+  assert.deepEqual(ranSince(fixture), []);
+  assert.deepEqual(fs.readdirSync(dir).filter((name) => /-run-\d+\.json$/.test(name)), []);
 });
 
 test("with the merge slot on ship runs them only at its head, and a red gives the ticket up", () => {

@@ -53,17 +53,9 @@ function recordPaths(tree, id) {
   return { job: `${stem}.json`, result: `${stem}.result.json`, log: `${stem}.log` };
 }
 
-/** Refuse, with the wait on it, a call that would race the record job running in `tree`. */
-function refuseRacing(tree) {
-  const job = busy.running(tree).find((entry) => entry.step === 'record');
-  if (!job) return;
-  throw new RunError(`a record of ${named(job.items[0])} is running in this tree (pid ${job.pid}, started ${job.started}); ` +
-    `wait for it: ${recordWaitCall(tree, job.items[0])}`, 'RECORD_RUNNING');
-}
-
 /** run.cjs refuses each call a step running in its tree keeps out, before the call starts; a --wait only waits. */
 function keepOut(command, options) {
-  if (busy.keepsOut('record', command) && !options.wait) refuseRacing(treeOf(options));
+  if (busy.keepsOut('record', command) && !options.wait) busy.refuseRacing(treeOf(options));
   if (command === 'mutate') busy.refuseBusy(treeOf(options), 'mutate');
 }
 
@@ -95,7 +87,7 @@ const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)],
  */
 async function asJob(options) {
   try {
-    refuseRacing(treeOf(options));
+    busy.refuseRacing(treeOf(options));
     const { exit, payload, out } = await foreground(options);
     return jobResult({ exit, payload, out });
   } catch (error) {
@@ -155,7 +147,7 @@ function reviewCall(options) {
   }
   if (options.job) return asJob(options);
   if (options.wait) return wait(options);
-  if (options.reviewer || options.rerun) refuseRacing(treeOf(options));
+  if (options.reviewer || options.rerun) busy.refuseRacing(treeOf(options));
   if (options.detach) {
     if (mutantsDue(treeOf(options), options)) busy.refuseBusy(treeOf(options), 'record');
     return start(options);

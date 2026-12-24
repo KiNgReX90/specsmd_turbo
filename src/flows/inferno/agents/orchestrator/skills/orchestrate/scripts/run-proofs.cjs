@@ -169,6 +169,12 @@ function movedRun(tree, landing, { command, log, seconds }, paths, when, ...line
   return { command, result: 'fail', seconds, log, moved: true, ...besideOf(tree, paths, landing) };
 }
 
+/** The line that names `verification.rewrites` for paths a session's open wrote with the bytes they held, or null, and why a hard link is no such rewrite. */
+function openRewrites(copy, paths, command) {
+  const line = rewriteLine(copy.before, copy.after, paths, command, 'the open of the session');
+  return line && `${line}; an open that hard-links the tree has to copy it instead, since an edit in place reaches both`;
+}
+
 /**
  * Only a successful command can mint a proof, and only of the bytes it read. `force` reruns a command
  * whose proof still holds, and revokes that proof first so a run that never finishes cannot
@@ -185,7 +191,10 @@ function movedRun(tree, landing, { command, log, seconds }, paths, when, ...line
  * writes itself with the bytes they hold. In a host session it read the copy the session's open made
  * (`shell.copyOf`): its green is filed under the tree at that open, whatever the tree holds by then,
  * and when a path of its scope moved during the open it runs nothing and is `moved` too, since
- * nobody can tell whether the copy holds the write.
+ * nobody can tell whether the copy holds the write. An open that moves the change time of files on
+ * every run, as a chmod or a hard link does, has the same way on: `verification.rewrites` names those
+ * paths, and one whose bytes differ stays moved. A hard link gives the copy the tree's own bytes, so an
+ * edit in place after the open reaches the check, which the line for such a move says.
  *
  * A red stays a red. One of a command that ran here is held to the same two readings all the same:
  * a path written while it ran by another's work, a dispatch of none of the `landing` items or a
@@ -200,11 +209,11 @@ function runCommand(tree, config, selected, command, log, force = false, shell =
   fs.rmSync(proof.file, { force: true });
   const copy = shell.copyOf ? shell.copyOf(command) : null;
   if (copy) {
-    const paths = movedPaths(copy.before, copy.after, scope);
+    const paths = movedPaths(copy.before, copy.after, scope, rewritesOf(config, command));
     proof = commandProof(tree, config, selected, command, scope, copy.before);
     if (paths.length > 0 || commandProof(tree, config, selected, command, scope, copy.after).file !== proof.file) {
       return movedRun(tree, landing, { command, log, seconds: 0 }, paths, 'while the host session opened, so nobody knows which bytes its copy holds',
-        'verification inputs changed before the command could run, so it did not run. Run it again.');
+        openRewrites(copy, paths, command), 'verification inputs changed before the command could run, so it did not run. Run it again.');
     }
     fs.rmSync(proof.file, { force: true });
   }

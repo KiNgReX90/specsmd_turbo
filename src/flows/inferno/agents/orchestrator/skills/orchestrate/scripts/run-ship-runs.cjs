@@ -7,6 +7,8 @@
  * fold brought in lies under the key's globs, ship runs each finalize command it left without a proof,
  * in the tree and before the merge, as the gate runs one: through `runCommand`, in the host's session,
  * with the one retry of a refused run. A green one mints its proof, and ship reads `green` again.
+ * A ledger path that no scope of the config names, such as another intent's claim, is in no proof, so
+ * beside those paths it counts for nothing. The tree is marked while the commands run (run-busy.cjs).
  *
  * No command reads less for it: the same commands run on the same tree, at the ship in place of
  * the gate. So everything else stays the gate's, and ship then runs nothing and ends as it does
@@ -22,6 +24,7 @@
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const busy = require('./run-busy.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const proofs = require('./run-proofs.cjs');
 const { changedPaths, describe, green, mergeBase } = require('./run-gate.cjs');
@@ -31,20 +34,26 @@ const { configuredLanes } = require('./run-lane-config.cjs');
 const { checkRounds } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { gateStartCall } = require('./run-call.cjs');
+const { readBy } = require('./run-tree-read.cjs');
 const slot = require('./run-slot.cjs');
 
-/** The tree right before ship's fold: its commit and the finalize commands proven on it, or null without the key. */
+/**
+ * The tree right before ship's fold: its commit and the finalize commands proven on it, or null without the key.
+ * A record running then is waited for here, since one refused after the fold would leave the next ship nothing to answer.
+ */
 function beforeFold(tree, selected) {
   const config = lib.readConfig(tree, selected);
   if (shipRuns(config).length === 0) return null;
+  busy.refuseRacing(tree);
   const proven = (config.verification.finalize || [])
     .filter((command) => proofs.readProof(proofs.commandProof(tree, config, selected, command)));
   return { head: lib.git(tree, ['rev-parse', 'HEAD']), proven };
 }
 
-/** True when the fold brought in only paths under the key, and left without a proof only commands that had one. */
+/** True when the fold brought in a path under the key and no other that a check reads, and left without a proof only commands that had one. */
 function answers(config, before, folded, missing) {
-  return folded.length > 0 && folded.every((file) => lib.matchesAny(file, shipRuns(config))) &&
+  const [read, named] = [readBy(config), (file) => lib.matchesAny(file, shipRuns(config))];
+  return folded.some(named) && folded.every((file) => named(file) || !read(file)) &&
     missing.every((command) => before.proven.includes(command));
 }
 
@@ -97,13 +106,21 @@ function answerFold(base, asked, before) {
   // Without rename detection a move names both its paths, and -z gives each as it is on disk.
   const folded = lib.git(tree, ['diff', '--name-only', '--no-renames', '-z', before.head, 'HEAD']).split('\0').filter(Boolean);
   if (!answers(config, before, folded, missing)) return asBefore;
-  const lane = voidedLane(tree, config, base, folded);
+  const lane = voidedLane(tree, config, base, folded.filter(readBy(config)));
   if (lane) return { ...asBefore, lines: [`the fold changed what the ${lane.name} lane reads, so ship ran nothing`] };
   const turn = mergeSlot(config) ? slot.take(tree, { intent: asked.intent }) : { head: true, out: [] };
   if (!turn.head) return { ...asBefore, lines: [...turn.out, `queued behind ${turn.ahead[0]} (${turn.ahead.length} ahead), so ship ran nothing`] };
 
-  const { results, lines, passed } = runMoved(tree, config, selected, missing);
-  const said = [...turn.out, `the fold of ${base} brought in only verification.ship_runs paths, so ship ran what it left without a proof:`, ...lines];
+  // Marked while they run, so no mutate and no record plants a mistake under them.
+  let ran;
+  try {
+    busy.begin(tree, 'ship');
+    ran = runMoved(tree, config, selected, missing);
+  } finally {
+    busy.end(tree, 'ship');
+  }
+  const { results, lines, passed } = ran;
+  const said = [...turn.out, `the fold of ${base} brought in no path a check reads but those of verification.ship_runs, so ship ran what it left without a proof:`, ...lines];
   if (!passed) {
     // As a red gate --wait gives its ticket up: the next step is a fix or a gate, which takes one again.
     slot.release(tree);

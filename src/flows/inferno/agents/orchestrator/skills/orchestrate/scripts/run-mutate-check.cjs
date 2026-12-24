@@ -20,6 +20,8 @@
  * entry is another way: its check runs through the wrapper and reads caught on its finding line.
  * A command that starts a test runner is no check: its summary tells a red from a run that never got
  * to a test, and the host's wrapper gives it its machine, so it reads no verdict until the mark goes.
+ * A package script named test is held to the same, since its name does not say what it starts, and the
+ * reason names the two ways one that is a plain check reads its verdict.
  *
  * Every other test has its run on the tree as it is too, `redAsIs` below, so no red counts that was
  * there before the mistake.
@@ -27,7 +29,7 @@
 
 const { runHere } = require('./run-mutate-oom.cjs');
 const { startsWrapped } = require('./run-mutate-host.cjs');
-const { KILLED, commandMissing, readLog, startsRunner } = require('./run-mutate-verdict.cjs');
+const { KILLED, LISTS_SCRIPT, commandMissing, readLog, runsScript, startsRunner } = require('./run-mutate-verdict.cjs');
 
 const CHECK_HOW = 'write check: true for a test that is a plain check, or leave it out';
 /** Why a Rust check takes no switch: it runs as written, so it never reads one. */
@@ -35,11 +37,13 @@ const CHECK_READ = 'a check runs as written, in place';
 const WRAPPED = 'a check runs as written in the tree, never through the host\'s wrapper, whose own failure would read as caught; ' +
   'write the bare check';
 const RUNS_TESTS = 'this test starts a test runner, whose summary is its verdict: leave check: true out';
+const RUNS_SCRIPT = 'a package script named test may start a test runner, so its exit code is no verdict: when it starts one, leave check: true out; ' +
+  `when it starts none, write the bare command it runs in its place, or leave check: true out and have ${LISTS_SCRIPT}`;
 
 /** The command `e` runs as: a check as written, any other test as `commandOf` places it; `refused` when a check would go through the wrapper. */
 function placed(host, e, commandOf) {
   if (!e.check) return { ...e, command: commandOf(e.test) };
-  if (startsRunner(e.test)) return { ...e, command: e.test, refused: RUNS_TESTS };
+  if (startsRunner(e.test)) return { ...e, command: e.test, refused: runsScript(e.test) ? RUNS_SCRIPT : RUNS_TESTS };
   return { ...e, command: e.test, refused: host.run && startsWrapped(host.run, e.test) ? WRAPPED : undefined };
 }
 

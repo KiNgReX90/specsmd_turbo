@@ -68,7 +68,8 @@ test("a first review prints the contract and the quality dispatch, to be sent in
     "  standards .specs-inferno/standards/code.md",
     "  lint npm run lint",
     "  lint cargo clippy",
-    `  copy ${h.tree}-review-a-one-quality: read, break and run in this folder alone; the tree in the write line takes your review file and nothing else`,
+    `  copy ${h.tree}-review-a-one-quality: read, break and run in this folder alone; the tree in the write line takes your review file and nothing else; ` +
+      `to clear what a reviewer before you left there, run git checkout -qf --detach ${git(h.tree, ["rev-parse", "HEAD"])} && git clean -fdq`,
     `  write ${path.join(h.tree, QUALITY)}`,
   ]);
   assert.match(result.out, /^send both dispatches in one message/m);

@@ -260,11 +260,12 @@ function checkAndLand(tree, options, initial) {
   // mirrors them, so such a file is refused before any check runs. The same scopes are what the
   // landing must not move under: a sibling writing outside them leaves the landing standing.
   const read = checksRead(config, runs, Boolean(selection && selection.command));
+  // Marked until integrateTree returns, so no record plants a mutant under these checks (run-busy.cjs), and
+  // before the tree is read: one that started during the fold may have a mutant in it now, which is no dirt.
+  busy.begin(tree, 'integrate', { items: ids, reads: read });
   dirt.refuseDirt(dirt.dirtyFiles(tree).filter((file) => dirt.reads(read, file)),
     'refusing to integrate over uncommitted files a check this landing runs reads',
     'Commit or discard them, or wait until the work that writes them is committed, then run integrate again.');
-  // Marked until integrateTree returns, so no record plants a mutant under these checks (run-busy.cjs).
-  busy.begin(tree, 'integrate', { items: ids, reads: read });
   const started = proofs.scopeHash(tree, read);
 
   const red = (out) => ({ exit: 2, payload: { ok: false, tree, branch, items: ids, folded: folded.length > 0, results }, out });

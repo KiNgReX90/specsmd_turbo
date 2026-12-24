@@ -7,7 +7,7 @@
 // never refused.
 
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -17,6 +17,7 @@ const { CAUGHT_ONE, CONFIG, INTENT_REVIEW, REVIEW, STRONG_TWO, itemReview, mutan
 const { fixture: dispatched } = require('./run-attribution-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 const busy = require('./run-busy.cjs');
+const jobs = require('./run-jobs.cjs');
 const { mutantsDue } = require('./run-review-due.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
@@ -29,8 +30,12 @@ async function until(done) {
   return done();
 }
 
+/** What `held` waits for and what lets it go on: HOLD's two files, or those of a fetch that takes its time (`slowFetch`). */
+const COMMAND = ['held', 'go'];
+const FETCH = ['fetching', 'fetched'];
+
 /** Start `run.cjs <args>` in `tree` and wait until its HOLD command runs; `release` lets it end and gives its exit and output, as the end of the test does. */
-async function held(t, f, tree, args) {
+async function held(t, f, tree, args, [ready, go] = COMMAND) {
   const beside = (name) => path.join(path.dirname(f.root), name);
   const child = spawn(process.execPath, [RUN, ...args, '--tree', tree], {
     cwd: tree, env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: f.cache, SPECSMD_CODEX: codexStub(f.cache) }, stdio: ['ignore', 'pipe', 'pipe'],
@@ -40,17 +45,17 @@ async function held(t, f, tree, args) {
   const ended = new Promise((resolve) => child.on('close', resolve));
   t.after(() => {
     if (child.exitCode !== null || child.signalCode !== null) return undefined;
-    if (fs.existsSync(f.root)) writeFile(beside('go'), '');
+    if (fs.existsSync(f.root)) writeFile(beside(go), '');
     return ended;
   });
-  assert.ok(await until(() => fs.existsSync(beside('held')) || child.exitCode !== null), 'the command runs');
-  assert.ok(fs.existsSync(beside('held')), out);
+  assert.ok(await until(() => fs.existsSync(beside(ready)) || child.exitCode !== null), 'the command runs');
+  assert.ok(fs.existsSync(beside(ready)), out);
   return {
     child,
     release: async () => {
-      writeFile(beside('go'), '');
+      writeFile(beside(go), '');
       const code = await ended;
-      for (const name of ['held', 'go']) fs.rmSync(beside(name), { force: true });
+      for (const name of [ready, go]) fs.rmSync(beside(name), { force: true });
       return { code, out };
     },
   };
@@ -105,6 +110,8 @@ for (const [step, args, config, says, options] of [
       assert.equal(refused.code, 2, shown(refused));
       assert.match(refused.err, refusal);
     }
+    // A record whose start saw no mark looks once more before it plants.
+    assert.equal(JSON.parse(record(f, ['--job'], tree).out).refused.code, 'TREE_BUSY');
     assert.ok(!fs.existsSync(jobFile(f)), 'the detached record never started');
     assert.deepEqual(runs(f), [], 'no mutant ran');
     assert.equal(git(tree, ['status', '--porcelain', '-uall']), `?? ${REVIEW}`, 'the reviewer\'s file waits as it was written');
@@ -140,6 +147,52 @@ for (const [step, args, config, says, options] of [
   });
 }
 
+/** A remote whose base is one commit ahead and whose fetch waits for a file, so a step stands in its fold. */
+function slowFetch(f) {
+  const base = path.dirname(f.root);
+  const origin = path.join(base, 'origin.git');
+  git(base, ['init', '-q', '--bare', origin]);
+  git(f.root, ['remote', 'add', 'origin', origin]);
+  write(f.root, 'docs/b.md', 'landed by another\n');
+  git(f.root, ['commit', '-qam', 'another landing']);
+  git(f.root, ['push', '-q', 'origin', 'main']);
+  git(f.root, ['reset', '-q', '--hard', 'HEAD~1']);
+  const pack = path.join(base, 'upload-pack.sh');
+  writeFile(pack, `#!/bin/sh\ntouch '${base}/fetching'\nuntil [ -f '${base}/fetched' ] || [ ! -d '${f.root}' ]; do sleep 0.05; done\nexec git-upload-pack "$@"\n`, { encoding: 'utf8', mode: 0o755 });
+  git(f.root, ['config', 'remote.origin.uploadpack', pack]);
+}
+
+for (const [step, args, options] of [
+  ['an integrate', ['integrate'], { state: ONE_LENS }],
+  ['a gate', ['gate'], { state: ONE_LENS, review: caughtReview }],
+  ['a detached gate', ['gate', '--detach'], { state: ONE_LENS, review: caughtReview }],
+]) {
+  test(`a record that starts while ${step} fetches its base is seen after the fold: the step refuses with the same words, leaves no mark and keeps the fold`, async (t) => {
+    const { f, tree } = intentTree(HELD_LISTS.split(HOLD).join('echo ran >> ../ran'), options);
+    slowFetch(f);
+    const folding = await held(t, f, tree, args, FETCH);
+    const before = git(tree, ['rev-parse', 'HEAD']);
+    // Its test holds only on the mutant, which so stands in the tree while the step goes on.
+    write(tree, REVIEW, withMutants(proposal(1).replace(/test: .*/, `test: node checks/has.cjs checks/one.expect ../runs.log || { ${HOLD}; exit 1; }`)));
+    const started = record(f, ['--detach'], tree);
+    assert.equal(started.code, 0, shown(started));
+    assert.ok(await until(() => fs.existsSync(path.join(path.dirname(f.root), 'held'))), 'the mutant\'s test runs');
+    assert.match(fs.readFileSync(path.join(tree, 'src/a.ts'), 'utf8'), /a = 7/);
+    const refused = await folding.release();
+    const files = fs.readdirSync(path.dirname(jobFile(f)));
+    const job = JSON.parse(fs.readFileSync(jobFile(f), 'utf8'));
+    writeFile(path.join(path.dirname(f.root), 'go'), '');
+    assert.equal(refused.code, 2, refused.out);
+    assert.match(refused.out, new RegExp(`^ERROR \\[RECORD_RUNNING\\] a record of item a-one is running in this tree \\(pid ${job.pid}, started ${job.started}\\); wait for it: node \\S+run\\.cjs review --item a-one --wait --tree ${tree}$`, 'm'));
+    assert.deepEqual(files.filter((name) => /-run-\d+\.json|^gate-job/.test(name)), [], 'no mark and no gate job stay');
+    assert.ok(!fs.existsSync(path.join(path.dirname(f.root), 'ran')), 'no check ran');
+    assert.equal(fs.readFileSync(path.join(tree, 'docs/b.md'), 'utf8'), 'landed by another\n');
+    assert.equal(git(tree, ['rev-parse', 'HEAD^1']), before, 'the fold stands');
+    const waited = run(f, ['review', '--item', 'a-one', '--tree', tree, '--wait', '--minutes', '1']);
+    assert.match(waited.out, /mutants: 1 ran, 1 caught/, shown(waited));
+  });
+}
+
 test('while a detached gate runs a slow command, a record is refused once for its job and its mark, names the gate\'s wait, and goes through after it', async () => {
   const { f, tree } = intentTree(HELD_LISTS, { review: caughtReview });
   const started = run(f, ['gate', '--detach', '--tree', tree, '--json']);
@@ -159,12 +212,7 @@ test('while a detached gate runs a slow command, a record is refused once for it
 
 test('a detached record knows its mutants before it starts: its own, a survivor it carries, and for the intent what an item review left owed', (t) => {
   const { f, tree } = intentTree(CONFIG);
-  const cache = process.env.XDG_CACHE_HOME;
-  process.env.XDG_CACHE_HOME = f.cache;
-  t.after(() => {
-    if (cache === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = cache;
-  });
+  inCache(t, f);
   const due = (options) => mutantsDue(tree, options);
   const commit = (rel, body) => {
     write(tree, rel, body);
@@ -241,23 +289,72 @@ test('the mark of an integrate that was killed counts for nothing, and the next 
   assert.deepEqual(marks(), []);
 });
 
-test('two integrates in one tree each hold their own mark, so the end of one leaves the other\'s', (t) => {
-  const f = mutantRepo();
+/** This process's cache is the fixture's until the test ends, for a test that calls run-busy.cjs itself. */
+function inCache(t, f) {
   const cache = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = f.cache;
   t.after(() => {
     if (cache === undefined) delete process.env.XDG_CACHE_HOME;
     else process.env.XDG_CACHE_HOME = cache;
   });
+  return path.join(f.cache, 'specsmd-inferno', 'app', 'main');
+}
+
+/** The start time a mark carries of the process `pid`. */
+function startOf(pid) {
+  const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+  return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+}
+
+test('a look beside a mark that is being written neither reads it nor removes it, and what a killed run left half written goes', (t) => {
+  const f = mutantRepo();
+  const dir = inCache(t, f);
+  const seen = [];
+  const { renameSync } = fs;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    assert.deepEqual(busy.running(f.root), []);
+    seen.push([path.basename(to), JSON.parse(fs.readFileSync(from, 'utf8')).step, fs.existsSync(to)]);
+    renameSync(from, to);
+  });
+  busy.begin(f.root, 'integrate');
+  assert.deepEqual(seen, [[`integrate-run-${process.pid}.json`, 'integrate', false]]);
+  busy.end(f.root, 'integrate');
+  assert.deepEqual(fs.readdirSync(dir), []);
+
+  // A pid that is there: this process's parent, and one that may be another user's.
+  const live = [process.ppid, 1];
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  const left = (pid) => [`gate-run-${pid}.json`, `integrate-run-${pid}.json.${pid}.0-a.tmp`];
+  for (const pid of [dead, ...live]) {
+    writeFile(path.join(dir, left(pid)[0]), '{"step":"ga');
+    // A whole mark of a live process is none yet under its temporary name.
+    writeFile(path.join(dir, left(pid)[1]), JSON.stringify({ step: 'integrate', pid, start: startOf(process.ppid), items: [] }));
+  }
+  assert.deepEqual(busy.running(f.root), []);
+  assert.deepEqual(fs.readdirSync(dir).sort(), live.flatMap(left).sort());
+});
+
+test('a step looks for a record once more with its mark in place, so of the two that start together one sees the other', (t) => {
+  const f = mutantRepo();
+  const dir = inCache(t, f);
+  fs.mkdirSync(dir, { recursive: true });
+  writeFile(path.join(dir, 'review-item-a-one-job.json'), JSON.stringify({ pid: process.ppid, item: 'a-one', started: 'just now' }));
+  const marked = [];
+  t.mock.method(jobs, 'alive', () => marked.push(fs.existsSync(path.join(dir, `gate-run-${process.pid}.json`))) > 0);
+  assert.throws(() => busy.begin(f.root, 'gate'), { code: 'RECORD_RUNNING', message: /^a record of item a-one is running in this tree \(pid \d+, started just now\); wait for it: / });
+  assert.deepEqual(marked, [true]);
+});
+
+test('two integrates in one tree each hold their own mark, so the end of one leaves the other\'s', (t) => {
+  const f = mutantRepo();
+  const dir = inCache(t, f);
   busy.begin(f.root, 'integrate', { items: ['a-one'] });
-  const dir = path.join(f.cache, 'specsmd-inferno', 'app', 'main');
   const own = path.join(dir, `integrate-run-${process.pid}.json`);
   assert.deepEqual(busy.running(f.root), [], 'a step never meets itself');
   // The mark of another live process: this one's parent.
   const other = path.join(dir, `integrate-run-${process.ppid}.json`);
   const { start, ...mark } = JSON.parse(fs.readFileSync(own, 'utf8'));
-  const stat = fs.readFileSync(`/proc/${process.ppid}/stat`, 'utf8');
-  writeFile(other, JSON.stringify({ ...mark, pid: process.ppid, start: stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] }));
+  writeFile(other, JSON.stringify({ ...mark, pid: process.ppid, start: startOf(process.ppid) }));
   busy.end(f.root, 'integrate');
   assert.ok(!fs.existsSync(own));
   assert.deepEqual(busy.running(f.root).map((entry) => [entry.step, entry.pid, entry.items]), [['integrate', process.ppid, ['a-one']]]);

@@ -108,6 +108,45 @@ for (const name of STEPS) {
   });
 }
 
+/** A host whose session's open runs `before` in the tree first, with `rewrites` as the globs of CHECK. */
+function opening(t, before, rewrites = null) {
+  const f = host(t, [CHECK], { scopes: {} });
+  const config = fs.readFileSync(path.join(f.tree, '.specs-inferno/config.yaml'), 'utf8');
+  write(f.tree, '.specs-inferno/config.yaml', config.replace('open: node remote.cjs open', `open: ${before} && node remote.cjs open`)
+    .replace('  session:\n', `${rewrites ? `  rewrites:\n    "${CHECK}": ${JSON.stringify(rewrites)}\n` : ''}  session:\n`));
+  commit(f.tree, 'an open that touches the tree');
+  return f;
+}
+// A second name for the file, given and taken back: its change time moves, and not a byte.
+const LINK = 'ln src/input.txt ../second && rm ../second';
+
+for (const name of STEPS) {
+  test(`${name}: an open that moves only the change time of a file names verification.rewrites, and with the path listed its check runs and proves`, (t) => {
+    const f = opening(t, LINK);
+    const first = step(f, name);
+    assert.equal(first.code, 2, first.out + first.err);
+    assert.ok(first.out.includes(`written with the bytes it held: src/input.txt; when the open of the session does that itself on every run, list the path under verification.rewrites "${CHECK}"; ` +
+      'an open that hard-links the tree has to copy it instead, since an edit in place reaches both\n'), first.out);
+    assert.deepEqual([calls(f, 'run').length, proofs(f).length], [0, 0]);
+
+    const listed = opening(t, LINK, ['src/*.txt']);
+    const ran = step(listed, name);
+    assert.equal(ran.code, 0, ran.out + ran.err);
+    assert.match(ran.out, line('PASS', CHECK));
+    assert.match(step(listed, name).out, line('GREEN', CHECK));
+    assert.equal(calls(listed, 'run').length, 1);
+  });
+}
+
+test('a path listed under verification.rewrites whose bytes the open changes stays void, and is called no rewrite', (t) => {
+  const f = opening(t, 'echo two > src/input.txt', ['**']);
+  const first = step(f, 'integrate');
+  assert.equal(first.code, 2, first.out + first.err);
+  assert.match(first.out, /its copy holds: src\/input\.txt$/m);
+  assert.doesNotMatch(first.out, /with the bytes it held/);
+  assert.deepEqual([calls(f, 'run').length, proofs(f).length], [0, 0]);
+});
+
 test('integrate: a check whose scope moved during the open never reaches the session, and the others run and keep their proofs', async (t) => {
   const f = host(t, [CHECK, DOCS]);
   assert.equal(await editedDuring(f, 'integrate', 'open'), 2);
