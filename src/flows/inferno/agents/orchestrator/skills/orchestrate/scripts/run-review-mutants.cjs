@@ -131,7 +131,7 @@ async function itemMutants(tree, context) {
     const named = itemCriterion(item.id, acceptanceCriteria(fs.readFileSync(spec.file, 'utf8')));
     entries = proposalsOf(rel, doc, named);
     refuseComments(tree, rel, entries);
-    checkTargets(tree, rel, entries);
+    checkTargets(tree, rel, entries, configFile);
     pins = pinsOf(rel, doc, named);
     checkPins(tree, rel, pins, () => owner);
   }
@@ -299,7 +299,7 @@ async function intentMutants(tree, context) {
   if (before.length > 0) throw bad(rel, gapRefusal(before));
   if (refused.length > 0) throw bad(rel, `${refused.join('; ')}. Correct each or leave it out: a record holds no item entry whose check is not green`);
   refuseComments(tree, rel, proposals);
-  checkTargets(tree, rel, proposals);
+  checkTargets(tree, rel, proposals, context.configFile);
   if (entries.length === 0 && pins.length === 0 && own.length === (Array.isArray(doc.findings) ? doc.findings.length : 0)) return [];
 
   const result = await runEntries(tree, entries.filter(due), { configFile: context.configFile, rel });

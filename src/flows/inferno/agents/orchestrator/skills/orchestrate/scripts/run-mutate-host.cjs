@@ -122,12 +122,40 @@ function hostOf(config) {
   return { run: wrapperOf(mutate), checks };
 }
 
-/** Whether `test` already starts with the wrapper's own words, or with a spelling `mutate.wrapped` marks. */
-function startsWrapped(run, test) {
-  const text = test.trimStart();
-  if (text.startsWith(run.words) && (text.length === run.words.length || /\s/.test(text[run.words.length]))) return true;
+/** Where `text` goes on behind the wrapper's own words, or behind a spelling `mutate.wrapped` marks; -1 when it starts with neither. */
+function wrapperEnd(run, text) {
+  if (text.startsWith(run.words) && (text.length === run.words.length || /\s/.test(text[run.words.length]))) return run.words.length;
   const marked = run.wrapped && run.wrapped.exec(text);
-  return Boolean(marked) && marked.index === 0;
+  return marked && marked.index === 0 ? marked[0].length : -1;
+}
+
+/** Whether `test` already starts with the wrapper's own words, or with a spelling `mutate.wrapped` marks. */
+const startsWrapped = (run, test) => wrapperEnd(run, test.trimStart()) >= 0;
+
+/** The first shell word of a command, quotes and all, with no operator in it. */
+const FIRST_WORD = /^(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'";&|])+\s*/;
+
+/**
+ * The commands `test` may run: itself, or behind the host's wrapper what it hands the wrapper. As many
+ * words may stand before that as the template holds before `{test}`, and since a spelling
+ * `mutate.wrapped` marks may end inside those, each place the command can start gives one.
+ */
+function handed(run, test) {
+  const text = test.trim();
+  const end = run ? wrapperEnd(run, text) : -1;
+  if (end < 0) return [text];
+  const from = end === run.words.length ? end : 0;
+  const most = run.text.slice(from, run.text.indexOf('{test}')).split(/\s+/).filter(Boolean).length;
+  const found = [];
+  let rest = text.slice(end).trim();
+  for (let i = 0; i <= most; i += 1) {
+    const quoted = /^(?:'([^']*)'|"([^"\\]*)")$/.exec(rest);
+    found.push(quoted ? quoted[1] || quoted[2] || '' : rest);
+    const word = FIRST_WORD.exec(rest);
+    if (!word) break;
+    rest = rest.slice(word[0].length);
+  }
+  return found;
 }
 
 /** The command `test` runs as on `tree`: through the host's wrapper, or as written. */
@@ -136,4 +164,4 @@ function commandOf(host, tree, test) {
   return host.run.text.replace(PART, (all, part) => quote(part === 'tree' ? tree : test));
 }
 
-module.exports = { commandOf, hostOf, quote, startsWrapped, validateHost, validateWrapper, wrapperOf };
+module.exports = { commandOf, handed, hostOf, quote, startsWrapped, validateHost, validateWrapper, wrapperOf };

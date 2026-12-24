@@ -5,13 +5,20 @@
  * its loader refuses them all when one byte differs. A mutant in a sealed file then fails every
  * test before the code under test runs, and the run would read caught.
  *
- * The config key `mutate.sealed` lists `{paths, reseal}`: globs of the sealed files and of the
- * seal itself, and the command that reseals them. Once a mutant sits in a sealed file, mutate
- * runs that command in the tree before the test. Every other path the reseal changed goes into
+ * The config key `mutate.sealed` lists `{paths, reseal}`: globs of the sealed files, and the command
+ * that reseals them. The seal itself gets an entry of its own whose reseal changes nothing (`reseal:
+ * "true"`), so a mutant in the seal stays broken and gets its true verdict; a seal git ignores stays
+ * beside its files, since only the globs of the entry in play put it back. Once a mutant sits in a
+ * sealed file, mutate runs that command in the tree before the test. Every other path the reseal changed goes into
  * the journal with its bytes from before, and gets them back before the next reseal and at the
  * end. Git status names what the reseal changed among the files git sees. A file git ignores is
  * read under the sealed globs before the reseal runs and compared after it, so an ignored seal
  * goes back too. A byte restore, not a second reseal, keeps the tree exactly as it was.
+ *
+ * The reseal hides two mutants from their test. One in a sealed file on the seal's own check stays
+ * green whatever it breaks, so a record refuses it before anything runs (`sealCheck`). And one in a
+ * file the reseal writes whole again, such as the seal beside its files, is gone before the test, so
+ * it reads no verdict and its test never runs.
  *
  * A reseal that exits non-zero reads no verdict. One that a signal ended, that a shell reports
  * killed, or that ran past `mutate.reseal_seconds` reads no verdict and stops the run. The
@@ -30,6 +37,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
+const { handed, hostOf } = require('./run-mutate-host.cjs');
 
 const { RunError } = lib;
 
@@ -79,6 +87,29 @@ function sealOf(config) {
   const seconds = mutate.reseal_seconds === undefined ? DEFAULT_SECONDS : Number(mutate.reseal_seconds);
   return { entries: mutate.sealed || [], seconds };
 }
+
+/** The words that say what `command` runs, its options left out. */
+const wordsOf = (command) => command.split(/\s+/).filter((word) => word !== '' && !word.startsWith('-')).join(' ');
+
+/** The sealed entries of `config` whose globs hold `file`. */
+const sealing = (config, file) => sealOf(config).entries.filter((entry) => lib.matchesAny(path.posix.normalize(file), entry.paths));
+
+/**
+ * Why a mutant in `file` on `test` would prove nothing, or null: `test` is the reseal command of an
+ * entry that seals `file`, with other options or none, so it only holds the files against the seal the
+ * runner has just written again. One behind the host's wrapper is read past it. A longer command is
+ * another one, since a chain that also reads the content can go red.
+ */
+function sealCheck(config, file, test) {
+  const runs = handed(hostOf(config).run, test).map(wordsOf);
+  if (!sealing(config, file).some((entry) => runs.includes(wordsOf(entry.reseal)))) return null;
+  return `breaks ${file}, a sealed file, and its test \`${test}\` only checks the seal. The runner reseals before the test, so it stays green ` +
+    'whatever the line says. Name a test that reads the content of that file. For a criterion on the seal, break the seal itself, ' +
+    'which has an entry of its own under mutate.sealed.';
+}
+
+/** Whether a mutant in `file` is resealed before its test, by a command that does something. */
+const resealed = (config, file) => sealing(config, file).some((entry) => !/^\s*(?:true|:)\s*$/.test(entry.reseal));
 
 /** Every path git calls changed or new, each file of a new directory by name. */
 function changedPaths(tree) {
@@ -216,23 +247,26 @@ function failure(run, seconds) {
  * and `ctx.rehash(rel, hash)` hands over the hash of what the reseal left in each mutated file.
  * `ctx` also holds the tree, the seal record the journal carries, `save` and `log`; `sealed` is
  * what `sealOf` returns. Returns null; `{why, code, log, signal}` when a reseal did not exit 0,
- * with `signal` set when it must stop the run; or `{why, left}` when the seal of an earlier
- * mutant could not go back, with the lines that say which paths, and then no reseal ran.
+ * with `signal` set when it must stop the run; the same with `gone` when the reseal gave the files it
+ * names their committed bytes back, so their mutants never reach a test; or `{why, left}` when the
+ * seal of an earlier mutant could not go back, with the lines that say which paths, and then no reseal ran.
  */
 function reseal(ctx, sealed, rels, label) {
   const left = unseal(ctx);
   if (left.length > 0) return { why: 'a seal could not be put back', left };
-  const sealing = sealed.entries.filter((entry) => rels.some((rel) => lib.matchesAny(rel, entry.paths)));
-  if (sealing.length === 0) return null;
-  const commands = [...new Set(sealing.map((entry) => entry.reseal))];
-  const globs = sealing.flatMap((entry) => entry.paths);
+  const inPlay = sealed.entries.filter((entry) => rels.some((rel) => lib.matchesAny(rel, entry.paths)));
+  if (inPlay.length === 0) return null;
+  const commands = [...new Set(inPlay.map((entry) => entry.reseal))];
+  const globs = inPlay.flatMap((entry) => entry.paths);
   const skip = new Set(changedPaths(ctx.tree));
   const ignored = ignoredUnder(ctx.tree, globs);
   ctx.seal.running = commands.join(' && ');
   ctx.save();
   let failed = null;
+  let log = null;
   for (const [index, command] of commands.entries()) {
-    failed = failure(runReseal(command, ctx.tree, ctx.log(`${label}-reseal-${index + 1}`), sealed.seconds), sealed.seconds);
+    log = ctx.log(`${label}-reseal-${index + 1}`);
+    failed = failure(runReseal(command, ctx.tree, log, sealed.seconds), sealed.seconds);
     if (failed) break;
   }
   const records = new Map();
@@ -252,14 +286,19 @@ function reseal(ctx, sealed, rels, label) {
     const bytes = bytesAt(path.join(ctx.tree, record.file));
     record.after = bytes === null ? null : sha(bytes);
   }
+  const gone = [];
   for (const rel of rels) {
     const bytes = bytesAt(path.join(ctx.tree, rel));
-    if (bytes !== null) ctx.rehash(rel, sha(bytes));
+    if (bytes === null) continue;
+    ctx.rehash(rel, sha(bytes));
+    if (bytes.equals(committed(ctx.tree, rel))) gone.push(rel);
   }
   ctx.seal.paths = [...records.values()];
   ctx.seal.running = null;
   ctx.save();
-  return failed;
+  if (failed || gone.length === 0) return failed;
+  const why = `the reseal wrote ${gone.join(' and ')} whole again, so the mutant was gone before its test: give the seal an entry of its own under mutate.sealed`;
+  return { why, code: 0, log, signal: null, gone };
 }
 
 /**
@@ -293,4 +332,4 @@ function putBackSeal(tree, seal) {
 /** The paths a seal record names, for the check that a live run owns them. */
 const sealPaths = (seal) => (seal && Array.isArray(seal.paths) ? seal.paths.map((record) => String(record && record.file)) : []);
 
-module.exports = { changedPaths, committed, putBackSeal, reseal, sealOf, sealPaths, unseal, validateSealed };
+module.exports = { changedPaths, committed, putBackSeal, reseal, resealed, sealCheck, sealOf, sealPaths, unseal, validateSealed };

@@ -168,10 +168,12 @@ async function runSwitched(hs, entries, plans, state) {
     for (const rel of written) touched.add(rel);
     const failed = reseal(session, sealed, [...written], `build-${state.builds + 1}`);
     if (failed) {
-      for (const e of switched) verdicts.set(e.k, unsealedVerdict(failed));
+      // A reseal that wrote some of the files whole again took only their switches, so the rest share the build.
+      const lost = switched.filter((e) => !failed.gone || failed.gone.includes(e.rel));
+      for (const e of lost) verdicts.set(e.k, unsealedVerdict(failed));
       if (failed.signal) return { stopped: `the reseal of the switched entries ended on ${failed.signal}, so the batch stopped` };
-      switched = [];
-      break;
+      switched = switched.filter((e) => !lost.includes(e));
+      if (switched.length === 0) break;
     }
     for (const record of session.seal.paths) touched.add(record.file);
     const synced = served() ? syncBuild(hs, [...touched], `send-build-${state.builds + 1}`) : {};
