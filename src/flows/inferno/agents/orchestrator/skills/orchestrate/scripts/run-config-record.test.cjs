@@ -362,7 +362,7 @@ test('verify-item and the review of an item without --config read one real_app.p
 
   const review = f.human('review', '--item', 'a', '--tree', f.root);
   assert.equal(review.code, 3, review.out);
-  assert.doesNotMatch(review.out, /verify-item owed/);
+  assert.doesNotMatch(review.out, /(verify-item|prove) owed/);
   assert.match(review.out, /^dispatch specsmd-inferno-reviewer item a$/m);
   assert.match(review.out, new RegExp(`review --item a --reviewer \\S+ .*--config ${RUN_CONFIG} records`));
 });

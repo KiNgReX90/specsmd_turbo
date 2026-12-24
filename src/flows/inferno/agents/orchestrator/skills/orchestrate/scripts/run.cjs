@@ -58,9 +58,10 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs frontier <intent-id> [--tree <dir>] [--config <file>] validate the contracts, print the ready items and who builds each
   node run.cjs plan-lint <intent-id> [--tree <dir>]     the plan's form, one finding per line: 0 clean or written before the lint, 2 findings
   node run.cjs probes <item-id> [--tree <dir>] [--intent <id>] rerun the item's measurements: 0 they hold, 2 drift
-  node run.cjs verify-item <item-id> [--tree <dir>]      the item's own check plus its ownership, and each verification.item_checks entry its change reaches
+  node run.cjs verify-item <item-id> [--tree <dir>]      the item's own check plus its ownership, each verification.item_checks entry its change reaches, and real_app.prove once all of that is green: 3 the base folds first
   node run.cjs verify-item --items <a,b> [--tree <dir>]  the same for a batch, each item against its dispatch
-  node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] the item's cold review: 3 dispatch its lenses, 0 clean, 2 fix
+  node run.cjs verify-item <item-id> | --items <a,b> --no-prove [--tree <dir>] every check but real_app.prove: the proof an item's first review goes out on
+  node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
   node run.cjs scan [--tree <dir>] [--intent <id>]      the four scanner briefs before the intent review: 3 spawn the printed lines
   node run.cjs scan --collect [--tree <dir>]            record and commit scan.yaml: 0 recorded, 3 a result missing, 2 a line without its proof
   node run.cjs scan [--collect] --item <id> [--tree <dir>] the slice check of one item before its dispatch, once and only after a predecessor: 3 spawn, then 0 the lines for the dispatch, 2 a conflict for the planner
@@ -117,6 +118,7 @@ Options
   --supersede       gate --detach: stop the running lanes the fix touched first, proven by each lane's stop command
   --holder <name>   slot: the holder whose ticket is taken, renewed or released;
                     gate --detach --lanes-only: the ticket a red wait releases (default the one this tree took)
+  --no-prove        verify-item: leave real_app.prove out; the proof keeps the run of the same commit and holds none else, and the item's clean record owes it
   --dispatch-id <id> verify-item: the accepted dispatch to check (default the item's latest)
   --peers <json>    verify-item: the dispatch ids that may explain a sibling's change (default every accepted one)
   --item <id>       integrate: the item this landing completes once the checks are green; review: the item reviewed;
@@ -202,6 +204,7 @@ const OWNING = new Set(['frontier', 'probes', 'verify-item', 'scan', 'review', '
 const FLAGS = new Set([
   '--json', '--detach', '--wait', '--force', '--collect', '--accept', '--accept-intermittent', '--take', '--renew', '--release', '--lanes-only', '--supersede',
   '--job',
+  '--no-prove',
   '--no-builder',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */

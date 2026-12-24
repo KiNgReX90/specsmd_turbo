@@ -3,8 +3,9 @@
 // On a host whose config sets real_app.prove, the journeys an item changed run in the item:
 // verify-item runs the command over the paths under real_app.paths the item's diff changed and
 // the tree still holds, records the run in the item's proof, and fails on a red. The item's
-// review waits until its proof holds that run, so the item cannot land without it. Without the
-// key nothing of this runs and the proof is the one written before. The proof itself:
+// review goes out on the checks before it, and its clean record and its landing wait until its
+// proof holds that run (run-review-prove-at-record.test.cjs). Without the key nothing of this
+// runs and the proof is the one written before. The proof itself:
 // run-item-proof.test.cjs; the review's proof rules: run-review-proof.test.cjs.
 
 const assert = require('node:assert/strict');
@@ -12,82 +13,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { fixture } = require('./run-attribution-fixture.cjs');
 const { proofPath, readItemProof } = require('./run-item-proof.cjs');
 const { writeFile } = require('./test-write.cjs');
-
-const LOCK = `${JSON.stringify({ flow: 'inferno', rules: { review: '2026-09-20T00:00:00.000Z' }, files: {} })}\n`;
-const CONFIG = '.specs-inferno/config.yaml';
-const HOST = 'delivery:\n  base_branch: main\n';
-const PATHS = 'real_app:\n  paths: ["integration/**"]\n';
-const ITEMS = {
-  a: { editable: ['a.cjs', 'integration/a.journey.mjs', 'integration/gone.journey.mjs', 'integration/'], check: 'node -e "0"' },
-};
-
-// The host's prove command: it prints its tree and each journey it was handed, notes every run
-// beside the repository, and exits with the code its argument names. A `refuse-<n>` file beside it
-// makes one run end as the host's wrapper does when it ran nothing: the exit on the file's first
-// line, after the lines below it.
-const PROVE = [
-  "const fs = require('fs');",
-  "const path = require('path');",
-  'console.log(`tree ${process.env.INFERNO_TREE}`);',
-  "const journeys = fs.readFileSync(process.env.INFERNO_JOURNEYS, 'utf8').split('\\n').filter(Boolean);",
-  'for (const journey of journeys) console.log(`journey ${journey}`);',
-  "fs.appendFileSync(path.join(__dirname, 'ran.txt'), `${journeys.join(' ')}\\n`);",
-  "const refusal = fs.readdirSync(__dirname).find((name) => name.startsWith('refuse-'));",
-  'if (refusal) {',
-  "  const [code, ...lines] = fs.readFileSync(path.join(__dirname, refusal), 'utf8').split('\\n');",
-  '  fs.rmSync(path.join(__dirname, refusal));',
-  "  console.log(lines.join('\\n'));",
-  '  process.exit(Number(code));',
-  '}',
-  'process.exit(Number(process.argv[2] || 0));',
-  '',
-].join('\n');
-
-/** Item a on an intent branch whose host config is `config`, with the prove script beside the repository. */
-function setup(t, config) {
-  const f = fixture(t, ITEMS);
-  // proofPath reads the cache from the environment, as the runner's own process does.
-  const before = process.env.XDG_CACHE_HOME;
-  process.env.XDG_CACHE_HOME = f.cache;
-  t.after(() => {
-    if (before === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = before;
-  });
-  const outside = path.dirname(f.root);
-  writeFile(path.join(outside, 'prove.cjs'), PROVE);
-  f.write('.specsmd/inferno/flow.lock', LOCK);
-  f.write(CONFIG, config);
-  f.land('.specsmd/inferno/flow.lock', CONFIG);
-  const ran = path.join(outside, 'ran.txt');
-  return { ...f, prove: (code = 0) => `prove: "node ${path.join(outside, 'prove.cjs')} ${code}"\n`, ran: () => (fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8') : null) };
-}
-
-/** Set the host config to `body` in one commit. */
-function configure(f, body) {
-  f.write(CONFIG, body);
-  f.land(CONFIG);
-}
-
-/** One build of item a: dispatch-log, the work, accept-dispatch, and the commit unless told not to land. */
-function work(f, files, { removed = [], land = true } = {}) {
-  const dispatch = f.start('--item', 'a');
-  for (const [file, body] of Object.entries(files)) f.write(file, body);
-  for (const file of removed) fs.rmSync(path.join(f.root, file));
-  f.accepted(dispatch, [...Object.keys(files), ...removed]);
-  if (land) {
-    f.git('add', '-A', '--', ...Object.keys(files), ...removed);
-    f.git('commit', '-qm', 'item a');
-  }
-}
+const { HOST, JOURNEY, PATHS, configure, review, setup, work } = require('./run-real-app-prove-fixture.cjs');
 
 /** `text` as a regex reads it literally. */
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-
-const review = (f) => f.human('review', '--item', 'a', '--tree', f.root);
-const JOURNEY = { 'a.cjs': 'module.exports = 2;\n', 'integration/a.journey.mjs': "await open('panel');\n" };
 
 test('on a host with real_app.prove, verify-item runs it over the journeys the item changed and records the run in the proof', (t) => {
   const f = setup(t, HOST);
@@ -160,7 +91,7 @@ test('without real_app.prove verify-item runs nothing more and its proof holds n
   assert.ok(!Object.prototype.hasOwnProperty.call(proof, 'real_app'), JSON.stringify(proof));
 });
 
-test('on a host with real_app.prove an item that changed a journey gets no review until its proof holds the run, so it cannot land', (t) => {
+test('on a host with real_app.prove an item that changed a journey gets its review on the checks before the prove, which its dispatch says it owes, and none without a proof', (t) => {
   const f = setup(t, `${HOST}${PATHS}`);
   work(f, JOURNEY, { land: false });
   // A proof the item got before the host set the key holds no run of the journeys.
@@ -170,31 +101,33 @@ test('on a host with real_app.prove an item that changed a journey gets no revie
   configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
   const file = proofPath(f.root, 'alpha', 'a');
 
+  const owedLine = (why) => new RegExp(`^prove owed for a before its clean record: ${why}; once no correction is owed, walk it with run\\.cjs verify-item a --tree ${f.root}$`, 'm');
+
   const before = review(f);
   assert.equal(before.code, 3, before.out);
-  assert.doesNotMatch(before.out, /^dispatch /m);
-  assert.match(before.out, new RegExp(`^verify-item owed for a before its review: its proof ${file} holds no run of real_app\\.prove over integration/a\\.journey\\.mjs$`, 'm'));
-  assert.match(before.out, new RegExp(`^then run\\.cjs verify-item a --tree ${f.root}, then run\\.cjs review --item a --tree ${f.root}$`, 'm'));
-  const data = f.call('review', '--item', 'a', '--tree', f.root).data;
-  assert.equal(data.owed, 'verify-item');
-  assert.equal(data.proof, null);
-  const integrate = f.human('integrate', '--item', 'a', '--tree', f.root);
-  assert.equal(integrate.code, 3, integrate.out);
-  assert.match(integrate.out, /item review owed, nothing integrated/);
+  assert.match(before.out, /^dispatch specsmd-inferno-reviewer item a$/m);
+  assert.match(before.out, new RegExp(`^ {2}proof ${file}$`, 'm'));
+  assert.match(before.out, owedLine(`its proof ${file} holds no run of real_app\\.prove over integration/a\\.journey\\.mjs`));
+  assert.doesNotMatch(before.out, /^verify-item owed/m);
+  assert.match(f.call('review', '--item', 'a', '--tree', f.root).data.prove, /holds no run of real_app\.prove/);
 
-  // With no proof at all the review waits the same way.
+  // With no proof at all nothing has checked what the reviewers would read: the checks come first, and not the prove.
   fs.rmSync(file);
   const none = review(f);
   assert.equal(none.code, 3, none.out);
   assert.doesNotMatch(none.out, /^dispatch /m);
-  assert.match(none.out, /^verify-item owed for a before its review: no proof is on record, and the item owns journeys under real_app\.paths that real_app\.prove runs before its review$/m);
+  assert.match(none.out, /^verify-item owed for a before its review: no proof is on record, and the item owns journeys under real_app\.paths that real_app\.prove runs before its clean record$/m);
+  assert.match(none.out, new RegExp(`^then run\\.cjs verify-item a --no-prove --tree ${f.root}, then run\\.cjs review --item a --tree ${f.root}$`, 'm'));
+  const { data } = f.call('review', '--item', 'a', '--tree', f.root);
+  assert.deepEqual([data.owed, data.proof, data.stale], ['verify-item', null, null]);
 
-  // A green run on record lets the review go out, naming the proof.
+  // A green run on record: the dispatch names the proof and owes no prove.
   assert.equal(f.verify('a').code, 0);
   const named = review(f);
   assert.equal(named.code, 3, named.out);
   assert.match(named.out, /^dispatch specsmd-inferno-reviewer item a$/m);
   assert.match(named.out, new RegExp(`^ {2}proof ${file}$`, 'm'));
+  assert.doesNotMatch(named.out, /^prove owed/m);
 });
 
 test('a proof of another prove command or over other journeys holds no run of the journeys as the host now proves them', (t) => {
@@ -203,12 +136,12 @@ test('a proof of another prove command or over other journeys holds no run of th
   work(f, JOURNEY);
   assert.equal(f.verify('a', '--since', 'HEAD~1').code, 0);
   assert.equal(review(f).code, 3);
-  assert.match(review(f).out, /^dispatch /m);
+  assert.doesNotMatch(review(f).out, /^prove owed/m);
   configure(f, `${HOST}${PATHS}  prove: "node -e 0"\n`);
   const other = review(f);
   assert.equal(other.code, 3, other.out);
-  assert.doesNotMatch(other.out, /^dispatch /m);
-  assert.match(other.out, /^verify-item owed for a before its review: its proof \S+ ran real_app\.prove as another command or over other journeys than its diff changes now$/m);
+  assert.match(other.out, /^dispatch /m);
+  assert.match(other.out, /^prove owed for a before its clean record: its proof \S+ ran real_app\.prove as another command or over other journeys than its diff changes now; once no /m);
 });
 
 test('without real_app.prove the review of an item that changed a journey goes out as before, with or without a proof', (t) => {

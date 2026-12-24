@@ -97,6 +97,9 @@ const recordWaitCall = (tree, id = null) => nodeCall('review', tree, null, [...(
 /** The check and the proof of one item, or of the batch `ids` names, as verify-item checks it. */
 const verifyItemCall = (tree, ids) => runCall('verify-item', tree, null, ids.length > 1 ? ['--items', ids.join(',')] : [ids[0]]);
 
+/** The same with every check but the real-app prove, the half an item's first review goes out on. */
+const verifyItemCheapCall = (tree, ids) => runCall('verify-item', tree, null, [...(ids.length > 1 ? ['--items', ids.join(',')] : [ids[0]]), '--no-prove']);
+
 /** Land one item: fold, the cheap checks, then its completion; of `intent` when it is not the caller's. */
 const integrateCall = (tree, id, intent = null) => runCall('integrate', tree, intent, ['--item', id]);
 
@@ -197,6 +200,7 @@ module.exports = {
   RUNNER, RUNNER_PATH, caller, blockIntentCall, chainDispatchCall, closeIntentCall, deferItemCall, gateStartCall, gateSupersedeCall, gateWaitCall, integrateAgainCall, integrateCall, intentRecordCall,
   intentReviewCall, itemRecordCall, itemReviewCall, itemScanCall, laneAcceptCall, laneIntermittentCall, planOracleCall, realAppCall, scanCall, slotCall, teardownCall, unclaimIntentCall,
   verifyItemCall,
+  verifyItemCheapCall,
   acceptDispatchCall,
   gateCauseCall,
   grantCall,

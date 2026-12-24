@@ -230,6 +230,10 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", ["a-one"]], `run.cjs verify-item a-one --tree /w${tail}`],
       [["/w", ["a-one", "a-two"]], `run.cjs verify-item --items a-one,a-two --tree /w${tail}`],
     ],
+    verifyItemCheapCall: [
+      [["/w", ["a-one"]], `run.cjs verify-item a-one --no-prove --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"]], `run.cjs verify-item --items a-one,a-two --no-prove --tree /w${tail}`],
+    ],
     intentReviewCall: [[["/w"], `run.cjs review --tree /w${tail}`]],
     intentRecordCall: [[["/w"], `run.cjs review --reviewer <agent-id> --tree /w${tail}`]],
     recordStartCall: [
