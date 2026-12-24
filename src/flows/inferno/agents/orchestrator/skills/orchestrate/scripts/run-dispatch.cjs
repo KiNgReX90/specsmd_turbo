@@ -212,6 +212,7 @@ function coveredItems(tree, intent, items) {
  * Freeze the accepted result, checked against the baseline: every reported path changed since
  * this dispatch, or since the item's first attempt, accepted or not, which this one carries. A
  * second accept with the same list is a no-op and with another list a refusal, never a silent keep.
+ * A path of the ledger stays in `reported` alone.
  */
 function acceptDispatch(tree, options) {
   const record = readJson(recordFile(tree, options.dispatch_id));
@@ -229,8 +230,10 @@ function acceptDispatch(tree, options) {
   const changed = snapshotDelta(record.beforeSnapshot, snapshot);
   const view = effective(tree, record);
   const earlier = new Set([...view.claimed, ...snapshotDelta(view.before, snapshot)]);
-  const claim = reported.filter((file) => changed.includes(file));
-  const carried = reported.filter((file) => !changed.includes(file) && earlier.has(file));
+  // The ledger is no item's work, so a builder that reports its own spec claims nothing with it.
+  const code = reported.filter((file) => !lib.inLedger(file));
+  const claim = code.filter((file) => changed.includes(file));
+  const carried = code.filter((file) => !changed.includes(file) && earlier.has(file));
   const missing = reported.filter((file) => !changed.includes(file) && !earlier.has(file));
   if (missing.length > 0) throw refuse(`accepted paths have no dispatch patch: ${missing.join(', ')}`);
   return saveDispatch(tree, {

@@ -145,3 +145,33 @@ test('the door reads the frozen ownership with its grants, of the open dispatch 
   refusedBeside(correction, 'a', two, 'b');
   assert.match(correction.out, /owns other\.cjs too/);
 });
+
+test('a dispatch no builder takes names no builder, and is refused over an open record and an item with none', (t) => {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  const bare = (...selector) => f.call('dispatch-log', 'alpha', ...selector, '--no-builder', '--tree', f.root);
+  const logged = () => {
+    const file = path.join(f.cache, 'specsmd-inferno', path.basename(f.root), 'dispatch', 'alpha.log');
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => line.split('\t').slice(2, 5).join(' ')) : [];
+  };
+  for (const named of [['--tier', 'strong'], ['--agent', 'builder'], ['--tier', 'oracle']]) {
+    const both = bare('--item', 'a', ...named);
+    assert.equal(both.code, 1, both.out);
+    assert.match(both.out, /BAD_ARGS\] --no-builder names no builder, so it takes no --tier and no --agent/);
+  }
+  const fresh = bare('--item', 'a');
+  assert.equal(fresh.code, 2, fresh.out);
+  assert.match(fresh.out, /DISPATCH_PROOF\] --no-builder: a has no dispatch on record/);
+  assert.deepEqual(logged(), []);
+  const one = f.start('--item', 'a');
+  const open = bare('--item', 'a');
+  assert.equal(open.code, 2, open.out);
+  assert.match(open.out, new RegExp(`DISPATCH_PROOF\\] --no-builder: dispatch ${one} for a is still open\\. Accept it first`));
+  assert.equal(f.asPrinted(printedCalls(open.out)[0].replace('<changed_files as JSON>', '[]')).code, 0);
+  const joined = bare('--items', 'a,b');
+  assert.equal(joined.code, 2, joined.out);
+  assert.match(joined.out, /--no-builder: b has no dispatch on record/);
+  assert.deepEqual(logged(), ['a strong builder']);
+  f.accepted(f.start('--item', 'b'), []);
+  assert.equal(bare('--items', 'a,b').code, 0);
+  assert.deepEqual(logged(), ['a strong builder', 'b strong builder', 'a none orchestrator', 'b none orchestrator']);
+});

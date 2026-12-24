@@ -11,12 +11,17 @@
  * record, no log line, no baseline. An open record the new one supersedes is the attempt before it
  * in its own lineage, a builder sent back, and never refused; so is the dispatch that joins two
  * chains, which supersedes both. An oracle ask owns nothing and never reaches the door.
+ *
+ * A dispatch no builder takes (`--no-builder`) joins accepted chains into one, or takes a grant for
+ * a path an accepted one claimed. Its log line names no tier and the orchestrator as its agent, so
+ * no reader counts a builder for it.
  */
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { acceptDispatchCall } = require('./run-call.cjs');
-const { firstShared, joinCall } = require('./run-peers.cjs');
+const { firstShared } = require('./run-peers.cjs');
+const { joinCall } = require('./run-peer-refusals.cjs');
 
 /**
  * The items a dispatch-log of `requested` covers, each it took in that the caller did not name with
@@ -53,4 +58,27 @@ function refuseOverlap(tree, intent, items, editable) {
   }
 }
 
-module.exports = { refuseOverlap, scope };
+/** The tier and agent the log line of a dispatch-log names. One that no builder takes names neither itself. */
+function builderOf(options) {
+  if (!options.no_builder) return { tier: options.tier, agent: options.agent };
+  if (options.tier || options.agent) throw new lib.RunError('--no-builder names no builder, so it takes no --tier and no --agent', 'BAD_ARGS', 1);
+  return { tier: 'none', agent: 'orchestrator' };
+}
+
+/**
+ * Refuse a dispatch no builder takes over an item with no dispatch on record, which its log line
+ * would make a started one (`startedItems` in run-manifest-paths.cjs), and over a record not yet
+ * accepted, since it would supersede the one a builder is at work on.
+ */
+function refuseNoBuilder(tree, intent, items, editable) {
+  const records = [...dispatch.planned(tree, intent, items, editable).previous.values()];
+  const fresh = items.find((id) => !records.some((record) => dispatch.itemsOf(record).includes(id)));
+  if (fresh) throw dispatch.refuse(`--no-builder: ${fresh} has no dispatch on record, so its first one names the builder that takes it`);
+  const open = records.find((record) => record.phase !== 'accepted');
+  if (open) {
+    throw dispatch.refuse(`--no-builder: dispatch ${open.dispatchId} for ${dispatch.itemsOf(open).join(', ')} is still open. Accept it ` +
+      `first, once its builder is done, with ${acceptDispatchCall(tree, open.dispatchId)}`);
+  }
+}
+
+module.exports = { builderOf, refuseNoBuilder, refuseOverlap, scope };

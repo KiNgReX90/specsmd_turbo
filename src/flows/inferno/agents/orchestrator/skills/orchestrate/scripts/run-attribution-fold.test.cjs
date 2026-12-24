@@ -1,0 +1,218 @@
+'use strict';
+
+// verify-item asks per change whether a fold of the base made it (foldReader in run-fold.cjs). An
+// item that landed before the fold reads the base's change as the base's, whatever a sibling did to
+// the path since, and a change nobody's dispatch made at a folded path is flagged, committed or not.
+
+const assert = require('node:assert/strict');
+const childProcess = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+/** Every git call a script made in this process, kept before a script takes its own reference to spawnSync. */
+const calls = [];
+const { spawnSync } = childProcess;
+childProcess.spawnSync = (command, args, ...rest) => {
+  calls.push(args.join(' '));
+  return spawnSync(command, args, ...rest);
+};
+
+const { fixture, git } = require('./run-attribution-fixture.cjs');
+const { foldReader } = require('./run-fold.cjs');
+const { baseTree, fold, onBase } = require('./run-fold-fixture.cjs');
+const { writeFile } = require('./test-write.cjs');
+
+/** Item a, dispatched, accepted and landed, beside an item b that owns b.cjs and m.txt. */
+function landed(t) {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs', 'm.txt'] });
+  const one = f.start('--item', 'a');
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.accepted(one, ['a.cjs']);
+  f.land('a.cjs');
+  return f;
+}
+
+/** The same, and then the base changes m.txt and the intent folds it. */
+function folded(t) {
+  const f = landed(t);
+  f.moveBase('m.txt', 'moved on the base\n');
+  fold(f);
+  return f;
+}
+
+/** Item b dispatched, its edit of m.txt written unless `body` is null, and accepted uncommitted. */
+function sibling(f, body) {
+  const two = f.start('--item', 'b');
+  if (body !== null) f.write('m.txt', body);
+  f.accepted(two, body === null ? [] : ['m.txt']);
+}
+
+function outside(f, expected) {
+  const result = f.verify('a');
+  assert.equal(result.code, expected.length > 0 ? 2 : 0, result.out);
+  assert.deepEqual(result.data.outside, expected);
+}
+
+test('a sibling\'s edit of a path the base changed leaves the fold\'s change the base\'s, uncommitted and landed', (t) => {
+  const f = folded(t);
+  sibling(f, 'written by b\n');
+  outside(f, []);
+  f.land('m.txt');
+  outside(f, []);
+});
+
+test('the same with a correction of the item running beside the sibling', (t) => {
+  const f = folded(t);
+  const fix = f.start('--item', 'a');
+  const two = f.start('--item', 'b');
+  f.write('a.cjs', 'module.exports = 3;\n');
+  f.write('m.txt', 'written by b\n');
+  f.accepted(fix, ['a.cjs']);
+  f.accepted(two, ['m.txt']);
+  outside(f, []);
+});
+
+test('a sibling dispatched after the fold that edits nothing changes nothing', (t) => {
+  const f = folded(t);
+  sibling(f, null);
+  outside(f, []);
+});
+
+test('an edit no dispatch made at a path the base changed is outside, uncommitted and once somebody commits it', (t) => {
+  const f = folded(t);
+  f.write('m.txt', 'written by nobody\n');
+  outside(f, ['m.txt']);
+  f.land('m.txt');
+  outside(f, ['m.txt']);
+});
+
+test('the same edit committed before the fold is outside, and so is one put back to the old bytes over the base\'s change', (t) => {
+  const f = landed(t);
+  f.write('m.txt', 'module.exports = 1;\nwritten by nobody\n');
+  f.land('m.txt');
+  sibling(f, null);
+  f.moveBase('m.txt', 'moved on the base\nmodule.exports = 1;\n');
+  fold(f);
+  sibling(f, null);
+  outside(f, ['m.txt']);
+  f.write('m.txt', 'module.exports = 1;\n');
+  outside(f, ['m.txt']);
+});
+
+test('a conflict somebody resolved by hand in the merge is the fold\'s for an item that does not claim the path', (t) => {
+  const f = landed(t);
+  sibling(f, 'written by b\n');
+  f.land('m.txt');
+  f.moveBase('m.txt', 'moved on the base\n');
+  assert.throws(() => fold(f));
+  f.write('m.txt', 'written by b and moved on the base\n');
+  f.git('add', 'm.txt');
+  f.git('commit', '-q', '--no-edit');
+  outside(f, []);
+});
+
+test('a sibling\'s uncommitted edit thrown away before the fold is a change nobody\'s dispatch made', (t) => {
+  const f = landed(t);
+  sibling(f, 'written by b\n');
+  f.git('checkout', '-q', '--', 'm.txt');
+  f.moveBase('m.txt', 'moved on the base\n');
+  fold(f);
+  outside(f, ['m.txt']);
+});
+
+test('a path the item claims stays an overlap with a peer beside it that claims it too, though a fold made the change', (t) => {
+  const f = fixture(t, { a: ['a.cjs', 'm.txt'], c: ['c.cjs', 'm.txt'] });
+  const one = f.start('--item', 'a');
+  f.write('m.txt', 'module.exports = 1;\nwritten by a\n');
+  f.accepted(one, ['m.txt']);
+  f.land('m.txt');
+  const three = f.start('--item', 'c');
+  f.moveBase('m.txt', 'moved on the base\nmodule.exports = 1;\n');
+  fold(f);
+  f.accepted(three, ['m.txt']);
+  const result = f.verify('a');
+  assert.equal(result.code, 2, result.out);
+  assert.match(result.out, new RegExp(`overlaps at m\\.txt with dispatch ${three}`));
+});
+
+test('a file the base added, one it deleted and one it made executable are the fold\'s', (t) => {
+  const f = landed(t);
+  const base = baseTree(f);
+  f.moveBase('new.txt', 'added on the base\n');
+  onBase(f, 'rm', '-q', 'other.cjs');
+  fs.chmodSync(path.join(base, 'm.txt'), 0o755);
+  onBase(f, 'commit', '-qam', 'the base deleted one file and made one executable');
+  fold(f);
+  outside(f, []);
+});
+
+test('a path two commits of a fast-forwarded base changed in turn is the fold\'s', (t) => {
+  const f = fixture(t, { a: ['a.cjs'] });
+  const one = f.start('--item', 'a');
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.accepted(one, ['a.cjs']);
+  f.moveBase('other.cjs', 'moved once\n');
+  f.moveBase('other.cjs', 'moved twice\n');
+  f.git('merge', '-q', '--ff-only', 'main');
+  outside(f, []);
+});
+
+test('an edit the merge commit makes to a path the base did not change is outside', (t) => {
+  const f = landed(t);
+  f.moveBase('m.txt', 'moved on the base\n');
+  f.git('merge', '-q', '--no-commit', '--no-ff', 'main');
+  f.write('other.cjs', 'written in the merge\n');
+  f.git('add', 'other.cjs');
+  f.git('commit', '-q', '--no-edit');
+  outside(f, ['other.cjs']);
+});
+
+test('a link and a submodule the base added are the fold\'s, the submodule not checked out or at the commit the base names', (t) => {
+  const f = landed(t);
+  const named = onBase(f, 'rev-parse', 'HEAD');
+  fs.symlinkSync('m.txt', path.join(baseTree(f), 'link'));
+  onBase(f, 'add', 'link');
+  onBase(f, 'update-index', '--add', '--cacheinfo', `160000,${named},sub`);
+  onBase(f, 'commit', '-qm', 'the base added a link and a submodule');
+  fold(f);
+  const sub = path.join(f.root, 'sub');
+  assert.ok(fs.lstatSync(sub).isDirectory());
+  outside(f, []);
+  git(f.root, 'clone', '-q', '-b', 'intent', '.', 'sub');
+  git(sub, 'checkout', '-q', named);
+  outside(f, []);
+  git(sub, 'checkout', '-q', 'intent');
+  outside(f, ['sub']);
+});
+
+test('a file a checkout writes on other bytes than git stores is the fold\'s, with the filter on when it folded or only since', (t) => {
+  for (const before of [true, false]) {
+    const f = landed(t);
+    const filter = () => {
+      f.git('config', 'filter.upper.smudge', 'tr a-z A-Z');
+      f.git('config', 'filter.upper.clean', 'tr A-Z a-z');
+    };
+    f.moveBase('.gitattributes', 'loud.txt filter=upper\n');
+    f.moveBase('loud.txt', 'said on the base\n');
+    if (before) filter();
+    fold(f);
+    filter();
+    assert.equal(fs.readFileSync(path.join(f.root, 'loud.txt'), 'utf8'), before ? 'SAID ON THE BASE\n' : 'said on the base\n');
+    outside(f, []);
+    writeFile(path.join(f.root, 'loud.txt'), 'said by nobody\n');
+    outside(f, ['loud.txt']);
+  }
+});
+
+test('between two heads with no fold of the base no commit\'s bytes are read', (t) => {
+  const f = landed(t);
+  const from = f.git('rev-parse', 'HEAD');
+  f.write('other.cjs', 'committed by a builder\n');
+  f.land('other.cjs');
+  const at = (head) => ({ head_sha: head, files: { 'other.cjs': { kind: 'file', hash: head, executable: false } } });
+  calls.length = 0;
+  assert.equal(foldReader(f.root, 'main')(at(from), at(f.git('rev-parse', 'HEAD')), 'other.cjs'), false);
+  assert.ok(calls.some((call) => call.startsWith('merge-base')), 'the reader\'s git calls are seen');
+  assert.deepEqual(calls.filter((call) => /^(cat-file|diff) /.test(call)), []);
+});
