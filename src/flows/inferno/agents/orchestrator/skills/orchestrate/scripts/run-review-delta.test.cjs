@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, repo, run, worktree, write } = require("./review-fixture.cjs");
 const { CAUGHT_ONE, SURVIVES_TWO, itemReview, mutantRepo, recordedByHand, withMutants } = require("./run-review-mutants-fixture.cjs");
 const { parseItemReview } = require("./run-review-file.cjs");
 
@@ -172,7 +172,7 @@ function intentStarted() {
 
 const OWNED = "    owner: a-one\n";
 const intentFix = (...findings) => `verdict: fix\nfindings:\n${findings.join("")}`;
-const recordIntent = (fixture, tree) => run(fixture, ["review", "--tree", tree, "--reviewer", "rev-int"]);
+const recordIntent = (fixture, tree) => run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 
 /** The intent reviewed fix with both findings, a fix committed on src/a.ts alone, and the delta dispatched. */
 function intentFixed() {

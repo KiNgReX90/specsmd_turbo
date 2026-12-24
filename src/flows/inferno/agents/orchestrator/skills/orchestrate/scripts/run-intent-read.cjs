@@ -85,10 +85,16 @@ function noteIntentDispatch(tree, context, range, held, given = {}) {
   fs.writeFileSync(dispatchPath(tree), `${JSON.stringify({ intent: context.intent, head: at.head, hash: at.hash, outside: at.outside, base: at.base, ...read, after, ranges })}\n`);
 }
 
+/** Whether `sent`, the note of the last dispatch, follows the review on record, so the file being recorded is a new round. */
+const newRound = (tree, rel, sent) => Boolean(sent) && sent.after === recordedAt(tree, rel);
+
 /** Drop the note after a refusal of a moved tree, so the fresh dispatch binds the tree as it stands. */
 const dropIntentDispatch = (tree) => fs.rmSync(dispatchPath(tree), { force: true });
 
 /** Hold the `read` line of the intent review being recorded to the ranges `held` noted; a note the released flow wrote holds none. */
 const holdIntentRead = (tree, rel, held) => holdRead(tree, rel, Array.isArray(held.ranges) ? held.ranges : []);
 
-module.exports = { dispatchHolds, dispatchedTree, dropIntentDispatch, holdIntentRead, noteIntentDispatch, onItsBase };
+module.exports = {
+  dispatchHolds, dispatchedTree, dropIntentDispatch, holdIntentRead, noteIntentDispatch, onItsBase,
+  newRound,
+};

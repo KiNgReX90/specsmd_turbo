@@ -192,6 +192,7 @@ function recordDispatch(tree, options) {
     dispatchId: id,
     phase: 'started',
     assignment: { intent: options.intent, items, ownership },
+    ...(options.tier ? { tier: options.tier } : {}),
     previous: [...previous.keys()].sort(),
     beforeSnapshot: sequencedSnapshot(tree),
   });
