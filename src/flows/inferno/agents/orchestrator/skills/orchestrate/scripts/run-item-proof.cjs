@@ -18,7 +18,8 @@
  *   since            the baseline as verify-item named it: the dispatch's first baseline sha,
  *                    `--since`, or HEAD for an item the runner before signed records dispatched
  *   outside, unreported   as verify-item reports them
- *   commands         [{ item, command, exit, seconds, counts, tail, log }] per check it ran,
+ *   commands         [{ item, command, exit, seconds, counts, tail, log }] per check it ran, with
+ *                    `items` in place of `item` for one of the host's `verification.item_checks`,
  *                    `command` as it ran: through the host's `verification.run` (run-item-check.cjs);
  *                    `counts` is { passed, failed } where the runner prints them (vitest, jest,
  *                    node --test, cargo, Playwright, mocha, pytest, go test -v, dotnet, phpunit,
@@ -69,7 +70,7 @@ const { isSwitchOff, isTestFile, parseAddedLines } = require('./run-test-files.c
 const { movedSwitchOffs } = require('./run-test-moves.cjs');
 const { owedProof, proveItem } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
-const { checksRead, runItemChecks } = require('./run-item-check.cjs');
+const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { verifyItemCall } = require('./run-call.cjs');
@@ -392,40 +393,21 @@ function verified(tree, itemId, options) {
   const attributed = attribution ? attribution.attributed : [];
   if (attribution) out.push(...attribution.lines);
   let failed = outside.length > 0;
-  const checks = [];
-  const commands = [];
   // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.
   const claimed = new Set([...attributed.flatMap((entry) => entry.changed || []),
     ...items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id))]);
-  busy.begin(tree, 'verify-item', {
-    items: items.map((entry) => entry.id), reads: checksRead(config, items, itemFiles(tree, since, editable, claimed), [...editable, ...claimed]),
-  });
+  const files = itemFiles(tree, since, editable, claimed);
   // Each check runs where the host's verification.run sends it, or here without the key (run-item-check.cjs).
-  const ran = runItemChecks(tree, config, items.filter((entry) => entry.spec.manifest.finalize_check)
-    .map((entry) => ({ item: entry.id, check: entry.spec.manifest.finalize_check })));
-  for (const entry of items) {
-    const done = ran.runs.find((one) => one.item === entry.id);
-    if (!done) {
-      out.push(`PASS ${entry.id} carries no finalize_check`);
-      continue;
-    }
-    const { command, run: check, output } = done;
-    const log = check.log;
-    checks.push({ item: entry.id, ...check, command });
-    if (done.line) {
-      out.push(`NO VERDICT ${command} -> ${log}`, done.line);
-      continue;
-    }
-    commands.push({ item: entry.id, command, exit: check.code, seconds: check.seconds,
-      counts: parseCounts(output), tail: tailLines(output), log });
-    out.push(check.code === 0 ? `PASS ${check.seconds}s ${command}` : `FAIL ${check.seconds}s ${command} -> ${log}`);
-    if (check.code !== 0) {
-      out.push(...lib.tail(log, 5));
-      failed = true;
-    }
-  }
+  const planned = checksOf(config, items, [...files, ...outside]);
+  busy.begin(tree, 'verify-item', {
+    items: items.map((entry) => entry.id), reads: checksRead(config, items, files, [...editable, ...claimed], planned),
+  });
+  const summarize = (output) => ({ counts: parseCounts(output), tail: tailLines(output) });
+  const ran = runItemChecks(tree, config, planned);
+  const { checks, commands, ...told } = reportChecks(items.map((entry) => entry.id), ran, summarize);
   out.unshift(...ran.left);
-  out.push(...ran.notes);
+  out.push(...told.out);
+  if (told.failed) failed = true;
 
   const payloadOf = (rest) => ({
     items: items.map((entry) => entry.id), item: items[0].id, intent: items[0].intent, since, outside, unreported, checks,
@@ -457,11 +439,11 @@ function verified(tree, itemId, options) {
   for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
   // On a host with real_app.prove the journeys the diff changed run here, and a red fails the item.
   const realApp = proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'),
-    read.diff ? read.diff.paths : [], from, items[0].id, (output) => ({ counts: parseCounts(output), tail: tailLines(output) }));
+    read.diff ? read.diff.paths : [], from, items[0].id, summarize);
   if (realApp) out.push(...realApp.out);
   if (realApp && realApp.refused) return noVerdict([realApp.refused], 1);
   if (realApp && realApp.record && realApp.record.exit !== 0) failed = true;
-  const rewrites = [...items.map((entry) => entry.spec.manifest.finalize_check), realApp && realApp.record && realApp.record.command]
+  const rewrites = [...planned.map((one) => one.check), realApp && realApp.record && realApp.record.command]
     .flatMap((command) => rewritesOf(config, command));
   const after = readTree(tree);
   const moved = movedPaths(before, after, (file) => claimed.has(file) || lib.ownedBy(file, editable, tree), rewrites);
@@ -476,13 +458,13 @@ function verified(tree, itemId, options) {
     head: lib.git(tree, ['rev-parse', 'HEAD']), since, outside, unreported, commands, ...read,
     ...(realApp ? { real_app: realApp.record } : {}),
   };
-  const files = items.map((entry) => proofPath(tree, entry.intent, entry.id));
-  items.forEach((entry, index) => writeProof(files[index], { item: entry.id, intent: entry.intent, ...proof }));
-  out.push(`proof ${files[0]}`);
+  const written = items.map((entry) => proofPath(tree, entry.intent, entry.id));
+  items.forEach((entry, index) => writeProof(written[index], { item: entry.id, intent: entry.intent, ...proof }));
+  out.push(`proof ${written[0]}`);
 
   return {
     exit: failed ? 2 : 0,
-    payload: payloadOf({ proof: files[0], tests_changed: read.tests_changed }),
+    payload: payloadOf({ proof: written[0], tests_changed: read.tests_changed }),
     out,
   };
 }
