@@ -8,7 +8,8 @@
  * validates it, records the tree it read and commits that one file. A fix review sends each
  * finding to the item that owns it; the next intent review reads only what changed since. The
  * dispatch names each item that settled a minor-only fix with no second item review, with the
- * range of that correction. A current fix review with a surviving mutant names `--rerun
+ * range of that correction, and each criterion rewritten since its item's last review, whose words
+ * no item review read. A current fix review with a surviving mutant names `--rerun
  * survivors`, which records the same review again and runs its survivors, for a survivor that
  * would now be caught with no change to the code under review.
  */
@@ -34,6 +35,7 @@ const { foldLines } = require('./run-intent-fold.cjs');
 const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
+const { rewrittenNames } = require('./run-mutant-coverage.cjs');
 const { dispatchHolds, dropIntentDispatch, holdIntentRead, noteIntentDispatch } = require('./run-intent-read.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
@@ -87,13 +89,15 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const scanned = fs.existsSync(path.join(tree, scan));
   // The corrections of minor findings no item review re-read, which this reviewer reads closely.
   const settled = owed.settledItems(tree, intent, from);
+  // The criteria whose words no item review read, which this reviewer judges against the code and proposes for.
+  const rewritten = rewrittenNames(tree, intent, items);
   noteIntentDispatch(tree, context, range, readDispatch(tree, intent));
   const copy = reviewerCopy(tree, config, 'intent');
   return {
     exit: 3,
     payload: {
       ok: false, intent, owed: reasons, agent, model, range, previous, brief,
-      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, write: rel, copy: copy.dir,
+      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, write: rel, copy: copy.dir,
     },
     out: [
       ...folded,
@@ -107,6 +111,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...deferred,
         ...(scanned ? [`  scan ${scan}`] : []),
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
+        ...rewritten.map((name) => `  rewritten ${name}`),
         copy.line,
         `  write ${path.join(tree, rel)}`,
       ]),

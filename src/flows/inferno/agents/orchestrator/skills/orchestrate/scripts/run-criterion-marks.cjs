@@ -72,6 +72,9 @@ function proofMark(text) {
   return match ? match[1] : null;
 }
 
+/** A criterion's words without the mark its line ends in, nor the full stop that closes it with or without one. */
+const unmarked = (text) => text.replace(MARK, '').replace(PROOF_MARK, '').trim().replace(/\s+/g, ' ').replace(/\.$/, '');
+
 /** The kinds of mark, `gate` and `proof`, a criterion holds that its reader does not take. A mark quoted in a code span is a value it shows. */
 function unread(text) {
   const said = text.replace(/(`+)(.+?)\1/g, '');
@@ -208,5 +211,6 @@ function lateMarks(tree, intentId, itemId, specFile, criteria) {
 }
 
 module.exports = {
-  acceptanceCriteria, gateCommand, gateHeld, gateMark, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark, unread, unreadFindings,
+  acceptanceCriteria, gateCommand, gateHeld, gateMark, homes, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark, unmarked, unread,
+  unreadFindings,
 };

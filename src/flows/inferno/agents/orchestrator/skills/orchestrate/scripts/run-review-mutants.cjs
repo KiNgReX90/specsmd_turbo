@@ -57,6 +57,7 @@ const {
 } = require('./run-review-file.cjs');
 const { saysProblem } = require('./run-criterion-says.cjs');
 const { MOVE_HOW, carryMoves } = require('./run-mutant-moves.cjs');
+const { carryItem, follow, intentNames, withWords } = require('./run-criterion-moved.cjs');
 const { carryAside } = require('./run-review-aside.cjs');
 const { answerLine } = require('./run-review-copy.cjs');
 const { checkPins, pinProblem, previousPins, testPaths } = require('./run-review-pins.cjs');
@@ -77,7 +78,7 @@ const { RunError } = lib;
 /** A pin as a review file keeps it, in the schema's key order. */
 const keptPin = (pin) => withSays({ criterion: pin.criterion, file: pin.file, test: pin.test, text: pin.text }, pin.says);
 
-/** An item review's entry as its file keeps it: the words it repeats of its criterion stay with it. */
+/** An entry as a review file keeps it: the words it repeats of its criterion stay with it. */
 const keptSaid = (entry) => withSays(kept(entry), entry.says);
 
 /** An entry still to run: a proposal that never ran, or one whose test stayed green. */
@@ -90,11 +91,10 @@ function rewrite(abs, doc, order, changes) {
 }
 
 /**
- * A delta item review's pins: the last review's, carried, each one that no longer stands dropped
- * with a line. The reviewer writes none of its own.
+ * A delta item review's pins: `previous`, the last review's, carried, each one that no longer stands
+ * dropped with a line. The reviewer writes none of its own.
  */
-function carriedPins(tree, rel, doc, owner, out) {
-  const previous = previousPins(tree, rel);
+function carriedPins(tree, rel, doc, owner, out, previous) {
   pinsOf(rel, doc).forEach((pin, index) => {
     if (previous.some((one) => samePin(one, pin))) return;
     throw bad(rel, `pins entry ${index + 1} is new: a delta review writes no pin. Leave pins out: the runner carries the last ` +
@@ -165,9 +165,13 @@ async function itemMutants(tree, context) {
   const owes = (entry) => `the intent review owes criterion ${entry.criterion} a caught mutant or a checked pin`;
   let entries;
   let pins;
-  const named = itemCriterion(item.id, acceptanceCriteria(fs.readFileSync(spec.file, 'utf8')));
+  const criteria = acceptanceCriteria(fs.readFileSync(spec.file, 'utf8'));
+  const named = itemCriterion(item.id, criteria);
+  // The last review's entries under the numbers their words open now, before anything reads a number (run-criterion-moved.cjs).
+  const carry = carryItem(doc, item.review ? { mutants: previousEntries(tree, rel), pins: previousPins(tree, rel) } : {}, item.id, criteria);
+  out.push(...carry.lines);
   if (item.review) {
-    const last = previousEntries(tree, rel);
+    const last = carry.mutants;
     retest(rel, doc, last);
     const answers = answersOf(tree, rel, doc, last, named);
     refuseNew(rel, doc, [...last, ...answers]);
@@ -177,7 +181,7 @@ async function itemMutants(tree, context) {
       out.push(`MUTANT ${entry.criterion} names no line to break, so the intent review owes its criterion a caught mutant or a checked pin`);
     }
     const where = placed(tree, intent.id, item.id, spec);
-    const caught = entries.filter((one) => one.caught === 'yes').map((entry) => ({ entry, gone: where(entry).why }));
+    const caught = entries.filter((one) => one.caught === 'yes' && !carry.homeless.has(one)).map((entry) => ({ entry, gone: where(entry).why }));
     // Beside a sibling's uncommitted work a check may read that work, so it waits for the intent review's record.
     const red = busy(tree, signs).why ? () => null : await caughtChecks(tree, context.config, caught.filter(({ gone }) => !gone).map(({ entry }) => entry));
     for (const { entry, gone } of caught) {
@@ -186,7 +190,7 @@ async function itemMutants(tree, context) {
     }
     rearm(rel, doc, entries);
     entries.push(...answers);
-    pins = carriedPins(tree, rel, doc, owner, out);
+    pins = carriedPins(tree, rel, doc, owner, out, carry.pins);
   } else {
     entries = proposalsOf(rel, doc, named);
     refuseComments(tree, rel, entries);
@@ -199,7 +203,8 @@ async function itemMutants(tree, context) {
 
   const elsewhere = () => changedSince(tree, rel, spec.manifest.ownership.editable);
   const survived = entries.filter((entry) => entry.caught === 'no');
-  const result = await runEntries(tree, entries.filter(due), { configFile, rel, signs, elsewhere });
+  // A proposal that never ran and holds no criterion any more stays as recorded; a survivor runs again whatever it holds.
+  const result = await runEntries(tree, entries.filter((entry) => due(entry) && (entry.caught === 'no' || !carry.homeless.has(entry))), { configFile, rel, signs, elsewhere });
   // A survivor whose rerun the host never started is still one: owed, it would leave the record and read clean.
   refuseLost(survived);
   const survivors = entries.filter((entry) => entry.caught === 'no');
@@ -270,12 +275,12 @@ const sameButFile = (a, b) => sameMutant({ ...a, file: b.file }, b);
 
 /**
  * Every proposal an item review left owed and no earlier intent review took up, named
- * `<item>:<n>` and placed on the tree as it stands (run-mutant-runs.cjs `locate`): on its line,
+ * `<item>:<n>` with its words and placed on the tree as it stands (run-mutant-runs.cjs `locate`): on its line,
  * or in the file the item moved it to. One that cannot be placed reads `caught: none` with its why.
  */
 function placedOwed(tree, intent, items, carried) {
   return owedProposals(tree, intent, items)
-    .map(({ item, entry }) => ({ item, entry, named: { ...kept(entry), criterion: `${item}:${entry.criterion}` } }))
+    .map(({ item, entry }) => ({ item, entry, named: { ...keptSaid(entry), criterion: `${item}:${entry.criterion}` } }))
     .filter(({ named }) => !carried.some((one) => sameButFile(one, named)))
     .map(({ item, entry, named }) => {
       const review = path.join(lib.SPECS_DIR, 'intents', intent, 'reviews', `${item}.yaml`);
@@ -345,7 +350,9 @@ async function intentMutants(tree, context) {
   const doc = readDoc(tree, rel);
   const own = ownFindings(doc);
   const counted = aside.answer(itemProofs(tree, intent, items, context.config));
-  const carried = moves.rename(aside.keep(previousEntries(tree, rel).filter((entry) => entry.find !== undefined || entry.caught === 'yes')));
+  const nameNow = intentNames(tree, intent, items);
+  const carried = moves.rename(aside.keep(follow(doc, 'mutants', previousEntries(tree, rel), nameNow)
+    .filter((entry) => entry.find !== undefined || entry.caught === 'yes')));
   retest(rel, doc, carried);
   // One an earlier intent review gave another test counts by that entry alone, and a check a later item turned red on
   // the tree as it is holds its criterion no more, an item's caught one or the intent's.
@@ -360,7 +367,7 @@ async function intentMutants(tree, context) {
   // Placed before anything is judged: an owed proposal its item's code no longer holds is held by nothing and counts for nothing.
   // A set-aside one is left out before it is placed, as a carried one is.
   const fromItems = placedOwed(tree, intent, items, [...carried, ...aside.entries]);
-  const proposals = proposalsOf(rel, doc, intentCriterion(proofs), (entry) => [...carried, ...fromItems].some((one) => sameMutant(one, entry)));
+  const proposals = withWords(proofs, proposalsOf(rel, doc, intentCriterion(proofs), (entry) => [...carried, ...fromItems].some((one) => sameMutant(one, entry))));
   refuseSecond(rel, proofs, proposals, [...carried, ...fromItems].filter((entry) => entry.caught !== 'none' && stands(entry)));
   const entries = [...carried, ...fromItems, ...proposals];
   // An item's caught mutant given another test keeps its first one as `was`, as a carried entry does.
@@ -374,9 +381,10 @@ async function intentMutants(tree, context) {
     const { item } = namedBy(proofs, pin);
     return { item: item.id, tests: item.tests };
   };
-  const written = pinsOf(rel, doc, intentCriterion(proofs));
+  const lastPins = follow(doc, 'pins', previousPins(tree, rel), nameNow);
+  const written = withWords(proofs, pinsOf(rel, doc, intentCriterion(proofs)));
   checkPins(tree, rel, written, ownerOf);
-  const pins = [...written, ...previousPins(tree, rel).filter((pin) => !written.some((one) => samePin(one, pin)))
+  const pins = [...written, ...lastPins.filter((pin) => !written.some((one) => samePin(one, pin)))
     .filter((pin) => pinProblem(tree, pin, ownerOf(pin)) === null)];
   // Each check of an item criterion runs once, before the first count, whatever the verdict reads: a file that reads
   // fix may end clean here or by a deferral, and a red check refuses before any mutant runs (run-criterion-proofs.cjs).
@@ -400,7 +408,7 @@ async function intentMutants(tree, context) {
   rewrite(abs, doc, [...INTENT_KEYS, READ_KEY], {
     verdict,
     findings: [...own, ...survivors.map((entry) => survivorFinding(entry, ownedBy(entry)))],
-    mutants: entries.map(kept),
+    mutants: entries.map(keptSaid),
     pins: pins.length > 0 ? pins.map(keptPin) : undefined,
   });
   const after = verdict === 'clean'

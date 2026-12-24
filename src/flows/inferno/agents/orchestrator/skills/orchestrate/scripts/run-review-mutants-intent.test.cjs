@@ -57,11 +57,11 @@ test("the intent review runs the proposals an item review left owed, from the sa
   const owed = parseItemReview(tree, REVIEW, "a-one", { recorded: true }).mutants;
   const intent = read(tree, INTENT_REVIEW);
   for (const entry of owed) {
-    assert.ok(intent.includes(`criterion: a-one:${entry.criterion}\n    file: ${entry.file}\n    line: ${entry.line}\n`), intent);
+    assert.ok(intent.includes(`criterion: a-one:${entry.criterion}\n    says: ${entry.says}\n    file: ${entry.file}\n    line: ${entry.line}\n`), intent);
   }
   assert.match(intent, /^verdict: fix$/m);
-  assert.match(intent, /criterion: a-one:1\n(?:.*\n){5}    caught: yes/);
-  assert.match(intent, /criterion: a-one:2\n(?:.*\n){5}    caught: no/);
+  assert.match(intent, /criterion: a-one:1\n    says: a reads one\n(?:.*\n){5}    caught: yes/);
+  assert.match(intent, /criterion: a-one:2\n    says: a2 reads two\n(?:.*\n){5}    caught: no/);
   assert.match(intent, /severity: major\n    owner: a-one\n    mutant: a-one:2/);
   assert.equal(read(tree, "src/a.ts"), "export const a = 1;\nexport const a2 = 2;\n");
   assert.equal(git(tree, ["status", "--porcelain"]), "");
