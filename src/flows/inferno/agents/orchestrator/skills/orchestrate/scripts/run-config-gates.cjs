@@ -3,7 +3,8 @@
 /**
  * The config keys the gate, ship and verify-item read beside the lanes: `verification.merge_slot`, whether
  * a merge waits its turn in the slot across worktrees, `verification.ship_cleanup`, the host's
- * one shell command ship runs once a shipped worktree is gone, `verification.session`, the host
+ * one shell command ship runs once a shipped worktree is gone, `verification.ship_runs`, the globs
+ * whose fold ship answers itself (run-ship-runs.cjs), `verification.session`, the host
  * session the checks of one integrate or gate share (run-check-session.cjs), `verification.refused`,
  * the line the host's wrapper prints when it ran nothing (run-check-refused.cjs), `verification.run`
  * and `verification.wrapped`, the wrapper an item's own check runs through and the other spellings of
@@ -49,6 +50,12 @@ function validateGates(config, file) {
       'BAD_CONFIG'
     );
   }
+  if (verification.ship_runs !== undefined && !globList(verification.ship_runs)) {
+    throw new RunError(
+      `verification.ship_runs in ${file} must be a list of path globs, each one not empty: "ship_runs: [\\"wiki/**\\"]" under verification:.`,
+      'BAD_CONFIG'
+    );
+  }
   // Required here: run-check-session.cjs loads run-lib.cjs, which loads this file.
   require('./run-check-session.cjs').validateChecks(verification, file);
   validateRefused(verification, file);
@@ -84,6 +91,7 @@ function validateExternal(value, file) {
 /** A --config file inherits each verification key here, review.outside and review.external from the project config when it sets none. */
 function inheritGates(config, defaults) {
   const keys = [['verification', 'merge_slot'], ['verification', 'ship_cleanup'], ['verification', 'session'], ['verification', 'refused'],
+    ['verification', 'ship_runs'],
     ['verification', 'refused_exit'],
     ['verification', 'base_scoped'],
     ['verification', 'rewrites'],
@@ -164,6 +172,11 @@ function shipCleanup(config) {
   return command(value) ? value.trim() : null;
 }
 
+/** The globs whose fold ship answers itself by running what it left without a proof, or none. */
+function shipRuns(config) {
+  return (isMap(config.verification) && config.verification.ship_runs) || [];
+}
+
 /** The globs whose base-side changes keep the intent review current where the intent never touched the file, or none. */
 function reviewOutside(config) {
   const value = isMap(config.review) ? config.review.outside : undefined;
@@ -177,4 +190,4 @@ function reviewExternal(config) {
   return { scope: [...value.scope], except: globList(value.except) ? [...value.except] : [] };
 }
 
-module.exports = { baseScoped, configFile, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, validateGates };
+module.exports = { baseScoped, configFile, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates };
