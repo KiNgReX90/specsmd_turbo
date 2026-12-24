@@ -23,7 +23,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { grantedPaths } = require('./run-grant.cjs');
+const { grantsOf } = require('./run-grant.cjs');
 const { planFile } = require('./run-review-delta.cjs');
 
 const { RunError } = lib;
@@ -51,29 +51,55 @@ function attempts(tree, record) {
   }
 }
 
-/** The paths one attempt claims: every grant it carries, and once accepted, what it reported. */
-function claimsOf(record) {
+/**
+ * The paths one attempt claims: every grant signed on it, and once accepted, what it reported. A later
+ * record carries that grant and claims nothing with it, so a join gives no item what another was granted.
+ * A grant whose own attempt is not among those `known` is claimed where it is carried: no attempt left claims it.
+ */
+function claimsOf(record, known) {
   const completion = record.phase === 'accepted' && record.completion ? record.completion : {};
-  return [...grantedPaths(record), ...(completion.filesModified || []), ...(completion.carried || [])]
-    .filter((file) => typeof file === 'string');
+  const granted = grantsOf(record).filter((entry) => entry.dispatch === record.dispatchId || !known.has(entry.dispatch)).map((entry) => entry.path);
+  return [...granted, ...(completion.filesModified || []), ...(completion.carried || [])].filter((file) => typeof file === 'string');
+}
+
+/**
+ * What a record and each attempt behind it claim, with the items that attempt covered, its phase, its
+ * tier and `head`, the commit it started from, walked once in a process: a signature covers a record's
+ * grants, its report and the ids it superseded, so a record that changed is another key. Those few
+ * values are kept and never the records, whose snapshots are megabytes each.
+ */
+const walked = new Map();
+
+function attemptsBehind(tree, record) {
+  const id = `${record.dispatchId} ${record.signature}`;
+  if (!walked.has(id)) {
+    const members = attempts(tree, record);
+    const known = new Set(members.map((entry) => entry.dispatchId));
+    walked.set(id, members.map((entry) => ({
+      items: dispatch.itemsOf(entry), files: claimsOf(entry, known), phase: entry.phase, tier: entry.tier, head: (entry.beforeSnapshot || {}).head_sha,
+    })));
+  }
+  return walked.get(id);
 }
 
 /**
  * The paths any dispatch of the item claimed, grants included, outside the ledger. A dispatch of a
  * chain claims for every item it built, so a path another item of the chain owns by its spec, and
- * this one does not, is that item's. A tree with no dispatch record, as one the released flow
- * built, claims nothing.
+ * this one does not, is that item's. An attempt before the join that made the chain claims for the
+ * items it covered and no other. A tree with no dispatch record, as one the released flow built,
+ * claims nothing.
  */
 function dispatchClaims(tree, intentId, itemId) {
-  const own = specOwned(tree, intentId, itemId);
+  const specs = new Map();
+  const owns = (id) => specs.get(id) || specs.set(id, specOwned(tree, intentId, id)).get(id);
   const records = dispatch.currentRecords(tree)
     .filter((record) => record.assignment && record.assignment.intent === intentId && dispatch.itemsOf(record).includes(itemId));
   const claimed = new Set();
-  for (const record of records) {
-    const others = dispatch.itemsOf(record).filter((id) => id !== itemId).flatMap((id) => specOwned(tree, intentId, id));
-    for (const file of attempts(tree, record).flatMap(claimsOf)) {
+  for (const { items, files } of records.flatMap((record) => attemptsBehind(tree, record)).filter((attempt) => attempt.items.includes(itemId))) {
+    const others = items.filter((id) => id !== itemId).flatMap(owns);
+    for (const file of files) {
       if (inLedger(file)) continue;
-      if (!lib.ownedBy(file, own) && lib.ownedBy(file, others)) continue;
+      if (!lib.ownedBy(file, owns(itemId)) && lib.ownedBy(file, others)) continue;
       claimed.add(file);
     }
   }
@@ -158,6 +184,6 @@ function goneLine(gone) {
 
 module.exports = {
   changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, readsNone, splitGone,
-  attempts,
+  attemptsBehind,
   specOwned,
 };

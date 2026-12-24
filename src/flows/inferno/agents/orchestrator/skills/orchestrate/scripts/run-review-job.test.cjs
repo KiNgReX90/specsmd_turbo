@@ -68,7 +68,7 @@ test("a record with nothing to run starts and waits the same way, on the tree th
   const waited = asPrintedByPath(fixture, started.out);
   assert.equal(waited.code, 0, shown(waited));
   assert.match(waited.out, /^review a-one clean, recorded at [0-9a-f]+ /m);
-  assert.match(waited.out, new RegExp(`^then run\\.cjs integrate --item a-one --tree ${tree}$`, "m"));
+  assert.match(waited.out, new RegExp(`^then run\\.cjs integrate --item a-one --detach --tree ${tree}, then node \\S+/run\\.cjs integrate --item a-one --wait --tree ${tree}$`, "m"));
   assert.deepEqual(runs(fixture), []);
   assert.equal(git(fixture.root, ["status", "--porcelain"]), "");
 });

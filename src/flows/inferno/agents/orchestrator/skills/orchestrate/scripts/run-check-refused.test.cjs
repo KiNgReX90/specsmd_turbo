@@ -51,7 +51,7 @@ test('integrate: two refused opens give the no-verdict exit, no failed check, no
   for (const command of REMOTE_CHECKS) assert.match(result.out, new RegExp(`^NO VERDICT ${command} -> \\S+\nthe wrapper refused$`, 'm'));
   assert.match(result.out, /PASS \d+s echo local/);
   const last = result.out.trim().split('\n').at(-1);
-  assert.match(last, /^5 of 6 integrate check\(s\) got no verdict: the host's wrapper ran nothing, twice, a fault of the test machine and not of the code; run the step again: run\.cjs integrate --tree \S+$/);
+  assert.match(last, /^5 of 6 integrate check\(s\) got no verdict: the host's wrapper ran nothing, twice, a fault of the test machine and not of the code; run the step again: run\.cjs integrate --detach --tree \S+, then node \S+\/run\.cjs integrate --wait --tree \S+$/);
   assert.deepEqual(counted(f), { open: 2, run: 0, close: 2, direct: 0 });
   assert.equal(proofs(f).length, 1, 'only the local check proved anything');
   assert.deepEqual(openRecords(f), []);
@@ -68,7 +68,7 @@ test('integrate: the run-again line names the items and the --since of the call'
   const f = hostTree(t, configOf({ integrate: INTEGRATE, refused: REFUSED }));
   const result = run(f, ['integrate', '--tree', f.tree, '--since', 'HEAD'], { act: 'open@1=fail,open@2=fail' });
   assert.equal(result.code, NO_VERDICT, result.out + result.err);
-  assert.match(result.out, /run the step again: run\.cjs integrate --since HEAD --tree \S+$/m);
+  assert.match(result.out, /run the step again: run\.cjs integrate --since HEAD --detach --tree \S+, then node \S+\/run\.cjs integrate --wait --tree \S+$/m);
 });
 
 test('integrate: a check refused once whose second run fails without the line is a failed check, though its log holds the first refusal', (t) => {

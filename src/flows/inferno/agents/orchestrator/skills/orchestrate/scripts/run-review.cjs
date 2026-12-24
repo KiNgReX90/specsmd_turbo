@@ -41,11 +41,11 @@ const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
-const { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
+const { changedSince, goneLine, itemFiles, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
 const { answer, attempted, binds, bound, listedBy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
-const { newestBase } = require('./run-intent-fold.cjs');
+const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
 const { builtBy, hostActor, nextStep } = ladder;
@@ -78,14 +78,6 @@ function itemOf(ledger, id, options) {
 }
 
 const short = (tree, ref) => lib.git(tree, ['rev-parse', '--short', ref]);
-
-/** Where the intent forked: the merge base with the newest base the tree knows (run-intent-fold.cjs). */
-function forkPoint(tree, config, intent) {
-  // Required here, not at the top: run-intents loads run-frontier, which loads this file.
-  const { resolveBase } = require('./run-intents.cjs');
-  const base = resolveBase(config, intent, tree);
-  return lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true }) || 'HEAD';
-}
 
 /** Where the item's work starts (run-review-read.cjs): the intent's fork only for an item no signed dispatch names. */
 const startOf = (tree, context) => itemStart(tree, context, () => forkPoint(tree, context.config, context.intent));
@@ -134,6 +126,7 @@ function owed(tree, context, reason, from, paths) {
       `review owed for ${item.id}: ${reason}`,
       ...contract.lines,
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
+      ...mixedLine(tree, item.id, from, itemFiles(context)),
       `then ${recordStartCall(tree, item.id, Boolean(quality))} records ${quality ? 'both files' : 'it'} as its own process, ` +
         `and ${recordWaitCall(tree, item.id)} blocks on it`,
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
@@ -170,7 +163,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const start = own ? proof.from : whole ? startOf(tree, context) : span.from;
   const range = `${short(tree, start)}..${short(tree, 'HEAD')}`;
   // A path the range deleted is gone, never among the paths the reviewer copies into its files.
-  const { paths, gone } = splitGone(tree, start, own ? proof.paths : whole ? itemFiles(context) : span.paths);
+  const { paths, gone } = splitGone(tree, start, own ? [...new Set([...proof.paths, ...context.committed])] : whole ? itemFiles(context) : span.paths);
   const specFile = lib.readItemSpec(tree, intent.id, item.id).file;
   const spec = path.relative(tree, specFile);
   const brief = path.join(lib.SPECS_DIR, 'intents', intent.id, 'brief.md');
@@ -323,7 +316,9 @@ function review(options) {
   const dispatched = lens.dispatchedLenses(tree, intent.id, item.id);
   if (isPending(qualityRel) && !dispatched.includes('quality')) dispatched.push('quality');
   const context = {
-    intent, item, config, rel, qualityRel, editable, claimed: dispatchClaims(tree, intent.id, item.id), isPending, dispatched,
+    intent, item, config, rel, qualityRel, editable, isPending, dispatched,
+    // A file the item's own commits changed is read too, also where the signed claims give it to a sibling.
+    ...reviewClaims(tree, { intent, item, config }),
     reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config,
   };
   if (lens.qualityStands(tree, context)) context.dispatched = ['contract'];
@@ -480,7 +475,7 @@ function owedReviews(tree, ledger, ids, options) {
     }
     const context = {
       intent, item, config: lib.readConfig(tree, options.config), editable: specOwned(tree, intent.id, id),
-      get claimed() { return dispatchClaims(tree, intent.id, id); },
+      get claimed() { return reviewClaims(tree, this).claimed; },
     };
     if (!binds(tree, context, reviewed)) {
       lines.push(`${id}: a file it lists changed since its review, run ${command}`);

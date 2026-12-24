@@ -162,7 +162,7 @@ test('on a host with real_app.prove an item that changed a journey gets no revie
   assert.equal(before.code, 3, before.out);
   assert.doesNotMatch(before.out, /^dispatch /m);
   assert.match(before.out, new RegExp(`^verify-item owed for a before its review: its proof ${file} holds no run of real_app\\.prove over integration/a\\.journey\\.mjs$`, 'm'));
-  assert.match(before.out, new RegExp(`^then run\\.cjs verify-item a --tree ${f.root}, then run\\.cjs review --item a --tree ${f.root}$`, 'm'));
+  assert.match(before.out, new RegExp(`^then run\\.cjs verify-item a --detach --tree ${f.root}, then node \\S+/run\\.cjs verify-item a --wait --tree ${f.root}, then run\\.cjs review --item a --tree ${f.root}$`, 'm'));
   const data = f.call('review', '--item', 'a', '--tree', f.root).data;
   assert.equal(data.owed, 'verify-item');
   assert.equal(data.proof, null);

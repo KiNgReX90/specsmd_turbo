@@ -21,7 +21,7 @@
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { listedIn } = require('./run-review-delta.cjs');
-const { attempts, changedSince } = require('./run-review-span.cjs');
+const { attemptsBehind, changedSince } = require('./run-review-span.cjs');
 const { filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
 
 /** The files a review lists and those its findings name: a correction in any of them is one the review asked for. */
@@ -71,11 +71,10 @@ const recordOf = (tree, { rel }) => lib.git(tree, ['log', '-1', '--format=%H', '
  * reads as a builder's.
  */
 function builtSince(tree, intentId, item, commit) {
-  const holds = (record) => dispatch.itemsOf(record).includes(item);
-  const since = ({ beforeSnapshot }) => lib.git(tree, ['merge-base', '--is-ancestor', commit, beforeSnapshot.head_sha], { tolerate: true }) !== null;
-  return dispatch.currentRecords(tree).filter((record) => record.assignment.intent === intentId && holds(record))
-    .flatMap((record) => attempts(tree, record))
-    .some((record) => record.phase === 'accepted' && record.tier !== 'none' && holds(record) && since(record));
+  const since = (head) => lib.git(tree, ['merge-base', '--is-ancestor', commit, head], { tolerate: true }) !== null;
+  return dispatch.currentRecords(tree).filter((record) => record.assignment.intent === intentId && dispatch.itemsOf(record).includes(item))
+    .flatMap((record) => attemptsBehind(tree, record))
+    .some(({ phase, tier, items, head }) => phase === 'accepted' && tier !== 'none' && items.includes(item) && since(head));
 }
 
 /**

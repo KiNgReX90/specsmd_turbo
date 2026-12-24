@@ -37,17 +37,19 @@ function outsideH(f) {
 const repair = (f) => [
   `dispatch-log alpha --items e --no-builder --tree ${f.root}`,
   `accept-dispatch <dispatch_id> --changed-paths '["std.md"]' --tree ${f.root}`,
-  `verify-item h --tree ${f.root}`,
+  `verify-item h --detach --tree ${f.root}`,
+  `verify-item h --wait --tree ${f.root}`,
 ];
 
 /** The calls of `line` run as printed, each clean. */
 function repaired(f, line) {
   assert.deepEqual(printedCalls(line), repair(f));
-  const [log, accept, verify] = printedCalls(line);
+  const [log, accept, verify, ends] = printedCalls(line);
   const logged = f.asPrinted(log);
   assert.equal(logged.code, 0, logged.out);
   assert.equal(f.asPrinted(accept.replace('<dispatch_id>', logged.data.dispatch_id)).code, 0);
-  for (const result of [f.asPrinted(verify), f.verify('e')]) {
+  assert.equal(f.asPrinted(verify).code, 0);
+  for (const result of [f.asPrinted(ends), f.verify('e')]) {
     assert.deepEqual([result.code, result.data.outside, result.data.unreported], [0, [], []], result.out);
   }
 }

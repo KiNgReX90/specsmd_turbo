@@ -109,9 +109,11 @@ function siblingCommits(tree, record, file, base) {
  * and the review owed for the range, of each item of `record` whose review reads the file.
  */
 function siblingLines(tree, record, found) {
+  if (found.length === 0) return [];
   const ids = dispatch.itemsOf(record);
+  const claims = new Map(ids.map((id) => [id, dispatchClaims(tree, record.assignment.intent, id)]));
   return found.map(({ file, items, commit, from }) => {
-    const owners = ids.filter((id) => dispatchClaims(tree, record.assignment.intent, id).includes(file));
+    const owners = ids.filter((id) => claims.get(id).includes(file));
     return `${file}: commit ${short(tree, commit)} of ${items.join(' and ')} changed it after the accepted dispatch of ${ids.join(', ')}, ` +
       `so verify-item took the proof again with no new dispatch, and the review of ${owners.join(', ')} is owed for ` +
       `${short(tree, from)}..${short(tree, commit)}: run ${owners.map((id) => itemReviewCall(tree, id)).join(' and ')}`;

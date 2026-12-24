@@ -25,7 +25,8 @@ const CRITERION = (name) => `the check exits 0 on this branch (gate: ${name})`;
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The gap line of criterion 2 marked with `name` while integrate has no green proof for the tree, as a pattern. */
 const pattern = (name) => escaped(`a-one owes a caught mutant or a checked pin for criteria 2 "${CRITERION(name)}" (its gate mark names ${name}, ` +
-  "a command of verification.integrate with no green proof for this tree under .specs-inferno/config.yaml: run ") + "\\S*run\\.cjs integrate --tree \\S+" +
+  "a command of verification.integrate with no green proof for this tree under .specs-inferno/config.yaml: run ") +
+  "\\S*run\\.cjs integrate --detach --tree \\S+, then node \\S+/run\\.cjs integrate --wait --tree \\S+" +
   escaped(" to prove it, or prove the criterion)");
 const integrate = (fixture, tree, ...flags) => run(fixture, ["integrate", "--tree", tree, ...flags]);
 const record = (fixture, tree) => run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
@@ -185,7 +186,7 @@ test("itemProofs lists an integrate mark with no proof under unproven, and reads
   inCache(fixture, () => {
     const before = itemProofs(tree, "alpha", ["a-one"])[0];
     assert.deepEqual([before.unheld, before.unproven], [[], [1]]);
-    assert.match(before.integrate, /^run\.cjs integrate --tree \S+/);
+    assert.match(before.integrate, /^run\.cjs integrate --detach --tree \S+, then node \S+\/run\.cjs integrate --wait --tree \S+/);
     assert.equal(integrate(fixture, tree).code, 0);
     assert.deepEqual(itemProofs(tree, "alpha", ["a-one"], lib.readConfig(tree))[0].unproven, []);
   });
@@ -202,7 +203,8 @@ test("the gate prints an integrate mark's verdict from integrate's proof for the
   caller({});
   const gate = { exit: 0, payload: { ok: true, results: [{ command: "echo gate ran", result: "pass" }] }, out: ["PASS 1s echo gate ran", "green"] };
   const line = () => inCache(fixture, () => withMarks({ tree, intent: "alpha" }, gate).out.find((entry) => entry.startsWith("MARKED ")));
-  assert.equal(line(), `MARKED a-one:2 (gate: ${CHECK}): NO PROOF, integrate has no green run of it for this tree: run run.cjs integrate --tree ${tree}`);
+  assert.equal(line(), `MARKED a-one:2 (gate: ${CHECK}): NO PROOF, integrate has no green run of it for this tree: run run.cjs integrate --detach --tree ${tree}, ` +
+    `then node ${path.join(__dirname, "run.cjs")} integrate --wait --tree ${tree}`);
   assert.equal(integrate(fixture, tree).code, 0);
   assert.equal(line(), `MARKED a-one:2 (gate: ${CHECK}): GREEN, integrate proved it for this tree`);
 });

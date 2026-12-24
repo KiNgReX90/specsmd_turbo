@@ -2,8 +2,9 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
-const { CONFIG, closed, git, repo, run, write } = require("./run-fixture.cjs");
+const { CONFIG, closed, git, opened, repo, run, write } = require("./run-fixture.cjs");
 const lib = require("./run-lib.cjs");
+const { dispatchDirectory } = require("./run-snapshot.cjs");
 const gates = require("./run-config-gates.cjs");
 
 const COMMAND = "bash ship-cleanup.sh";
@@ -153,6 +154,55 @@ test("with ship_cleanup a ship prints the cleanup's last line and no left folder
   assert.match(result.out, /^ship cleanup: kept the logs$/m);
   assert.equal(fs.existsSync(branchCache(fixture, branch)), true);
   assert.doesNotMatch(result.out, /^left /m);
+});
+
+/** A dispatch of a-one logged in alpha's own tree, with the folder its record sits in. */
+function dispatched(fixture) {
+  const { tree } = opened(fixture);
+  const log = run(fixture, ["dispatch-log", "alpha", "--item", "a-one", "--tier", "strong", "--agent", "builder", "--dispatch-id", "d-1"], { cwd: tree });
+  assert.equal(log.code, 0, log.out + log.err);
+  const folder = path.join(fixture.cache, "specsmd-inferno", path.basename(fixture.root), "dispatch", path.basename(dispatchDirectory(tree)));
+  assert.equal(fs.existsSync(folder), true, "dispatch-log writes the record into the tree's folder");
+  return { tree, folder, log: path.join(path.dirname(folder), "alpha.log") };
+}
+
+test("ship and teardown remove the tree's dispatch folder and keep its intent's log", () => {
+  for (const [step, config] of [["ship", CONFIG], ["teardown", CONFIG], ["ship", withCleanup('"echo cleaned"')]]) {
+    const fixture = repo({ config });
+    const { tree, folder, log } = dispatched(fixture);
+    // The folder of a tree that stands, whose record is of the same intent.
+    const second = path.join(fixture.dir, "second");
+    git(fixture.root, ["worktree", "add", "-q", "--detach", second]);
+    const other = path.join(path.dirname(folder), path.basename(dispatchDirectory(second)));
+    fs.cpSync(folder, other, { recursive: true });
+    const { branch } = gated(fixture, {});
+    if (step === "teardown") {
+      git(fixture.root, ["merge", "-q", "--no-ff", "-m", `Merge branch '${branch}'`, branch]);
+      git(fixture.root, ["push", "-q", "origin", "main"]);
+    }
+    const result = run(fixture, step === "ship" ? ["ship", "alpha", "--tree", tree] : ["teardown", "--tree", tree]);
+
+    assert.equal(result.code, 0, result.out + result.err);
+    assert.equal(fs.existsSync(tree), false);
+    assert.equal(fs.existsSync(folder), false, `${step} removes the records of the tree it removed`);
+    assert.ok(lines(result.out).includes(`removed ${folder}, the dispatch records of ${tree}`), result.out);
+    assert.match(fs.readFileSync(log, "utf8"), /\ta-one\t.*\td-1$/m);
+    assert.equal(fs.existsSync(other), true, "another tree's records stay");
+    assert.equal(fs.existsSync(path.join(path.dirname(path.dirname(folder)), "proof-key")), true);
+  }
+});
+
+test("a teardown of an intent that is still open keeps its dispatch records and says so", () => {
+  const fixture = repo();
+  const { tree, folder } = dispatched(fixture);
+  assert.equal(run(fixture, ["unclaim", "alpha"]).code, 0);
+  git(fixture.root, ["push", "-q", "origin", "main"]);
+  const result = run(fixture, ["teardown", "--tree", tree]);
+
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.equal(fs.existsSync(tree), false);
+  assert.equal(fs.readdirSync(folder).filter((name) => /^[a-f0-9]{64}\.json$/.test(name)).length, 1);
+  assert.ok(lines(result.out).includes(`left ${folder}, the dispatch records of ${tree}: it holds records of alpha, which is not closed`), result.out);
 });
 
 test("a --config file inherits ship_cleanup, and a blank or non-string value is refused", () => {

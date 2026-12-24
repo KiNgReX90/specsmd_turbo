@@ -151,7 +151,8 @@ test('a hand edit that sits in the item\'s first baseline is outside, and the ch
   assert.deepEqual(calls, [
     `dispatch-log alpha --items p,s --no-builder --tree ${f.root}`,
     `accept-dispatch <dispatch_id> --changed-paths '["shared.cjs"]' --tree ${f.root}`,
-    `verify-item p --tree ${f.root}`,
+    `verify-item p --detach --tree ${f.root}`,
+    `verify-item p --wait --tree ${f.root}`,
   ]);
   passes(runCalls(f, calls));
 });
@@ -162,13 +163,14 @@ test('once the owner landed its change under its trailer, verify-item prints the
   f.git('commit', '-qm', 's lands\n\nItem: s');
   const line = f.human('verify-item', 'p', '--tree', f.root).out.split('\n').find((entry) => entry.startsWith('outside shared.cjs: '));
   const calls = printedCalls(line);
-  assert.deepEqual(calls.slice(3), [
+  assert.deepEqual(calls.slice(4), [
     `dispatch-log alpha --items p --no-builder --tree ${f.root}`,
     `grant <dispatch_id> --path shared.cjs --tree ${f.root}`,
     `accept-dispatch <dispatch_id> --changed-paths '["shared.cjs"]' --tree ${f.root}`,
-    `verify-item p --tree ${f.root}`,
+    `verify-item p --detach --tree ${f.root}`,
+    `verify-item p --wait --tree ${f.root}`,
   ]);
-  passes(runCalls(f, calls.slice(3)));
+  passes(runCalls(f, calls.slice(4)));
 });
 
 test('verify-item names the way back for a correction made before its dispatch-log, and run as told it clears the item and an older one', (t) => {
@@ -190,7 +192,7 @@ test('verify-item names the way back for a correction made before its dispatch-l
     assert.match(refused.out, /delete gone\.cjs/);
     if (committed) assert.ok(refused.out.includes(`git checkout ${accepted} -- b.cjs`), refused.out);
     else assert.match(refused.out, /put b\.cjs back to the bytes of sha256 [0-9a-f]{64}/);
-    const [log, accept, again, ...more] = printedCalls(refused.out);
+    const [log, accept, again, ends, ...more] = printedCalls(refused.out);
     assert.deepEqual(more, []);
     f.write('b.cjs', 'b\n');
     f.git('rm', '-q', '--cached', '--ignore-unmatch', 'gone.cjs');
@@ -201,7 +203,9 @@ test('verify-item names the way back for a correction made before its dispatch-l
     f.write('gone.cjs', 'back again\n');
     const closed = f.asPrinted(accept.replace('<dispatch_id>', logged.data.dispatch_id));
     assert.equal(closed.code, 0, closed.out);
-    passes(f.asPrinted(again));
+    const begun = f.asPrinted(again);
+    assert.equal(begun.code, 0, begun.out);
+    passes(f.asPrinted(ends));
     passes(lateCorrection(f, 'a'));
   }
 });
@@ -249,5 +253,5 @@ test('no grant is offered for a path a grant never takes', (t) => {
   f.git('add', '-A');
   f.git('commit', '-qm', 's lands\n\nItem: s');
   const [line] = linesOf(f, page);
-  assert.deepEqual(printedCalls(line).map((call) => call.split(' ')[0]), ['dispatch-log', 'accept-dispatch', 'verify-item']);
+  assert.deepEqual(printedCalls(line).map((call) => call.split(' ')[0]), ['dispatch-log', 'accept-dispatch', 'verify-item', 'verify-item']);
 });
