@@ -158,7 +158,8 @@ function proofAtHead(tree, intent, item, config = null) {
   const stale = { state: 'stale', file, items };
   if (!lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true })) return stale;
   // Each item's files as its review reads them: its spec's, and every path a dispatch of it claimed or was granted.
-  const files = (id) => [...editable(id), ...dispatchClaims(tree, intent, id)];
+  const known = new Map();
+  const files = (id) => known.get(id) || known.set(id, [...editable(id), ...dispatchClaims(tree, intent, id)]).get(id);
   const owned = items.flatMap(files);
   const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
     .filter((entry) => !inLedger(entry) && lib.ownedBy(entry, owned, tree));
@@ -395,8 +396,8 @@ function verified(tree, itemId, options) {
   const checks = [];
   const commands = [];
   // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.
-  const claimed = new Set([...attributed.flatMap((entry) => entry.changed || []),
-    ...items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id))]);
+  // A path of another item of their chain is that item's, and its own proof holds it.
+  const claimed = new Set(items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id)));
   busy.begin(tree, 'verify-item', {
     items: items.map((entry) => entry.id), reads: checksRead(config, items, itemFiles(tree, since, editable, claimed), [...editable, ...claimed]),
   });
