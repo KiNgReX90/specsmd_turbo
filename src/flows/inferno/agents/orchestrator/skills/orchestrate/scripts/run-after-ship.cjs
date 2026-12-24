@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { standsAt } = require('./state-archive.cjs');
 const { isComplete } = require('./state-transition.cjs');
 
 /** The brief's mark: a success criterion line ending in `(after ship)`. */
@@ -60,9 +61,8 @@ const criterionId = (criterion) => {
 function evidenceExists(tree, intentId, rel) {
   const live = `${lib.SPECS_DIR}/intents/${intentId}/`;
   const archived = `${lib.SPECS_DIR}/archive/intents/${intentId}/`;
-  const candidates = [rel];
-  if (rel.startsWith(live)) candidates.push(archived + rel.slice(live.length));
-  if (rel.startsWith(archived)) candidates.push(live + rel.slice(archived.length));
+  if (rel.startsWith(live)) return standsAt(tree, rel) !== null;
+  const candidates = rel.startsWith(archived) ? [rel, live + rel.slice(archived.length)] : [rel];
   return candidates.some((candidate) => fs.existsSync(path.join(tree, candidate)));
 }
 

@@ -5,6 +5,7 @@ const path = require("node:path");
 
 const review = require("./review-fixture.cjs");
 const shipping = require("./run-fixture.cjs");
+const { evidenceExists } = require("./run-after-ship.cjs");
 const { parseIntentReview } = require("./run-intent-review-file.cjs");
 const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
@@ -156,6 +157,20 @@ test("select lists a completed intent the live ledger still holds, unarchived", 
   shipping.write(fixture.root, REVIEW, `${entry()}tree: abc\ncommit: def\n`);
   const payload = JSON.parse(shipping.run(fixture, ["select", "--json"]).out);
   assert.deepEqual(payload.owed, [{ id: "alpha", criterion: "SC-2", where: COMMAND, evidence: EVIDENCE }]);
+});
+
+test("an evidence path counts wherever its own intent's folder stands now, and in no other intent's archive", () => {
+  const tree = tempDir("inferno-after-ship-");
+  const put = (rel) => {
+    fs.mkdirSync(path.join(tree, path.dirname(rel)), { recursive: true });
+    writeFile(path.join(tree, rel), "active\n", "utf8");
+  };
+  const archived = (rel) => rel.replace("/intents/", "/archive/intents/");
+  const [live, moved, other] = [EVIDENCE, EVIDENCE.replace("timer", "sweep"), EVIDENCE.replace("alpha", "beta")];
+  put(live);
+  put(archived(moved));
+  put(archived(other));
+  assert.deepEqual([live, archived(live), moved, other].map((rel) => evidenceExists(tree, "alpha", rel)), [true, true, true, false]);
 });
 
 test("a review recorded under the released flow parses as before", () => {

@@ -15,7 +15,7 @@ const test = require('node:test');
 const { spawnSync } = require('node:child_process');
 
 const { fixture } = require('./run-attribution-fixture.cjs');
-const { CONFIG, git, write } = require('./review-fixture.cjs');
+const { CONFIG, git, nextReviewer, write } = require('./review-fixture.cjs');
 const { block, contractFix, firstRound, host, qualityFix } = require('./run-review-quality-fixture.cjs');
 const { filesHash } = require('./run-review-hash.cjs');
 const { owedReviews } = require('./run-review.cjs');
@@ -55,7 +55,7 @@ function build(f, removed, edits = {}) {
 
 const owed = (f) => f.call('review', '--item', 'a', '--tree', f.root).data;
 const printed = (f) => f.human('review', '--item', 'a', '--tree', f.root).out;
-const record = (f) => f.human('review', '--item', 'a', '--tree', f.root, '--reviewer', 'rev-1', '--quality-reviewer', 'rev-q');
+const record = (f) => f.human('review', '--item', 'a', '--tree', f.root, '--reviewer', nextReviewer(f.root), '--quality-reviewer', `${nextReviewer(f.root)}-q`);
 const ledger = (f) => f.git('show', 'HEAD:.specs-inferno/state.yaml');
 
 /** Both review files, each listing exactly the paths its own dispatch printed. */
@@ -231,7 +231,7 @@ test('the quality lens reading the whole item from its fork point beside a contr
   git(h.tree, ['commit', '-qm', 'the item drops the legacy module']);
   // The released flow dispatched one reviewer and recorded its file alone.
   write(h.tree, '.specs-inferno/intents/alpha/reviews/a-one.yaml', contractFix('major'));
-  assert.equal(h.at(['review', '--item', 'a-one', '--reviewer', 'rev-1']).code, 2);
+  assert.equal(h.at(['review', '--item', 'a-one', '--reviewer', 'rev-0']).code, 2);
   write(h.tree, 'src/a.ts', 'export const a = 4;\n');
   git(h.tree, ['commit', '-qam', 'the fix']);
 
@@ -245,7 +245,7 @@ test('each lens may list no file only when its own dispatch printed none: a cont
   const h = host({ editable: ['src/a.ts', 'src/old/legacy.ts'], files: { 'src/old/legacy.ts': 'export const legacy = 1;\n' } });
   // The released flow dispatched one reviewer, and its file lists the legacy module alone.
   write(h.tree, '.specs-inferno/intents/alpha/reviews/a-one.yaml', contractFix('major', 'src/old/legacy.ts').replace('[src/a.ts]', '[src/old/legacy.ts]'));
-  assert.equal(h.at(['review', '--item', 'a-one', '--reviewer', 'rev-1']).code, 2);
+  assert.equal(h.at(['review', '--item', 'a-one', '--reviewer', 'rev-0']).code, 2);
   git(h.tree, ['rm', '-q', 'src/old/legacy.ts']);
   git(h.tree, ['commit', '-qm', 'the fix drops the legacy module']);
 

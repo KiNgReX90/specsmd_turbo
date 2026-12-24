@@ -44,14 +44,18 @@ const CALLS = {
 /** The flags of the starting call the job runs with, beside its tree and its items. A printed call carries the first two by itself. */
 const PRINTED = ['--intent', '--config'];
 const CARRIED = [...PRINTED, '--since', '--base', '--dispatch-id', '--peers', '--cause', '--by'];
+/** The carried flags that stand alone. */
+const BARE = ['--no-prove'];
 
 const treeOf = (options) => options.tree || lib.repoRoot(options.cwd);
 const listOf = (text) => String(text || '').split(',').map((id) => id.trim()).filter(Boolean);
 const label = (step, ids) => (ids.length > 0 ? `${step} of ${ids.join(', ')}` : `${step} of this tree`);
 
-/** The carried flags a call was given, each a name and its value. */
-const given = (options) => CARRIED
-  .map((flag) => [flag, options[flag.slice(2).replace(/-/g, '_')]]).filter(([, value]) => value !== undefined);
+/** The carried flags a call was given, each a name and its value, or a name alone. */
+const given = (options) => {
+  const valueOf = (flag) => options[flag.slice(2).replace(/-/g, '_')];
+  return [...CARRIED.map((flag) => [flag, valueOf(flag)]).filter(([, value]) => value !== undefined), ...BARE.filter(valueOf).map((flag) => [flag])];
+};
 
 /** The files of the job of one step over `ids`, beside the gate's: by its item, by its chain whatever its order, or by the tree. */
 function stepPaths(tree, step, ids) {

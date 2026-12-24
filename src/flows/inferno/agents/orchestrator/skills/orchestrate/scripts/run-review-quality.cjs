@@ -28,7 +28,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { bad, boundFiles, entries, isMap, parseItemReview, readDoc, recordedReviewer, reviewPath, runnerKeys, verdictParts, RECORDED_KEYS, READ_KEY } =
   require('./run-review-file.cjs');
-const { deltaProblem, previousReview } = require('./run-review-delta.cjs');
+const { deltaProblem, listedIn, previousReview } = require('./run-review-delta.cjs');
 const { itemRecordCall } = require('./run-call.cjs');
 const { standardsFor } = require('./run-standards.cjs');
 const { changedSince, itemFiles } = require('./run-review-span.cjs');
@@ -196,7 +196,7 @@ function lensesWaiting(tree, context, { start, dispatch }) {
   let span = { from: start(), paths: itemFiles(context) };
   if (recorded.length > 0) {
     const from = recorded[0].commit.trim();
-    const listed = recorded.flatMap((doc) => (Array.isArray(doc.files) ? doc.files : []));
+    const listed = listedIn(recorded);
     span = { from, paths: [...new Set([...listed, ...changedSince(tree, context, from, listed)])] };
   }
   const files = missing.map(fileOf);

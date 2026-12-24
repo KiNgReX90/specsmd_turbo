@@ -12,6 +12,7 @@ const { fixture } = require('./run-attribution-fixture.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { grant } = require('./run-grant.cjs');
 const { proofAtHead } = require('./run-item-proof.cjs');
+const { review } = require('./run-review.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 
 /** Items a and b, `shared.cjs` b's by its spec, and the cache where this process reads it. */
@@ -40,6 +41,36 @@ test('the review of an item of a joined chain is sent what its own attempts clai
   const sent = (item) => proofAtHead(f.root, 'alpha', item).paths;
   assert.deepEqual(sent('a'), ['a.cjs', 'helper-a.cjs', 'shared.cjs']);
   assert.deepEqual(sent('b'), ['b.cjs', 'helper-b.cjs', 'shared.cjs']);
+});
+
+test('one review step reads what a joined lineage claims and whether a builder of it answered in one walk', (t) => {
+  const f = pair(t);
+  const build = (...items) => {
+    const id = f.start('--items', items.join(','));
+    for (const item of items) f.write(`${item}.cjs`, `${items.join(' and ')}\n`);
+    f.accepted(id, items.map((item) => `${item}.cjs`));
+    f.land(...items.map((item) => `${item}.cjs`));
+  };
+  build('a');
+  build('b');
+  build('a', 'b');
+  assert.equal(f.verify('--items', 'a,b').code, 0);
+  assert.equal(f.call('review', '--item', 'a', '--tree', f.root).code, 3);
+  const reviews = '.specs-inferno/intents/alpha/reviews';
+  f.write(`${reviews}/a.yaml`, 'item: a\nverdict: fix\nfiles: [a.cjs]\nfindings:\n  - criterion: AC1 the card is sold\n    file: a.cjs\n    line: 1\n' +
+    '    evidence: read a.cjs, it sells no card\n    fix: sell the card\n    severity: major\n');
+  f.write(`${reviews}/quality/a.yaml`, 'item: a\nverdict: clean\nfiles: [a.cjs]\n');
+  assert.equal(f.call('review', '--item', 'a', '--reviewer', 'rev-1', '--quality-reviewer', 'rev-2', '--tree', f.root).code, 2);
+  f.write('a.cjs', 'a peer\n');
+  f.git('commit', '-qam', 'a peer', '-m', 'Item: b');
+
+  const walk = dispatch.lineage;
+  let walks = 0;
+  dispatch.lineage = (...args) => { walks += 1; return walk(...args); };
+  t.after(() => { dispatch.lineage = walk; });
+  const open = review({ item: 'a', tree: f.root });
+  assert.match(open.out[0], /: no correction of its findings since$/);
+  assert.equal(walks, 1);
 });
 
 test('a grant whose own attempt left the cache is claimed where a later record carries it', (t) => {

@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const test = require("node:test");
-const { CONFIG, INTENT_TREE, STATE, asPrinted, git, intentReviewed, printed, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { CONFIG, INTENT_TREE, STATE, asPrinted, git, intentReviewed, nextReviewer, printed, repo, run, worktree, write } = require("./review-fixture.cjs");
 const lib = require("./run-lib.cjs");
 
 const GATED = CONFIG.replace("delivery:", "  finalize:\n    - echo gated\ndelivery:");
@@ -54,7 +54,7 @@ const inRange = (tree, range) => git(tree, ["rev-list", range]).split("\n");
 /** The reviewer's file, recorded by the call `args` makes; `body` is its verdict. */
 function records(fixture, tree, args = [], body = "verdict: clean\n") {
   write(tree, REVIEW, body);
-  return at(fixture, tree, ["review", "--reviewer", "rev-1", ...args]);
+  return at(fixture, tree, ["review", "--reviewer", nextReviewer(tree), ...args]);
 }
 const landsAhead = (fixture) => git(fixture.root, ["merge", "-q", "--no-ff", "--no-edit", "ahead"]);
 

@@ -15,8 +15,8 @@
 const { RunError } = require('./run-error.cjs');
 
 const LANES = ['smoke', 'windows'];
-/** The optional lane keys: the host's check before an accept, its stop command, the line pattern that marks a red, and its verdicts file. */
-const COMMANDS = ['accept_check', 'stop'];
+/** The optional lane keys: the host's check before an accept, its stop command, its answer to which cases the lane walks (run-plan-lint-walks.cjs), the line pattern that marks a red, and its verdicts file. */
+const COMMANDS = ['accept_check', 'stop', 'walks'];
 const OPTIONAL = [...COMMANDS, 'red_line', 'verdicts'];
 
 const filled = (text) => typeof text === 'string' && text.trim().length > 0;
@@ -45,7 +45,8 @@ function validateLanes(verification, file) {
     if (verification[lane] === undefined || validLane(verification[lane])) continue;
     throw new RunError(
       `verification.${lane} in ${file} must be a map with command, one shell command, and scope, a list of path globs, ` +
-        "and may set accept_check and stop, each one shell command, red_line, a pattern, and verdicts, the path of the lane's verdicts file: " +
+        "and may set accept_check and stop, each one shell command, red_line, a pattern, and verdicts, the path of the lane's verdicts file, " +
+        'and walks, one shell command that tells which cases the lane walks: ' +
         `"${lane}:" then "command: <shell command>" and "scope: [\\"src/**\\"]" indented under it.`,
       'BAD_CONFIG'
     );

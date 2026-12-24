@@ -9,6 +9,9 @@
  * item starts. An item's own editable path is no exception: it reads what exists, and names the
  * nearest real directory and its pattern file for the rest.
  *
+ * A path into the folder of an intent that is archived since stands where the archive put it, so no
+ * spec of an open intent has to change for it; movedPaths names each one for the builder.
+ *
  * The check holds an item until a builder took it (startedItems). From its dispatch to its
  * integrate the item is pending and its tree is the tree after its own build: an item that empties
  * a file reads it first and owns it, so its plan names it, and once its commit deleted the file
@@ -25,6 +28,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
+const { standsAt } = require('./state-archive.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 
 /** Every ledger item `id` depends on through depends_on, directly or through others. */
@@ -70,7 +74,7 @@ function pathErrors(tree, item, ledgerItems, editableOf) {
     .map((id) => ledgerItems.find((entry) => entry.id === id))
     .filter(Boolean);
   const check = (target, label) => {
-    if (!target || fs.existsSync(path.join(tree, target))) return;
+    if (!target || standsAt(tree, target)) return;
     const owners = upstream.filter((entry) => lib.ownedBy(target, editableOf(entry.id), tree));
     if (owners.some((entry) => !isComplete(entry.status) && !isDeferred(entry.status))) return;
     const [first] = owners;
@@ -83,6 +87,14 @@ function pathErrors(tree, item, ledgerItems, editableOf) {
   // A declared read names the module holding it, so the same existence check applies.
   for (const entry of Array.isArray(item.reads) ? item.reads : []) check(entry && entry.path, 'reads');
   return errors;
+}
+
+/** Each path the item's builder reads that only the archive holds now, as `{ from, to }`. */
+function movedPaths(tree, item) {
+  const entries = [...((item.context && item.context.required) || []), ...(Array.isArray(item.reads) ? item.reads : [])];
+  return [...new Set(entries.map((entry) => entry && entry.path).filter(Boolean))]
+    .map((from) => ({ from, to: standsAt(tree, from) }))
+    .filter(({ from, to }) => to !== null && to !== from);
 }
 
 /**
@@ -120,4 +132,4 @@ function pathCheck(tree, intent) {
   return (item) => (started.has(item.id) ? [] : pathErrors(tree, item, intent.items, editableOf));
 }
 
-module.exports = { builderLines, pathCheck, startedItems };
+module.exports = { builderLines, movedPaths, pathCheck, startedItems };

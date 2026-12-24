@@ -19,6 +19,9 @@
  * A tree a step made beside an intent tree, to prove a commit in (run-side-tree.cjs), keeps its own
  * folder for its marks and sessions. What it proves is the intent tree's, so its jobs, their results
  * and logs and the gate's verdict go to that tree's folder (`homeDir`), where the gate looks for them.
+ *
+ * A plan's cross-check belongs to no tree: it is checked on the base and repaired in its intent's own
+ * tree, so its folder is named by the intent alone, `<cache>/.plans/<intent>/`, in every tree.
  */
 
 const crypto = require('crypto');
@@ -28,6 +31,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 
 const DETACHED = '.detached';
+const PLANS = '.plans';
 /** The note in a side tree's own git dir: `tree`, the intent tree it stands beside. */
 const SIDE_NOTE = 'inferno-side-tree.json';
 
@@ -68,6 +72,12 @@ function place(tree) {
 /** The folder of the tree's run records. */
 const stateDir = (tree) => place(tree).dir;
 
+/**
+ * The folder of a plan's cross-check, one per intent whatever tree or branch the call runs in. Its
+ * rounds and its gaps file stand beside it, so its parent folder holds all there is of a plan.
+ */
+const planDir = (tree, intent) => path.join(lib.cacheDir(tree), PLANS, intent, 'plan');
+
 /** The merge slot holder a tree takes, renews and releases by default: its branch, or its detached folder's name. */
 const holderOf = (tree) => place(tree).holder;
 
@@ -85,4 +95,4 @@ function homeOf(tree) {
 /** The folder of the jobs, logs and verdict of what runs in a tree: its own, or its intent tree's. */
 const homeDir = (tree) => stateDir(homeOf(tree));
 
-module.exports = { SIDE_NOTE, branchDir, holderOf, homeDir, homeOf, sameTree, stateDir };
+module.exports = { SIDE_NOTE, branchDir, holderOf, homeDir, homeOf, planDir, sameTree, stateDir };

@@ -17,8 +17,8 @@
  * 4 gate, a review's record, a verify-item or an integrate still running, or queued behind another
  * intent's ticket (a --wait: call it again), a subagent of wait-agent that has not handed back,
  * or a slot --take queued behind another holder (take again), 5 no verdict: the host's wrapper ran
- * nothing for a check of integrate or the gate twice (verification.refused), or a verify-item or
- * integrate job died without a result, so the step runs again.
+ * nothing for a check of verify-item, integrate or the gate twice (verification.refused), or for a
+ * verify-item's real-app run, or a verify-item or integrate job died without a result, so the step runs again.
  */
 
 const path = require('path');
@@ -53,17 +53,19 @@ const { RunError } = lib;
 const USAGE = `INFERNO orchestrator runner
 
   node run.cjs select [--config <file>]                  running, busy and recovery candidates, then claimable intents
+  node run.cjs intents [--tree <dir>]                    every intent of the ledger, one line each: its first and last line in state.yaml, id, status, title and what it waits on
   node run.cjs claim <intent-id> [--run <branch>] [--config <file>] take the intent on its base branch and commit it; on a base the primary checkout is not on, commit and push it on origin's
   node run.cjs unclaim <intent-id> [--config <file>]     give back a claim nothing was built on
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it
   node run.cjs frontier <intent-id> [--tree <dir>] [--config <file>] validate the contracts, print the ready items, who builds each, and where each item a builder took stands
   node run.cjs plan-lint <intent-id> [--tree <dir>]     the plan's form, one finding per line: 0 clean or written before the lint, 2 findings
   node run.cjs probes <item-id> [--tree <dir>] [--intent <id>] rerun the item's measurements: 0 they hold, 2 drift
-  node run.cjs verify-item <item-id> [--tree <dir>]      the item's own check plus its ownership
+  node run.cjs verify-item <item-id> [--tree <dir>]      the item's own check plus its ownership, each verification.item_checks entry its change reaches, and real_app.prove last, not beside a failed check or a path its dispatch claimed outside: 3 the base folds first
   node run.cjs verify-item --items <a,b> [--tree <dir>]  the same for a batch, each item against its dispatch
+  node run.cjs verify-item <item-id> | --items <a,b> --no-prove [--tree <dir>] every check but real_app.prove: the proof an item's first review goes out on
   node run.cjs verify-item <item-id> | --items <a,b> --detach [--tree <dir>] start that check and its real-app prove as its own process: 2 while it already runs
   node run.cjs verify-item <item-id> | --items <a,b> --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again
-  node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] the item's cold review: 3 dispatch its lenses, 0 clean, 2 fix
+  node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
   node run.cjs scan [--tree <dir>] [--intent <id>]      the four scanner briefs before the intent review: 3 spawn the printed lines
   node run.cjs scan --collect [--tree <dir>]            record and commit scan.yaml: 0 recorded, 3 a result missing, 2 a line without its proof
   node run.cjs scan [--collect] --item <id> [--tree <dir>] the slice check of one item before its dispatch, once and only after a predecessor: 3 spawn, then 0 the lines for the dispatch, 2 a conflict for the planner
@@ -127,6 +129,7 @@ Options
   --supersede       gate --detach: stop the running lanes the fix touched first, proven by each lane's stop command
   --holder <name>   slot: the holder whose ticket is taken, renewed or released;
                     gate --detach --lanes-only: the ticket a red wait releases (default the one this tree took)
+  --no-prove        verify-item: leave real_app.prove out; the proof keeps the run of the same commit and holds none else, and the item's clean record owes it
   --dispatch-id <id> verify-item: the accepted dispatch to check (default the item's latest)
   --peers <json>    verify-item: the dispatch ids that may explain a sibling's change (default every accepted one)
   --item <id>       integrate: the item this landing completes once the checks are green; review: the item reviewed;
@@ -181,6 +184,7 @@ function registerProcess(pid, tree, runId) {
 
 const COMMANDS = {
   select: (args, options) => intents.select(options),
+  intents: (args, options) => require('./run-outline.cjs').outline(options),
   claim: (args, options) => intents.claim(required(args[0], 'claim <intent-id>'), options),
   unclaim: (args, options) => intents.unclaim(required(args[0], 'unclaim <intent-id>'), options),
   worktree: (args, options) => intents.worktree(required(args[0], 'worktree <intent-id>'), options),
@@ -223,6 +227,7 @@ const OWNING = new Set(['frontier', 'probes', 'verify-item', 'scan', 'review', '
 const FLAGS = new Set([
   '--json', '--detach', '--wait', '--force', '--collect', '--accept', '--accept-intermittent', '--take', '--renew', '--release', '--lanes-only', '--supersede', '--early',
   '--job',
+  '--no-prove',
   '--no-builder',
   '--accept-outside',
 ]);
@@ -297,8 +302,8 @@ function finish(command, options, result) {
   journal.answered(result);
   if (command === 'worktree' && result.payload && result.payload.path) recordOwner(result.payload.path, command);
   if (options.json) process.stdout.write(`${JSON.stringify(result.payload)}\n`);
-  // A step whose every line is a finding prints nothing when it has none.
-  else if (result.out.length > 0) process.stdout.write(`${lib.capLines(result.out).join('\n')}\n`);
+  // A step whose every line is a finding prints nothing when it has none, and only one that says so prints past the cap.
+  else if (result.out.length > 0) process.stdout.write(`${(result.full ? result.out : lib.capLines(result.out)).join('\n')}\n`);
   return result.exit;
 }
 

@@ -88,6 +88,21 @@ test('a correction of the item in a sibling\'s file is read by its next review',
   assert.deepEqual(sent(f, 'b').paths, ['b.cjs', 'a.cjs']);
 });
 
+test('a late commit of the item in a sibling\'s file owes the delta at the review step and at the landing alike', (t) => {
+  const f = pair(t);
+  batch(f, ['b.cjs'], () => commit(f, { 'b.cjs': 'the work of b\n' }, 'b'));
+  sent(f, 'b');
+  const reviews = '.specs-inferno/intents/alpha/reviews';
+  for (const file of ['b.yaml', 'quality/b.yaml']) f.write(`${reviews}/${file}`, 'item: b\nverdict: clean\nfiles: [b.cjs]\n');
+  const recorded = f.call('review', '--item', 'b', '--reviewer', 'rev-1', '--quality-reviewer', 'rev-2', '--tree', f.root);
+  assert.equal(recorded.code, 0, recorded.out);
+  batch(f, ['a.cjs'], () => commit(f, { 'a.cjs': 'a late change of b\n' }, 'b'));
+  assert.equal(sent(f, 'b').owed, 'a.cjs changed since the last review, which does not list it');
+  const landing = f.human('integrate', '--item', 'b', '--tree', f.root);
+  assert.equal(landing.code, 3, landing.out);
+  assert.match(landing.out, /ITEM_REVIEW_OWED.* b: a\.cjs changed since its review, which does not list it, run /);
+});
+
 test('a move names both its paths, and a file the range no longer holds a change of is not named', (t) => {
   const f = pair(t);
   const from = f.git('rev-parse', 'HEAD');
