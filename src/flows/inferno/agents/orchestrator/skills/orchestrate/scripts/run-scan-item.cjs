@@ -28,8 +28,27 @@ const { RunError } = lib;
 /** The tool calls the slice check spends on the code: one item's claims, so fewer than a cut's. */
 const CALLS = 8;
 
-/** Where a collected slice check is kept, so the item gets it once. */
+/** Where a collected slice check is kept, so the item gets it once, and the line of an item that gets none. */
 const doneFile = (dir) => `${dir}-done.txt`;
+
+function keep(dir, text) {
+  fs.mkdirSync(path.dirname(doneFile(dir)), { recursive: true });
+  fs.writeFileSync(doneFile(dir), `${text}\n`);
+}
+
+/** How the line of an item with no predecessor starts, and whether the kept `lines` hold it. */
+const noneFor = (id) => `${id} has no predecessor in `;
+const saysNone = (lines, id) => lines.some((line) => line.startsWith(noneFor(id)));
+
+/**
+ * The lines kept at `dir` for item `id`, or null while its slice check is owed: none ran, or the one
+ * kept says the item has no predecessor and it has one now, `before` holding any.
+ */
+function sliceReceipt(dir, id, before) {
+  if (!fs.existsSync(doneFile(dir))) return null;
+  const lines = fs.readFileSync(doneFile(dir), 'utf8').split('\n').filter(Boolean);
+  return before.length > 0 && saysNone(lines, id) ? null : lines;
+}
 
 const sliceText = (line) => `SLICE ${line.id} ${line.kind} ${line.file}:${line.line}: ${line.claim} (proof: ${line.proof})`;
 
@@ -79,12 +98,15 @@ function itemDispatch(tree, context) {
   const { intent, options, dir } = context;
   const id = options.item;
   const done = (out) => ({ done: { exit: 0, payload: { ok: true, intent, item: id, owed: null }, out } });
-  if (fs.existsSync(doneFile(dir))) {
+  const before = predecessors(tree, intent, id);
+  const kept = sliceReceipt(dir, id, before);
+  if (kept && !saysNone(kept, id)) {
     return done([`the slice check of ${id} ran once, and its lines are in ${doneFile(dir)}: it never runs again, so dispatch ${id}`]);
   }
-  const before = predecessors(tree, intent, id);
   if (before.length === 0) {
-    return done([`${id} has no predecessor in ${intent}: the plan's cross-check read the tree it builds on, so dispatch it`]);
+    const line = `${noneFor(id)}${intent}: the plan's cross-check read the tree it builds on, so dispatch it`;
+    keep(dir, line);
+    return done([line]);
   }
   const base = lib.git(tree, ['rev-parse', '--short', gate.mergeBase(tree, resolveBase(context.config, null, tree))]);
   const entry = { id: SLICE_ID, question: SLICE_ID, items: [id], brief: path.join(dir, `${SLICE_ID}.md`), result: path.join(dir, `${SLICE_ID}.yaml`) };
@@ -98,8 +120,7 @@ function itemCollect(tree, context, results) {
   const id = options.item;
   const lines = results.flatMap((result) => result.lines).map((line, index) => ({ ...line, id: `s-${index + 1}` }));
   const slices = lines.map(sliceText);
-  fs.mkdirSync(path.dirname(doneFile(dir)), { recursive: true });
-  fs.writeFileSync(doneFile(dir), slices.length > 0 ? `${slices.join('\n')}\n` : 'no finding\n');
+  keep(dir, slices.length > 0 ? slices.join('\n') : 'no finding');
   if (lines.length === 0) {
     return { exit: 0, payload: { ok: true, intent, item: id, lines: [] }, out: [`no finding in the slice check of ${id}: dispatch it`] };
   }
@@ -117,4 +138,4 @@ function itemCollect(tree, context, results) {
   };
 }
 
-module.exports = { CALLS, itemCollect, itemDispatch };
+module.exports = { CALLS, itemCollect, itemDispatch, predecessors, sliceReceipt };

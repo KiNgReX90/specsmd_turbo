@@ -248,6 +248,9 @@ function unmergedBase(tree, intent) {
 /** The folder of the tree's scan briefs and results. */
 const scanRoot = (tree) => path.join(stateDir(tree), 'scan');
 
+/** The folder of the slice check of item `id`. */
+const itemDir = (tree, id) => path.join(scanRoot(tree), `item-${id}`);
+
 function scan(options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
   const read = lib.readConfig(tree, options.config);
@@ -270,7 +273,7 @@ function scan(options) {
     };
   }
   const root = scanRoot(tree);
-  const dir = options.item ? path.join(root, `item-${options.item}`) : options.plan ? path.join(root, `plan-${intent}`) : root;
+  const dir = options.item ? itemDir(tree, options.item) : options.plan ? path.join(root, `plan-${intent}`) : root;
   const { agent, model } = hostActor('scanner', config);
   const context = { intent, config, options, ids, dir, agent, model, maxLines: MAX_LINES };
   if (!options.plan && !options.item && !owed.scanOwed(tree, intent)) {
@@ -280,4 +283,4 @@ function scan(options) {
   return options.collect ? collect(tree, context) : dispatch(tree, context);
 }
 
-module.exports = { scan, scanRoot };
+module.exports = { itemDir, scan, scanRoot };

@@ -278,6 +278,11 @@ test("each call builder prints its exact line from its own flags, the site's dec
     itemScanCall: [
       [["/w", "a-one"], `run.cjs scan --item a-one --tree /w${tail}`],
       [["/w", "a-one", true], `run.cjs scan --collect --item a-one --tree /w${tail}`],
+      [["/w", "a-one", false, "beta"], `run.cjs scan --item a-one --tree /w --intent beta --config ${CODEX}`],
+    ],
+    probesCall: [
+      [["/w", "a-one"], `run.cjs probes a-one --tree /w${tail}`],
+      [["/w", "a-one", "beta"], `run.cjs probes a-one --tree /w --intent beta --config ${CODEX}`],
     ],
     planOracleCall: [
       [["/w", "plan-x"], `run.cjs dispatch-log plan-x --tier oracle --tree /w --config ${CODEX}`],

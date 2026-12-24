@@ -35,6 +35,7 @@ const { meetLines } = require('./run-busy.cjs');
 const { refuseRound, refuseWaiting, whyOf } = require('./run-dispatch-round.cjs');
 const { acceptDoor, refuseUndispatched } = require('./run-dispatch-doors.cjs');
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
+const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -370,8 +371,9 @@ function dispatchLog(intentId, options) {
   if (options.no_builder) refuseNoBuilder(tree, items, plan);
   refuseWaiting(tree, intentId, items, options);
   refuseRound(root, tree, intentId, items, options);
-  refuseOverlap(tree, intentId, items, plan);
   const base = foldBase(tree, options);
+  refuseUnmeasured(tree, intentId, items, options, base);
+  refuseOverlap(tree, intentId, items, plan);
   refuseUndispatched(tree, items, plan, base);
   if (!options.accept_outside) refuseBroughtOutside(tree, intentId, items, plan, editable, base);
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
@@ -394,10 +396,12 @@ function dispatchLog(intentId, options) {
   const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch ` +
     (owns ? 'answers for it too' : 'owns its files too'));
   if (owns) taken.push(`owns ${owns.join(', ')} alone, and a grant adds a file`);
+  const paste = measuredLines(tree, intentId, items, options);
   return {
     exit: 0,
-    payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn },
-    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...standards, ...meetLines(tree, record.assignment.ownership.editable)],
+    whole: true,
+    payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, paste },
+    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...paste, ...standards, ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }
 

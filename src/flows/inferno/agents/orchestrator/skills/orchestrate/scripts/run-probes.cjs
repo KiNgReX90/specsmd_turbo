@@ -14,6 +14,7 @@ const lib = require('./run-lib.cjs');
 const { realAppPaths, realAppProve } = require('./run-real-app.cjs');
 const { ask, inPlace, nameSlow, placeOf } = require('./run-check-exit.cjs');
 const { commandOf } = require('./run-mutate-host.cjs');
+const { keepProbes } = require('./run-dispatch-receipts.cjs');
 
 const { RunError } = lib;
 
@@ -265,6 +266,8 @@ function probes(itemId, options) {
         : 'write them and never run them'}`);
   }
 
+  // A diagnosis the host's machine never answered measured nothing, so the probes stay owed (run-dispatch-receipts.cjs).
+  if (!(replay && replay.lost)) keepProbes(tree, itemId, out);
   const ok = results.every((entry) => entry.ok) && (!replay || replay.ok);
   return { exit: ok ? 0 : 2, payload: { ok, probes: results, diagnosis: replay, real_app: realApp }, out };
 }

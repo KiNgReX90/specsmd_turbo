@@ -165,10 +165,13 @@ function scanCall(tree, plan = null, collect = false) {
   return runCall('scan', tree, null, [...(collect ? ['--collect'] : []), ...(plan ? ['--plan', plan] : [])]);
 }
 
-/** The slice check of one item just before its dispatch, or its collect. */
-function itemScanCall(tree, id, collect = false) {
-  return runCall('scan', tree, null, [...(collect ? ['--collect'] : []), '--item', id]);
+/** The slice check of one item just before its dispatch, or its collect; of `intent` when it is not the caller's. */
+function itemScanCall(tree, id, collect = false, intent = null) {
+  return runCall('scan', tree, intent, [...(collect ? ['--collect'] : []), '--item', id]);
 }
+
+/** The measurements of one item just before its dispatch; of `intent` when it is not the caller's. */
+const probesCall = (tree, id, intent = null) => runCall('probes', tree, intent, [id]);
 
 /**
  * The oracle ask of a cross-check finding still open after both fix rounds. The plan's intent is
@@ -256,4 +259,5 @@ module.exports = {
   integrateWaitCall,
   agentWaitCall,
   shellPath,
+  probesCall,
 };

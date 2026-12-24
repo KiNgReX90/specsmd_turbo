@@ -223,6 +223,19 @@ test("a diagnosis killed by a signal is drift though it printed what it shows, a
   assert.doesNotMatch(frontier.out, /^ready d-killed /m);
 });
 
+const CACHE_HOME = process.env.XDG_CACHE_HOME;
+
+/** This process keeps its state beside the fixture for one test, as a call of its own process does; the receipts of `probes` in it. */
+function cacheBeside(t, root) {
+  const cache = path.join(path.dirname(root), "cache");
+  process.env.XDG_CACHE_HOME = cache;
+  t.after(() => {
+    if (CACHE_HOME === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = CACHE_HOME;
+  });
+  return () => (fs.existsSync(cache) ? fs.readdirSync(cache, { recursive: true }).filter((name) => /probes\/[^/]+\.txt$/.test(name)) : []);
+}
+
 test("a diagnosis goes bare through the build wrapper, while a probe keeps its own cap and never queues", (t) => {
   const fixtureTree = tree();
   const bin = tempDir("inferno-probe-wrapper-");
@@ -234,6 +247,7 @@ test("a diagnosis goes bare through the build wrapper, while a probe keeps its o
   t.after(() => {
     process.env.PATH = original;
   });
+  cacheBeside(t, fixtureTree.root);
   const result = probes("w-wrapped", { tree: fixtureTree.root });
   assert.deepEqual(result.out, [`probe ok w-wrapped ${BUILD}`, `diagnosis ok w-wrapped ${BUILD}`]);
   assert.equal(result.exit, 0);
@@ -254,7 +268,7 @@ function placed(t, body, set = {}) {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
   });
   Object.assign(process.env, { WRAP_LOG: host.log, ...set });
-  return { tree: fixtureTree.root, config, host };
+  return { tree: fixtureTree.root, config, host, receipts: cacheBeside(t, fixtureTree.root) };
 }
 
 const CHECKS = "  checks:\n    - match: 'foot 104'\n      exit: true\n";
@@ -268,6 +282,7 @@ test("a named diagnosis probe goes through the host's wrapper and still equals w
     assert.equal(result.exit, 0, result.out.join("\n"));
     assert.deepEqual(result.out, ["probe ok p-named printf 'foot 104'", `diagnosis ok p-named ${NAMED}`]);
     assert.deepEqual(f.host.ran(), [`${by} ${f.tree}`], "the diagnosis alone, through verification.run first");
+    assert.equal(f.receipts().length, 1);
     const given = frontier("place", { tree: f.tree, config: f.config });
     assert.deepEqual(given.payload.ready.map((entry) => entry.id), ["p-named", "p-own"], given.out.join("\n"));
     assert.equal(f.host.ran().length, 2);
@@ -299,6 +314,7 @@ test("a named probe whose wrapper failed or refused never answered, whatever the
     assert.equal(result.exit, 2, result.out.join("\n"));
     assert.equal(result.payload.diagnosis.ok, false);
     assert.equal(result.payload.diagnosis.got, got);
+    assert.deepEqual(f.receipts(), [], "nothing was measured, so dispatch-log asks for the probes again");
     const errors = replayErrors(f.tree, [{ id: "p-named", diagnosis: { claim: "the foot is 104 px", probe: NAMED, shows: "top 12\nfoot 104" } }], { config: readConfig(f.tree, f.config) });
     assert.equal(errors.length, 1);
     assert.match(errors[0], /got no answer, .*Nothing was measured: run the same command again once that machine answers\.$/s);
