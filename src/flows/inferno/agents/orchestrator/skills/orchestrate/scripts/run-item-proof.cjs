@@ -13,6 +13,10 @@
  *   items            every item this verify-item checked as one unit (a batch names them all)
  *   passed           true when every check it ran passed, nothing changed outside the ownership
  *                    and no test was switched off
+ *   void             on a proof that did not pass, why a builder has to clear it first: a failed
+ *                    check, or a changed path outside the ownership that a dispatch claimed. Null
+ *                    when no such red is in it, as beside a switched-off line, a path no dispatch
+ *                    claims or a red real-app run alone (`voidedBy` in run-real-app-prove.cjs)
  *   finished_at      when it was written, ISO
  *   head             the commit HEAD stood on
  *   since            the baseline as verify-item named it: the dispatch's first baseline sha,
@@ -447,9 +451,10 @@ function verified(tree, itemId, options) {
   if (switchedOff.length > 0) failed = true;
   for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
   // On a host with real_app.prove the journeys the diff changed run here, last, and a red fails the item. A signed proof that is red already over what a builder clears walks none.
+  const voided = voidedBy(attributed, outside, checks);
   const head = lib.git(tree, ['rev-parse', 'HEAD']);
   const realApp = proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'), read.diff, items[0].id, summarize, {
-    cheap: Boolean(options.no_prove), voided: attribution && voidedBy(attributed, outside, checks), base, head, verify, last: readItemProof(tree, items[0].intent, items[0].id),
+    cheap: Boolean(options.no_prove), voided: attribution && voided, base, head, verify, last: readItemProof(tree, items[0].intent, items[0].id),
   });
   if (realApp) out.push(...realApp.out);
   if (realApp && realApp.refused) return noVerdict([realApp.refused], 1);
@@ -465,7 +470,7 @@ function verified(tree, itemId, options) {
     return { exit: 2, payload: payloadOf({ proof: null, tests_changed: read.tests_changed, moved }), out };
   }
   const proof = {
-    items: items.map((entry) => entry.id), passed: !failed, finished_at: new Date().toISOString(),
+    items: items.map((entry) => entry.id), passed: !failed, void: voided, finished_at: new Date().toISOString(),
     head, since, outside, unreported, commands, ...read,
     ...(realApp ? { real_app: realApp.record } : {}),
   };

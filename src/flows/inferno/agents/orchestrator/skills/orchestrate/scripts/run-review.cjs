@@ -29,7 +29,7 @@ const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = r
 const { integrateCall, itemRecordCall, itemReviewCall, realAppCall, verifyItemCall } = require('./run-call.cjs');
 const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
-const { beforeReview, proveLines, recordRefusal, refuseWalking } = require('./run-prove-owed.cjs');
+const { beforeReview, proveLines, recordRefusal, redPast, refuseWalking } = require('./run-prove-owed.cjs');
 const { filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
 const { itemMutants } = require('./run-review-mutants.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
@@ -176,7 +176,7 @@ function lensDispatch(tree, context, which, span, proof) {
     payload: { ...payload, proof: named },
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
-      ...(named ? [`  proof ${named}`] : []),
+      ...(named ? [`  proof ${named}`, ...redPast(tree, context).map((line) => `  ${line}`)] : []),
       ...realAppLine(copy.dir || tree, config, range, item.id),
       `  spec ${spec}`,
       // A first review numbers its mutants and pins by these, and repeats their words (run-criterion-says.cjs).
@@ -242,8 +242,10 @@ async function record(tree, context, ledger) {
   // The ranges the lenses read, each file's read line held to them before anything runs (run-review-read.cjs).
   const ranges = heldRanges(tree, context, signed.map(([file]) => file));
   // A clean verdict records only over the prove its item owes, asked before a mutant runs.
-  const refused = written.verdict === 'clean' && (!quality || quality.verdict === 'clean') ? recordRefusal(tree, context, both) : null;
+  const clean = written.verdict === 'clean' && (!quality || quality.verdict === 'clean');
+  const refused = clean ? recordRefusal(tree, context, both) : null;
   if (refused) return refused;
+  const past = clean ? redPast(tree, context) : [];
   const ran = await itemMutants(tree, { ...context, signs: signed.map(([file]) => file) });
   const review = lens.mergeReviews(parseItemReview(tree, rel, item.id, { recorded: false }),
     quality || lens.readQuality(tree, qualityRel, item.id, { recorded: true }));
@@ -268,7 +270,7 @@ async function record(tree, context, ledger) {
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
     `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})`;
   const verdict = verdictResult(tree, { ...context, item: updated }, review, head);
-  return afterRecord(tree, { ...context, item: updated }, commit, review, { ...verdict, out: [...ran, ...verdict.out] });
+  return afterRecord(tree, { ...context, item: updated }, commit, review, { ...verdict, out: [...ran, ...past, ...verdict.out] });
 }
 
 /**

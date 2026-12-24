@@ -145,6 +145,9 @@ test('integrate --item refuses a journey item with no passed prove at HEAD befor
   assert.match(refused.out, new RegExp(`ERROR \\[ITEM_PROOF_OWED\\] item prove owed, nothing integrated: a: its proof \\S+ holds no run of real_app\\.prove over ` +
     `integration/a\\.journey\\.mjs, run ${verifyCall(f)}; then ${integrateCall(f, 'a')}$`, 'm'));
   assert.equal(head(f), before, 'refused before the fold');
+  const detached = f.human('integrate', '--item', 'a', '--detach', '--tree', f.root);
+  assert.equal(detached.code, 3, detached.out);
+  assert.match(detached.out, /\[ITEM_PROOF_OWED\] /, 'told at the detach, before any job starts');
   assert.doesNotMatch(ledger(f), /status: completed/);
 
   fs.rmSync(proofPath(f.root, 'alpha', 'a'));
@@ -329,7 +332,8 @@ test('a correction committed before its round is recorded leaves the record at t
   const f = built(t);
   const at = head(f);
   lensFiles(f, owedReview(f), 'fix');
-  work(f, { 'a.cjs': 'module.exports = 3;\n' });
+  // A builder goes out over an open round only with --why.
+  work(f, { 'a.cjs': 'module.exports = 3;\n' }, { flags: ['--why', 'a red of the gate beside the running review'] });
   const recorded = record(f);
   assert.equal(recorded.code, 3, recorded.out);
   assert.match(recorded.out, new RegExp(`^review a fix, recorded at ${at.slice(0, 7)} `, 'm'));

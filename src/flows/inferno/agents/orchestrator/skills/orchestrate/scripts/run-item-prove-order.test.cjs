@@ -1,8 +1,8 @@
 'use strict';
 
-// The plain verify-item of an item that owns a journey runs the real-app prove last: only once every
-// check before it is green and the base folds into HEAD without a conflict or a change to the item's
-// diff, so no walk goes to a tree that cannot land. It reads nothing over a fold nobody finished. A
+// The plain verify-item of an item that owns a journey runs the real-app prove last: not beside a red
+// its builder clears first, and only where the base folds into HEAD without a conflict or a change to the
+// item's diff, so no walk goes to a tree that cannot land. It reads nothing over a fold nobody finished. A
 // fold after the prove owes a new one only when it moved what the prove covered, a later commit of the
 // item always does, and an item that owns no journey runs as it ran before this order. The order
 // around the reviews: run-review-prove-at-record.test.cjs.
@@ -21,7 +21,7 @@ const { HOST, ITEMS, JOURNEY, PATHS, configure, integrateCall, lensFiles, owedRe
 const head = (f) => f.git('rev-parse', 'HEAD');
 const ledger = (f) => fs.readFileSync(path.join(f.root, '.specs-inferno/state.yaml'), 'utf8');
 const whole = (f, item = 'a') => f.human('verify-item', item, '--tree', f.root);
-const NOT_RUN_RED = /^real_app\.prove not run over \d journey files?: a check above is red, and the prove walks only a green item$/m;
+const NOT_RUN = (why) => new RegExp(`^SKIP real_app\\.prove: ${why}, so this proof is red whatever the prove says$`, 'm');
 
 /** The host that proves, with item a, `more` over what its spec says. */
 function host(t, more = {}) {
@@ -30,36 +30,28 @@ function host(t, more = {}) {
   return f;
 }
 
-test('a red finalize_check, a change outside the ownership or a switched-off test in plain verify-item leaves the prove unwalked', (t) => {
+test('a red finalize_check, a change its dispatch claimed outside the ownership or a red check the host adds leaves the prove of plain verify-item unwalked', (t) => {
   const red = host(t, { check: 'node -e "process.exit(1)"' });
   work(red, JOURNEY);
   const checked = whole(red);
   assert.equal(checked.code, 2, checked.out);
-  assert.match(checked.out, NOT_RUN_RED);
+  assert.match(checked.out, NOT_RUN('the check of a failed'));
   assert.deepEqual(red.heads(), [], 'the prove never ran');
   const proof = readItemProof(red.root, 'alpha', 'a');
   assert.equal(proof.passed, false);
   assert.ok(!Object.prototype.hasOwnProperty.call(proof, 'real_app'), JSON.stringify(proof));
 
   const outside = host(t);
-  work(outside, { ...JOURNEY, 'other.cjs': 'not its file\n' });
+  work(outside, { ...JOURNEY, 'other.cjs': 'not its file\n' }, { accept: outside.acceptedPast });
   assert.equal(whole(outside).code, 2);
-  assert.match(whole(outside).out, NOT_RUN_RED);
+  assert.match(whole(outside).out, NOT_RUN("other\\.cjs lies outside the item's dispatch"));
   assert.deepEqual(outside.heads(), []);
-
-  const off = host(t);
-  work(off, { ...JOURNEY, 'integration/x.test.mjs': "test.skip('x', () => {});\n" });
-  const skipped = whole(off);
-  assert.equal(skipped.code, 2, skipped.out);
-  assert.match(skipped.out, /^switched off: integration\/x\.test\.mjs:1: /m);
-  assert.match(skipped.out, NOT_RUN_RED);
-  assert.deepEqual(off.heads(), []);
 
   // A check the host adds for the path is a check of the item too.
   const added = host(t);
   configure(added, `${HOST}verification:\n  item_checks:\n    - paths: ["**"]\n      check: "exit 1"\n${PATHS}  ${added.prove(0)}`);
   work(added, JOURNEY);
-  assert.match(whole(added).out, NOT_RUN_RED);
+  assert.match(whole(added).out, NOT_RUN('the check of a failed'));
   assert.deepEqual(added.heads(), []);
 });
 
@@ -81,7 +73,7 @@ test('a base that conflicts with HEAD stops plain verify-item before the prove, 
   assert.match(fold.out, /FOLD_CONFLICT/);
   // The fold stands open: its conflict marks are in the item's file, and nothing reads them.
   const proof = readItemProof(f.root, 'alpha', 'a');
-  for (const [flags, again] of [[[], verifyCall(f)], [['--no-prove'], verifyCall(f, 'a', ' --no-prove')]]) {
+  for (const [flags, again] of [[[], verifyCall(f)], [['--no-prove'], verifyCall(f, 'a', ' --no-prove')], [['--detach'], verifyCall(f)]]) {
     const open = f.human('verify-item', 'a', ...flags, '--tree', f.root);
     assert.equal(open.code, 2, open.out);
     assert.match(open.out, new RegExp(`^ERROR \\[TREE_BUSY\\] the fold of ${f.git('rev-parse', '--short', 'main')} is open in this tree, unmerged in a\\.cjs, .* commit it, then ${again}$`, 'm'));
@@ -222,10 +214,10 @@ test('a proof that failed names every red it holds, the prove first, for the ses
   assert.match(owes(f).why, /^real_app\.prove exited 1 -> \S+\.log, at [0-9a-f]{7}$/);
 
   const g = host(t, { check: 'node -e "process.exit(1)"' });
-  work(g, { ...JOURNEY, 'other.cjs': 'not its file\n', 'integration/x.test.mjs': "test.skip('x', () => {});\n" });
+  work(g, { ...JOURNEY, 'other.cjs': 'not its file\n', 'integration/x.test.mjs': "test.skip('x', () => {});\n" }, { accept: g.acceptedPast });
   assert.equal(whole(g).code, 2);
   assert.equal(owes(g).what, 'verify-item');
-  assert.match(owes(g).why, /^node -e "process\.exit\(1\)" exited 1 -> \S+\.log; it changed other\.cjs outside its ownership; it switched off a test at integration\/x\.test\.mjs:1, at [0-9a-f]{7}$/);
+  assert.match(owes(g).why, /^node -e "process\.exit\(1\)" exited 1 -> \S+\.log; other\.cjs changed outside its ownership; it switched off a test at integration\/x\.test\.mjs:1, at [0-9a-f]{7}$/);
 
   // A proof of the runner that walked beside a red check holds a green run: the check is its red.
   const file = proofPath(g.root, 'alpha', 'a');

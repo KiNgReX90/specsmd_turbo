@@ -59,7 +59,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs frontier <intent-id> [--tree <dir>] [--config <file>] validate the contracts, print the ready items, who builds each, and where each item a builder took stands
   node run.cjs plan-lint <intent-id> [--tree <dir>]     the plan's form, one finding per line: 0 clean or written before the lint, 2 findings
   node run.cjs probes <item-id> [--tree <dir>] [--intent <id>] rerun the item's measurements: 0 they hold, 2 drift
-  node run.cjs verify-item <item-id> [--tree <dir>]      the item's own check plus its ownership, each verification.item_checks entry its change reaches, and real_app.prove once all of that is green: 3 the base folds first
+  node run.cjs verify-item <item-id> [--tree <dir>]      the item's own check plus its ownership, each verification.item_checks entry its change reaches, and real_app.prove last, not beside a failed check or a path its dispatch claimed outside: 3 the base folds first
   node run.cjs verify-item --items <a,b> [--tree <dir>]  the same for a batch, each item against its dispatch
   node run.cjs verify-item <item-id> | --items <a,b> --no-prove [--tree <dir>] every check but real_app.prove: the proof an item's first review goes out on
   node run.cjs verify-item <item-id> | --items <a,b> --detach [--tree <dir>] start that check and its real-app prove as its own process: 2 while it already runs

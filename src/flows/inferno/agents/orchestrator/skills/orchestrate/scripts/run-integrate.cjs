@@ -229,7 +229,7 @@ function checkAndLand(tree, options, initial) {
   if (owed.length > 0) {
     throw new RunError(`item review owed, nothing integrated: ${owed.join('; ')}`, 'ITEM_REVIEW_OWED', 3);
   }
-  refuseUnproven(tree, ids, options, initial);
+  const past = refuseUnproven(tree, ids, options, initial);
   // A --since is read before the fold moves HEAD, so `HEAD~1` names the commit before the edit
   // and a typo is refused before anything merges.
   const named = options.since ? sinceCommit(tree, options.since) : null;
@@ -243,7 +243,7 @@ function checkAndLand(tree, options, initial) {
   // is then exactly the unpushed commits. Off the base the merge base stays the anchor.
   const landing = landingSince(tree, base, named);
   const since = landing ? landing.ref : gate.mergeBase(tree, base);
-  const lead = [...folded, ...(landing ? landing.out : [])];
+  const lead = [...past, ...folded, ...(landing ? landing.out : [])];
   const config = lib.readConfig(tree, options.config);
   // A fold that moved what an item's prove covers leaves that prove of an older tree, so the landing owes a new one.
   if (folded.length > 0) refuseUnproven(tree, ids, options, config, folded[0]);

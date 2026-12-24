@@ -26,14 +26,14 @@ const entries = (...pairs) => `  item_checks:\n${pairs.map(([globs, check]) => `
 /** The host config of configOf with `extra` in its verification block. */
 const withKeys = (extra, options = { run: false }) => `${configOf(options).replace(/verification:\n/, '')}`.replace('  base_branch: main\n', `  base_branch: main\nverification:\n${extra}`);
 
-/** `items` dispatched as `selector` and built by `files`, on the host `config` describes. */
-function built(t, items, config, files, selector = ['--item', 'a']) {
+/** `items` dispatched as `selector` and built by `files`, on the host `config` describes, the result frozen by `accept`. */
+function built(t, items, config, files, selector = ['--item', 'a'], accept = 'accepted') {
   const f = hostOf(fixture(t, items));
   f.write(CONFIG, config);
   f.land(CONFIG);
   const dispatch = f.start(...selector);
   for (const file of files) f.write(file, 'module.exports = 2;\n');
-  f.accepted(dispatch, files);
+  f[accept](dispatch, files);
   return f;
 }
 
@@ -60,7 +60,7 @@ test('an item whose change reaches no entry runs none, and a path outside the it
   assert.equal(human(f).code, 0);
   assert.deepEqual(ran(f), [['a', CHECK, 0]]);
 
-  const outside = built(t, items, withKeys(entries([['src/**'], GUARD])), ['docs/a.md', 'src/b.ts']);
+  const outside = built(t, items, withKeys(entries([['src/**'], GUARD])), ['docs/a.md', 'src/b.ts'], ['--item', 'a'], 'acceptedPast');
   const shown = human(outside);
   assert.equal(shown.code, 2, shown.out);
   assert.match(shown.out, /^outside a ownership\.editable: src\/b\.ts$/m);

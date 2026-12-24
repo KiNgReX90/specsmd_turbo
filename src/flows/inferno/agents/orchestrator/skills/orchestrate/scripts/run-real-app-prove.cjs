@@ -19,9 +19,9 @@
  * host's wrapper refused (`verification.refused`, run-check-refused.cjs) ran nothing, so it runs
  * once more as a refused check does, and refused twice it is no verdict: no record, no proof.
  *
- * verify-item runs the command last, and only over an item that is green so far and that a fold of
- * the base would neither conflict with nor change (run-prove-fold.cjs), so no walk goes to a tree that
- * cannot land. Under `--no-prove` it leaves the run out, and the item's first review goes out on that
+ * verify-item runs the command last, not beside a red its builder clears first (`voidedBy`), and only
+ * where a fold of the base would neither conflict with the item nor change it (run-prove-fold.cjs), so
+ * no walk goes to a tree that cannot land. Under `--no-prove` it leaves the run out, and the item's first review goes out on that
  * proof. `owedProof` names why a proof does not hold the run of the journeys as the host proves
  * them now. The clean record of the item's review, its settle and `integrate --item` owe that run
  * (run-prove-owed.cjs). Without the key nothing here runs and a proof has no `real_app` field.
@@ -142,6 +142,11 @@ function provesItem(tree, config, proof, owned) {
  * path one of them claimed is in `outside`, which a grant clears before the next proof, or one of
  * the `checks` failed. A path no dispatch claims, which no grant clears, and a switched-off line,
  * which may be a guard, stop nothing.
+ *
+ * This one predicate says which red stops the item: the proof keeps the answer as `void`, and
+ * the clean record and the landing refuse on it and pass the other kind by name (run-prove-owed.cjs). A
+ * switched-off line stops nothing only because no line yet tells a guard, which runs the test where it
+ * can, from a mute, which runs it nowhere. Once verify-item tells the two apart, a mute stops here too.
  */
 function voidedBy(attributed, outside, checks) {
   const beyond = outside.filter((file) => attributed.some((entry) => entry.changed.includes(file)));

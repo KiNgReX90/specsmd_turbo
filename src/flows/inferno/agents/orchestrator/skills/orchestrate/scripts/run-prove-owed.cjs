@@ -12,11 +12,16 @@
  *   the settle of a minor-only fix  (`proofProblem` in run-review.cjs, by proofAtHead's `prove`)
  *   `integrate --item`              (`refuseUnproven`, before its fold and once more after one)
  *
- * What they ask is one thing (`proveOwed`): a proof that passed, holds the run of the journeys its
- * diff changed, and is of the item as HEAD holds it. A fold since the prove leaves it standing when
- * the bytes of the proof's diff are the ones it walked and each other path of the item moved only as
- * the base's or a sibling's (`foreignSince` in run-review-hash.cjs). A fix verdict lands nothing and
- * owes no prove, and an item that owes none passes as before.
+ * What the record and the landing ask is one thing (`proveOwed`): a proof that stands (`stands`), holds
+ * the run of the journeys its diff changed, and is of the item as HEAD holds it. A proof stands when it
+ * passed, or when all that is red in it is a red no builder has to clear first: a switched-off line, which
+ * may be a guard, or a path no dispatch claims. Such an item goes on, and its dispatch, its record and its
+ * landing each name that red (`redPast`). The settle asks for a proof that passed.
+ *
+ * A fold since the prove leaves it standing when the bytes of the proof's diff are the ones it walked
+ * and each other path of the item moved only as the base's or a sibling's (`foreignSince` in
+ * run-review-hash.cjs). A fix verdict lands nothing and owes no prove, and an item that owes none passes
+ * as before.
  */
 
 const lib = require('./run-lib.cjs');
@@ -37,6 +42,13 @@ function proves(tree, intentId, itemId, config) {
   return provesItem(tree, config, readItemProof(tree, intentId, itemId), () => itemOwns(tree, intentId, itemId));
 }
 
+/**
+ * Whether a proof stands: it passed, or its `void` says that no builder has to clear a red in it
+ * (`voidedBy` in run-real-app-prove.cjs) and it holds no red real-app run. A proof without the field, as
+ * the runner before it wrote one, has to have passed.
+ */
+const stands = (proof) => proof.passed === true || (proof.void === null && !(proof.real_app && proof.real_app.exit !== 0));
+
 /** What is red in a proof that failed: `why`, every red it names, and `what`, the prove or the checks before it. */
 function redOf(tree, proof, file) {
   const at = lib.git(tree, ['rev-parse', '--short', proof.head], { tolerate: true }) || proof.head;
@@ -44,26 +56,26 @@ function redOf(tree, proof, file) {
   const reds = [
     ...(run ? [`real_app.prove exited ${run.exit} -> ${run.log}`] : []),
     ...(proof.commands || []).filter((entry) => entry.exit !== 0).map((entry) => `${entry.command} exited ${entry.exit} -> ${entry.log}`),
-    ...((proof.outside || []).length > 0 ? [`it changed ${proof.outside.slice(0, 5).join(', ')} outside its ownership`] : []),
+    ...((proof.outside || []).length > 0 ? [`${proof.outside.slice(0, 5).join(', ')} changed outside its ownership`] : []),
     ...((proof.tests_changed && proof.tests_changed.switched_off) || []).map((off) => `it switched off a test at ${off.file}:${off.line}`),
   ];
   return { what: run ? 'prove' : 'verify-item', why: `${reds.length > 0 ? reds.join('; ') : `its proof ${file} failed`}, at ${at}` };
 }
 
 /**
- * Whether the prove of a proof that is no longer current still covers HEAD: it passed and holds the run
+ * Whether the prove of a proof that is no longer current still covers HEAD: it stands and holds the run
  * the host proves now, the proof's own paths hold the bytes it walked, and `beyond`, the other paths of
  * the item that changed since, moved only as a fold of the base or a sibling's case block moves them.
  */
 function proveStands(tree, intentId, proof, beyond, config) {
-  if (!beyond || proof.passed !== true || owedProof(tree, config, proof, '', () => []) !== null) return false;
+  if (!beyond || !stands(proof) || owedProof(tree, config, proof, '', () => []) !== null) return false;
   const intent = lib.findIntent(lib.readLedger(tree), intentId);
   return proof.items.every((id) => foreignSince(tree, { intent, item: intent.items.find((one) => one.id === id), config }, proof.head, beyond));
 }
 
 /**
  * Why HEAD holds no passed prove of the item, `{ why, items }` with `items` the unit its verify-item
- * call names, or null when it does or the item owes none. `red` and `what` say that the proof failed.
+ * call names, or null when it does or the item owes none. `red` and `what` say that the proof does not stand.
  */
 function proveOwed(tree, intentId, itemId, config) {
   if (!proves(tree, intentId, itemId, config)) return null;
@@ -74,8 +86,17 @@ function proveOwed(tree, intentId, itemId, config) {
     return proveStands(tree, intentId, proof, beyond, config) ? null : { why: `its proof ${file} was taken over an older state of its paths`, items };
   }
   if (state === 'none') return { why: prove || `its proof ${file} holds no diff, since its baseline names no commit: name one with --since`, items };
-  if (proof.passed !== true) return { ...redOf(tree, proof, file), red: true, items };
+  if (!stands(proof)) return { ...redOf(tree, proof, file), red: true, items };
   return prove ? { why: prove, items } : null;
+}
+
+/** The line that names what is red in the standing proof of an item that owes a prove, for its reviewer and for the session, or none. */
+function redPast(tree, { intent, item, config }) {
+  const { proofPath, readItemProof } = itemProofs();
+  const proof = readItemProof(tree, intent.id, item.id);
+  if (!proof || proof.passed === true || !stands(proof) || !proves(tree, intent.id, item.id, config)) return [];
+  const { why } = redOf(tree, proof, proofPath(tree, intent.id, item.id));
+  return [`red in the proof of ${item.id} that stops neither its prove nor its landing, for its contract reviewer to judge: ${why}`];
 }
 
 /** Refuse a call that asks for the item's prove while a verify-item of the item, which may be walking it, runs in the tree. */
@@ -136,20 +157,24 @@ function recordRefusal(tree, { intent, item, config }, both) {
 /**
  * Refuse, with exit 3 and ITEM_PROOF_OWED, a landing of `ids` that holds an item without the prove it
  * owes. `after` names the fold that moved HEAD when this runs after one. A completed item is no longer
- * this landing's to prove: a later correction of it was held to the prove at its record.
+ * this landing's to prove: a later correction of it was held to the prove at its record. Returns the
+ * lines of what is red in the proofs that stand all the same.
  */
 function refuseUnproven(tree, ids, options, config, after = null) {
-  if (ids.length === 0) return;
+  if (ids.length === 0) return [];
+  const past = [];
   const ledger = lib.readLedger(tree);
   const lines = ids.flatMap((id) => {
     const intent = ledger.intents.find((entry) => (!options.intent || entry.id === options.intent) && entry.items.some((item) => item.id === id));
     if (isComplete(intent.items.find((item) => item.id === id).status)) return [];
     const owed = proveOwed(tree, intent.id, id, config);
-    return owed ? [`${id}: ${owed.why}${owed.red ? ', so send the red to its builder, then run' : ', run'} ${verifyItemCall(tree, owed.items)}`] : [];
+    if (owed) return [`${id}: ${owed.why}${owed.red ? ', so send the red to its builder, then run' : ', run'} ${verifyItemCall(tree, owed.items)}`];
+    past.push(...redPast(tree, { intent, item: { id }, config }));
+    return [];
   });
-  if (lines.length === 0) return;
+  if (lines.length === 0) return past;
   throw new RunError(`${after ? `${after}, so ` : ''}item prove owed, nothing integrated: ${lines.join('; ')}; then ${integrateAgainCall(tree, ids, options.since)}`,
     'ITEM_PROOF_OWED', 3);
 }
 
-module.exports = { beforeReview, proveLines, proveOwed, recordRefusal, refuseUnproven, refuseWalking };
+module.exports = { beforeReview, proveLines, proveOwed, recordRefusal, redPast, refuseUnproven, refuseWalking };

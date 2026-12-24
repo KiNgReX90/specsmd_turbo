@@ -78,9 +78,9 @@ function configure(f, body) {
   f.land(CONFIG);
 }
 
-/** One build of `item`: dispatch-log, the work, accept-dispatch or the `accept` given, and the commit unless told not to land. */
-function work(f, files, { removed = [], land = true, item = 'a', accept = f.accepted } = {}) {
-  const dispatch = f.start('--item', item);
+/** One build of `item`: dispatch-log with `flags`, the work, accept-dispatch or the `accept` given, and the commit unless told not to land. */
+function work(f, files, { removed = [], land = true, item = 'a', accept = f.accepted, flags = [] } = {}) {
+  const dispatch = f.start('--item', item, ...flags);
   for (const [file, body] of Object.entries(files)) f.write(file, body);
   for (const file of removed) fs.rmSync(path.join(f.root, file));
   accept(dispatch, [...Object.keys(files), ...removed]);
