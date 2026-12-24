@@ -64,6 +64,7 @@ const lib = require('./run-lib.cjs');
 const { attribute } = require('./run-attribute.cjs');
 const { baseLines, foldRanges } = require('./run-fold.cjs');
 const { resolveBase } = require('./run-intents.cjs');
+const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { isSwitchOff, isTestFile, parseAddedLines } = require('./run-test-files.cjs');
 const { movedSwitchOffs } = require('./run-test-moves.cjs');
@@ -366,7 +367,11 @@ function verifyItem(itemId, options) {
 /** The step itself, marked in the tree from its first check to the end of its real-app run (run-busy.cjs). */
 function verified(tree, itemId, options) {
   const ledger = lib.readLedger(tree);
-  const items = reviewed(ledger, itemId, options).map((entry) => ({
+  const named = reviewed(ledger, itemId, options);
+  for (const { intent } of named) {
+    refuseOtherTree(tree, intent, `verify-item ${named.map((entry) => entry.id).join(', ')}`, `a proof taken in ${tree} leaves the grants out and reads stale there`);
+  }
+  const items = named.map((entry) => ({
     ...entry,
     spec: lib.readItemSpec(tree, entry.intent, entry.id),
   }));
