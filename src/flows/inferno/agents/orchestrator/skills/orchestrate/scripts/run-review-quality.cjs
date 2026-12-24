@@ -118,10 +118,10 @@ function lintCommands(config, label) {
 /**
  * The lines under the quality dispatch line: its range and paths (`ranged`, as run-review.cjs
  * prints them for both lenses), the spec and the brief, one `standards` line per rule file that
- * applies to those paths, one `lint` line per host command, and the file to write. No proof and
- * no real-app line: those are the contract lens's.
+ * applies to those paths, one `lint` line per host command, and `last`, its copy and the file to
+ * write. No proof and no real-app line: those are the contract lens's.
  */
-function qualityBody(tree, context, { ranged, read, spec, brief }) {
+function qualityBody(tree, context, { ranged, read, spec, brief, last }) {
   const standards = standardsFor(tree, read, { config: context.configFile });
   const lint = lintCommands(context.config, context.configFile || path.join(lib.SPECS_DIR, 'config.yaml'));
   const lines = [
@@ -130,7 +130,7 @@ function qualityBody(tree, context, { ranged, read, spec, brief }) {
     `  brief ${brief}`,
     ...standards.map((file) => `  standards ${file}`),
     ...lint.map((command) => `  lint ${command}`),
-    `  write ${context.qualityRel}`,
+    ...last,
   ];
   return { lines, standards, lint };
 }

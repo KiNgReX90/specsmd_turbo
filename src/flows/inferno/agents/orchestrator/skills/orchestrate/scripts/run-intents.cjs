@@ -28,6 +28,7 @@ const { resolveBudget } = require('./run-budget.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
 const { builderOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
+const { meetLines } = require('./run-busy.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -373,7 +374,7 @@ function dispatchLog(intentId, options) {
   return {
     exit: 0,
     payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn },
-    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...standards],
+    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...standards, ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }
 

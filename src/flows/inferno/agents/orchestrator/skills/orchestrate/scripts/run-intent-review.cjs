@@ -34,6 +34,7 @@ const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
 const { dispatchHolds, dropIntentDispatch, holdIntentRead, noteIntentDispatch } = require('./run-intent-read.cjs');
+const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
 const { RunError } = lib;
 
@@ -86,11 +87,12 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   // The corrections of minor findings no item review re-read, which this reviewer reads closely.
   const settled = owed.settledItems(tree, intent, from);
   noteIntentDispatch(tree, context, range, readDispatch(tree, intent));
+  const copy = reviewerCopy(tree, config, 'intent');
   return {
     exit: 3,
     payload: {
       ok: false, intent, owed: reasons, agent, model, range, previous, brief,
-      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, write: rel,
+      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, write: rel, copy: copy.dir,
     },
     out: [
       ...folded,
@@ -98,13 +100,14 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
       ...reviewerLines(config, `intent ${intent}`, previous, [
         `  range ${range}`,
         ...(previous ? foldLines(tree, config, from, base) : []),
-        ...realAppLine(tree, config, range),
+        ...realAppLine(copy.dir || tree, config, range),
         `  brief ${brief}`,
         `  specs ${specs}: ${items.map((id) => `${id}.md`).join(' ') || '(none)'}`,
         ...deferred,
         ...(scanned ? [`  scan ${scan}`] : []),
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
-        `  write ${rel}`,
+        copy.line,
+        `  write ${path.join(tree, rel)}`,
       ]),
       `then ${recordStartCall(tree)} records it as its own process, and ${recordWaitCall(tree)} blocks on it`,
     ],
@@ -152,7 +155,7 @@ async function record(tree, context, commit, restored) {
   lib.git(tree, ['add', '--', rel]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent}): intent review ${review.verdict}`, '--', rel]);
   const result = verdict(tree, context, review, `intent review ${review.verdict}, recorded at ${short(tree, commit)}`);
-  return { ...result, out: [...restored, ...ran, ...result.out] };
+  return { ...result, out: [...restored, ...ran, ...removeCopies(tree, ['intent']), ...result.out] };
 }
 
 /** The call that runs the survivors of a current fix review again. */

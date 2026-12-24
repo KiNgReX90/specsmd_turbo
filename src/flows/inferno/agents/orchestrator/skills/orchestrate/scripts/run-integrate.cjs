@@ -35,6 +35,7 @@ const { checkRounds, closeLeft } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
+const busy = require('./run-busy.cjs');
 
 const { RunError } = lib;
 
@@ -196,6 +197,8 @@ function integrateTree(tree, options) {
   } catch (error) {
     if (error instanceof RunError) error.message = afterRecovery(restored, error.message);
     throw error;
+  } finally {
+    busy.end(tree, 'integrate');
   }
 }
 
@@ -259,6 +262,8 @@ function checkAndLand(tree, options, initial) {
   dirt.refuseDirt(dirt.dirtyFiles(tree).filter((file) => dirt.reads(read, file)),
     'refusing to integrate over uncommitted files a check this landing runs reads',
     'Commit or discard them, or wait until the work that writes them is committed, then run integrate again.');
+  // Marked until integrateTree returns, so no record plants a mutant under these checks (run-busy.cjs).
+  busy.begin(tree, 'integrate', { items: ids, reads: read });
   const started = proofs.scopeHash(tree, read);
 
   const red = (out) => ({ exit: 2, payload: { ok: false, tree, branch, items: ids, folded: folded.length > 0, results }, out });
@@ -283,10 +288,10 @@ function checkAndLand(tree, options, initial) {
   // A check the wrapper ran nothing for runs once more in a fresh session (run-check-refused.cjs).
   const checked = checkRounds(tree, config, dir, (check) => {
     const ran = commands.map((command, index) => (runs(command)
-      ? check(index, (shell) => proofs.runCommand(tree, config, options.config, command, path.join(dir, `${index}.log`), false, shell))
+      ? check(index, (shell) => proofs.runCommand(tree, config, options.config, command, path.join(dir, `${index}.log`), false, shell, ids))
       : { command, result: 'skip' }));
     if (ran.some((entry) => entry.result === 'fail' || entry.result === 'refused') || !(selection && selection.command)) return { ran, e2e: null };
-    return { ran, e2e: check('e2e', (shell) => proofs.runCommand(tree, config, options.config, selection.command, path.join(dir, 'e2e.log'), false, shell)) };
+    return { ran, e2e: check('e2e', (shell) => proofs.runCommand(tree, config, options.config, selection.command, path.join(dir, 'e2e.log'), false, shell, ids)) };
   });
   results.push(...checked.value.ran);
   const failures = results.filter((entry) => entry.result === 'fail');
@@ -295,7 +300,7 @@ function checkAndLand(tree, options, initial) {
       ...lead,
       ...gate.describe(results),
       ...checked.notes,
-      `${failures.length} of ${commands.length} integrate command(s) failed; send every failure above to the builder in one correction.`,
+      failedLine(failures, commands.length, integrateAgainCall(tree, ids, options.since)),
     ]);
   }
   const unrun = noVerdict(results, checked, lead, ids, options, { tree, branch, folded, total: commands.length });
@@ -331,6 +336,19 @@ function checkAndLand(tree, options, initial) {
     payload: { ok: true, tree, branch, items: ids, proof: completion.proof, folded: folded.length > 0, results },
     out: [...out, ...completion.out],
   };
+}
+
+/**
+ * The last line of a red integrate: every failure goes to the builder in one correction, but for
+ * one whose inputs moved while it ran, or were written by another's work then. Nobody knows which
+ * bytes that check read, so integrate runs again before it is sent.
+ */
+function failedLine(failures, total, again) {
+  const unsure = failures.filter((entry) => entry.moved || entry.beside);
+  const head = `${failures.length} of ${total} integrate command(s) failed; `;
+  if (unsure.length === 0) return `${head}send every failure above to the builder in one correction.`;
+  const rest = failures.length > unsure.length ? 'send every other failure above to the builder in one correction, and ' : '';
+  return `${head}${rest}run integrate again before you send ${unsure.map((entry) => entry.command).join(', ')}, whose inputs were written while it ran: ${again}`;
 }
 
 /**
