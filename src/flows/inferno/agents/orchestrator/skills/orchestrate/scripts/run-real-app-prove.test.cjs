@@ -15,7 +15,7 @@ const test = require('node:test');
 
 const { proofPath, readItemProof } = require('./run-item-proof.cjs');
 const { writeFile } = require('./test-write.cjs');
-const { HOST, ITEMS, JOURNEY, PATHS, configure, review, setup, work } = require('./run-real-app-prove-fixture.cjs');
+const { HOST, ITEMS, JOURNEY, PATHS, configure, review, setup, verifyCall, work } = require('./run-real-app-prove-fixture.cjs');
 
 /** `text` as a regex reads it literally. */
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
@@ -101,7 +101,7 @@ test('on a host with real_app.prove an item that changed a journey gets its revi
   configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
   const file = proofPath(f.root, 'alpha', 'a');
 
-  const owedLine = (why) => new RegExp(`^prove owed for a before its clean record: ${why}; once no correction is owed, walk it with run\\.cjs verify-item a --tree ${f.root}$`, 'm');
+  const owedLine = (why) => new RegExp(`^prove owed for a before its clean record: ${why}; once no correction is owed, walk it with ${verifyCall(f)}$`, 'm');
 
   const before = review(f);
   assert.equal(before.code, 3, before.out);
@@ -117,7 +117,7 @@ test('on a host with real_app.prove an item that changed a journey gets its revi
   assert.equal(none.code, 3, none.out);
   assert.doesNotMatch(none.out, /^dispatch /m);
   assert.match(none.out, /^verify-item owed for a before its review: no proof is on record, and the item owns journeys under real_app\.paths that real_app\.prove runs before its clean record$/m);
-  assert.match(none.out, new RegExp(`^then run\\.cjs verify-item a --no-prove --tree ${f.root}, then run\\.cjs review --item a --tree ${f.root}$`, 'm'));
+  assert.match(none.out, new RegExp(`^then ${verifyCall(f, 'a', ' --no-prove')}, then run\\.cjs review --item a --tree ${f.root}$`, 'm'));
   const { data } = f.call('review', '--item', 'a', '--tree', f.root);
   assert.deepEqual([data.owed, data.proof, data.stale], ['verify-item', null, null]);
 
@@ -207,7 +207,7 @@ test('a real-app prove the wrapper refused twice is no verdict: exit 5, two runs
   const refused = verify();
   assert.equal(refused.code, 5, refused.out);
   assert.ok(new RegExp(`^NO VERDICT real_app\\.prove node \\S+prove\\.cjs 0 -> \\S+real-app-a-\\d{8}T\\d{6}Z\\.log\\n${escaped(REFUSAL)}$`, 'm').test(refused.out), refused.out);
-  assert.match(refused.out, new RegExp(`^1 of 1 item check\\(s\\) got no verdict: the host's wrapper ran nothing, twice, .*; run the step again: run\\.cjs verify-item a --tree ${escaped(f.root)}$`, 'm'));
+  assert.match(refused.out, new RegExp(`^1 of 1 item check\\(s\\) got no verdict: the host's wrapper ran nothing, twice, .*; run the step again: ${verifyCall(f)}$`, 'm'));
   assert.doesNotMatch(refused.out, /^FAIL |^proof /m);
   assert.equal(runs(), 3, 'the refused prove ran once more, and the green before it once');
   assert.equal(fs.readFileSync(file, 'utf8'), last, 'the proof before it is as it was');

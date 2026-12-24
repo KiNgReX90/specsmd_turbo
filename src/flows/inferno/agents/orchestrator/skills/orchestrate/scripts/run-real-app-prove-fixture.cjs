@@ -122,4 +122,11 @@ function lensFiles(f, data, verdict, { item = 'a', severity = 'major', extra = '
 /** The record of both lens files under their reviewers' ids. */
 const record = (f, item = 'a') => f.human('review', '--item', item, '--tree', f.root, '--reviewer', 'rev-1', '--quality-reviewer', 'rev-q');
 
-module.exports = { CONFIG, HOST, ITEMS, JOURNEY, LOCK, PATHS, QUALITY, REVIEW, configure, lensFiles, owedReview, record, review, setup, work };
+/** The start and the wait of a step's printed call, as a regex reads them: `names` after the step, and `own` flags of the start. */
+const inTwo = (f, step, names, own) => `run\\.cjs ${step}${names}${own} --detach --tree ${f.root}, then node \\S+/run\\.cjs ${step}${names} --wait --tree ${f.root}`;
+const verifyCall = (f, names = 'a', own = '') => inTwo(f, 'verify-item', ` ${names}`, own);
+const integrateCall = (f, item = null) => inTwo(f, 'integrate', item ? ` --item ${item}` : '', '');
+
+module.exports = {
+  CONFIG, HOST, ITEMS, JOURNEY, LOCK, PATHS, QUALITY, REVIEW, configure, integrateCall, lensFiles, owedReview, record, review, setup, verifyCall, work,
+};

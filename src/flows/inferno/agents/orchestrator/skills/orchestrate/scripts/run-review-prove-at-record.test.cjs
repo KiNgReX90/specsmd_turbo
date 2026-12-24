@@ -15,7 +15,7 @@ const test = require('node:test');
 
 const { proofAtHead, proofPath, readItemProof } = require('./run-item-proof.cjs');
 const { writeFile } = require('./test-write.cjs');
-const { HOST, ITEMS, JOURNEY, PATHS, configure, lensFiles, owedReview, record, review, setup, work } = require('./run-real-app-prove-fixture.cjs');
+const { HOST, ITEMS, JOURNEY, PATHS, configure, integrateCall, lensFiles, owedReview, record, review, setup, verifyCall, work } = require('./run-real-app-prove-fixture.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
 const head = (f) => f.git('rev-parse', 'HEAD');
@@ -23,7 +23,6 @@ const ledger = (f) => fs.readFileSync(path.join(f.root, '.specs-inferno/state.ya
 const integrate = (f) => f.human('integrate', '--item', 'a', '--tree', f.root);
 const cheap = (f) => f.human('verify-item', 'a', '--no-prove', '--tree', f.root);
 const whole = (f, item = 'a') => f.human('verify-item', item, '--tree', f.root);
-const verifyCall = (f) => `run\\.cjs verify-item a --tree ${f.root}`;
 // The record as its own process, the way the dispatch sent it, and the wait on it.
 const RECORD = (f) => `then run\\.cjs review --item a --reviewer <agent-id> --quality-reviewer <quality-agent-id> --detach --tree ${f.root} records both files ` +
   `as its own process, and node \\S+run\\.cjs review --item a --wait --tree ${f.root} blocks on it`;
@@ -144,7 +143,7 @@ test('integrate --item refuses a journey item with no passed prove at HEAD befor
   const refused = integrate(f);
   assert.equal(refused.code, 3, refused.out);
   assert.match(refused.out, new RegExp(`ERROR \\[ITEM_PROOF_OWED\\] item prove owed, nothing integrated: a: its proof \\S+ holds no run of real_app\\.prove over ` +
-    `integration/a\\.journey\\.mjs, run ${verifyCall(f)}; then run\\.cjs integrate --item a --tree ${f.root}$`, 'm'));
+    `integration/a\\.journey\\.mjs, run ${verifyCall(f)}; then ${integrateCall(f, 'a')}$`, 'm'));
   assert.equal(head(f), before, 'refused before the fold');
   assert.doesNotMatch(ledger(f), /status: completed/);
 
@@ -219,7 +218,7 @@ test('an item proven in one call with an item that changed a journey owes the pr
   lensFiles(f, owedReview(f, 'b'), 'clean', { item: 'b' });
   const refused = record(f, 'b');
   assert.equal(refused.code, 3, refused.out);
-  assert.match(refused.out, new RegExp(`^then run\\.cjs verify-item --items a,b --tree ${f.root}, then `, 'm'));
+  assert.match(refused.out, new RegExp(`^then ${verifyCall(f, '--items a,b')}, then `, 'm'));
   assert.equal(f.human('verify-item', '--items', 'a,b', '--tree', f.root).code, 0);
   assert.equal(record(f, 'b').code, 0);
 });

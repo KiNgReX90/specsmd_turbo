@@ -86,7 +86,8 @@ test('a path a sibling landed outside its ownership is refused with the calls th
     `dispatch-log alpha --items b --no-builder --tree ${f.root}`,
     `grant <dispatch_id> --path x.patch --tree ${f.root}`,
     `accept-dispatch <dispatch_id> --changed-paths '[]' --tree ${f.root}`,
-    `verify-item a --tree ${f.root}`,
+    `verify-item a --detach --tree ${f.root}`,
+    `verify-item a --wait --tree ${f.root}`,
   ]);
   assert.deepEqual(runPrinted(f, out).data.outside, []);
   const peer = f.verify('b');
@@ -134,7 +135,7 @@ test('every path of every sibling is named at once with the attempt that took it
   ]) assert.ok(out.includes(claim), `${claim}\n${out}`);
   const calls = printedCalls(out);
   assert.deepEqual(calls.map((call) => call.split(' ')[0]),
-    ['dispatch-log', 'grant', 'grant', 'grant', 'accept-dispatch', 'dispatch-log', 'grant', 'accept-dispatch', 'verify-item']);
+    ['dispatch-log', 'grant', 'grant', 'grant', 'accept-dispatch', 'dispatch-log', 'grant', 'accept-dispatch', 'verify-item', 'verify-item']);
   assert.equal(calls[3], `grant <dispatch_id> --path 'z file.patch' --tree ${f.root}`);
   assert.deepEqual(runPrinted(f, out).data.outside, []);
 });
@@ -145,7 +146,7 @@ test('a path a grant never takes is moved in by the sibling\'s spec, and the ref
   round(f, 'b', ['b.cjs', 'pages/[id].cjs']);
   const out = refused(f, 'a');
   assert.ok(out.includes('A grant takes no pages/[id].cjs: the planner adds it to the item\'s ownership.editable first. '), out);
-  assert.deepEqual(printedCalls(out).map((call) => call.split(' ')[0]), ['dispatch-log', 'accept-dispatch', 'verify-item']);
+  assert.deepEqual(printedCalls(out).map((call) => call.split(' ')[0]), ['dispatch-log', 'accept-dispatch', 'verify-item', 'verify-item']);
   f.write(specOf('b'), spec('b', ['b.cjs', 'pages/[id].cjs']));
   assert.deepEqual(runPrinted(f, out).data.outside, []);
 });

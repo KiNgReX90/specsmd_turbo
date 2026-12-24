@@ -161,6 +161,17 @@ test('the echo is read in its own wording, a call with no echo by the red lines 
   assert.deepEqual(two, [{ items: ['a'], red: false, exit: 0 }, { items: ['b'], red: true, exit: 2 }], 'each call reads its own echo');
 });
 
+test('an integrate run as a start and its waits is one step, with the verdict of the last wait', () => {
+  const [start, wait] = ['node run.cjs integrate --item a --detach', 'node run.cjs integrate --item a --wait'];
+  const [begun, still, red] = ['integrate of a started pid 7', 'integrate of a still running pid 7, 9 min so far', '1 of 2 integrate command(s) failed; send every failure'];
+  assert.deepEqual(integrateSteps(start, { text: begun, isError: false }), []);
+  assert.deepEqual(integrateSteps(wait, { text: `Exit code 4\n${still}`, isError: true }), []);
+  assert.deepEqual(integrateSteps(wait, { text: `Exit code 2\n${red}`, isError: true }), [{ items: ['a'], red: true, exit: 2 }]);
+  assert.deepEqual(integrateSteps(`${start}; ${wait}; true`, { text: `${begun}\n${red}`, isError: false }), [{ items: ['a'], red: true, exit: 2 }], 'the start is no second red');
+  assert.deepEqual(integrateSteps(`${start}; ${wait}; true`, { text: `${begun}\n${still}`, isError: false }), []);
+  assert.deepEqual(integrateSteps(start, { text: 'Exit code 3\nERROR [ITEM_REVIEW_OWED] item review owed', isError: true }), [{ items: ['a'], red: true, exit: 3 }], 'a refused start is red, as the step was');
+});
+
 test('a subagent with no stored transcript is not counted, never zero', () => {
   const count = countBuild(keptBuild({ subagents: false }), noStore());
   assert.ok(count.roles.every((role) => role.output === null));

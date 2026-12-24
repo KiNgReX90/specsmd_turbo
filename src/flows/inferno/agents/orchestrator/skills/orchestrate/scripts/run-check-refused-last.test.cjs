@@ -51,7 +51,7 @@ test('integrate: a last line that matches on the refusal exit is refused, runs o
   assert.doesNotMatch(result.out, /^FAIL /m);
   assert.match(result.out, /^NO VERDICT echo 'the suite started'; echo 'the wrapper refused'; exit 75 -> \S+\nthe wrapper refused$/m);
   assert.match(result.out.trim().split('\n').at(-1),
-    /^1 of 1 integrate check\(s\) got no verdict: the host's wrapper ran nothing, twice, a fault of the test machine and not of the code; run the step again: run\.cjs integrate --tree \S+$/);
+    /^1 of 1 integrate check\(s\) got no verdict: the host's wrapper ran nothing, twice, a fault of the test machine and not of the code; run the step again: run\.cjs integrate --detach --tree \S+, then node \S+\/run\.cjs integrate --wait --tree \S+$/);
 });
 
 /** A host whose session opens with `../open.sh`, the script `body` beside the tree. */

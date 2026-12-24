@@ -60,8 +60,8 @@ const NOT_KEPT = 'not kept: gone before ship';
 const GATE_USAGE = 'usage: node run.cjs gate [--detach] [--supersede] --cause "<why>" --by <who> [--tree <dir>] [--config <file>]: ' +
   'both filled, on a gate run again on the code a finalize command was red on; never with --wait, --lane, --lanes-only or --test, ' +
   'since the cap counts the command by its name';
-const INTEGRATE_USAGE = 'usage: node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --cause "<why>" --by <who> [--tree <dir>] [--config <file>]: ' +
-  'both filled, on an integrate run again on the code a command of it was red on; never with --test, since the cap counts the command by its name';
+const INTEGRATE_USAGE = 'usage: node run.cjs integrate [--detach] [--item <id> | --items <a,b>] [--since <ref>] --cause "<why>" --by <who> [--tree <dir>] [--config <file>]: ' +
+  'both filled, on an integrate run again on the code a command of it was red on; never with --wait or --test, since the cap counts the command by its name';
 
 /** What each step that takes a cause says of itself: `ids` and `since` are the landing an integrate was called for. */
 const STEPS = {

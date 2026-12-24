@@ -71,7 +71,7 @@ test('without the grant the same change is outside the item, as before', (t) => 
   const line = f.human('verify-item', 'a', '--tree', f.root).out.split('\n').find((entry) => entry.startsWith('outside other.cjs: '));
   assert.match(line, /a dispatch of a claims it outside its ownership\. A dispatch no builder takes moves it into that ownership: run /);
   const calls = printedCalls(line);
-  assert.deepEqual(calls.map((call) => call.split(' ')[0]), ['dispatch-log', 'grant', 'accept-dispatch', 'verify-item']);
+  assert.deepEqual(calls.map((call) => call.split(' ')[0]), ['dispatch-log', 'grant', 'accept-dispatch', 'verify-item', 'verify-item']);
   const logged = f.asPrinted(calls[0]);
   assert.equal(logged.code, 0, logged.out);
   for (const call of calls.slice(1)) {
