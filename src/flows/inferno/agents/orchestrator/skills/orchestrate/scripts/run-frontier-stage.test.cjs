@@ -72,7 +72,9 @@ test('an item prints its stage from its dispatch to its integrate, and the item 
   reviewed(run, h.fixture, h.tree, ['a-one']);
   assert.equal(h.line('a-one'), 'built a-one owes its integrate');
   refusedOverOne('reviewed clean');
+  const again = h.sent('a-one');
   write(h.tree, 'src/a.ts', 'export const a = 3;\n');
+  h.accept(again, 'src/a.ts');
   assert.equal(h.line('a-one'), 'built a-one owes its verify-item and commit', 'edited since its review');
   commit(h, 'a-one again');
   assert.equal(h.line('a-one'), 'built a-one owes its review record', 'the review read other bytes');
