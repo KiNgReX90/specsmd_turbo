@@ -95,7 +95,8 @@ function proven(tree, lane, last, proof) {
   if (!lane.verdicts) {
     return { code: 'NO_VERDICTS', refusal: `the ${lane.name} lane names no verdicts file, so its product red has no accept: set verification.${lane.name}.verdicts` };
   }
-  const file = path.resolve(tree, lane.verdicts);
+  // An early lane wrote it beside the tree it walked, which its result names (run-gate-early.cjs).
+  const file = path.resolve(last.tree || tree, lane.verdicts);
   let stat;
   let body;
   try {
@@ -276,6 +277,7 @@ module.exports = {
   SHAPE, accept, intermittentTests, proven, readAccepted, repeats, shipExceptions, unproven, usage,
   exceptionRecord,
   commandName,
+  spelled,
   rerunLine,
   rerunRecord,
 };

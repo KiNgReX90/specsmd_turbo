@@ -49,6 +49,7 @@ const gates = require('./run-config-gates.cjs');
 const { asideLines } = require('./run-review-aside.cjs');
 const { owedLine } = require('./run-after-ship.cjs');
 const { removeCopies } = require('./run-review-copy.cjs');
+const { removeSides } = require('./run-side-tree.cjs');
 
 const { mergeSlot } = gates;
 const slot = require('./run-slot.cjs');
@@ -188,7 +189,7 @@ function removeWorktree(primary, tree, branch, out, left, options, command) {
   if (command) left.push(`INFERNO_BRANCH=${branch} INFERNO_TREE=${tree} ${command} (in ${primary})`);
   const killed = stopOwnedProcesses(loadOwnership(tree), options.processTransport);
   if (killed.length > 0) out.push(`stopped ${killed.length} process(es) in the worktree`);
-  out.push(...removeCopies(tree));
+  out.push(...removeCopies(tree), ...removeSides(tree));
   lib.git(primary, ['worktree', 'remove', tree]);
   left.shift();
   lib.git(primary, ['branch', '-d', branch]);

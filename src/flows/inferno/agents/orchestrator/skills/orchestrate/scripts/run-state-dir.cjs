@@ -15,14 +15,21 @@
  * left out, and the hash alone names the folder. No branch maps there, since a ref's path component
  * never starts with a dot. A tree reached through a symlink is the tree it points to; a tree that
  * is moved gets a new folder, and one that leaves its branch or checks one out changes folder with it.
+ *
+ * A tree a step made beside an intent tree, to prove a commit in (run-side-tree.cjs), keeps its own
+ * folder for its marks and sessions. What it proves is the intent tree's, so its jobs, their results
+ * and logs and the gate's verdict go to that tree's folder (`homeDir`), where the gate looks for them.
  */
 
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
 
 const DETACHED = '.detached';
+/** The note in a side tree's own git dir: `tree`, the intent tree it stands beside. */
+const SIDE_NOTE = 'inferno-side-tree.json';
 
 /**
  * The real path of the top level of the tree `dir` is in, which git prints with every symlink
@@ -64,4 +71,18 @@ const stateDir = (tree) => place(tree).dir;
 /** The merge slot holder a tree takes, renews and releases by default: its branch, or its detached folder's name. */
 const holderOf = (tree) => place(tree).holder;
 
-module.exports = { branchDir, holderOf, sameTree, stateDir };
+/** The intent tree a side tree stands beside, by its note, and any other tree itself. */
+function homeOf(tree) {
+  try {
+    if (lib.currentBranch(tree) !== 'HEAD') return tree;
+    const note = JSON.parse(fs.readFileSync(path.resolve(tree, lib.git(tree, ['rev-parse', '--git-path', SIDE_NOTE])), 'utf8'));
+    return typeof note.tree === 'string' && fs.existsSync(note.tree) ? note.tree : tree;
+  } catch (error) {
+    return tree;
+  }
+}
+
+/** The folder of the jobs, logs and verdict of what runs in a tree: its own, or its intent tree's. */
+const homeDir = (tree) => stateDir(homeOf(tree));
+
+module.exports = { SIDE_NOTE, branchDir, holderOf, homeDir, homeOf, sameTree, stateDir };

@@ -70,6 +70,12 @@ const gateSupersedeCall = (tree) => runCall('gate', tree, null, ['--detach', '--
 /** Start the gate again on the code a finalize command was red on, with the red's cause and its signer. */
 const gateCauseCall = (tree) => runCall('gate', tree, null, ['--detach', '--cause', '"<why>"', '--by', '<who>']);
 
+/** Start the gate's checks early, beside the scan and the intent review. */
+const gateEarlyCall = (tree) => runCall('gate', tree, null, ['--detach', '--early']);
+
+/** Start the early checks again on the code one of them was red on, with the red's cause and its signer. */
+const gateEarlyCauseCall = (tree) => runCall('gate', tree, null, ['--detach', '--early', '--cause', '"<why>"', '--by', '<who>']);
+
 /** Wait on the started gate and its lanes, by the runner's own path. */
 const gateWaitCall = (tree) => nodeCall('gate', tree, null, ['--wait']);
 
@@ -203,6 +209,8 @@ module.exports = {
   verifyItemCall,
   acceptDispatchCall,
   gateCauseCall,
+  gateEarlyCall,
+  gateEarlyCauseCall,
   grantCall,
   haltNotesCall,
   integrateCauseCall,

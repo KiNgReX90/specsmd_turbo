@@ -32,7 +32,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
-const { stateDir } = require('./run-state-dir.cjs');
+const { homeOf, stateDir } = require('./run-state-dir.cjs');
 const { alive, journalPath, owner } = require('./run-mutate-journal.cjs');
 const { gateWaitCall, recordWaitCall } = require('./run-call.cjs');
 const { atomicWrite } = require('./state-store.cjs');
@@ -104,6 +104,12 @@ function marks(tree) {
   });
 }
 
+/** Whether a job runs in `tree`: one of a side tree is filed with its intent tree's, and reads only its own. */
+const within = (tree) => {
+  const side = homeOf(tree) !== tree;
+  return (job) => Boolean(job.home) === side;
+};
+
 /** The record jobs that run in the tree now. */
 const records = (tree) => named(tree, RECORD).map(jobs.readJson).filter((job) => jobs.alive(job))
   .map((job) => ({ step: 'record', items: job.item ? [job.item] : [], pid: job.pid, started: job.started }));
@@ -115,7 +121,7 @@ const records = (tree) => named(tree, RECORD).map(jobs.readJson).filter((job) =>
  */
 function running(tree) {
   const marked = marks(tree);
-  const started = jobs.everyJob(tree).filter((job) => jobs.alive(job)).map((job) => ({
+  const started = jobs.everyJob(tree).filter((job) => jobs.alive(job)).filter(within(tree)).map((job) => ({
     step: job.lane ? 'lane' : 'gate', items: [], ...marked.find((mark) => mark.pid === job.pid),
     pid: job.pid, started: job.started, lane: job.lane, job: true,
   }));
