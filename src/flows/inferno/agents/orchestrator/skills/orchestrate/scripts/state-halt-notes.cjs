@@ -55,7 +55,8 @@ function freshFolder(dir, now) {
 
 /**
  * Take the halt notes of `options.intent` out of every tree that may hold them; returns the
- * path each one is at now. A note of another intent stays where it is.
+ * path each one is at now. A note of another intent stays where it is, and a call that names no
+ * intent takes none.
  */
 function takeHaltNotes(options) {
   const taken = [];

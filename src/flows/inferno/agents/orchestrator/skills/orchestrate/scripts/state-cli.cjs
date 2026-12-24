@@ -268,7 +268,7 @@ function main(argv, commands) {
   if (command === 'check') {
     const result = check(options);
     // The command alone moves them: select calls the function for every recovery candidate.
-    const notes = options.intent ? takeHaltNotes(options) : [];
+    const notes = takeHaltNotes(options);
     if (options.json) process.stdout.write(`${JSON.stringify({ ...result, notes })}\n`);
     else if (result.archived) {
       process.stdout.write(`intent ${result.archived} is archived; nothing left to check in the live ledger\n`);
