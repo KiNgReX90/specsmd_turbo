@@ -39,7 +39,7 @@ const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
 const { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, splitGone } = require('./run-review-span.cjs');
-const { afterRecord, heldRanges, readLine, stampOf } = require('./run-review-read.cjs');
+const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
@@ -73,13 +73,16 @@ function itemOf(ledger, id, options) {
 
 const short = (tree, ref) => lib.git(tree, ['rev-parse', '--short', ref]);
 
-/** Where the item's work starts: the merge base with the newest base the tree knows (run-intent-fold.cjs). */
+/** Where the intent forked: the merge base with the newest base the tree knows (run-intent-fold.cjs). */
 function forkPoint(tree, config, intent) {
   // Required here, not at the top: run-intents loads run-frontier, which loads this file.
   const { resolveBase } = require('./run-intents.cjs');
   const base = resolveBase(config, intent, tree);
   return lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true }) || 'HEAD';
 }
+
+/** Where the item's work starts (run-review-read.cjs): the intent's fork only for an item no signed dispatch names. */
+const startOf = (tree, context) => itemStart(tree, context, () => forkPoint(tree, context.config, context.intent));
 
 /** The real-app check a reviewer runs, on a host that names its real-app helpers. */
 function realAppLine(tree, config, range, id = null) {
@@ -114,7 +117,7 @@ function owed(tree, context, reason, from, paths) {
       ],
     };
   }
-  const lenses = ['contract', ...(lens.qualityOwed(tree, context, forkPoint(tree, context.config, intent)) ? ['quality'] : [])];
+  const lenses = ['contract', ...(lens.qualityOwed(tree, context, startOf(tree, context)) ? ['quality'] : [])];
   const [contract, quality] = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
   lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range]));
   const named = contract.payload.proof;
@@ -145,7 +148,7 @@ const copyName = (id, which) => `${id}-${which}`;
  * The dispatch of one lens and its payload. A lens with a file on record reads `span`, the fix,
  * and names that file as its previous one. A first review reads the proof's own diff when one is
  * current, else `span`; the quality lens reading an item for the first time beside a contract
- * delta, as after a review the released flow recorded, reads the whole item from its fork point.
+ * delta, as after a review the released flow recorded, reads the whole item from where it starts.
  * Each lens gets a copy of the tree at the range's end to read, break and run in, and the intent
  * tree stands in its `write` line alone (run-review-copy.cjs).
  */
@@ -158,7 +161,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const previous = item.review && fs.existsSync(path.join(tree, rel)) ? rel : null;
   const own = named && !previous && proof.paths.length > 0;
   const whole = quality && !previous && Boolean(item.review);
-  const start = own ? proof.from : whole ? forkPoint(tree, config, intent) : span.from;
+  const start = own ? proof.from : whole ? startOf(tree, context) : span.from;
   const range = `${short(tree, start)}..${short(tree, 'HEAD')}`;
   // A path the range deleted is gone, never among the paths the reviewer copies into its files.
   const { paths, gone } = splitGone(tree, start, own ? proof.paths : whole ? itemFiles(context) : span.paths);
@@ -223,7 +226,7 @@ async function record(tree, context, ledger) {
   const { intent, item, rel, qualityRel } = context;
   const lenses = context.dispatched;
   const waiting = lens.lensesWaiting(tree, context, {
-    fork: () => forkPoint(tree, context.config, intent),
+    start: () => startOf(tree, context),
     dispatch: (which, span) => lensDispatch(tree, context, which, span, itemProof(tree, context)),
   });
   if (waiting) return waiting;
@@ -340,7 +343,7 @@ function review(options) {
  */
 function step(tree, context, { ledger, exists, pending, current }) {
   const { intent, item, config } = context;
-  if (!exists) return owed(tree, context, 'no review yet', forkPoint(tree, config, intent), itemFiles(context));
+  if (!exists) return owed(tree, context, 'no review yet', startOf(tree, context), itemFiles(context));
   if (pending) return record(tree, context, ledger);
   // A fix review is owed again by any commit on the item's own paths, a granted one too, not only
   // on the files it listed: the usual answer to "this criterion has no test" is a new file.
@@ -359,7 +362,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
     return verdictResult(tree, context, current, head);
   }
   const paths = [...new Set([...current.files, ...touched])];
-  const from = item.review_commit || forkPoint(tree, config, intent);
+  const from = item.review_commit || startOf(tree, context);
   if (item.review === 'fix' && item.review_weight === 'minor' && touched.length > 0) {
     const unlisted = touched.filter((file) => !current.files.includes(file));
     const other = otherItemCommit(tree, item.id, item.review_commit, touched);

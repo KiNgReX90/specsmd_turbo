@@ -42,7 +42,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { pinProblem, testPaths } = require('./run-review-pins.cjs');
-const { gateMark, lateMarks, markGap, proofMark } = require('./run-criterion-marks.cjs');
+const { gateMark, lateMarks, lookedUnder, markGap, proofMark } = require('./run-criterion-marks.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 const { changedSince, locate } = require('./run-mutant-runs.cjs');
 
@@ -129,14 +129,17 @@ function placed(tree, intentId, itemId, spec) {
   return (entry) => (typeof entry.find === 'string' ? locate(tree, entry, elsewhere) : {});
 }
 
-/** The 0-based indexes of the criteria whose mark, not late, counts for nothing on the tree, under `unheld` or `unproven` (markGap). */
+/**
+ * The 0-based indexes of the criteria whose mark, not late, counts for nothing on the tree, under `unheld`
+ * or `unproven` (markGap), and with one unproven, `under`: the config its proof was looked for under.
+ */
 function markGaps(tree, criteria, late, configOf) {
   const gaps = { unheld: [], unproven: [] };
   criteria.forEach((text, index) => {
     const gap = !late.includes(index) && gateMark(text) !== null ? markGap(tree, configOf(), gateMark(text)) : null;
     if (gap) gaps[gap].push(index);
   });
-  return gaps;
+  return gaps.unproven.length > 0 ? { ...gaps, under: lookedUnder(tree, configOf()) } : gaps;
 }
 
 /**
@@ -201,7 +204,7 @@ const RECORD = {
 };
 const UNHELD = (name) => ` (its gate mark names ${name}, which the config's verification block does not hold: ` +
   'correct the mark in a commit of its spec alone, or prove the criterion)';
-const UNPROVEN = (name, call) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree: ` +
+const UNPROVEN = (name, call, under) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree under ${under}: ` +
   `run ${call} to prove it, or prove the criterion)`;
 
 /**
@@ -233,7 +236,7 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
     const why = (index) => {
       if (late(index)) return LATE(kind(index) === null ? 'gate' : 'proof');
       if (unheld(index)) return UNHELD(gateMark(item.criteria[index]));
-      if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate);
+      if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate, item.under);
       return kind(index) === null ? '' : marked(index);
     };
     // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged.

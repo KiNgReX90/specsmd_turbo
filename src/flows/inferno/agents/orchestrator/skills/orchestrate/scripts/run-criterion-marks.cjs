@@ -90,6 +90,9 @@ function gateHeld(config, name) {
 /** Integrate's green proof of `command` for the tree as it stands, under the file `config` was read from, or null. */
 const integrateProof = (tree, config, command) => proofs.readProof(proofs.commandProof(tree, config, configFile(config), command));
 
+/** The config file integrateProof looks a proof up under, as the proof names it: its path from the tree. */
+const lookedUnder = (tree, config) => path.relative(tree, path.resolve(tree, configFile(config) || path.join(lib.SPECS_DIR, 'config.yaml')));
+
 /**
  * Why a mark counts for nothing on the tree under this config, or null when it counts: `unheld`
  * when it names nothing the config holds, `unproven` when it names an integrate command with no
@@ -160,4 +163,4 @@ function lateMarks(tree, intentId, itemId, specFile, criteria) {
   return marked.filter((entry) => !planned(tree, specs, entry.text, review)).map((entry) => entry.index);
 }
 
-module.exports = { gateCommand, gateHeld, gateMark, integrateCommand, integrateProof, lateMarks, markGap, proofMark };
+module.exports = { gateCommand, gateHeld, gateMark, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark };
