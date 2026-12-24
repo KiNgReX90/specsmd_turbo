@@ -128,7 +128,7 @@ function owed(tree, context, reason, from, paths) {
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
       ...mixedLine(tree, item.id, from, itemFiles(context)),
       `then ${recordStartCall(tree, item.id, Boolean(quality))} records ${quality ? 'both files' : 'it'} as its own process, ` +
-        `and ${recordWaitCall(tree, item.id)} blocks on it`,
+        `also while another item's record runs, and ${recordWaitCall(tree, item.id)} blocks on it`,
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
       ...proveLines(tree, item.id, proof),
     ],

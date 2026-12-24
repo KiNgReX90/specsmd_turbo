@@ -188,11 +188,13 @@ function closeLeft(tree) {
       continue;
     }
     if (Number.isInteger(entry.pid) && entry.pid !== process.pid && alive(entry)) continue;
+    // One on its way from a record to the next (run-record-turn.cjs) was left by no kill.
+    const whose = entry.handed ? 'a record left open for the next one' : 'an interrupted check run left open';
     const log = path.join(path.dirname(dir), `check-session-recover-${name.replace(/\.json$/, '')}-close.log`);
     const closed = call(entry.close, { INFERNO_TREE: tree, INFERNO_SESSION: entry.dir }, log);
     fs.rmSync(file, { force: true });
-    out.push(closed.code === 0 ? 'closed the host session an interrupted check run left open'
-      : `the close of the host session an interrupted check run left open ${ending(closed)}; close it on the host by hand`);
+    out.push(closed.code === 0 ? `closed the host session ${whose}`
+      : `the close of the host session ${whose} ${ending(closed)}; close it on the host by hand`);
   }
   return out;
 }

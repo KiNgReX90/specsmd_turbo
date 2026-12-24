@@ -62,6 +62,7 @@ const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
 const { CHECK_READ, EXIT_READ, baselines, leaveUnrun, placed, redAsIs, unproven } = require('./run-mutate-check.cjs');
 const { nameSlow, sendCheck } = require('./run-check-exit.cjs');
+const turn = require('./run-record-turn.cjs');
 
 const { RunError } = lib;
 const OFF = 'unset INFERNO_MUTANT; ';
@@ -281,23 +282,27 @@ async function runOwn(hs, entries, plans, state) {
 
 /**
  * The switched entries, then every entry on its own; the host's one session closes after the last
- * entry it serves, on every exit. A stop that comes `bare` leaves every entry with no verdict.
+ * entry it serves, on every exit, or goes to the next record that waits in the tree (run-record-turn.cjs).
+ * A stop that comes `bare` leaves every entry with no verdict.
  */
 async function runAll(session, sealed, entries, plans, groups) {
   const verdicts = new Map();
   const hs = hostSession({
     session, sealed, hosted: groups.hosted, carried: Boolean(groups.host.run), tests: groups.tests, checks: groups.host.checks, verdicts, signalled,
     config: groups.config, missing: new Map(), asIs: new Map(), asIsBuilds: 0,
+    turn,
   });
   const state = { builds: 0 };
   let out = {};
+  let whole = false;
   try {
     const first = await baselines(session, entries, signalled, (e, label) => (e.exit ? askAsIs(hs, e, label) : { run: runOf(hs, e, '', label) }));
     hs.base = first.base;
     out = first.stopped ? first : await runSwitched(hs, entries, plans, state);
     if (!out.stopped) out = await runOwn(hs, entries, plans, state);
+    whole = !out.stopped;
   } finally {
-    const closed = closeOnce(hs);
+    const closed = closeOnce(hs, whole);
     if (closed.stopped && !out.stopped) out = closed;
   }
   return {
