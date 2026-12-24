@@ -40,6 +40,7 @@ const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
 const { changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, splitGone } = require('./run-review-span.cjs');
 const { afterRecord, heldRanges, readLine, stampOf } = require('./run-review-read.cjs');
+const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
 const { builtBy, hostActor, nextActor, nextLine } = ladder;
 
@@ -136,11 +137,16 @@ function itemProof(tree, context) {
   return proofAtHead(tree, context.intent.id, context.item.id, context.config);
 }
 
+/** The name of the copy the reviewer of one lens of an item gets. */
+const copyName = (id, which) => `${id}-${which}`;
+
 /**
  * The dispatch of one lens and its payload. A lens with a file on record reads `span`, the fix,
  * and names that file as its previous one. A first review reads the proof's own diff when one is
  * current, else `span`; the quality lens reading an item for the first time beside a contract
  * delta, as after a review the released flow recorded, reads the whole item from its fork point.
+ * Each lens gets a copy of the tree at the range's end to read, break and run in, and the intent
+ * tree stands in its `write` line alone (run-review-copy.cjs).
  */
 function lensDispatch(tree, context, which, span, proof) {
   const { intent, item, config } = context;
@@ -160,9 +166,11 @@ function lensDispatch(tree, context, which, span, proof) {
   const brief = path.join(lib.SPECS_DIR, 'intents', intent.id, 'brief.md');
   const ranged = rangeLines(tree, context, which, range, paths, gone);
   const lines = [...ranged.lines, ...goneLine(gone)];
-  const payload = { agent, model, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel };
+  const copy = reviewerCopy(tree, config, copyName(item.id, which));
+  const payload = { agent, model, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
+  const last = [copy.line, `  write ${path.join(tree, rel)}`];
   if (quality) {
-    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief });
+    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last });
     return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality') };
   }
   return {
@@ -170,12 +178,12 @@ function lensDispatch(tree, context, which, span, proof) {
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
       ...(named ? [`  proof ${named}`] : []),
-      ...realAppLine(tree, config, range, item.id),
+      ...realAppLine(copy.dir || tree, config, range, item.id),
       `  spec ${spec}`,
       // A first review numbers its mutants and pins by these, and repeats their words (run-criterion-says.cjs).
       ...(item.review ? [] : criteriaLines(acceptanceCriteria(fs.readFileSync(specFile, 'utf8')))),
       `  brief ${brief}`,
-      `  write ${rel}`,
+      ...last,
     ]),
   };
 }
@@ -252,6 +260,7 @@ async function record(tree, context, ledger) {
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent.id}): review ${item.id} ${review.verdict}`, '--', ...paths]);
   lens.noteDispatched(tree, intent.id, item.id, null, [], true);
+  ran.push(...removeCopies(tree, ['contract', 'quality'].map((which) => copyName(item.id, which))));
   const updated = itemOf(lib.readLedger(tree), item.id, { intent: intent.id }).item;
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
     `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})`;

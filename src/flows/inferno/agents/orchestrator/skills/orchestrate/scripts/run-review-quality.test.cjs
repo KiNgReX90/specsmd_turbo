@@ -58,7 +58,7 @@ test("a first review prints the contract and the quality dispatch, to be sent in
   const lens = block(result.out, "specsmd-inferno-reviewer-quality");
   assert.ok(result.out.indexOf(contract[0]) < result.out.indexOf(lens[0]), "the contract lens first, as today");
   assert.match(contract.join("\n"), /^ {2}real-app /m, "the contract lens keeps its real-app line");
-  assert.match(contract.join("\n"), /^ {2}write \.specs-inferno\/intents\/alpha\/reviews\/a-one\.yaml$/m);
+  assert.equal(contract.at(-1), `  write ${path.join(h.tree, ".specs-inferno/intents/alpha/reviews/a-one.yaml")}`);
   assert.equal(lens[0], "dispatch specsmd-inferno-reviewer-quality model model-quality item a-one");
   const range = /^ {2}range ([0-9a-f]+\.\.[0-9a-f]+) paths (.+)$/m.exec(contract.join("\n"));
   assert.deepEqual(lens.slice(1), [
@@ -68,7 +68,8 @@ test("a first review prints the contract and the quality dispatch, to be sent in
     "  standards .specs-inferno/standards/code.md",
     "  lint npm run lint",
     "  lint cargo clippy",
-    `  write ${QUALITY}`,
+    `  copy ${h.tree}-review-a-one-quality: read, break and run in this folder alone; the tree in the write line takes your review file and nothing else`,
+    `  write ${path.join(h.tree, QUALITY)}`,
   ]);
   assert.match(result.out, /^send both dispatches in one message/m);
   assert.match(result.out, /^then run\.cjs review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --detach --tree \S+ records both files as its own process, /m);
@@ -83,7 +84,7 @@ test("a host with no lint, no rule files and no role pin dispatches the lens on 
   const h = host({ config: CONFIG.replace("models:\n", "models:\n  quality: model-wrong\n") });
   const lens = block(h.review().out, "specsmd-inferno-reviewer-quality");
   assert.equal(lens[0], "dispatch specsmd-inferno-reviewer-quality item a-one");
-  assert.deepEqual(lens.slice(1).map((line) => line.trim().split(" ")[0]), ["range", "spec", "brief", "write"]);
+  assert.deepEqual(lens.slice(1).map((line) => line.trim().split(" ")[0]), ["range", "spec", "brief", "copy", "write"]);
 });
 
 test("a lint key that is no list of commands is refused before any dispatch", () => {

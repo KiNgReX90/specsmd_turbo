@@ -45,7 +45,7 @@ test("review without --item dispatches the intent reviewer with the range, the b
   assert.match(result.out, /brief \.specs-inferno\/intents\/alpha\/brief\.md/);
   assert.match(result.out, /a-one\.md/);
   assert.match(result.out, /a-two\.md/);
-  assert.match(result.out, /write \.specs-inferno\/intents\/alpha\/review\.yaml/);
+  assert.ok(result.out.includes(`\n  write ${path.join(tree, ".specs-inferno/intents/alpha/review.yaml")}\n`), result.out);
 });
 
 test("review folds the base in before it dispatches", () => {
