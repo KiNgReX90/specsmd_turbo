@@ -7,7 +7,7 @@
  * it took, and one per fold of a base rewritten since, read from what HEAD merged. In a file the
  * item also changed, a line those ranges added is the base's (`baseLines`), and a path an
  * accepted dispatch recorded that changed since by their change alone is the base's too
- * (`foldedAlone`).
+ * (`foldedAlone`). Whether a fold made one change between two snapshots, `foldReader` tells.
  */
 
 const fs = require('fs');
@@ -17,6 +17,7 @@ const { createHash } = require('crypto');
 const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
+const { identity } = require('./run-snapshot.cjs');
 const { parseAddedLines } = require('./run-test-files.cjs');
 
 const DIFF_FLAGS = ['--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '-U0'];
@@ -107,8 +108,8 @@ function blob(tree, commit, file) {
   return lib.git(tree, ['rev-parse', '--verify', '--quiet', `${commit}:${file}`], { tolerate: true });
 }
 
-function bytesOf(tree, id) {
-  const result = spawnSync('git', ['cat-file', 'blob', id], { cwd: tree, maxBuffer: 256 * 1024 * 1024 });
+function bytesOf(tree, id, how = ['blob']) {
+  const result = spawnSync('git', ['cat-file', ...how, id], { cwd: tree, maxBuffer: 256 * 1024 * 1024 });
   return result.status === 0 ? result.stdout : null;
 }
 
@@ -168,4 +169,65 @@ function foldedAlone(tree, base, accepted, now, file) {
   return sha256(merged) === after.hash;
 }
 
-module.exports = { baseLines, carried, foldRanges, foldedAlone, hunksOf };
+/**
+ * Whether a snapshot that names `file` as `named` (`identity` in run-snapshot.cjs) holds there what
+ * git holds under `mode` and `id`: a file's bytes as git stores them or as a checkout writes them,
+ * and a submodule by its commit, or with no checkout of its own, as a fold that adds one leaves it.
+ */
+function holds(tree, [mode, id], file, named) {
+  if (!mode || /^0+$/.test(mode)) return named === 'none';
+  if (mode === '160000') return [`commit ${id} -`, 'commit null -'].includes(named);
+  const is = (kind, bytes) => bytes !== null && named === `${kind} ${sha256(bytes)} ${mode === '100755' ? 'x' : '-'}`;
+  if (mode === '120000') return is('symlink', bytesOf(tree, id));
+  return is('file', bytesOf(tree, id)) || is('file', bytesOf(tree, id, ['--filters', `--path=${file}`]));
+}
+
+/** Each path `to` changed since `from`, with what git holds there on both sides as `[mode, id]`. */
+function changesOf(tree, from, to) {
+  const fields = lib.git(tree, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', from, to]).split('\0');
+  const changes = new Map();
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const [was, is, wasId, isId] = fields[index].slice(1).split(' ');
+    changes.set(fields[index + 1], { was: [was, wasId], is: [is, isId] });
+  }
+  return changes;
+}
+
+/**
+ * Whether a fold of `base` made the change of a path between two snapshots, as a function of the
+ * two and the path. What the earlier one holds moves along the first-parent line between their
+ * heads only at a commit that takes the base in (`foldRanges` up to that commit, merged or
+ * fast-forwarded), and only at a path the base's range changed. That commit's bytes are read as
+ * they stand, so a conflict resolved by hand is the fold's. An edit a fold makes to a path the base
+ * did not change, any other commit's change, and a change after the last fold are not the fold's.
+ */
+function foldReader(tree, base) {
+  const known = new Map();
+  const steps = (from, to) => {
+    if (foldRanges(tree, from, base, to).length === 0) return [];
+    return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', `${from}..${to}`])
+      .map((commit) => ({ commit, changes: changesOf(tree, `${commit}^`, commit), taken: null }));
+  };
+  // Read at the first path that asks: a commit whose paths nobody asks for costs one diff.
+  const takes = (step, file) => {
+    step.taken = step.taken || new Set(foldRanges(tree, `${step.commit}^`, base, step.commit)
+      .flatMap(({ held, tip }) => [...changesOf(tree, held, tip).keys()]));
+    return step.taken.has(file);
+  };
+  return (before, after, file) => {
+    const [from, to] = [before.head_sha, after.head_sha];
+    const key = `${from} ${to}`;
+    if (!known.has(key)) known.set(key, steps(from, to));
+    let state = null;
+    const stands = (entry) => (state ? String(state) === String(entry) : holds(tree, entry, file, identity(before, file)));
+    for (const step of known.get(key).filter(({ changes }) => changes.has(file))) {
+      const { was, is } = step.changes.get(file);
+      if (stands(is)) continue;
+      if (!takes(step, file) || !stands(was)) return false;
+      state = is;
+    }
+    return state !== null && holds(tree, state, file, identity(after, file));
+  };
+}
+
+module.exports = { baseLines, carried, foldRanges, foldReader, foldedAlone, hunksOf };

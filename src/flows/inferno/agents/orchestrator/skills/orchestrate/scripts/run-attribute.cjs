@@ -12,7 +12,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { foldRanges, foldedAlone } = require('./run-fold.cjs');
+const { foldReader, foldedAlone } = require('./run-fold.cjs');
 const { grantedPaths } = require('./run-grant.cjs');
 const { ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
 const { siblingCommits, siblingLines } = require('./run-sibling.cjs');
@@ -43,21 +43,6 @@ function gitNames(tree, args) {
 }
 
 /**
- * Paths the fold of `base` brought in since the baseline at `head` and nothing changed since:
- * what the base changed in each fold range (run-fold.cjs), merged or fast-forwarded.
- */
-function foldedSince(tree, head, base) {
-  const ranges = foldRanges(tree, head, base);
-  if (ranges.length === 0) return new Set();
-  const dirty = new Set([...gitNames(tree, ['diff', '--name-only', '--no-renames', 'HEAD']), ...gitNames(tree, ['ls-files', '--others', '--exclude-standard'])]);
-  const folded = new Set();
-  for (const { held, tip } of ranges) {
-    for (const file of gitNames(tree, ['diff', '--name-only', '--no-renames', held, tip])) if (!dirty.has(file)) folded.add(file);
-  }
-  return folded;
-}
-
-/**
  * Paths `info/exclude` hides now that are new or changed since the baseline and that a
  * `.gitignore` or the user's global ignore file does not hide anyway. Another worktree's line
  * that hides nothing new here is no refusal.
@@ -75,13 +60,13 @@ function newlyHidden(tree, before, now) {
 /**
  * The item's claimed paths outside its ownership, and the changes since its first baseline that
  * no dispatch claims (run-peers.cjs), as `unreported` when owned by the spec and the record and
- * as `outside` otherwise; `unclaimed` lists those changes alone. A path the fold of `options.base`
- * brought in is the base's. Any other commit since the baseline, a sibling's landing or a
- * builder's own, counts like an uncommitted change. `options.open` are the records still running
- * beside the item, each claiming what its frozen ownership covers. A path the orchestrator
- * granted the dispatch (run-grant.cjs) is the item's as if its spec listed it. Accepted bytes a
- * sibling's commits changed since (run-sibling.cjs) are that sibling's, `siblings` names those
- * commits, and the sibling's run after the accept is no overlap at that path.
+ * as `outside` otherwise; `unclaimed` lists those changes alone. A change a fold of `options.base`
+ * made is the base's. Any other commit since the baseline, a sibling's landing or a
+ * builder's own, counts like an uncommitted change, at a path a fold changed too. `options.open`
+ * are the records still running beside the item, each claiming what its frozen ownership covers.
+ * A path the orchestrator granted the dispatch (run-grant.cjs) is the item's as if its spec listed
+ * it. Accepted bytes a sibling's commits changed since (run-sibling.cjs) are that sibling's,
+ * `siblings` names those commits, and the sibling's run after the accept is no overlap at that path.
  */
 function verifyDispatch(tree, record, specEditable, options = {}) {
   dispatch.validateDispatch(tree, record);
@@ -111,7 +96,7 @@ function verifyDispatch(tree, record, specEditable, options = {}) {
   }
   const after = (run, file) => run.start > record.acceptedSnapshot.seq &&
     siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)));
-  const folded = foldedSince(tree, own.before.head_sha, options.base);
+  const folded = foldReader(tree, options.base);
   const peers = options.peers || dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
   const flagged = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], after);
   const owned = (file) => lib.ownedBy(file, editable, tree) && lib.ownedBy(file, record.assignment.ownership.editable, tree);

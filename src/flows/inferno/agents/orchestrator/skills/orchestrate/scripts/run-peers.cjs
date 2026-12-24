@@ -9,7 +9,7 @@
  * changed path is a peer's when one of the peer's attempts ran across that stretch and claims the
  * path. It is the item's when the item claims it, and nobody's otherwise. A run of nobody's
  * changes that leaves a path on other bytes than it found is flagged. The run is bounded by
- * claimed changes or the ends of the timeline.
+ * claimed changes, changes a fold of the base made (run-fold.cjs) or the ends of the timeline.
  *
  * A peer's change to a path the item owns is an overlap only when the peer ran beside the item.
  * A peer whose whole window lies between two of the item's own attempts, after one was accepted
@@ -248,7 +248,7 @@ function runAt(runs, before, after, file, claimed) {
 
 /**
  * The paths that nobody's changes since the item's first baseline leave on other bytes. `now`
- * is the tree as verify-item reads it, and `folded` the paths the fold of the base brought in.
+ * is the tree as verify-item reads it, and `folded` tells whether a fold of the base made a change.
  * `peers` are accepted records, `open` the records still running beside the item, and `excused`
  * the overlaps a sibling's commit explains.
  */
@@ -265,7 +265,10 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
     const [before, after] = [timeline[index - 1], timeline[index]];
     for (const file of dispatch.snapshotDelta(before, after, true)) {
       const claimed = own.claimed.includes(file);
-      if (folded.has(file) && !claimed) continue;
+      if (!claimed && folded(before, after, file)) {
+        close(file);
+        continue;
+      }
       const run = runAt(runs, before, after, file, claimed);
       if (run) checkPeerChange(tree, own, run, file, excused);
       if (run || claimed) {
