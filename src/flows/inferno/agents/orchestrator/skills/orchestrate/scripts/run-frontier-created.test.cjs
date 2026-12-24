@@ -95,7 +95,7 @@ for (const field of ["required", "reads"]) {
     const result = run(built(field), ["frontier", "alpha"]);
     assert.equal(result.code, 0, result.out + result.err);
     assert.match(result.out, /^ready a-two /m);
-    assert.match(result.out, /^ready a-one /m);
+    assert.match(result.out, /^dispatched a-one: /m);
     assert.doesNotMatch(result.out, /INVALID|FINDING/);
   });
 
@@ -108,7 +108,7 @@ for (const field of ["required", "reads"]) {
 }
 
 test("an oracle asked about an item is no dispatch: an oracle edits nothing, so the item is still held to its paths", () => {
-  const result = run(built("required", ["--tier", "oracle", "--impact", "low: one item", "--complexity", "low: one reading"]), ["frontier", "alpha"]);
+  const result = run(built("required", ["--tier", "oracle"]), ["frontier", "alpha"]);
   assert.equal(result.code, 2, result.out + result.err);
   assert.match(result.out, /^INVALID a-one: context\.required path does not exist: src\/harness\.ts, and no item a-one depends on owns it$/m);
 });

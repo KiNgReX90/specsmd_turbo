@@ -75,7 +75,7 @@ test("the plan is read whole once, each fix round is one reader over the earlier
   assert.equal(second.collect.code, 2, second.collect.out + second.collect.err);
   assert.match(second.collect.out, /^GAP r3-1 conflict /m);
   assert.match(second.collect.out, /never checked again/);
-  assert.match(second.collect.out, /run\.cjs dispatch-log beta --tier oracle --impact "<grade>: <line>" --complexity "high earlier: <GAP id> stayed open through both fix rounds of the cross-check" --tree /);
+  assert.match(second.collect.out, /run\.cjs dispatch-log beta --tier oracle --tree /);
   assert.doesNotMatch(second.collect.out, /then run run\.cjs scan/);
   const payload = JSON.parse(scan(fixture, ["--collect", "--json"]).out);
   assert.equal(payload.round, 3);

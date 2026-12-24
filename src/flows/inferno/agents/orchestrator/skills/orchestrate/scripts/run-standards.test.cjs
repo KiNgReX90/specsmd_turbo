@@ -169,7 +169,7 @@ function repository(t, files) {
     `---\nid: ${id}\n---\n\n## Execution Manifest\n\nownership:\n  editable: [${editable.join(', ')}]\n`];
   for (const [file, value] of [
     ['src/api/order.ts', 'export {};\n'],
-    ['.specs-inferno/state.yaml', 'intents: []\n'],
+    ['.specs-inferno/state.yaml', 'intents:\n  - id: shop\n    status: in_progress\n'],
     item('cards', ['src/api/order.ts', 'src/api/card.ts']),
     item('scripts', ['scripts/release.sh']),
     ...Object.entries(files),

@@ -26,6 +26,7 @@ const { waitFloorRefusal } = require('./run-codex-wait.cjs');
 const { RunError } = require('./run-error.cjs');
 const { frontierFindings } = require('./run-plan-lint.cjs');
 const { pathCheck, startedItems } = require('./run-manifest-paths.cjs');
+const { stages } = require('./run-frontier-stage.cjs');
 
 /**
  * The hour the proof rule landed. Every ledger written before it carries completed items and
@@ -180,35 +181,42 @@ function frontier(intentId, options) {
   // The existence check of an item's paths asks the same startedItems (run-manifest-paths.cjs).
   const started = startedItems(tree, intent.id, open);
   const stale = [];
-  const ready = open.filter((item) => {
+  const given = open.filter((item) => {
     const errors = started.has(item.id) ? [] : probes.replayErrors(tree, [item]);
     stale.push(...errors);
     return errors.length === 0;
   });
-  if (stale.length > 0 && ready.length === 0) {
+  if (stale.length > 0 && given.length === 0) {
     return { exit: 2, payload: { ok: false, errors: stale }, out: stale.map((error) => `INVALID ${error}`) };
   }
+  // `ready` means dispatch this. An item a builder took prints where it stands instead
+  // (run-frontier-stage.cjs), and still counts wherever its files matter to another item: an
+  // orchestrator read a built item's `ready` beside the `waiting` of the item that came next, and
+  // sent that one's builder into the tree before the integrate it waited on (2026-11-17).
+  const ready = given.filter((item) => !started.has(item.id));
+  const taken = given.filter((item) => started.has(item.id));
+  const stageOf = stages(tree, ledger, intent.id, taken, { config, configFile: options.config });
 
   const waiting = items.filter((item) => !unblocked.includes(item));
   const owns = (item) => item.ownership.editable || [];
   const shares = (entry, other) => owns(other).some((owned) => lib.overlaps(entry, owned, tree));
 
   const serialize = [];
-  for (let i = 0; i < ready.length; i += 1) {
-    for (let j = i + 1; j < ready.length; j += 1) {
-      const shared = owns(ready[i]).filter((entry) => shares(entry, ready[j]));
-      if (shared.length > 0) serialize.push({ items: [ready[i].id, ready[j].id], shared });
+  for (let i = 0; i < given.length; i += 1) {
+    for (let j = i + 1; j < given.length; j += 1) {
+      const shared = owns(given[i]).filter((entry) => shares(entry, given[j]));
+      if (shared.length > 0) serialize.push({ items: [given[i].id, given[j].id], shared });
     }
   }
 
   const dispatch = scheduler
-    .selectDispatchableItems(ready, { completedIds, tree })
+    .selectDispatchableItems(ready, { completedIds, tree, inFlightItems: taken })
     .map((item) => item.id);
 
   // A batch is only a saving when the items could not have run in parallel anyway: same
   // tier, low complexity, and ownership nothing else in the frontier touches.
   const alone = (item) =>
-    owns(item).every((entry) => !ready.some((other) => other !== item && shares(entry, other)));
+    owns(item).every((entry) => !given.some((other) => other !== item && shares(entry, other)));
   const batch = [];
   let group = [];
   for (const item of ready) {
@@ -225,14 +233,15 @@ function frontier(intentId, options) {
     const { actor } = nextActor(item);
     return { id: item.id, complexity: item.complexity, kind: item.kind, tier: actor, model: hostActor(actor, config).model };
   };
+  const at = (state) => taken.filter((item) => stageOf.get(item.id).state === state).map((item) => ({ ...shape(item), ...stageOf.get(item.id).detail }));
   const out = held.map((item) => heldLine(item, tree, since, intent.id));
   for (const item of blocked) {
     out.push(`blocked ${item.id}: the ladder ended at miss ${LAST_MISS}, so no builder takes it until the user answers`);
     out.push(nextLine(item.id, item, config));
   }
-  for (const item of ready) {
-    out.push(`ready ${item.id} ${item.complexity} ${item.kind || 'unset'} ${actorLabel(item, config)}`);
-    if (item.review === 'fix') out.push(nextLine(item.id, item, config));
+  for (const item of given) {
+    const stage = stageOf.get(item.id);
+    out.push(stage ? stage.line : `ready ${item.id} ${item.complexity} ${item.kind || 'unset'} ${actorLabel(item, config)}`);
   }
   const deferred = intent.items.filter((item) => isDeferred(item.status));
   const dependency = (id) => (deferred.some((item) => item.id === id) ? `${id} (deferred)` : id);
@@ -241,7 +250,7 @@ function frontier(intentId, options) {
   for (const group2 of batch) out.push(`batch ${group2.join(',')}`);
   // The ownership the planner missed: a file outside the item that names what the item owns,
   // and a caller the item does not cite of a function it writes through.
-  const closure = writes.addCallers(tree, ready, items, ownership.candidates(tree, ready, items));
+  const closure = writes.addCallers(tree, given, items, ownership.candidates(tree, given, items));
   out.push(...ownership.candidateLines(closure));
   out.push(...stale.map((error) => `INVALID ${error}`));
   if (out.length === 0) out.push('no item left in this intent');
@@ -250,6 +259,8 @@ function frontier(intentId, options) {
     exit: held.length > 0 ? 3 : 0,
     payload: {
       ready: ready.map(shape),
+      dispatched: at('dispatched'),
+      built: at('built'),
       waiting: waiting.map(shape),
       held: held.map((item) => item.id),
       blocked: blocked.map((item) => item.id),
@@ -265,4 +276,4 @@ function frontier(intentId, options) {
   };
 }
 
-module.exports = { frontier, tierOf };
+module.exports = { frontier, itemIntegrated, tierOf };

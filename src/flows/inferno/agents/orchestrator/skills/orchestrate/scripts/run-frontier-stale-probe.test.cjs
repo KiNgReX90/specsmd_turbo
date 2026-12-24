@@ -24,8 +24,9 @@ test("a built item's stale probe no longer hides the fresh ready item", () => {
   const result = run(tree, ["frontier", "kappa"]);
   assert.equal(result.code, 0, result.out + result.err);
   assert.match(result.out, /^ready k-fresh /m);
-  assert.match(result.out, /^ready k-built /m);
-  assert.match(result.out, /^ready k-reviewed /m);
+  assert.match(result.out, /^dispatched k-built: /m);
+  assert.match(result.out, /^candidate k-built src\/board\/tile\.test\.ts /m, "a file outside it still names what it owns");
+  assert.match(result.out, /^next cheap .*k-reviewed/m);
   assert.doesNotMatch(result.out, /INVALID/);
 });
 
@@ -33,7 +34,7 @@ test("an item with a review is not replayed either", () => {
   const tree = fixture();
   dispatchLog(tree, "kappa", "k-built");
   const payload = JSON.parse(run(tree, ["frontier", "kappa", "--json"]).out);
-  assert.deepEqual(payload.ready.map((item) => item.id).sort(), ["k-built", "k-fresh", "k-reviewed"]);
+  assert.deepEqual([payload.ready, payload.dispatched, payload.built].map((items) => items.map((item) => item.id)), [["k-fresh"], ["k-built"], ["k-reviewed"]]);
   assert.deepEqual(payload.invalid, []);
 });
 
@@ -44,7 +45,7 @@ test("a written review file counts as a review before it is recorded", () => {
   writeFile(file, "verdict: fix\n", "utf8");
   const result = run(tree, ["frontier", "kappa"]);
   assert.equal(result.code, 0, result.out + result.err);
-  assert.match(result.out, /^ready k-built /m);
+  assert.match(result.out, /^built k-built owes its review record$/m);
   assert.doesNotMatch(result.out, /INVALID/);
 });
 
@@ -56,9 +57,9 @@ test("a never dispatched item with a stale probe is still caught, beside the rea
   assert.ok(printed.some((line) => /^INVALID k-built: diagnosis probe .* expected 9 got 2/.test(line)), result.out);
   assert.ok(!printed.some((line) => line.startsWith("ready k-built ")), "the stale item is left out of the ready set");
   assert.ok(printed.some((line) => line.startsWith("ready k-fresh ")), result.out);
-  assert.ok(printed.some((line) => line.startsWith("ready k-reviewed ")), result.out);
+  assert.ok(printed.some((line) => /^next cheap .*k-reviewed/.test(line)), result.out);
   const payload = JSON.parse(run(tree, ["frontier", "kappa", "--json"]).out);
-  assert.deepEqual(payload.ready.map((item) => item.id).sort(), ["k-fresh", "k-reviewed"]);
+  assert.deepEqual([payload.ready, payload.built].map((items) => items.map((item) => item.id)), [["k-fresh"], ["k-reviewed"]]);
   assert.ok(!payload.dispatch.includes("k-built"));
   assert.equal(payload.invalid.length, 1);
   assert.match(payload.invalid[0], /^k-built: diagnosis probe/);

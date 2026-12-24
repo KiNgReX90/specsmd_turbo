@@ -418,7 +418,7 @@ test("frontier suggests one dispatch for consecutive low items of the same tier"
 
 // --- dispatch-log --------------------------------------------------------
 test("dispatch-log appends one line per dispatch", () => {
-  const fixture = repo();
+  const fixture = repo({ state: STATE.replace("        depends_on: [a-one]", "        depends_on: []") });
   run(fixture, ["dispatch-log", "alpha", "--item", "a-one", "--tier", "cheap", "--agent", "builder"]);
   const result = JSON.parse(
     run(fixture, ["dispatch-log", "alpha", "--item", "a-two", "--tier", "strong", "--agent", "builder", "--json"]).out

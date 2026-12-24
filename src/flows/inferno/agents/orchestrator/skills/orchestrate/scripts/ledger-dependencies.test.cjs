@@ -9,7 +9,7 @@ const lib = require('./run-lib.cjs');
 const writer = require('./state-transition.cjs');
 const intents = require('./run-intents.cjs');
 
-function fixture(t, form = 'block') {
+function fixture(t, form = 'block', review = '        review: clean\n') {
   const root = tempDir('inferno-deps-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   execFileSync('git', ['init', '-q', '-b', 'main', root]);
@@ -22,7 +22,7 @@ function fixture(t, form = 'block') {
   let state = 'intents:\n  - id: chain\n    status: pending\n';
   state += list('tester_cases', ['TC-901', 'TC-902'], 4) + '\n    work_items:\n';
   for (let n = 1; n <= 6; n++) {
-    state += `      - id: step-${n}\n        kind: config-only\n        review: clean\n        status: pending\n`;
+    state += `      - id: step-${n}\n        kind: config-only\n${review}        status: pending\n`;
     state += list('depends_on', n === 1 ? [] : [`step-${n - 1}`], 8) + '\n';
     const spec = path.join(root, `.specs-inferno/intents/chain/work-items/step-${n}.md`);
     fs.mkdirSync(path.dirname(spec), { recursive: true });
@@ -40,7 +40,7 @@ function fixture(t, form = 'block') {
 
 for (const form of ['block', 'inline']) {
   test(`${form} lists preserve the six-item ready frontier and intent claim gates`, t => {
-    const { root, file } = fixture(t, form);
+    const { root, file } = fixture(t, form, '');
     const ledger = lib.readLedger(root);
     assert.deepEqual(ledger.intents[0].tester_cases, ['TC-901', 'TC-902']);
     assert.deepEqual(ledger.intents[1].depends_on_intents, ['chain']);
@@ -49,6 +49,7 @@ for (const form of ['block', 'inline']) {
       assert.equal(frontier.exit, 0, frontier.out.join('\n'));
       assert.deepEqual(frontier.payload.ready.map(i => i.id), [`step-${n}`]);
       assert.equal(frontier.payload.waiting.length, 6 - n);
+      writeFile(file, fs.readFileSync(file, 'utf8').replace(`- id: step-${n}\n`, (id) => `${id}        review: clean\n`));
       writer.completeItem({ file, intent: 'chain', item: `step-${n}`, proof: 'abc1234' });
     }
     const selected = intents.select({ cwd: root }).payload;

@@ -43,7 +43,7 @@ function setup(t) {
 
 /** One builder turn on item a: it deletes `removed`, writes `edits`, reports both, verify-item proves it, and it is committed. */
 function build(f, removed, edits = {}) {
-  const dispatch = f.start('--item', 'a');
+  const dispatch = f.start('--item', 'a', '--why', 'the case builds again before the record');
   for (const file of removed) f.git('rm', '-q', file);
   for (const [file, body] of Object.entries(edits)) f.write(file, body);
   f.accepted(dispatch, [...removed, ...Object.keys(edits)]);
