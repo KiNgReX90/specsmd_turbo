@@ -8,7 +8,8 @@
  *     names a path, a case id or a command, and whether the prose around it states a value, only
  *     a reader can judge, so the lint holds it to no more;
  *   - a line that ends in a gate mark, `(gate: <name>)`, names its command there, and the name is
- *     one the config's verification block holds (run-criterion-marks.cjs). A line that ends in
+ *     one the config's verification block holds (run-criterion-marks.cjs), and never beside a count
+ *     that command does not run (run-criterion-count.cjs). A line that ends in
  *     `(proof: external)` needs no code span either: the intent review names its evidence and the
  *     check of it. A line neither fits is told where a one-time measurement goes;
  *   - it claims something. A line that ends in a colon leads the lines under it, and is counted as
@@ -25,13 +26,11 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { gateHeld, gateMark, proofMark } = require('./run-criterion-marks.cjs');
+const { codeSpans, countCheck, unrunCount } = require('./run-criterion-count.cjs');
 const { NEAR } = require('./run-after-ship.cjs');
 const { testPaths } = require('./run-review-pins.cjs');
 const { casesConfig } = require('./run-cases.cjs');
 const { idShape } = require('./run-cases-proves.cjs');
-
-/** The contents of every code span on a line, single or double backticks. */
-const codeSpans = (line) => [...line.matchAll(/(`+)(.+?)\1/g)].map((match) => match[2].trim());
 
 /** A line that leads the ones under it: it ends in a colon, inside emphasis or not. */
 const LEAD_IN = /:[*_]*$/;
@@ -82,7 +81,11 @@ function lookAt(criterion, tests, configOf) {
 /** What is wrong with the form of one criterion, or null: what it says after `acceptance criterion <n>`. */
 function formProblem(criterion, tests, configOf) {
   const mark = gateMark(criterion);
-  if (mark !== null) return gateHeld(configOf(), mark) ? null : `is marked (gate: ${mark}), ${UNHELD}`;
+  if (mark !== null) {
+    const count = unrunCount(criterion, configOf());
+    if (count) return `counts with ${count}, which (gate: ${mark}) never runs: leave the mark off, and its review proves the count with ${countCheck(count)}`;
+    return gateHeld(configOf(), mark) ? null : `is marked (gate: ${mark}), ${UNHELD}`;
+  }
   if (LEAD_IN.test(criterion)) {
     return 'ends in a colon and claims nothing: write it as a sentence above the list, or give it the claim of the lines it leads';
   }
@@ -104,4 +107,4 @@ function criterionFindings(criteria, manifest, configOf) {
   ].filter(Boolean).map((problem) => `acceptance criterion ${index + 1} ${problem}`));
 }
 
-module.exports = { caseIds, codeSpans, criterionFindings };
+module.exports = { caseIds, criterionFindings };
