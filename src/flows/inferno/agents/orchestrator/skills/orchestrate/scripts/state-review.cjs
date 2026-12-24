@@ -97,8 +97,10 @@ function refuseUnreviewed(lines, item, itemId, alreadyComplete, stateFile, optio
  *
  * The miss count is kept per item and never starts over: it goes up by one on a `fix` that
  * weighs serious, whichever tier built the version the review read, because the ladder asks how
- * often a review sent the item back. The weight comes from the review file itself (weightOf in
- * run-review-file.cjs), so no caller can forget it. `settled` is written only over a recorded
+ * often a review sent the item back. `untried` says no correction was tried since the fix review on
+ * record (run-review-answer.cjs), so an open finding counts no second time, nor as a repeat. The
+ * weight comes from the review file itself (weightOf in run-review-file.cjs), so no caller can
+ * forget it. `settled` is written only over a recorded
  * `fix` that weighs minor, and its review file must still say so; it keeps the count and the
  * weight. `run.cjs review --item` is the caller: it validates the reviewer's file and hashes the
  * files the review binds first, and for `settled` it checks the correction stayed inside them.
@@ -131,12 +133,13 @@ function reviewItem(options) {
 
   const field = (key) => entryField(lines, item, key);
   if (verdict === 'settled') refuseUnsettled(file, options, field);
-  const { serious, weight } = verdict === 'clean' ? { serious: false, weight: 'none' } : fixWeight(file, options);
+  const { serious, weight: weighed } = verdict === 'clean' ? { serious: false, weight: 'none' } : fixWeight(file, options);
   const previous = missCount({
     review_misses: field('review_misses'), review_rejections: field('review_rejections'),
     review_tier: field('review_tier'), complexity: field('complexity'),
   });
-  const misses = previous + (serious ? 1 : 0);
+  const weight = options.untried && weighed === 'repeat' && field('review_weight') !== 'repeat' ? (serious ? 'serious' : 'minor') : weighed;
+  const misses = previous + (serious && !options.untried ? 1 : 0);
   const reviewedAt = nowIso(options.now);
   // Each insert lands directly under `status:`, so write back to front to leave the order
   // review, review_hash, review_commit, review_tier, review_misses, review_weight, reviewed_at.

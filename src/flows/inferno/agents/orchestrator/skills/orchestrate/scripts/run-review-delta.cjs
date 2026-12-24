@@ -15,8 +15,10 @@
  *   where. It may come back whatever its severity and wherever it sits. `line` is not compared,
  *   since a fix moves lines, nor `severity`, since a still open finding may weigh otherwise after
  *   the fix, and `repeat` is a marker, not part of the finding.
- * - A new one: a `blocker` or a `major`, on a file the range lists. Never a new `minor`, and never
- *   one on a file the fix did not change.
+ * - A new one: a `blocker` or a `major`, on a file the range lists, or on the brief or an item spec
+ *   of the intent (planFile): what the spec says of the lines the fix changed is the delta's to
+ *   judge, whether the range changed the spec or not. Never a new `minor`, and never one on any
+ *   other file the fix did not change.
  *
  * Only a file being recorded is held to this. A review already on record, of the released flow
  * or a delta recorded before this rule, is never read through it.
@@ -52,6 +54,26 @@ function previousReview(tree, rel) {
   return isMap(doc) && typeof doc.commit === 'string' && doc.commit.trim() !== '' ? doc : null;
 }
 
+/**
+ * Whether `file` is the brief or an item spec of the intent whose review file is `rel`: the only
+ * ledger files a finding asks to change. The ledger itself and the review files are none, since every
+ * record changes them.
+ */
+function planFile(rel, file) {
+  const dir = rel.split(path.sep).join('/').replace(/\/(reviews\/.*|review\.yaml)$/, '');
+  return file === `${dir}/brief.md` || (path.posix.dirname(file) === `${dir}/work-items` && file.endsWith('.md'));
+}
+
+/**
+ * The files the review files `docs` ask to be read again: those each lists and those its findings
+ * name. A reviewer reads more than the range, so a correction may belong in a file no list holds.
+ */
+function listedIn(docs) {
+  const listOf = (value) => (Array.isArray(value) ? value : []);
+  const named = docs.flatMap((doc) => [...listOf(doc.files), ...listOf(doc.findings).map((finding) => isMap(finding) && finding.file)]);
+  return [...new Set(named.filter((file) => typeof file === 'string').map((file) => path.posix.normalize(file)))];
+}
+
 /** The files the range changed, or null when the commit the previous review read is not in this history. */
 function rangeFiles(tree, commit) {
   if (lib.git(tree, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], { tolerate: true }) === null) return null;
@@ -78,7 +100,8 @@ function deltaProblem(tree, rel, findings, same) {
     }
     if (range === undefined) range = rangeFiles(tree, previous.commit.trim());
     if (range === null) continue;
-    if (!range.includes(path.posix.normalize(finding.file))) {
+    const named = path.posix.normalize(finding.file);
+    if (!range.includes(named) && !planFile(rel, named)) {
       const span = `${previous.commit.trim().slice(0, 7)}..${lib.git(tree, ['rev-parse', '--short', 'HEAD'])}`;
       const listed = range.filter((file) => !lib.inLedger(file));
       return `${at} names ${finding.file}, which the range ${span} did not change: a new finding sits on a line the fix ` +
@@ -109,4 +132,8 @@ function correctedLines(tree, rel) {
   };
 }
 
-module.exports = { SAME_INTENT, SAME_ITEM, correctedLines, deltaProblem, previousReview };
+module.exports = {
+  SAME_INTENT, SAME_ITEM, correctedLines, deltaProblem, previousReview,
+  listedIn,
+  planFile,
+};

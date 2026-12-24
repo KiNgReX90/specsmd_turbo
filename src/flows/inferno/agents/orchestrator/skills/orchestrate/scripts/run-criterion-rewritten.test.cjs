@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { git, run, write } = require("./review-fixture.cjs");
+const { git, nextReviewer, run, write } = require("./review-fixture.cjs");
 const {
   A_EDITABLE, A_ONE, CAUGHT_ONE, INTENT_REVIEW, REVIEW, caughtTree, itemReview, itemSpec, proposal, read, record, runs, withMutants,
 } = require("./run-review-mutants-fixture.cjs");
@@ -43,12 +43,12 @@ test("a criterion rewritten after its item's clean review is named by the intent
   assert.doesNotMatch(printed.out, /rewritten a-one:1|rewritten a-two/);
 
   write(tree, INTENT_REVIEW, "verdict: clean\n");
-  const refused = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const refused = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(refused.code, 2, shown(refused));
   assert.ok(refused.err.includes(`verdict clean while ${owes(2, MORE)[0]}. Propose one mutant`), shown(refused));
 
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${OWN_TWO}`);
-  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(recorded.code, 0, shown(recorded));
   assert.deepEqual(runs(fixture), ["checks/a2.expect"]);
 });
@@ -75,7 +75,7 @@ test("a criterion that lost its mark since the review keeps its entry", () => {
   assert.equal(run(fixture, ["review", "--item", "a-one", "--tree", tree]).code, 3);
   write(tree, REVIEW, itemReview(""));
   write(tree, ".specs-inferno/intents/alpha/reviews/quality/a-one.yaml", "item: a-one\nverdict: clean\nfiles: [src/a.ts]\n");
-  const delta = record(fixture, ["--quality-reviewer", "rev-q"], tree);
+  const delta = record(fixture, ["--quality-reviewer", `${nextReviewer(tree)}-q`], tree);
   assert.equal(delta.code, 0, shown(delta));
 
   respelled(tree, A_ONE);
@@ -107,7 +107,7 @@ test("the last recorded review decides, not the first: one that read the new wor
   assert.equal(run(fixture, ["review", "--item", "a-one", "--tree", tree]).code, 3);
   write(tree, REVIEW, itemReview(""));
   write(tree, ".specs-inferno/intents/alpha/reviews/quality/a-one.yaml", "item: a-one\nverdict: clean\nfiles: [src/a.ts]\n");
-  const delta = record(fixture, ["--quality-reviewer", "rev-q"], tree);
+  const delta = record(fixture, ["--quality-reviewer", `${nextReviewer(tree)}-q`], tree);
   assert.equal(delta.code, 0, shown(delta));
   assert.deepEqual(gaps(tree), []);
 });
@@ -119,11 +119,11 @@ test("a proposal left owed for a rewritten criterion is not run for the new word
   respelled(tree, [A_ONE[0], MORE]);
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, "verdict: clean\n");
-  const refused = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const refused = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.ok(refused.err.includes(owes(2, MORE)[0]), shown(refused));
   assert.deepEqual(runs(fixture), []);
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${OWN_TWO}`);
-  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(recorded.code, 0, shown(recorded));
   assert.deepEqual(runs(fixture), ["checks/a2.expect"]);
 });

@@ -10,14 +10,9 @@
  * What it holds, against templates/work-item.md.hbs and templates/brief.md.hbs of the planner:
  *   - every `SC-<n>` of the brief is delivered by an item, every open item names one in
  *     `delivers:`, and the brief's Item Map is the inverse of those lists;
- *   - every acceptance criterion carries a code span. The planner text says a criterion names
- *     its test file, case id or command and the value it must show. A code span is what a
- *     script can tell apart: whether it names a path, a case id or a command, and whether the
- *     prose around it states a value, only a reader can judge, so the lint holds it to no more.
- *     A criterion whose line ends in a gate mark, `(gate: <name>)`, names its command there, and
- *     the name is one the config's verification block holds (run-criterion-marks.cjs). The config
- *     is read only for a plan that marks a criterion. A criterion neither fits is told where a
- *     one-time measurement goes: the brief, as an external success criterion;
+ *   - every acceptance criterion holds the form run-plan-lint-criteria.cjs says: a code span or a mark,
+ *     a claim of its own, and never a look at a picture alone; and a lane it is marked for walks
+ *     the cases it names, where the host can tell (run-plan-lint-walks.cjs);
  *   - every open item has the nine sections in order, Edge Cases, Out of Scope and Reuse hold
  *     their content or exactly `None.`, every fixed line holds its form, and no line holds a
  *     TBD or a TODO;
@@ -48,7 +43,9 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
-const { gateHeld, gateMark, unreadFindings } = require('./run-criterion-marks.cjs');
+const { codeSpans } = require('./run-criterion-count.cjs');
+const { criterionFindings } = require('./run-plan-lint-criteria.cjs');
+const { walkFindings } = require('./run-plan-lint-walks.cjs');
 const { MARK, NEAR } = require('./run-after-ship.cjs');
 const { pathCheck } = require('./run-manifest-paths.cjs');
 const { provesFindings } = require('./run-cases.cjs');
@@ -85,8 +82,6 @@ function sections(content) {
 const filled = (lines) => lines.map((line) => line.trim()).filter(Boolean);
 const section = (parsed, heading) => parsed.find((entry) => entry.heading === heading);
 
-/** The contents of every code span on a line, single or double backticks. */
-const codeSpans = (line) => [...line.matchAll(/(`+)(.+?)\1/g)].map((match) => match[2].trim());
 /** A test reference reads `` `<path>` :: <case> ``: the path is the line's first code span. */
 const testPath = (text) => codeSpans(text)[0] || null;
 
@@ -256,13 +251,8 @@ function testPlanFindings(id, item, editable, parsed, tree, add) {
   if (!breaks.none && !breaks.named) add('Test Plan has no Breaks line');
 }
 
-/** Where a criterion no proof kind fits goes when it is a one-time measurement, such as a count on a named commit. */
-const ONCE = '; a one-time measurement goes to the brief, as a success criterion the intent review proves external with an evidence file';
-const UNHELD = "which the config's verification block does not hold: name a command of verification.finalize or verification.integrate, " +
-  `verbatim or as its rest after verification.session.match, or a lane the config sets as verification.<lane>${ONCE}`;
-
-/** Every finding on one open item's own text. `names` says whether a gate mark may give a name. */
-function itemFindings(tree, item, spec, criteria, findings, names) {
+/** Every finding on one open item's own text. `configOf` is read only for a criterion that needs it (run-plan-lint-criteria.cjs). */
+function itemFindings(tree, item, spec, criteria, findings, configOf) {
   const add = (message) => findings.push(`${item.id}: ${message}`);
   const parsed = sections(spec.content);
   const delivers = list(spec.frontmatter.delivers);
@@ -274,16 +264,7 @@ function itemFindings(tree, item, spec, criteria, findings, names) {
 
   const acceptance = acceptanceCriteria(spec.content);
   if (section(parsed, 'Acceptance Criteria') && acceptance.length === 0) add('## Acceptance Criteria lists no criterion');
-  acceptance.forEach((criterion, index) => {
-    if (NEAR.test(criterion)) {
-      add(`acceptance criterion ${index + 1} is marked (after ship), which only a success criterion of the brief carries: an item is proven before the merge`);
-    }
-    for (const finding of unreadFindings(criterion)) add(`acceptance criterion ${index + 1} ${finding}`);
-    const mark = gateMark(criterion);
-    if (mark !== null) {
-      if (!names(mark)) add(`acceptance criterion ${index + 1} is marked (gate: ${mark}), ${UNHELD}`);
-    } else if (codeSpans(criterion).length === 0) add(`acceptance criterion ${index + 1} names no test file, case id or command in a code span${ONCE}`);
-  });
+  for (const finding of criterionFindings(acceptance, spec.manifest || {}, configOf)) add(finding);
 
   tableFindings(parsed, 'Edge Cases', EDGE_HEADER, add, (row, label) => {
     if (!testPath(row[2])) add(`${label} names no test as \`<path>\` :: <case>`);
@@ -356,11 +337,10 @@ function overlaps(tree, intent, editable) {
 
 /**
  * The lint of one intent from the ledger. `form` is `old` for a plan written before the lint,
- * which then carries no finding. `configOf` reads the config the step runs with, only for a
- * criterion that carries a gate mark.
+ * which then carries no finding. `configOf` reads the config the step runs with, only for a line
+ * that needs it, such as a criterion that carries a gate mark.
  */
 function lintPlan(tree, intent, configOf) {
-  const names = (mark) => gateHeld(configOf(), mark);
   const findings = [];
   const brief = readBrief(tree, intent.id, findings);
   if (!brief) return { form: 'old', findings: [], overlaps: [], open: 0, criteria: 0 };
@@ -370,6 +350,7 @@ function lintPlan(tree, intent, configOf) {
   const delivered = new Map();
   const editable = new Map();
   const manifests = new Map();
+  const marked = [];
   const open = new Set();
   for (const item of intent.items) {
     const spec = readSpec(tree, intent.id, item.id);
@@ -384,11 +365,13 @@ function lintPlan(tree, intent, configOf) {
       delivered.set(item.id, []);
       continue;
     }
-    delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, names));
+    delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, configOf));
+    marked.push({ id: item.id, criteria: acceptanceCriteria(spec.content) });
     const manifest = spec.manifest || {};
     editable.set(item.id, list(manifest.ownership && manifest.ownership.editable));
     manifests.set(item.id, manifest);
   }
+  findings.push(...walkFindings(tree, marked, configOf));
   // The frontier's existence check, at plan time: a cited path exists or an open item it depends on creates it.
   const pathErrors = pathCheck(tree, intent);
   for (const [id, manifest] of manifests) findings.push(...pathErrors({ id, context: manifest.context, reads: manifest.reads }));

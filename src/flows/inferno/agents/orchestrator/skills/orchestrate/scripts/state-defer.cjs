@@ -32,7 +32,7 @@ const {
   TransitionError, findKeyLine, unquote, stripInlineComment, loadState, locateIntents, locateWorkItems, getIntent,
   statusOf, isComplete, isDeferred, isClosed, setField, nowIso, writeState,
 } = require('./state-ledger.cjs');
-const { readList, listValues, removeListValues } = require('./state-lists.cjs');
+const { readList, listValues, removeListValues, scalar } = require('./state-lists.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 const { quotedScalar } = require('./state-block.cjs');
 const { archivePaths } = require('./state-archive.cjs');
@@ -132,9 +132,6 @@ function refuseRewires(context) {
   }
 }
 
-/** An id as a list member: plain when it can be, else double-quoted so the list still parses. */
-const scalar = (id) => (/^[a-zA-Z0-9_./-]+$/.test(id) ? id : JSON.stringify(id));
-
 /**
  * Replace `from` by `to` in one entry's list, keeping its form and its comments, or drop `from`
  * when `to` is null or already a member. True when the list changed.
@@ -193,6 +190,22 @@ function specEdits(specsDir, context, pairs) {
   });
   for (const [dependent, target] of rewires) edit(dependent, (lines, head) => rewireList(lines, head, 'depends_on', item.id, target));
   return edits;
+}
+
+/** Write the changed specs, then the ledger, and put the specs back when the ledger write is refused. The specs written. */
+function writeTogether(file, lines, specs) {
+  const written = [];
+  try {
+    for (const [spec, { after }] of specs) {
+      atomicWrite(spec, after);
+      written.push(spec);
+    }
+    writeState(file, lines);
+  } catch (error) {
+    for (const spec of written) atomicWrite(spec, specs.get(spec).before);
+    throw error;
+  }
+  return written;
 }
 
 /**
@@ -270,18 +283,7 @@ function deferItem(options) {
     else rewireList(lines, entry, 'depends_on', item.id, rewires.get(entry.id));
   }
 
-  const written = [];
-  try {
-    for (const [spec, { after }] of specs) {
-      atomicWrite(spec, after);
-      written.push(spec);
-    }
-    writeState(file, lines);
-  } catch (error) {
-    for (const spec of written) atomicWrite(spec, specs.get(spec).before);
-    throw error;
-  }
-
+  const written = writeTogether(file, lines, specs);
   return {
     changed: true,
     item: item.id,
@@ -320,4 +322,4 @@ function deferredItems(stateFile, intentId) {
   return new Map();
 }
 
-module.exports = { NONE, deferItem, deferredItems };
+module.exports = { DEFERRABLE, NONE, deferItem, deferredItems, field, frontMatter, pathTo, setFields, writeTogether };

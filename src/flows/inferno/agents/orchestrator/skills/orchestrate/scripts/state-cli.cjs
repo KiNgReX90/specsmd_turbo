@@ -19,6 +19,7 @@ const USAGE = `INFERNO state.yaml single-writer
   node state-transition.cjs close-intent  --intent <id>
   node state-transition.cjs review-item --intent <id> --item <id> --verdict clean|fix|settled --files-hash <hex> --tier cheap|strong|escalate --commit <sha>
   node state-transition.cjs defer-item --intent <id> --item <id> --reason "<why>" [--rewire <item>=<new-dep>]...
+  node state-transition.cjs rewire-item --intent <id> --item <id> --depends-on <b,c|none> --reason "<why>"
   node state-transition.cjs defer-finding --intent <id> --entry <n> --to <file> --reason "<why>"
   node state-transition.cjs archive-intent [--intent <id>] [--sweep]
   node state-transition.cjs check [--intent <id>]
@@ -30,6 +31,7 @@ Options
   --proof <sha>   the integrated tree run.cjs integrate ran the checks on (complete-item)
   --rewire <a>=<b> give dependent a an edge on b in place of its edge on the deferred item, or
                   drop that edge with <a>=none; once per open dependent (defer-item)
+  --depends-on <b,c> every item it waits on from now, or none (rewire-item)
   --tree <dir>    the worktree a complete-item refusal prints into the call it names, or one more
                   tree check takes halt notes out of
   --config <file> the host config that call carries, so it runs on the caller's host
@@ -48,7 +50,9 @@ the intent instead of offering it. It refuses an intent a run holds; unclaim tha
 unblock-intent returns a blocked intent to pending and drops both fields.
 
 archive-intent moves completed intents into archive/state.yaml and archive/intents/, frees
-them from the remaining intents' depends_on_intents, and refuses anything not completed.
+them from the remaining intents' depends_on_intents, and refuses anything not completed. Each
+freed id stays under that intent's shipped_prerequisites, which only the wiring check reads. A
+"still named by" line is an open plan's path into the moved folder, for its next spec commit.
 --sweep adds every other completed intent except one another session is still shipping.
 complete-item refuses an item with no integration proof. run.cjs integrate --item <id> runs the
 checks on the committed tree and passes the sha they proved, so nothing is marked verified that
@@ -68,6 +72,12 @@ file only it owns, a completed one, and the last item not deferred. Every open i
 on it needs a --rewire, which changes the edge in the ledger and the spec front matter together;
 a Test Plan line that integrates with the deferred item is the planner's to repair, and plan-lint
 names it. The caller commits what it wrote.
+
+rewire-item gives one waiting item the edges a repair of the plan leaves it, on a claimed intent too:
+the whole list, in the ledger and the spec front matter together, with rewired_at and rewired_reason
+on the ledger item. It refuses an item that is closed, that a builder was dispatched on or that is
+reviewed, an id outside the intent, a deferred one and a cycle. The caller commits what it wrote,
+then runs plan-lint and frontier as after any repair.
 
 defer-finding moves one finding of the recorded intent review, numbered from 1 as its findings list
 them, into its deferred list with --to, a file in the intent folder that names the finding's file:line
@@ -103,7 +113,7 @@ function parseArgs(argv) {
 function main(argv, commands) {
   const {
     claimIntent, unclaimIntent, blockIntent, unblockIntent, completeItem, closeIntent,
-    archiveIntent, check, reviewItem, deferItem, deferFinding,
+    archiveIntent, check, reviewItem, deferItem, rewireItem, deferFinding,
   } = commands;
   const { command, options } = parseArgs(argv);
   caller(options);
@@ -211,6 +221,20 @@ function main(argv, commands) {
     return 0;
   }
 
+  if (command === 'rewire-item') {
+    for (const flag of ['intent', 'item', 'depends-on', 'reason']) {
+      if (!options[flag.replace('-', '_')]) throw new TransitionError(`rewire-item requires --${flag}`, 'BAD_ARGS');
+    }
+    const result = rewireItem(options);
+    const list = (ids) => ids.join(', ') || 'nothing';
+    if (options.json) process.stdout.write(`${JSON.stringify(result)}\n`);
+    else if (result.changed) {
+      process.stdout.write(`rewired ${result.item} at ${result.rewired_at}: it waited on ${list(result.from)} and waits on ` +
+        `${list(result.depends_on)} now: ${result.reason}\n  wrote ${[options.file, ...result.markdown].join(', ')}: commit them\n`);
+    } else process.stdout.write(`${result.item} ${result.note}. no change\n`);
+    return 0;
+  }
+
   if (command === 'defer-finding') {
     for (const flag of ['intent', 'entry', 'to', 'reason']) {
       if (!options[flag]) throw new TransitionError(`defer-finding requires --${flag}`, 'BAD_ARGS');
@@ -258,6 +282,7 @@ function main(argv, commands) {
       for (const entry of result.directories.filter((d) => d.result !== 'moved')) {
         process.stdout.write(`  directory for ${entry.intent}: ${entry.result}\n`);
       }
+      for (const entry of result.named) process.stdout.write(`  still named by ${entry.file}:${entry.line}\n`);
       if (result.skipped.length > 0) {
         process.stdout.write(`  left alone (still shipping): ${result.skipped.join(', ')}\n`);
       }

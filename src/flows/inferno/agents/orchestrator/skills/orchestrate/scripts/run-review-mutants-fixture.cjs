@@ -17,7 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { CONFIG, INTENT_TREE, git, repo, run, worktree, write } = require('./review-fixture.cjs');
+const { CONFIG, INTENT_TREE, git, nextReviewer, repo, run, worktree, write } = require('./review-fixture.cjs');
 
 const WRITER = path.join(__dirname, 'state-transition.cjs');
 const REVIEW = '.specs-inferno/intents/alpha/reviews/a-one.yaml';
@@ -89,7 +89,7 @@ const itemReview = (body, verdict = 'clean') => `item: a-one\nverdict: ${verdict
 const withMutants = (...entries) => itemReview(`mutants:\n${entries.join('')}`);
 
 const record = (fixture, args = [], tree = fixture.root) =>
-  run(fixture, ['review', '--item', 'a-one', '--tree', tree, '--reviewer', 'rev-1', ...args]);
+  run(fixture, ['review', '--item', 'a-one', '--tree', tree, '--reviewer', nextReviewer(tree), ...args]);
 
 /**
  * The intent worktree, its scan collected, in which a-one's first review `body` was recorded on a

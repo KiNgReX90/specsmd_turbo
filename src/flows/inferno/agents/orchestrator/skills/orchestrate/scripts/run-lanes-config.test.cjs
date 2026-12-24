@@ -119,26 +119,26 @@ test('select names a live lane job in its running line', { skip: !LINUX }, async
   assert.match(run(fixture, ['select']).out, new RegExp(`running alpha {2}windows lane pid ${child.pid} still running since`));
 });
 
-test('accept_check, stop, red_line and verdicts are optional strings, and a red_line that is no pattern is refused', (t) => {
-  for (const extra of ['    red_line: "("\n', '    accept_check: ""\n', '    stop: ""\n', '    verdicts: ""\n', '    verdicts: [a.json]\n']) {
+test('accept_check, stop, walks, red_line and verdicts are optional strings, and a red_line that is no pattern is refused', (t) => {
+  for (const extra of ['    red_line: "("\n', '    accept_check: ""\n', '    stop: ""\n', '    walks: ""\n', '    walks: [node walks.cjs]\n', '    verdicts: ""\n', '    verdicts: [a.json]\n']) {
     const body = `verification:\n${LANE('smoke')}${extra}`;
     assert.throws(() => lib.readConfig(configs(t, body)), (error) => {
       assert.equal(error.code, 'BAD_CONFIG');
-      assert.match(error.message, /accept_check and stop, each one shell command, red_line, a pattern, and verdicts, the path of the lane's verdicts file/);
+      assert.match(error.message, /accept_check and stop, each one shell command, red_line, a pattern, and verdicts, the path of the lane's verdicts file, and walks, one shell command that tells which cases the lane walks/);
       return true;
     }, body);
   }
-  const keys = '    accept_check: node scripts/lane-fold.mjs\n    stop: pkill -f lane-runner\n    red_line: "^FAIL \\\\d+"\n    verdicts: ../smoke-verdicts.json\n';
+  const keys = '    accept_check: node scripts/lane-fold.mjs\n    stop: pkill -f lane-runner\n    red_line: "^FAIL \\\\d+"\n    verdicts: ../smoke-verdicts.json\n    walks: node scripts/walks.cjs\n';
   const read = lib.readConfig(configs(t, `verification:\n${LANE('smoke')}${keys}${LANE('windows')}`));
   assert.deepEqual(read.verification.smoke, {
     command: 'npm run smoke', scope: ['src/**'], accept_check: 'node scripts/lane-fold.mjs', stop: 'pkill -f lane-runner', red_line: '^FAIL \\d+',
-    verdicts: '../smoke-verdicts.json',
+    verdicts: '../smoke-verdicts.json', walks: 'node scripts/walks.cjs',
   });
   const { configuredLanes } = require('./run-lane-config.cjs');
   assert.deepEqual(configuredLanes(read), [
     {
       name: 'smoke', command: 'npm run smoke', scope: ['src/**'], accept_check: 'node scripts/lane-fold.mjs', stop: 'pkill -f lane-runner', red_line: '^FAIL \\d+',
-      verdicts: '../smoke-verdicts.json',
+      verdicts: '../smoke-verdicts.json', walks: 'node scripts/walks.cjs',
     },
     { name: 'windows', command: 'npm run smoke', scope: ['src/**'] },
   ]);

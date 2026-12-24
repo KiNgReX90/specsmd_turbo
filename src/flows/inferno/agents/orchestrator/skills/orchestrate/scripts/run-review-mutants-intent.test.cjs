@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const {
   CAUGHT_ONE, INTENT_REVIEW, REVIEW, SURVIVES_TWO, mutantRepo, proposal, read, record, runs, withMutants,
 } = require("./run-review-mutants-fixture.cjs");
@@ -30,7 +30,7 @@ function intentTree() {
 function intentReview(fixture, tree, body) {
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 }
 
 /** Item a-one reviewed beside a sibling's uncommitted work, so both its proposals stay owed. */
@@ -93,7 +93,7 @@ test("the intent reviewer proposes for a criterion still without a mutant, and t
   assert.deepEqual(runs(fixture), []);
 
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${proposal("a-one:2", { line: 2, find: "a2 = 2", replace: "a2 = 8", expect: "checks/a2.expect" })}`);
-  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(recorded.code, 0, shown(recorded));
   assert.deepEqual(runs(fixture), ["checks/a2.expect"]);
 });
@@ -111,7 +111,7 @@ test("an intent proposal names <item>:<n> and a criterion without a mutant, or i
     ["a-one:1", /mutants proposes one for a-one:1, which has a mutant its item review caught/],
   ]) {
     write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${proposal(criterion)}`);
-    const result = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+    const result = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
     assert.equal(result.code, 2, shown(result));
     assert.match(result.err, pattern);
     assert.deepEqual(runs(fixture), []);

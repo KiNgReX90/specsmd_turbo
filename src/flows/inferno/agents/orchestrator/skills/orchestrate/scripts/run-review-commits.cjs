@@ -11,9 +11,26 @@
  *
  * A commit that names this item beside another hides whose work a file of it holds. It claims
  * nothing more, and the print says which files it left out.
+ *
+ * The review step and the landing read one set, `reviewClaims`: a landing that read the signed claims
+ * alone would pass an item whose review step owes the delta over its late commit in a sibling's file.
  */
 
 const lib = require('./run-lib.cjs');
+const { resolveBase } = require('./run-base.cjs');
+const { newestBase } = require('./run-intent-fold.cjs');
+const { dispatchClaims } = require('./run-review-span.cjs');
+
+/**
+ * Where the intent forked: the merge base with the newest base the tree knows (run-intent-fold.cjs). With none it
+ * refuses: a range from HEAD holds nothing, so the quality lens would never be owed and nobody would hear why.
+ */
+function forkPoint(tree, config, intent) {
+  const base = resolveBase(config, intent, tree);
+  const fork = lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true });
+  if (fork) return fork;
+  throw new lib.RunError(`no merge base between HEAD and ${base}, here or on origin, so the review has no range to read: fetch ${base}, then run the step again.`, 'NO_MERGE_BASE');
+}
 
 /** The commits from `from` to HEAD that name `id` in an `Item:` trailer, as git reads trailers: `{ sha, items, files }`. git names no file of a merge. */
 function commitsNaming(tree, id, from) {
@@ -34,6 +51,12 @@ function committedFiles(tree, id, from) {
     .filter((file) => files.has(file) && !lib.inLedger(file));
 }
 
+/** The files the review of an item reads beside its spec's: `committed`, those its own commits changed, and `claimed`, with what its signed dispatches claim. */
+function reviewClaims(tree, { intent, item, config }) {
+  const committed = committedFiles(tree, item.id, forkPoint(tree, config, intent));
+  return { committed, claimed: [...dispatchClaims(tree, intent.id, item.id), ...committed] };
+}
+
 /**
  * The line that names the commits since `from` that name `id` beside another item and changed a
  * file its reviewers are not sent, one not among `owned`, the item's files. None when there is none.
@@ -49,4 +72,4 @@ function mixedLine(tree, id, from, owned) {
     `which ${id} does not own. A commit under \`Item: ${id}\` alone sends them`];
 }
 
-module.exports = { committedFiles, mixedLine };
+module.exports = { committedFiles, forkPoint, mixedLine, reviewClaims };

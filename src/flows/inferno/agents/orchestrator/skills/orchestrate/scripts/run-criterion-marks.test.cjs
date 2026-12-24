@@ -36,7 +36,7 @@ test("a criterion marked with a gate command owes no mutant, and one the config 
     "FINDING a-one: acceptance criterion 2 is marked (gate: echo nothing), which the config's verification block does not hold: " +
       "name a command of verification.finalize or verification.integrate, verbatim or as its rest after verification.session.match, " +
       "or a lane the config sets as verification.<lane>; a one-time measurement goes to the brief, " +
-      "as a success criterion the intent review proves external with an evidence file",
+      "as a success criterion the intent review proves external with an evidence file, or its item criterion ends in (proof: external)",
   ]);
 });
 
@@ -234,7 +234,7 @@ const findings = (result) => result.out.split("\n").filter((line) => line.starts
 const unheld = (name) => `FINDING a-one: acceptance criterion 2 is marked (gate: ${name}), which the config's verification block does not hold: ` +
   "name a command of verification.finalize or verification.integrate, verbatim or as its rest after verification.session.match, " +
   "or a lane the config sets as verification.<lane>; a one-time measurement goes to the brief, " +
-  "as a success criterion the intent review proves external with an evidence file";
+  "as a success criterion the intent review proves external with an evidence file, or its item criterion ends in (proof: external)";
 
 test("under wrapped finalize commands the session's match reaches, the plan lint accepts a bare mark and a verbatim one", () => {
   const { fixture, tree } = planned();

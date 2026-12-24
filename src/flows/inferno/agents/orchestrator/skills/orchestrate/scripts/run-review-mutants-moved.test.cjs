@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const {
   A_EDITABLE, A_ONE, CAUGHT_ONE, INTENT_REVIEW, REVIEW, itemReview, itemSpec, mutantRepo, proposal, read, record, runs,
 } = require("./run-review-mutants-fixture.cjs");
@@ -66,7 +66,7 @@ function moveA(tree, line, expect, extra = {}) {
 function intentReview(fixture, tree, body) {
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 }
 
 test("an owed proposal whose line moved and changed no longer locks a clean intent review", () => {
@@ -83,7 +83,7 @@ test("an owed proposal whose line moved and changed no longer locks a clean inte
 
   const own = proposal("a-one:1", { file: "src/c.ts", find: "0 + 1", replace: "0 + 7" });
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${own}`);
-  const result = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const result = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 
   assert.equal(result.code, 0, shown(result));
   assert.match(result.out, /intent review clean, recorded/);

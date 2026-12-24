@@ -410,7 +410,7 @@ async function intentMutants(tree, context) {
   const gaps = (list) => (doc.verdict === 'clean' ? mutantGaps(proofs, list, pins, intentProofs) : []);
   const before = gaps(entries.filter((entry) => (entry.caught === 'yes' && stands(entry)) || due(entry)).map((entry) => ({ ...entry, caught: 'yes' })));
   if (before.length > 0) throw bad(rel, [...fallen, gapRefusal(before)].join('. '));
-  if (refused.length > 0) throw bad(rel, `${refused.join('; ')}. Correct each or leave it out: a record holds no item entry whose check is not green`);
+  if (refused.length > 0) throw bad(rel, `${refused.join('; ')}. Correct each or leave it out: a record holds no such entry whose check is not green`);
   refuseComments(tree, rel, proposals);
   checkTargets(tree, rel, proposals, context.configFile);
   if (entries.length === 0 && pins.length === 0 && own.length === (Array.isArray(doc.findings) ? doc.findings.length : 0)) return [];

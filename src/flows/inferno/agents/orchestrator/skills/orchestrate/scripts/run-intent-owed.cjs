@@ -9,7 +9,8 @@
  * base synced and the intent never touched (outsideHash); `["**"]` binds it to the files the
  * intent changed. The gate checks it after its fold, so it never proves a tree the reviewer did
  * not read, and green checks it before every merge, which is the one call both hosts and a hand
- * merge make.
+ * merge make. A fix review is owed again too once a file one of its findings names changed
+ * (`fixedFiles`), a spec or the brief as well, which neither hash holds.
  */
 
 const fs = require('fs');
@@ -28,9 +29,10 @@ const { reviewOutside } = require('./run-config-gates.cjs');
 const { caseWords } = require('./run-case-words.cjs');
 const { baseRefs, foldBound, isLedger, ownFiles } = require('./run-intent-fold.cjs');
 const { reviewPath, sentBack } = require('./run-review-file.cjs');
-const { previousReview } = require('./run-review-delta.cjs');
+const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { evidenceExists, openAfterShip } = require('./run-after-ship.cjs');
+const { walkProblem } = require('./run-criterion-proofs.cjs');
 
 const { RunError } = lib;
 
@@ -176,8 +178,20 @@ const baseHolds = (tree, config, review) => !review.base_commit || baseRefs(tree
 const changedLine = (review) => `the code changed since the review read it at ${(review.commit || 'an unknown commit').slice(0, 7)}`;
 
 /**
+ * The files the findings of the review `rel` name that changed since the commit it read, wherever they
+ * sit: the commit that fixes a spec or the brief alone moves no hash of the review, and the clean
+ * verdict after it has to read that commit. The review file itself is none, since its record changed it.
+ */
+function fixedFiles(tree, rel, review) {
+  const named = listedIn([{ findings: review.findings }]).filter((file) => file !== rel.split(path.sep).join('/'));
+  if (named.length === 0 || !review.commit) return [];
+  return lib.gitLines(tree, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', `${review.commit}..HEAD`, '--', ...named], { tolerate: true });
+}
+
+/**
  * The review as it holds for the tree: `owed` lists every reason it does not, empty when a
- * recorded review reads clean for the current content. A recorded file the review refuses now is
+ * recorded review reads clean for the current content, and `fixed` the files of fixedFiles for a fix
+ * review whose hashes hold. A recorded file the review refuses now is
  * `refused`: it goes back to its reviewer, and the record call is what runs next, never the call
  * that read it. A clean review whose only refusal is a criterion that owes a proof, on a tree
  * that moved since its record, as a fold that rewrote a mutated line or a pinned copy leaves it,
@@ -213,14 +227,17 @@ function intentReviewState(tree, config, intentId) {
     }
     return { rel, review: null, refused: Boolean(error.refused), owed: [...owed, sentBack(error, intentRecordCall(tree))] };
   }
+  let fixed = [];
   if (!reviewCurrent(tree, config, review)) {
     owed.push(treeCurrent(tree, config, review)
       ? `a Case-words line came after the commit the review read, ${(review.commit || 'an unknown commit').slice(0, 7)}`
       : changedLine(review));
   } else if (review.verdict !== 'clean') {
-    owed.push(proofOwed(tree, intentId, review, config) || 'the review says fix and its findings are not fixed');
+    fixed = fixedFiles(tree, rel, review);
+    if (fixed.length > 0) owed.push(`${fixed.join(', ')}, which a finding names, changed since the review read it at ${review.commit.slice(0, 7)}`);
+    else owed.push(proofOwed(tree, intentId, review, config) || 'the review says fix and its findings are not fixed');
   }
-  return { rel, review, owed };
+  return { rel, review, owed, fixed };
 }
 
 /**
@@ -262,7 +279,8 @@ function settledItems(tree, intentId, from) {
 
 /**
  * What a merge still owes beyond the command proofs: the review for this tree and the
- * evidence of every external criterion. `after` lists the after_ship entries whose path is
+ * evidence of every external criterion, held to the tree as it is where the entry names the commit
+ * it was taken on. `after` lists the after_ship entries whose path is
  * missing, which the merge does not wait for and the ship prints as owed (run-after-ship.cjs).
  * The smoke lane's proof joins this list when the flow gains one.
  */
@@ -274,12 +292,13 @@ function mergeOwed(tree, config, intentId) {
     owed.push('review');
     out.push(...state.owed.map((reason) => `intent review owed: ${reason}`));
   }
-  const missing = state.review
-    ? state.review.criteria.filter((entry) => entry.proof === 'external' && !evidenceExists(tree, intentId, entry.evidence))
-    : [];
+  // A walk taken on a named commit is asked again whether it still proves its criterion on the tree as it is.
+  const missing = (state.review ? state.review.criteria : []).filter((entry) => entry.proof === 'external')
+    .map((entry) => ({ ...entry, stale: walkProblem(tree, intentId, config, entry) }))
+    .filter((entry) => entry.stale || !evidenceExists(tree, intentId, entry.evidence));
   if (missing.length > 0) {
     owed.push('evidence');
-    out.push(...missing.map((entry) => `evidence owed: ${entry.evidence} for ${entry.criterion}`));
+    out.push(...missing.map((entry) => `evidence owed: ${entry.evidence} for ${entry.criterion}${entry.stale ? `: ${entry.stale}` : ''}`));
   }
   return { owed, out, after: state.review ? openAfterShip(tree, intentId, state.review.criteria) : [] };
 }

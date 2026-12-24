@@ -163,7 +163,17 @@ test('a path its dispatch claimed outside the ownership stops the clean record a
   const g = recorded(t);
   work(g, { 'b-new.cjs': 'module.exports = 1;\n' }, { accept: g.acceptedPast });
   assert.equal(verify(g).code, 2);
-  refusesLanding(g, 'b-new\\.cjs changed outside its ownership');
+  assert.deepEqual([owes(g).red, owes(g).what], [true, 'verify-item']);
+  assert.match(owes(g).why, /^b-new\.cjs changed outside its ownership, at /);
+  // Its review does not list the file, so the landing asks for the delta first, and a clean one does not record over the red.
+  const landing = integrate(g);
+  assert.equal(landing.code, 3, landing.out);
+  assert.match(landing.out, /\[ITEM_REVIEW_OWED\] .* a: b-new\.cjs changed since its review, which does not list it, run /);
+  assert.doesNotMatch(ledger(g), /status: completed/);
+  judged(g);
+  const refused = record(g);
+  assert.equal(refused.code, 2, refused.out);
+  assert.match(refused.out, /^verify-item red for a, so its clean review does not record: b-new\.cjs changed outside its ownership, at /m);
 });
 
 test('a red prove beside a guard skip is a red of the item, named before the skip', (t) => {

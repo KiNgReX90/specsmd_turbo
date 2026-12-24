@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const {
   A_EDITABLE, INTENT_REVIEW, REVIEW, itemSpec, mutantRepo, proposal, read, record, recordedByHand, runs, withMutants,
 } = require("./run-review-mutants-fixture.cjs");
@@ -54,7 +54,7 @@ function intentTree(body) {
 function intentReview(fixture, tree, body) {
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 }
 
 const intentDoc = (tree) => parseYaml(read(tree, INTENT_REVIEW));
@@ -103,7 +103,7 @@ test("a move is checked against the words of the criterion it names, and must mo
     [`${MOVE}  - from: a-one:2\n    criterion: a-one:1\n    says: a reads one\n`, /moved holds a-one:2 twice; move a mutant once/],
   ]) {
     write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${CARD}${entry}`);
-    const result = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+    const result = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
     assert.equal(result.code, 2, shown(result));
     assert.match(result.err, pattern);
     assert.deepEqual(runs(fixture), []);
@@ -141,13 +141,13 @@ test("an intent proposal or pin that repeats its criterion's words is held to th
     [`verdict: clean\n${pin}${MOVE}`, /pins entry 1 names criterion 2, and its says is how criterion 3 opens: name it 3/],
   ]) {
     write(tree, INTENT_REVIEW, body);
-    const result = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+    const result = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
     assert.equal(result.code, 2, shown(result));
     assert.match(result.err, pattern);
     assert.deepEqual(runs(fixture), []);
   }
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${CARD.replace("criterion: a-one:2\n", "criterion: a-one:2\n    says: The Gift card page\n")}${MOVE}`);
-  const right = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const right = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(right.code, 0, shown(right));
 });
 

@@ -328,6 +328,35 @@ test('a minor-only fix settles only on a proof that holds the prove of the corre
   assert.deepEqual(f.heads(), [at]);
 });
 
+test('a minor-only fix nobody corrected prints its finding again after a peer\'s commit, and asks for no proof and no prove', (t) => {
+  const f = built(t);
+  lensFiles(f, owedReview(f), 'fix', { severity: 'minor' });
+  assert.equal(record(f).code, 2);
+  f.write('a.cjs', 'module.exports = 5;\n');
+  f.git('commit', '-qam', 'a peer', '-m', 'Item: b');
+  const open = review(f);
+  assert.equal(open.code, 2, open.out);
+  assert.match(open.out, /^review a fix, read at \S+: no correction of its findings since$/m);
+  assert.match(open.out, /^FINDING /m);
+  assert.doesNotMatch(open.out, /settle owed|prove owed|verify-item owed|--no-prove/);
+});
+
+test('a clean record is refused for a warm reviewer, then for a range no dispatch printed, before the prove it owes is asked for', (t) => {
+  const f = built(t);
+  corrected(f);
+  assert.equal(cheap(f).code, 0);
+  const data = owedReview(f);
+  lensFiles(f, data, 'clean', { extra: 'read: 0000000..1111111\n' });
+  const warm = f.human('review', '--item', 'a', '--tree', f.root, '--reviewer', 'rev-round-1', '--quality-reviewer', 'rev-new');
+  assert.equal(warm.code, 2, warm.out);
+  assert.match(warm.out, /ERROR \[WARM_REVIEWER\] /);
+  const wrong = record(f);
+  assert.equal(wrong.code, 2, wrong.out);
+  assert.match(wrong.out, /read names "0000000\.\.1111111", and its dispatch printed /);
+  lensFiles(f, data, 'clean');
+  assert.match(record(f).out, /^prove owed for a before its clean record: /m);
+});
+
 test('a correction committed before its round is recorded leaves the record at the commit its reviewers read, and the delta of it owed', (t) => {
   const f = built(t);
   const at = head(f);

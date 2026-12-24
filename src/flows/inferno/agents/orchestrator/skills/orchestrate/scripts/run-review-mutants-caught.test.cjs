@@ -6,7 +6,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { git, run, write } = require('./review-fixture.cjs');
+const { git, nextReviewer, run, write } = require('./review-fixture.cjs');
 const {
   CAUGHT_ONE, INTENT_REVIEW, REVIEW, STRONG_TWO, SURVIVES_TWO, caughtTree, itemReview, mutantRepo, proposal, read, record, recordedByHand, runs,
   withMutants,
@@ -44,7 +44,7 @@ function corrected(expect) {
 function intentReview(fixture, tree, body, again = false) {
   if (!again) assert.equal(run(fixture, ['review', '--tree', tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ['review', '--tree', tree, '--reviewer', 'rev-2']);
+  return run(fixture, ['review', '--tree', tree, '--reviewer', nextReviewer(tree)]);
 }
 
 test("an item's delta review gives a caught mutant the renamed test: it runs, reads caught yes and keeps its first test as was", () => {
@@ -211,7 +211,7 @@ test("an item's delta record says that its caught check is red on the tree as it
     assert.equal(run(fixture, ['review', '--item', 'a-one', '--tree', tree]).code, 3);
     write(tree, REVIEW, itemReview(''));
     write(tree, REVIEW.replace('a-one', 'quality/a-one'), 'item: a-one\nverdict: clean\nfiles: [src/a.ts]\n');
-    return record(fixture, ['--quality-reviewer', 'rev-q'], tree);
+    return record(fixture, ['--quality-reviewer', `${nextReviewer(tree)}-q`], tree);
   };
   const first = delta();
   assert.equal(first.code, 0, shown(first));

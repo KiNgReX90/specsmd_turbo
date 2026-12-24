@@ -3,7 +3,7 @@ const test = require("node:test");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const {
   A_EDITABLE, A_ONE, CAUGHT_ONE, INTENT_REVIEW, REVIEW, STRONG_TWO, SURVIVES_TWO, itemReview, itemSpec, mutantRepo, proposal, read, record, runs,
   withMutants,
@@ -118,14 +118,14 @@ function delta(fixture, tree, body = "", two = undefined) {
   assert.equal(run(fixture, ["review", "--item", "a-one", "--tree", tree]).code, 3);
   write(tree, REVIEW, itemReview(body));
   write(tree, `${DIR}/reviews/quality/a-one.yaml`, "item: a-one\nverdict: clean\nfiles: [src/a.ts]\n");
-  return record(fixture, ["--quality-reviewer", "rev-q"], tree);
+  return record(fixture, ["--quality-reviewer", `${nextReviewer(tree)}-q`], tree);
 }
 
 /** Dispatch the intent review, write what its reviewer wrote, and record it. */
 function intentReview(fixture, tree, body) {
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 }
 
 const ownOne = (n, extra = {}) => proposal(`a-one:${n}`, { find: "const a =", replace: "const b =", expect: "checks/one.expect", ...extra });
@@ -146,7 +146,7 @@ test("a delta record writes each mutant and pin under the number its words open,
   const refused = intentReview(fixture, tree, "verdict: clean\n");
   assert.match(refused.err, new RegExp(`verdict clean while ${owes([2, X])[0]}\\. Propose`), shown(refused));
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${ownOne(2)}`);
-  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(recorded.code, 0, shown(recorded));
   assert.deepEqual(runs(fixture), ["checks/one.expect"]);
 });
@@ -278,7 +278,7 @@ test("a proposal still owed runs under the number its words open, once, and the 
   assert.deepEqual(runs(fixture), []);
   write(tree, INTENT_REVIEW, `verdict: fix\n${FINDING}mutants:\n${ownOne(2, { says: "the page shows the total" })}`);
 
-  assert.equal(run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]).code, 2);
+  assert.equal(run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]).code, 2);
   assert.deepEqual(runs(fixture).sort(), ["checks/a2.expect", "checks/one.expect", "checks/one.expect"]);
   assert.deepEqual(numbers(doc(tree, INTENT_REVIEW).mutants),
     [["a-one:1", "a reads one", "yes"], ["a-one:3", "a2 reads two", "yes"], ["a-one:2", "the page shows the total", "yes"]]);
@@ -320,7 +320,7 @@ test("a withdrawn mutant stays withdrawn when the spec moves its criterion", () 
   const proposed = intentReview(fixture, tree, `verdict: fix\n${FINDING}mutants:\n${STRONG_TWO.replace("criterion: 2\n    says: a2 reads two\n", "criterion: a-one:3\n")}`);
   assert.match(proposed.err, /mutants entry 1 is withdrawn: leave it out of mutants/, shown(proposed));
   write(tree, INTENT_REVIEW, `verdict: fix\n${FINDING}`);
-  const next = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const next = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 
   assert.equal(next.code, 2, shown(next));
   assert.deepEqual(runs(fixture), [], "it never runs again");
@@ -376,7 +376,7 @@ test("a deferred survivor stays deferred when the spec moves its criterion, and 
   assert.equal(refused.code, 2, shown(refused));
   assert.match(refused.err, new RegExp(`for criteria 2 "${X}" \\([^)]*\\)\\. Propose`), "criterion 3 is answered, the one at its old number is not");
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${ownOne(2)}`);
-  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const recorded = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(recorded.code, 0, shown(recorded));
   assert.deepEqual(runs(fixture), ["checks/one.expect"], "the deferred one never runs again");
 });

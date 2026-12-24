@@ -26,6 +26,7 @@
  * command with no green proof for the tree (`markGap`). The plan lint holds an open item's marks to
  * the config; this holds every mark that counts, a completed item's too, so a mark added to it later
  * in a commit of its intent's specs alone counts only when the gate, or integrate, runs what it names.
+ * Nor does a mark prove a count its command never runs (run-criterion-count.cjs).
  * A criterion struck in place, `~~<text>~~`, as when a later item removed what it asks for, is owed
  * like any other until its line ends in such a mark, and its owed line says so.
  *
@@ -54,6 +55,7 @@ const lib = require('./run-lib.cjs');
 const { pinProblem, testPaths } = require('./run-review-pins.cjs');
 const { acceptanceCriteria, gateMark, homes, lateMarks, lookedUnder, markGap, proofMark, unmarked, unread } = require('./run-criterion-marks.cjs');
 const { opened, renamed } = require('./run-criterion-says.cjs');
+const { countCheck, unrunCount } = require('./run-criterion-count.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 const { changedSince, locate } = require('./run-mutant-runs.cjs');
 
@@ -163,12 +165,16 @@ function placed(tree, intentId, itemId, spec) {
 
 /**
  * The 0-based indexes of the criteria whose mark, not late, counts for nothing on the tree, under `unheld`
- * or `unproven` (markGap), and with one unproven, `under`: the config its proof was looked for under.
+ * or `unproven` (markGap), and with one unproven, `under`: the config its proof was looked for under. A mark
+ * on a count its command never runs is under `uncounted`, the count by the index.
  */
 function markGaps(tree, criteria, late, configOf) {
-  const gaps = { unheld: [], unproven: [] };
+  const gaps = { unheld: [], unproven: [], uncounted: {} };
   criteria.forEach((text, index) => {
-    const gap = !late.includes(index) && gateMark(text) !== null ? markGap(tree, configOf(), gateMark(text)) : null;
+    if (late.includes(index) || gateMark(text) === null) return;
+    const count = unrunCount(text, configOf());
+    const gap = count ? null : markGap(tree, configOf(), gateMark(text));
+    if (count) gaps.uncounted[index] = count;
     if (gap) gaps[gap].push(index);
   });
   return gaps.unproven.length > 0 ? { ...gaps, under: lookedUnder(tree, configOf()) } : gaps;
@@ -253,11 +259,12 @@ const STRUCK = ' (struck: end its line with the gate mark of the command that ru
 const UNPROVEN = (name, call, under) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree under ${under}: ` +
   `run ${call} to prove it, or prove the criterion)`;
 const REWRITTEN = " (no item review read these words, so no mutant or pin of its item's review counts for it)";
+const UNCOUNTED = (name, count) => ` (its gate mark names ${name}, which never runs its count ${count}: propose ${countCheck(count)}, with check: true)`;
 
 /**
  * One line per item that still owes a caught mutant or a checked pin, naming the criteria it owes.
  * `intentPins` are the intent review's pins, which its record checked. A criterion with a gate
- * mark owes none, unless the item lists its index under `late`, `unheld` or `unproven`.
+ * mark owes none, unless the item lists its index under `late`, `unheld`, `unproven` or `uncounted`.
  * `intentProofs` are the intent review's entries for proof marks, each with its `problem`
  * (run-criterion-proofs.cjs held): one with none holds the marked criterion it names.
  */
@@ -271,7 +278,8 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
     const late = (index) => (item.late || []).includes(index);
     const unheld = (index) => (item.unheld || []).includes(index);
     const unproven = (index) => (item.unproven || []).includes(index);
-    const gated = (index) => gateMark(item.criteria[index]) !== null && !late(index) && !unheld(index) && !unproven(index);
+    const uncounted = (index) => (item.uncounted || {})[index];
+    const gated = (index) => gateMark(item.criteria[index]) !== null && !late(index) && !unheld(index) && !unproven(index) && !uncounted(index);
     const kind = (index) => proofMark(item.criteria[index]);
     const entries = (index) => (kind(index) === null || late(index) ? []
       : intentProofs.filter((entry) => entry.proof === kind(index) && names(entry, item, index, false)));
@@ -283,6 +291,7 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
     const why = (index) => {
       if (late(index)) return LATE(kind(index) === null ? 'gate' : 'proof');
       if (unheld(index)) return UNHELD(gateMark(item.criteria[index]));
+      if (uncounted(index)) return UNCOUNTED(gateMark(item.criteria[index]), uncounted(index));
       if (unproven(index)) return UNPROVEN(gateMark(item.criteria[index]), item.integrate, item.under);
       if (kind(index) !== null) return marked(index);
       const [missed] = unread(item.criteria[index]);

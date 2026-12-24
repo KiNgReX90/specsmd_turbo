@@ -9,7 +9,7 @@ const { FIRST_AND_THIRD, MARKED, SPEC, UNMARKED, aOne, intentReview, itemReviewe
 const lib = require("./run-lib.cjs");
 const { gapRefusal, itemProofs } = require("./run-mutant-coverage.cjs");
 const { mergeOwed } = require("./run-intent-owed.cjs");
-const { bound, held } = require("./run-criterion-proofs.cjs");
+const { bound, held, walkProblem } = require("./run-criterion-proofs.cjs");
 const { deferFinding } = require("./state-transition.cjs");
 const { parseYaml } = require("./run-yaml.cjs");
 const { dump } = require("./run-mutant-runs.cjs");
@@ -284,6 +284,39 @@ test("10. at on a code or test entry is refused, and an SC external entry withou
   const recorded = record(fixture, tree);
   assert.equal(recorded.code, 0, shown(recorded));
   assert.deepEqual(mergeOwed(tree, lib.readConfig(tree), "alpha").out, [`evidence owed: ${evidence} for SC-1`]);
+});
+
+test("10b. an external proof of a success criterion that names at is held to its check and to the files changed since, at the record and at the merge", () => {
+  const { fixture, tree } = planned(MARKED);
+  itemReviewed(fixture, tree);
+  const walk = evidenceAt(tree);
+  const sc = (where, at = walk.at) => reviewed(entry({ criterion: "SC-1 the checks are green", where, evidence: walk.rel, at }));
+  const green = `grep -q PASS ${walk.rel}`;
+
+  const red = intentReview(fixture, tree, sc(`grep -q FAIL ${walk.rel}`));
+  assert.equal(red.code, 2, shown(red));
+  assert.match(red.err, /criteria entry 1 \(SC-1 the checks are green\): its check is red on the tree as it is \(exit 1 -> \S+\.log\)\. Correct each or leave it out/);
+  write(tree, INTENT_REVIEW, sc(green));
+  const recorded = record(fixture, tree);
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.deepEqual(mergeOwed(tree, lib.readConfig(tree), "alpha").out, []);
+
+  write(tree, "docs/b.md", "the intent changed this after the walk\n");
+  git(tree, ["commit", "-qam", "a change after the walk"]);
+  const older = `docs/b.md changed since ${walk.at.slice(0, 7)}, so its evidence is of an older build: take it again on the tree as it is`;
+  const merge = mergeOwed(tree, lib.readConfig(tree), "alpha");
+  assert.ok(merge.owed.includes("evidence"));
+  assert.ok(merge.out.includes(`evidence owed: ${walk.rel} for SC-1 the checks are green: ${older}`), merge.out.join("\n"));
+  const free = { criterion: "the checks are green", proof: "external", where: green, evidence: walk.rel, at: walk.at };
+  assert.equal(walkProblem(tree, "alpha", lib.readConfig(tree), free), null, "an entry that names no criterion of the brief reads as before");
+  const refused = intentReview(fixture, tree, sc(green));
+  assert.equal(refused.code, 2, shown(refused));
+  assert.ok(refused.err.includes(`criteria entry 1 (SC-1 the checks are green): ${older}. Correct each or leave it out`), shown(refused));
+
+  write(tree, INTENT_REVIEW, sc("a person reads the walk", null));
+  const reading = record(fixture, tree);
+  assert.equal(reading.code, 0, `an entry with no at names no commit to hold it to: ${shown(reading)}`);
+  assert.deepEqual(mergeOwed(tree, lib.readConfig(tree), "alpha").out, []);
 });
 
 test("11. review.external of a wrong shape is BAD_CONFIG, and a --config file inherits it", () => {

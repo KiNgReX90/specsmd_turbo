@@ -3,7 +3,7 @@ const test = require("node:test");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-const { INTENT_TREE, git, run, worktree, write } = require("./review-fixture.cjs");
+const { INTENT_TREE, git, nextReviewer, run, worktree, write } = require("./review-fixture.cjs");
 const {
   A_EDITABLE, A_ONE, CAUGHT_ONE, INTENT_REVIEW, REVIEW, SURVIVES_TWO, itemSpec, mutantRepo, proposal, read, record, runs, withMutants,
 } = require("./run-review-mutants-fixture.cjs");
@@ -32,7 +32,7 @@ function intentTree() {
 function intentReview(fixture, tree, body) {
   assert.equal(run(fixture, ["review", "--tree", tree]).code, 3);
   write(tree, INTENT_REVIEW, body);
-  return run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  return run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
 }
 
 /** Item a-one reviewed beside a sibling's uncommitted work, so its proposals stay owed. */
@@ -72,12 +72,12 @@ test("a withdrawn owed proposal whose line a later commit moved to another file 
   assert.deepEqual(runs(fixture), []);
 
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${proposal("a-one:1")}${withdrawn}`);
-  const doubled = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const doubled = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(doubled.code, 2, shown(doubled));
   assert.match(doubled.err, /mutants entry 1 is withdrawn: leave it out of mutants/);
 
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${proposal("a-one:1", { file: "src/c.ts", replace: "a = 9" })}${withdrawn}`);
-  const clean = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const clean = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(clean.code, 0, shown(clean));
   assert.deepEqual(runs(fixture), ["checks/a2.expect", "checks/one.expect"]);
   const kept = read(tree, INTENT_REVIEW);
@@ -159,7 +159,7 @@ test("a deferral that leaves a criterion without a proof keeps the review fix, n
   assert.doesNotMatch(dispatched.out + dispatched.err, /send this back|send each item its findings/);
 
   write(tree, INTENT_REVIEW, `verdict: clean\nmutants:\n${CAUGHT_TWO}`);
-  const clean = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
+  const clean = run(fixture, ["review", "--tree", tree, "--reviewer", nextReviewer(tree)]);
   assert.equal(clean.code, 0, shown(clean));
   assert.deepEqual(runs(fixture), ["checks/a2.expect"]);
   assert.match(read(tree, INTENT_REVIEW), /^verdict: clean\n[\s\S]*^deferred:\n {2}- criterion: a-one:1\n/m);

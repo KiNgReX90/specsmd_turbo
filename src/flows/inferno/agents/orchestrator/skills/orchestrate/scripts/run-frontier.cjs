@@ -16,6 +16,7 @@ const ownership = require('./run-ownership.cjs');
 const writes = require('./run-writes.cjs');
 const probes = require('./run-probes.cjs');
 const { wiringErrors } = require('./run-wiring.cjs');
+const { prerequisiteManifests } = require('./run-prerequisites.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = require('./state-review.cjs');
 // The tier and the ladder live with the review that moves an item up it, so frontier and
@@ -156,7 +157,10 @@ function frontier(intentId, options) {
   if (planFindings.length > 0) return { exit: 2, payload: { ok: false, errors: planFindings }, out: planFindings };
 
   const errors = contractErrors(tree, intent, items);
-  if (errors.length === 0) errors.push(...wiringErrors(tree, intent.id, items, [...items, ...completedManifests(tree, intent)], config));
+  if (errors.length === 0) {
+    const landed = [...completedManifests(tree, intent), ...prerequisiteManifests(tree, ledger, intent)];
+    errors.push(...wiringErrors(tree, intent.id, items, [...items, ...landed], config));
+  }
   if (errors.length > 0) {
     return { exit: 2, payload: { ok: false, errors }, out: errors.map((error) => `INVALID ${error}`) };
   }
