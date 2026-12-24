@@ -23,7 +23,7 @@ Complete this phase before claiming anything.
 
 1. Confirm state exists. If it does not, tell the user to plan with `$specsmd-inferno-planner` and stop.
 2. Read state and scan all work-item specs with `rg --files .specs-inferno/intents`.
-3. In the same batch run `run.cjs select --config .specs-inferno/config.codex.yaml`: it prints the claimable intents, the blocked ones with their unmet prerequisites, and the running, parked and recoverable ones.
+3. In the same batch run `run.cjs select --config .specs-inferno/config.codex.yaml`: it prints the claimable intents, the blocked ones with their unmet prerequisites, and the running, busy, parked and recoverable ones.
 4. Report intent-level dependency cycles. Run the teardown each `leftover` line prints before the menu. The scripts print their own refusals; report one, never work around it.
 5. A user-named intent passes the same prerequisite gate; naming it never bypasses dependencies.
 6. For a named `in_progress` intent, a live process or a branch advancing since this session began is running elsewhere, a stale branch or worktree without a process is recoverable, and a stale claim with neither can be reclaimed.

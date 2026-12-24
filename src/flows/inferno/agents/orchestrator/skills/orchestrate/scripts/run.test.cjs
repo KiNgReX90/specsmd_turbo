@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { CONFIG, ITEMS, STATE, git, item, lines, opened, repo, run, write } = require("./run-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -61,10 +61,14 @@ test("select reports a claimed intent with no branch as a recovery candidate", (
 
 test("select keeps a claimed intent off the recovery list while its worktree is being edited", () => {
   const fixture = repo();
-  const { tree } = opened(fixture);
+  const { tree, branch } = opened(fixture);
   write(tree, "src/a.ts", "export const a = 2;\n");
+  // The session that opened the tree is this test, alive; a tree moved here from another machine has none on record.
+  fs.rmSync(path.join(cacheOf(fixture, branch), "owner.json"), { force: true });
   const result = JSON.parse(run(fixture, ["select", "--json"]).out);
   assert.deepEqual(result.recovery.map((entry) => entry.id), ["gamma"]);
+  assert.deepEqual(result.busy, [{ id: "alpha", tree, reason: "last work 0 min ago, inside the 60 min recovery window" }]);
+  assert.match(run(fixture, ["select"]).out, /^busy alpha {2}last work \d+ min ago, inside the 60 min recovery window$/m);
 });
 
 test("select recovers a claimed intent whose worktree has been idle past the window once its session is gone", () => {
@@ -154,6 +158,75 @@ test("select reports an intent as running while a detached gate is alive for it,
   await new Promise((resolve) => child.on("exit", resolve));
   const after = JSON.parse(run(fixture, ["select", "--json"]).out);
   assert.ok(after.recovery.some((entry) => entry.id === "alpha"), "with the gate gone the idle tree is recoverable again");
+});
+
+/** Alpha claimed, its worktree idle past the window, and no owner on record. */
+function abandoned() {
+  const fixture = repo();
+  const { tree, branch } = opened(fixture);
+  idled(tree);
+  fs.rmSync(path.join(cacheOf(fixture, branch), "owner.json"), { force: true });
+  return { fixture, tree };
+}
+
+/** The list of a select answer that holds alpha. */
+const listOf = (result) => ["claimable", "blocked", "parked", "running", "busy", "recovery"]
+  .find((list) => result[list].some((entry) => entry.id === "alpha"));
+
+/**
+ * `select --json` as a shell started in the tree runs it, beside another process that shell
+ * started there. `argv0` names the shell: `claude` makes it a session. The shell is handed to
+ * init first, so no session of the machine this suite runs on stands above it.
+ */
+async function askedInside({ fixture, tree }, argv0) {
+  const out = path.join(fixture.dir, `${argv0}.json`);
+  const ask = `sleep 30 & "${process.execPath}" "${path.join(__dirname, "run.cjs")}" select --json > "${out}.part"; kill $!; mv "${out}.part" "${out}"`;
+  spawnSync("bash", ["-c", 'exec -a "$1" bash -c "$2" > /dev/null 2>&1 &', "start", argv0, ask], {
+    cwd: tree, stdio: "ignore", env: { ...process.env, XDG_CACHE_HOME: fixture.cache },
+  });
+  for (let waited = 0; !fs.existsSync(out) && waited < 60000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+  return JSON.parse(fs.readFileSync(out, "utf8"));
+}
+
+test("select asked from inside an idle worktree still offers it for recovery", () => {
+  const { fixture, tree } = abandoned();
+  const shell = spawnSync("sh", ["-c", `"${process.execPath}" "${path.join(__dirname, "run.cjs")}" select --json; true`], {
+    cwd: tree, encoding: "utf8", env: { ...process.env, XDG_CACHE_HOME: fixture.cache },
+  });
+  assert.equal(listOf(JSON.parse(shell.stdout)), "recovery");
+});
+
+test("select leaves out every process of the session that asks, and without a session only its own line of parents", { skip: !LINUX }, async () => {
+  const idle = abandoned();
+  assert.equal(listOf(await askedInside(idle, "claude")), "recovery", "the session's own shell and its background command are no one else's work");
+  const alone = await askedInside(idle, "bash");
+  assert.equal(listOf(alone), "busy", "with no session above it, the process beside the asking shell counts");
+  assert.match(alone.busy[0].reason, /^process \d+ in the worktree$/, "the asking shell and its select do not count");
+});
+
+test("select lists an idle worktree as busy while another process sits in it", { skip: !LINUX }, () => {
+  const { fixture, tree } = abandoned();
+  // The shell ends at once, so its sleep is handed to init and is no child of whoever runs this.
+  const pid = Number(spawnSync("sh", ["-c", "sleep 60 > /dev/null 2>&1 & echo $!"], { cwd: tree, encoding: "utf8" }).stdout);
+  try {
+    const result = JSON.parse(run(fixture, ["select", "--json"]).out);
+    assert.equal(listOf(result), "busy");
+    assert.deepEqual(result.busy, [{ id: "alpha", tree, reason: `process ${pid} in the worktree` }]);
+  } finally {
+    process.kill(pid, "SIGKILL");
+  }
+});
+
+test("select prints what a session acts on before what the line cap may cut", () => {
+  const waiting = Array.from({ length: 12 }, (_, at) => `  - id: ready-${at}\n    title: "Ready"\n    status: pending
+  - id: held-${at}\n    title: "Held"\n    status: pending\n    depends_on_intents: [nobody]
+  - id: parked-${at}\n    title: "Parked"\n    status: blocked\n    blocked_reason: "waits"
+`).join("");
+  const dead = ["one", "two", "three"].map((id) => `  - id: dead-${id}\n    title: "Dead"\n    status: in_progress\n`).join("");
+  const out = lines(run(repo({ state: `intents:\n${waiting}${dead}`, items: {} }), ["select"]).out);
+  assert.equal(out.length, 30);
+  assert.deepEqual(out.slice(0, 4).map((line) => line.split("  ")[0]), ["recover dead-one", "recover dead-two", "recover dead-three", "claimable"]);
+  assert.match(out[29], /^\.\.\. \d+ more lines$/);
 });
 
 test("a tree-bound step stamps the session running it as the tree's owner", { skip: !LINUX }, () => {
