@@ -31,6 +31,9 @@ const logLines = (h) => logFiles(h).flatMap((file) => fs.readFileSync(path.join(
 test('a builder dispatch over a printed review that no record holds is refused, and the record lifts it', () => {
   const h = host();
   assert.equal(logged(h).code, 0, 'no review printed yet');
+  // The first review reads from the item's own start, so its builder changes a source file: that owes the quality lens.
+  write(h.tree, 'src/a.ts', 'export const a = 3;\n');
+  git(h.tree, ['commit', '-qam', 'the builder of a-one']);
   round(h, contractFix('major'));
   const refused = logged(h);
   assert.equal(refused.code, 2, shown(refused));
