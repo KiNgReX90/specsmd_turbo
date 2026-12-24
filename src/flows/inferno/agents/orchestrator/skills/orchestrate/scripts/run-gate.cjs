@@ -238,8 +238,6 @@ function gateNow(options) {
 // A queued detach exits 4 too, and its `--wait` starts the gate once the ticket is at the head.
 // ---------------------------------------------------------------------------
 
-const QUEUE_POLL_MS = 5000;
-
 const queuedLine = (ahead) => `queued behind ${ahead[0]} (${ahead.length} ahead); nothing folded`;
 
 function queued(tree, ahead, out, next) {
@@ -330,7 +328,7 @@ function slotWait(tree, options, deadline) {
   for (; turn.ticket && turn.ahead.length > 0; turn = slot.standing(tree)) {
     out.push(...turn.out);
     if (Date.now() >= deadline) return { result: queued(tree, turn.ahead, out, `call ${gateWaitCall(tree)} again`) };
-    jobs.sleepSync(Math.min(QUEUE_POLL_MS, Math.max(1, deadline - Date.now())));
+    jobs.sleepSync(Math.min(jobs.QUEUE_POLL_MS, Math.max(1, deadline - Date.now())));
   }
   out.push(...turn.out);
   if (!turn.ticket) return { lead: out };

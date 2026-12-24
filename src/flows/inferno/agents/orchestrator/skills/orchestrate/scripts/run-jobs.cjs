@@ -16,6 +16,9 @@ const processes = require('./run-processes.cjs');
 const { LANES } = require('./run-lane-config.cjs');
 const { RUNNER, RUNNER_PATH, gateStartCall } = require('./run-call.cjs');
 
+/** How often a wait that may last looks again: one queued behind another ticket, and a gate --wait past its first seconds. */
+const QUEUE_POLL_MS = 5000;
+
 /** The gate's files, or a lane's when `lane` names one; `run` is where a running lane names its own log. */
 function jobPaths(tree, lane) {
   const dir = stateDir(tree);
@@ -99,4 +102,4 @@ function detach(tree, args, paths, fields) {
   return job;
 }
 
-module.exports = { alive, detach, everyJob, jobPaths, readJson, refuseOtherTree, sleepSync };
+module.exports = { QUEUE_POLL_MS, alive, detach, everyJob, jobPaths, readJson, refuseOtherTree, sleepSync };
