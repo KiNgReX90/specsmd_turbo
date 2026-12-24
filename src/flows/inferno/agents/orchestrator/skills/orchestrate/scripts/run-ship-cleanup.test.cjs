@@ -172,3 +172,51 @@ test("a --config file inherits ship_cleanup, and a blank or non-string value is 
     );
   }
 });
+
+/** The folder of a plan's cross-check, as a round on record leaves it. */
+function planned(fixture, intent = "alpha") {
+  const folder = path.join(fixture.cache, "specsmd-inferno", path.basename(fixture.root), ".plans", intent);
+  write(folder, "plan-rounds.json", `${JSON.stringify({ intent, rounds: [{ round: 1, findings: [] }] })}\n`);
+  return folder;
+}
+
+test("a ship clears the cross-check rounds of its completed intent, without ship_cleanup too, and of no other", () => {
+  const fixture = repo();
+  const { tree } = gated(fixture, {});
+  const [own, other] = [planned(fixture), planned(fixture, "beta")];
+  const result = run(fixture, ["ship", "alpha", "--tree", tree]);
+
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.equal(fs.existsSync(own), false, "the shipped plan is never checked again");
+  assert.equal(fs.existsSync(other), true);
+});
+
+test("a teardown clears the rounds of an intent the ledger dropped or completed, and keeps those of one given back as pending", () => {
+  for (const [status, kept] of [[null, false], ["completed", false], ["pending", true]]) {
+    const fixture = repo();
+    const { tree, branch } = closed(fixture);
+    const folder = planned(fixture);
+    git(fixture.root, ["merge", "-q", "--no-ff", "-m", `Merge branch '${branch}'`, branch]);
+    if (status) {
+      const state = path.join(fixture.root, ".specs-inferno/state.yaml");
+      write(fixture.root, ".specs-inferno/state.yaml", `${fs.readFileSync(state, "utf8").trimEnd()}\n  - id: alpha\n    title: "Alpha"\n    status: ${status}\n    work_items: []\n`);
+      git(fixture.root, ["commit", "-qam", "the ledger holds alpha again"]);
+    }
+    git(fixture.root, ["push", "-q", "origin", "main"]);
+    const result = run(fixture, ["teardown", "--tree", tree]);
+
+    assert.equal(result.code, 0, result.out + result.err);
+    assert.equal(fs.existsSync(folder), kept, String(status));
+  }
+});
+
+test("a teardown of a branch that is no intent's clears no plan and still ends clean", () => {
+  const fixture = repo();
+  const folder = planned(fixture, "beta");
+  const tree = path.join(fixture.dir, "side");
+  git(fixture.root, ["worktree", "add", "-q", "-b", "fix/side", tree]);
+  const result = run(fixture, ["teardown", "--tree", tree]);
+
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.equal(fs.existsSync(folder), true);
+});

@@ -15,6 +15,9 @@
  * left out, and the hash alone names the folder. No branch maps there, since a ref's path component
  * never starts with a dot. A tree reached through a symlink is the tree it points to; a tree that
  * is moved gets a new folder, and one that leaves its branch or checks one out changes folder with it.
+ *
+ * A plan's cross-check belongs to no tree: it is checked on the base and repaired in its intent's own
+ * tree, so its folder is named by the intent alone, `<cache>/.plans/<intent>/`, in every tree.
  */
 
 const crypto = require('crypto');
@@ -23,6 +26,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 
 const DETACHED = '.detached';
+const PLANS = '.plans';
 
 /**
  * The real path of the top level of the tree `dir` is in, which git prints with every symlink
@@ -61,7 +65,13 @@ function place(tree) {
 /** The folder of the tree's run records. */
 const stateDir = (tree) => place(tree).dir;
 
+/**
+ * The folder of a plan's cross-check, one per intent whatever tree or branch the call runs in. Its
+ * rounds and its gaps file stand beside it, so its parent folder holds all there is of a plan.
+ */
+const planDir = (tree, intent) => path.join(lib.cacheDir(tree), PLANS, intent, 'plan');
+
 /** The merge slot holder a tree takes, renews and releases by default: its branch, or its detached folder's name. */
 const holderOf = (tree) => place(tree).holder;
 
-module.exports = { branchDir, holderOf, sameTree, stateDir };
+module.exports = { branchDir, holderOf, planDir, sameTree, stateDir };

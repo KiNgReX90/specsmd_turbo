@@ -48,6 +48,7 @@ const { linkedTree, loadOwnership, stopOwnedProcesses } = require('./run-process
 const gates = require('./run-config-gates.cjs');
 const { asideLines } = require('./run-review-aside.cjs');
 const { owedLine } = require('./run-after-ship.cjs');
+const { clearPlan } = require('./run-scan-rounds.cjs');
 const { removeCopies } = require('./run-review-copy.cjs');
 
 const { mergeSlot } = gates;
@@ -193,6 +194,7 @@ function removeWorktree(primary, tree, branch, out, left, options, command) {
   left.shift();
   lib.git(primary, ['branch', '-d', branch]);
   left.shift();
+  if (intentOf(branch)) clearPlan(primary, intentOf(branch));
   if (!command) {
     const folder = branchDir(primary, branch);
     if (fs.existsSync(folder)) out.push(`left ${folder}: set verification.ship_cleanup to remove it`);

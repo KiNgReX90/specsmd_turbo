@@ -22,7 +22,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { stateDir } = require('./run-state-dir.cjs');
+const { planDir, stateDir } = require('./run-state-dir.cjs');
 const gate = require('./run-gate.cjs');
 const { resolveBase, unmetPrerequisites } = require('./run-intents.cjs');
 const { hostActor } = require('./run-review.cjs');
@@ -267,7 +267,7 @@ function scan(options) {
     };
   }
   const root = scanRoot(tree);
-  const dir = options.item ? path.join(root, `item-${options.item}`) : options.plan ? path.join(root, `plan-${intent}`) : root;
+  const dir = options.item ? path.join(root, `item-${options.item}`) : options.plan ? planDir(tree, intent) : root;
   const { agent, model } = hostActor('scanner', config);
   const context = { intent, config, options, ids, dir, agent, model, maxLines: MAX_LINES };
   if (!options.plan && !options.item && !owed.scanOwed(tree, intent)) {
