@@ -91,6 +91,7 @@ test('the reviewer answers an entry that ran without a verdict, and only that on
   assert.match(answered.out, /mutants: 1 ran, 1 caught/);
   assert.deepEqual(caughtIn(tree), ['yes', 'yes']);
   assert.deepEqual([...new Set(runs(fixture))], ['checks/one.expect'], 'criterion 2 ran nothing');
+  assert.doesNotMatch(read(tree, REVIEW), /^ +was: /m, 'an answer replaces the entry, whose broken test is no first test');
 });
 
 test('a criterion that holds a caught mutant beside one without a verdict takes no new one', () => {

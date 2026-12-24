@@ -13,8 +13,9 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { foldReader, foldedAlone } = require('./run-fold.cjs');
-const { grantedPaths } = require('./run-grant.cjs');
-const { ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
+const { grantedPaths, inherited } = require('./run-grant.cjs');
+const { changedSinceAccept, outsideLines } = require('./run-outside.cjs');
+const { claimedBeyond, ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
 const { integratedBefore, siblingCommits, siblingLines } = require('./run-sibling.cjs');
 
 const { RunError } = lib;
@@ -31,6 +32,13 @@ function openDispatches(tree, own) {
     .filter((entry) => entry.phase !== 'accepted' && !own.ids.has(entry.dispatchId))
     .filter((entry) => startsFrom(tree, own.before.head_sha, entry.beforeSnapshot.head_sha));
 }
+
+/**
+ * Whether the builder of the open `record` may explain one of the changes in `flagged`, which no
+ * dispatch claims: the path changed while that builder ran, or its frozen ownership covers it.
+ */
+const mayExplain = (tree, record, flagged) => [...flagged].some(([file, changes]) =>
+  changes.some((change) => change.ran.includes(record.dispatchId)) || lib.ownedBy(file, record.assignment.ownership.editable, tree));
 
 /** The wait for an open dispatch, the one refusal verify-item gives while that builder runs. */
 function stillOpen(record) {
@@ -58,9 +66,10 @@ function newlyHidden(tree, before, now) {
 }
 
 /**
- * The item's claimed paths outside its ownership, and the changes since its first baseline that
- * no dispatch claims (run-peers.cjs), as `unreported` when owned by the spec and the record and
- * as `outside` otherwise; `unclaimed` lists those changes alone. A change a fold of `options.base`
+ * The history `own` of the accepted `record` read against the tree as `snapshot` holds it: its
+ * claimed paths outside its ownership, and the changes since its first baseline that no dispatch
+ * claims (run-peers.cjs), as `unreported` when owned by the spec and the record and
+ * as `outside` otherwise; `flagged` holds those changes alone, by path. A change a fold of `options.base`
  * made is the base's. Any other commit since the baseline, a sibling's landing or a
  * builder's own, counts like an uncommitted change, at a path a fold changed too. `options.open`
  * are the records still running beside the item, each claiming what its frozen ownership covers.
@@ -68,10 +77,38 @@ function newlyHidden(tree, before, now) {
  * it. Accepted bytes a sibling's commits changed since (run-sibling.cjs) are that sibling's,
  * `siblings` names those commits, and the sibling's run after the accept is no overlap at that
  * path. Nor is a run integrated before the item took the path (`integratedBefore` there).
+ * `between` are the changes nobody claims between two of the item's attempts, which are no work of
+ * the item, and `peers` the accepted records it was read against.
  */
+function readHistory(tree, record, own, specEditable, snapshot, options) {
+  const editable = [...specEditable, ...inherited([record]).map((entry) => entry.path)];
+  const siblings = [];
+  const moved = [];
+  for (const file of own.claimed) {
+    if (!dispatch.same(snapshot, record.acceptedSnapshot, file) && !foldedAlone(tree, options.base, record.acceptedSnapshot, snapshot, file)) {
+      const theirs = siblingCommits(tree, record, file, options.base);
+      if (theirs) siblings.push(...theirs);
+      else moved.push(file);
+    }
+  }
+  if (moved.length > 0) throw changedSinceAccept(tree, own, moved);
+  const after = (run, file) => run.start > record.acceptedSnapshot.seq &&
+    siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)));
+  const excused = (run, file) => after(run, file) || integratedBefore(tree, own, run, file);
+  const folded = foldReader(tree, options.base);
+  const peers = options.peers || dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
+  const { flagged, between } = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], excused);
+  const beyond = claimedBeyond(tree, own);
+  const outside = own.claimed.filter((file) => beyond.includes(file) || !lib.ownedBy(file, editable, tree));
+  const held = (file) => own.members.some((member) => lib.ownedBy(file, member.assignment.ownership.editable, tree));
+  const unreported = [];
+  for (const file of flagged.keys()) (lib.ownedBy(file, editable, tree) && held(file) ? unreported : outside).push(file);
+  return { outside: [...new Set(outside)].sort(), unreported: unreported.sort(), flagged, between: [...between].sort(), siblings, peers };
+}
+
+/** An item's accepted record read by `readHistory` against the tree now, with what clears each path outside it as `lines` (run-outside.cjs). */
 function verifyDispatch(tree, record, specEditable, options = {}) {
   dispatch.validateDispatch(tree, record);
-  const editable = [...specEditable, ...grantedPaths(record)];
   const own = dispatch.effective(tree, record);
   for (const entry of own.members.filter((member) => member.phase === 'accepted')) {
     const patch = dispatch.snapshotDelta(entry.beforeSnapshot, entry.acceptedSnapshot);
@@ -84,36 +121,15 @@ function verifyDispatch(tree, record, specEditable, options = {}) {
     throw refuse(`${dispatch.excludeFile(tree)} hides ${hidden.slice(0, 5).join(', ')}, new or changed since the dispatch baseline: ` +
       'make it visible to git, then verify again');
   }
-  const siblings = [];
-  for (const file of own.claimed) {
-    if (!dispatch.same(snapshot, record.acceptedSnapshot, file) && !foldedAlone(tree, options.base, record.acceptedSnapshot, snapshot, file)) {
-      const theirs = siblingCommits(tree, record, file, options.base);
-      if (!theirs) {
-        throw refuse(`accepted dispatch bytes changed at ${file}: run dispatch-log before a correction resumes the builder, ` +
-          'then accept-dispatch its result');
-      }
-      siblings.push(...theirs);
-    }
-  }
-  const after = (run, file) => run.start > record.acceptedSnapshot.seq &&
-    siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)));
-  const excused = (run, file) => after(run, file) || integratedBefore(tree, own, run, file);
-  const folded = foldReader(tree, options.base);
-  const peers = options.peers || dispatch.currentRecords(tree).filter((entry) => entry.phase === 'accepted');
-  const flagged = unexplainedChanges(tree, own, editable, peers, snapshot, folded, options.open || [], excused);
-  const owned = (file) => lib.ownedBy(file, editable, tree) && lib.ownedBy(file, record.assignment.ownership.editable, tree);
-  const outside = own.claimed.filter((file) => !owned(file));
-  const unreported = [];
-  for (const file of flagged) (owned(file) ? unreported : outside).push(file);
+  const read = readHistory(tree, record, own, specEditable, snapshot, options);
   return {
     since: own.before.head_sha,
+    seq: own.before.seq,
     head_sha: record.acceptedSnapshot.head_sha,
     dispatch_id: record.dispatchId,
     changed: own.claimed,
-    outside: [...new Set(outside)].sort(),
-    unreported: unreported.sort(),
-    unclaimed: [...flagged].sort(),
-    siblings,
+    ...read,
+    lines: outsideLines(tree, own, read.outside, read.flagged, { peers: read.peers, open: options.open || [], now: snapshot }),
   };
 }
 
@@ -180,7 +196,7 @@ function recordFor(tree, entry, options) {
  * instead when an item predates signed records. The ledger is the single writer's and never a
  * builder's, so it is never outside. An open dispatch whose frozen ownership overlaps the item's
  * frozen or spec ownership is waited for. A disjoint one runs beside it, and is waited for only
- * when a change no dispatch claims remains, which may be that builder's escape.
+ * when it may explain a change no dispatch claims. Any other such change is judged now.
  */
 function attribute(tree, items, options) {
   if (options.dispatch_id && items.length > 1) {
@@ -209,14 +225,19 @@ function attribute(tree, items, options) {
     const overlapping = open.find((entry) => ownershipOverlaps(entry.assignment.ownership.editable, frozen, tree));
     if (overlapping) throw stillOpen(overlapping);
     const result = verifyDispatch(tree, record, editable, { peers, base: options.base, open });
-    if (open.length > 0 && result.unclaimed.some((file) => !ledger(file))) throw stillOpen(open[0]);
+    const waiting = open.find((entry) => mayExplain(tree, entry, result.flagged));
+    if (waiting) throw stillOpen(waiting);
     for (const file of result.outside) if (!ledger(file)) outside.add(file);
     for (const file of result.unreported) if (!ledger(file)) unreported.add(file);
-    attributed.push({ items: ids, dispatch_id: result.dispatch_id, since: result.since, changed: result.changed, granted: grantedPaths(record),
-      siblings: result.siblings });
+    attributed.push({ items: ids, dispatch_id: result.dispatch_id, since: result.since, seq: result.seq, changed: result.changed, granted: grantedPaths(record),
+      siblings: result.siblings, between: result.between });
     lines.push(...siblingLines(tree, record, result.siblings));
+    if (result.between.length > 0) lines.push(`changed between dispatches of ${ids.join(', ')}, no dispatch claims: ${result.between.join(', ')}`);
+    lines.push(...result.lines);
   }
-  return { since: attributed[0].since, outside: [...outside].sort(), unreported: [...unreported].sort(), attributed, lines };
+  // The call writes one proof, so it starts where the first of its items did, whatever the order they are named in.
+  const first = attributed.reduce((left, right) => (right.seq < left.seq ? right : left));
+  return { since: first.since, outside: [...outside].sort(), unreported: [...unreported].sort(), attributed, lines };
 }
 
-module.exports = { attribute, openDispatches, verifyDispatch };
+module.exports = { attribute, editableOf, mayExplain, openDispatches, readHistory, verifyDispatch };

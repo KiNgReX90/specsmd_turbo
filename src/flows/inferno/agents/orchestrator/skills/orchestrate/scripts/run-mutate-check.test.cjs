@@ -11,7 +11,9 @@ const path = require("node:path");
 // queue, so no wrapper's own failure can read as caught.
 
 const { calls, checks, outsideConfig, readIn, sessionBatch, sessionBlock, sessionTree } = require("./run-mutate-session-fixture.cjs");
+const { baselines } = require("./run-mutate-check.cjs");
 const { readBatch } = require("./run-mutate-entries.cjs");
+const { openSession } = require("./run-mutate-journal.cjs");
 const { startsRunner, verdictOf } = require("./run-mutate-verdict.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -101,13 +103,45 @@ test("a check killed on its mutant or on the tree as it is reads no verdict, and
 test("a signal held during an unmutated run stops the batch before the next one", (t) => {
   const f = sessionTree(t);
   const result = sessionBatch(f, [
-    { ...ADDS, test: "echo a >> ../check-runs.log; kill -TERM $PPID", check: true },
+    // The wait after the kill holds the signal during the run, on whichever thread it lands.
+    { ...ADDS, test: "echo a >> ../check-runs.log; kill -TERM $PPID; sleep 1", check: true },
     { criterion: "AC2", file: "src/m.txt", line: 1, find: "alpha = 1", replace: "FORBIDDEN = 1", test: LOGGED, check: true },
   ], { json: true });
   assert.equal(result.code, 2, shown(result));
   assert.match(result.payload.stopped, /^the batch stopped on SIGTERM/);
   assert.deepEqual(checkRuns(f), ["a"]);
 });
+
+// Ten milliseconds after the first run ended, as a thread of a loaded machine may hand a signal over.
+// The second case holds the event loop up as well, so the signal and the end of the wait come together.
+for (const [how, busy] of [["late", 0], ["late, to a busy event loop", 60]]) {
+  test(`a signal that comes ${how}, after an unmutated run ended, still stops the batch before the next one`, async (t) => {
+    const f = sessionTree(t);
+    // This session runs in the test's own process, so its folder is the fixture's cache too.
+    const old = process.env.XDG_CACHE_HOME;
+    t.after(() => (old === undefined ? delete process.env.XDG_CACHE_HOME : (process.env.XDG_CACHE_HOME = old)));
+    process.env.XDG_CACHE_HOME = f.cache;
+    const session = openSession(f.tree);
+    let asked = 0;
+    const late = (held) => {
+      asked += 1;
+      if (asked === 2) setTimeout(() => process.kill(process.pid, "SIGTERM"), 10);
+      const answer = held.received();
+      if (asked === 2 && busy > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, busy);
+      return answer;
+    };
+    const check = (label) => ({ check: true, test: `echo ${label} >> ../check-runs.log` });
+    const first = await baselines(session, [check("a"), check("b")], late);
+    // A signal that came too late for the answer is still held here, so it never ends this process.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const order = [];
+    await Promise.all([session.received().then(() => order.push("held")), new Promise((resolve) => setImmediate(resolve)).then(() => order.push("tick"))]);
+    assert.deepEqual(session.close(), []);
+    assert.deepEqual(first, { stopped: "SIGTERM" });
+    assert.deepEqual(checkRuns(f), ["a"]);
+    assert.deepEqual(order, ["held", "tick"], "a signal already held is named at once");
+  });
+}
 
 /** A host wrapper beside the tree that logs its call and refuses, as one with no machine free does. */
 function refusingWrapper(f) {

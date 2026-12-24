@@ -276,12 +276,18 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "a-one", true], `run.cjs scan --collect --item a-one --tree /w${tail}`],
     ],
     planOracleCall: [
-      [["/w", "plan-x"], 'run.cjs dispatch-log plan-x --tier oracle --impact "<grade>: <line>" --complexity ' +
-        `"high earlier: <GAP id> stayed open through both fix rounds of the cross-check" --tree /w --config ${CODEX}`],
+      [["/w", "plan-x"], `run.cjs dispatch-log plan-x --tier oracle --tree /w --config ${CODEX}`],
     ],
     chainDispatchCall: [
       [["/w", "beta", ["b-one", "b-two"]], `run.cjs dispatch-log beta --items b-one,b-two --tier <tier> --agent <agent> --tree /w --config ${CODEX}`],
       [["/w", "beta", ["b-one", "b-two"], false], `run.cjs dispatch-log beta --items b-one,b-two --no-builder --tree /w --config ${CODEX}`],
+    ],
+    itemDispatchCall: [
+      [["/w", "beta", "b-one", "strong", "deep"], `run.cjs dispatch-log beta --item b-one --tier strong --agent deep --tree /w --config ${CODEX}`],
+    ],
+    shellPath: [
+      [["src/a.ts"], "src/a.ts"],
+      [["src/it's $a.ts"], "'src/it'\\''s $a.ts'"],
     ],
     grantCall: [
       [["/w", "d-1", "src/a.ts"], `run.cjs grant d-1 --path src/a.ts --tree /w${tail}`],

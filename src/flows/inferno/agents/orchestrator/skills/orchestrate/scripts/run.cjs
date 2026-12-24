@@ -56,7 +56,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs claim <intent-id> [--run <branch>] [--config <file>] take the intent on the base branch and commit it
   node run.cjs unclaim <intent-id> [--config <file>]     give back a claim nothing was built on
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it
-  node run.cjs frontier <intent-id> [--tree <dir>] [--config <file>] validate the contracts, print the ready items and who builds each
+  node run.cjs frontier <intent-id> [--tree <dir>] [--config <file>] validate the contracts, print the ready items, who builds each, and where each item a builder took stands
   node run.cjs plan-lint <intent-id> [--tree <dir>]     the plan's form, one finding per line: 0 clean or written before the lint, 2 findings
   node run.cjs probes <item-id> [--tree <dir>] [--intent <id>] rerun the item's measurements: 0 they hold, 2 drift
   node run.cjs verify-item <item-id> [--tree <dir>]      the item's own check plus its ownership
@@ -99,9 +99,9 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs ship <intent-id> --tree <dir> [--config <file>] fold, merge, push, verify, tear down
   node run.cjs teardown --tree <dir> [--base <branch>] [--config <file>] remove a worktree and branch the base already holds
   node run.cjs register-process <pid> --tree <dir> --run-id <id> let teardown stop a process the run launched in the tree
-  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--tree <dir>] record the builder's baseline, print its dispatch id
-  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
-  node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] --impact <grade> --complexity <grade> [--blocked <dispatch-id>] [--tree <dir>] route and log an oracle ask, print its route, model and dispatch id
+  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--owns <a,b>] [--why "<why>"] [--tree <dir>] record the builder's baseline, print its dispatch id; refused over a printed review nobody recorded, and while the ladder's next is the oracle or the user
+  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--accept-outside] [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
+  node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] [--again <dispatch-id> | --new "<what differs>"] [--tree <dir>] log an oracle ask, print its agent, model, effort and dispatch id
   node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--tree <dir>] freeze the result it reported
   node run.cjs grant <dispatch-id> --path <file> [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator
   node run.cjs wait-agent <agent-id>[:<line>] ... [--minutes <n>] block on background or resumed subagents of a Claude host until the first hands back, read from that line of its transcript: 0 its message, 3 no transcript within 5 min, 4 none yet (default 9 min, at most 55)
@@ -130,8 +130,12 @@ Options
                     real-app: the item whose own paths the removals are read from; scan: the item its slice check reads
   --range <a..b>    real-app: the diff whose removed test ids, labels and routes it looks for; cases: the landing it checks
   --items <a,b>     integrate, verify-item and dispatch-log: the batched chain, treated as one unit
-  --impact <grade>  dispatch-log --tier oracle: "high <clause>: <rubric line>" or "low: <rubric line>", as is --complexity
-  --blocked <id>    dispatch-log --tier oracle: the normal oracle that returned blocked, asked once more on the hard route
+  --why <why>       dispatch-log: send a builder out over an open review round or past the ladder's next actor: the red and its log,
+                    the grant, or the user's answer, kept in the log line
+  --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max
+  --new <words>     dispatch-log --tier oracle: what differs from the question an earlier ask about this item put
+  --owns <a,b>      dispatch-log: the files this builder edits, of those its items own; the dispatch owns these alone
+  --accept-outside  dispatch-log: sign a join also when it reads a path outside that none of its items does on its own
   --intent <id>     verify-item, integrate, review and probes: the intent owning the item, when the id is ambiguous;
                     scan, review, gate and green: the intent a tree on no intent branch builds
   --force           gate: rerun every finalize command, revoking each proof before its run. A proof stands only for the bytes
@@ -217,6 +221,7 @@ const FLAGS = new Set([
   '--json', '--detach', '--wait', '--force', '--collect', '--accept', '--accept-intermittent', '--take', '--renew', '--release', '--lanes-only', '--supersede',
   '--job',
   '--no-builder',
+  '--accept-outside',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */
 const REPEATED = new Set(['--test']);

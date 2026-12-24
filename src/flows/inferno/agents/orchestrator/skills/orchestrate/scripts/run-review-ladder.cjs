@@ -21,7 +21,8 @@
  */
 
 const { missCount } = require('./state-review.cjs');
-const { ladderGrades } = require('./run-oracle-route.cjs');
+const { askedBefore } = require('./run-oracle-route.cjs');
+const { itemDispatchCall } = require('./run-call.cjs');
 
 /** The miss that ends the ladder: from here the item waits for the user. */
 const LAST_MISS = 4;
@@ -114,8 +115,11 @@ function actorLabel(item, config) {
   return model ? `${actor} ${model}` : actor;
 }
 
-/** The one line frontier and review both print for a rejected item. */
-function nextLine(id, item, config) {
+/**
+ * The one line frontier and review both print for a rejected item. `at` holds the `tree` and the
+ * `intent`, so the oracle's line says how to ask again about an item its log holds an ask for.
+ */
+function nextLine(id, item, config, at) {
   const next = nextActor(item, config);
   const label = next.agent ? `${actorLabel(item, config)} ${next.agent}` : next.actor;
   const loop = 'then commit and run review again';
@@ -129,7 +133,14 @@ function nextLine(id, item, config) {
       ? 'a finding repeats an earlier round, so '
       : `${id} missed ${next.misses} reviews, so `;
     const to = next.fresh ? `a fresh ${next.builder} builder with every finding so far` : `the warm ${next.builder} builder as a correction`;
-    return `next ${label}: ${why}ask it about ${id} with every finding so far${ladderGrades(id, item)}; its decision goes to ${to}, ${loop}`;
+    // A kind that came back ends with a rule, and only a set built from that rule shows that it does (agents/oracle/agent.md).
+    const repeat = item.review_weight === 'repeat';
+    const rule = repeat ? ', for the rule that ends the repeated kind and the set that proves it' : '';
+    const send = repeat
+      ? 'a clause of that rule with no row in the set, or resting on a value from outside that was not read there, goes back to the same oracle, then its'
+      : 'its';
+    return `next ${label}: ${why}ask it about ${id} with every finding so far${rule}${at ? askedBefore(at.tree, at.intent, id) : ''}; ` +
+      `${send} decision goes to ${to}, ${loop}`;
   }
   if (next.fresh && next.actor === 'escalate') {
     return `next ${label}: a fresh builder takes ${id} over with every finding so far, reproduces what still fails, names its root ` +
@@ -143,4 +154,18 @@ function nextLine(id, item, config) {
   return `next ${label}: send every finding to the warm builder of ${id} as one correction, ${loop}`;
 }
 
-module.exports = { LAST_MISS, ROLES, actorLabel, builtBy, hostActor, isBlocked, nextActor, nextLine, tierOf };
+/**
+ * The line before a correction's: the dispatch-log it starts with, for the builder that takes it. A
+ * correction made before its dispatch-log lies in no dispatch, and no later one can claim it.
+ * Past the end of the ladder that call takes the user's answer, without which it is refused (run-dispatch-round.cjs).
+ */
+function dispatchLine(tree, intent, item, config) {
+  const { actor, builder } = nextActor(item, config);
+  return `first, right before the ${builder} builder of ${item.id} starts: ` +
+    itemDispatchCall(tree, intent, item.id, builder, hostActor(builder, config).agent) + (actor === 'user' ? ' --why "<the user\'s answer>"' : '');
+}
+
+/** What frontier and review print for a rejected item of `intent`: the dispatch-log its next builder starts with, then who that is. */
+const nextLines = (tree, intent, item, config) => [dispatchLine(tree, intent, item, config), nextLine(item.id, item, config, { tree, intent })];
+
+module.exports = { LAST_MISS, ROLES, actorLabel, builtBy, dispatchLine, hostActor, isBlocked, nextActor, nextLine, nextLines, tierOf };

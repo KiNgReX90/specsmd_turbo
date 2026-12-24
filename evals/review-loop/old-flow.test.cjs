@@ -80,7 +80,7 @@ test('every number the readout gave a released-flow history before, it gives the
   const data = JSON.parse(stats(['--json']));
   assert.deepEqual(data.items.map((item) => pick(item, Object.keys(ITEMS[0]))), ITEMS);
   assert.deepEqual(pick(data.totals, Object.keys(TOTALS)), TOTALS);
-  assert.deepEqual(pick(data.oracle, ['present', 'total', 'byRoute']), { present: false, total: 0, byRoute: {} });
+  assert.deepEqual(pick(data.oracle, ['present', 'total', 'byAsk']), { present: false, total: 0, byAsk: {} });
   assert.equal(data.totals.mutantsRun, 15, 'a released-flow mutant is run in every round that lists it');
   assert.equal(data.totals.lenses.quality.items, 0);
 });

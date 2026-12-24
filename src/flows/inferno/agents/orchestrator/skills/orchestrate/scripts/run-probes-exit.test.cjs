@@ -2,8 +2,12 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
+const { inPlace } = require("./run-check-exit.cjs");
+const { hostWrapper } = require("./run-check-exit-fixture.cjs");
+const { frontier } = require("./run-frontier.cjs");
 const { fixture, item, run } = require("./run-frontier-fixture.cjs");
-const { probes } = require("./run-probes.cjs");
+const { readConfig } = require("./run-lib.cjs");
+const { probes, replayDiagnosis, replayErrors } = require("./run-probes.cjs");
 const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -37,6 +41,8 @@ intents:
 ${intent("count", "behavior", ["c-zero", "c-plain", "c-ended", "c-silent", "c-moved", "c-long"])}
 ${intent("diag", "ui", ["d-count", "d-killed"])}
 ${intent("wrap", "ui", ["w-wrapped"])}
+${intent("place", "ui", ["p-named", "p-own"])}
+${intent("lone", "ui", ["l-stale"])}
 `;
 
 const ENDED = [124, 125, 126, 127, 128, 137];
@@ -44,6 +50,10 @@ const LONG = "0".repeat(300);
 const CLIPPED = `${"0".repeat(120)}...`;
 const COUNT = "grep -c absent src/board/tile.css";
 const BUILD = "echo build ${WRAPPED:-bare}";
+
+// Two lines on two streams, the last without a line end, as a browser probe may print.
+const NAMED = "echo top 12 >&2; printf 'foot 104'";
+const NAMED_SHOWS = "top 12\\nfoot 104";
 
 const probe = (id, probes) => item({ id, intent: "count", editable: ["src/board/tile.css"], probes });
 const corrective = (id, editable, diagnosis, extra = {}) =>
@@ -92,6 +102,10 @@ const ITEMS = {
     { probe: BUILD, shows: "build wrapped" },
     { intent: "wrap", probes: [{ run: BUILD, shows: "build bare" }] }
   ),
+  "place/p-named": corrective("p-named", "src/board/tile.css", { probe: NAMED, shows: NAMED_SHOWS },
+    { intent: "place", probes: [{ run: "printf 'foot 104'", shows: "foot 104" }] }),
+  "place/p-own": corrective("p-own", "src/board/tile.ts", { probe: "sleep 2; echo 104", shows: "104" }, { intent: "place" }),
+  "lone/l-stale": corrective("l-stale", "src/board/tile.ts", { probe: "echo 9", shows: "8" }, { intent: "lone" }),
 };
 
 const tree = () => fixture({ state: STATE, items: ITEMS });
@@ -223,4 +237,116 @@ test("a diagnosis goes bare through the build wrapper, while a probe keeps its o
   const result = probes("w-wrapped", { tree: fixtureTree.root });
   assert.deepEqual(result.out, [`probe ok w-wrapped ${BUILD}`, `diagnosis ok w-wrapped ${BUILD}`]);
   assert.equal(result.exit, 0);
+});
+
+// A host whose sessions run where heavy work must not run names its heavy probes under
+// `mutate.checks` with exit: true. Such a diagnosis probe goes through the host's wrapper, which
+// prints lines of its own, so what the probe printed is the text between the two markers.
+
+/** The fixture tree with the host's wrapper beside it and \`body\` as its config; \`set\` holds for one test. */
+function placed(t, body, set = {}) {
+  const fixtureTree = tree();
+  const host = hostWrapper(path.dirname(fixtureTree.root));
+  const config = path.join(path.dirname(fixtureTree.root), "host.yaml");
+  writeFile(config, body(host));
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+  });
+  Object.assign(process.env, { WRAP_LOG: host.log, ...set });
+  return { tree: fixtureTree.root, config, host };
+}
+
+const CHECKS = "  checks:\n    - match: 'foot 104'\n      exit: true\n";
+const verified = ({ wrap }) => `mutate:\n  run: "WRAP_AS=mutate sh ${wrap} {tree} {test}"\n${CHECKS}verification:\n  run: "WRAP_AS=verify sh ${wrap} {tree} {test}"\n`;
+const mutated = ({ wrap }) => `mutate:\n  run: "WRAP_AS=mutate sh ${wrap} {tree} {test}"\n${CHECKS}`;
+
+test("a named diagnosis probe goes through the host's wrapper and still equals what it shows, while a probes entry stays here", (t) => {
+  for (const [body, by] of [[verified, "verify"], [mutated, "mutate"]]) {
+    const f = placed(t, body);
+    const result = probes("p-named", { tree: f.tree, config: f.config });
+    assert.equal(result.exit, 0, result.out.join("\n"));
+    assert.deepEqual(result.out, ["probe ok p-named printf 'foot 104'", `diagnosis ok p-named ${NAMED}`]);
+    assert.deepEqual(f.host.ran(), [`${by} ${f.tree}`], "the diagnosis alone, through verification.run first");
+    const given = frontier("place", { tree: f.tree, config: f.config });
+    assert.deepEqual(given.payload.ready.map((entry) => entry.id), ["p-named", "p-own"], given.out.join("\n"));
+    assert.equal(f.host.ran().length, 2);
+  }
+});
+
+test("the journal names a placed probe by the command the host runs, never by the lines around it", (t) => {
+  const f = placed(t, mutated);
+  const dir = path.dirname(f.tree);
+  const result = run({ root: f.tree, dir }, ["probes", "p-named", "--config", f.config]);
+  assert.equal(result.code, 0, result.out + result.err);
+  const [journal] = fs.readdirSync(path.join(dir, "cache"), { recursive: true }).filter((name) => /journal\/[^/]+\.jsonl$/.test(name));
+  const commands = JSON.parse(fs.readFileSync(path.join(dir, "cache", journal), "utf8").trim().split("\n").pop()).checks.map((check) => check.command);
+  const [diagnosis] = commands.filter((command) => command.includes(f.host.wrap));
+  assert.match(diagnosis, /foot 104/);
+  assert.deepEqual(commands.filter((command) => command.includes("inferno-check")), []);
+});
+
+test("a named probe whose wrapper failed or refused never answered, whatever the wrapper printed or ended with", (t) => {
+  const ended = (code, said) => `no answer, the host's wrapper ended before the command did (exit ${code}), printed wrapper: syncing the tree\n${said}`;
+  const refused = "wrapper: REFUSED no machine is free";
+  for (const [set, got] of [
+    [{ WRAP_FAILS: "255" }, ended(255, "connection lost")],
+    [{ WRAP_FAILS: "0", WRAP_SAYS: "foot 104" }, ended(0, "foot 104")],
+    [{ WRAP_FAILS: "75", WRAP_SAYS: refused }, `no answer, refused by the host's wrapper (exit 75): ${refused}, printed wrapper: syncing the tree\n${refused}`],
+  ]) {
+    const f = placed(t, (host) => `${mutated(host)}verification:\n  refused: '^wrapper: REFUSED '\n`, set);
+    const result = probes("p-named", { tree: f.tree, config: f.config });
+    assert.equal(result.exit, 2, result.out.join("\n"));
+    assert.equal(result.payload.diagnosis.ok, false);
+    assert.equal(result.payload.diagnosis.got, got);
+    const errors = replayErrors(f.tree, [{ id: "p-named", diagnosis: { claim: "the foot is 104 px", probe: NAMED, shows: "top 12\nfoot 104" } }], { config: readConfig(f.tree, f.config) });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /got no answer, .*Nothing was measured: run the same command again once that machine answers\.$/s);
+    assert.doesNotMatch(errors[0], /Measure the cause again/);
+  }
+});
+
+test("a named probe written behind the wrapper by hand runs as written, and one a kill ended there is named by its exit", (t) => {
+  const f = placed(t, mutated);
+  const config = readConfig(f.tree, f.config);
+  const notes = [];
+  const replay = (probe, shows) => replayDiagnosis(f.tree, { id: "p-named", diagnosis: { claim: "x", probe, shows } }, { config, notes });
+  const limit = inPlace.seconds;
+  t.after(() => {
+    inPlace.seconds = limit;
+  });
+  inPlace.seconds = -1;
+  const byHand = `WRAP_AS=mutate sh ${f.host.wrap} . 'echo foot 104'`;
+  assert.deepEqual(replay(byHand, "wrapper: syncing the tree\nfoot 104\nwrapper: the run ended"),
+    { command: byHand, shows: "wrapper: syncing the tree\nfoot 104\nwrapper: the run ended", got: "wrapper: syncing the tree\nfoot 104\nwrapper: the run ended", ok: true });
+  assert.deepEqual(f.host.ran(), ["mutate ."], "one call of the wrapper, as written");
+  assert.deepEqual(notes, [], "it ran on the host's machine, however long it took");
+  assert.equal(replay("echo here", "here").ok, true);
+  assert.equal(notes.length, 1, "a probe that ran here is held to the limit");
+  process.env.WRAP_FAILS = "137";
+  assert.equal(replay("echo foot 104", "foot 104").got, "exit 137, printed wrapper: syncing the tree\nconnection lost");
+});
+
+test("a diagnosis probe that ran here past the limit is named, by probes and by the frontier, and its item is dispatched all the same", (t) => {
+  const f = placed(t, mutated);
+  const limit = inPlace.seconds;
+  t.after(() => {
+    inPlace.seconds = limit;
+  });
+  const slow = /^sleep 2; echo 104 ran \d+ s on this machine: name it under mutate\.checks with exit: true$/;
+  const named = (out) => out.filter((line) => / on this machine: /.test(line));
+  assert.deepEqual(named(probes("p-own", { tree: f.tree, config: f.config }).out), [], "two seconds are under the minute");
+  inPlace.seconds = 1;
+  const result = probes("p-own", { tree: f.tree, config: f.config });
+  assert.equal(result.exit, 0, result.out.join("\n"));
+  assert.equal(result.out[0], "diagnosis ok p-own sleep 2; echo 104");
+  assert.match(result.out[1], slow);
+  const given = frontier("place", { tree: f.tree, config: f.config });
+  assert.ok(given.payload.dispatch.includes("p-own"), given.out.join("\n"));
+  assert.equal(named(given.out).length, 1, "the named probe ran elsewhere");
+  assert.match(named(given.out)[0], slow);
+  inPlace.seconds = -1;
+  const held = frontier("lone", { tree: f.tree, config: f.config });
+  assert.equal(held.exit, 2, "its only item's probe is stale");
+  assert.match(held.out.join("\n"), /^INVALID l-stale: [^\n]*\necho 9 ran \d+ s on this machine: /, "the line stands beside the refusal");
 });

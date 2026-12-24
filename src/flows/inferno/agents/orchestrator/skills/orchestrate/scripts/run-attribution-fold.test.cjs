@@ -91,7 +91,7 @@ test('the same edit committed before the fold is outside, and so is one put back
   const f = landed(t);
   f.write('m.txt', 'module.exports = 1;\nwritten by nobody\n');
   f.land('m.txt');
-  sibling(f, null);
+  f.accepted(f.startOverlapping('b'), []);
   f.moveBase('m.txt', 'moved on the base\nmodule.exports = 1;\n');
   fold(f);
   sibling(f, null);
@@ -110,6 +110,54 @@ test('a conflict somebody resolved by hand in the merge is the fold\'s for an it
   f.git('add', 'm.txt');
   f.git('commit', '-q', '--no-edit');
   outside(f, []);
+});
+
+/** Item b moves m.txt, on several lines, to moved/m.txt and lands it, after item a landed. */
+function movedByB(t) {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs', 'm.txt', 'moved/'], c: ['c.cjs'] });
+  const lines = (first, last) => `${first}\n${'a line both sides hold\n'.repeat(20)}${last}\n`;
+  f.moveBase('m.txt', lines('first', 'last'));
+  f.git('merge', '-q', '--ff-only', 'main');
+  f.accepted(f.start('--item', 'a'), []);
+  const two = f.start('--item', 'b');
+  fs.mkdirSync(path.join(f.root, 'moved'));
+  f.git('mv', 'm.txt', 'moved/m.txt');
+  return { f, two, lines };
+}
+
+test('a change of the base that git\'s merge carries into a file the intent moved is the fold\'s, a conflict there included', (t) => {
+  for (const conflict of [false, true]) {
+    const { f, two, lines } = movedByB(t);
+    if (conflict) f.write('moved/m.txt', lines('first by b', 'last'));
+    f.accepted(two, ['m.txt', 'moved/m.txt']);
+    f.land('moved/m.txt');
+    f.moveBase('m.txt', lines('first by the base', 'last'));
+    if (conflict) {
+      assert.throws(() => fold(f));
+      f.write('moved/m.txt', lines('first by b and the base', 'last'));
+      f.git('add', '-A');
+      f.git('commit', '-q', '--no-edit');
+    } else fold(f);
+    assert.match(fs.readFileSync(path.join(f.root, 'moved/m.txt'), 'utf8'), /^first by .*the base$/m);
+    outside(f, []);
+    f.accepted(f.start('--item', 'c'), []);
+    outside(f, []);
+  }
+});
+
+test('an edit the merge commit makes to a file the intent moved, of its bytes or its mode alone, is outside', (t) => {
+  const edits = [(f) => f.write('moved/m.txt', 'written in the merge\n'), (f) => fs.chmodSync(path.join(f.root, 'moved/m.txt'), 0o755)];
+  for (const edit of edits) {
+    const { f, two } = movedByB(t);
+    f.accepted(two, ['m.txt', 'moved/m.txt']);
+    f.land('moved/m.txt');
+    f.moveBase('other.cjs', 'moved on the base\n');
+    f.git('merge', '-q', '--no-commit', '--no-ff', 'main');
+    edit(f);
+    f.git('add', '-A');
+    f.git('commit', '-q', '--no-edit');
+    outside(f, ['moved/m.txt']);
+  }
 });
 
 test('a sibling\'s uncommitted edit thrown away before the fold is a change nobody\'s dispatch made', (t) => {

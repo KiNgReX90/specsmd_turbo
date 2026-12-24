@@ -9,7 +9,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { git, repo, run, write } = require("./review-fixture.cjs");
+const { STATE, git, repo, run, write } = require("./review-fixture.cjs");
 
 const REVIEW = ".specs-inferno/intents/alpha/reviews/a-one.yaml";
 const QUALITY = ".specs-inferno/intents/alpha/reviews/quality/a-one.yaml";
@@ -49,12 +49,15 @@ const verified = (host) => {
   return result;
 };
 
+/** The plan with a-two waiting on nothing, so its builder may start while a-one is not integrated. */
+const SIDE_BY_SIDE = STATE.replace("depends_on: [a-one]", "depends_on: []");
+
 /**
  * Item a-one, which owns the shared file beside a-two, built, proved, landed, and its first review
  * recorded from `body`, after `before` ran on the landed host.
  */
 function reviewed(body, code, before = () => {}) {
-  const fixture = repo({ editable: ["src/a.ts", SHARED] });
+  const fixture = repo({ state: SIDE_BY_SIDE, editable: ["src/a.ts", SHARED] });
   const host = { fixture, tree: fixture.root, at: (...args) => run(fixture, [...args, "--tree", fixture.root]) };
   turn(host, "a-one", { "src/a.ts": "export const a = 1; // built\n", [SHARED]: "docs\nby a-one\n" });
   verified(host);

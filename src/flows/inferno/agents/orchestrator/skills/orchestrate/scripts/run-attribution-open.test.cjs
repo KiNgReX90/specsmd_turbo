@@ -85,7 +85,7 @@ test('the item\'s own escape into an open sibling\'s file is named outside it, n
   f.start('--item', 'b');
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('b.cjs', 'escaped from a\n');
-  f.accepted(one, ['a.cjs', 'b.cjs']);
+  f.acceptedPast(one, ['a.cjs', 'b.cjs']);
   const result = f.verify('a');
   assert.equal(result.code, 2, result.out);
   assert.deepEqual(result.data.outside, ['b.cjs']);

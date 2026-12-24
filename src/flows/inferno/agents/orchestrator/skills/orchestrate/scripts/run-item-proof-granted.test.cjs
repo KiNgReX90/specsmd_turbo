@@ -113,7 +113,7 @@ test('a granted file the accept does not report is in the proof verify-item writ
   assert.equal(f.call('grant', dispatch, '--path', GUARD, '--tree', f.root).code, 0);
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write(GUARD, 'module.exports = true;\n');
-  f.accepted(dispatch, ['a.cjs']);
+  f.acceptedPast(dispatch, ['a.cjs']);
   assert.equal(f.verify('a').code, 0);
   f.land('a.cjs', GUARD);
 

@@ -69,10 +69,15 @@ function currentFile(tree, intent, item) {
 }
 const itemsOf = (record) => record.assignment.items;
 
-function saveDispatch(tree, record) {
+/** `record` signed for this process alone: what a dispatch would read as, before anything is written. */
+function signedCopy(tree, record) {
   const body = { ...record };
   delete body.signature;
-  const signed = { ...body, signature: signature(body, key(tree, true)) };
+  return { ...body, signature: signature(body, key(tree, true)) };
+}
+
+function saveDispatch(tree, record) {
+  const signed = signedCopy(tree, record);
   const files = [recordFile(tree, record.dispatchId), ...itemsOf(record).map((item) => currentFile(tree, record.assignment.intent, item))];
   for (const file of files) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -151,15 +156,17 @@ function effective(tree, record) {
 
 /**
  * What a new dispatch of `items` is signed with: the current records it supersedes, by id, and its
- * frozen ownership, the spec's `editable` with every grant of those records.
+ * frozen ownership, the spec's `editable` with every grant of those records, or the part of it `owns`
+ * names.
  */
-function planned(tree, intent, items, editable) {
+function planned(tree, intent, items, editable, owns = null) {
   const previous = new Map();
   for (const item of items) {
     const current = readJson(currentFile(tree, intent, item));
     if (current) previous.set(validateSigned(tree, current).dispatchId, current);
   }
-  return { previous, ownership: grants.withGrants({ editable }, grants.inherited([...previous.values()])) };
+  const whole = grants.withGrants({ editable }, grants.inherited([...previous.values()]));
+  return { previous, ownership: owns ? grants.narrowed(whole, owns, tree) : whole };
 }
 
 /** The orchestrator captures this immediately before it launches the builder of an item or a chain. */
@@ -172,12 +179,13 @@ function recordDispatch(tree, options) {
   const prior = readJson(recordFile(tree, id));
   if (prior) {
     validateDispatch(tree, prior, { intent: options.intent }, false);
-    if (hash([itemsOf(prior), grants.startedWith(prior)]) !== hash([items, options.editable])) {
+    const signed = options.owns ? [grants.ownedAtStart(prior), options.owns] : [grants.startedWith(prior), options.editable];
+    if (hash([itemsOf(prior), signed[0]]) !== hash([items, signed[1]])) {
       throw refuse('dispatch ownership is immutable');
     }
     return prior;
   }
-  const { previous, ownership } = planned(tree, options.intent, items, options.editable);
+  const { previous, ownership } = planned(tree, options.intent, items, options.editable, options.owns);
   return saveDispatch(tree, {
     version: 2,
     tree: fs.realpathSync(tree),
@@ -212,7 +220,8 @@ function coveredItems(tree, intent, items) {
  * Freeze the accepted result, checked against the baseline: every reported path changed since
  * this dispatch, or since the item's first attempt, accepted or not, which this one carries. A
  * second accept with the same list is a no-op and with another list a refusal, never a silent keep.
- * A path of the ledger stays in `reported` alone.
+ * A path of the ledger stays in `reported` alone. `options.door` reads the accept before it is
+ * written and may refuse it (run-dispatch-doors.cjs).
  */
 function acceptDispatch(tree, options) {
   const record = readJson(recordFile(tree, options.dispatch_id));
@@ -236,6 +245,7 @@ function acceptDispatch(tree, options) {
   const carried = code.filter((file) => !changed.includes(file) && earlier.has(file));
   const missing = reported.filter((file) => !changed.includes(file) && !earlier.has(file));
   if (missing.length > 0) throw refuse(`accepted paths have no dispatch patch: ${missing.join(', ')}`);
+  if (options.door) options.door({ record, view, snapshot, changed, reported });
   return saveDispatch(tree, {
     ...record,
     phase: 'accepted',
@@ -280,5 +290,6 @@ module.exports = {
   recordDispatch,
   recordFile,
   saveDispatch,
+  signedCopy,
   validateDispatch,
 };

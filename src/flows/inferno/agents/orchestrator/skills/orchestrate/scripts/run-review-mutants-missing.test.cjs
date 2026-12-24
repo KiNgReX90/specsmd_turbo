@@ -26,7 +26,7 @@ test("an item review whose two mutants share a test that exits 127 runs it once:
   assert.deepEqual(runs(fixture), ["checks/one.expect"], "the test ran once");
   assert.match(result.out, /^mutants: 1 ran, 0 caught, 0 survived, 1 without a verdict$/m);
   assert.match(result.out, /^MUTANT 1 no verdict: the test's command was not found \(exit 127\): bash: line 1: shopgen: command not found; /m);
-  assert.match(result.out, /^MUTANT 2 not run, as the test of criterion 1 found no command, so it stays owed to the intent review$/m);
+  assert.match(result.out, /^MUTANT 2 not run, as the test of criterion 1 found no command, so it stays owed to the intent review only once this item records no more: its next record runs it$/m);
   const recorded = parseItemReview(fixture.root, REVIEW, "a-one", { recorded: true });
   assert.equal(recorded.verdict, "clean", "a skipped entry is no survivor");
   assert.deepEqual(recorded.mutants.map((m) => [m.criterion, m.caught]), [["1", "none"], ["2", undefined]]);

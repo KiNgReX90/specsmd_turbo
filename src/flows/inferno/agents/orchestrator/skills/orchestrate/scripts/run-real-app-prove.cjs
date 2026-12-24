@@ -48,13 +48,16 @@ function journeysOf(tree, paths, globs) {
 /**
  * Run the proof over the item's diff `paths`. Returns undefined without the key, `{ record: null }`
  * when the diff changed no journey, else `{ record, out }`. `summarize(output)` gives the
- * `counts` and `tail` the item's checks record. `name` names the log and the journeys file.
+ * `counts` and `tail` the item's checks record. `name` names the log and the journeys file. With
+ * `voided`, why the proof is red already, it runs nothing and returns no record, so a review of the
+ * journeys still asks for one.
  */
-function proveItem(tree, config, label, paths, name, summarize) {
+function proveItem(tree, config, label, paths, name, summarize, voided = null) {
   const host = proving(config, label);
   if (!host) return undefined;
   const journeys = journeysOf(tree, paths, host.globs);
   if (journeys.length === 0) return { record: null, out: [] };
+  if (voided) return { out: [`SKIP real_app.prove: ${voided}, so this proof is red whatever the prove says`] };
   const base = path.join(stateDir(tree), `real-app-${name}-${lib.stamp()}`);
   const list = `${base}.txt`;
   fs.mkdirSync(path.dirname(list), { recursive: true });
@@ -76,9 +79,23 @@ function proveItem(tree, config, label, paths, name, summarize) {
   return { record, out };
 }
 
-/** The journeys a refusal names before it counts the rest. */
+/** The paths a line names before it counts the rest. */
 const SHOWN = 5;
+const named = (files) => `${files.slice(0, SHOWN).join(', ')}${files.length > SHOWN ? ` and ${files.length - SHOWN} more` : ''}`;
 const sameList = (left, right) => left.length === right.length && left.every((entry, index) => entry === right[index]);
+
+/**
+ * Why a proof read from the signed dispatches `attributed` is red whatever the prove says, or null: a
+ * path one of them claimed is in `outside`, which a grant clears before the next proof, or one of
+ * the `checks` failed. A path no dispatch claims, which no grant clears, and a switched-off line,
+ * which may be a guard, stop nothing.
+ */
+function voidedBy(attributed, outside, checks) {
+  const beyond = outside.filter((file) => attributed.some((entry) => entry.changed.includes(file)));
+  if (beyond.length > 0) return `${named(beyond)} ${beyond.length > 1 ? 'lie' : 'lies'} outside the item's dispatch`;
+  const red = checks.filter((check) => check.code !== 0);
+  return red.length > 0 ? `the check of ${red.map((check) => check.item).join(', ')} failed` : null;
+}
 
 /**
  * Why `proof` does not hold the run of the journeys the host proves now, or null when it does or
@@ -98,12 +115,11 @@ function owedProof(tree, config, proof, file, owned) {
   const journeys = journeysOf(tree, (proof.diff && proof.diff.paths) || [], host.globs);
   if (journeys.length === 0) return null;
   const run = proof.real_app;
-  const named = `${journeys.slice(0, SHOWN).join(', ')}${journeys.length > SHOWN ? ` and ${journeys.length - SHOWN} more` : ''}`;
-  if (run === undefined || run === null) return `its proof ${file} holds no run of real_app.prove over ${named}`;
+  if (run === undefined || run === null) return `its proof ${file} holds no run of real_app.prove over ${named(journeys)}`;
   if (run.command !== host.command || !Array.isArray(run.journeys) || !sameList(run.journeys, journeys)) {
     return `its proof ${file} ran real_app.prove as another command or over other journeys than its diff changes now`;
   }
   return null;
 }
 
-module.exports = { journeysOf, owedProof, proveItem, proving };
+module.exports = { journeysOf, owedProof, proveItem, proving, voidedBy };

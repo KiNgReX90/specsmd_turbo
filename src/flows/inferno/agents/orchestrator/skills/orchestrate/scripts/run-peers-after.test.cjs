@@ -114,7 +114,7 @@ test('a sibling that ran between two attempts still answers for a change outside
   const two = f.start('--item', 'b');
   f.write('shared.cjs', 'a\nb\n');
   f.write('b.cjs', 'module.exports = 2;\n');
-  f.accepted(two, ['shared.cjs', 'b.cjs']);
+  f.acceptedPast(two, ['shared.cjs', 'b.cjs']);
   const fix = f.start('--item', 'a');
   f.write('shared.cjs', 'a fixed\nb\n');
   f.accepted(fix, ['shared.cjs']);
@@ -164,7 +164,7 @@ test('the overlap refusal prints the calls that join both chains, and run as pri
   f.write('shared.cjs', 'fixed by l1\n');
   f.accepted(beside, ['shared.cjs']);
   f.write('other.cjs', 'granted change\n');
-  f.accepted(fix, ['other.cjs']);
+  f.acceptedPast(fix, ['other.cjs']);
   f.land('shared.cjs');
   const held = f.verify('r2');
   assert.equal(held.code, 2, held.out);

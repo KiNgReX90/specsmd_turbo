@@ -20,7 +20,7 @@ const lib = require('./run-lib.cjs');
 const proofs = require('./run-proofs.cjs');
 const gate = require('./run-gate.cjs');
 const { resolveBase } = require('./run-intents.cjs');
-const { hostActor, realAppLine, reviewerLines } = require('./run-review.cjs');
+const { dispatchLine, hostActor, realAppLine, reviewerLines } = require('./run-review.cjs');
 const { reviewerId } = require('./run-review-file.cjs');
 const { unrecorded } = require('./run-intent-review-file.cjs');
 const owed = require('./run-intent-owed.cjs');
@@ -126,10 +126,12 @@ function verdict(tree, context, review, head) {
   }
   const out = [head];
   const owners = [...new Set(review.findings.map((finding) => finding.owner))];
+  const { items } = lib.findIntent(lib.readLedger(tree), intent);
   for (const owner of owners) {
     for (const finding of review.findings.filter((entry) => entry.owner === owner)) {
       out.push(`FIX ${owner}: ${finding.criterion} ${finding.file}:${finding.line}: ${finding.evidence}. fix: ${finding.fix}`);
     }
+    out.push(...items.filter((item) => item.id === owner).map((item) => dispatchLine(tree, intent, item, context.config)));
   }
   for (const mutant of review.survivors) out.push(`MUTANT ${mutant.criterion} survived: ${mutant.test}`);
   out.push('send each item its findings as one correction to its warm builder, commit, ' +

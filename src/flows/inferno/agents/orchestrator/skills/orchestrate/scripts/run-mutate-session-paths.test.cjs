@@ -68,6 +68,25 @@ test("a reseal that fails in a session reads no verdict and sends nothing, and t
   assertSealed(f);
 });
 
+test("a mutant in the seal that the reseal writes away reads no verdict in a session, sends nothing, and the next one runs", (t) => {
+  const written = `${require("node:crypto").createHash("sha256").update("1\n").digest("hex")}  ${VALUE}\n`;
+  const f = { ...sealTree(t, { "remote.cjs": REMOTE, "manifest.txt": written }), manifest: written, state: null };
+  Object.assign(f, beside(f.tree));
+  const config = outsideConfig(f, sealConfig(`node seal.cjs ${VALUE}`, { glob: 'defs/**", "manifest.txt', extra: sessionBlock() }));
+  const result = sessionBatch(f, [
+    { criterion: "AC1", file: "manifest.txt", line: 1, find: written.slice(0, 8), replace: "xxxxxxxx", test: wrapped("node check.cjs any") },
+    { criterion: "AC2", file: "src/plain.txt", line: 1, find: "x", replace: "y", test: wrapped("node check.cjs strict") },
+  ], { config, json: true });
+  assert.equal(result.code, 0, result.out + result.err);
+  const rows = result.payload.entries;
+  assert.equal(rows[0].caught, null);
+  assert.match(rows[0].why, /^the reseal wrote manifest\.txt whole again, so the mutant was gone before its test/);
+  assert.equal(rows[1].caught, false);
+  assert.deepEqual(calls(f, "send").map((send) => send.file), ["src/plain.txt", "src/plain.txt"]);
+  assert.equal(calls(f, "run").length, 1);
+  assertSealed(f);
+});
+
 test("a reseal that ran past reseal_seconds in a session stops the batch, and the session closes", (t) => {
   const f = sealedSession(t);
   const config = outsideConfig(f, sealConfig("sleep 15", { extra: `  reseal_seconds: 0.5\n${sessionBlock()}` }));
@@ -142,7 +161,7 @@ test("the mutate block config.example.yaml documents parses once it is uncomment
   const block = /^# mutate:.*\n(?:#  .*\n)+/m.exec(example)[0].replace(/^# ?/gm, "");
   const f = sessionTree(t);
   const config = readConfig(f.tree, outsideConfig(f, block));
-  assert.equal(config.mutate.sealed.length, 1);
+  assert.deepEqual(config.mutate.sealed.map((entry) => entry.reseal === "true"), [false, true], "the seal has an entry of its own");
   const hosted = sessionOf(config);
   for (const key of ["open", "send", "run", "close"]) assert.equal(typeof hosted[key], "string", key);
   const reached = hosted.match.exec("tools/remote-test.sh . node --test test/a.test.mjs");
@@ -152,7 +171,8 @@ test("the mutate block config.example.yaml documents parses once it is uncomment
   const command = commandOf(host, f.tree, "node --test test/a.test.mjs");
   assert.equal(hosted.match.exec(command).index, 0, "the session reaches a bare test the wrapper wrapped");
   assert.equal(commandOf(host, f.tree, "tools/remote-test.sh . node --test test/a.test.mjs"), "tools/remote-test.sh . node --test test/a.test.mjs");
-  assert.equal(host.checks.length, 1);
+  assert.deepEqual(host.checks.map((entry) => entry.exit), [false, true]);
+  assert.ok(host.checks[1].match.test("npm run lint:copy") && host.checks[1].match.test("npx playwright test shelf.spec.ts"));
   assert.ok(host.checks[0].match.test("npm run check:wire"));
   assert.ok(host.checks[0].finding.test("WIRE MISMATCH: amount"));
 });
