@@ -19,6 +19,8 @@
  *   - every breaking test of the Test Plan is in the item's `ownership.editable`;
  *   - every `context.required` and `reads` path exists, or an open item the item depends on owns
  *     it (run-manifest-paths.cjs), the check the frontier makes before a dispatch;
+ *   - an item's own `finalize_check` has an exit code that can mean what it says, until a builder
+ *     took the item (run-plan-lint-check.cjs);
  *   - an after-ship mark is spelled `(after ship)` and sits on a success criterion of the brief
  *     alone (run-after-ship.cjs).
  * Two open items with no `depends_on` path between them that share an editable file are
@@ -34,7 +36,7 @@
  * tree of the day it landed. Only what it delivers is read, so its criteria stay delivered. A
  * deferred item is read the same way: it is out of this intent and a later plan rewrites it.
  *
- * Every finding prints ids and paths from the plan only, never its prose.
+ * Every finding prints ids, paths and words of a command from the plan only, never its prose.
  */
 
 const fs = require('fs');
@@ -47,7 +49,8 @@ const { codeSpans } = require('./run-criterion-count.cjs');
 const { criterionFindings } = require('./run-plan-lint-criteria.cjs');
 const { walkFindings } = require('./run-plan-lint-walks.cjs');
 const { MARK, NEAR } = require('./run-after-ship.cjs');
-const { pathCheck } = require('./run-manifest-paths.cjs');
+const { pathCheck, startedItems } = require('./run-manifest-paths.cjs');
+const { checkFindings } = require('./run-plan-lint-check.cjs');
 const { provesFindings } = require('./run-cases.cjs');
 
 const ITEM_SECTIONS = [
@@ -375,6 +378,13 @@ function lintPlan(tree, intent, configOf) {
   // The frontier's existence check, at plan time: a cited path exists or an open item it depends on creates it.
   const pathErrors = pathCheck(tree, intent);
   for (const [id, manifest] of manifests) findings.push(...pathErrors({ id, context: manifest.context, reads: manifest.reads }));
+  // An item a builder took is left to verify-item, which reads the tree after its own build.
+  const started = startedItems(tree, intent.id, intent.items);
+  for (const [id, { finalize_check: check }] of manifests) {
+    if (started.has(id)) continue;
+    const upstream = [...reach(id, intent.items)].flatMap((one) => editable.get(one) || []);
+    findings.push(...checkFindings(tree, id, String(check || ''), editable.get(id), upstream));
+  }
   // A completed item whose spec is gone delivers what the Item Map says it does.
   for (const [id, ids] of delivered) {
     if (ids === undefined) {

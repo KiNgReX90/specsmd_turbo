@@ -28,7 +28,8 @@
  *                    `counts` is { passed, failed } where the runner prints them (vitest, jest,
  *                    node --test, cargo, Playwright, mocha, pytest, go test -v, dotnet, phpunit,
  *                    maven), else null; `tail` is the last 40 lines, ANSI codes removed; the
- *                    full output stays in `log` and never in the proof
+ *                    full output stays in `log` and never in the proof. One that was not run, since its
+ *                    `git grep` names paths that hold no file, has those under `lost` and `exit` null
  *   diff             { from, paths, sha256 }: the item's diff is every path changed since the
  *                    baseline `from` (a full sha) that the item owns or a dispatch of it claimed
  *                    or was granted (`dispatchClaims` in run-review-span.cjs),
