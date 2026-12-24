@@ -33,6 +33,7 @@ const { nameDirt } = require('./state-halt-notes.cjs');
 const { intentMutants, reopenIntentReview } = require('./run-review-mutants.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { baseRefs, foldLines } = require('./run-intent-fold.cjs');
+const { resolvedLines } = require('./run-fold-hand.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
 const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
@@ -115,6 +116,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
       ...reviewerLines(config, `intent ${intent}`, previous, [
         `  range ${range}`,
         ...(previous ? foldLines(tree, config, from, base) : []),
+        ...resolvedLines(tree, from, base),
         ...realAppLine(copy.dir || tree, config, range),
         `  brief ${brief}`,
         `  specs ${specs}: ${items.map((id) => `${id}.md`).join(' ') || '(none)'}`,

@@ -2,7 +2,7 @@
 
 /**
  * A test file an item moves keeps the switch-offs it already had: how verify-item reads the
- * switch-off lines of a moved test file (run-item-proof.cjs). The item's diff lists a move as its
+ * switch-off lines of a moved test file (run-test-changes.cjs). The item's diff lists a move as its
  * old path deleted and its new one added (`--no-renames`), so every line at the new path reads as
  * added. For a test file that is the destination of a move from the diff's start `from` to the
  * item's tree, a switch-off line is the item's only when the source did not already switch the same
@@ -85,17 +85,21 @@ function blobAt(git, rev, file) {
   }
 }
 
-/**
- * The switch-off reading of moved test files through `git`, the item's scratch index
- * (run-item-proof.cjs), over the item's `files` from `from`, with the fold `ranges` since: gives
- * `(file, off)`, which returns the entries of `off`, the switch-off lines the diff adds to `file`,
- * that the source of its move did not already hold on the same test, and `off` itself for a file
- * no move took.
- */
-function movedSwitchOffs(git, from, files, ranges) {
+/** Where each of the item's `files` that is a move's destination came from, by its path, read through `git`, the item's scratch index (run-item-proof.cjs). */
+function moveSources(git, from, files) {
   const fields = git([...MOVES, from, '--', ...files.map(literal)]).split('\0');
   const sources = new Map();
   for (let i = 2; i < fields.length; i += 3) sources.set(fields[i], fields[i - 1]);
+  return sources;
+}
+
+/**
+ * The switch-off reading of moved test files, their `sources` as moveSources gives them, from `from`,
+ * with the fold `ranges` since: gives `(file, off)`, which returns the entries of `off`, the switch-off
+ * lines the diff adds to `file`, that the source of its move did not already hold on the same test, and
+ * `off` itself for a file no move took.
+ */
+function movedSwitchOffs(git, from, sources, ranges) {
   return (file, off) => {
     const source = sources.get(file);
     if (!source) return off;
@@ -109,4 +113,4 @@ function movedSwitchOffs(git, from, files, ranges) {
   };
 }
 
-module.exports = { movedSwitchOffs, switchOffCounts, uncarried };
+module.exports = { blobAt, moveSources, movedSwitchOffs, switchOffCounts, uncarried };

@@ -21,7 +21,9 @@ else
 fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BASE="$(mktemp -d "${TMPDIR:-/tmp}/specsmd-e2e.XXXXXX")"
-ORIGIN="$BASE/origin.git"; WORK="$BASE/work"
+# The clone carries the sandbox's own name: the runner keeps its dispatch log per project name, outside
+# the tree, so the next sandbox of a fixed name would read this one's builders as its own.
+ORIGIN="$BASE/origin.git"; WORK="$BASE/$(basename "$BASE")"
 
 git init -q --bare -b main "$ORIGIN"
 git init -q -b main "$WORK"

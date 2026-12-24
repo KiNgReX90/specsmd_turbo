@@ -120,14 +120,15 @@ function putBack(tree, held, files) {
  * The refusal of accepted bytes that changed at `files` since the accept of `own`'s record, with no
  * dispatch, fold or sibling to explain them. A dispatch-log run now would take a correction already
  * made into its baseline, where no record can claim it, so the way back puts the bytes back first.
+ * `more` says what else changed since, on a line of its own.
  */
-function changedSinceAccept(tree, own, files) {
+function changedSinceAccept(tree, own, files, more = '') {
   const mine = dispatch.itemsOf(own.record);
   return dispatch.refuse(`accepted dispatch bytes changed at ${files.join(', ')}: run dispatch-log before a correction resumes the builder, ` +
     'then accept-dispatch its result\n' +
     `A correction already made is set aside first: ${putBack(tree, own.record.acceptedSnapshot, files)}, ` +
     `then run ${chainDispatchCall(tree, own.record.assignment.intent, mine, false)}; then make the correction again and, with the dispatch_id ` +
-    `it prints, ${acceptDispatchCall(tree, ID, JSON.stringify(files))}; then ${verifyItemCall(tree, mine)}`);
+    `it prints, ${acceptDispatchCall(tree, ID, JSON.stringify(files))}; then ${verifyItemCall(tree, mine)}${more && `\n${more}`}`);
 }
 
 module.exports = { changedSinceAccept, outsideLines, putBack };
