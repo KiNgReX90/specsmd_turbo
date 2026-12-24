@@ -27,13 +27,15 @@ const owed = require('./run-intent-owed.cjs');
 const { gateStartCall, intentRecordCall, intentReviewCall, itemReviewCall, scanCall } = require('./run-call.cjs');
 const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
+const { nameDirt } = require('./state-halt-notes.cjs');
 const { intentMutants, reopenIntentReview } = require('./run-review-mutants.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { foldLines } = require('./run-intent-fold.cjs');
 const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
-const { dropIntentDispatch, holdIntentRead, noteIntentDispatch } = require('./run-intent-read.cjs');
+const { dispatchHolds, dropIntentDispatch, holdIntentRead, noteIntentDispatch } = require('./run-intent-read.cjs');
+const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 
 const { RunError } = lib;
 
@@ -41,7 +43,8 @@ const short = (tree, ref) => lib.git(tree, ['rev-parse', '--short', ref]);
 
 /**
  * The tree the reviewer was dispatched on. A record binds that tree, so a commit that lands
- * between the dispatch and the record is never recorded as read. The merge slot reads the same
+ * between the dispatch and the record is never recorded as read, but for a fold `review.outside`
+ * leaves out of the review (dispatchHolds, run-intent-read.cjs). The merge slot reads the same
  * file, so an open dispatch holds the tree's ticket.
  */
 const dispatchPath = slot.reviewDispatchPath;
@@ -85,11 +88,12 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   // The corrections of minor findings no item review re-read, which this reviewer reads closely.
   const settled = owed.settledItems(tree, intent, from);
   noteIntentDispatch(tree, context, range, readDispatch(tree, intent));
+  const copy = reviewerCopy(tree, config, 'intent');
   return {
     exit: 3,
     payload: {
       ok: false, intent, owed: reasons, agent, model, range, previous, brief,
-      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, write: rel,
+      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, write: rel, copy: copy.dir,
     },
     out: [
       ...folded,
@@ -97,13 +101,14 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
       ...reviewerLines(config, `intent ${intent}`, previous, [
         `  range ${range}`,
         ...(previous ? foldLines(tree, config, from, base) : []),
-        ...realAppLine(tree, config, range),
+        ...realAppLine(copy.dir || tree, config, range),
         `  brief ${brief}`,
         `  specs ${specs}: ${items.map((id) => `${id}.md`).join(' ') || '(none)'}`,
         ...deferred,
         ...(scanned ? [`  scan ${scan}`] : []),
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
-        `  write ${rel}`,
+        copy.line,
+        `  write ${path.join(tree, rel)}`,
       ]),
       `then ${recordStartCall(tree)} records it as its own process, and ${recordWaitCall(tree)} blocks on it`,
     ],
@@ -151,7 +156,7 @@ async function record(tree, context, commit, restored) {
   lib.git(tree, ['add', '--', rel]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent}): intent review ${review.verdict}`, '--', rel]);
   const result = verdict(tree, context, review, `intent review ${review.verdict}, recorded at ${short(tree, commit)}`);
-  return { ...result, out: [...restored, ...ran, ...result.out] };
+  return { ...result, out: [...restored, ...ran, ...removeCopies(tree, ['intent']), ...result.out] };
 }
 
 /** The call that runs the survivors of a current fix review again. */
@@ -199,12 +204,12 @@ function reviewIntent(options) {
     const dirty = lib.dirtyPaths(tree).filter((file) => file !== rel);
     if (dirty.length > 0) {
       throw new RunError(afterRecovery(restored,
-        `refusing to record the intent review over uncommitted work in ${dirty.slice(0, 5).join(', ')}: ` +
-          'commit or discard it, then run this command again.'), 'DIRTY');
+        'refusing to record the intent review over uncommitted work in ' +
+          nameDirt(tree, dirty, ': commit or discard it, then run this command again.')), 'DIRTY');
     }
     if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, restored);
     const sent = readDispatch(tree, intent);
-    if (!sent || sent.hash !== proofs.scopeHash(tree)) {
+    if (!sent || !dispatchHolds(tree, config, sent)) {
       const since = sent ? `moved since the dispatch at ${sent.head.slice(0, 7)}` : 'has no dispatch on record';
       dropIntentDispatch(tree);
       return {

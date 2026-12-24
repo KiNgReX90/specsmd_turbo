@@ -46,12 +46,13 @@ const { exitAfter } = require('./run-exit.cjs');
 const { slotCommand } = require('./run-slot.cjs');
 const runConfig = require('./run-config-record.cjs');
 const { causeUsage } = require('./run-gate-rerun.cjs');
+const journal = require('./run-journal.cjs');
 
 const { RunError } = lib;
 
 const USAGE = `INFERNO orchestrator runner
 
-  node run.cjs select [--config <file>]                  claimable intents, then recovery candidates
+  node run.cjs select [--config <file>]                  running, busy and recovery candidates, then claimable intents
   node run.cjs claim <intent-id> [--run <branch>] [--config <file>] take the intent on the base branch and commit it
   node run.cjs unclaim <intent-id> [--config <file>]     give back a claim nothing was built on
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it
@@ -75,6 +76,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs integrate --item <id> [--since <ref>] [--tree <dir>] fold the base in, run the checks, complete the item
   node run.cjs integrate --items <a,b> [--since <ref>] [--tree <dir>] the same for an explicitly batched chain
   node run.cjs integrate [--since <ref>] [--tree <dir>] [--config <file>] fold and check without completing anything
+  node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --cause "<why>" --by <who> [--tree <dir>] run it again on the code a command of it was red on, with why that red is not the branch's work, as gate --cause does
   node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --detach [--tree <dir>] start that landing as its own process, one at a time in a tree: 2 while one runs, 3 a review owed
   node run.cjs integrate [--item <id> | --items <a,b>] --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again
   node run.cjs doubles [--since <ref>] [--tree <dir>] [--config <file>] count the test doubles against the merge base: 0 held, 2 rose
@@ -98,6 +100,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs teardown --tree <dir> [--base <branch>] [--config <file>] remove a worktree and branch the base already holds
   node run.cjs register-process <pid> --tree <dir> --run-id <id> let teardown stop a process the run launched in the tree
   node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--tree <dir>] record the builder's baseline, print its dispatch id
+  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
   node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] --impact <grade> --complexity <grade> [--blocked <dispatch-id>] [--tree <dir>] route and log an oracle ask, print its route, model and dispatch id
   node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--tree <dir>] freeze the result it reported
   node run.cjs grant <dispatch-id> --path <file> [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator
@@ -108,8 +111,8 @@ const USAGE = `INFERNO orchestrator runner
 Options
   --json            machine-readable output
   --tree <dir>      the worktree to operate in (default: the repository of the cwd)
-  --config <file>   select, claim, unclaim, worktree, frontier, scan, review, mutate, integrate, doubles, real-app, cases, gate, green, slot, ship, teardown and tools: selected host config relative to the command's root (default .specs-inferno/config.yaml);
-                    on an intent run branch, worktree, integrate, gate, green, ship and the lane accepts default to the config
+  --config <file>   select, claim, unclaim, worktree, frontier, scan, verify-item, review, mutate, integrate, doubles, real-app, cases, gate, green, slot, ship, teardown and tools: selected host config relative to the command's root (default .specs-inferno/config.yaml);
+                    on an intent run branch, worktree, verify-item, review, mutate, integrate, gate, green, ship and the lane accepts default to the config
                     claim, worktree, integrate or gate last recorded for that branch
   --base <branch>   integrate, doubles, gate, ship and teardown: the base branch to fold in (default: the config's base)
   --since <ref>     verify-item: compare against this ref instead of the item's accepted dispatch;
@@ -145,8 +148,8 @@ Options
   --harness-fix <sha> smoke|windows --accept: the harness fix on the base branch the instrument red is accepted against
   --test <name>     smoke|windows --accept-intermittent: a red test of the lane's verdicts file, once per test; mutate: the test command
   --reason <why>    smoke|windows --accept-intermittent: why the red is accepted, written into the ship commit
-  --by <who>        smoke|windows --accept-intermittent: the role that signs the accept; gate --cause: the role that signs the cause
-  --cause <why>     gate, on the code a finalize command was red on: why that red is not the branch's work
+  --by <who>        smoke|windows --accept-intermittent: the role that signs the accept; integrate or gate --cause: the role that signs the cause
+  --cause <why>     integrate and gate, on the code a command of theirs was red on: why that red is not the branch's work
   --batch <file>    mutate: a JSON or YAML list of {criterion, file, line, find, replace, test}; find occurs once on that line
 
 Exit codes: 0 ok, 1 usage, 2 failure, 3 a step is owed first (the gate, an item or intent review, the scan, external evidence, a lane accept, the smoke lane, or an item completed with no integration proof or review), 4 gate, a lane or a review's record still running, a verify-item or an integrate too, or a subagent not back, or slot --take queued behind another holder, 5 integrate or gate got no verdict, the host ran nothing twice, or a verify-item or integrate job died: run the step again.`;
@@ -213,6 +216,7 @@ const OWNING = new Set(['frontier', 'probes', 'verify-item', 'scan', 'review', '
 const FLAGS = new Set([
   '--json', '--detach', '--wait', '--force', '--collect', '--accept', '--accept-intermittent', '--take', '--renew', '--release', '--lanes-only', '--supersede',
   '--job',
+  '--no-builder',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */
 const REPEATED = new Set(['--test']);
@@ -251,6 +255,7 @@ function main(argv) {
   const named = options.config;
   runConfig.recallInto(command, args, options);
   caller(options);
+  journal.runsWith(options);
 
   if (!command || ['--help', '-h', 'help'].includes(command)) {
     process.stdout.write(`${USAGE}\n`);
@@ -281,6 +286,7 @@ function main(argv) {
 }
 
 function finish(command, options, result) {
+  journal.answered(result);
   if (command === 'worktree' && result.payload && result.payload.path) recordOwner(result.payload.path, command);
   if (options.json) process.stdout.write(`${JSON.stringify(result.payload)}\n`);
   // A step whose every line is a finding prints nothing when it has none.
@@ -291,6 +297,7 @@ function finish(command, options, result) {
 function fail(error) {
   // A refusal from the single writer is this run's failure too, not a crash.
   const code = error instanceof RunError ? error.exit : error instanceof TransitionError ? 2 : null;
+  journal.end(code === null ? 1 : code, error);
   if (code === null) throw error;
   process.stderr.write(`ERROR [${error.code}] ${error.message}\n`);
   exitAfter(process.stderr, code);
@@ -298,9 +305,14 @@ function fail(error) {
 
 // The runner exits once its answer has left the process, so a reader that pipes it reads it whole
 // (run-exit.cjs). A batch mutate yields to the event loop between its runs, so main may return a promise.
+// Every way out of it writes the call's line in the journal first (run-journal.cjs).
 if (require.main === module) {
+  journal.begin(process.argv.slice(2));
   try {
-    Promise.resolve(main(process.argv.slice(2))).then((code) => exitAfter(process.stdout, code), fail);
+    Promise.resolve(main(process.argv.slice(2))).then((code) => {
+      journal.end(code);
+      exitAfter(process.stdout, code);
+    }, fail);
   } catch (error) {
     fail(error);
   }

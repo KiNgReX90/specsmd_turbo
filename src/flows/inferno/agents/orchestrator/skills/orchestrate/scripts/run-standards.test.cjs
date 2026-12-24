@@ -129,6 +129,13 @@ test('a single star or a question mark never reaches across a slash when two glo
   assert.equal(overlaps('src/a?b/*', 'src/a-b/*'), true);
 });
 
+test('a rule file whose glob starts with a slash reaches the globs at the root alone', () => {
+  assert.equal(overlaps('/src/**', 'src/*.ts'), true);
+  assert.equal(overlaps('/src/**', 'web/*.ts'), false);
+  assert.equal(overlaps('/package.json', '*.json'), true);
+  assert.equal(overlaps('/package.json', 'site/*.json'), false);
+});
+
 test('a host config without the block takes the block of config.yaml, and one with its own block keeps it', (t) => {
   const root = project(t);
   write(root, '.specs-inferno/config.codex.yaml', 'host: codex\n');

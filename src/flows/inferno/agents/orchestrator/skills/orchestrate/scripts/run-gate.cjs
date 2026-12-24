@@ -19,12 +19,15 @@ const slot = require('./run-slot.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { lanesSince, startLanesOnly, startOneLane } = require('./run-lanes-only.cjs');
 const supersede = require('./run-supersede.cjs');
-const { foldBlockers, refuseDirt } = require('./run-dirt.cjs');
+const { foldBlockers, refuseDirt, scopeOf } = require('./run-dirt.cjs');
 const { withMarks } = require('./run-gate-marks.cjs');
+const { nameDirt } = require('./state-halt-notes.cjs');
 const { checkRounds, closeLeft } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
+const { newestBase } = require('./run-intent-fold.cjs');
+const busy = require('./run-busy.cjs');
 
 const { RunError } = lib;
 
@@ -48,7 +51,7 @@ function refuseDirty(tree) {
   const dirty = lib.dirtyPaths(tree);
   if (dirty.length > 0) {
     throw new RunError(afterRecovery(restored,
-      `refusing to verify a dirty tree: ${dirty.slice(0, 5).join(', ')}${dirty.length > 5 ? ` and ${dirty.length - 5} more` : ''}. Commit or discard first.`),
+      `refusing to verify a dirty tree: ${nameDirt(tree, dirty, '. Commit or discard first.')}`),
     'DIRTY');
   }
   return restored;
@@ -64,8 +67,9 @@ function changedPaths(tree, since) {
   return [...new Set([...tracked, ...untracked])];
 }
 
+/** Where the branch starts: its merge base with the newest base the tree knows, so no other landing counts as its own. */
 function mergeBase(tree, base) {
-  return lib.git(tree, ['merge-base', 'HEAD', base], { tolerate: true }) || base;
+  return lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true }) || base;
 }
 
 /**
@@ -108,6 +112,10 @@ function foldBase(tree, base) {
 // gate
 // ---------------------------------------------------------------------------
 
+/** Whose work a failed command's inputs were written by while it ran (run-moved-by.cjs), or nothing. */
+const besideText = (beside) => (beside && beside.length > 0
+  ? ` (written while it ran: ${beside.slice(0, 5).map((one) => `${one.path} by ${one.by}`).join('; ')}${beside.length > 5 ? ` and ${beside.length - 5} more` : ''})` : '');
+
 /** The human lines for a gate's results, the same whether run here or read from a finished job. */
 function describe(results) {
   const out = [];
@@ -117,7 +125,7 @@ function describe(results) {
     else if (entry.result === 'pass') out.push(`PASS ${entry.seconds}s ${entry.command}`);
     else if (entry.result === 'refused') out.push(`NO VERDICT ${entry.command} -> ${entry.log}`, entry.line);
     else {
-      out.push(`FAIL ${entry.seconds}s ${entry.command} -> ${entry.log}`);
+      out.push(`FAIL ${entry.seconds}s ${entry.command} -> ${entry.log}${besideText(entry.beside)}`);
       out.push(...lib.tail(entry.log, 5));
     }
   }
@@ -166,6 +174,10 @@ function gateNow(options) {
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
   const folded = foldBase(tree, base);
   const { config, commands } = gateCommands(tree, options.config);
+  // Marked until gateCall returns, so no record plants a mutant under these commands (run-busy.cjs), and
+  // before anything below reads the tree: one that started during the fold may have a mutant in it now.
+  const scopes = config.verification.finalize_scopes || {};
+  busy.begin(tree, 'gate', { reads: scopeOf(commands.map((command) => scopes[command] || null)) });
   const shown = [...restored, ...folded, ...ignoredKeys(config)];
   const stale = casesRefusal(tree, config, base, intent, folded.length > 0, shown);
   if (stale) return stale;
@@ -269,6 +281,8 @@ function gateDetach(options) {
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
   const base = options.base || resolveBase(config, null, tree);
   const foldLines = foldBase(tree, base);
+  // A record that started during the fold, refused here too: its mutant would read as a change, and the child would die of it.
+  busy.refuseRacing(tree);
   const current = gateCommands(tree, options.config).config;
   const folded = [...restored, ...foldLines, ...ignoredKeys(current)];
   // Refused here too, or the child dies refusing and --wait reports a gate with no result.
@@ -382,7 +396,11 @@ function gateCall(options) {
   if (options.lane) return lanes.laneNow(options);
   if (options.detach) return gateDetach(options);
   if (options.wait) return gateWait(options);
-  return gateNow(options);
+  try {
+    return gateNow(options);
+  } finally {
+    busy.end(treeOf(options), 'gate');
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -49,7 +49,7 @@ const exported = (env) => `export ${Object.entries(env).map(([key, value]) => `$
 
 /** Run one session command in the tree; `signal` names the signal that ended it, also when a shell reports it killed. */
 function call(command, env, log) {
-  const run = lib.runShell(exported(env) + command, env.INFERNO_TREE, log, { wrap: false });
+  const run = lib.runShell(exported(env) + command, env.INFERNO_TREE, log, { wrap: false, check: command });
   return { code: run.code, log: run.log, signal: run.signal || KILLED[run.code] || null, seconds: run.seconds };
 }
 

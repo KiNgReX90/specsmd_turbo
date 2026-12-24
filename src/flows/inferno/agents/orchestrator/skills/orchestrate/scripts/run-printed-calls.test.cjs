@@ -225,10 +225,16 @@ test("each call builder prints its exact line from its own flags, the site's dec
     integrateStartCall: [
       [["/w", ["a-one"]], `run.cjs integrate --item a-one --detach --tree /w${tail}`],
       [["/w", [], [["--since", "HEAD~1"], ["--base", "main"]]], `run.cjs integrate --since HEAD~1 --base main --detach --tree /w${tail}`],
+      [["/w", ["a-one"], [["--cause", "the port was taken"], ["--by", "lead"]]], `run.cjs integrate --item a-one --cause 'the port was taken' --by lead --detach --tree /w${tail}`],
     ],
     integrateWaitCall: [
       [["/w", ["a-one"]], `${path} integrate --item a-one --wait --tree /w${tail}`],
       [["/w", []], `${path} integrate --wait --tree /w${tail}`],
+    ],
+    integrateCauseCall: [
+      [["/w", []], `run.cjs integrate --cause "<why>" --by <who> --detach --tree /w${tail}, then ${path} integrate --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], "HEAD~1"], `run.cjs integrate --items a-one,a-two --since HEAD~1 --cause "<why>" --by <who> --detach --tree /w${tail}, ` +
+        `then ${path} integrate --items a-one,a-two --wait --tree /w${tail}`],
     ],
     itemRecordCall: [
       [["/w", "a-one"], `run.cjs review --item a-one --reviewer <agent-id> --tree /w${tail}`],
@@ -275,6 +281,11 @@ test("each call builder prints its exact line from its own flags, the site's dec
     ],
     chainDispatchCall: [
       [["/w", "beta", ["b-one", "b-two"]], `run.cjs dispatch-log beta --items b-one,b-two --tier <tier> --agent <agent> --tree /w --config ${CODEX}`],
+      [["/w", "beta", ["b-one", "b-two"], false], `run.cjs dispatch-log beta --items b-one,b-two --no-builder --tree /w --config ${CODEX}`],
+    ],
+    grantCall: [
+      [["/w", "d-1", "src/a.ts"], `run.cjs grant d-1 --path src/a.ts --tree /w${tail}`],
+      [["/w", "d-1", "src/it's $a.ts"], `run.cjs grant d-1 --path 'src/it'\\''s $a.ts' --tree /w${tail}`],
     ],
     acceptDispatchCall: [
       [["/w", "d-1", "[]"], `run.cjs accept-dispatch d-1 --changed-paths '[]' --tree /w${tail}`],
@@ -291,6 +302,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
       `node ${calls.RUNNER_PATH} smoke --accept-intermittent --test 'cart.test.mjs "adds a card"' --test 'it'\\''s $5' --reason "<why>" --by <who> --tree /w${tail}`,
     ]],
     closeIntentCall: [[["beta"], `state-transition.cjs close-intent --intent beta --tree /t --config ${CODEX}`]],
+    haltNotesCall: [[["/other", "beta"], `state-transition.cjs check --intent beta --tree /other --config ${CODEX}`]],
     blockIntentCall: [[["beta"], `state-transition.cjs block-intent --reason "<why it cannot be built yet>" --intent beta --tree /t --config ${CODEX}`]],
     unclaimIntentCall: [[["beta"], `state-transition.cjs unclaim-intent --intent beta --tree /t --config ${CODEX}`]],
     deferItemCall: [

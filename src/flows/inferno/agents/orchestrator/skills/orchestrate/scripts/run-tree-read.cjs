@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * One reading of a tree: what every path outside the ledger holds, and when each was last written.
+ * One reading of a tree: what every path a check may read holds, and when each was last written.
  *
  * A proof stands for the bytes its command read. The content of the tree before a run and after it
  * does not say which bytes those were: a line broken after the first reading and put back before
@@ -13,7 +13,10 @@
  * that session read, and run-item-proof.cjs the two around a verify-item.
  *
  * `takes` is the one place that says whether a scope reads a path: the hash of a proof's inputs and
- * the paths that moved under it both ask it, so the two never disagree on what a command reads.
+ * the paths that moved under it both ask it, and so does the refusal of an uncommitted file
+ * (run-dirt.cjs), so they never disagree on what a command reads. A path of the ledger, the host's
+ * configs among them, is read only through a glob that starts with `.specs-inferno/`: a check that
+ * reads one names it, and no record's commit moves the proof of a check that named none.
  *
  * Two things no reading sees: a file git ignores, and an untracked file made and removed between
  * two readings. A folder that is a repository of its own is one path here, its HEAD, so what is
@@ -26,6 +29,7 @@ const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { baseScoped } = require('./run-config-gates.cjs');
+const { configuredLanes } = require('./run-lane-config.cjs');
 
 /** The paths one line names before it counts the rest. */
 const NAMED = 10;
@@ -36,8 +40,23 @@ function gitFields(tree, args) {
   return result.stdout.split('\0').filter(Boolean);
 }
 
-/** Whether a command with `scope`, its globs or none for the whole tree, reads `file`: never a path of the ledger. */
-const takes = (scope, file) => !lib.inLedger(file) && (!scope || lib.matchesAny(file, scope));
+/** The globs of `scope` that name paths of the ledger: the ones that start inside its folder. */
+const ledgerGlobs = (scope) => (scope || []).filter((glob) => lib.readGlob(glob).source.startsWith(`${lib.SPECS_DIR}/`));
+
+/** Whether a command with `scope`, its globs or none for the whole tree, reads `file`: a path of the ledger only by a glob that names it there. */
+const takes = (scope, file) => (lib.inLedger(file) ? lib.matchesAny(file, ledgerGlobs(scope)) : !scope || lib.matchesAny(file, scope));
+
+/** Every ledger glob a command's or a lane's scope of `config` names. */
+function ledgerRead(config) {
+  const scopes = Object.values((config.verification || {}).finalize_scopes || {});
+  return ledgerGlobs([...scopes, ...configuredLanes(config).map((lane) => lane.scope)].flat());
+}
+
+/** Whether some check of `config` may read a path: each outside the ledger, and in it only one a scope names. */
+function readBy(config) {
+  const named = ledgerRead(config);
+  return (file) => takes(null, file) || takes(named, file);
+}
 
 const gone = (error) => error.code === 'ENOENT' || error.code === 'ENOTDIR';
 
@@ -102,12 +121,13 @@ function readsBase(tree, config) {
 }
 
 /**
- * The tree at one moment: `entries`, what each path outside the ledger holds, `stamps`, when each was
- * written, and `bound`, the merge base a base_scoped command of `config` reads. The stamps come
- * last, so a write that lands between the two is in the next reading as a move, never lost.
+ * The tree at one moment: `entries`, what each path outside the ledger holds, and each path in it that
+ * some scope of `config` names, `stamps`, when each was written, and `bound`, the merge base a
+ * base_scoped command of `config` reads. The stamps come last, so a write that lands between the two
+ * is in the next reading as a move, never lost.
  */
 function readTree(tree, config = {}) {
-  const entries = entriesOf(tree, (file) => takes(null, file));
+  const entries = entriesOf(tree, readBy(config));
   const stamps = new Map([...entries.keys()].map((file) => [file, stampOf(path.join(tree, file))]));
   return { entries, stamps, bound: baseScoped(config).length > 0 ? readsBase(tree, config) : null };
 }
@@ -132,13 +152,13 @@ const namePaths = (paths) => `${paths.slice(0, NAMED).join(', ')}${paths.length 
 /**
  * The line that names `verification.rewrites` for those of `paths` that were written with the bytes
  * they held, or null: a command that writes its own input anew on each run would never prove a thing.
- * `command` is the key to list them under, left out where more than one ran.
+ * `command` is the key to list them under, left out where more than one ran, and `who` what wrote them.
  */
-function rewriteLine(before, after, paths, command) {
+function rewriteLine(before, after, paths, command, who = 'a check') {
   const same = paths.filter((file) => sameBytes(before, after, file));
   return same.length === 0 ? null
-    : `written with the bytes it held: ${namePaths(same)}; when a check does that itself on every run, list the path under verification.rewrites ` +
+    : `written with the bytes it held: ${namePaths(same)}; when ${who} does that itself on every run, list the path under verification.rewrites ` +
       (command ? `"${command}"` : 'by that check\'s command');
 }
 
-module.exports = { entriesOf, movedPaths, namePaths, readTree, readsBase, rewriteLine, takes };
+module.exports = { entriesOf, ledgerGlobs, movedPaths, namePaths, readBy, readTree, readsBase, rewriteLine, takes };

@@ -12,6 +12,7 @@ const test = require("node:test");
 const { git, repo, run, write } = require("./review-fixture.cjs");
 
 const REVIEW = ".specs-inferno/intents/alpha/reviews/a-one.yaml";
+const QUALITY = ".specs-inferno/intents/alpha/reviews/quality/a-one.yaml";
 const SHARED = "docs/b.md";
 const CLEAN = `item: a-one\nverdict: clean\nfiles: [src/a.ts, ${SHARED}]\n`;
 const fix = (severity) => `item: a-one
@@ -90,8 +91,11 @@ function owedUntilReviewed(host, sibling, reason) {
   const refused = host.at("integrate", "--item", "a-one");
   assert.equal(refused.code, 3, refused.out + refused.err);
   assert.match(refused.err, /ERROR \[ITEM_REVIEW_OWED\]/);
+  // The item's own change holds production code, so the review owed is both lenses'.
+  assert.equal(payload.quality.write, QUALITY);
   write(host.tree, REVIEW, CLEAN);
-  const recorded = host.at("review", "--item", "a-one", "--reviewer", "rev-2");
+  write(host.tree, QUALITY, CLEAN);
+  const recorded = host.at("review", "--item", "a-one", "--reviewer", "rev-2", "--quality-reviewer", "rev-q");
   assert.equal(recorded.code, 0, recorded.out + recorded.err);
   const landed = host.at("integrate", "--item", "a-one");
   assert.equal(landed.code, 0, landed.out + landed.err);

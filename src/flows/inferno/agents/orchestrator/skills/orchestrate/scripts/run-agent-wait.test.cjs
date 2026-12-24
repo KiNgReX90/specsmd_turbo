@@ -64,6 +64,20 @@ test('a hand-back written while the wait runs ends it with 0, the agent, the lin
   assert.ok(done.ended - written < 20000, `the wait ended ${done.ended - written} ms after the hand-back`);
 });
 
+test('nothing of a transcript is printed but the first 300 characters of the hand-back, in either form', () => {
+  const secret = 'SECRET-OF-THE-TRANSCRIPT';
+  const long = `${'x'.repeat(290)} node run.cjs gate ${secret}`;
+  const h = host({ a1: line({ type: 'assistant', message: { content: [{ type: 'text', text: secret }] } }) + `{"SubagentHandback": "${secret}\n` + handBack(long) + line({ type: 'user', message: { content: secret } }) });
+  for (const form of [[], ['--json']]) {
+    for (const args of [['a1'], ['a1:4', '--minutes', '0'], ['--mark', 'a1']]) {
+      const shown = h.call(...args, ...form);
+      assert.ok(!`${shown.out}${shown.err}`.includes('SECRET'), `${args.join(' ')} ${form.join(' ')}\n${shown.out}`);
+    }
+  }
+  const told = JSON.parse(h.call('a1', '--json').out);
+  assert.equal(told.message, long.slice(0, 300));
+});
+
 test('a line that only names the hand-back is none, and at its cap the wait exits 4 with its own call', () => {
   const h = host({ a1: NAMES_IT.join('') });
   const still = h.call('a1:2', '--minutes', '0.02');

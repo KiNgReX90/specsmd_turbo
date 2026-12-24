@@ -28,6 +28,7 @@ const { stateDir } = require('./run-state-dir.cjs');
 const { checkRounds, closeLeft } = require('./run-check-session.cjs');
 const { readRun } = require('./run-check-refused.cjs');
 const { commandOf, wrapperOf } = require('./run-mutate-host.cjs');
+const { proving } = require('./run-real-app-prove.cjs');
 
 /** What `log` holds from byte `from` on: every run, here or in a session, writes its log. */
 const readFrom = (log, from) => fs.readFileSync(log).subarray(from).toString('utf8');
@@ -62,4 +63,17 @@ function runItemChecks(tree, config, checks) {
   return { runs: checked.value, left, notes: checked.notes };
 }
 
-module.exports = { runItemChecks };
+/**
+ * What the checks of one verify-item read, for its mark in the tree (run-busy.cjs): the whole tree
+ * when `files`, the item's diff, holds a journey the real-app run builds the app for, else each
+ * check's `finalize_scopes` entry, or the item's own files, which its proof is held to, for a check
+ * without one.
+ */
+function checksRead(config, items, files, own) {
+  const host = proving(config);
+  if (host && files.some((file) => lib.matchesAny(file, host.globs))) return null;
+  const scopes = (config.verification && config.verification.finalize_scopes) || {};
+  return [...new Set(items.flatMap((entry) => scopes[entry.spec.manifest.finalize_check] || own))];
+}
+
+module.exports = { checksRead, runItemChecks };

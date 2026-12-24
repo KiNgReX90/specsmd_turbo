@@ -4,8 +4,10 @@
 // state the reviewer reads: the item's paths as HEAD holds them. A proof of an older state is
 // never named, and the review stops on the verify-item call that writes a current one. With no
 // proof at all, as on a tree verified by the released flow, the dispatch goes out without the
-// line. A first review reads the range and paths the proof's own diff names; a delta review
-// keeps the range from the commit the last review read. The proof itself: run-item-proof.test.cjs.
+// line. A first review reads the range and paths the proof's own diff names, and with no proof the
+// range from the first baseline of the item's signed dispatch, the commit that diff starts at too;
+// a delta review keeps the range from the commit the last review read. The proof itself:
+// run-item-proof.test.cjs.
 
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
@@ -15,6 +17,7 @@ const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
 const { fixture } = require('./run-attribution-fixture.cjs');
+const { acceptDispatch, recordDispatch, recordFile } = require('./run-dispatch.cjs');
 const { proofPath } = require('./run-item-proof.cjs');
 const { writeFile } = require('./test-write.cjs');
 
@@ -163,15 +166,15 @@ test('a proof whose baseline is no commit of the repository is one of an older s
   assert.match(result.out, /^verify-item owed for a before its review/m);
 });
 
-test('without a proof the dispatch names none, keeps the fork point and the editable paths, and says which call writes one', (t) => {
+test("without a proof the dispatch names none, reads from the item's dispatch baseline over the editable paths, and says which call writes one", (t) => {
   const f = setup(t);
-  const fork = f.git('merge-base', 'HEAD', 'main');
+  const baseline = f.git('rev-parse', 'HEAD');
   build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 2;\n' }, { verify: false });
   const check = (label) => {
     const result = review(f);
     assert.equal(result.code, 3, `${label}\n${result.out}`);
     const lines = block(result.out);
-    assert.equal(lines[1], `  range ${short(f, fork)}..${short(f, 'HEAD')} paths a.cjs a.test.cjs a2.cjs`, label);
+    assert.equal(lines[1], `  range ${short(f, baseline)}..${short(f, 'HEAD')} paths a.cjs a.test.cjs a2.cjs`, label);
     assert.ok(!lines.some((line) => line.startsWith('  proof ')), `${label}\n${result.out}`);
     assert.match(result.out, new RegExp(`^no proof for a, so its reviewer runs the item's tests itself: run\\.cjs verify-item a --detach --tree ${f.root}, then node \\S+/run\\.cjs verify-item a --wait --tree ${f.root} writes one, and review again names it$`, 'm'), label);
     assert.equal(payload(f).proof, null, label);
@@ -182,9 +185,9 @@ test('without a proof the dispatch names none, keeps the fork point and the edit
   check('a proof with no diff');
 });
 
-test('a current proof with no paths is named, and the first review keeps the fork point and the editable paths', (t) => {
+test("a current proof with no paths is named, and the first review reads from the item's dispatch baseline over the editable paths", (t) => {
   const f = setup(t);
-  const fork = f.git('merge-base', 'HEAD', 'main');
+  const baseline = f.git('rev-parse', 'HEAD');
   build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 2;\n' }, { verify: false });
   assert.equal(f.verify('a', '--since', 'HEAD').code, 0);
   // A sibling's commit after the proof changes none of its paths, so the proof stays current.
@@ -193,8 +196,136 @@ test('a current proof with no paths is named, and the first review keeps the for
   const result = review(f);
   assert.equal(result.code, 3, result.out);
   assert.deepEqual(block(result.out).slice(1, 3), [
-    `  range ${short(f, fork)}..${short(f, 'HEAD')} paths a.cjs a.test.cjs a2.cjs`, `  proof ${proofPath(f.root, 'alpha', 'a')}`,
+    `  range ${short(f, baseline)}..${short(f, 'HEAD')} paths a.cjs a.test.cjs a2.cjs`, `  proof ${proofPath(f.root, 'alpha', 'a')}`,
   ]);
+});
+
+/** Items a and b, both owning a.cjs, with b built, verified and committed first: an earlier item of the intent. */
+function afterEarlier(t, own = ['a.cjs', 'a.test.cjs', 'a2.cjs']) {
+  const f = setup(t, { a: { editable: own, check: 'node -e "0"' }, b: ['b.cjs', 'a.cjs'] });
+  build(f, ['--item', 'b'], { 'a.cjs': "module.exports = 1;\nexports.earlier = 'b wrote this';\n" });
+  return f;
+}
+
+/** The start of the range a dispatch line block prints, as a full commit. */
+const startOf = (f, lines) => f.git('rev-parse', /^ {2}range (\w+)\.\./m.exec(lines.join('\n'))[1]);
+
+test("a first review of a later item reads none of the earlier item's change to a file both own, before the proof and after it", (t) => {
+  const f = afterEarlier(t);
+  const baseline = f.git('rev-parse', 'HEAD');
+  build(f, ['--item', 'a'], { 'a.cjs': "module.exports = 1;\nexports.earlier = 'b wrote this';\nexports.own = 'a wrote this';\n" }, { verify: false });
+  const before = block(review(f).out);
+  assert.equal(before[1], `  range ${short(f, baseline)}..${short(f, 'HEAD')} paths a.cjs a.test.cjs a2.cjs`);
+  const [, range, paths] = /^ {2}range (\S+) paths (.+)$/.exec(before[1]);
+  const added = f.git('diff', '-U0', range, '--', ...paths.split(' ')).split('\n').filter((line) => /^[+-][^+-]/.test(line));
+  assert.deepEqual(added, ["+exports.own = 'a wrote this';"]);
+
+  assert.equal(f.verify('a').code, 0);
+  const after = block(review(f).out);
+  assert.ok(after.some((line) => line.startsWith('  proof ')), after.join('\n'));
+  assert.equal(startOf(f, after), startOf(f, before), 'one range, whichever came first');
+});
+
+test('a first review printed while the dispatch is open, or after a re-dispatch, reads from the first baseline of the item', (t) => {
+  const f = afterEarlier(t);
+  const baseline = f.git('rev-parse', 'HEAD');
+  const first = f.start('--item', 'a');
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.land('a.cjs');
+  assert.equal(startOf(f, block(review(f).out)), baseline, 'open');
+  f.accepted(first, ['a.cjs']);
+  build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
+  assert.equal(startOf(f, block(review(f).out)), baseline, 'the second attempt starts at the first');
+});
+
+test("a fold of the base after the item's commit leaves the start of its first review where the item began", (t) => {
+  const f = afterEarlier(t);
+  const baseline = f.git('rev-parse', 'HEAD');
+  build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 2;\n' }, { verify: false });
+  f.moveBase('landed.cjs', 'another intent landed\n');
+  f.git('merge', '-q', '--no-edit', 'main');
+  assert.notEqual(f.git('merge-base', 'HEAD', 'main'), baseline);
+  assert.equal(startOf(f, block(review(f).out)), baseline);
+});
+
+test("the quality lens is owed for the item's own change alone, never for an earlier item's change to a source file it owns", (t) => {
+  const f = afterEarlier(t, ['a.cjs', 'notes.md']);
+  build(f, ['--item', 'a'], { 'notes.md': 'how a reads\n' }, { verify: false });
+  assert.equal(payload(f).quality, null);
+  const other = afterEarlier(t, ['a.cjs', 'notes.md']);
+  build(other, ['--item', 'a'], { 'notes.md': 'how a reads\n', 'a.cjs': 'module.exports = 2;\n' }, { verify: false });
+  assert.notEqual(payload(other).quality, null, 'its own change to that file owes it');
+});
+
+test('an item built on the base branch itself, where the fork is HEAD, reads its own change in both lenses', (t) => {
+  const f = afterEarlier(t);
+  f.git('checkout', '-q', '-B', 'main');
+  const baseline = f.git('rev-parse', 'HEAD');
+  build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 2;\n' }, { verify: false });
+  const { range, quality } = payload(f);
+  assert.equal(range, `${short(f, baseline)}..${short(f, 'HEAD')}`);
+  assert.equal(quality.range, range);
+});
+
+test('a lens sent again before the first record reads from the start of the item too', (t) => {
+  const f = afterEarlier(t);
+  const baseline = f.git('rev-parse', 'HEAD');
+  build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 2;\n' }, { verify: false });
+  assert.equal(review(f).code, 3);
+  f.write(ITEM_REVIEW('a'), 'item: a\nverdict: clean\nfiles: [a.cjs]\n');
+  const waiting = f.human('review', '--item', 'a', '--tree', f.root, '--reviewer', 'rev-1', '--quality-reviewer', 'rev-q');
+  assert.equal(waiting.code, 3, waiting.out);
+  assert.match(waiting.out, /^dispatch specsmd-inferno-reviewer-quality item a$/m);
+  assert.equal(startOf(f, block(waiting.out)), baseline);
+});
+
+test('the quality lens reading an item for the first time beside a contract delta reads it from its start, and so does a delta with no commit on record', (t) => {
+  const f = afterEarlier(t);
+  const baseline = f.git('rev-parse', 'HEAD');
+  build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 2;\n' }, { verify: false });
+  // A review the flow recorded before the quality lens existed: the contract file and the ledger alone.
+  const state = fs.readFileSync(path.join(f.root, '.specs-inferno/state.yaml'), 'utf8');
+  const recorded = (keys) => {
+    f.write('.specs-inferno/state.yaml', state.replace('- id: a\n        status: pending\n', `- id: a\n        status: pending\n${keys}`));
+    f.write(ITEM_REVIEW('a'), `item: a\nverdict: clean\nfiles: [a.cjs]\ntree: ${'0'.repeat(64)}\ncommit: ${read}\nreviewer: rev-1\n`);
+    f.land('.specs-inferno');
+  };
+  const read = f.git('rev-parse', 'HEAD');
+  recorded(`        review: clean\n        review_commit: ${read}\n`);
+  f.write('a.cjs', 'module.exports = 3;\n');
+  f.land('a.cjs');
+  const out = review(f).out;
+  assert.equal(startOf(f, block(out)), read, out);
+  assert.equal(startOf(f, block(out.slice(out.indexOf('dispatch specsmd-inferno-reviewer-quality')))), baseline, out);
+
+  recorded('        review: clean\n');
+  assert.equal(startOf(f, block(review(f).out)), baseline);
+});
+
+test('with history rewritten under the item its first review starts at the newest commit both histories hold', (t) => {
+  const f = afterEarlier(t);
+  const parent = f.git('rev-parse', 'HEAD~1');
+  build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 2;\n' }, { verify: false });
+  const own = f.git('rev-parse', 'HEAD');
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  f.git('commit', '-q', '--amend', '-m', 'the earlier item, its message amended');
+  f.git('cherry-pick', own);
+  assert.equal(startOf(f, block(review(f).out)), parent);
+});
+
+test("an item no signed dispatch names, or whose lineage the cache lost, reads from the intent's fork", (t) => {
+  const f = afterEarlier(t);
+  const fork = f.git('merge-base', 'HEAD', 'main');
+  // Another intent's item of the same id was dispatched in this tree: its record is not this item's.
+  recordDispatch(f.root, { intent: 'beta', items: ['a'], dispatch_id: 'beta-a', editable: ['a.cjs'] });
+  acceptDispatch(f.root, { dispatch_id: 'beta-a', changed_paths: [] });
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.land('a.cjs');
+  assert.equal(startOf(f, block(review(f).out)), fork, 'never dispatched');
+  const first = build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 3;\n' }, { verify: false });
+  build(f, ['--item', 'a'], { 'a.cjs': 'module.exports = 4;\n' }, { verify: false });
+  fs.rmSync(recordFile(f.root, first));
+  assert.equal(startOf(f, block(review(f).out)), fork, 'the first attempt left the cache');
 });
 
 test('a delta review keeps the range from the commit the last review read and its paths, and names the proof of the fix', (t) => {

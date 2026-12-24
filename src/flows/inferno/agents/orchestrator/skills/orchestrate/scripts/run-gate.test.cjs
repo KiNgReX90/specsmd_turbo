@@ -366,3 +366,29 @@ test("gate refuses until each case the brief's Tester proves line names is edite
   commit(f.tree);
   passed(run(f, 'gate'));
 });
+
+test('gate names a halt note no resume took out with the step that does, apart from the other dirt', (t) => {
+  const f = fixture(t);
+  write(f.tree, '.specs-inferno/state.yaml', 'intents:\n  - id: demo\n    status: in_progress\n    work_items:\n      - id: d-one\n        status: pending\n');
+  write(f.tree, '.specs-inferno/halt-notes/old.md', 'committed by hand\n');
+  commit(f.tree);
+  const notes = '.specs-inferno/halt-notes';
+  const step = `run state-transition.cjs check --intent demo --tree ${f.tree}, then this command again.`;
+  const refused = (words) => {
+    const result = run(f, 'gate', '--tree', f.tree);
+    assert.equal(result.code, 2, result.out + result.err);
+    assert.equal(result.err.trim(), `ERROR [DIRTY] refusing to verify a dirty tree: ${words}`);
+  };
+  write(f.tree, `${notes}/d-one.md`, 'half done\n');
+  refused(`${notes}/d-one.md is a halt note no resume has taken out: ${step}`);
+  // git lists the folder alone once every note in it is untracked, and a note nobody can place is dirt like any other.
+  git(f.tree, 'rm', '-q', '--cached', `${notes}/old.md`);
+  git(f.tree, 'commit', '-qm', 'old note out');
+  write(f.tree, `${notes}/_intent-demo.md`, 'frontier\n');
+  write(f.tree, 'src/input.txt', 'two\n');
+  refused(`src/input.txt, ${notes}/old.md. Commit or discard first. ${notes}/_intent-demo.md, ${notes}/d-one.md are halt notes no resume has taken out: ${step}`);
+  // A note that is committed and gone from the tree has nothing left to take out.
+  commit(f.tree);
+  fs.rmSync(path.join(f.tree, notes, 'd-one.md'));
+  refused(`${notes}/d-one.md. Commit or discard first.`);
+});

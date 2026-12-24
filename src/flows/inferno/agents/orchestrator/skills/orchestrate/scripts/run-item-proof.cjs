@@ -69,13 +69,14 @@ const { isSwitchOff, isTestFile, parseAddedLines } = require('./run-test-files.c
 const { movedSwitchOffs } = require('./run-test-moves.cjs');
 const { owedProof, proveItem } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
-const { runItemChecks } = require('./run-item-check.cjs');
+const { checksRead, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { verifyItemCall } = require('./run-call.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
 const { movedPaths, namePaths, readTree, rewriteLine } = require('./run-tree-read.cjs');
 const { rewritesOf } = require('./run-config-gates.cjs');
+const busy = require('./run-busy.cjs');
 
 const { RunError } = lib;
 
@@ -355,6 +356,15 @@ function sinceOutside(tree, since, editable) {
  */
 function verifyItem(itemId, options) {
   const tree = treeOf(options);
+  try {
+    return verified(tree, itemId, options);
+  } finally {
+    busy.end(tree, 'verify-item');
+  }
+}
+
+/** The step itself, marked in the tree from its first check to the end of its real-app run (run-busy.cjs). */
+function verified(tree, itemId, options) {
   const ledger = lib.readLedger(tree);
   const items = reviewed(ledger, itemId, options).map((entry) => ({
     ...entry,
@@ -386,6 +396,12 @@ function verifyItem(itemId, options) {
   if (options[PREFLIGHT]) return { exit: 0, payload: null, out: [] };
   const checks = [];
   const commands = [];
+  // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.
+  const claimed = new Set([...attributed.flatMap((entry) => entry.changed || []),
+    ...items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id))]);
+  busy.begin(tree, 'verify-item', {
+    items: items.map((entry) => entry.id), reads: checksRead(config, items, itemFiles(tree, since, editable, claimed), [...editable, ...claimed]),
+  });
   // Each check runs where the host's verification.run sends it, or here without the key (run-item-check.cjs).
   const ran = runItemChecks(tree, config, items.filter((entry) => entry.spec.manifest.finalize_check)
     .map((entry) => ({ item: entry.id, check: entry.spec.manifest.finalize_check })));
@@ -435,9 +451,6 @@ function verifyItem(itemId, options) {
 
   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
-  // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.
-  const claimed = new Set([...attributed.flatMap((entry) => entry.changed || []),
-    ...items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id))]);
   const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), foldRanges(tree, from, base))
     : { diff: null, tests_changed: null };
   const switchedOff = read.tests_changed ? read.tests_changed.switched_off : [];

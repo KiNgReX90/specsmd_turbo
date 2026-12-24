@@ -13,10 +13,17 @@ INFERNO is a standalone specsmd flow, chosen at install time *instead of* FIRE. 
 | `/specsmd-inferno` | Orchestrator: selects an intent, runs the parallel build to a verified merge |
 | `/specsmd-inferno-intents` | Lists the open intents from state.yaml without activating the orchestrator |
 | `/specsmd-inferno-planner` | Captures an intent and decomposes it into work items |
-| `/specsmd-inferno-builder` | Subagent dispatched by the orchestrator for exactly one work item |
-| `/specsmd-inferno-oracle` | Decision subagent spawned by the orchestrator (or any session) for a judgment call the asker could not decide itself; decides from the artifact, on the frontier tier, and a builder builds it |
 | `/specsmd-inferno-config` | Wizard for the optional `.specs-inferno/config.yaml` |
 | `/specsmd-inferno-standards` | Drafts the project's rule files under `.specs-inferno/standards/` from its instruction files, for the owner to approve |
+
+The orchestrator dispatches the roles below as subagents, and nobody types them. Claude Code gets each as an agent only, in `.claude/agents/`, so a session lists it once. A tool without subagents gets each as a command.
+
+| Agent | Role |
+|---|---|
+| `specsmd-inferno-builder`, `specsmd-inferno-builder-cheap`, `specsmd-inferno-builder-escalate` | Builds exactly one work item |
+| `specsmd-inferno-reviewer`, `specsmd-inferno-reviewer-quality` | Reviews an item cold through one lens; the first reviews the whole intent too |
+| `specsmd-inferno-scanner` | Answers one scan question over an intent's diff, or cross-checks its plan |
+| `specsmd-inferno-oracle` | Decision subagent spawned by the orchestrator (or any session) for a judgment call the asker could not decide itself; decides from the artifact, on the frontier tier, and a builder builds it |
 
 ## What's different from FIRE
 
@@ -38,3 +45,9 @@ The orchestrator dispatches builders by complexity: medium/high → the strong t
 ## Per-project config
 
 Optional `.specs-inferno/config.yaml` carries worker model tiers (`strong` / `cheap`), the finalize verification gate, the delivery mode, and optional budget-halt / knowledge-base settings. First run shows the defaults in plain language and lets you confirm or adjust. See `agents/orchestrator/config.example.yaml` or run `/specsmd-inferno-config`. Every key is optional; without the file the flow runs on host/project defaults.
+
+## The runner's journal
+
+Every `run.cjs` call appends one JSON line to `<cache>/journal/<UTC day>.jsonl`, where `<cache>` is `$XDG_CACHE_HOME/specsmd-inferno/<project>` (default `~/.cache/specsmd-inferno/<project>`): the step and its arguments, the tree, branch and head, the exit, the time it took, a refusal's code, the call it printed to run next, and per check its start, end, seconds and log. A detached gate, lane or review record also writes when it started and when it ended. The folder sits outside every branch folder, so it stays when a ship cleanup removes the run's own logs.
+
+A line holds words a person typed, so a day file is readable by its user alone and no step prints it. A day file stops at 8 MB, and files older than 14 days go. `SPECSMD_INFERNO_JOURNAL=off` writes nothing, and `verification.waited` in the config adds the wait lines of a host's test wrapper to each check. No check and no proof reads the journal.

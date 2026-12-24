@@ -109,3 +109,33 @@ test("a gate run in its own process still refuses the unanswered case before any
   answer(f);
   passed(run(f, "gate"));
 });
+
+// The branch is measured from the newest base the tree knows. While the local base lagged its
+// origin, every landing since stood in the range, so one that had read the case for its own change
+// answered it for the branch, and only the push, which sends origin/main..HEAD, refused it.
+test("while the local base lags its origin, another landing's Cases line answers nothing for the branch", (t) => {
+  const f = fixture(t, `${config({ smoke: "0" })}${CASES}`);
+  const block = (want) => `test("TC-1 the card page shows the balance", () => {\n  shows("${want}");\n});\n`;
+  git(f.tree, "checkout", "-q", "main");
+  write(f.tree, "integration/TEST-CASES.md", "### TC-1 The gift card balance\nThe card page shows 25.\n");
+  write(f.tree, "integration/card.test.mjs", block("25"));
+  commit(f.tree, "the case and its test");
+  const lagging = git(f.tree, "rev-parse", "HEAD");
+  // Another landing reaches origin's main. It read TC-1 for its own change and says so.
+  write(f.tree, "src/other.txt", "other\n");
+  git(f.tree, "add", "-A");
+  git(f.tree, "commit", "-q", "-m", "another landing", "-m", "Cases: TC-1");
+  git(f.tree, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(f.tree, "reset", "-q", "--hard", lagging);
+  // The branch holds origin's main, changes the case's test and answers nothing.
+  git(f.tree, "checkout", "-q", BRANCH);
+  git(f.tree, "merge", "-q", "--no-edit", "origin/main");
+  write(f.tree, "integration/card.test.mjs", block("30"));
+  commit(f.tree, "balance");
+
+  for (const step of [["cases", "--range", "origin/main..HEAD"], ["integrate"], ["gate"]]) {
+    const asked = run(f, ...step);
+    assert.equal(asked.code, 2, `${step[0]}: ${asked.out}${asked.err}`);
+    assert.match(asked.out, /^unanswered TC-1 /m, step[0]);
+  }
+});

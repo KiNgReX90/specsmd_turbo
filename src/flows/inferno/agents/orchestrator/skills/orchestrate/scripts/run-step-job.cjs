@@ -29,7 +29,7 @@ const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const { sameTree } = require('./run-state-dir.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
-const { refuseRacing } = require('./run-review-job.cjs');
+const { refuseRacing } = require('./run-busy.cjs');
 const { TransitionError } = require('./state-transition.cjs');
 const { integrateStartCall, integrateWaitCall, verifyItemStartCall, verifyItemWaitCall } = require('./run-call.cjs');
 
@@ -43,7 +43,7 @@ const CALLS = {
 
 /** The flags of the starting call the job runs with, beside its tree and its items. A printed call carries the first two by itself. */
 const PRINTED = ['--intent', '--config'];
-const CARRIED = [...PRINTED, '--since', '--base', '--dispatch-id', '--peers'];
+const CARRIED = [...PRINTED, '--since', '--base', '--dispatch-id', '--peers', '--cause', '--by'];
 
 const treeOf = (options) => options.tree || lib.repoRoot(options.cwd);
 const listOf = (text) => String(text || '').split(',').map((id) => id.trim()).filter(Boolean);
@@ -93,8 +93,8 @@ async function start(step, ids, options, foreground) {
   };
 }
 
-/** What a job prints: one JSON line, and the same JSON as its payload. */
-const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)] });
+/** What a job prints: one JSON line, and the same JSON as its payload; `record` is what the journal reads as its end. */
+const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)], record: record.refused || record });
 
 /** The job's own run: the step's result or its refusal as one JSON line on its stdout. A crash prints none, and its log says why. */
 async function asJob(options, foreground) {
@@ -104,7 +104,7 @@ async function asJob(options, foreground) {
     return jobResult({ exit, payload, out });
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof TransitionError)) throw error;
-    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit } });
+    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 } });
   }
 }
 

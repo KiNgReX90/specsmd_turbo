@@ -112,9 +112,10 @@ const verifyItemWaitCall = (tree, ids) => nodeCall('verify-item', tree, null, [.
 
 /**
  * Start the landing of the items `ids` names, or of none, as its own process, with the flags in
- * `own`; of `intent` when it is not the caller's.
+ * `own`, and `more` words as they stand; of `intent` when it is not the caller's.
  */
-const integrateStartCall = (tree, ids, own = [], intent = null) => runCall('integrate', tree, intent, [...landNames(ids), ...ownFlags(own), '--detach']);
+const integrateStartCall = (tree, ids, own = [], intent = null, more = []) =>
+  runCall('integrate', tree, intent, [...landNames(ids), ...ownFlags(own), ...more, '--detach']);
 
 /** Wait on that landing, by the runner's own path. */
 const integrateWaitCall = (tree, ids, intent = null) => nodeCall('integrate', tree, intent, [...landNames(ids), '--wait']);
@@ -131,12 +132,15 @@ const verifyItemCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids), veri
 /** Land one item: fold, the cheap checks, then its completion; of `intent` when it is not the caller's. */
 const integrateCall = (tree, id, intent = null) => inTwo(integrateStartCall(tree, [id], [], intent), integrateWaitCall(tree, [id], intent));
 
-/** Run integrate again as it was called: the one item, the chain or no item, with the --since it named. */
-const integrateAgainCall = (tree, ids, since = null) => inTwo(
-  integrateStartCall(tree, ids, since ? [['--since', since]] : []), integrateWaitCall(tree, ids));
+/** Run integrate again as it was called: the one item, the chain or no item, with the --since it named, and `more` flags after them. */
+const integrateAgainCall = (tree, ids, since = null, more = []) => inTwo(
+  integrateStartCall(tree, ids, since ? [['--since', since]] : [], null, more), integrateWaitCall(tree, ids));
 
 /** Wait on for the subagents `words` names, each with the line its wait reads from, for the minutes the call gave. */
 const agentWaitCall = (words, minutes) => `node ${RUNNER_PATH} wait-agent ${words.join(' ')}${flag('minutes', minutes)}`;
+
+/** Run integrate again as it was called on the code a command of it was red on, with the red's cause and its signer. */
+const integrateCauseCall = (tree, ids, since = null) => integrateAgainCall(tree, ids, since, ['--cause', '"<why>"', '--by', '<who>']);
 
 /** The cold review of the whole intent. */
 const intentReviewCall = (tree) => runCall('review', tree, null);
@@ -169,11 +173,13 @@ function planOracleCall(tree, plan) {
 }
 
 /**
- * One dispatch-log for the items `ids` names, so one builder builds them as a chain; of the
- * intent the site names, the positional one, so the call carries no other.
+ * One dispatch-log for the items `ids` names, so one builder builds them as a chain, or, without
+ * `builder`, the one no builder takes, which only joins them or takes a grant; of the intent the
+ * site names, the positional one, so the call carries no other.
  */
-function chainDispatchCall(tree, intent, ids) {
-  return `${RUNNER} dispatch-log ${intent} --items ${ids.join(',')} --tier <tier> --agent <agent> --tree ${tree}${flag('config', called.config)}`;
+function chainDispatchCall(tree, intent, ids, builder = true) {
+  return `${RUNNER} dispatch-log ${intent} --items ${ids.join(',')} ${builder ? '--tier <tier> --agent <agent>' : '--no-builder'} --tree ${tree}` +
+    flag('config', called.config);
 }
 
 /** The real-app check over a review's range, read from the item's own paths when one is named. */
@@ -193,6 +199,9 @@ const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
 const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>') => runCall('accept-dispatch', tree, null,
   [id, '--changed-paths', shellWord(changed)]);
 
+/** Add `file` to the ownership of the running dispatch `id`. */
+const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', /^[\w@%+=:,./-]+$/.test(file) ? file : shellWord(file)]);
+
 /**
  * A merge slot call for a holder by the runner's own path, for a driver that holds its own
  * ticket: `take`, `renew` or `release`, or the queue itself when `verb` is null.
@@ -201,6 +210,9 @@ const slotCall = (tree, verb, holder) => nodeCall('slot', tree, null, verb ? [`-
 
 /** Close an intent whose items are all completed. */
 const closeIntentCall = (intent) => writerCall('close-intent', intent);
+
+/** Check an intent, which takes its halt notes out of the tree `tree`, the one the site names and not the caller's. */
+const haltNotesCall = (tree, intent) => `${WRITER_SCRIPT} check --intent ${intent} --tree ${tree}${flag('config', called.config)}`;
 
 /** Park a pending intent with the reason it waits on. */
 const blockIntentCall = (intent) => writerCall('block-intent', intent, ['--reason', '"<why it cannot be built yet>"']);
@@ -218,6 +230,9 @@ module.exports = {
   verifyItemCall,
   acceptDispatchCall,
   gateCauseCall,
+  grantCall,
+  haltNotesCall,
+  integrateCauseCall,
   recordStartCall,
   recordWaitCall,
   verifyItemStartCall,

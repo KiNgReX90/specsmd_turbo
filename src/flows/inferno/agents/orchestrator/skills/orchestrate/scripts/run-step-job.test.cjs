@@ -6,7 +6,10 @@ const path = require('node:path');
 
 const attribution = require('./run-attribution-fixture.cjs');
 const { INTENT_TREE, asPrinted, asPrintedByPath, git, repo, reviewed, run, worktree, write } = require('./review-fixture.cjs');
+const busy = require('./run-busy.cjs');
 const jobs = require('./run-jobs.cjs');
+const { integrate: integrateStep } = require('./run-integrate.cjs');
+const { verifyItem } = require('./run-item-proof.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 // verify-item and integrate can run past the cap a host puts on one tool call: an item's real-app prove
@@ -246,6 +249,10 @@ test('integrate --detach tells an owed review at once, then lands the item as a 
 
   reviewed(run, fixture, tree, ['a-one']);
   const pid = detach('--item', 'a-one');
+  for (let i = 0; i < 400 && hold.ran().length === 0; i += 1) jobs.sleepSync(25);
+  // The job marks the tree as the call in the foreground does, so nothing plants a mutant under its check.
+  const planted = run(fixture, ['mutate', '--tree', tree, '--file', 'src/a.ts', '--line', '1', '--replace', 'x', '--test', 'true']);
+  assert.match(planted.err, new RegExp(`^ERROR \\[TREE_BUSY\\] an integrate of a-one \\(pid ${pid}, `, 'm'), shown(planted));
   const early = integrate('--item', 'a-one', '--wait', '--minutes', '0.02');
   assert.equal(early.code, 4, shown(early));
   assert.match(early.out, new RegExp(`^integrate of a-one still running pid ${pid}, `, 'm'));
@@ -312,6 +319,50 @@ test('a refusal inside the job comes back through the wait as the call itself pr
   assert.match(waited.err, new RegExp(`^ERROR \\[FOLD_CONFLICT\\] conflict folding main into inferno-intent/${INTENT_TREE}: src/a\\.ts\\. `));
   assert.notEqual(git(tree, ['status', '--porcelain']), '');
   assert.deepEqual(hold.ran(), []);
+  // The job's process exits 0 with the refusal in its result, and the journal keeps the exit the step stands for.
+  const journal = path.join(fixture.cache, 'specsmd-inferno', 'app', 'journal');
+  const entries = fs.readdirSync(journal).flatMap((name) => fs.readFileSync(path.join(journal, name), 'utf8').trim().split('\n').map((line) => JSON.parse(line)));
+  const [call, end] = ['call', 'ended'].map((event) => entries.find((entry) => entry.event === event && entry.job === 'integrate'));
+  assert.deepEqual([call.exit, call.code, end.exit], [2, 'FOLD_CONFLICT', 2]);
+});
+
+/** Run `work` with the cache of `cache` and with every mark run-busy.cjs is asked for noted: the steps that marked the tree. */
+function markedBy(cache, work) {
+  const [home, begin] = [process.env.XDG_CACHE_HOME, busy.begin];
+  const steps = [];
+  process.env.XDG_CACHE_HOME = cache;
+  busy.begin = (tree, step, ...rest) => {
+    steps.push(step);
+    return begin(tree, step, ...rest);
+  };
+  try {
+    work();
+  } finally {
+    busy.begin = begin;
+    if (home === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = home;
+  }
+  return steps;
+}
+
+test('what a detach reads for its refusals marks no tree, folds nothing and runs no check', (t) => {
+  const { fixture, hold, tree } = landing(t);
+  reviewed(run, fixture, tree, ['a-one']);
+  write(fixture.root, 'src/b.ts', 'export const b = 9;\n');
+  git(fixture.root, ['commit', '-qam', 'the base moved']);
+  const before = git(tree, ['rev-parse', 'HEAD']);
+  const nothing = { exit: 0, payload: null, out: [] };
+  assert.deepEqual(markedBy(fixture.cache, () => {
+    assert.deepEqual(integrateStep({ tree, cwd: tree, item: 'a-one', [jobs.PREFLIGHT]: true }), nothing);
+  }), []);
+  assert.equal(git(tree, ['rev-parse', 'HEAD']), before);
+  assert.deepEqual(hold.ran(), []);
+
+  const f = items(t);
+  assert.deepEqual(markedBy(f.cache, () => {
+    assert.deepEqual(verifyItem('a', { tree: f.root, cwd: f.root, [jobs.PREFLIGHT]: true }), nothing);
+  }), []);
+  assert.deepEqual(f.hold.ran(), []);
 });
 
 test('the usage names both forms of each step, the exit 4 of a running one and the exit 5 of one that died', () => {

@@ -89,6 +89,8 @@ test('an intent review the released flow recorded holds while no rule file chang
   assert.equal(current(tree), true);
   const green = run(fixture, ['green', '--tree', tree, '--json']);
   assert.ok(!(JSON.parse(green.out).owed || []).includes('review'), green.out);
+  commit(tree, { '.specs-inferno/standards/defer-findings.yaml': 'severity: minor\n' }, 'the defer rule, which is ledger');
+  assert.equal(current(tree), true);
   commit(tree, { [RULE]: '# Tooling\n\nSearch by text.\n' }, 'the rule file changed');
   assert.equal(current(tree), false);
 

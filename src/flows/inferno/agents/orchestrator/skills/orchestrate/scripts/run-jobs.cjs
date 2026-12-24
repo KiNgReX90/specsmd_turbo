@@ -15,6 +15,7 @@ const { sameTree, stateDir } = require('./run-state-dir.cjs');
 const processes = require('./run-processes.cjs');
 const { LANES } = require('./run-lane-config.cjs');
 const { RUNNER, RUNNER_PATH, gateStartCall } = require('./run-call.cjs');
+const { jobEnv } = require('./run-journal.cjs');
 
 /** The option of a step called for its refusals alone: it stops before its first command (run-step-job.cjs). */
 const PREFLIGHT = Symbol('preflight');
@@ -91,7 +92,7 @@ function detach(tree, args, paths, fields) {
   const out = fs.openSync(paths.result, 'w');
   const err = fs.openSync(paths.log, 'w');
   const child = spawn(process.execPath, [RUNNER_PATH, ...args], {
-    cwd: tree, detached: true, stdio: ['ignore', out, err],
+    cwd: tree, detached: true, stdio: ['ignore', out, err], env: jobEnv(paths),
   });
   fs.closeSync(out);
   fs.closeSync(err);

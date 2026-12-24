@@ -55,9 +55,11 @@ describe('inferno quality reviewer', () => {
     for (const check of ['correctness', 'errors', 'security', 'fit', 'readability', 'cost', 'leftovers', 'lint', 'rule']) {
       expect(quality, check).toContain(`\`${check}\``);
     }
-    for (const field of ['range', 'spec', 'brief', 'standards', 'lint', 'write']) {
+    for (const field of ['range', 'spec', 'brief', 'standards', 'lint', 'copy', 'write']) {
       expect(quality, field).toMatch(new RegExp(`^  ${field} `, 'm'));
     }
+    expect(quality).toContain('\n  copy <folder>: read, break and run in this folder alone\n  write <absolute path of the review file>\n');
+    expect(quality).toContain('run each `lint` command once in the copy');
     expect(quality).not.toMatch(/run\.cjs mutate/);
     expect(quality).toMatch(/proposes no mutant/);
     expect(quality).toMatch(/goes to the oracle/);

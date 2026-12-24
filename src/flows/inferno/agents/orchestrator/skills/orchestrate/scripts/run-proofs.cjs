@@ -6,15 +6,17 @@ const { createHash } = require('crypto');
 const lib = require('./run-lib.cjs');
 const { readRun } = require('./run-check-refused.cjs');
 const { baseScoped, rewritesOf } = require('./run-config-gates.cjs');
+const { aliveLine, besides } = require('./run-moved-by.cjs');
 const { entriesOf, movedPaths, namePaths, readTree, readsBase, rewriteLine, takes } = require('./run-tree-read.cjs');
 
 const DEFAULT_CONFIG = `${lib.SPECS_DIR}/config.yaml`;
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
 /**
- * Hash the effective code contents under a command's globs. With `exact`, the scope is a list
- * of literal paths instead, which is how an item review binds exactly the files it read: a
- * glob without a slash would match the same name in every folder. A file `options.skip`
+ * Hash the effective code contents under a command's globs, a ledger path only where one of them
+ * names it (`takes`). With `exact`, the scope is a list of literal paths instead and never holds a
+ * ledger path, which is how an item review binds exactly the files it read: a glob without a
+ * slash would match the same name in every folder. A file `options.skip`
  * returns true for is left out, which is how the intent review leaves out a kb the base synced.
  * With `options.ref` it hashes that commit as committed, with no working-tree file on top, and
  * with `options.reading` the tree as that reading holds it (run-tree-read.cjs), not as it stands now.
@@ -140,12 +142,37 @@ function mint(tree, proof, seconds) {
   writeJson(file, { ...identity, read: READ, stamp: new Date().toISOString(), seconds, branch: lib.currentBranch(tree) });
 }
 
-/** What a green ends as when its inputs moved: a red that is no verdict on the code, its log naming the paths written and `lines`, what to do. */
-function movedRun(command, log, seconds, paths, when, ...lines) {
+/** Whose work wrote `paths` while a command ran, as the field a failed result carries when somebody else's did. */
+function besideOf(tree, paths, landing) {
+  const beside = besides(tree, paths, landing);
+  return beside.length > 0 ? { beside } : {};
+}
+
+/** The paths written since `before`, or none when what a red run left cannot be read: a red is told all the same. */
+function writtenSince(tree, config, before, scope, rewrites) {
+  try {
+    return movedPaths(before, readTree(tree, config), scope, rewrites);
+  } catch (error) {
+    if (error instanceof lib.RunError) return [];
+    throw error;
+  }
+}
+
+/**
+ * What a green ends as when its inputs moved: a red that is no verdict on the code, its log naming
+ * the paths written, what else ran in the tree and `lines`, what to do. `beside` says whose they are.
+ */
+function movedRun(tree, landing, { command, log, seconds }, paths, when, ...lines) {
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const written = `written ${when}: ${namePaths(paths) || 'the config, or the merge base it reads'}`;
-  fs.appendFileSync(log, `\n${[written, ...lines].filter(Boolean).join('\n')}\n`);
-  return { command, result: 'fail', seconds, log, moved: true };
+  fs.appendFileSync(log, `\n${[written, aliveLine(tree), ...lines].filter(Boolean).join('\n')}\n`);
+  return { command, result: 'fail', seconds, log, moved: true, ...besideOf(tree, paths, landing) };
+}
+
+/** The line that names `verification.rewrites` for paths a session's open wrote with the bytes they held, or null, and why a hard link is no such rewrite. */
+function openRewrites(copy, paths, command) {
+  const line = rewriteLine(copy.before, copy.after, paths, command, 'the open of the session');
+  return line && `${line}; an open that hard-links the tree has to copy it instead, since an edit in place reaches both`;
 }
 
 /**
@@ -154,7 +181,9 @@ function movedRun(command, log, seconds, paths, when, ...lines) {
  * leave the old success standing. `shell` runs the command as lib.runShell does, which a host
  * session replaces (run-check-session.cjs); the proof is keyed the same either way. A run that
  * exits non-zero with the host's `verification.refused` line in what it wrote is `refused`: the
- * wrapper ran nothing, so it is no verdict and no failure (run-check-refused.cjs).
+ * wrapper ran nothing, so it is no verdict and no failure (run-check-refused.cjs). A failure
+ * carries the `hash` of the inputs it was red on, by which a later step knows it runs that red
+ * again (run-gate-rerun.cjs).
  *
  * Which bytes a command read depends on where it ran. Here it read the tree while it ran, so a path
  * of its scope that differs or was written between its start and its end, its bytes back or not,
@@ -162,9 +191,16 @@ function movedRun(command, log, seconds, paths, when, ...lines) {
  * writes itself with the bytes they hold. In a host session it read the copy the session's open made
  * (`shell.copyOf`): its green is filed under the tree at that open, whatever the tree holds by then,
  * and when a path of its scope moved during the open it runs nothing and is `moved` too, since
- * nobody can tell whether the copy holds the write.
+ * nobody can tell whether the copy holds the write. An open that moves the change time of files on
+ * every run, as a chmod or a hard link does, has the same way on: `verification.rewrites` names those
+ * paths, and one whose bytes differ stays moved. A hard link gives the copy the tree's own bytes, so an
+ * edit in place after the open reaches the check, which the line for such a move says.
+ *
+ * A red stays a red. One of a command that ran here is held to the same two readings all the same:
+ * a path written while it ran by another's work, a dispatch of none of the `landing` items or a
+ * record beside it, is named with its owner under `beside`, since that write may be the red's cause.
  */
-function runCommand(tree, config, selected, command, log, force = false, shell = lib.runShell) {
+function runCommand(tree, config, selected, command, log, force = false, shell = lib.runShell, landing = []) {
   const scope = scopeOf(config, command);
   const before = readTree(tree, config);
   let proof = commandProof(tree, config, selected, command, scope, before);
@@ -173,23 +209,26 @@ function runCommand(tree, config, selected, command, log, force = false, shell =
   fs.rmSync(proof.file, { force: true });
   const copy = shell.copyOf ? shell.copyOf(command) : null;
   if (copy) {
-    const paths = movedPaths(copy.before, copy.after, scope);
+    const paths = movedPaths(copy.before, copy.after, scope, rewritesOf(config, command));
     proof = commandProof(tree, config, selected, command, scope, copy.before);
     if (paths.length > 0 || commandProof(tree, config, selected, command, scope, copy.after).file !== proof.file) {
-      return movedRun(command, log, 0, paths, 'while the host session opened, so nobody knows which bytes its copy holds',
-        'verification inputs changed before the command could run, so it did not run. Run it again.');
+      return movedRun(tree, landing, { command, log, seconds: 0 }, paths, 'while the host session opened, so nobody knows which bytes its copy holds',
+        openRewrites(copy, paths, command), 'verification inputs changed before the command could run, so it did not run. Run it again.');
     }
     fs.rmSync(proof.file, { force: true });
   }
   const { run, line } = readRun(config, shell, command, tree, log);
   if (line) return { command, result: 'refused', seconds: run.seconds, log: run.log, line };
-  if (run.code !== 0) return { command, result: 'fail', seconds: run.seconds, log: run.log };
+  if (run.code !== 0) {
+    const written = copy ? [] : writtenSince(tree, config, before, scope, rewritesOf(config, command));
+    return { command, result: 'fail', seconds: run.seconds, log: run.log, hash: proof.hash, ...besideOf(tree, written, landing) };
+  }
   if (!copy) {
     const now = lib.readConfig(tree, selected);
     const after = readTree(tree, now);
     const paths = movedPaths(before, after, scope, rewritesOf(config, command));
     if (paths.length > 0 || commandProof(tree, now, selected, command, scopeOf(now, command), after).file !== proof.file) {
-      return movedRun(command, log, run.seconds, paths, 'while the command ran', rewriteLine(before, after, paths, command),
+      return movedRun(tree, landing, { command, log, seconds: run.seconds }, paths, 'while the command ran', rewriteLine(before, after, paths, command),
         'verification inputs changed while the command ran. Run it again.');
     }
   }
