@@ -18,6 +18,8 @@
  * file, such as a knowledge base the base branch syncs; `["**"]` binds the review to the files the
  * intent changed (run-intent-fold.cjs), and `review.external`, the paths an external proof of an
  * item criterion binds: `scope`, a glob list, less `except`, a glob list (run-criterion-proofs.cjs),
+ * `review.explain`, the `language` a reviewer explains each new finding to the owner in, with the host's own
+ * writing `rules` for it, a path in the tree (run-review-explain.cjs),
  * and `delivery.landings`, the globs of the branches whose merge into a run is a fold beside the
  * base's (run-landing.cjs), read from the project's own config alone, so no --config file inherits it.
  *
@@ -82,7 +84,21 @@ function validateGates(config, file) {
     );
   }
   validateExternal(review.external, file);
+  validateExplain(review.explain, file);
   landings(config, file);
+}
+
+/** `review.explain` is a map of `language` and optionally `rules`, one path, and nothing else; the dispatch that names the path looks for its file. */
+function validateExplain(value, file) {
+  if (value === undefined) return;
+  const shaped = isMap(value) && command(value.language) && (value.rules === undefined || command(value.rules)) &&
+    Object.keys(value).every((key) => key === 'language' || key === 'rules');
+  if (shaped) return;
+  throw new RunError(
+    `review.explain in ${file} must be a map of language, the language of the reader, and optionally rules, the path of the host's own writing rules in the tree: ` +
+      '"explain:" under review:, then "language: Dutch" and "rules: docs/REVIEW-EXPLAINED.md" under it.',
+    'BAD_CONFIG'
+  );
 }
 
 /** `review.external` is a map of `scope`, a glob list, and optionally `except`, a glob list, and nothing else. */
@@ -100,7 +116,7 @@ function validateExternal(value, file) {
   }
 }
 
-/** A --config file inherits each verification key here, review.outside and review.external from the project config when it sets none. */
+/** A --config file inherits each verification key here, review.outside, review.external and review.explain from the project config when it sets none. */
 function inheritGates(config, defaults) {
   const keys = [['verification', 'merge_slot'], ['verification', 'ship_cleanup'], ['verification', 'session'], ['verification', 'refused'],
     ['verification', 'ship_runs'],
@@ -110,6 +126,7 @@ function inheritGates(config, defaults) {
     ['verification', 'groups'],
     ['verification', 'rewrites'],
     ['verification', 'item_checks'],
+    ['review', 'explain'],
     ['verification', 'run'], ['verification', 'wrapped'], ['review', 'outside'], ['review', 'external']];
   for (const [section, key] of keys) {
     const from = defaults[section];
@@ -290,8 +307,12 @@ function reviewExternal(config) {
   return { scope: [...value.scope], except: globList(value.except) ? [...value.except] : [] };
 }
 
+/** What a reviewer explains a new finding in and by, `{ language, rules }`, or null when the host asks for none. */
+const reviewExplain = (config) => (isMap(config.review) && config.review.explain) || null;
+
 module.exports = {
   baseScoped, configFile, configWith, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates,
   groupsOf, itemChecks,
+  reviewExplain,
   landings,
 };

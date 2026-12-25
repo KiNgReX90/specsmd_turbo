@@ -86,6 +86,15 @@ function rangeFiles(tree, commit) {
   return [...new Set([...changed, ...handFolds(tree, commit).flatMap(({ files }) => files)])];
 }
 
+/** Whether two findings are one: each field of `same` holds the same text in both. */
+const sameFinding = (same) => (a, b) => same.every((key) => text(a[key]) === text(b[key]));
+
+/** Whether a finding is one its reviewer wrote in `previous`, the recorded review or null for none, by the fields `same`. */
+function heldIn(previous, same) {
+  const earlier = (previous && Array.isArray(previous.findings) ? previous.findings : []).filter((one) => isMap(one) && one.mutant === undefined);
+  return (finding) => earlier.some((one) => sameFinding(same)(one, finding));
+}
+
 /**
  * What is wrong with the findings of the review file `rel` as a delta, or null when nothing is or
  * it is no delta. `findings` are the entries the schema already checked; `same` names the fields
@@ -94,8 +103,7 @@ function rangeFiles(tree, commit) {
 function deltaProblem(tree, rel, findings, same) {
   const previous = previousReview(tree, rel);
   if (!previous) return null;
-  const earlier = (Array.isArray(previous.findings) ? previous.findings : []).filter((one) => isMap(one) && one.mutant === undefined);
-  const held = (finding) => earlier.some((one) => same.every((key) => text(one[key]) === text(finding[key])));
+  const held = heldIn(previous, same);
   const verbatim = `repeat an earlier finding verbatim, its ${same.join(', ')} as the previous review wrote them`;
   let range;
   for (const [index, finding] of findings.entries()) {
@@ -140,6 +148,8 @@ function correctedLines(tree, rel) {
 
 module.exports = {
   SAME_INTENT, SAME_ITEM, correctedLines, deltaProblem, previousReview,
+  heldIn,
   listedIn,
   planFile,
+  sameFinding,
 };
