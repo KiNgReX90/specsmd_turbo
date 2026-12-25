@@ -448,4 +448,5 @@ module.exports = {
   READ_KEY,
   isCarried,
   listOf,
+  reads,
 };

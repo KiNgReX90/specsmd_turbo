@@ -55,6 +55,7 @@ const { guardLines } = require('./run-test-changes.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
+const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
 
 const { builtBy, hostActor, nextStep } = ladder;
 
@@ -153,6 +154,8 @@ const copyName = (id, which) => `${id}-${which}`;
  */
 function lensDispatch(tree, context, which, span, proof) {
   const { intent, item, config } = context;
+  // Before the copy is made: it refuses a host whose writing rules are not there.
+  const explain = explainLines(tree, config);
   const quality = which === 'quality';
   const rel = quality ? context.qualityRel : context.rel;
   const { agent, model } = hostActor(quality ? 'quality' : 'reviewer', config);
@@ -177,7 +180,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
   const proven = greenLines(tree, config, start, copy.dir, item.id);
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
-  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`];
+  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
   if (quality) {
     const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...proven.lines, ...last] });
     return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
@@ -280,7 +283,8 @@ async function record(tree, context, ledger) {
     const text = withoutRunnerKeys(tree, file, RECORDED_KEYS);
     fs.writeFileSync(abs, `${text}${text.endsWith('\n') ? '' : '\n'}tree: ${hash}\ncommit: ${commit}\nreviewer: ${id}\n`);
   }
-  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file)];
+  const found = keepExplained(tree, context.config, signed.map(([file]) => file), commit);
+  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file), ...found];
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent.id}): review ${item.id} ${review.verdict}`, '--', ...paths]);
   lens.noteDispatched(tree, intent.id, item.id, null, [], true);
@@ -323,6 +327,8 @@ function review(options) {
   const config = lib.readConfig(tree, options.config);
   const manifest = lib.readItemSpec(tree, intent.id, item.id).manifest || {};
   const editable = (manifest.ownership && manifest.ownership.editable) || [];
+  // What a reviewer wrote for the owner leaves the lens files before anything reads one (run-review-explain.cjs).
+  takeExplained(tree, config, [rel, qualityRel]);
   // A lens file is pending once its reviewer wrote it and before the record commits it.
   const isPending = (file) => fs.existsSync(path.join(tree, file)) && lib.gitLines(tree, ['status', '--porcelain', '--', file]).length > 0;
   // The lenses this round waits for: those the dispatch printed, and a quality file written all the same.
