@@ -7,7 +7,7 @@
  *
  *   node evals/planner-ab/planner-ab.cjs run --b <source tree | patch> --out <dir>
  *     [--source <src>] [--a <source tree | patch>] [--hosts claude,codex] [--runs 2]
- *     [--consumer <dir>] [--statement <file>] [--timeout-min 90] [--dry]
+ *     [--hard | [--consumer <dir>] [--statement <file>]] [--timeout-min 90] [--dry]
  *   node evals/planner-ab/planner-ab.cjs build --run <dir>/runs/<run> --out <build dir>
  *     [--intent <id>] [--model <model>] [--timeout-min 180] [--dry]
  *   node evals/planner-ab/planner-ab.cjs count <dir | build dir> [--json]
@@ -33,13 +33,16 @@
  * `build --dry` prints every step and writes nothing. A Codex build is not built yet.
  *
  * The consumer is evals/planner-ab/consumer, an invented gift card shop with its own code,
- * tests, rules and host configs; the statement is evals/planner-ab/statement.md.
+ * tests, rules and host configs; the statement is evals/planner-ab/statement.md. `--hard` plans
+ * another pair, for what the shop is too easy for: evals/planner-ab/consumer-hard, the invented
+ * controller of the tide gates of a harbour basin with its simulator, and
+ * evals/planner-ab/statement-hard.md. A result counts only beside one on the same pair.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { CONSUMER, SRC, STATEMENT } = require('./paths.cjs');
+const { CONSUMER, HARD_CONSUMER, HARD_STATEMENT, SRC, STATEMENT } = require('./paths.cjs');
 const { ArmError } = require('./arms.cjs');
 const { HOSTS } = require('./hosts.cjs');
 const { RunError, dryRun, realRun } = require('./run.cjs');
@@ -50,7 +53,7 @@ const { TranscriptError } = require('./count-claude.cjs');
 
 const USAGE = [
   'usage: planner-ab.cjs run --b <source tree | patch> --out <dir> [--source <src>] [--a <source tree | patch>]',
-  '         [--hosts claude,codex] [--runs 2] [--consumer <dir>] [--statement <file>] [--timeout-min 90] [--dry]',
+  '         [--hosts claude,codex] [--runs 2] [--hard | [--consumer <dir>] [--statement <file>]] [--timeout-min 90] [--dry]',
   '       planner-ab.cjs build --run <kept run> --out <dir> [--intent <id>] [--model <model>] [--timeout-min 180] [--dry]',
   '       planner-ab.cjs count <dir | build dir> [--json]',
 ].join('\n');
@@ -60,9 +63,15 @@ class UsageError extends Error {}
 const VALUED = ['--a', '--b', '--out', '--source', '--hosts', '--runs', '--consumer', '--statement', '--timeout-min'];
 
 function parseRun(argv) {
-  const options = { source: SRC, consumer: CONSUMER, statement: STATEMENT, hosts: [...HOSTS], runs: 2, timeoutMin: 90, dry: false };
+  const hard = argv.includes('--hard');
+  if (hard && (argv.includes('--consumer') || argv.includes('--statement'))) {
+    throw new UsageError('--hard names its own consumer and statement: leave --consumer and --statement out');
+  }
+  const pair = hard ? { consumer: HARD_CONSUMER, statement: HARD_STATEMENT } : { consumer: CONSUMER, statement: STATEMENT };
+  const options = { source: SRC, ...pair, hosts: [...HOSTS], runs: 2, timeoutMin: 90, dry: false };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
+    if (flag === '--hard') continue;
     if (flag === '--dry') {
       options.dry = true;
       continue;

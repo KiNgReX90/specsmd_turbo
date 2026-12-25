@@ -39,13 +39,20 @@ function git(cwd, args) {
   return result.stdout.trim();
 }
 
+/** The consumer's name for its first commit: the heading of its README. */
+function nameOf(consumer) {
+  const readme = path.join(consumer, 'README.md');
+  const heading = fs.existsSync(readme) && /^# (.+)$/m.exec(fs.readFileSync(readme, 'utf8'));
+  return heading ? heading[1].trim() : 'The consumer';
+}
+
 /** The consumer copied into `tree` and committed; returns the commit. */
 function plantConsumer(consumer, tree) {
   fs.mkdirSync(tree, { recursive: true });
   fs.cpSync(consumer, tree, { recursive: true });
   git(tree, ['init', '-q', '-b', 'main']);
   git(tree, ['add', '-A']);
-  git(tree, ['commit', '-q', '-m', 'Acme Shop']);
+  git(tree, ['commit', '-q', '-m', nameOf(consumer)]);
   return git(tree, ['rev-parse', 'HEAD']);
 }
 
@@ -230,4 +237,4 @@ function realRun(options) {
   }
 }
 
-module.exports = { RunError, CONFIG, GIT_ENV, git, dryRun, realRun, schedule };
+module.exports = { RunError, CONFIG, GIT_ENV, git, plantConsumer, dryRun, realRun, schedule };

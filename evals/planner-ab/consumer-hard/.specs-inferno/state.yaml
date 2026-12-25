@@ -1,0 +1,8 @@
+project:
+  name: quillhaven-gates
+  description: The two controllers of the tide gates of a harbour basin, and their simulator
+  created: 2026-01-05T09:00:00Z
+workspace:
+  type: brownfield
+  structure: monolith
+intents:
