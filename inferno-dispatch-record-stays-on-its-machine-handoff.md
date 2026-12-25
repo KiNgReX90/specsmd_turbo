@@ -1,8 +1,8 @@
 # Handoff: a dispatch record is signed with its machine's own proof-key and stays in that machine's cache, and verify-item's fallback `--since` counts the item's grants and the base's fold as outside, so an item reviewed on one machine cannot be proven on another
 
-Row 0bm. Met on the first host on 2026-11-24 on Delta, by a session that resumed an intent from the run branch Omega had paused, on the build installed there, `a8873ebb`. Corrected on 2026-12-25 against the tip `dc180384`, and every line number below is that tip's.
+Row 0bm. Met on the first host on 2026-11-24 on Delta, by a session that resumed an intent from the run branch Omega had paused, on the build installed there, `a8873ebb`. Corrected on 2026-12-25 against the tip `dc180384`, and every line number below is that tip's. Groups 1 to 11 landed after it. So the planner reads the named code at the tip first, rows 0dm, 0cq, 0cz and 0cv above all, and fits this text to it before an item is written.
 
-**Build it as two items.** Item 1, `--since`, is small and can be built now: it needs `foldReader` (row 0cn) and the ledger rule of row 0cw, and both are built. Item 2, the carry, is medium. It comes after item 1, after row 0cq and after points 3 to 6 of row 0dm, or in one plan with those points, since they change the format it reads and writes.
+**Build it as two items.** Item 1, `--since`, is small and can be built now: it needs `foldReader` (row 0cn) and the ledger rule of row 0cw, and both are built. Item 2, the carry, is medium. It comes after item 1. Rows 0cq and 0dm, which changed the format it reads and writes, are built.
 
 `S/` below is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 

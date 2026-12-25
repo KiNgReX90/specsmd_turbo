@@ -307,7 +307,7 @@ All eleven groups of the list of 2026-12-24 are built, with the four rows that a
 | 12 | An intent edge holds only the item that reads something | item 1 of 0bk, 0cy, item 2 of 0bk | open |
 | 13 | An item keeps its proof under `--since` and on another machine | the `--since` half of 0bm, the carry of 0bm | open |
 
-The two groups may run side by side, each as an intent of its own. The second to land folds the first in. The three handoffs were read again on 2026-12-25 against `2c6ab7cf`, the tip with groups 1 to 11 in it, and their line numbers are that tip's. The fixes of 0bk and 0cy were read against the code and not run. The handoff of 0bm says itself what was run.
+The two groups may run side by side, each as an intent of its own. The second to land folds the first in. The handoffs of 0bk and 0cy were read on 2026-12-25 against `2c6ab7cf`, the tip with groups 1 to 11 in it, and their fixes were not run. The handoff of 0bm was read and tried against `dc180384`, before those groups. Its planner reads the code at the tip first and fits the text to it: rows 0dm and 0cq changed the form of a dispatch record, and rows 0cz and 0cv the proof under `--since`.
 
 What holds when they are built:
 
