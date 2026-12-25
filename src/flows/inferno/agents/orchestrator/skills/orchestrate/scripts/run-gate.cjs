@@ -53,7 +53,7 @@ function refuseDirty(tree) {
   const dirty = lib.dirtyPaths(tree);
   if (dirty.length > 0) {
     throw new RunError(afterRecovery(restored,
-      `refusing to verify a dirty tree: ${nameDirt(tree, dirty, '. Commit or discard first.')}`),
+      `refusing to verify a dirty tree: ${nameDirt(tree, dirty, '. Commit or discard first, or wait until the work that writes them is committed.')}`),
     'DIRTY');
   }
   return restored;
