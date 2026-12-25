@@ -5,7 +5,7 @@
  * disk before the item is dispatched, with one exception: a path that an item this one depends
  * on, directly or through others, lists under `ownership.editable` while that item is not
  * completed. That item creates it, so a plan may cite a module its first item writes. Once the
- * owner completed the check holds again, so a file it never created is caught before the later
+ * owner completed, or frontier takes it as committed (run-release.cjs), the check holds again, so a file it never created is caught before the later
  * item starts. An item's own editable path is no exception: it reads what exists, and names the
  * nearest real directory and its pattern file for the rest.
  *
@@ -66,9 +66,9 @@ function editableReader(tree, intentId) {
 /**
  * The existence errors of one open item. `item` carries its id, `context` and `reads`;
  * `ledgerItems` are the intent's ledger items with their status and depends_on; `editableOf`
- * gives any item's ownership.editable (editableReader).
+ * gives any item's ownership.editable (editableReader); `built` says of an open item whether its work is there.
  */
-function pathErrors(tree, item, ledgerItems, editableOf) {
+function pathErrors(tree, item, ledgerItems, editableOf, built) {
   const errors = [];
   const upstream = [...dependencies(item.id, ledgerItems)]
     .map((id) => ledgerItems.find((entry) => entry.id === id))
@@ -76,11 +76,11 @@ function pathErrors(tree, item, ledgerItems, editableOf) {
   const check = (target, label) => {
     if (!target || standsAt(tree, target)) return;
     const owners = upstream.filter((entry) => lib.ownedBy(target, editableOf(entry.id), tree));
-    if (owners.some((entry) => !isComplete(entry.status) && !isDeferred(entry.status))) return;
+    if (owners.some((entry) => !isComplete(entry.status) && !isDeferred(entry.status) && !built(entry.id))) return;
     const [first] = owners;
     const why = !first
       ? `no item ${item.id} depends on owns it`
-      : `${first.id}, which owns it, ${isDeferred(first.status) ? 'is deferred, so nothing creates it' : 'completed without creating it'}`;
+      : `${first.id}, which owns it, ${isDeferred(first.status) ? 'is deferred, so nothing creates it' : `${isComplete(first.status) ? 'completed' : 'was committed'} without creating it`}`;
     errors.push(`${item.id}: ${label} path does not exist: ${target}, and ${why}`);
   };
   for (const entry of (item.context && item.context.required) || []) check(entry && entry.path, 'context.required');
@@ -124,12 +124,13 @@ function startedItems(tree, intentId, items) {
 
 /**
  * The existence check of one intent's open items, as plan-lint and the frontier make it: the
- * returned function gives one item's errors, none for an item a builder already took.
+ * returned function gives one item's errors, none for an item a builder already took. The frontier says
+ * with `built` which open items are committed; the plan has none.
  */
-function pathCheck(tree, intent) {
+function pathCheck(tree, intent, built = () => false) {
   const editableOf = editableReader(tree, intent.id);
   const started = startedItems(tree, intent.id, intent.items);
-  return (item) => (started.has(item.id) ? [] : pathErrors(tree, item, intent.items, editableOf));
+  return (item) => (started.has(item.id) ? [] : pathErrors(tree, item, intent.items, editableOf, built));
 }
 
-module.exports = { builderLines, movedPaths, pathCheck, startedItems };
+module.exports = { builderLines, dependencies, movedPaths, pathCheck, startedItems };

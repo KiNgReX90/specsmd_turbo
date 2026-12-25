@@ -126,4 +126,7 @@ function proofTree(tree) {
   return !common || own === common || homeOf(tree) !== tree || !namesBootstrap(tree) ? tree : `${realTree(tree)}.proof`;
 }
 
-module.exports = { SIDE_NOTE, branchDir, holderOf, homeDir, homeOf, planDir, proofTree, real, sameTree, stateDir };
+/** Whether a commit of `tree` is proven in a tree beside it. */
+const apart = (tree) => proofTree(tree) !== tree;
+
+module.exports = { SIDE_NOTE, apart, branchDir, holderOf, homeDir, homeOf, planDir, proofTree, real, sameTree, stateDir };

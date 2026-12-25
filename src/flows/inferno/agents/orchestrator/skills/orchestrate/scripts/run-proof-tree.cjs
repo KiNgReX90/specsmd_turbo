@@ -21,12 +21,9 @@ const fs = require('fs');
 
 const lib = require('./run-lib.cjs');
 const busy = require('./run-busy.cjs');
-const { proofTree } = require('./run-state-dir.cjs');
+const { apart, proofTree } = require('./run-state-dir.cjs');
 const { recoverInterrupted } = require('./run-mutate.cjs');
 const { bootstrapSide, copyConfig, make, move, refuseSpelled } = require('./run-side-tree.cjs');
-
-/** Whether the commits of `tree` are proven in a tree of their own. */
-const apart = (tree) => proofTree(tree) !== tree;
 
 /** What the step that made the tree says of it, once. */
 const madeLine = (dir, config) => `made ${dir}: from now on what proves a commit of this tree runs there, beside any edit here; ` +

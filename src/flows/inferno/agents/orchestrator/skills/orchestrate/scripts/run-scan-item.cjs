@@ -7,6 +7,10 @@
  * had yet to build. `probes` reruns the measurements the planner wrote down; this reads the
  * claims nobody measured.
  *
+ * It may run from the moment frontier prints the item `ready`: every predecessor's work is then in HEAD,
+ * landed or only committed (run-release.cjs), and no builder's edit is in what it reads. Before that it
+ * would read a tree without the code it is asked about, and it never runs again.
+ *
  * Only an item with a `depends_on` predecessor gets one: for the others the plan's cross-check
  * read the tree they build on, and the plan lint keeps a sibling with no path between them off
  * their files. It runs once, with no rounds. A wrong assumption or a rebuilt part goes into the

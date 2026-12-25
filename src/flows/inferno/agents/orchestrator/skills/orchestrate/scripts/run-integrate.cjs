@@ -47,6 +47,7 @@ const { PREFLIGHT } = require('./run-jobs.cjs');
 const { readTree } = require('./run-tree-read.cjs');
 const busy = require('./run-busy.cjs');
 const proofTree = require('./run-proof-tree.cjs');
+const { refuseEarly } = require('./run-release.cjs');
 
 const { RunError } = lib;
 const MOVED = 'the code changed while integrate ran. Re-run integrate.';
@@ -272,6 +273,7 @@ function checkAndLand(tree, options, initial, lands) {
   const base = options.base || resolveBase(initial, options.intent, tree);
   const ids = itemIds(options);
   refuseUnreviewed(tree, ids, options);
+  refuseEarly(tree, ids, (id) => intentOf(lib.readLedger(tree), id, options));
   const past = refuseUnproven(tree, ids, options, initial);
   // A --since is read before the fold moves HEAD, so `HEAD~1` names the commit before the edit
   // and a typo is refused before anything merges.

@@ -28,6 +28,7 @@ const { RunError } = require('./run-error.cjs');
 const { frontierFindings } = require('./run-plan-lint.cjs');
 const { pathCheck, startedItems } = require('./run-manifest-paths.cjs');
 const { stages } = require('./run-frontier-stage.cjs');
+const { deltas, releases } = require('./run-release.cjs');
 
 /**
  * The hour the proof rule landed. Every ledger written before it carries completed items and
@@ -125,12 +126,12 @@ function completedManifests(tree, intent) {
 
 /**
  * The contract check, plus the one team-scheduler cannot make: the paths of an item no builder
- * took yet have to exist, or be owned by an item this one depends on that has not completed yet
- * (run-manifest-paths.cjs).
+ * took yet have to exist, or be owned by an item this one depends on that has not completed yet,
+ * nor is committed by `built` (run-manifest-paths.cjs).
  */
-function contractErrors(tree, intent, items) {
+function contractErrors(tree, intent, items, built) {
   const errors = [];
-  const pathErrors = pathCheck(tree, intent);
+  const pathErrors = pathCheck(tree, intent, built);
   for (const item of items) {
     errors.push(...scheduler.validateWorkItem(item).errors);
     errors.push(...probes.shapeErrors(item.id, item.probes));
@@ -156,7 +157,9 @@ function frontier(intentId, options) {
   const planFindings = frontierFindings(tree, intent, config);
   if (planFindings.length > 0) return { exit: 2, payload: { ok: false, errors: planFindings }, out: planFindings };
 
-  const errors = contractErrors(tree, intent, items);
+  // Which items have let the ones after them go, and what still holds an item back (run-release.cjs).
+  const release = releases(tree, intent, { integrated, config });
+  const errors = contractErrors(tree, intent, items, release.released);
   if (errors.length === 0) {
     const landed = [...completedManifests(tree, intent), ...prerequisiteManifests(tree, ledger, intent)];
     errors.push(...wiringErrors(tree, intent.id, items, [...items, ...landed], config));
@@ -165,13 +168,15 @@ function frontier(intentId, options) {
     return { exit: 2, payload: { ok: false, errors }, out: errors.map((error) => `INVALID ${error}`) };
   }
 
-  const completedIds = new Set(intent.items.filter(integrated).map((item) => item.id));
   // A completed item is never re-validated and never re-dispatched, whatever its proof: its
   // manifest names the tree of the day it landed, and re-reading it fails on a file the item
   // itself deleted. Without a proof it holds its successors instead, until an integration
   // proves the tree it landed on (2026-09-09).
   const held = intent.items.filter((item) => isComplete(item.status) && !integrated(item));
-  const unblocked = items.filter((item) => item.depends_on.every((id) => completedIds.has(id)));
+  const holding = new Map(items.map((item) => [item.id, release.holds(item)]));
+  // An item a builder took stands where it stands, also while a correction of one before it is not committed.
+  const begun = startedItems(tree, intent.id, items);
+  const unblocked = items.filter((item) => holding.get(item.id).length === 0 || begun.has(item.id));
   // An item whose review ladder ended waits for the user, and only it: every item that does not
   // depend on it is given out, and one that does waits, since it never completes meanwhile.
   const blocked = unblocked.filter(isBlocked);
@@ -183,7 +188,7 @@ function frontier(intentId, options) {
   // or reviewed is about to be built on it. A stale probe holds its own item: on 2026-11-10 the
   // stale probes of three built items stopped the whole frontier and hid the two truly ready.
   // The existence check of an item's paths asks the same startedItems (run-manifest-paths.cjs).
-  const started = startedItems(tree, intent.id, open);
+  const started = new Set(open.map((item) => item.id).filter((id) => begun.has(id)));
   const stale = [];
   const notes = [];
   const given = open.filter((item) => {
@@ -214,8 +219,10 @@ function frontier(intentId, options) {
     }
   }
 
+  // Each ready item was let go above, so the scheduler weighs their files alone.
+  const letGo = new Set(intent.items.map((item) => item.id).filter((id) => !ready.some((item) => item.id === id)));
   const dispatch = scheduler
-    .selectDispatchableItems(ready, { completedIds, tree, inFlightItems: taken })
+    .selectDispatchableItems(ready, { completedIds: letGo, tree, inFlightItems: taken })
     .map((item) => item.id);
 
   // A batch is only a saving when the items could not have run in parallel anyway: same
@@ -249,8 +256,11 @@ function frontier(intentId, options) {
     out.push(...(stage ? stage.lines : [`ready ${item.id} ${item.complexity} ${item.kind || 'unset'} ${actorLabel(item, config)}`]));
   }
   const deferred = intent.items.filter((item) => isDeferred(item.status));
-  const dependency = (id) => (deferred.some((item) => item.id === id) ? `${id} (deferred)` : id);
-  for (const item of waiting) out.push(`waiting ${item.id} on ${item.depends_on.map(dependency).join(', ')}`);
+  const dependency = ({ id, shares: file }) => (file ? `${id} (shares ${file})` : deferred.some((item) => item.id === id) ? `${id} (deferred)` : id);
+  for (const item of waiting) out.push(`waiting ${item.id} on ${holding.get(item.id).map(dependency).join(', ')}`);
+  // What an item before it changed since its builder went out, for that builder's next correction.
+  const changed = taken.flatMap((item) => deltas(tree, intent, item).map((file) => ({ item: item.id, path: file })));
+  for (const { item, path: file } of changed) out.push(`delta ${item} ${file}`);
   for (const pair of serialize) out.push(`serialize ${pair.items.join(' + ')} (shares ${pair.shared.join(', ')})`);
   for (const group2 of batch) out.push(`batch ${group2.join(',')}`);
   // The ownership the planner missed: a file outside the item that names what the item owns,
@@ -267,7 +277,8 @@ function frontier(intentId, options) {
       ready: ready.map(shape),
       dispatched: at('dispatched'),
       built: at('built'),
-      waiting: waiting.map(shape),
+      waiting: waiting.map((item) => ({ ...shape(item), on: holding.get(item.id) })),
+      delta: changed,
       held: held.map((item) => item.id),
       blocked: blocked.map((item) => item.id),
       deferred: deferred.map((item) => ({ id: item.id, reason: item.deferred_reason })),
