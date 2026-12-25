@@ -35,7 +35,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { buildsOn, dependencies, editableReader, holdsSymbol, meets, startedItems } = require('./run-manifest-paths.cjs');
 const { canonical } = require('./run-owned.cjs');
-const { intentStanding, neverWords } = require('./state-holds.cjs');
+const { intentStanding, neverWords, wayBetween } = require('./state-holds.cjs');
 const { PARKED_VALUES } = require('./state-ledger.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 const { standsAt } = require('./state-archive.cjs');
@@ -48,22 +48,6 @@ const editableOf = (manifest) => values(manifest.ownership && manifest.ownership
 const isOpen = (item) => !isComplete(item.status) && !isDeferred(item.status);
 const pieceOf = ({ path: target, symbol }) => `${target}${symbol ? `:${symbol}` : ''}`;
 const isFolder = (tree, rel) => fs.statSync(path.join(tree, rel)).isDirectory();
-
-/**
- * The way from intent `from` to intent `target` over depends_on_intents, as the ids in order, or null when it
- * does not wait on it. It goes through open intents alone, since a completed one holds nobody.
- */
-function waitsOn(ledger, open, from, target, seen = new Set()) {
-  const entry = ledger.intents.find((one) => one.id === from);
-  for (const next of (entry && entry.depends_on_intents) || []) {
-    if (next === target) return [from, target];
-    if (seen.has(next) || !open(next)) continue;
-    seen.add(next);
-    const rest = waitsOn(ledger, open, next, target, seen);
-    if (rest) return [from, ...rest];
-  }
-  return null;
-}
 
 /** What is wrong with the form of a manifest's builds_on, entry by entry, or an empty list. */
 function shapeFindings(raw) {
@@ -205,8 +189,8 @@ function ownedFindings(tree, ledger, intent, manifests, open, item, creatorOf) {
       if (other.id === intent.id || !open(other.id) || named.has(other.id)) continue;
       const creator = creatorOf(other, target);
       // An edge back from an intent that waits on this one would close a cycle: that intent names the piece.
-      if (!creator || waitsOn(ledger, open, other.id, intent.id)) continue;
-      const ways = ownedWays(intent, other, creator, waitsOn(ledger, open, intent.id, other.id));
+      if (!creator || wayBetween(ledger, open, other.id, intent.id)) continue;
+      const ways = ownedWays(intent, other, creator, wayBetween(ledger, open, intent.id, other.id));
       if (ways) out.push(`owns ${target}, which the base lacks and ${other.id}/${creator.id} creates; ${ways}`);
     }
   }
@@ -309,9 +293,9 @@ function holdLines(tree, ledger, intent, manifests) {
  * What one intent still waits on, in the words of select's blocked line: each id of `unmet`, and behind it what
  * is open there and the paths this intent's items build on, and for each of `never`, which nobody will build, what
  * ends that. A spec that is gone or cannot be read, and an edge no item names, leave the id alone: select never
- * fails on a plan.
+ * fails on a plan. `where` says which base the wait is for, where the reader has to know (run-intent-waits.cjs).
  */
-function waitWords(root, ledger, intentId, unmet, never = []) {
+function waitWords(root, ledger, intentId, unmet, never = [], where = '') {
   const entries = lib.findIntent(ledger, intentId).items.filter(isOpen).flatMap((item) => {
     try {
       return buildsOn(lib.readItemSpec(root, intentId, item.id).manifest || {});
@@ -325,7 +309,7 @@ function waitWords(root, ledger, intentId, unmet, never = []) {
     if (!other || paths.size === 0) return id;
     return `${id} (${other.items.filter(isOpen).length} of ${other.items.length} items open) for ${[...paths].join(' and ')}`;
   });
-  return [...(open.length > 0 ? [`waiting on ${open.join(', ')}`] : []), ...(never.length > 0 ? [neverWords(never, intentId)] : [])].join('; ');
+  return [...(open.length > 0 ? [`waiting on ${open.join(', ')}${where}`] : []), ...(never.length > 0 ? [neverWords(never, intentId)] : [])].join('; ');
 }
 
 /** Every finding on the edges of one intent. `manifests` holds the manifest of each open item by its id. */
@@ -344,7 +328,7 @@ function edgeFindings(tree, ledger, intent, manifests) {
         `add the entry to the item that reads what ${id} creates, or drop the edge: a shared file, list, pin or manifest is a fold, never an edge`);
     }
   }
-  const cycle = waitsOn(ledger, open, intent.id, intent.id);
+  const cycle = wayBetween(ledger, open, intent.id, intent.id);
   if (cycle) {
     findings.push(`brief: depends_on_intents closes a cycle, ${cycle.join(' -> ')}, so none of them can start; ` +
       'drop the edge whose items read nothing the other creates');

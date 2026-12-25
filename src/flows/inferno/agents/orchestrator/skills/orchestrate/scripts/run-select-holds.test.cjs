@@ -11,18 +11,18 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { CONFIG, git, repo, run, write } = require('./run-fixture.cjs');
-const { CARDS, cards, holdSpec, intentEntry, ledgerOf } = require('./state-holds-fixture.cjs');
+const { CARDS, buildsOn, cards, holdSpec, intentEntry, ledgerOf } = require('./state-holds-fixture.cjs');
 
 const STATE = '.specs-inferno/state.yaml';
 const shown = (result) => result.out + result.err;
 const lineOf = (result, pattern) => result.out.split('\n').filter((line) => pattern.test(line)).map((line) => line.trim());
 
-/** A host whose ledger holds `page` with `items`, after `cards`, whose status is `made`. */
-function host(items, { made = 'in_progress', after = ['cards'], config = CONFIG } = {}) {
+/** A host whose ledger holds `page` with `items`, after `cards`, whose status is `made`, and the entries `beside`. */
+function host(items, { made = 'in_progress', after = ['cards'], config = CONFIG, beside = '' } = {}) {
   const live = Object.entries(items).filter(([, item]) => item.spec !== null);
   return repo({
     config,
-    state: ledgerOf([intentEntry('page', { after, items }), cards(made)]),
+    state: ledgerOf([intentEntry('page', { after, items }), cards(made), beside]),
     items: { ...Object.fromEntries(live.map(([id, item]) => [`page/${id}`, holdSpec(id, item)])),
       'cards/card-store': holdSpec('card-store', { intent: 'cards', editable: 'src/cards.ts' }) },
   });
@@ -176,4 +176,80 @@ test('a claimed intent whose tree owes a step beside such items is a recovery, n
     assert.equal(lineOf(result, /^recover page {2}/).length, 1, `${when}: ${shown(result)}`);
     assert.deepEqual(lineOf(result, /^waiting /), [], when);
   }
+});
+
+/** The one line `select` gives of `page`, without what check says behind a recovery. */
+const pageLine = (fixture) => lineOf(run(fixture, ['select']), /^(?:waiting|recover|busy|running|blocked|page) /).filter((line) => / page|^page/.test(line))
+  .map((line) => line.replace(/ {2}(?:ledger consistent|DRIFT|check failed).*/, '')).join('\n');
+const ledgerWith = (root, change) => write(root, STATE, change(fs.readFileSync(path.join(root, STATE), 'utf8')));
+const PRICES = { intent: 'prices', item: 'price-list', path: 'src/prices.ts' };
+
+/** `page` claimed on a host with `items`, its free item landed and committed, idle past the window. */
+function waits(items = ITEMS, options = {}) {
+  const fixture = host(items, options);
+  const { tree, rest: idle } = claimed(fixture);
+  landed(tree, 'frame');
+  idle();
+  return { fixture, tree, idle };
+}
+
+test('a waiting line names only what has not shipped on the base, and the recovery after it names what did', () => {
+  const { fixture } = waits({ frame: {}, balance: { builds: [CARDS, PRICES] }, total: { builds: [PRICES] } },
+    { after: ['cards', 'prices'], beside: intentEntry('prices', { items: { 'price-list': {} } }) });
+  assert.equal(pageLine(fixture), 'waiting page  on cards for balance; prices for balance, total');
+  ledgerWith(fixture.root, (ledger) => ledger.replace(cards('in_progress'), cards('completed')));
+  assert.equal(pageLine(fixture), 'waiting page  on prices for balance, total');
+  ledgerWith(fixture.root, (ledger) => ledger.replace(cards('completed'), cards('in_progress')).replace(/(- id: prices\n.*\n {4}status: )pending/, '$1completed'));
+  assert.equal(pageLine(fixture), 'recover page  prices shipped: a fold of the base lets total go');
+});
+
+test('uncommitted work in a tree is a step its run owes, so its intent does not wait', () => {
+  const { fixture, tree, idle } = waits();
+  write(tree, 'src/history.ts', 'export const h = 1;\n');
+  const then = Date.now() / 1000 - 2 * 3600;
+  fs.utimesSync(path.join(tree, 'src/history.ts'), then, then);
+  assert.equal(pageLine(fixture), 'recover page  uncommitted work in its tree: src/history.ts');
+  git(tree, ['add', '-A']);
+  idle();
+  assert.equal(pageLine(fixture), 'waiting page  on cards for balance');
+});
+
+test('an intent the base no longer knows by its name keeps nobody waiting', () => {
+  const { fixture } = waits();
+  ledgerWith(fixture.root, (ledger) => ledger.replace('- id: cards\n', '- id: card-ledger\n'));
+  assert.equal(pageLine(fixture), 'recover page  cards stands in neither the ledger nor the archive of main, so its name is gone there and it never ships: ' +
+    'have the planner name the intent that makes the piece now, or drop the edge to cards and each builds_on entry on it');
+  // Archived is shipped, never gone.
+  write(fixture.root, '.specs-inferno/archive/state.yaml', 'intents:\n  - id: cards\n    status: completed\n');
+  assert.equal(pageLine(fixture), 'recover page  cards shipped: a fold of the base lets balance, history go');
+});
+
+const ROUND = 'page -> cards -> page wait on each other, so none of them ever ships: have the planner drop the edge whose items read nothing the other makes, or plan what both need in an intent ahead of them';
+const back = (ledger) => ledger.replace(cards('in_progress'), cards('in_progress').replace('depends_on_intents: []', 'depends_on_intents: [page]'));
+
+test('two intents that wait on each other are offered to nobody, and one claimed before that is a recovery that says so', () => {
+  const fixture = host(ITEMS);
+  ledgerWith(fixture.root, back);
+  assert.equal(pageLine(fixture), `blocked page  ${ROUND}`);
+  assert.ok(run(fixture, ['claim', 'page']).err.includes(`[DEPENDS_NEVER] refusing to claim page: ${ROUND}.`));
+  const begun = waits();
+  ledgerWith(begun.fixture.root, back);
+  assert.equal(pageLine(begun.fixture), `recover page  ${ROUND}`);
+});
+
+test('an intent whose held item had a builder out waits too, until that builder\'s work is accepted', () => {
+  const { fixture, tree, idle } = waits({ frame: {}, balance: {} }, { after: [] });
+  const at = (...args) => run(fixture, [...args, '--tree', tree]);
+  const sent = at('dispatch-log', 'page', '--item', 'balance', '--tier', 'cheap', '--agent', 'builder', '--json');
+  assert.equal(sent.code, 0, shown(sent));
+  const spec = '.specs-inferno/intents/page/work-items/balance.md';
+  write(tree, spec, `${fs.readFileSync(path.join(tree, spec), 'utf8')}${buildsOn([CARDS])}`);
+  idle();
+  assert.equal(pageLine(fixture), 'waiting page  on cards for balance');
+  write(tree, 'src/balance.ts', 'export const b = 1;\n');
+  const taken = at('accept-dispatch', JSON.parse(sent.out).dispatch_id, '--changed-paths', '["src/balance.ts"]');
+  assert.equal(taken.code, 0, shown(taken));
+  git(tree, ['add', '-A']);
+  idle();
+  assert.match(pageLine(fixture), /^recover page {2}no process in the worktree/);
 });

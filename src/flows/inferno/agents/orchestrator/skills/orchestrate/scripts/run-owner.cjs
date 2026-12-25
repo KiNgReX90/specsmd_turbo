@@ -13,7 +13,8 @@
  *
  * So every tree-bound step of run.cjs stamps the session it serves into `owner.json` beside the
  * branch's gate job, and `select` treats a live owner session, or a live gate job, as ownership.
- * Recovery is offered only when both are gone.
+ * Recovery is offered only when both are gone. A session that lives on after its run ended owns nothing: `frontier`
+ * gives its record up where it says to end the run (endRun).
  *
  * A tree with neither is read by the older signals: the processes working inside it, those of
  * the asking session left out, and the age of its last commit or edit. `select` prints either as
@@ -185,6 +186,23 @@ function readOwner(tree) {
   }
 }
 
+/**
+ * Give the tree up for the session running this step, whose run ended: from here nobody is on record for it until a later step stamps it
+ * again. Another session's record stays. The moment of the end is kept, as what was done here before it is no sign of a live run (idleSinceEnd).
+ */
+function endRun(tree, session = sessionProcess()) {
+  const owner = readOwner(tree);
+  if (!session || !owner || owner.pid !== session.pid || owner.start !== session.start) return;
+  fs.writeFileSync(ownerFile(tree), `${JSON.stringify({ ended: new Date().toISOString() })}\n`, 'utf8');
+}
+
+/** The idle minutes of a tree, or null where its last run ended and nothing was edited or committed since. */
+function idleSinceEnd(tree, now = Date.now()) {
+  const idle = idleMinutes(tree, now);
+  const { ended } = readOwner(tree) || {};
+  return ended && idle !== null && idle >= Math.floor((now - Date.parse(ended)) / 60000) ? null : idle;
+}
+
 /** Is the recorded owner still the same live process. */
 function ownerAlive(owner) {
   if (!owner || !owner.pid) return false;
@@ -218,5 +236,5 @@ function ownership(tree, now = Date.now()) {
 }
 
 module.exports = {
-  activity, askedBy, gateJobAlive, idleMinutes, ownerAlive, ownerFile, ownership, processStart, processesIn, readOwner, recordOwner, sessionProcess,
+  activity, askedBy, endRun, gateJobAlive, idleMinutes, idleSinceEnd, ownerAlive, ownerFile, ownership, processStart, processesIn, readOwner, recordOwner, sessionProcess,
 };

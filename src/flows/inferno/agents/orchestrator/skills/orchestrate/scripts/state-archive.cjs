@@ -83,7 +83,8 @@ function standsAt(tree, rel) {
  */
 function freeDependencies(lines, intent, ids) {
   const freed = removeListValues(lines, intent, 'depends_on_intents', ids);
-  if (freed.length > 0) addListValues(lines, getIntent(lines, intent.id), 'shipped_prerequisites', freed);
+  // Below the list it comes from: under the status a claim another run lands meanwhile writes at the same place.
+  if (freed.length > 0) addListValues(lines, getIntent(lines, intent.id), 'shipped_prerequisites', freed, 'depends_on_intents');
   return freed;
 }
 
@@ -118,13 +119,16 @@ function noteFreedDependencies(lines, intent, freed, date) {
     }
   }
 
-  // Hash form: land at the end of the comment run that follows the dependency line, which
-  // is where these files keep the entry's prose, and never inside `work_items:`.
+  // Hash form: land at the end of the comment run that follows the dependency line, and the list of freed ids under it,
+  // which is where these files keep the entry's prose, and never inside `work_items:`.
   const depsIdx = findKeyLine(lines, intent.start, intent.end, intent.keyIndent, 'depends_on_intents');
   if (depsIdx === -1) return false;
-  const list = readList(lines, intent, 'depends_on_intents');
-  let end = list.members.length && list.form === 'block'
-    ? list.members.at(-1).line + 1 : depsIdx + 1;
+  const under = (key) => {
+    const list = readList(lines, intent, key);
+    return list.members.length && list.form === 'block' ? list.members.at(-1).line + 1 : list.index + 1;
+  };
+  let end = under('depends_on_intents');
+  if (findKeyLine(lines, intent.start, intent.end, intent.keyIndent, 'shipped_prerequisites') === end) end = under('shipped_prerequisites');
   const start = end;
   while (end < intent.end && /^\s*#/.test(lines[end])) end += 1;
   if (end === start) return false;

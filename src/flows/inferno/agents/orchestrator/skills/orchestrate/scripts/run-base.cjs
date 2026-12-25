@@ -19,8 +19,9 @@ const lib = require('./run-lib.cjs');
 const { archivePaths } = require('./state-archive.cjs');
 const { loadState, locateIntents } = require('./state-ledger.cjs');
 const { configWith } = require('./run-config-gates.cjs');
-const { baseRefs } = require('./run-intent-fold.cjs');
+const { baseRefs, newestBase } = require('./run-intent-fold.cjs');
 const { homeOf } = require('./run-state-dir.cjs');
+const { blobs } = require('./run-real-app.cjs');
 const { intentOf } = require('./run-worktrees.cjs');
 
 const { RunError } = lib;
@@ -76,27 +77,85 @@ function entryOn(root, base, id) {
   return found.find((entry) => entry.status !== 'pending') || found[0] || null;
 }
 
+/** The branch the checkout `root` stands on, or null outside git and before the first commit, where no other branch can be read. */
+const standsOn = (root) => lib.git(root, ['rev-parse', '--abbrev-ref', 'HEAD'], { tolerate: true });
+
+/** Fetch `base` once for all who share `fetched`, the bases of one call. */
+function fetchOnce(root, base, fetched) {
+  if (!fetched.has(base)) fetchBase(root, base);
+  fetched.add(base);
+}
+
 /**
  * The entries of `intents`, each as the ledger of its own base holds it: as given for a base the
  * primary checkout stands on, and for one that base's ledger does not know.
  */
-function onTheirBases(root, config, intents) {
-  const on = lib.git(root, ['rev-parse', '--abbrev-ref', 'HEAD'], { tolerate: true });
+function onTheirBases(root, config, intents, fetched = new Set()) {
+  const on = standsOn(root);
   if (on === null) return intents;
-  const fetched = new Set();
   return intents.map((intent) => {
     const base = resolveBase(config, intent, root);
     if (base === on) return intent;
-    if (!fetched.has(base)) fetchBase(root, base);
-    fetched.add(base);
+    fetchOnce(root, base, fetched);
     return entryOn(root, base, intent.id) || intent;
   });
 }
 
 /** The live ledger of `root`, each intent in it as its own base holds it: what says whether one is taken or shipped. */
-function ledgerOnBases(root, config) {
+function ledgerOnBases(root, config, fetched) {
   const ledger = lib.readLedger(root);
-  return { ...ledger, intents: onTheirBases(root, config, ledger.intents) };
+  return { ...ledger, intents: onTheirBases(root, config, ledger.intents, fetched) };
+}
+
+/** The base of `intent` where a line has to name it: null for the one the config names, which goes without saying. */
+function otherBase(config, intent, root) {
+  const base = resolveBase(config, intent, root);
+  return base === resolveBase(config, {}, root) ? null : base;
+}
+
+/** The ledger as `base` holds it, its archive's ids with it, and the reader of its specs (readItemSpec), or null when it holds none. */
+function sideOn(root, base) {
+  const ref = newestBase(root, base);
+  const [live, archive] = LEDGERS.map((rel) => lib.git(root, ['show', `${ref}:${rel}`], { tolerate: true }));
+  if (!live) return null;
+  const archived = new Set(archive ? lib.readLedger(root, archive).intents.map((entry) => entry.id) : []);
+  let specs = null;
+  /** Every spec in one read, as `select` asks for those of every open item. */
+  const read = (rel) => {
+    if (!specs) {
+      const files = lib.git(root, ['ls-tree', '-r', '--name-only', '-z', ref, '--', `${lib.SPECS_DIR}/intents`]).split('\0').filter(Boolean);
+      specs = new Map(blobs(root, files.map((file) => `${ref}:${file}`)).map(({ file, text }) => [file, { file, content: text }]));
+    }
+    return specs.get(rel) || null;
+  };
+  return { ledger: { ...lib.readLedger(root, live), archived }, specs: read };
+}
+
+/**
+ * Where an intent waits for another: on its own base, since its claim reads that ledger and a fold brings its tree no more
+ * than that branch holds. Returns what gives an intent's `base`; `ledger` and `specs`, that base's, for heldItems (state-holds.cjs);
+ * and `other`, the base where a line has to name it. The files of `root` stand for a base it is on, and for one whose
+ * ledger does not know the intent.
+ */
+function baseSides(root, config, fetched = new Set()) {
+  const on = standsOn(root);
+  let files = null;
+  const here = () => files || (files = { ledger: lib.readLedger(root), specs: root });
+  const known = new Map();
+  const sideOf = (base) => {
+    if (!known.has(base)) {
+      fetchOnce(root, base, fetched);
+      known.set(base, sideOn(root, base));
+    }
+    return known.get(base);
+  };
+  return (intent) => {
+    if (on === null) return { ...here(), base: 'the project', other: null };
+    const base = resolveBase(config, intent, root);
+    const side = base === on ? null : sideOf(base);
+    const knows = side && side.ledger.intents.some((entry) => entry.id === intent.id);
+    return { ...(knows ? side : here()), base, other: otherBase(config, intent, root) };
+  };
 }
 
 /**
@@ -151,4 +210,6 @@ function pushed(tree, base) {
   }
 }
 
-module.exports = { baseStart, fetchBase, foldedOn, ledgerOnBases, onBase, onTheirBases, recordedBase, refuseUnpushed, resolveBase, reviewBase };
+module.exports = {
+  baseSides, baseStart, fetchBase, foldedOn, ledgerOnBases, onBase, onTheirBases, otherBase, recordedBase, refuseUnpushed, resolveBase, reviewBase,
+};

@@ -111,6 +111,29 @@ test("claim-intent refuses a wait on an intent nobody will build, also beside a 
   assert.equal(claimPage(shelf({ items: { frame: {}, balance: { builds: [CARDS] } }, entries }).file).changed, true);
 });
 
+// Each took its free items and then waited for the other's ship for good.
+test("claim-intent refuses an intent that waits on one that waits on it, also over a third, and names the way round", () => {
+  const items = { frame: {}, balance: { builds: [CARDS] } };
+  const on = (after, status) => intentEntry("cards", { after, status, items: { "card-store": {} } });
+  const prices = (after) => intentEntry("prices", { after, items: { "price-list": {} } });
+  for (const [entries, way] of [
+    [[on(["page"])], "page -> cards -> page"],
+    [[on(["page"], "in_progress")], "page -> cards -> page"],
+    [[on(["prices"]), prices(["old", "page"]), intentEntry("old", { status: "completed", after: ["page"] })], "page -> cards -> prices -> page"],
+  ]) {
+    const { file } = shelf({ items, entries });
+    const before = fs.readFileSync(file, "utf8");
+    assert.throws(() => claimPage(file), (error) => error.code === "DEPENDS_NEVER" &&
+      error.message === `refusing to claim page: ${way} wait on each other, so none of them ever ships: have the planner drop the edge ` +
+        "whose items read nothing the other makes, or plan what both need in an intent ahead of them.", way);
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  // A loop behind the other intent is that one's own, and one through an intent that shipped is none.
+  for (const entries of [[on(["prices"]), prices(["cards"])], [on(["prices"]), intentEntry("prices", { status: "completed", after: ["page"] })]]) {
+    assert.equal(claimPage(shelf({ items, entries }).file).changed, true);
+  }
+});
+
 test("claim-intent refuses an intent with no edge whose every item reads what an open intent makes", () => {
   const { file } = shelf({ items: { balance: { builds: [CARDS] } }, after: [] });
   assert.throws(() => claimPage(file), (error) => error.code === "DEPENDS_UNMET" && /cards/.test(error.message));

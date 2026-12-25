@@ -231,9 +231,10 @@ function dependsOnIntents(lines, intent) {
  * refusal first and a write second. It refuses an intent another run holds, and it refuses
  * one whose prerequisites have not shipped; both were prose rules an orchestrator could
  * read past. An intent only some of whose items wait on such a prerequisite is taken all the
- * same, and `held` names each that does (state-holds.cjs), and one that waits on an intent nobody will build is
- * refused with what the planner does about it. `claimed_by` carries the run id (the branch the run will use), which is what
- * makes the claim idempotent for the run that already holds it.
+ * same, and `held` names each that does (state-holds.cjs), and one that waits on an intent that
+ * never ships is refused with what the planner does about it. `base` is the ledger's branch, where
+ * a refusal has to name it. `claimed_by` carries the run id (the branch the run will use), which is
+ * what makes the claim idempotent for the run that already holds it.
  *
  * A prerequisite id the ledger does not answer to counts as met: an archived intent is
  * removed from the live ledger by design, so refusing it would make every intent whose
@@ -282,7 +283,7 @@ function claimIntent(options) {
   }
   // The specs beside this ledger say which items wait, and the rest of the intent is built meanwhile.
   const { whole, on: unmet, never, waits } = heldItems(path.dirname(path.dirname(path.resolve(file))),
-    { file, intents: [...known].map(([id, status]) => ({ id, status })) },
+    { file, intents: locateIntents(lines).map((entry) => ({ id: entry.id, status: statusOf(lines, entry), get depends_on_intents() { return dependsOnIntents(lines, entry); } })) },
     {
       id: options.intent,
       depends_on_intents: prerequisites,
@@ -292,8 +293,8 @@ function claimIntent(options) {
   if (never.length > 0) throw new TransitionError(`refusing to claim ${options.intent}: ${neverWords(never, options.intent)}.`, 'DEPENDS_NEVER');
   if (whole) {
     throw new TransitionError(
-      `refusing to claim ${options.intent}: prerequisite intent(s) not completed: ` +
-        `${unmet.join(', ')}. Build those first.`,
+      `refusing to claim ${options.intent}: prerequisite intent(s) not completed${options.base ? ` on ${options.base}` : ''}: ` +
+        `${unmet.join(', ')}. Build those first${options.base ? `, and bring them into ${options.base}` : ''}.`,
       'DEPENDS_UNMET'
     );
   }

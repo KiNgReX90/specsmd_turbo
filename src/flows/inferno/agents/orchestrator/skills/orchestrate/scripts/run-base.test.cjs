@@ -111,8 +111,9 @@ test("select on the primary reads such an intent from its base's ledger: free, t
   lands(fixture, "release", LEDGER, `${head}  - id: beta\n${others}`);
   const shipped = select(fixture);
   assert.deepEqual(ids(shipped.recovery), ["gamma"]);
-  // beta, based on main, waits for alpha: alpha is shipped where alpha ships.
-  assert.deepEqual(ids(shipped.claimable), ["beta"]);
+  // beta, based on main, waits until alpha is there too: its claim and its tree read main's ledger.
+  assert.deepEqual([ids(shipped.claimable), ids(shipped.blocked)], [[], ["beta"]]);
+  assert.match(run(fixture, ["claim", "beta"]).err, /\[DEPENDS_UNMET\]/);
 });
 
 test("the run branch of a claim on release is cut from origin's release, claim and all, with no upstream", () => {

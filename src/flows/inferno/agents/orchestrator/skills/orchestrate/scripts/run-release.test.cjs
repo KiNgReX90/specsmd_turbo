@@ -240,6 +240,143 @@ test('with only such items left the frontier prints the fold to run once that in
   assert.match(h.line('a-three'), /^dispatched a-three: /);
 });
 
+/** `across` with its own two items out of the way, so only a-three and a-four, which wait, are left; `more` and `beside` as in plan. */
+function idle(options) {
+  const h = across(options);
+  const state = '.specs-inferno/state.yaml';
+  write(h.tree, state, read(h.tree, state).replace(/(- id: a-(?:one|two)\n[\s\S]*?status: )pending/g, '$1deferred'));
+  git(h.tree, ['commit', '-qam', 'its own two items deferred']);
+  const steps = () => h.lines().filter((one) => /^(?:once|until then|\S.* shipped: |alpha waits )/.test(one));
+  /** The base's ledger after `change`, committed there. */
+  const base = (change) => {
+    write(h.fixture.root, state, change(read(h.fixture.root, state)));
+    git(h.fixture.root, ['commit', '-qam', 'the base moved on']);
+  };
+  return { ...h, steps, base };
+}
+const FOLD = 'run run\\.cjs integrate --detach --tree \\S+, then node \\S+run\\.cjs integrate --wait --tree \\S+ to fold the base in';
+const END = 'until then nothing of alpha is left to do: end the run here';
+
+test('once the base holds the other intent as shipped, the frontier of a tree without it prints the fold as the next step and ends no run', () => {
+  const state = '.specs-inferno/state.yaml';
+  const h = idle();
+  assert.equal(h.steps()[1], END);
+  shipCards(h);
+  const [line, ...rest] = h.steps();
+  assert.match(line, new RegExp(`^cards shipped: ${FOLD}, then frontier$`));
+  assert.deepEqual(h.payload().fold, [line]);
+  assert.deepEqual(rest, []);
+  assert.equal(h.line('a-three'), 'waiting a-three on intent cards', 'the tree itself lacks the piece until that fold');
+
+  // An item whose ladder ended waits for the user, not for an intent: it adds no fold of its own, and its run is not over.
+  const asks = across();
+  write(asks.tree, state, read(asks.tree, state).replace('- id: a-one\n', '- id: a-one\n        review: fix\n        review_misses: 9\n'));
+  assert.match(asks.line('a-one'), /^blocked a-one/);
+  assert.deepEqual(asks.lines().filter((one) => /to fold the base in|end the run here/.test(one)).map((one) => one.split(',')[0]), ['once cards has shipped']);
+});
+
+test('of the intents an item waits for the frontier names the ones the base still lacks, and ends the run while no item is let go', () => {
+  const PRICES = { intent: 'prices', item: 'price-list', path: 'src/prices.ts' };
+  const prices = (status) => cards(status).replace(/cards/g, 'prices').replace(/card-store/g, 'price-list');
+  const more = { 'a-three': { after: '', editable: 'src/c.ts', builds: [CARDS, PRICES] }, 'a-four': { after: '', editable: 'src/d.ts', builds: [PRICES] } };
+  const h = idle({ more, beside: `${cards('in_progress')}${prices('in_progress')}` });
+  h.base((ledger) => ledger.replace(cards('in_progress'), cards('completed')));
+  assert.deepEqual(h.steps().map((one) => one.split(', ')[0]), ['once prices has shipped', END]);
+  h.base((ledger) => ledger.replace(prices('in_progress'), prices('completed')));
+  assert.deepEqual(h.steps().map((one) => one.split(': ')[0]), ['cards and prices shipped', 'prices shipped']);
+  h.base((ledger) => ledger.replace(cards('completed'), cards('in_progress')));
+  assert.deepEqual(h.steps().map((one) => one.split(/: |, /)[0]), ['once cards has shipped', 'prices shipped'], 'an item is let go, so the run goes on');
+});
+
+test('the frontier ends no run on uncommitted work', () => {
+  const h = idle();
+  write(h.tree, 'src/d.ts', 'export const d = 1;\n');
+  assert.deepEqual(h.steps().slice(1), ['until then alpha has only uncommitted work left: src/d.ts. Commit it or restore it, then run frontier again']);
+  git(h.tree, ['add', '-A']);
+  git(h.tree, ['commit', '-qm', 'committed']);
+  assert.deepEqual(h.steps().slice(1), [END]);
+});
+
+test('a wait that never ends by the base sends the frontier\'s reader to the planner, and ends no run', () => {
+  const words = {
+    'cards is superseded, so nobody builds it: have the planner drop ': (ledger) => ledger.replace(cards('in_progress'), cards('superseded')),
+    'cards stands in neither the ledger nor the archive of main, so its name is gone there and it never ships: have the planner ': (ledger) => ledger.replace(/- id: cards\n/, '- id: card-ledger\n'),
+    'alpha -> cards -> alpha wait on each other, so none of them ever ships: have the planner drop ': (ledger) => ledger.replace(cards('in_progress'), cards('in_progress').replace('depends_on_intents: []', 'depends_on_intents: [alpha]')),
+  };
+  for (const [why, change] of Object.entries(words)) {
+    const h = idle();
+    write(h.tree, '.specs-inferno/state.yaml', read(h.tree, '.specs-inferno/state.yaml').replace(/(- id: alpha\n[\s\S]*?depends_on_intents: )\[[^\]]*\]/, '$1[cards]'));
+    git(h.tree, ['commit', '-qam', 'the edge']);
+    h.base(change);
+    const [line, ...rest] = h.steps();
+    assert.ok(line.startsWith(`alpha waits for what never comes: ${why}`), line);
+    assert.match(line, /; then run frontier again$/);
+    assert.deepEqual(rest, [], why);
+  }
+});
+
+test('an item whose builder went out before the plan named the piece waits for it like any other, until that builder\'s work is accepted or reviewed', () => {
+  const late = (more = {}) => {
+    const h = plan({ more: { 'a-three': { after: '', editable: 'src/c.ts' }, ...more }, beside: cards('in_progress') });
+    const out = h.sent('a-three');
+    write(h.tree, SPEC('a-three'), `${read(h.tree, SPEC('a-three'))}${buildsOn([CARDS])}`);
+    git(h.tree, ['commit', '-qam', 'a-three reads what cards makes']);
+    return { ...h, out };
+  };
+  const h = late();
+  const waits = `waiting a-three on intent cards; its dispatch ${h.out} is not accepted: take what its builder hands back, and send no other`;
+  assert.equal(h.line('a-three'), waits);
+  assert.deepEqual(h.payload().dispatched, []);
+  for (const items of [['--item', 'a-three'], ['--items', 'a-one,a-three']]) {
+    const refused = h.at('dispatch-log', 'alpha', ...items, '--tier', 'strong', '--agent', 'builder');
+    assert.equal(refused.code, 2, shown(refused));
+    assert.match(refused.err, /\[WAITING\] refusing to dispatch a-three: it waits on intent cards, which has not shipped/);
+  }
+  const state = '.specs-inferno/state.yaml';
+  write(h.tree, state, read(h.tree, state).replace(/(- id: a-(?:one|two)\n[\s\S]*?status: )pending/g, '$1deferred'));
+  git(h.tree, ['commit', '-qam', 'its other items deferred']);
+  assert.ok(h.lines().includes('until then nothing of alpha is left to do once no builder runs on a-three: end the run here'), h.lines().join('\n'));
+
+  // The builder that was out hands back, and that is taken as ever.
+  write(h.tree, 'src/c.ts', 'export const c = 1;\n');
+  assert.notEqual(h.at('accept-dispatch', h.out, '--changed-paths', '["src/d.ts"]').code, 0);
+  assert.equal(h.line('a-three'), waits);
+  const taken = h.at('accept-dispatch', h.out, '--changed-paths', '["src/c.ts"]');
+  assert.equal(taken.code, 0, shown(taken));
+  assert.match(h.line('a-three'), /^built a-three /);
+  h.sent('a-three');
+  assert.match(h.line('a-three'), /^dispatched a-three: /, 'a correction of work that was accepted waits for nothing');
+
+  const seen = late();
+  write(seen.tree, '.specs-inferno/intents/alpha/reviews/a-three.yaml', 'item: a-three\nverdict: fix\n');
+  assert.match(seen.line('a-three'), /^(?:built|dispatched) a-three\b/);
+  const recorded = late();
+  write(recorded.tree, state, read(recorded.tree, state).replace(/(- id: a-three\n[\s\S]*?status: pending\n)/, '$1        review: fix\n'));
+  assert.match(recorded.line('a-three'), /^(?:built|dispatched) a-three\b/);
+
+  // The log still names a dispatch whose records were swept: nothing is left to take back.
+  const swept = late();
+  const records = path.join(swept.fixture.cache, 'specsmd-inferno', 'app', 'dispatch');
+  for (const entry of fs.readdirSync(records, { withFileTypes: true }).filter((one) => one.isDirectory())) fs.rmSync(path.join(records, entry.name), { recursive: true });
+  assert.equal(swept.line('a-three'), 'waiting a-three on intent cards');
+
+  // Work accepted for another item of its chain is none of its own.
+  const chain = plan({ more: { 'a-three': { after: 'a-one', editable: 'src/c.ts' } }, beside: cards('in_progress') });
+  chain.build('a-one', 'src/a.ts', 'export const a = 2;\n');
+  const joined = chain.at('dispatch-log', 'alpha', '--items', 'a-one,a-three', '--tier', 'strong', '--agent', 'builder');
+  assert.equal(joined.code, 0, shown(joined));
+  write(chain.tree, SPEC('a-three'), `${read(chain.tree, SPEC('a-three'))}${buildsOn([CARDS])}`);
+  assert.match(chain.line('a-three'), /^waiting a-three on intent cards; its dispatch /);
+  assert.match(chain.line('a-one'), /^dispatched a-one: /);
+
+  // The hold is the other intent's alone: a correction of an item before it holds a builder that went out no more than it did.
+  const behind = late({ 'a-four': { after: 'a-one', editable: 'src/d.ts' } });
+  behind.build('a-one', 'src/a.ts', 'export const a = 2;\n');
+  behind.sent('a-four');
+  write(behind.tree, 'src/a.ts', 'export const a = 3;\n');
+  assert.match(behind.line('a-four'), /^dispatched a-four: /);
+});
+
 test('an intent gone to the archive lets the item go, and one put back in the queue holds it', () => {
   /** a-three's line with `beside` in the ledger and the piece in the tree. */
   const line = (beside, archive) => {

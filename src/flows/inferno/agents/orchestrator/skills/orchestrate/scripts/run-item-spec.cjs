@@ -52,20 +52,25 @@ function checkOwnership(itemId, file, content, manifest) {
   );
 }
 
+/** The files of the project folder `root`, as `readItemSpec` asks for them. */
+const inFolder = (root) => (rel) => {
+  const file = path.join(root, rel);
+  return fs.existsSync(file) ? { file, content: fs.readFileSync(file, 'utf8') } : null;
+};
+
 /**
  * The spec of `itemId` in `intentId`, live or archived. The manifest is plain YAML under the
- * `## Execution Manifest` heading, fenced or not, which is how the planner's template renders it.
+ * `## Execution Manifest` heading, fenced or not, which is how the planner's template renders it. `root` is the project's
+ * folder, or, for a base no checkout stands on, what reads a path there as `{ file, content }` or null (run-base.cjs).
  */
 function readItemSpec(root, intentId, itemId) {
-  const candidates = [
-    path.join(root, SPECS_DIR, 'intents', intentId, 'work-items', `${itemId}.md`),
-    path.join(root, SPECS_DIR, 'archive', 'intents', intentId, 'work-items', `${itemId}.md`),
-  ];
-  const file = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!file) {
-    throw new RunError(`work-item spec not found: ${candidates[0]}`, 'SPEC_MISSING');
+  const read = typeof root === 'function' ? root : inFolder(root);
+  const candidates = [[], ['archive']].map((under) => path.join(SPECS_DIR, ...under, 'intents', intentId, 'work-items', `${itemId}.md`));
+  const found = read(candidates[0]) || read(candidates[1]);
+  if (!found) {
+    throw new RunError(`work-item spec not found: ${typeof root === 'function' ? candidates[0] : path.join(root, candidates[0])}`, 'SPEC_MISSING');
   }
-  const content = fs.readFileSync(file, 'utf8');
+  const { file, content } = found;
   const frontmatter = /^---\n([\s\S]*?)\n---/.exec(content);
   const section = /\n## Execution Manifest\s*\n([\s\S]*?)(?=\n## |\n?$)/.exec(content);
   const body = section ? section[1].replace(/^\s*```(?:yaml)?\s*$/gm, '') : '';

@@ -77,6 +77,46 @@ test("no session means no record, so a hand-run step never stamps a wrong owner"
   });
 });
 
+test("a run that ended gives up its own session's record alone, and the next step of that session stamps the tree again", { skip: !LINUX }, () => {
+  const fixture = tree();
+  withCache(fixture, () => {
+    const session = { pid: process.pid, start: owner.processStart(process.pid) };
+    const record = owner.recordOwner(fixture.root, "frontier", session);
+    for (const [when, other] of [["another session", { pid: process.ppid, start: session.start }],
+      ["a session whose pid was taken again", { ...session, start: session.start + 1 }], ["no session", null]]) {
+      owner.endRun(fixture.root, other);
+      assert.deepEqual(owner.readOwner(fixture.root), record, when);
+    }
+    owner.endRun(fixture.root, session);
+    assert.equal(owner.ownership(fixture.root), null);
+    owner.endRun(fixture.root, session);
+    owner.recordOwner(fixture.root, "integrate", session);
+    assert.equal(owner.ownership(fixture.root).step, "integrate");
+  });
+  const bare = tree();
+  withCache(bare, () => {
+    owner.endRun(bare.root, { pid: process.pid, start: owner.processStart(process.pid) });
+    assert.equal(fs.existsSync(owner.ownerFile(bare.root)), false, "a tree nobody is on record for gets no record");
+  });
+});
+
+test("the last work in a tree whose run ended is no sign of a live run, and work after that end is", { skip: !LINUX }, () => {
+  const fixture = tree();
+  withCache(fixture, () => {
+    const session = { pid: process.pid, start: owner.processStart(process.pid) };
+    owner.recordOwner(fixture.root, "frontier", session);
+    assert.equal(owner.idleSinceEnd(fixture.root), 0, "its run is on");
+    owner.endRun(fixture.root, session);
+    assert.equal(owner.idleSinceEnd(fixture.root), null);
+    const later = Date.now() + 10 * 60000;
+    fs.utimesSync(path.join(fixture.root, "a.txt"), (later - 120000) / 1000, (later - 120000) / 1000);
+    assert.equal(owner.idleSinceEnd(fixture.root, later), null, "a file git does not list as changed says nothing");
+    writeFile(path.join(fixture.root, "a.txt"), "edited since, and longer\n");
+    fs.utimesSync(path.join(fixture.root, "a.txt"), (later - 120000) / 1000, (later - 120000) / 1000);
+    assert.equal(owner.idleSinceEnd(fixture.root, later), 2);
+  });
+});
+
 test("a live gate job is ownership too, and a finished one is not", { skip: !LINUX }, async () => {
   const fixture = tree();
   const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)", "run.cjs"], { stdio: "ignore" });
