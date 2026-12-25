@@ -90,6 +90,51 @@ test('select keeps an intent blocked, and claim refuses it, while no item names 
   }
 });
 
+const NEVER = (status) => `cards is ${status}, so nobody builds it: have the planner drop the edge to cards and each builds_on entry on it, or plan the piece in an item of page`;
+
+test('a wait on an intent nobody will build is no wait: select, claim and frontier each say what ends it', () => {
+  for (const [when, status, items, after] of [
+    ['an item is free', 'superseded', ITEMS, ['cards']],
+    ['none is free', 'cancelled', { balance: { builds: [CARDS] } }, ['cards']],
+    ['no item names the edge', 'abandoned', { frame: {} }, ['cards']],
+    ['the edge is gone', 'superseded', ITEMS, []],
+    ['a spec is gone', 'superseded', { frame: { spec: null } }, ['cards']],
+  ]) {
+    const fixture = host(items, { made: status, after });
+    assert.deepEqual(lineOf(run(fixture, ['select']), /^(?:blocked| {2}page) /), [`blocked page  ${NEVER(status)}`], when);
+    const { claimable, blocked } = JSON.parse(run(fixture, ['select', '--json']).out);
+    assert.deepEqual([claimable, blocked.map(({ never }) => never)], [[], [[{ id: 'cards', status }]]], when);
+    const refused = run(fixture, ['claim', 'page']);
+    assert.equal(refused.code, 2, when);
+    assert.ok(refused.err.includes(`[DEPENDS_NEVER] refusing to claim page: ${NEVER(status)}.`), `${when}: ${shown(refused)}`);
+  }
+  const frontier = run(host(ITEMS, { made: 'superseded' }), ['frontier', 'page']);
+  assert.equal(frontier.code, 2, shown(frontier));
+  assert.deepEqual(lineOf(frontier, /./), ['INVALID balance: builds_on names cards, which is superseded, so nothing creates src/cards.ts; drop the entry, or plan the piece in an item of this intent']);
+});
+
+test('select names an intent that is still to come beside one that never does', () => {
+  const PRICES = { intent: 'prices', item: 'price-list', path: 'src/prices.ts' };
+  const fixture = host({ balance: { builds: [CARDS, PRICES] } }, { made: 'superseded', after: ['cards', 'prices'] });
+  write(fixture.root, STATE, `${fs.readFileSync(path.join(fixture.root, STATE), 'utf8')}${intentEntry('prices', { items: { 'price-list': {} } })}`);
+  assert.deepEqual(lineOf(run(fixture, ['select']), /^blocked /), [`blocked page  waiting on prices (1 of 1 items open) for src/prices.ts; ${NEVER('superseded')}`]);
+});
+
+test('a claimed intent whose last items wait on an intent nobody will build any more is a recovery that says so', () => {
+  for (const where of ['base', 'tree']) {
+    const fixture = host(ITEMS);
+    const { tree, rest: idle } = claimed(fixture);
+    landed(tree, 'frame');
+    const root = where === 'base' ? fixture.root : tree;
+    write(root, STATE, fs.readFileSync(path.join(root, STATE), 'utf8').replace(cards('in_progress'), cards('superseded')));
+    idle();
+    const result = run(fixture, ['select']);
+    const [line, ...rest] = lineOf(result, /^(?:waiting|recover|busy) page /);
+    assert.ok(line && line.startsWith(`recover page  ${NEVER('superseded')}  `), `${where}: ${shown(result)}`);
+    assert.deepEqual(rest, []);
+  }
+});
+
 test('a claimed intent with only such items left waits, and is a recovery again once the other intent shipped', () => {
   const fixture = host(ITEMS);
   const { tree, rest: idle } = claimed(fixture);

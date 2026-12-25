@@ -282,6 +282,7 @@ test("a provider in an intent the consumer's does not depend on is refused, live
 });
 
 test("a prerequisite that provides the name as another kind, or whose provider is deferred or gone, does not count", () => {
+  assertRefused(pair({ alpha: "superseded" }), "an intent nobody will build");
   assertRefused(pair({ provides: EVENT.replace("event", "command") }), "a command of that name");
   const deferred = pair({ alpha: "completed", provider: "deferred" });
   assertRefused(deferred, "deferred");

@@ -33,9 +33,10 @@ function holdsText(waits) {
 const waitingLine = ({ id, holds }) => `waiting ${id}  on ${perIntent(holds, (intent, items) => `${intent} for ${items}`)}`;
 
 /**
- * The items a claimed intent waits with when its tree owes no step beside them, else null: every open item waits on
- * another intent and no builder took it, and every completed one is integrated. The tree's own ledger and
- * `ledger`, the base's, both have to say so: once that intent shipped on the base, a session has to fold it in.
+ * The items a claimed intent waits with when its tree owes no step beside them, as `{ holds, never }`, else null: every
+ * open item waits on another intent and no builder took it, and every completed one is integrated. The tree's own ledger
+ * and `ledger`, the base's, both have to say so: once that intent shipped on the base, a session has to fold it in.
+ * `never` holds the intents nobody will build by either of the two: a session has to change the plan for those.
  */
 function allWaiting(tree, ledger, intentId) {
   try {
@@ -46,7 +47,8 @@ function allWaiting(tree, ledger, intentId) {
     const [here, there] = [own, ledger].map((one) => heldItems(tree, one, intent));
     if ([here, there].some(({ waits, free }) => waits.length === 0 || free.length > 0)) return null;
     const started = startedItems(tree, intentId, intent.items);
-    return here.waits.some(({ item }) => started.has(item)) ? null : here.waits;
+    if (here.waits.some(({ item }) => started.has(item))) return null;
+    return { holds: here.waits, never: [...new Map([...here.never, ...there.never].map((one) => [one.id, one])).values()] };
   } catch (error) {
     return null; // a tree nobody can read is a recovery
   }

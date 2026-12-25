@@ -9,14 +9,14 @@
  * An edge stands under `depends_on_intents` while the prerequisite is live and under
  * `shipped_prerequisites` once the archive freed it (state-archive.cjs). A prerequisite's own
  * prerequisites count with it, as each is complete before it is. An intent no edge
- * reaches never counts, since nothing orders its landing first, and neither does a deferred item,
+ * reaches never counts, since nothing orders its landing first, nor does one nobody will build, and neither does a deferred item,
  * which lands nothing.
  */
 
 const lib = require('./run-lib.cjs');
 const { archivePaths } = require('./state-archive.cjs');
 const { listValues } = require('./state-lists.cjs');
-const { shippedIn } = require('./state-holds.cjs');
+const { NEVER_BUILT, shippedIn } = require('./state-holds.cjs');
 const { isDeferred, loadState, locateIntents, locateWorkItems, statusOf } = require('./state-transition.cjs');
 
 const edgesOf = (intent) => [...intent.depends_on_intents, ...intent.shipped_prerequisites];
@@ -57,7 +57,7 @@ function prerequisiteManifests(tree, ledger, intent, on = []) {
       if (seen.has(id)) continue;
       seen.add(id);
       const found = ledger.intents.find((entry) => entry.id === id) || archivedIntent(archiveFile, id);
-      if (!found) continue;
+      if (!found || NEVER_BUILT.has(found.status)) continue;
       queue.push(...edgesOf(found));
       for (const item of found.items.filter((entry) => !isDeferred(entry.status))) {
         try {

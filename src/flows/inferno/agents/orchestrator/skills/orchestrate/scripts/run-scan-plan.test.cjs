@@ -230,6 +230,14 @@ test("a plan every open item of which waits on an unmerged intent is cross-check
   assert.match(held.out, /builds on cards, not merged yet/);
 });
 
+test("a plan that waits on an intent nobody will build goes back to the planner, never into a wait for a merge", () => {
+  const stuck = scan(page({ frame: {}, balance: { builds: [CARDS] } }, "superseded"), ["--plan", "page"]);
+  assert.equal(stuck.code, 2, stuck.out + stuck.err);
+  assert.equal(dispatchLines(stuck.out).length, 0, stuck.out);
+  assert.match(stuck.out, /^the plan of page waits for what never comes: cards is superseded, so nobody builds it: have the planner drop the edge to cards /);
+  assert.doesNotMatch(stuck.out, /merge/);
+});
+
 test("collect refuses results when the plan's items changed since the dispatch", () => {
   const fixture = plan([["b-one", 40]]);
   const [first] = dispatchLines(scan(fixture, ["--plan", "beta"]).out);

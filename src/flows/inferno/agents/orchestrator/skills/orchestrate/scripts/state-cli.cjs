@@ -41,7 +41,8 @@ Options
 claim-intent takes a pending intent for one run: status in_progress plus claimed_at and
 claimed_by. It refuses an intent another run holds, so two sessions cannot build the same intent, and
 one whose prerequisite intents are not all completed or archived, unless its specs name under builds_on
-the items that wait on them and another item is free. Committing the claim is the caller's job. unclaim-intent gives back a claim that never integrated.
+the items that wait on them and another item is free. A wait on an intent that is superseded, cancelled or
+abandoned is refused always. Committing the claim is the caller's job. unclaim-intent gives back a claim that never integrated.
 
 block-intent parks a pending intent outside the queue: status blocked plus blocked_at and
 blocked_reason. It is for an intent that exists and cannot be built yet, waiting on something

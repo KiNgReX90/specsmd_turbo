@@ -47,7 +47,7 @@ const {
 const { listValues } = require('./state-lists.cjs');
 const archive = require('./state-archive.cjs');
 const { archivePaths, archivedIds } = archive;
-const { heldItems } = require('./state-holds.cjs');
+const { heldItems, neverWords } = require('./state-holds.cjs');
 const { check } = require('./state-check.cjs');
 const block = require('./state-block.cjs');
 const review = require('./state-review.cjs');
@@ -231,7 +231,8 @@ function dependsOnIntents(lines, intent) {
  * refusal first and a write second. It refuses an intent another run holds, and it refuses
  * one whose prerequisites have not shipped; both were prose rules an orchestrator could
  * read past. An intent only some of whose items wait on such a prerequisite is taken all the
- * same, and `held` names each that does (state-holds.cjs). `claimed_by` carries the run id (the branch the run will use), which is what
+ * same, and `held` names each that does (state-holds.cjs), and one that waits on an intent nobody will build is
+ * refused with what the planner does about it. `claimed_by` carries the run id (the branch the run will use), which is what
  * makes the claim idempotent for the run that already holds it.
  *
  * A prerequisite id the ledger does not answer to counts as met: an archived intent is
@@ -280,7 +281,7 @@ function claimIntent(options) {
     );
   }
   // The specs beside this ledger say which items wait, and the rest of the intent is built meanwhile.
-  const { whole, on: unmet, waits } = heldItems(path.dirname(path.dirname(path.resolve(file))),
+  const { whole, on: unmet, never, waits } = heldItems(path.dirname(path.dirname(path.resolve(file))),
     { file, intents: [...known].map(([id, status]) => ({ id, status })) },
     {
       id: options.intent,
@@ -288,6 +289,7 @@ function claimIntent(options) {
       items: locateWorkItems(lines, intent)
         .map((item) => ({ id: item.id, status: statusOf(lines, item), depends_on: listValues(lines, item, 'depends_on') })),
     });
+  if (never.length > 0) throw new TransitionError(`refusing to claim ${options.intent}: ${neverWords(never, options.intent)}.`, 'DEPENDS_NEVER');
   if (whole) {
     throw new TransitionError(
       `refusing to claim ${options.intent}: prerequisite intent(s) not completed: ` +

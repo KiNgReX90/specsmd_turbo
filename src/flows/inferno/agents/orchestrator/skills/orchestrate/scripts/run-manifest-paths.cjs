@@ -12,7 +12,8 @@
  * A path an item of another intent creates is the second exception: the item's own `builds_on` names
  * it, with that intent and the item there. It may be missing while that intent is open in the tree's
  * ledger. Once the intent completed or was archived, every path and symbol `builds_on` names has to
- * stand, cited elsewhere or not. Whether an edge between two intents is worth its wait is no question
+ * stand, cited elsewhere or not, unless an item this one depends on owns the path: what becomes of it then is
+ * this intent's own plan. An entry on an intent nobody will build is refused whatever stands. Whether an edge between two intents is worth its wait is no question
  * of this check: plan-lint asks it when the plan is written (run-plan-edges.cjs).
  *
  * A path into the folder of an intent that is archived since stands where the archive put it, so no
@@ -98,18 +99,27 @@ function holdsSymbol(tree, rel, symbol) {
   return new RegExp(`${before}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${after}`).test(fs.readFileSync(path.join(tree, at), 'utf8'));
 }
 
-/** The errors of one item's `builds_on` pieces whose intent is no longer open: the name, the path and the symbol each hold now. */
-function pieceErrors(tree, id, pieces, standing) {
+/**
+ * The errors of one item's `builds_on` pieces whose intent is no longer open: the name, the path and the symbol each hold now.
+ * `inHand` says of a path whether an item before this one owns it.
+ */
+function pieceErrors(tree, id, pieces, standing, inHand) {
   const errors = [];
   const instead = 'or plan the piece in an item of this intent';
   for (const { intent, path: target, symbol } of pieces) {
     const state = standing(intent);
     if (state === 'open') continue;
     if (!state) errors.push(`${id}: builds_on names ${intent}, which neither the ledger nor the archive holds; fix the name, or drop the entry`);
-    else if (!standsAt(tree, target)) {
-      errors.push(`${id}: builds_on path does not exist: ${target}, and ${intent}, which was to create it, completed without it; name the path it landed at, ${instead}`);
-    } else if (symbol && !holdsSymbol(tree, target, symbol)) {
-      errors.push(`${id}: builds_on ${target} lacks ${symbol}, and ${intent}, which was to add it, completed without it; name the symbol it landed as, ${instead}`);
+    else if (state === 'never') {
+      const { status } = lib.findIntent(lib.readLedger(tree), intent);
+      errors.push(`${id}: builds_on names ${intent}, which is ${status}, so nothing creates ${target}; drop the entry, ${instead}`);
+    } else {
+      const lack = !standsAt(tree, target)
+        ? `builds_on path does not exist: ${target}, and ${intent}, which was to create it, completed without it; name the path it landed at, ${instead}`
+        : symbol && !holdsSymbol(tree, target, symbol)
+          ? `builds_on ${target} lacks ${symbol}, and ${intent}, which was to add it, completed without it; name the symbol it landed as, ${instead}`
+          : null;
+      if (lack && !inHand(target)) errors.push(`${id}: ${lack}`);
     }
   }
   return errors;
@@ -119,7 +129,7 @@ function pieceErrors(tree, id, pieces, standing) {
  * The existence errors of one open item. `item` carries its id, `context`, `reads` and `builds_on`;
  * `ledgerItems` are the intent's ledger items with their status and depends_on; `editableOf`
  * gives any item's ownership.editable (editableReader); `built` says of an open item whether its work is there;
- * `standing` says of another intent whether it is open (intentStanding).
+ * `standing` says of another intent whether it is open, shipped or never built (intentStanding).
  */
 function pathErrors(tree, item, ledgerItems, editableOf, built, standing) {
   const errors = [];
@@ -127,13 +137,15 @@ function pathErrors(tree, item, ledgerItems, editableOf, built, standing) {
   const upstream = [...dependencies(item.id, ledgerItems)]
     .map((id) => ledgerItems.find((entry) => entry.id === id))
     .filter(Boolean);
+  const ownersOf = (target) => upstream.filter((entry) => lib.ownedBy(target, editableOf(entry.id), tree));
+  const anyBuilds = (owners) => owners.some((entry) => !isDeferred(entry.status));
   const check = (target, label) => {
     if (!target || standsAt(tree, target)) return;
-    const owners = upstream.filter((entry) => lib.ownedBy(target, editableOf(entry.id), tree));
+    const owners = ownersOf(target);
     if (owners.some((entry) => !isComplete(entry.status) && !isDeferred(entry.status) && !built(entry.id))) return;
     if (pieces.some((piece) => meets(piece.path, target) && standing(piece.intent) === 'open')) return;
-    // pieceErrors says it of the piece itself, once.
-    if (pieces.some((piece) => plain(piece.path) === plain(target))) return;
+    // pieceErrors says it of the piece itself, once, and leaves one an earlier item has in hand to this check.
+    if (pieces.some((piece) => plain(piece.path) === plain(target)) && !anyBuilds(owners)) return;
     const [first] = owners;
     const why = !first
       ? `no item ${item.id} depends on owns it`
@@ -143,7 +155,7 @@ function pathErrors(tree, item, ledgerItems, editableOf, built, standing) {
   for (const entry of (item.context && item.context.required) || []) check(entry && entry.path, 'context.required');
   // A declared read names the module holding it, so the same existence check applies.
   for (const entry of Array.isArray(item.reads) ? item.reads : []) check(entry && entry.path, 'reads');
-  errors.push(...pieceErrors(tree, item.id, pieces, standing));
+  errors.push(...pieceErrors(tree, item.id, pieces, standing, (target) => anyBuilds(ownersOf(target))));
   return errors;
 }
 

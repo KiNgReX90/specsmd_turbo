@@ -98,6 +98,19 @@ test("claim-intent holds the whole intent while nothing says which of its items 
   }
 });
 
+test("claim-intent refuses a wait on an intent nobody will build, also beside a free item, and says what ends it", () => {
+  for (const status of ["superseded", "cancelled", "abandoned"]) {
+    const { file } = shelf({ items: { frame: {}, balance: { builds: [CARDS] } }, entries: [cards(status)] });
+    const before = fs.readFileSync(file, "utf8");
+    assert.throws(() => claimPage(file), (error) => error.code === "DEPENDS_NEVER" &&
+      error.message === `refusing to claim page: cards is ${status}, so nobody builds it: have the planner drop the edge to cards and each builds_on entry on it, or plan the piece in an item of page.`);
+    assert.equal(fs.readFileSync(file, "utf8"), before);
+  }
+  // One that is parked is taken up again, so a free item is built meanwhile, and one this intent does not name is no matter.
+  const entries = [cards("on_hold"), intentEntry("old-page", { status: "superseded", items: { "old-frame": {} } })];
+  assert.equal(claimPage(shelf({ items: { frame: {}, balance: { builds: [CARDS] } }, entries }).file).changed, true);
+});
+
 test("claim-intent refuses an intent with no edge whose every item reads what an open intent makes", () => {
   const { file } = shelf({ items: { balance: { builds: [CARDS] } }, after: [] });
   assert.throws(() => claimPage(file), (error) => error.code === "DEPENDS_UNMET" && /cards/.test(error.message));

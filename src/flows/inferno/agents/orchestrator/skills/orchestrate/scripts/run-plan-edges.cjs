@@ -14,15 +14,17 @@
  *
  * Both sides are asked. Each edge to an open intent has an entry, each entry names a piece the base
  * lacks and its item cites, and each entry has its edge. An owned file the base lacks that an item of
- * another open intent creates is such a read too, the one a plan leaves out. An edge to a completed or
- * archived intent is history and passes.
+ * another open intent creates is such a read too, the one a plan leaves out, unless this intent goes first
+ * (ownedWays). An edge to a completed or archived intent is history and passes, and one to an intent nobody
+ * will build is refused, since it would wait for good.
  *
  * A true edge still waits for the earlier intent's every item, its intent review, its gate and its ship,
  * and never for the piece alone. So each edge prints what it waits for (edgeLines), as `select` does on
  * its blocked line (waitWords). Only the item that reads the piece waits, with every item behind it, so an
  * item that holds others that way prints a `hold` line with how many (holdLines). And a piece one item creates that reads nothing else of its intent can
  * land on the base first, as a `direct:` block ahead of both: that is a finding while the earlier intent
- * is pending, until the entry says under `keep` why the edge stays.
+ * is pending, until the entry says under `keep` why the edge stays. A piece that waits for a third intent
+ * itself, or whose reader consumes what its item provides, keeps the edge without a word.
  *
  * No role text explains a finding of this module, so each one says how it is cleared.
  */
@@ -32,14 +34,14 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { buildsOn, dependencies, editableReader, holdsSymbol, meets, startedItems } = require('./run-manifest-paths.cjs');
-const { intentStanding } = require('./state-holds.cjs');
+const { canonical } = require('./run-owned.cjs');
+const { intentStanding, neverWords } = require('./state-holds.cjs');
+const { PARKED_VALUES } = require('./state-ledger.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 const { standsAt } = require('./state-archive.cjs');
 
 const SHAPE = 'intent, item, path, and symbol where the base holds the file';
 const PATTERN = /[*?]/;
-/** Intents that stand in the ledger and that nobody will build, so their items create nothing. */
-const NEVER_BUILT = new Set(['superseded', 'cancelled', 'abandoned']);
 
 const values = (value) => (Array.isArray(value) ? value : []);
 const editableOf = (manifest) => values(manifest.ownership && manifest.ownership.editable).map(String);
@@ -98,23 +100,34 @@ function ownerFinding(tree, from, piece, target, editable) {
   const found = from.items.find((item) => item.id === piece);
   if (!found) return `${named}${piece ? `, which is no item of ${from.id}` : ''}; name the item that creates it`;
   if (isDeferred(found.status)) return `${named}, which is deferred, so nothing creates it; name the item that does, or drop the edge`;
-  if (!lib.ownedBy(target, editable(piece), tree)) return `${named}, whose ownership.editable does not hold it; name the item that creates it, or drop the edge`;
+  try {
+    if (!lib.ownedBy(target, editable(piece), tree)) return `${named}, whose ownership.editable does not hold it; name the item that creates it, or drop the edge`;
+  } catch (error) {
+    return `${named}, whose ownership.editable cannot be read; repair that spec: ${error.message}`;
+  }
   return null;
 }
+
+/** Whether `target` is a folder by its own slash, or by what its creating item owns, `owned`, under it. */
+const isFolderName = (target, owned) => target.endsWith('/') ||
+  owned.some((entry) => path.posix.normalize(entry).startsWith(path.posix.normalize(`${target}/`)));
 
 /** The first thing wrong with one well-formed entry of an item, or null. */
 function entryFinding(tree, ledger, intent, manifest, entry, standing) {
   const { intent: id, item: piece, path: target, symbol } = entry;
   if (id === intent.id) return ownIntent(id);
-  // A completed intent is history, and an unknown one is refused with the paths (run-manifest-paths.cjs).
+  // A completed intent is history, and an unknown one and one nobody will build are refused with the paths (run-manifest-paths.cjs).
   if (standing(id) !== 'open') return null;
   if (!intent.depends_on_intents.includes(id)) return `builds_on names ${id}, which depends_on_intents does not hold; add the edge, or drop the entry`;
   const creator = piece ? `${id}/${piece}` : id;
   if (PATTERN.test(target)) return `builds_on ${target} is a pattern; name the one file ${creator} creates or changes`;
-  const owner = ownerFinding(tree, lib.findIntent(ledger, id), piece, target, editableReader(tree, id));
+  const editable = editableReader(tree, id);
+  const owner = ownerFinding(tree, lib.findIntent(ledger, id), piece, target, editable);
   if (owner) return owner;
   const at = standsAt(tree, target);
-  if (at && isFolder(tree, at)) return `builds_on ${target} is a folder the base already holds; name the one file ${creator} creates or changes`;
+  const folder = at && isFolder(tree, at) ? 'a folder the base already holds'
+    : symbol && isFolderName(target, editable(piece)) ? `a folder, and ${symbol} stands in one file of it` : null;
+  if (folder) return `builds_on ${target} is ${folder}; name the one file ${creator} creates or changes`;
   if (at && (!symbol || holdsSymbol(tree, target, symbol))) {
     return `builds_on ${pieceOf(entry)}, which the base already holds; name the symbol ${creator} adds, or drop the edge`;
   }
@@ -123,25 +136,62 @@ function entryFinding(tree, ledger, intent, manifest, entry, standing) {
 }
 
 /**
- * The item of `other` that creates `target`, or null: an open one with an entry over it that the base lacks
- * as well. A folder the base holds and a pattern say nothing about who creates a file in them.
+ * Who creates a path: the item of an intent `other` that creates `target`, or null. That is an open one with an
+ * entry over it that the base lacks as well. A folder the base holds and a pattern say nothing about who creates a
+ * file in them. A plan asks this of each of its new files and each open intent, so a spec is read once, and two plain
+ * paths are compared as text, each with the linked folders in it resolved.
  */
-function creatorIn(tree, other, target) {
-  const editable = editableReader(tree, other.id);
-  const creates = (entry) => !PATTERN.test(entry) && !standsAt(tree, entry) && lib.ownedBy(target, [entry], tree);
-  return other.items.find((item) => {
-    if (!isOpen(item)) return false;
+function creatorReader(tree) {
+  const known = new Map();
+  const real = (entry) => {
     try {
-      return editable(item.id).some(creates);
+      return canonical(entry, tree);
     } catch (error) {
-      // Another intent's spec that cannot be read is its own lint's to refuse, never a stop for this one.
-      return false;
+      return null; // it leaves the tree, so it is nobody's file here
     }
-  }) || null;
+  };
+  /** The entries of each open item of `other`, as `{ item, entry, at }`. */
+  const entriesOf = (other) => {
+    const editable = editableReader(tree, other.id);
+    return other.items.filter(isOpen).flatMap((item) => {
+      try {
+        return editable(item.id).filter((entry) => !PATTERN.test(entry)).map((entry) => ({ item, entry, at: real(entry) }));
+      } catch (error) {
+        // Another intent's spec that cannot be read is its own lint's to refuse, never a stop for this one.
+        return [];
+      }
+    });
+  };
+  // A bracket in a name reads as a pattern wherever ownership is asked, so such a pair is matched as one.
+  const covers = (at, target) => (`${at}${target}`.includes('[') ? lib.ownedBy(target, [at], tree) : target === at || target.startsWith(`${at}/`));
+  return (other, target) => {
+    if (!known.has(other.id)) known.set(other.id, entriesOf(other));
+    const file = real(target);
+    const found = file && known.get(other.id).find(({ entry, at }) => at && covers(at, file) && !standsAt(tree, entry));
+    return found ? found.item : null;
+  };
+}
+
+/**
+ * The ways out of a new file two open intents plan, as the end of its finding, or null when both are in progress:
+ * the second to land folds it. The one in progress goes first, none waits for a parked one, and an intent that waits
+ * for the other already, `waits`, cannot be given an edge back, which would close a cycle.
+ */
+function ownedWays(intent, other, creator, waits) {
+  const [runs, otherRuns] = [intent, other].map((one) => one.status === 'in_progress');
+  const [parked, otherParked] = [intent, other].map((one) => PARKED_VALUES.has(one.status));
+  if (runs && otherRuns) return null;
+  const drop = 'take the file out of ownership';
+  const edge = `name it in builds_on with an edge to ${other.id}`;
+  if (waits || otherRuns || (parked && !otherParked)) return `${edge}, or ${drop}`;
+  const back = `give ${other.id} the edge to ${intent.id} and its ${creator.id} the builds_on entry`;
+  if (runs) return `${intent.id} is in progress, so it goes first: ${back}`;
+  if (otherParked) return `${other.id} is ${other.status}, so ${intent.id} goes first: ${back}, or ${drop}`;
+  return `${edge}, or, when ${intent.id} goes first, ${back}, or ${drop}`;
 }
 
 /** The files one item owns that the base lacks and an item of another open intent creates, with no edge that says so. */
-function ownedFindings(tree, ledger, intent, manifests, open, item) {
+function ownedFindings(tree, ledger, intent, manifests, open, item, creatorOf) {
   const before = [...dependencies(item.id, intent.items)].filter((id) => manifests.has(id));
   const named = new Set([item.id, ...before].flatMap((id) => buildsOn(manifests.get(id)).map((entry) => entry.intent)));
   // A file the base holds is asked no further, so no other intent's spec is read for it.
@@ -151,13 +201,13 @@ function ownedFindings(tree, ledger, intent, manifests, open, item) {
   const out = [];
   for (const target of editableOf(manifests.get(item.id)).filter((entry) => isNew(entry) && !told.has(entry))) {
     for (const other of ledger.intents) {
-      if (other.id === intent.id || !open(other.id) || NEVER_BUILT.has(other.status)) continue;
       // An entry with no edge behind it has a finding of its own (entryFinding).
-      if (named.has(other.id)) continue;
-      const creator = creatorIn(tree, other, target);
+      if (other.id === intent.id || !open(other.id) || named.has(other.id)) continue;
+      const creator = creatorOf(other, target);
       // An edge back from an intent that waits on this one would close a cycle: that intent names the piece.
       if (!creator || waitsOn(ledger, open, other.id, intent.id)) continue;
-      out.push(`owns ${target}, which the base lacks and ${other.id}/${creator.id} creates; name it in builds_on with an edge to ${other.id}, or take it out of ownership`);
+      const ways = ownedWays(intent, other, creator, waitsOn(ledger, open, intent.id, other.id));
+      if (ways) out.push(`owns ${target}, which the base lacks and ${other.id}/${creator.id} creates; ${ways}`);
     }
   }
   return out;
@@ -172,34 +222,49 @@ const entriesOn = (manifests, id) => [...manifests].flatMap(([reader, manifest])
  * run-manifest-paths.cjs makes for an owner in the same intent. An item that comes after it creates nothing
  * it reads. A symbol an earlier item adds to a file the base holds shows in no path: `keep` says that one.
  */
-function readsNothingElse(tree, other, item) {
-  const manifest = lib.readItemSpec(tree, other.id, item.id).manifest || {};
+function readsNothingElse(tree, other, item, manifest) {
   const { required, patterns, tests } = manifest.context || {};
-  const cited = [required, patterns, tests, manifest.reads, manifest.builds_on].flatMap(values).map((entry) => entry && entry.path);
+  const cited = [required, patterns, tests, manifest.reads].flatMap(values).map((entry) => entry && entry.path);
   const editable = editableReader(tree, other.id);
   const others = other.items.filter((one) => one.id !== item.id && isOpen(one) && !dependencies(one.id, other.items).has(item.id));
+  return !cited.some((target) => target && !standsAt(tree, target) && others.some((one) => lib.ownedBy(target, editable(one.id), tree)));
+}
+
+/**
+ * Whether the piece of `item` can stand on the base before anything else of `other` does. It cannot while its item waits
+ * for a third intent. Nor when one of its `readers`, manifests, consumes what its item provides: the frontier's wiring
+ * check takes a provider from the intent itself or from one it has an edge to, never from a block.
+ */
+function landsAlone(tree, other, item, readers, standing) {
   try {
-    return !cited.some((target) => target && !standsAt(tree, target) && others.some((one) => lib.ownedBy(target, editable(one.id), tree)));
+    const manifest = lib.readItemSpec(tree, other.id, item.id).manifest || {};
+    if (buildsOn(manifest).some((entry) => standing(entry.intent) !== 'completed')) return false;
+    const names = (list) => values(list).filter(Boolean).map(({ kind, name }) => `${kind} ${name}`);
+    const provided = names(manifest.provides);
+    if (readers.some((reader) => names(reader.consumes).some((name) => provided.includes(name)))) return false;
+    return readsNothingElse(tree, other, item, manifest);
   } catch (error) {
-    // A spec beside it that cannot be read may be the one that creates such a path, and its own lint refuses it.
+    // A spec that cannot be read may be the one that says so, and its own lint refuses it.
     return false;
   }
 }
 
 /** The finding on an edge to a pending intent whose one named item can land on the base first, or null. */
-function extractionFinding(tree, intent, other, entries) {
+function extractionFinding(tree, intent, other, entries, manifests, standing) {
   const items = [...new Set(entries.map((entry) => entry.item))];
   const item = other.items.find((one) => one.id === items[0]);
   if (other.status !== 'pending' || items.length !== 1 || entries.some((entry) => entry.keep)) return null;
-  if (!item || !isOpen(item) || !readsNothingElse(tree, other, item)) return null;
+  const from = [...new Set(entries.map((entry) => entry.reader))];
+  if (!item || !isOpen(item) || !landsAlone(tree, other, item, from.map((id) => manifests.get(id)), standing)) return null;
   const pieces = [...new Set(entries.map(pieceOf))].join(' and ');
-  const readers = [...new Set(entries.map((entry) => entry.reader))].join(' and ');
   const missing = [...new Set(entries.map((entry) => entry.path))].filter((target) => !standsAt(tree, target));
+  const [ahead, taken] = other.items.length === 1
+    ? [intent.id, `It is the one item of ${other.id}, so for the block the intent itself goes: its state entry and its folder, and its success criteria go into the block. `]
+    : ['both', `For the block, take the item out of ${other.id}: its spec, its state entry, its id in the depends_on of the item after it, ` +
+      "which takes the item's own depends_on, and the success criterion and Item Map row that it alone delivers, which go into the block. "];
   return `brief: ${other.id}/${item.id} creates ${pieces} and reads nothing else of ${other.id}; plan it as a direct: block on the base ` +
-    'ahead of both and drop the edge, or name why the edge stays in its builds_on keep: line. For the block, take the item out of ' +
-    `${other.id}: its spec, its state entry, its id in the depends_on of the item after it, which takes the item's own depends_on, ` +
-    'and the success criterion and Item Map row that it alone delivers, which go into the block. ' +
-    `In ${intent.id}, drop the edge and the builds_on entry, and give ${readers} a probes: line on the piece, so its dispatch shows ` +
+    `ahead of ${ahead} and drop the edge, or name why the edge stays in its builds_on keep: line. ${taken}` +
+    `In ${intent.id}, drop the edge and the builds_on entry, and give ${from.join(' and ')} a probes: line on the piece, so its dispatch shows ` +
     `a block that has not landed${missing.length > 0 ? `; until it has, cite the folder of ${missing.join(' and ')} in place of the file` : ''}`;
 }
 
@@ -241,11 +306,12 @@ function holdLines(tree, ledger, intent, manifests) {
 }
 
 /**
- * The intents one intent still waits on, in the words of select's blocked line: each id, and behind it what
- * is open there and the paths this intent's items build on. A spec that is gone or cannot be read, and an
- * edge no item names, leave the id alone: select never fails on a plan.
+ * What one intent still waits on, in the words of select's blocked line: each id of `unmet`, and behind it what
+ * is open there and the paths this intent's items build on, and for each of `never`, which nobody will build, what
+ * ends that. A spec that is gone or cannot be read, and an edge no item names, leave the id alone: select never
+ * fails on a plan.
  */
-function waitWords(root, ledger, intentId, unmet) {
+function waitWords(root, ledger, intentId, unmet, never = []) {
   const entries = lib.findIntent(ledger, intentId).items.filter(isOpen).flatMap((item) => {
     try {
       return buildsOn(lib.readItemSpec(root, intentId, item.id).manifest || {});
@@ -253,12 +319,13 @@ function waitWords(root, ledger, intentId, unmet) {
       return [];
     }
   });
-  return unmet.map((id) => {
+  const open = unmet.filter((id) => !never.some((one) => one.id === id)).map((id) => {
     const other = ledger.intents.find((entry) => entry.id === id);
     const paths = new Set(entries.filter((entry) => entry.intent === id && entry.path).map((entry) => entry.path));
     if (!other || paths.size === 0) return id;
     return `${id} (${other.items.filter(isOpen).length} of ${other.items.length} items open) for ${[...paths].join(' and ')}`;
-  }).join(', ');
+  });
+  return [...(open.length > 0 ? [`waiting on ${open.join(', ')}`] : []), ...(never.length > 0 ? [neverWords(never, intentId)] : [])].join('; ');
 }
 
 /** Every finding on the edges of one intent. `manifests` holds the manifest of each open item by its id. */
@@ -270,6 +337,8 @@ function edgeFindings(tree, ledger, intent, manifests) {
   for (const id of new Set(intent.depends_on_intents)) {
     if (standing(id) === null) {
       findings.push(`brief: depends on ${id}, which neither the ledger nor the archive holds; fix the name in depends_on_intents, or drop the edge`);
+    } else if (standing(id) === 'never') {
+      findings.push(`brief: depends on ${id}, which is ${lib.findIntent(ledger, id).status}, so nobody builds it; drop the edge, or plan the piece in an item of this intent`);
     } else if (open(id) && id !== intent.id && !named.has(id)) {
       findings.push(`brief: depends on ${id}, but no item names it in builds_on (entries of intent, item, path and symbol); ` +
         `add the entry to the item that reads what ${id} creates, or drop the edge: a shared file, list, pin or manifest is a fold, never an edge`);
@@ -282,6 +351,7 @@ function edgeFindings(tree, ledger, intent, manifests) {
   }
   // An item a builder took stands on the tree after its own build, so only its naming counts.
   const started = startedItems(tree, intent.id, intent.items);
+  const creatorOf = creatorReader(tree);
   const wrong = new Set();
   for (const item of intent.items.filter((one) => manifests.has(one.id) && !started.has(one.id))) {
     const manifest = manifests.get(item.id);
@@ -292,14 +362,14 @@ function edgeFindings(tree, ledger, intent, manifests) {
       if (finding) wrong.add(entry.intent);
       return finding ? [finding] : [];
     });
-    const owned = ownedFindings(tree, ledger, intent, manifests, open, item);
+    const owned = ownedFindings(tree, ledger, intent, manifests, open, item, creatorOf);
     findings.push(...[...shape, ...judged, ...owned].map((finding) => `${item.id}: ${finding}`));
   }
   // Whether a piece can land first is asked of an edge whose every entry holds.
   for (const id of new Set(intent.depends_on_intents)) {
     const entries = entriesOn(manifests, id);
     if (entries.length === 0 || wrong.has(id) || !open(id)) continue;
-    const finding = extractionFinding(tree, intent, lib.findIntent(ledger, id), entries);
+    const finding = extractionFinding(tree, intent, lib.findIntent(ledger, id), entries, manifests, standing);
     if (finding) findings.push(finding);
   }
   return findings;
