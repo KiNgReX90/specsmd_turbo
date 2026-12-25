@@ -1,16 +1,16 @@
 # INFERNO: what to build next
 
-Four rows are open, 0ei to 0el. Everything built up to 0.1.85 is on `main`, and `CHANGELOG.md` says what each change does.
+Seven rows are open, 0ei to 0eo. Everything built up to 0.1.85 is on `main`, and `CHANGELOG.md` says what each change does.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0em.
+A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0ep.
 
 The list as it stood before it was emptied is in history: `git show 5af9a2a1:inferno-build-next.md`. It names the commit of every built row, what a host sees after the install (sections 1i to 1k), the candidates that were seen and not built (section 2), what is measured on the first host (section 4) and what was put off, with the reason (section 5).
 
 ## BUILD NOW: the rows from 0ei on
 
-The first host met them on 2026-12-24 and 2026-12-25, and each fix was tried on a scratch copy of `12ef5060`. They touch different files, so they can be built side by side, as group 15. Every row before them is built and on `main`. A host's next finding arrives here as a row.
+The first host met them on 2026-12-24 and 2026-12-25, and each fix was tried on a scratch copy of `12ef5060`. They touch different files, so they can be built side by side, as group 15. 0em to 0eo came from the first run of the tip's own suite on git 2.43, and the host holds 0em and 0eo as edits of installed files until the build that carries them. Every row before them is built and on `main`. A host's next finding arrives here as a row.
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
@@ -18,6 +18,9 @@ The first host met them on 2026-12-24 and 2026-12-25, and each fix was tried on 
 | 0ej | `verify-item` reads a fold's ranges once per fold, a blob once and an ownership entry once, so a joint proof over a long intent starts its first check in seconds and not after three minutes | `inferno-attribution-asks-git-once-per-file-handoff.md` | Three minutes in each joint `verify-item` of a long run, against 27 s with the scripts before the round, and 42 s in each call that reads an item's proof. With the tried change 74 s and 10 s. Calls a day were not counted. | Three replays on the live run with 23 dispatch records, Delta, 2026-12-25 17:55Z to 18:14Z |
 | 0ek | An item that rewords the title or the reason of a test the base already skips lists that line as a guard for its reviewer, so its proof passes, where it now voids the proof and stops the record and the landing | `inferno-renamed-skipped-test-reads-as-switched-off-handoff.md` | One red proof read by hand after a walk of 19,513 s. On the tip that red would have stopped the record of the item. | Title bar, mail 45, 2026-12-24T23:58:44Z |
 | 0el | plan-lint names a criterion that lists, as what its command prints, a file that a later item of the intent may edit, since it is false on the tree that ships | `inferno-criterion-lists-what-a-later-item-edits-handoff.md` | One criterion amended after the intent review had read it. The rule finds that one in its plan and none in the 29 intents open today. | Title bar, mail 66, 2026-12-25T12:41:38Z |
+| 0em | A tree that an earlier merge wrote is handed to `git merge-tree` as a commit, so with git 2.43 a run that folded two landings is no longer asked for what they answered | `inferno-bare-tree-merge-on-old-git-handoff.md` | One red whole run, 67 minutes on the machine after four hours in its queue, shared with 0en and 0eo. The false demand itself was not met in a run, only in the test. | Omega, 2026-12-25 22:33:56Z, and both git versions by hand |
+| 0en | A fold that git could not write leaves no merge open, where git 2.43 leaves an empty one and the commit that git and the flow then ask for drops what the base changed | `inferno-failed-fold-leaves-an-empty-merge-open-handoff.md` | None yet: none of the host's 2,263 merges lost anything by it. What it can cost is another session's landed work, with no conflict that shows it. | The test on the tip, red for `ship` and `gate`, Alpha, 2026-12-25 23:15Z |
+| 0eo | A fixture's fake value no longer stands as one long literal under a name with "secret" in it, which stops a host's own sweep for secrets | `inferno-fixture-literal-under-a-secret-name-handoff.md` | Part of the same red run. The sweep is the first command of the host's `integrate`. | Omega, 2026-12-25 21:29Z |
 
 What holds for a new row:
 
