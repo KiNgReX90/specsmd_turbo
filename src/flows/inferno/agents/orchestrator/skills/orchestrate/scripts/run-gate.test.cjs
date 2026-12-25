@@ -195,8 +195,8 @@ test('gate and green read the selected host list and keep equal commands separat
   passed(run(f, 'gate', '--config', CODEX));
   assert.deepEqual(ran(f), ['scoped']);
   passed(run(f, 'green', '--config', CODEX));
-  assert.equal(run(f, 'green').code, 3);
-  passed(run(f, 'gate'));
+  assert.equal(run(f, 'green', '--config', DEFAULT).code, 3);
+  passed(run(f, 'gate', '--config', DEFAULT));
   assert.deepEqual(ran(f), ['scoped', 'scoped', 'whole']);
   passed(run(f, 'gate', '--config', path.join(f.tree, CODEX)));
   assert.deepEqual(ran(f), ['scoped', 'scoped', 'whole']);
@@ -231,7 +231,7 @@ test('detached gates preserve their selected host configuration', (t) => {
   passed(result);
   assert.deepEqual(ran(f), ['scoped']);
   passed(run(f, 'green', '--config', CODEX));
-  assert.equal(run(f, 'green').code, 3);
+  assert.equal(run(f, 'green', '--config', DEFAULT).code, 3);
 });
 
 test('gate refuses a command that edits its inputs without committing and mints no proof', (t) => {
@@ -282,7 +282,7 @@ test('waiting with a different host config cannot return another host gate resul
   write(f.tree, CODEX, config([scoped]));
   commit(f.tree);
   passed(run(f, 'gate', '--detach', '--config', CODEX));
-  const other = run(f, 'gate', '--wait', '--minutes', '0.5');
+  const other = run(f, 'gate', '--wait', '--minutes', '0.5', '--config', DEFAULT);
   const own = run(f, 'gate', '--wait', '--minutes', '0.5', '--config', CODEX);
   passed(own);
   assert.equal(other.code, 2, other.out + other.err);
@@ -365,4 +365,30 @@ test("gate refuses until each case the brief's Tester proves line names is edite
   write(f.tree, 'integration/TEST-CASES.md', '### TC-101 The form\nIt draws one column.\n\n### TC-102 The new step\nIt shows.\n');
   commit(f.tree);
   passed(run(f, 'gate'));
+});
+
+test('gate names a halt note no resume took out with the step that does, apart from the other dirt', (t) => {
+  const f = fixture(t);
+  write(f.tree, '.specs-inferno/state.yaml', 'intents:\n  - id: demo\n    status: in_progress\n    work_items:\n      - id: d-one\n        status: pending\n');
+  write(f.tree, '.specs-inferno/halt-notes/old.md', 'committed by hand\n');
+  commit(f.tree);
+  const notes = '.specs-inferno/halt-notes';
+  const step = `run state-transition.cjs check --intent demo --tree ${f.tree}, then this command again.`;
+  const refused = (words) => {
+    const result = run(f, 'gate', '--tree', f.tree);
+    assert.equal(result.code, 2, result.out + result.err);
+    assert.equal(result.err.trim(), `ERROR [DIRTY] refusing to verify a dirty tree: ${words}`);
+  };
+  write(f.tree, `${notes}/d-one.md`, 'half done\n');
+  refused(`${notes}/d-one.md is a halt note no resume has taken out: ${step}`);
+  // git lists the folder alone once every note in it is untracked, and a note nobody can place is dirt like any other.
+  git(f.tree, 'rm', '-q', '--cached', `${notes}/old.md`);
+  git(f.tree, 'commit', '-qm', 'old note out');
+  write(f.tree, `${notes}/_intent-demo.md`, 'frontier\n');
+  write(f.tree, 'src/input.txt', 'two\n');
+  refused(`src/input.txt, ${notes}/old.md. Commit or discard first, or wait until the work that writes them is committed. ${notes}/_intent-demo.md, ${notes}/d-one.md are halt notes no resume has taken out: ${step}`);
+  // A note that is committed and gone from the tree has nothing left to take out.
+  commit(f.tree);
+  fs.rmSync(path.join(f.tree, notes, 'd-one.md'));
+  refused(`${notes}/d-one.md. Commit or discard first, or wait until the work that writes them is committed.`);
 });

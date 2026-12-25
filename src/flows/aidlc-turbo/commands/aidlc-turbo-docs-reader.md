@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-docs-reader
 description: Use when the AI-DLC Turbo inception agent has pulled documentation pages and source-register.cjs --status names pages that are new or changed; reads only those pages and writes register candidates and project digests.
 tools: Read, Grep, Glob, Write
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 omitClaudeMd: true
 ---

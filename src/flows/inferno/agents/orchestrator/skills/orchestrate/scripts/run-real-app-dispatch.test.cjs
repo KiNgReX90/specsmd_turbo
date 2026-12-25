@@ -9,7 +9,7 @@ const frontier = require("./run-frontier-fixture.cjs");
 
 const REAL_APP = `${CONFIG}real_app:\n  paths: ["integration/lib/**", "integration/TEST-CASES.md"]\n`;
 
-const realAppLines = (text) => text.split("\n").filter((line) => /\breal-app\b/.test(line));
+const realAppLines = (text) => text.split("\n").filter((line) => /^ *real-app /.test(line));
 
 test("the item reviewer dispatch carries the check over the item's range and its own paths", () => {
   const fixture = repo({ config: REAL_APP });
@@ -73,5 +73,17 @@ test("probes hands each builder the rule for the configured helpers, written and
   ]);
   assert.deepEqual(JSON.parse(frontier.run(tree, ["probes", "a-panel", "--json"]).out).real_app, [
     "integration/lib/**", "integration/*.test.mjs",
+  ]);
+});
+
+test("on a host with real_app.prove probes tells each builder that verify-item runs what it changed there, green", () => {
+  const tree = frontier.fixture();
+  write(tree.root, ".specs-inferno/config.yaml", 'real_app:\n  paths: ["integration/**"]\n  prove: "node integration/prove.mjs"\n');
+  const result = frontier.run(tree, ["probes", "a-panel"]);
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(realAppLines(result.out), [
+    "real-app a-panel: when this piece changes a screen, update the helpers and case texts under " +
+      "integration/** that drive the real app; never run them yourself: verify-item runs the ones you change " +
+      "with real_app.prove, and they must be green there",
   ]);
 });

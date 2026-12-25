@@ -30,6 +30,8 @@ function twoTrees(t, source) {
   const trees = [[ONE, 'one'], [TWO, 'two']].map(([branch, name]) => {
     const tree = path.join(dir, name);
     git(f.tree, 'worktree', 'add', '-q', '-b', branch, tree, 'main');
+    // The fixture stops the jobs of the trees it knows, so one still running never writes into the folder it removes.
+    f.trees.push(tree);
     const at = { ...f, tree };
     touch(at);
     return at;

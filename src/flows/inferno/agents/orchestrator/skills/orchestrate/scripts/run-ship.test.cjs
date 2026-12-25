@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
-const { CONFIG, closed, git, opened, repo, run, write } = require("./run-fixture.cjs");
+const { CONFIG, STATE, closed, git, lines, opened, repo, run, write } = require("./run-fixture.cjs");
 
 test("ship asks for the gate when the folded tree has no green marker", () => {
   const fixture = repo();
@@ -41,6 +41,65 @@ test("ship merges with a dirty primary checkout and keeps its edits", () => {
   assert.equal(fs.existsSync(path.join(fixture.root, "HANDOFF.md")), true);
 });
 
+test("a fold git refuses with no conflicted file prints what git said, and a real conflict its files", () => {
+  const fixture = repo();
+  const { tree, branch } = closed(fixture);
+  write(fixture.root, "src/a.ts", "export const a = 9;\n");
+  git(fixture.root, ["commit", "-qam", "main moved"]);
+  git(fixture.root, ["push", "-q", "origin", "main"]);
+  // Another git process holds the tree's index, or was killed over it.
+  const lock = path.resolve(tree, git(tree, ["rev-parse", "--git-path", "index.lock"]).trim());
+  write(path.dirname(lock), "index.lock", "");
+  const refused = run(fixture, ["ship", "alpha", "--tree", tree]);
+  assert.equal(refused.code, 2, refused.out + refused.err);
+  const said = lines(refused.out);
+  assert.equal(said[0], `merging main into ${branch} failed with no conflicted file, and git said:`);
+  assert.match(said[1], /index\.lock/);
+  assert.ok(said.length > 3, `what git says past its first line, the way out among it: ${refused.out}`);
+  assert.equal(said[said.length - 1], "put that right in the worktree, then run ship again. Nothing else was done.");
+  assert.doesNotMatch(refused.out, /conflict folding/);
+
+  fs.rmSync(lock);
+  const conflict = run(fixture, ["ship", "alpha", "--tree", tree]);
+  assert.equal(conflict.code, 2, conflict.out + conflict.err);
+  assert.deepEqual(lines(conflict.out), [
+    `conflict folding main into ${branch}:`, "src/a.ts", "resolve them in the worktree, commit, then run ship again. Nothing else was done.",
+  ]);
+});
+
+/** Commit 2,200 generated files with long names in `root`, each holding `body`: git names every one, in more than 1 MiB. */
+function generated(root, body) {
+  const dir = `vendor/${"gift-card-".repeat(23)}`;
+  for (let at = 0; at < 2200; at += 1) write(root, `${dir}/${"catalogue-".repeat(22)}${at}.ts`, body);
+  git(root, ["add", "-A"]);
+  git(root, ["commit", "-qm", "generated files"]);
+}
+
+test("a fold git says more than 1 MiB about ends as git ended it: a merge is in and closed, and a conflict names its files", () => {
+  const fixture = repo();
+  const { tree, branch } = closed(fixture);
+  generated(fixture.root, "of the base\n");
+  git(fixture.root, ["push", "-q", "origin", "main"]);
+  const folded = run(fixture, ["ship", "alpha", "--tree", tree]);
+  assert.equal(folded.code, 3, folded.out + folded.err);
+  assert.equal(lines(folded.out)[0], `${branch} is not green after folding main in`);
+  assert.equal(git(tree, ["rev-parse", "HEAD^2"]), git(fixture.root, ["rev-parse", "main"]));
+  assert.equal(fs.existsSync(path.resolve(tree, git(tree, ["rev-parse", "--git-path", "MERGE_HEAD"]).trim())), false, "the merge is closed");
+
+  const other = repo();
+  const { tree: apart, branch: own } = closed(other);
+  generated(other.root, "of the base\n");
+  git(other.root, ["push", "-q", "origin", "main"]);
+  generated(apart, "of the intent\n");
+  const conflict = run(other, ["ship", "alpha", "--tree", apart]);
+  assert.equal(conflict.code, 2, conflict.out + conflict.err);
+  const said = lines(conflict.out);
+  assert.equal(said[0], `conflict folding main into ${own}:`);
+  assert.match(said[1], /^vendor\//);
+  assert.equal(said[said.length - 1], "resolve them in the worktree, commit, then run ship again. Nothing else was done.");
+  assert.equal(git(apart, ["diff", "--name-only", "--diff-filter=U"]).trim().split("\n").length, 2200);
+});
+
 test("ship refuses an intent that is not closed", () => {
   const fixture = repo();
   const { tree } = opened(fixture);
@@ -49,15 +108,22 @@ test("ship refuses an intent that is not closed", () => {
   assert.match(result.out + result.err, /completed/);
 });
 
-test("ship refuses when the primary checkout is not on the base branch", () => {
-  const fixture = repo();
-  const { tree } = closed(fixture);
-  const gate = run(fixture, ["gate", "--tree", tree]);
-  assert.equal(gate.code, 0, gate.out + gate.err);
-  git(fixture.root, ["checkout", "-q", "-b", "sidetrack"]);
-  const result = run(fixture, ["ship", "alpha", "--tree", tree]);
-  assert.equal(result.code, 2);
-  assert.match(result.out + result.err, /main/);
+test("with no remote ship refuses when the primary checkout is not on the base branch, and with one it ships on origin's", () => {
+  for (const remote of [false, true]) {
+    const fixture = repo();
+    if (!remote) git(fixture.root, ["remote", "remove", "origin"]);
+    const { tree } = closed(fixture);
+    const gate = run(fixture, ["gate", "--tree", tree]);
+    assert.equal(gate.code, 0, gate.out + gate.err);
+    git(fixture.root, ["checkout", "-q", "-b", "sidetrack"]);
+    const head = git(fixture.root, ["rev-parse", "HEAD"]);
+    const result = run(fixture, ["ship", "alpha", "--tree", tree]);
+    assert.equal(result.code, remote ? 0 : 2, result.out + result.err);
+    if (remote) assert.match(git(fixture.root, ["show", "origin/main:src/a.ts"]), /a = 7/);
+    else assert.match(result.err, /NOT_ON_BASE.*the primary checkout is on sidetrack, not the base branch main/);
+    assert.equal(git(fixture.root, ["branch", "--show-current"]).trim(), "sidetrack");
+    assert.equal(git(fixture.root, ["rev-parse", "HEAD"]), head);
+  }
 });
 
 // --- teardown ------------------------------------------------------------
@@ -79,8 +145,8 @@ test("teardown removes a merged worktree and its branch", () => {
   assert.equal(git(fixture.root, ["branch", "--list", branch]).trim(), "");
 });
 
-test("teardown resolves its base from the selected host config", () => {
-  const fixture = repo();
+test("teardown resolves the base of an intent that names none from the selected host config", () => {
+  const fixture = repo({ state: STATE.replace("    base_branch: main\n", "") });
   const { tree } = mergedByHand(fixture);
   write(fixture.root, ".specs-inferno/config.yaml", CONFIG.replace("base_branch: main", "base_branch: missing-base"));
   write(fixture.root, ".specs-inferno/config.codex.yaml", "delivery:\n  base_branch: main\n");
@@ -137,9 +203,27 @@ test("ship checks the proofs from its selected host config", () => {
   git(tree, ["commit", "-qm", "Codex gate configuration"]);
   const gated = run(fixture, ["gate", "--tree", tree, "--config", config]);
   assert.equal(gated.code, 0, gated.out + gated.err);
-  assert.equal(run(fixture, ["green", "--tree", tree]).code, 3);
+  assert.equal(run(fixture, ["green", "--tree", tree, "--config", ".specs-inferno/config.yaml"]).code, 3);
   const shipped = run(fixture, ["ship", "alpha", "--tree", tree, "--config", config]);
   assert.equal(shipped.code, 0, shipped.out + shipped.err);
   assert.match(shipped.out, /shipped/);
   assert.equal(fs.existsSync(tree), false);
+});
+
+test("ship sends a refused intent review back and names the record call that comes next", () => {
+  const fixture = repo();
+  const { tree } = closed(fixture);
+  assert.equal(run(fixture, ["gate", "--tree", tree]).code, 0);
+  const rel = ".specs-inferno/archive/intents/alpha/review.yaml";
+  write(tree, rel, `${fs.readFileSync(path.join(tree, rel), "utf8")}notes: kept for later\n`);
+  git(tree, ["commit", "-qam", "a note in the review"]);
+
+  const result = run(fixture, ["ship", "alpha", "--tree", tree]);
+
+  assert.equal(result.code, 3, result.out + result.err);
+  const { intentRecordCall } = require("./run-call.cjs");
+  const owed = result.out.split("\n").find((line) => line.startsWith("intent review owed: "));
+  assert.ok(owed, result.out);
+  assert.ok(owed.endsWith(`send this back to the reviewer that wrote the file, then run ${intentRecordCall(tree)} to record it.`), owed);
+  assert.doesNotMatch(result.out, /the same command/);
 });

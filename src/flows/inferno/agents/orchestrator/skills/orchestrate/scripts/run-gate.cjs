@@ -5,19 +5,31 @@
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { homeDir } = require('./run-state-dir.cjs');
 const proofs = require('./run-proofs.cjs');
-const { attribute } = require('./run-attribute.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const jobs = require('./run-jobs.cjs');
 const lanes = require('./run-lanes.cjs');
 const intentReview = require('./run-intent-owed.cjs');
-const { gateStartCall, gateWaitCall } = require('./run-call.cjs');
+const { asideLines } = require('./run-review-aside.cjs');
+const { gateEarlyCall, gateEarlyCauseCall, gateStartCall, gateWaitCall } = require('./run-call.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const cases = require('./run-cases.cjs');
 const slot = require('./run-slot.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
-const { lanesSince, startLanesOnly } = require('./run-lanes-only.cjs');
+const { lanesSince, startLanesOnly, startOneLane } = require('./run-lanes-only.cjs');
 const supersede = require('./run-supersede.cjs');
+const { foldBlockers, refuseDirt, scopeOf } = require('./run-dirt.cjs');
+const { withMarks } = require('./run-gate-marks.cjs');
+const { nameDirt } = require('./state-halt-notes.cjs');
+const { runChecks } = require('./run-check-groups.cjs');
+const { closeLeft } = require('./run-check-session.cjs');
+const { noVerdictLine } = require('./run-check-refused.cjs');
+const { NO_VERDICT } = require('./run-exit.cjs');
+const rerun = require('./run-gate-rerun.cjs');
+const { newestBase } = require('./run-intent-fold.cjs');
+const { foldedOn } = require('./run-base.cjs');
+const busy = require('./run-busy.cjs');
 
 const { RunError } = lib;
 
@@ -25,27 +37,41 @@ function treeOf(options) {
   return options.tree || lib.repoRoot(options.cwd);
 }
 
-/** Refuse a dirty tree, after restoring a mutant a killed `mutate` left; returns that restore's lines. */
+/**
+ * Refuse a dirty tree, after closing a host session a killed integrate or gate left open
+ * (run-check-session.cjs) and restoring a mutant a killed `mutate` left; returns what those did.
+ */
 function refuseDirty(tree) {
-  const restored = recoverInterrupted(tree);
+  const left = closeLeft(tree);
+  let restored;
+  try {
+    restored = [...left, ...recoverInterrupted(tree)];
+  } catch (error) {
+    if (error instanceof RunError) error.message = afterRecovery(left, error.message);
+    throw error;
+  }
   const dirty = lib.dirtyPaths(tree);
   if (dirty.length > 0) {
     throw new RunError(afterRecovery(restored,
-      `refusing to verify a dirty tree: ${dirty.slice(0, 5).join(', ')}${dirty.length > 5 ? ` and ${dirty.length - 5} more` : ''}. Commit or discard first.`),
+      `refusing to verify a dirty tree: ${nameDirt(tree, dirty, '. Commit or discard first, or wait until the work that writes them is committed.')}`),
     'DIRTY');
   }
   return restored;
 }
 
-/** Paths changed since a ref (the branch against its base, or the tree against HEAD), and what is uncommitted on top. */
+/**
+ * Paths changed since a ref (the branch against its base, or the tree against HEAD), and what is
+ * uncommitted on top. A move names both of its paths, as every reader it is compared with does.
+ */
 function changedPaths(tree, since) {
-  const tracked = lib.gitLines(tree, ['diff', '--name-only', since], { tolerate: true });
+  const tracked = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', since], { tolerate: true });
   const untracked = lib.gitLines(tree, ['ls-files', '--others', '--exclude-standard'], { tolerate: true });
   return [...new Set([...tracked, ...untracked])];
 }
 
+/** Where the branch starts: its merge base with the newest base the tree knows, so no other landing counts as its own. */
 function mergeBase(tree, base) {
-  return lib.git(tree, ['merge-base', 'HEAD', base], { tolerate: true }) || base;
+  return lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, base)], { tolerate: true }) || base;
 }
 
 /**
@@ -53,126 +79,47 @@ function mergeBase(tree, base) {
  * the tree ship merges. Without it every intent whose base moved while it was open paid two
  * gates: one here, one after ship folded the base in and found the marker stale (2026-09-03).
  * Commits that reached origin but not the local base are folded too. A conflict stops here with
- * the files named and the merge left in the worktree to resolve.
+ * the files named and the merge left in the worktree to resolve. A merge git refuses before it
+ * starts, over an uncommitted file the incoming commits change or a staged file, names that file
+ * instead, and one that failed with neither never claims a conflict. A base that moved is not folded under
+ * the checks of a step that runs in the tree (run-busy.cjs), but by an integrate, which passes `beside`.
  */
-function foldBase(tree, base) {
+function foldBase(tree, base, { beside = false } = {}) {
   const branch = lib.currentBranch(tree);
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
-  const refs = [base];
-  if (lib.git(tree, ['remote'], { tolerate: true })) {
-    lib.git(tree, ['fetch', '--quiet', 'origin', base], { tolerate: true });
-    if (lib.git(tree, ['rev-parse', '--verify', '--quiet', `origin/${base}`], { tolerate: true })) refs.push(`origin/${base}`);
-  }
+  if (lib.git(tree, ['remote'], { tolerate: true })) lib.git(tree, ['fetch', '--quiet', 'origin', base], { tolerate: true });
+  const refs = [base, `origin/${base}`].filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }));
+  // Neither here nor on origin: git's own refusal of the name, as FOLD_FAILED below.
+  if (refs.length === 0) refs.push(base);
+  const moves = (ref) => lib.git(tree, ['merge-base', '--is-ancestor', ref, 'HEAD'], { tolerate: true }) === null;
+  if (!beside && refs.some(moves)) busy.refuseFold(tree, base);
   for (const ref of refs) {
     if (lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) === null) {
-      const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
-      throw new RunError(
+      const conflicts = lib.gitLines(tree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=U'], { tolerate: true });
+      if (conflicts.length === 0) {
+        refuseDirt(foldBlockers(tree, ref), `refusing to fold ${ref} into ${branch} over uncommitted files git will not merge across (one its commits change, or a staged one)`,
+          'Commit or discard them, or wait until the work that writes them is committed, then run the step again.');
+        throw new RunError(`merging ${ref} into ${branch} failed with no conflicted file; run git merge ${ref} in ${tree} to see why, ` +
+          'fix that, then run the step again.', 'FOLD_FAILED');
+      }
+      // The refusal shows ten, and carries them all for the calls integrate adds (run-fold-hand.cjs).
+      throw Object.assign(new RunError(
         `conflict folding ${ref} into ${branch}: ${conflicts.slice(0, 10).join(', ')}. ` +
           'Resolve them in the worktree so both sides\' goals survive, commit, then run the step again.',
         'FOLD_CONFLICT'
-      );
+      ), { conflicts });
     }
   }
   return lib.git(tree, ['rev-parse', 'HEAD']) === before ? [] : [`folded ${base} into ${branch}`];
 }
 
 // ---------------------------------------------------------------------------
-// verify-item
-// ---------------------------------------------------------------------------
-
-/** The items under review: one id, or the explicitly batched chain in `--items a,b`. */
-function reviewed(ledger, itemId, options) {
-  const ids = options.items
-    ? String(options.items).split(',').map((id) => id.trim()).filter((id) => id.length > 0)
-    : [itemId];
-  return ids.map((id) => {
-    const intent = options.intent
-      ? lib.findIntent(ledger, options.intent)
-      : ledger.intents.find((entry) => entry.items.some((item) => item.id === id));
-    if (!intent) throw new RunError(`work item not found in the live ledger: ${id}`, 'ITEM_NOT_FOUND');
-    return { id, intent: intent.id };
-  });
-}
-
-/** Every path changed since `since` that the union of the reviewed items does not own. */
-function sinceOutside(tree, since, editable) {
-  return changedPaths(tree, since).filter(
-    (file) => !file.startsWith(`${lib.SPECS_DIR}/`) && !lib.ownedBy(file, editable, tree)
-  );
-}
-
-/**
- * One item's own check plus its ownership. A batch is reviewed as the unit it was built as:
- * each item against its own dispatch, so a change one item of the batch reported is that
- * item's, and under `--since` against the union of its items' editable lists.
- */
-function verifyItem(itemId, options) {
-  const tree = treeOf(options);
-  const ledger = lib.readLedger(tree);
-  const items = reviewed(ledger, itemId, options).map((entry) => ({
-    ...entry,
-    spec: lib.readItemSpec(tree, entry.intent, entry.id),
-  }));
-  const label = items.map((entry) => entry.id).join(', ');
-  const editable = [
-    ...new Set(
-      items.flatMap((entry) => (entry.spec.manifest.ownership && entry.spec.manifest.ownership.editable) || [])
-    ),
-  ];
-  // `--since` names the baseline by hand; without it each item answers to its own dispatch,
-  // and an item the runner before signed records dispatched is checked the old way.
-  const out = [];
-  let attribution = options.since ? null
-    : attribute(tree, items, { ...options, base: options.base || resolveBase(lib.readConfig(tree, options.config), null, tree) });
-  if (attribution && attribution.legacy) {
-    out.push(`no signed dispatch for ${attribution.legacy.join(', ')}: checked since HEAD as the runner before signed records did`);
-    attribution = null;
-  }
-  const since = attribution ? attribution.since : options.since || 'HEAD';
-  const outside = attribution ? attribution.outside : sinceOutside(tree, since, editable);
-  const unreported = attribution ? attribution.unreported : [];
-  const attributed = attribution ? attribution.attributed : [];
-  let failed = outside.length > 0;
-  const checks = [];
-  for (const entry of items) {
-    if (!entry.spec.manifest.finalize_check) {
-      out.push(`PASS ${entry.id} carries no finalize_check`);
-      continue;
-    }
-    const log = path.join(lib.cacheDir(tree), lib.currentBranch(tree), `verify-${entry.id}-${lib.stamp()}.log`);
-    const check = lib.runShell(entry.spec.manifest.finalize_check, tree, log);
-    checks.push({ item: entry.id, ...check });
-    out.push(
-      check.code === 0
-        ? `PASS ${check.seconds}s ${check.command}`
-        : `FAIL ${check.seconds}s ${check.command} -> ${log}`
-    );
-    if (check.code !== 0) {
-      out.push(...lib.tail(log, 5));
-      failed = true;
-    }
-  }
-
-  if (outside.length > 0) {
-    out.push(`outside ${label} ownership.editable: ${outside.slice(0, 10).join(', ')}`);
-  } else {
-    out.push(`ownership clean since ${since}`);
-  }
-  if (unreported.length > 0) {
-    out.push(`owned but not in changed_files: ${unreported.slice(0, 10).join(', ')}. If this item wrote them, run dispatch-log ` +
-      'for it again and accept-dispatch its full list, or each sibling\'s review names them outside');
-  }
-
-  return {
-    exit: failed ? 2 : 0,
-    payload: { items: items.map((entry) => entry.id), item: items[0].id, intent: items[0].intent, since, outside, unreported, checks, dispatches: attributed },
-    out,
-  };
-}
-
-// ---------------------------------------------------------------------------
 // gate
 // ---------------------------------------------------------------------------
+
+/** Whose work a failed command's inputs were written by while it ran (run-moved-by.cjs), or nothing. */
+const besideText = (beside) => (beside && beside.length > 0
+  ? ` (written while it ran: ${beside.slice(0, 5).map((one) => `${one.path} by ${one.by}`).join('; ')}${beside.length > 5 ? ` and ${beside.length - 5} more` : ''})` : '');
 
 /** The human lines for a gate's results, the same whether run here or read from a finished job. */
 function describe(results) {
@@ -181,13 +128,17 @@ function describe(results) {
     if (entry.result === 'skip') out.push(`SKIP ${entry.command} (no path in scope changed)`);
     else if (entry.result === 'green') out.push(`GREEN ${entry.seconds}s ${entry.command} (unchanged since ${entry.stamp})`);
     else if (entry.result === 'pass') out.push(`PASS ${entry.seconds}s ${entry.command}`);
+    else if (entry.result === 'refused') out.push(`NO VERDICT ${entry.command} -> ${entry.log}`, entry.line);
     else {
-      out.push(`FAIL ${entry.seconds}s ${entry.command} -> ${entry.log}`);
+      out.push(`FAIL ${entry.seconds}s ${entry.command} -> ${entry.log}${besideText(entry.beside)}`);
       out.push(...lib.tail(entry.log, 5));
     }
   }
   return out;
 }
+
+/** The last line of a gate whose commands the host's wrapper ran nothing for twice. */
+const gateNoVerdict = (tree, payload) => noVerdictLine('finalize', payload.no_verdict.length, payload.results.length, (payload.early ? gateEarlyCall : gateStartCall)(tree));
 
 function gateCommands(tree, selected) {
   const config = lib.readConfig(tree, selected);
@@ -207,54 +158,85 @@ function ignoredKeys(config) {
     ? ['IGNORED verification.flake_rerun: a red command stays red'] : [];
 }
 
+/**
+ * The whole branch answers for its tester cases, and for each case its brief says the tester
+ * proves: null when it does, else the red gate result, before any command or lane runs.
+ */
+function casesRefusal(tree, config, base, intent, folded, shown) {
+  const brief = path.join(tree, lib.SPECS_DIR, 'intents', intent, 'brief.md');
+  const stale = cases.refusal(tree, config, `${mergeBase(tree, base)}..HEAD`, brief, base);
+  if (!stale) return null;
+  return { exit: 2, payload: { ok: false, tree, branch: lib.currentBranch(tree), folded, results: [], cases: stale.payload }, out: [...shown, ...stale.out] };
+}
+
 /** Run the finalize commands in this process. `gate` below dispatches between this, --detach and --wait. */
 function gateNow(options) {
   const tree = treeOf(options);
   const restored = refuseDirty(tree);
   const initial = gateCommands(tree, options.config);
-  const base = options.base || resolveBase(initial.config, null, tree);
+  const base = options.base || resolveBase(initial.config, options.intent, tree);
   const intent = intentReview.intentFor(tree, options);
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
   const folded = foldBase(tree, base);
   const { config, commands } = gateCommands(tree, options.config);
+  // Marked until gateCall returns, so no record plants a mutant under these commands (run-busy.cjs), and
+  // before anything below reads the tree: one that started during the fold may have a mutant in it now.
+  const scopes = config.verification.finalize_scopes || {};
+  busy.begin(tree, 'gate', { reads: scopeOf(commands.map((command) => scopes[command] || null)) });
   const shown = [...restored, ...folded, ...ignoredKeys(config)];
-  // The whole branch answers for its tester cases, and for each case its brief says the tester proves.
-  const brief = path.join(tree, lib.SPECS_DIR, 'intents', intent, 'brief.md');
-  const stale = cases.refusal(tree, config, `${mergeBase(tree, base)}..HEAD`, brief);
-  if (stale) {
-    return { exit: 2, payload: { ok: false, tree, branch: lib.currentBranch(tree), folded: folded.length > 0, results: [], cases: stale.payload }, out: [...shown, ...stale.out] };
-  }
-  const unreviewed = intentReview.gateRefusal(tree, config, intent, before, shown);
+  const stale = casesRefusal(tree, config, base, intent, folded.length > 0, shown);
+  if (stale) return stale;
+  const unreviewed = intentReview.gateRefusal(tree, foldedOn(config, base), intent, before, shown);
   if (unreviewed) return unreviewed;
+  shown.push(...asideLines(tree, intent, { withdrawn: true }));
+  return verify(tree, options, { config, commands, shown, folded: folded.length > 0 });
+}
+
+/** Run the finalize commands on the tree as it stands past its fold, and hold the verdict to it: the gate's, and the early checks' (run-gate-early.cjs). */
+function verify(tree, options, { config, commands, shown, folded }) {
   // Reject a verdict if the inputs change while the gate runs.
   const codeHash = lib.codeTreeHash(tree);
   const started = proofs.scopeHash(tree);
   const definition = JSON.stringify(config.verification);
   const branch = lib.currentBranch(tree);
-  const dir = path.join(lib.cacheDir(tree), branch, `gate-${lib.stamp()}`);
+  const dir = path.join(homeDir(tree), `gate-${lib.stamp()}`);
+  // A gate on the code the last verdict was red on runs that red again: with its cause, or the line that says it records none.
+  const again = rerun.rerunOf(tree, config, options, codeHash);
+  shown.push(...again.out);
 
-  const results = [];
-  // A failed command is red on its first failure: no rerun mints a proof.
-  for (const [index, command] of commands.entries()) {
-    const result = proofs.runCommand(tree, config, options.config, command, path.join(dir, `${index}.log`), Boolean(options.force));
-    results.push(result);
-    if (result.result === 'fail') {
-      const out = [...shown, ...describe(results)];
-      if (result.moved) out.push('the code changed while the gate ran. Re-run the gate.');
-      return { exit: 2, payload: { ok: false, tree, branch, folded: folded.length > 0, results }, out };
-    }
+  // A failed command is red on its first failure: no rerun mints a proof. With
+  // verification.session the commands it reaches share one host session, closed there too. A
+  // command the host's wrapper ran nothing for runs once more in a fresh session, and is no
+  // verdict after a second refusal (run-check-refused.cjs). Groups that run side by side may each end red.
+  const checked = runChecks(tree, config, { commands, selected: options.config, dir, force: Boolean(options.force), stop: true });
+  const { ran: results } = checked;
+  const failures = results.filter((entry) => entry.result === 'fail');
+  const red = failures.length > 0;
+  const moved = !red && checked.refused.length === 0 &&
+    (proofs.movedUnder(tree, config, options.config, { started }, results) || JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition);
+  // The verdict on this code is the next gate's to read; its lines and the close's ride in the result, so a detached gate's --wait prints them.
+  const verdict = rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, failed: failures, green: !red && checked.refused.length === 0 && !moved });
+  const notes = [...checked.notes, ...verdict.notes];
+  const noted = notes.length > 0 ? { notes } : {};
+  if (red) {
+    const out = [...shown, ...describe(results), ...notes];
+    if (failures.some((entry) => entry.moved)) out.push('the code changed while the gate ran. Re-run the gate.');
+    return { exit: 2, payload: { ok: false, tree, branch, folded, results, ...noted }, out };
+  }
+  if (checked.refused.length > 0) {
+    const payload = { ok: false, tree, branch, folded, results, no_verdict: checked.refused.map((entry) => entry.command), ...noted };
+    return { exit: NO_VERDICT, payload, out: [...shown, ...describe(results), ...notes, gateNoVerdict(tree, payload)] };
   }
 
-  if (proofs.scopeHash(tree) !== started ||
-      JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition) {
-    const out = [...shown, ...describe(results), 'the code changed while the gate ran. Re-run the gate.'];
-    return { exit: 2, payload: { ok: false, tree, branch, folded: folded.length > 0, results, moved: true }, out };
+  if (moved) {
+    const out = [...shown, ...describe(results), ...notes, 'the code changed while the gate ran. Re-run the gate.'];
+    return { exit: 2, payload: { ok: false, tree, branch, folded, results, moved: true, ...noted }, out };
   }
 
   return {
     exit: 0,
-    payload: { ok: true, tree, branch, folded: folded.length > 0, results, hash: codeHash },
-    out: [...shown, ...describe(results), `green ${codeHash}`],
+    payload: { ok: true, tree, branch, folded, results, hash: codeHash, ...noted, ...verdict.payload },
+    out: [...shown, ...describe(results), ...notes, `green ${codeHash}`],
   };
 }
 
@@ -265,14 +247,14 @@ function gateNow(options) {
 // call is orphaned the moment a headless run ends its turn (2026-09-03: the orchestrator
 // wrote "I'll continue when it exits" and the process exited with it, gate and all). So the
 // gate runs as its own detached process and the orchestrator blocks on it in slices that fit
-// the cap: `--wait` exits 0 green, 2 red, 4 still running, and 4 means call it again.
+// the cap: `--wait` exits 0 green, 2 red, 4 still running, and 4 means call it again. A gate or a lane
+// whose process died without a result, as in a reboot, is no red of the branch: 5, start it again. One
+// that refused says so in its log and is 2.
 //
 // With `verification.merge_slot` on, a gate folds and starts only at the head of the merge
 // slot (run-slot.cjs), so an intent behind another folds a base that no longer moves under it.
 // A queued detach exits 4 too, and its `--wait` starts the gate once the ticket is at the head.
 // ---------------------------------------------------------------------------
-
-const QUEUE_POLL_MS = 5000;
 
 const queuedLine = (ahead) => `queued behind ${ahead[0]} (${ahead.length} ahead); nothing folded`;
 
@@ -287,7 +269,7 @@ function gateDetach(options) {
   const paths = jobs.jobPaths(tree);
   // A supersede stops the tree's running lanes first and leads the detach with what it proved.
   if (options.supersede) restored.push(...supersede.supersede(tree, config, options.config, { lanesOnly: Boolean(options.lanes_only) }));
-  else supersede.refusePlain(tree);
+  else supersede.refusePlain(tree, { early: true });
 
   if (options.lanes_only) {
     const base = options.base || resolveBase(config, null, tree);
@@ -297,22 +279,36 @@ function gateDetach(options) {
   const intent = intentReview.intentFor(tree, options);
   if (mergeSlot(config)) {
     const turn = slot.take(tree, { intent });
-    if (!turn.head) return queued(tree, turn.ahead, [...restored, ...turn.out], `wait with: ${gateWaitCall(tree)}`);
+    if (!turn.head) {
+      rerun.pend(tree, options);
+      return queued(tree, turn.ahead, [...restored, ...turn.out], `wait with: ${gateWaitCall(tree)}`);
+    }
   }
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
-  const base = options.base || resolveBase(config, null, tree);
+  const base = options.base || resolveBase(config, options.intent, tree);
   const foldLines = foldBase(tree, base);
+  // A record that started during the fold, refused here too: its mutant would read as a change, and the child would die of it.
+  busy.refuseRacing(tree);
   const current = gateCommands(tree, options.config).config;
   const folded = [...restored, ...foldLines, ...ignoredKeys(current)];
   // Refused here too, or the child dies refusing and --wait reports a gate with no result.
-  const unreviewed = intentReview.gateRefusal(tree, current, intent, before, folded);
+  // A red cases check gives the ticket back as a red --wait does, so the next detach starts afresh.
+  const stale = casesRefusal(tree, current, base, intent, foldLines.length > 0, folded);
+  if (stale && mergeSlot(current)) slot.release(tree);
+  if (stale) return stale;
+  const unreviewed = intentReview.gateRefusal(tree, foldedOn(current, base), intent, before, folded);
   if (unreviewed) return unreviewed;
+  folded.push(...asideLines(tree, intent, { withdrawn: true }));
+  // Refused here, past the fold, before a lane starts: a cause on no rerun, or one the base holds the limit for.
+  const again = rerun.detachRerun(tree, current, options);
+  folded.push(...again.out);
   const laneStart = lanes.startLanes(tree, options, current, changedPaths(tree, mergeBase(tree, base)));
   const args = ['gate', '--tree', tree, '--json'];
   if (options.base) args.push('--base', options.base);
   if (options.intent) args.push('--intent', options.intent);
   if (options.config) args.push('--config', options.config);
   if (options.force) args.push('--force');
+  if (again.cause) args.push('--cause', again.cause, '--by', again.by);
   // The gate is a process the run launched in its worktree, so teardown may stop it.
   const job = jobs.detach(tree, args, paths, {
     config: options.config || `${lib.SPECS_DIR}/config.yaml`, lanes: laneStart.started, head: lib.git(tree, ['rev-parse', 'HEAD']),
@@ -326,15 +322,22 @@ function gateDetach(options) {
 }
 
 function finished(job) {
+  const home = job.home || job.tree;
   const result = jobs.readJson(job.result);
   if (result && Array.isArray(result.results)) {
-    const out = describe(result.results);
-    if (result.ok) out.push(`green ${result.hash}`);
+    const out = [...describe(result.results), ...(Array.isArray(result.notes) ? result.notes : [])];
+    if (result.ok) out.push(result.early ? `early checks green ${result.hash}: the gate after the intent review runs again only what changed since` : `green ${result.hash}`);
+    if (result.early && !result.ok && !Array.isArray(result.no_verdict)) {
+      out.push(`send each red to its item's builder, then start the early checks on the fix: ${gateEarlyCall(home)}`,
+        `if a red is not this branch's work, run the same code again with its cause: ${gateEarlyCauseCall(home)}`);
+    }
+    if (Array.isArray(result.no_verdict)) return { exit: NO_VERDICT, payload: result, out: [...out, gateNoVerdict(home, result)] };
     return { exit: result.ok ? 0 : 2, payload: result, out };
   }
+  // A refusal is the step's own answer. A process that just died gave none, and the wait ends on the call that starts it again (run-lanes.cjs).
   return {
-    exit: 2,
-    payload: { ok: false, tree: job.tree, branch: job.branch, results: [], died: true },
+    exit: jobs.refused(job.log) ? 2 : NO_VERDICT,
+    payload: { ok: false, tree: home, branch: job.branch, results: [], died: true },
     out: [`gate process ${job.pid} ended without a result -> ${job.log}`, ...lib.tail(job.log, 5)],
   };
 }
@@ -351,7 +354,7 @@ function slotWait(tree, options, deadline) {
   for (; turn.ticket && turn.ahead.length > 0; turn = slot.standing(tree)) {
     out.push(...turn.out);
     if (Date.now() >= deadline) return { result: queued(tree, turn.ahead, out, `call ${gateWaitCall(tree)} again`) };
-    jobs.sleepSync(Math.min(QUEUE_POLL_MS, Math.max(1, deadline - Date.now())));
+    jobs.sleepSync(Math.min(jobs.QUEUE_POLL_MS, Math.max(1, deadline - Date.now())));
   }
   out.push(...turn.out);
   if (!turn.ticket) return { lead: out };
@@ -371,6 +374,7 @@ function gateWait(options) {
   if (!job) {
     throw new RunError(`no gate has been started for this tree; start one with ${gateStartCall(tree)}`, 'NO_GATE_JOB');
   }
+  jobs.refuseOtherTree(job, tree);
   const selected = path.resolve(tree, options.config || `${lib.SPECS_DIR}/config.yaml`);
   const configured = path.resolve(tree, job.config || `${lib.SPECS_DIR}/config.yaml`);
   if (selected !== configured) {
@@ -379,16 +383,39 @@ function gateWait(options) {
   return lanes.waitAll(job, options, deadline, () => finished(job), turn.lead);
 }
 
+/** gate --detach --lane <name>: walk that one lane again on its own, on a clean tree, with no fold and no ticket. */
+function laneDetach(options) {
+  const tree = treeOf(options);
+  const restored = refuseDirty(tree);
+  return startOneLane(tree, options, lib.readConfig(tree, options.config), restored);
+}
+
+/** Route a gate call; a verdict carries the marked criteria beside it (run-gate-marks.cjs). */
 function gate(options) {
+  return withMarks(options, gateCall(options));
+}
+
+function gateCall(options) {
   if (options.detach && options.wait) throw new RunError('gate takes --detach or --wait, not both', 'BAD_ARGS', 1);
+  if (options.lane && options.detach && (options.lanes_only || options.supersede)) {
+    throw new RunError('gate takes --lane with --detach alone, not with --lanes-only or --supersede', 'BAD_ARGS', 1);
+  }
+  if (options.early && (options.wait || options.lane || options.lanes_only)) throw new RunError('gate takes --early with --detach, alone or beside --supersede', 'BAD_ARGS', 1);
   if (options.lanes_only && !options.detach) throw new RunError('gate takes --lanes-only only with --detach', 'BAD_ARGS', 1);
   if (options.since && !options.lanes_only) throw new RunError('gate takes --since only with --detach --lanes-only', 'BAD_ARGS', 1);
   if (options.holder && !options.lanes_only) throw new RunError('gate takes --holder only with --detach --lanes-only', 'BAD_ARGS', 1);
   if (options.supersede && !options.detach) throw new RunError('gate takes --supersede only with --detach', 'BAD_ARGS', 1);
+  // Required here: run-gate-early.cjs loads this file.
+  if (options.early) return require('./run-gate-early.cjs')[options.detach ? 'earlyDetach' : 'earlyNow'](options);
+  if (options.lane && options.detach) return laneDetach(options);
   if (options.lane) return lanes.laneNow(options);
   if (options.detach) return gateDetach(options);
   if (options.wait) return gateWait(options);
-  return gateNow(options);
+  try {
+    return gateNow(options);
+  } finally {
+    busy.end(treeOf(options), 'gate');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -401,24 +428,30 @@ function green(options) {
   const { config, commands } = gateCommands(tree, options.config);
   const hash = lib.codeTreeHash(tree);
   const missing = commands.filter((command) => !proofs.readProof(proofs.commandProof(tree, config, options.config, command)));
-  const merge = intentReview.mergeOwed(tree, config, intentReview.intentFor(tree, options));
-  const base = options.base || resolveBase(config, null, tree);
+  const base = options.base || resolveBase(config, options.intent, tree);
+  const merge = intentReview.mergeOwed(tree, foldedOn(config, base), intentReview.intentFor(tree, options));
   const smoke = lanes.smokeOwed(tree, config, options.config, changedPaths(tree, mergeBase(tree, base)));
   const owed = [...merge.owed, ...smoke.owed];
   const out = [...restored, ...merge.out, ...smoke.out];
-  if (missing.length === 0 && owed.length === 0) return { exit: 0, payload: { green: true, hash }, out: [...restored, ...smoke.out, `green ${hash}`] };
+  if (missing.length === 0 && owed.length === 0) {
+    // An after_ship path is no merge's to wait for: the payload carries it so the ship prints it as owed.
+    const payload = merge.after.length > 0 ? { green: true, hash, after_ship: merge.after } : { green: true, hash };
+    return { exit: 0, payload, out: [...restored, ...smoke.out, `green ${hash}`] };
+  }
   if (missing.length > 0) out.push(`no green marker for ${hash}`, 'run gate first');
   return { exit: 3, payload: { green: false, hash, missing, owed }, out };
 }
 
 module.exports = {
+  casesRefusal,
   changedPaths,
   describe,
   foldBase,
   gate,
+  gateCommands,
   green,
   mergeBase,
   refuseDirty,
   treeOf,
-  verifyItem,
+  verify,
 };

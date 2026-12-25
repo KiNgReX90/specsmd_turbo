@@ -1,8 +1,9 @@
 'use strict';
 
 /**
- * Shared plumbing for `run.cjs`: git, the ledger, the config, work-item specs, globs,
- * shell runs and the cache.
+ * Shared plumbing for `run.cjs`: git, the ledger, the config, globs, shell runs and the cache.
+ * The YAML reader (run-yaml.cjs), the work-item spec (run-item-spec.cjs) and ownership
+ * (run-owned.cjs) live in modules of their own, re-exported here.
  *
  * Two constraints, the same ones state-transition.cjs carries: ZERO dependencies, because
  * these scripts run inside consumer projects that have no node_modules; and the ledger is
@@ -22,21 +23,25 @@ const { RunError } = require('./run-error.cjs');
 const owned = require('./run-owned.cjs');
 const lanes = require('./run-lane-config.cjs');
 const gates = require('./run-config-gates.cjs');
-const { parseYaml, stripQuotes } = require('./run-yaml.cjs');
+const { inlineMap, parseYaml, stripQuotes } = require('./run-yaml.cjs');
+const { readItemSpec } = require('./run-item-spec.cjs');
 const { validateWiring } = require('./run-wiring.cjs');
 
 // ---------------------------------------------------------------------------
 // git
 // ---------------------------------------------------------------------------
 
+/** Node cuts a read at 1 MiB unless told otherwise, and a listing of a whole tree grows past that. */
+const GIT_OUTPUT_CAP = 256 * 1024 * 1024;
+
 function git(cwd, args, options = {}) {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
-  if (result.status !== 0) {
-    if (options.tolerate) return null;
-    throw new RunError(
-      `git ${args.join(' ')} failed in ${cwd}: ${(result.stderr || '').trim().split('\n')[0]}`,
-      'GIT'
-    );
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: options.maxBuffer || GIT_OUTPUT_CAP });
+  // A read past the cap is never git's answer, even where git itself exited 0, so no caller may tolerate it.
+  const cut = result.error && result.error.code === 'ENOBUFS' ? 'ENOBUFS' : '';
+  if (cut || result.status !== 0) {
+    if (options.tolerate && !cut) return null;
+    const why = cut || (result.stderr || '').trim().split('\n')[0] || result.signal || '';
+    throw new RunError(`git ${args.join(' ')} failed in ${cwd}: ${why}`, 'GIT');
   }
   return (result.stdout || '').trim();
 }
@@ -71,7 +76,7 @@ function currentBranch(root) {
  * first path.
  */
 function statusPaths(root) {
-  const result = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8', maxBuffer: GIT_OUTPUT_CAP });
   if (result.status !== 0) throw new RunError(`git status failed in ${root}`, 'GIT');
   return (result.stdout || '').split('\n').filter((line) => line.length > 3).map((line) => {
     const body = line.slice(3);
@@ -92,6 +97,13 @@ function dirtyPaths(root, allowed = []) {
 // ---------------------------------------------------------------------------
 
 const SPECS_DIR = '.specs-inferno';
+/** The project's rule files (run-standards.cjs): inside SPECS_DIR, yet product a work item writes, never ledger. */
+const STANDARDS_DIR = `${SPECS_DIR}/standards`;
+/** The flow's own policy beside them (state-defer-finding.cjs), which no builder is handed: ledger, as config.yaml is. */
+const DEFER_RULE = `${STANDARDS_DIR}/defer-findings.yaml`;
+const within = (file, dir) => file === dir || file.startsWith(`${dir}/`);
+const inStandards = (file) => within(file, STANDARDS_DIR) && file !== DEFER_RULE;
+const inLedger = (file) => within(file, SPECS_DIR) && !inStandards(file);
 
 function statePath(root) {
   return path.join(root, SPECS_DIR, 'state.yaml');
@@ -156,12 +168,15 @@ function resolveHost(config, file) {
 }
 
 /**
- * A Codex role entry names the agent it pins, and the installer pins the role's model on
+ * Reads each `roles` entry written in braces as the map it is. And a Codex role entry
+ * names the agent it pins, and the installer pins the role's model on
  * `specsmd_inferno_<role>` alone. An entry naming any other agent would dispatch one agent
  * on another role's pin, so it is refused.
  */
 function validateRoles(config, file) {
-  if (config.host !== 'codex' || !config.roles || typeof config.roles !== 'object') return;
+  if (!config.roles || typeof config.roles !== 'object') return;
+  for (const [role, entry] of Object.entries(config.roles)) config.roles[role] = inlineMap(entry);
+  if (config.host !== 'codex') return;
   for (const [role, entry] of Object.entries(config.roles)) {
     if (!entry || typeof entry !== 'object' || entry.agent === undefined) continue;
     const agent = `specsmd_inferno_${role.replace(/-/g, '_')}`;
@@ -182,17 +197,17 @@ function readConfig(root, selected) {
     return {};
   }
   const config = parseYaml(fs.readFileSync(file, 'utf8'));
-  let wiringFile = file; // an inherited block is refused against the file that holds it
+  const from = {}; // an inherited block is refused against the file that holds it
   if (selected && file !== defaultFile && fs.existsSync(defaultFile)) {
     const defaults = parseYaml(fs.readFileSync(defaultFile, 'utf8'));
     // Machine facts every host config shares; the budget lookup must match the installer's.
-    for (const section of ['worktree', 'recovery', 'halt', 'budget', 'doubles', 'wiring', 'real_app', 'cases']) {
+    for (const section of ['worktree', 'recovery', 'halt', 'budget', 'doubles', 'wiring', 'real_app', 'cases', 'mutate']) {
       if (
         !Object.prototype.hasOwnProperty.call(config, section) &&
         Object.prototype.hasOwnProperty.call(defaults, section)
       ) {
         config[section] = defaults[section];
-        if (section === 'wiring') wiringFile = defaultFile;
+        from[section] = defaultFile;
       }
     }
     lanes.inheritLanes(config, defaults);
@@ -202,7 +217,8 @@ function readConfig(root, selected) {
   validateRoles(config, file);
   validateVerification(config, file);
   gates.validateGates(config, file);
-  validateWiring(config, wiringFile);
+  validateWiring(config, from.wiring || file);
+  require('./run-mutate-seal.cjs').validateSealed(config, from.mutate || file);
   return config;
 }
 
@@ -212,10 +228,10 @@ function field(lines, entry, key) {
   return writer.unquote(lines[idx].slice(entry.keyIndent + key.length + 1));
 }
 
-/** The live ledger as plain data. Reading only; every write goes through the writer. */
-function readLedger(root) {
+/** The live ledger as plain data, or the ledger `text` holds, as git shows one. Reading only; every write goes through the writer. */
+function readLedger(root, text) {
   const file = statePath(root);
-  const lines = writer.loadState(file);
+  const lines = text === undefined ? writer.loadState(file) : text.split('\n');
   const intents = writer.locateIntents(lines).map((entry) => ({
     id: entry.id,
     title: field(lines, entry, 'title') || entry.id,
@@ -226,6 +242,7 @@ function readLedger(root) {
     blocked_reason: field(lines, entry, 'blocked_reason'),
     base_branch: field(lines, entry, 'base_branch'),
     depends_on_intents: listValues(lines, entry, 'depends_on_intents'),
+    shipped_prerequisites: listValues(lines, entry, 'shipped_prerequisites'),
     tester_cases: listValues(lines, entry, 'tester_cases'),
     comment: lines.slice(entry.start, entry.end).join('\n'),
     items: writer.locateWorkItems(lines, entry).map((item) => ({
@@ -240,15 +257,19 @@ function readLedger(root) {
       integrated_sha: field(lines, item, 'integrated_sha'),
       completed_at: field(lines, item, 'completed_at'),
       // The item review state-review.cjs writes: the verdict, the hash of the files it bound,
-      // the commit it read, the tier that built that version, how often that tier was sent
-      // back and what the last fix weighed. integrate, frontier and review read this one shape.
+      // the commit it read, the tier that built that version, how often a review sent the item
+      // back (`review_misses`, null on a ledger the released flow wrote, which counted per tier
+      // in `review_rejections`) and what the last fix weighed. integrate, frontier and review
+      // read this one shape.
       review: field(lines, item, 'review'),
       review_hash: field(lines, item, 'review_hash'),
       review_commit: field(lines, item, 'review_commit'),
       review_tier: field(lines, item, 'review_tier'),
+      review_misses: field(lines, item, 'review_misses'),
       review_rejections: Number(field(lines, item, 'review_rejections')) || 0,
       review_weight: field(lines, item, 'review_weight'),
       reviewed_at: field(lines, item, 'reviewed_at'),
+      deferred_reason: field(lines, item, 'deferred_reason'),
       depends_on: listValues(lines, item, 'depends_on'),
     })),
   }));
@@ -266,47 +287,20 @@ function findIntent(ledger, id) {
   return intent;
 }
 
-/**
- * A work item's spec: the frontmatter plus the execution manifest.
- *
- * The manifest is plain YAML under the `## Execution Manifest` heading, fenced or not,
- * which is how the planner's template renders it.
- */
-function readItemSpec(root, intentId, itemId) {
-  const candidates = [
-    path.join(root, SPECS_DIR, 'intents', intentId, 'work-items', `${itemId}.md`),
-    path.join(root, SPECS_DIR, 'archive', 'intents', intentId, 'work-items', `${itemId}.md`),
-  ];
-  const file = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!file) {
-    throw new RunError(`work-item spec not found: ${candidates[0]}`, 'SPEC_MISSING');
-  }
-  const content = fs.readFileSync(file, 'utf8');
-  const frontmatter = /^---\n([\s\S]*?)\n---/.exec(content);
-  const section = /\n## Execution Manifest\s*\n([\s\S]*?)(?=\n## |\n?$)/.exec(content);
-  const body = section ? section[1].replace(/^\s*```(?:yaml)?\s*$/gm, '') : '';
-  // What the item says it is for, which is where a corrective item announces itself.
-  const described = /\n## Description\s*\n([\s\S]*?)(?=\n## |\n?$)/.exec(content);
-  const opening = /^# Work Item:[^\n]*\n([\s\S]*?)(?=\n## |\n?$)/m.exec(content);
-  return {
-    file,
-    frontmatter: frontmatter ? parseYaml(frontmatter[1]) : {},
-    description: ((described && described[1]) || (opening && opening[1]) || '').trim(),
-    manifest: parseYaml(body),
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Globs, shell runs, the cache
 // ---------------------------------------------------------------------------
 
+/** A glob as every reader takes it: a trailing slash is `/**`, a leading one is dropped, and any slash ties it to the root. */
+const readGlob = (pattern) => ({ source: pattern.replace(/\/+$/, '/**').replace(/^\/+/, ''), anchored: pattern.includes('/') });
+
 /**
  * gitignore-style glob to RegExp: `**` spans path segments, `*` and `?` stay inside one,
- * and a pattern with no slash matches a name at any depth.
+ * and a pattern with no slash matches a name at any depth. A leading slash ties the rest to
+ * the root, so `/package.json` is the root's file alone and `/src/**` reads as `src/**`.
  */
 function globToRegExp(pattern) {
-  const anchored = pattern.includes('/');
-  const source = pattern.replace(/\/+$/, '/**');
+  const { source, anchored } = readGlob(pattern);
   let out = '';
   for (let i = 0; i < source.length; i += 1) {
     const char = source[i];
@@ -350,28 +344,28 @@ function onPath(binary) {
   });
 }
 
-/** Run one shell command with its whole output in a log file, never in memory. */
+/** Run one shell command with its whole output in a log file, never in memory; `options.env` adds to its environment, `options.check` names it in the journal. */
 function runShell(command, cwd, logFile, options = {}) {
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const wrapped = options.wrap !== false && isHeavy(command) && onPath('claude-build');
   const handle = fs.openSync(logFile, 'a');
   // A duration is read on the monotonic clock, because a host that steps its wall clock back
   // gave a negative one, and a proof with negative seconds is refused as unreadable.
-  const started = performance.now();
+  const run = require('./run-journal.cjs').watch(options.check || command, logFile);
   const result = spawnSync(
     wrapped ? 'claude-build' : 'bash',
     wrapped ? ['--', 'bash', '-c', command] : ['-c', command],
-    { cwd, stdio: ['ignore', handle, handle] }
+    { cwd, stdio: ['ignore', handle, handle], ...(options.env ? { env: { ...process.env, ...options.env } } : {}) }
   );
   fs.closeSync(handle);
-  return {
+  return run.done({
     command,
     code: result.status === null ? 1 : result.status,
     signal: result.signal || null,
-    seconds: Math.round((performance.now() - started) / 1000),
+    seconds: Math.round((performance.now() - run.started) / 1000),
     log: logFile,
     wrapped,
-  };
+  });
 }
 
 function tail(file, count) {
@@ -406,52 +400,6 @@ function codeTreeHash(tree) {
   return result.stdout.trim();
 }
 
-/** Pids whose cwd is inside `dir`, or null where /proc cannot answer. */
-function processesIn(dir) {
-  let entries;
-  try {
-    entries = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name));
-  } catch (error) {
-    return null;
-  }
-  const found = [];
-  for (const entry of entries) {
-    let cwd;
-    try {
-      cwd = fs.readlinkSync(path.join('/proc', entry, 'cwd'));
-    } catch (error) {
-      continue;
-    }
-    if (cwd === dir || cwd.startsWith(`${dir}${path.sep}`)) found.push(Number(entry));
-  }
-  return found;
-}
-
-/**
- * Minutes since the worktree last showed work: its tip commit, or the newest
- * edit among its changed and untracked (non-ignored) paths. A process check
- * alone misses every interactive orchestrator, which sits in the primary
- * checkout while its builders edit here; the edits and commits are the signal.
- * Null when nothing can be read.
- */
-function idleMinutes(dir, now = Date.now()) {
-  let newest = null;
-  const tip = git(dir, ['log', '-1', '--format=%ct'], { tolerate: true });
-  if (tip && /^\d+$/.test(tip)) newest = Number(tip) * 1000;
-  const changed = gitLines(dir, ['status', '--porcelain', '--untracked-files=all'], { tolerate: true });
-  for (const line of changed.slice(0, 2000)) {
-    const rel = line.slice(3).split(' -> ').pop();
-    try {
-      const mtime = fs.statSync(path.join(dir, rel)).mtimeMs;
-      if (newest === null || mtime > newest) newest = mtime;
-    } catch (error) {
-      continue;
-    }
-  }
-  if (newest === null) return null;
-  return Math.max(0, Math.floor((now - newest) / 60000));
-}
-
 /** A UTC branch stamp: 20260903T061242Z. */
 function stamp(now) {
   return (now || new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
@@ -464,8 +412,10 @@ function capLines(out, max = 30) {
 }
 
 module.exports = {
+  DEFER_RULE,
   RunError,
   SPECS_DIR,
+  STANDARDS_DIR,
   cacheDir,
   capLines,
   codeTreeHash,
@@ -476,7 +426,8 @@ module.exports = {
   git,
   gitLines,
   globToRegExp,
-  idleMinutes,
+  inLedger,
+  inStandards,
   isHeavy,
   matchesAny,
   onPath,
@@ -484,8 +435,8 @@ module.exports = {
   ownedBy: owned.ownedBy,
   parseYaml,
   primaryRoot,
-  processesIn,
   readConfig,
+  readGlob,
   readItemSpec,
   readLedger,
   repoRoot,

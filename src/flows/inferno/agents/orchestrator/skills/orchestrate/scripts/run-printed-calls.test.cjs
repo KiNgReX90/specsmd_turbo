@@ -62,12 +62,48 @@ test("on Codex the item review's calls run as printed on Codex, from the integra
   const [dispatched] = asPrinted(fixture, refused.err, "review --item");
   itemReviewer(dispatched);
   write(fixture.root, ".specs-inferno/intents/alpha/reviews/a-one.yaml", "item: a-one\nverdict: clean\nfiles: [src/a.ts]\n");
-  const [recorded] = asPrinted(fixture, dispatched.out.replace("<agent-id>", "rev-a1"), "review --item");
+  // The reviewer's read of what is proven by then comes first. The record starts as its own process, and its wait, run next, ends as the record did.
+  const [green, started, recorded] = asPrinted(fixture, dispatched.out.replace("<agent-id>", "rev-a1"), "review --item");
+  assert.ok(green.argv.includes("--green"), green.argv.join(" "));
+  assert.equal(green.code, 0, green.out + green.err);
+  assert.ok(started.argv.includes("--detach"), started.argv.join(" "));
+  assert.equal(started.code, 0, started.out + started.err);
+  assert.ok(recorded.argv.includes("--wait"), recorded.argv.join(" "));
   assert.equal(recorded.code, 0, recorded.out + recorded.err);
-  const [landed] = asPrinted(fixture, recorded.out, "integrate --item");
+  // So does the landing.
+  const [begun, landed] = asPrinted(fixture, recorded.out, "integrate --item");
+  assert.ok(begun.argv.includes("--detach"), begun.argv.join(" "));
+  assert.equal(begun.code, 0, begun.out + begun.err);
   assert.equal(landed.code, 0, landed.out + landed.err);
   assert.match(landed.out, /codex-integrated/);
   assert.doesNotMatch(landed.out, /integrate ran/);
+});
+
+test("on Codex the checks beside an item's review start and wait as printed, and a fix verdict sends their reds as the wait prints them", () => {
+  const files = codex();
+  files[CODEX] = files[CODEX].replace("echo codex-integrated", "echo codex-integrated; exit 3");
+  const fixture = repo({ state: SHARED, files });
+  const tree = worktree(fixture, INTENT_TREE);
+  write(tree, "src/a.ts", "export const a = 4;\n");
+  git(tree, ["commit", "-qam", "a-one landed"]);
+  const review = ["review", "--item", "a-one", "--tree", tree, "--intent", "alpha", "--config", CODEX];
+  const dispatched = run(fixture, review);
+  assert.equal(dispatched.code, 3, dispatched.out + dispatched.err);
+  const [started, waited] = asPrinted(fixture, dispatched.out, "integrate");
+  assert.ok(started.argv.includes("--detach"), started.argv.join(" "));
+  assert.equal(started.code, 0, started.out + started.err);
+  assert.equal(waited.code, 2, waited.out + waited.err);
+  assert.match(waited.out, /^FAIL \d+s echo codex-integrated; exit 3 -> /m);
+  assert.doesNotMatch(fs.readFileSync(path.join(tree, ".specs-inferno/state.yaml"), "utf8"), /integrated_sha/);
+
+  write(tree, ".specs-inferno/intents/alpha/reviews/a-one.yaml", "item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n" +
+    "  - criterion: AC1\n    file: src/a.ts\n    line: 1\n    evidence: the name says nothing\n    fix: name it count\n    severity: major\n");
+  write(tree, ".specs-inferno/intents/alpha/reviews/quality/a-one.yaml", "item: a-one\nverdict: clean\nfiles: [src/a.ts]\n");
+  const recorded = run(fixture, [...review, "--reviewer", "rev-a1", "--quality-reviewer", "rev-q1"]);
+  assert.equal(recorded.code, 2, recorded.out + recorded.err);
+  assert.match(recorded.out, /^the integrate checks were red at [0-9a-f]+: send each red .* in the same correction$/m);
+  const [again] = asPrinted(fixture, recorded.out, "integrate");
+  assert.equal(again.out, waited.out);
 });
 
 test("on Codex the frontier's HELD lines print the integrate and the review for the caller's host and intent", () => {
@@ -107,7 +143,7 @@ test("on Codex the gate's start, still-running and wait lines run as printed on 
 });
 
 test("on Codex select's leftover line prints the teardown that reads the Codex base", () => {
-  const state = STATE.replace("status: in_progress", "status: pending");
+  const state = STATE.replace("status: in_progress", "status: pending").replace("    base_branch: main\n", "");
   const fixture = repo({ state, config: CONFIG.replace("base_branch: main", "base_branch: trunk"), files: codex() });
   const tree = worktree(fixture, INTENT_TREE);
   const selected = run(fixture, ["select", "--config", CODEX]);
@@ -189,34 +225,131 @@ test("on Codex the archive and close refusals point through close-intent to the 
 test("each call builder prints its exact line from its own flags, the site's deciding values and the process's record", () => {
   const calls = require("./run-call.cjs");
   const tail = ` --intent alpha --config ${CODEX}`;
+  const path = `node ${calls.RUNNER_PATH}`;
   const rows = {
     gateStartCall: [[["/w"], `run.cjs gate --detach --tree /w${tail}`]],
     gateWaitCall: [[["/w"], `node ${calls.RUNNER_PATH} gate --wait --tree /w${tail}`]],
     gateSupersedeCall: [[["/w"], `run.cjs gate --detach --supersede --tree /w${tail}`]],
+    gateCauseCall: [[["/w"], `run.cjs gate --detach --cause "<why>" --by <who> --tree /w${tail}`]],
+    gateEarlyCall: [[["/w"], `run.cjs gate --detach --early --tree /w${tail}`]],
+    gateEarlyCauseCall: [[["/w"], `run.cjs gate --detach --early --cause "<why>" --by <who> --tree /w${tail}`]],
+    gateLaneCall: [[["/w", "smoke"], `run.cjs gate --detach --lane smoke --tree /w${tail}`]],
     slotCall: [
       [["/w", "take", "driver"], `node ${calls.RUNNER_PATH} slot --take --holder driver --tree /w${tail}`],
       [["/w", "release", "driver"], `node ${calls.RUNNER_PATH} slot --release --holder driver --tree /w${tail}`],
       [["/w"], `node ${calls.RUNNER_PATH} slot --tree /w${tail}`],
+    ],
+    greenCall: [
+      [["/w", "a-one"], `${path} review --item a-one --green --tree /w${tail}`],
+      [["/w"], `${path} review --green --tree /w${tail}`],
     ],
     itemReviewCall: [
       [["/w", "a-one"], `run.cjs review --item a-one --tree /w${tail}`],
       [["/w", "a-one", "beta"], `run.cjs review --item a-one --tree /w --intent beta --config ${CODEX}`],
     ],
     integrateCall: [
-      [["/w", "a-one"], `run.cjs integrate --item a-one --tree /w${tail}`],
-      [["/w", "a-one", "beta"], `run.cjs integrate --item a-one --tree /w --intent beta --config ${CODEX}`],
+      [["/w", "a-one"], `run.cjs integrate --item a-one --detach --tree /w${tail}, then ${path} integrate --item a-one --wait --tree /w${tail}`],
+      [["/w", "a-one", "beta"], `run.cjs integrate --item a-one --detach --tree /w --intent beta --config ${CODEX}, ` +
+        `then ${path} integrate --item a-one --wait --tree /w --intent beta --config ${CODEX}`],
+    ],
+    integrateAgainCall: [
+      [["/w", ["a-one"]], `run.cjs integrate --item a-one --detach --tree /w${tail}, then ${path} integrate --item a-one --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"]], `run.cjs integrate --items a-one,a-two --detach --tree /w${tail}, then ${path} integrate --items a-one,a-two --wait --tree /w${tail}`],
+      [["/w", []], `run.cjs integrate --detach --tree /w${tail}, then ${path} integrate --wait --tree /w${tail}`],
+      [["/w", ["a-one"], "HEAD~1"], `run.cjs integrate --item a-one --since HEAD~1 --detach --tree /w${tail}, then ${path} integrate --item a-one --wait --tree /w${tail}`],
+    ],
+    foldWords: [[["/w"], `run run.cjs integrate --detach --tree /w${tail}, then ${path} integrate --wait --tree /w${tail} to fold the base in`]],
+    integrateStartCall: [
+      [["/w", ["a-one"]], `run.cjs integrate --item a-one --detach --tree /w${tail}`],
+      [["/w", [], [["--since", "HEAD~1"], ["--base", "main"]]], `run.cjs integrate --since HEAD~1 --base main --detach --tree /w${tail}`],
+      [["/w", ["a-one"], [["--cause", "the port was taken"], ["--by", "lead"]]], `run.cjs integrate --item a-one --cause 'the port was taken' --by lead --detach --tree /w${tail}`],
+    ],
+    integrateWaitCall: [
+      [["/w", ["a-one"]], `${path} integrate --item a-one --wait --tree /w${tail}`],
+      [["/w", []], `${path} integrate --wait --tree /w${tail}`],
+    ],
+    integrateCauseCall: [
+      [["/w", []], `run.cjs integrate --cause "<why>" --by <who> --detach --tree /w${tail}, then ${path} integrate --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], "HEAD~1"], `run.cjs integrate --items a-one,a-two --since HEAD~1 --cause "<why>" --by <who> --detach --tree /w${tail}, ` +
+        `then ${path} integrate --items a-one,a-two --wait --tree /w${tail}`],
     ],
     itemRecordCall: [
       [["/w", "a-one"], `run.cjs review --item a-one --reviewer <agent-id> --tree /w${tail}`],
       [["/w", "a-one", "beta"], `run.cjs review --item a-one --reviewer <agent-id> --tree /w --intent beta --config ${CODEX}`],
+      [["/w", "a-one", null, true], `run.cjs review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --tree /w${tail}`],
+    ],
+    verifyItemCall: [
+      [["/w", ["a-one"]], `run.cjs verify-item a-one --detach --tree /w${tail}, then ${path} verify-item a-one --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"]], `run.cjs verify-item --items a-one,a-two --detach --tree /w${tail}, then ${path} verify-item --items a-one,a-two --wait --tree /w${tail}`],
+    ],
+    verifyItemStartCall: [
+      [["/w", ["a-one"]], `run.cjs verify-item a-one --detach --tree /w${tail}`],
+      [["/w", ["a-one"], [["--peers", '["d 1"]']]], `run.cjs verify-item a-one --peers '["d 1"]' --detach --tree /w${tail}`],
+    ],
+    verifyItemWaitCall: [[["/w", ["a-one", "a-two"]], `${path} verify-item --items a-one,a-two --wait --tree /w${tail}`]],
+    agentWaitCall: [
+      [[["a1:7", "b2"], "20"], `${path} wait-agent a1:7 b2 --minutes 20`],
+      [[["a1"]], `${path} wait-agent a1`],
+    ],
+    verifyItemCheapCall: [
+      [["/w", ["a-one"]], `run.cjs verify-item a-one --no-prove --detach --tree /w${tail}, then ${path} verify-item a-one --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"]], `run.cjs verify-item --items a-one,a-two --no-prove --detach --tree /w${tail}, then ${path} verify-item --items a-one,a-two --wait --tree /w${tail}`],
     ],
     intentReviewCall: [[["/w"], `run.cjs review --tree /w${tail}`]],
     intentRecordCall: [[["/w"], `run.cjs review --reviewer <agent-id> --tree /w${tail}`]],
+    recordStartCall: [
+      [["/w", "a-one"], `run.cjs review --item a-one --reviewer <agent-id> --detach --tree /w${tail}`],
+      [["/w", "a-one", true], `run.cjs review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --detach --tree /w${tail}`],
+      [["/w"], `run.cjs review --reviewer <agent-id> --detach --tree /w${tail}`],
+    ],
+    recordWaitCall: [
+      [["/w", "a-one"], `node ${calls.RUNNER_PATH} review --item a-one --wait --tree /w${tail}`],
+      [["/w"], `node ${calls.RUNNER_PATH} review --wait --tree /w${tail}`],
+    ],
     scanCall: [
       [["/w"], `run.cjs scan --tree /w${tail}`],
       [["/w", null, true], `run.cjs scan --collect --tree /w${tail}`],
-      [["/w", "plan-x"], `run.cjs scan --only wiring --plan plan-x --tree /w${tail}`],
-      [["/w", "plan-x", true], `run.cjs scan --collect --only wiring --plan plan-x --tree /w${tail}`],
+      [["/w", "plan-x"], `run.cjs scan --plan plan-x --tree /w${tail}`],
+      [["/w", "plan-x", true], `run.cjs scan --collect --plan plan-x --tree /w${tail}`],
+    ],
+    itemScanCall: [
+      [["/w", "a-one"], `run.cjs scan --item a-one --tree /w${tail}`],
+      [["/w", "a-one", true], `run.cjs scan --collect --item a-one --tree /w${tail}`],
+      [["/w", "a-one", false, "beta"], `run.cjs scan --item a-one --tree /w --intent beta --config ${CODEX}`],
+    ],
+    probesCall: [
+      [["/w", "a-one"], `run.cjs probes a-one --tree /w${tail}`],
+      [["/w", "a-one", "beta"], `run.cjs probes a-one --tree /w --intent beta --config ${CODEX}`],
+    ],
+    planOracleCall: [
+      [["/w", "plan-x"], `run.cjs dispatch-log plan-x --tier oracle --tree /w --config ${CODEX}`],
+    ],
+    chainDispatchCall: [
+      [["/w", "beta", ["b-one", "b-two"]], `run.cjs dispatch-log beta --items b-one,b-two --tier <tier> --agent <agent> --tree /w --config ${CODEX}`],
+      [["/w", "beta", ["b-one", "b-two"], false], `run.cjs dispatch-log beta --items b-one,b-two --no-builder --tree /w --config ${CODEX}`],
+    ],
+    itemDispatchCall: [
+      [["/w", "beta", "b-one", "strong", "deep"], `run.cjs dispatch-log beta --item b-one --tier strong --agent deep --tree /w --config ${CODEX}`],
+      [["/w", "beta", ["b-one", "b-two"], "strong", "deep"], `run.cjs dispatch-log beta --items b-one,b-two --tier strong --agent deep --tree /w --config ${CODEX}`],
+      [["/w", "beta", "b-one", "strong", "deep", ["src/a.ts", "docs/**"]], `run.cjs dispatch-log beta --item b-one --tier strong --agent deep --owns 'src/a.ts,docs/**' --tree /w --config ${CODEX}`],
+    ],
+    shellPath: [
+      [["src/a.ts"], "src/a.ts"],
+      [["src/it's $a.ts"], "'src/it'\\''s $a.ts'"],
+    ],
+    grantCall: [
+      [["/w", "d-1", "src/a.ts"], `run.cjs grant d-1 --path src/a.ts --tree /w${tail}`],
+      [["/w", "d-1", "src/it's $a.ts"], `run.cjs grant d-1 --path 'src/it'\\''s $a.ts' --tree /w${tail}`],
+    ],
+    carryOutCall: [[["beta"], `run.cjs carry beta --out <file> --tree <its tree> --config ${CODEX}`]],
+    carryInCall: [
+      [["beta", "/w"], `run.cjs carry beta --in <file> --digest <sha256> --tree /w --config ${CODEX}`],
+      [["beta", "<tree>", "d1"], `run.cjs carry beta --in <file> --digest d1 --tree <tree> --config ${CODEX}`],
+      [["beta", "/w", "d1", "/x/a carry.json"], `run.cjs carry beta --in '/x/a carry.json' --digest d1 --tree /w --config ${CODEX}`],
+    ],
+    acceptDispatchCall: [
+      [["/w", "d-1", "[]"], `run.cjs accept-dispatch d-1 --changed-paths '[]' --tree /w${tail}`],
+      [["/w", "d-1"], `run.cjs accept-dispatch d-1 --changed-paths '<changed_files as JSON>' --tree /w${tail}`],
     ],
     teardownCall: [[["/w"], `run.cjs teardown --tree /w${tail}`]],
     realAppCall: [
@@ -224,9 +357,18 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "a1..b2", "a-one"], `run.cjs real-app --range a1..b2 --item a-one --tree /w${tail}`],
     ],
     laneAcceptCall: [[["windows", "/w"], `node ${calls.RUNNER_PATH} windows --accept --harness-fix <sha> --tree /w${tail}`]],
+    laneIntermittentCall: [[
+      ["smoke", "/w", ['cart.test.mjs "adds a card"', "it's $5"]],
+      `node ${calls.RUNNER_PATH} smoke --accept-intermittent --test 'cart.test.mjs "adds a card"' --test 'it'\\''s $5' --reason "<why>" --by <who> --tree /w${tail}`,
+    ]],
     closeIntentCall: [[["beta"], `state-transition.cjs close-intent --intent beta --tree /t --config ${CODEX}`]],
+    haltNotesCall: [[["/other", "beta"], `state-transition.cjs check --intent beta --tree /other --config ${CODEX}`]],
     blockIntentCall: [[["beta"], `state-transition.cjs block-intent --reason "<why it cannot be built yet>" --intent beta --tree /t --config ${CODEX}`]],
     unclaimIntentCall: [[["beta"], `state-transition.cjs unclaim-intent --intent beta --tree /t --config ${CODEX}`]],
+    deferItemCall: [
+      [["beta", "b-one"], `state-transition.cjs defer-item --item b-one --reason "<why it waits for a later plan>" --intent beta --tree /t --config ${CODEX}`],
+      [["beta", "b-one", ["b-two"]], `state-transition.cjs defer-item --item b-one --reason "<why it waits for a later plan>" --rewire b-two=<new-dep> --intent beta --tree /t --config ${CODEX}`],
+    ],
   };
   calls.caller({ config: CODEX, intent: "alpha", tree: "/t" });
   try {
@@ -237,6 +379,29 @@ test("each call builder prints its exact line from its own flags, the site's dec
     calls.caller({});
   }
   assert.deepEqual(Object.keys(calls).sort(), ["RUNNER", "RUNNER_PATH", "caller", ...Object.keys(rows)].sort());
+  // The same calls for a tree, a caller's tree and a config whose names hold a space: each stays the one word a shell hands on.
+  const spaced = (text) => text.replaceAll("--tree /w", "--tree '/my w'").replaceAll("--tree /t", "--tree '/my t'")
+    .replaceAll("--tree /other", "--tree '/my other'").replaceAll(`--config ${CODEX}`, "--config '/my config.yaml'");
+  calls.caller({ config: "/my config.yaml", intent: "alpha", tree: "/my t" });
+  try {
+    for (const [name, cases] of Object.entries(rows)) {
+      for (const [args, line] of cases) {
+        assert.equal(calls[name](...args.map((arg) => ({ "/w": "/my w", "/other": "/my other" })[arg] || arg)), spaced(line), name);
+      }
+    }
+  } finally {
+    calls.caller({});
+  }
+});
+
+test("a runner that lies under a path with a space is printed as one word too", () => {
+  const folder = path.join(tempDir("inferno-spaced-"), "my flow");
+  fs.mkdirSync(folder);
+  writeFile(path.join(folder, "run-call.cjs"), fs.readFileSync(path.join(__dirname, "run-call.cjs"), "utf8"));
+  const calls = require(path.join(folder, "run-call.cjs"));
+  assert.equal(calls.gateWaitCall("/w"), `node '${folder}/run.cjs' gate --wait --tree /w`);
+  assert.equal(calls.agentWaitCall(["a1"]), `node '${folder}/run.cjs' wait-agent a1`);
+  fs.rmSync(path.dirname(folder), { recursive: true, force: true });
 });
 
 test("on Codex the block, release and close lines the writer prints run as printed and carry the Codex config", () => {
@@ -265,4 +430,22 @@ test("on Codex the block, release and close lines the writer prints run as print
   assert.deepEqual(wideClose, close, wide.out + wide.err);
   const closed = writer(done, wideClose);
   assert.equal(closed.code, 0, closed.out + closed.err);
+});
+
+test("on Codex the defer refusal over a hanging dependent prints the call to finish it, on the caller's host", () => {
+  const fixture = repo({ files: codex() });
+  const defer = (args) => {
+    const result = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), ...args], {
+      cwd: fixture.root, encoding: "utf8", env: { ...process.env, XDG_CACHE_HOME: fixture.cache },
+    });
+    return { code: result.status, out: result.stdout || "", err: result.stderr || "" };
+  };
+  const owed = defer(["defer-item", "--intent", "alpha", "--item", "a-one", "--reason", "later", "--config", CODEX]);
+  assert.equal(owed.code, 2, owed.out + owed.err);
+  const filled = owed.err.replace('"<why it waits for a later plan>"', "later").replace("<new-dep>", "none");
+  const [call] = printed(filled, "defer-item --item", "state-transition");
+  assert.ok(call && call.join(" ").includes(`--rewire a-two=none --intent alpha --config ${CODEX}`), owed.err);
+  const done = defer(call);
+  assert.equal(done.code, 0, done.out + done.err);
+  assert.match(fs.readFileSync(path.join(fixture.root, ".specs-inferno/state.yaml"), "utf8"), /- id: a-one\n[\s\S]*?status: deferred\n/);
 });

@@ -14,6 +14,7 @@ const path = require('node:path');
 const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
+const { measuredBefore } = require('./run-measured-fixture.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
 const WRITER = path.join(__dirname, 'state-transition.cjs');
@@ -45,6 +46,9 @@ intents:
         status: pending
         depends_on: [a-one]
 `;
+
+/** The part of a host's config that says a fresh worktree is ready as it is, so its commits are proven in one of their own. */
+const READY = "worktree:\n  bootstrap: []\n";
 
 const CONFIG = `models:
   strong: model-strong
@@ -105,6 +109,8 @@ function repo(options = {}) {
   git(root, ['init', '-q', '-b', 'main']);
   git(root, ['config', 'user.email', 'test@example.com']);
   git(root, ['config', 'user.name', 'Test']);
+  // A commit starts git's own maintenance in the background, which writes while the folder is removed.
+  git(root, ['config', 'maintenance.auto', 'false']);
   write(root, 'src/a.ts', 'export const a = 1;\n');
   write(root, 'src/b.ts', 'export const b = 2;\n');
   write(root, 'src/a.test.ts', '// proof\n');
@@ -152,6 +158,7 @@ function codexStub(cache, body = CODEX_HOLDS, name = 'codex-holds') {
 }
 
 function run(fixture, args, cwd = fixture.root) {
+  measuredBefore(args, cwd, fixture.cache);
   // CLAUDE_BUILD_WRAPPED is claude-build's nested-call marker: a fake command runs as is and never queues on the machine-wide build lock.
   const result = spawnSync(process.execPath, [RUN, ...args], {
     cwd,
@@ -196,13 +203,23 @@ function asPrintedByPath(fixture, text) {
 }
 
 /**
+ * A reviewer id no recorded round of `intent` carries: `rev-round-1` for its first record,
+ * `rev-round-2` for the next. A record that was refused left none, so its reviewer mends the file
+ * under the same id.
+ */
+const nextReviewer = (tree, intent = 'alpha') => {
+  const dir = `.specs-inferno/intents/${intent}`;
+  return `rev-round-${Number(git(tree, ['rev-list', '--count', 'HEAD', '--', `${dir}/reviews`, `${dir}/review.yaml`])) + 1}`;
+};
+
+/**
  * Record a clean item review for each id through `run.cjs review`, so an integrate --item
  * call meets the review it requires. `runner` is the caller's own CLI driver.
  */
 function reviewed(runner, fixture, tree, ids, files = ['src/a.ts'], intent = 'alpha') {
   for (const id of ids) {
     write(tree, `.specs-inferno/intents/${intent}/reviews/${id}.yaml`, `item: ${id}\nverdict: clean\nfiles: [${files.join(', ')}]\n`);
-    const result = runner(fixture, ['review', '--item', id, '--tree', tree, '--reviewer', 'rev-1']);
+    const result = runner(fixture, ['review', '--item', id, '--tree', tree, '--reviewer', nextReviewer(tree, intent)]);
     assert.equal(result.code, 0, result.out + result.err);
   }
 }
@@ -268,7 +285,7 @@ async function untilMutant(abs, replace) {
 }
 
 /**
- * Start a mutate whose test waits for a release file, and resolve once its mutant sits in line 1
+ * Start a mutate whose test waits on its mutant for a release file, and resolve once its mutant sits in line 1
  * of `file`. `release` lets it finish and restore; `kill` ends it outright, so the mutant and
  * its journal stay behind. A hold also ends once its fixture dir is gone, so a hold that only starts after its test let go never outlives the test.
  */
@@ -276,7 +293,7 @@ async function heldMutate(fixture, tree, file = 'src/a.ts', replace = 'export co
   const landing = untilMutant(path.join(tree, file), replace);
   const release = path.join(path.dirname(fixture.root), `release-${process.hrtime.bigint()}`);
   const child = spawn(process.execPath, [RUN, 'mutate', '--tree', tree, '--file', file, '--line', '1', '--replace', replace,
-    '--test', `until [ -f ${release} ] || [ ! -d ${path.dirname(release)} ]; do sleep 0.05; done`],
+    '--test', `git diff --quiet HEAD || until [ -f ${release} ] || [ ! -d ${path.dirname(release)} ]; do sleep 0.05; done`],
   { cwd: tree, env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: fixture.cache }, stdio: 'ignore' });
   const done = new Promise((resolve) => child.on('close', resolve));
   const landed = await landing;
@@ -309,6 +326,7 @@ function markReviewed(state, ids, intent = 'alpha') {
 }
 
 module.exports = {
-  CONFIG, INTENT_TREE, LOCK_PATH, STATE, asPrinted, asPrintedByPath, codexStub, git, heldMutate, hostLock, intentReviewed, killedMutate, markReviewed,
+  CONFIG, INTENT_TREE, LOCK_PATH, READY, STATE, asPrinted, asPrintedByPath, codexStub, git, heldMutate, hostLock, intentReviewed, killedMutate, markReviewed,
+  nextReviewer,
   printed, repo, reviewBefore, reviewed, run, untilMutant, worktree, write,
 };

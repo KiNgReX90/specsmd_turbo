@@ -9,11 +9,20 @@
  * changed path is a peer's when one of the peer's attempts ran across that stretch and claims the
  * path. It is the item's when the item claims it, and nobody's otherwise. A run of nobody's
  * changes that leaves a path on other bytes than it found is flagged. The run is bounded by
- * claimed changes or the ends of the timeline.
+ * claimed changes, changes a fold of the base made (run-fold.cjs) or the ends of the timeline.
+ *
+ * A peer's change to a path the item owns is an overlap only when the peer ran beside the item.
+ * A peer whose whole window lies between two of the item's own attempts, after one was accepted
+ * and before the next began, ran after the item: its change is its own. A dispatch over several
+ * completed items keeps their histories apart: a peer beside one of them overlaps only at a path
+ * that one claims or owns, and beside the batch's own attempt at every path the batch claims or owns.
+ *
+ * A path of the ledger is no item's: whoever reported one answers for nothing with it here.
  */
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
+const { overlapRefusal, strayRefusal } = require('./run-peer-refusals.cjs');
 
 function seqOf(snapshot) {
   if (!snapshot || !Number.isInteger(snapshot.seq)) {
@@ -23,17 +32,91 @@ function seqOf(snapshot) {
   return snapshot.seq;
 }
 
+/** The first entry of `left` that can name a file an entry of `right` names, with that entry, as `[left's, right's]`; null when none can. */
+function firstShared(left, right, tree) {
+  for (const entry of left) {
+    const other = right.find((candidate) => lib.overlaps(entry, candidate, tree));
+    if (other) return [entry, other];
+  }
+  return null;
+}
+
+/** Whether any entry of one frozen ownership list can name a file an entry of the other names. */
+function ownershipOverlaps(left, right, tree) {
+  return firstShared(left, right, tree) !== null;
+}
+
+/** Each attempt of a lineage by the id of the attempt it superseded. */
+function successors(members) {
+  const next = new Map();
+  for (const member of members) for (const id of member.previous || []) next.set(id, member);
+  return next;
+}
+
+/**
+ * Whether `file` is owned by the attempt `member` or by one after it in its lineage. A claim is read
+ * against the attempt that made it, since a later one may be narrowed (run-grant.cjs), and a grant on
+ * a later one moves in a path an earlier one took.
+ */
+function answersFor(tree, member, next, file) {
+  for (let entry = member; entry; entry = next.get(entry.dispatchId)) {
+    if (lib.ownedBy(file, entry.assignment.ownership.editable, tree)) return true;
+  }
+  return false;
+}
+
+/** The paths `own`'s accepted attempts claim or carry and that none of `answersFor` covers. */
+function claimedBeyond(tree, own) {
+  const next = successors(own.members);
+  return own.claimed.filter((file) => own.members.some((member) => claimsOf([member]).has(file) && !answersFor(tree, member, next, file)));
+}
+
+/**
+ * The stretch of the timeline one attempt ran in, with that attempt: from its baseline to its
+ * acceptance, or, never accepted, to the baseline of the attempt after it, or to the end while it
+ * still runs.
+ */
+function span(member, next) {
+  const end = member.phase === 'accepted' ? member.acceptedSnapshot : (next.get(member.dispatchId) || {}).beforeSnapshot;
+  return { member, start: seqOf(member.beforeSnapshot), end: end ? seqOf(end) : Infinity };
+}
+
+/**
+ * Whether a peer's run lay beside the item: it shares a stretch with one of the item's own
+ * attempts, or it ran after the last of them. A run wholly between two of the item's attempts,
+ * after one was accepted and before the next began, ran after the item and not beside it.
+ */
+function ranBeside(run, own) {
+  const apart = own.every((attempt) => run.end < attempt.start || attempt.end < run.start);
+  return !apart || !own.some((attempt) => run.end < attempt.start);
+}
+
+/**
+ * `ranBeside` at one path. An attempt narrowed to other files than `file` holds it against nobody, so
+ * a run beside such attempts alone, and after each that held the path, ran after the item there.
+ */
+function ranBesideAt(tree, run, own, file) {
+  const leaves = ({ member }) => member.assignment.ownership.withheld && !claimsOf([member]).has(file) &&
+    !lib.ownedBy(file, member.assignment.ownership.editable, tree);
+  const holding = own.filter((attempt) => !leaves(attempt));
+  if (holding.length === own.length) return ranBeside(run, own);
+  const shares = (attempt) => run.end >= attempt.start && attempt.end >= run.start;
+  return holding.some(shares) || !own.some((attempt) => run.end < attempt.start || shares(attempt));
+}
+
 /**
  * The windows the attempts of a peer lineage ran in. An accepted attempt runs from its baseline
  * to its acceptance and claims what it changed. An attempt nobody accepted runs until the next
  * attempt started, and claims what the attempts after it claim, back to the nearest accepted
- * one. A path an attempt carried is claimed by every attempt before it in the lineage.
+ * one. A path an attempt carried is claimed by every attempt before it in the lineage. The tail
+ * of an `open` lineage, still running, runs to the end of the timeline, and it and every attempt
+ * nobody accepted before it, back to the nearest accepted one, claim every path the tail's frozen
+ * ownership covers. Such a claim is `frozen`: it yields to a path the reviewed item claims.
  */
-function windows(tree, peer) {
+function windows(tree, peer, open = false) {
   const members = dispatch.lineage(tree, peer);
   const byId = new Map(members.map((member) => [member.dispatchId, member]));
-  const next = new Map();
-  for (const member of members) for (const id of member.previous || []) next.set(id, member);
+  const next = successors(members);
   const claims = new Map(members.map((member) => [member, new Set(member.phase === 'accepted' ? dispatch.claimedPaths(member) : [])]));
   for (const member of members.filter((entry) => entry.phase === 'accepted')) {
     const reported = [...dispatch.claimedPaths(member), ...(member.completion.carried || [])];
@@ -56,68 +139,228 @@ function windows(tree, peer) {
       queue.push(...(prior.previous || []));
     }
   }
-  return members.map((member) => {
-    const end = member.phase === 'accepted' ? member.acceptedSnapshot : (next.get(member.dispatchId) || {}).beforeSnapshot;
-    return { peer, member, start: seqOf(member.beforeSnapshot), end: end ? seqOf(end) : Infinity, claims: claims.get(member) };
-  });
+  const frozen = { frozen: true, has: (file) => lib.ownedBy(file, peer.assignment.ownership.editable, tree) };
+  const unaccepted = open ? [members[0]] : [];
+  while (unaccepted.length > 0) {
+    const member = unaccepted.shift();
+    if (!member || member.phase === 'accepted' || claims.get(member) === frozen) continue;
+    claims.set(member, frozen);
+    unaccepted.push(...(member.previous || []).map((id) => byId.get(id)));
+  }
+  return members.map((member) => ({ peer, ...span(member, next), claims: claims.get(member), owned: (file) => answersFor(tree, member, next, file) }));
 }
 
-/** A peer's change must lie inside its own ownership and outside this item's. */
-function checkPeerChange(tree, run, file, own, editable) {
-  const { peer } = run;
-  if (!lib.ownedBy(file, peer.assignment.ownership.editable, tree)) {
-    throw dispatch.refuse(`dispatch ${peer.dispatchId} for ${dispatch.itemsOf(peer).join(', ')} claims ${file} outside its ` +
-      'ownership: review that item first, its verify-item names the file');
+/** The paths the accepted attempts among `members` changed or carried. */
+function claimsOf(members) {
+  const claims = new Set();
+  for (const member of members.filter((entry) => entry.phase === 'accepted')) {
+    for (const file of [...dispatch.claimedPaths(member), ...(member.completion.carried || [])]) claims.add(file);
   }
-  if (own.claimed.includes(file) || lib.ownedBy(file, editable, tree)) {
-    throw dispatch.refuse(`dispatch ownership overlaps at ${file} with dispatch ${peer.dispatchId}: ` +
-      'a serial chain one builder builds takes one dispatch-log for all its items, with --items a,b');
+  return claims;
+}
+
+/** The attempt `head` and the attempts it continues one by one, down to the first that supersedes none or more than one. */
+function segment(byId, head) {
+  const found = [];
+  for (let entry = head; entry && !found.includes(entry); entry = byId.get(entry.previous[0])) {
+    found.push(entry);
+    if ((entry.previous || []).length !== 1) break;
   }
+  return found;
 }
 
 /**
- * The paths that nobody's changes since the item's first baseline leave on other bytes. `now`
- * is the tree as verify-item reads it, and `folded` the paths the fold of the base brought in.
+ * The histories a dispatch over several completed items joins, kept apart at every join. The
+ * trunk is the record's segment: every path it claims and every path the items own are its own.
+ * Each record a join superseded heads a branch, its segment, which holds what its attempts claim
+ * and what its items own, and runs across its own attempts and every attempt after it up to the
+ * record, since a batch's attempt counts for every item it covers. A branch that ends in a join
+ * is split there the same way. A peer overlaps at a path only beside the attempts of a history
+ * that holds it. Null for one history, which is read whole as before.
  */
-function unexplainedChanges(tree, own, editable, peers, now, folded) {
-  const root = seqOf(dispatch.checkSnapshot(own.before));
-  const runs = [];
-  for (const peer of peers) {
-    dispatch.validateDispatch(tree, peer);
-    if (!own.ids.has(peer.dispatchId)) runs.push(...windows(tree, peer).filter((run) => run.end > root));
-  }
-  const snapshots = new Map([[root, own.before]]);
-  for (const member of [...own.members, ...runs.map((run) => run.member)]) {
-    for (const snapshot of [member.beforeSnapshot, member.acceptedSnapshot]) {
-      if (snapshot && seqOf(snapshot) > root) snapshots.set(snapshot.seq, dispatch.checkSnapshot(snapshot));
+function histories(tree, own, editable) {
+  const byId = new Map(own.members.map((member) => [member.dispatchId, member]));
+  const next = successors(own.members);
+  const trunk = segment(byId, own.record);
+  const split = trunk[trunk.length - 1];
+  if (!split || (split.previous || []).length < 2) return null;
+  const owned = (file) => lib.ownedBy(file, editable, tree);
+  const along = trunk.map((member) => span(member, next));
+  const claimed = claimsOf(trunk);
+  const lines = [{ attempts: along, holds: (file) => claimed.has(file) || owned(file) }];
+  const joins = [[split, along]];
+  while (joins.length > 0) {
+    const [join, after] = joins.shift();
+    for (const id of join.previous) {
+      const branch = segment(byId, byId.get(id));
+      const claims = claimsOf(branch);
+      const ownedHere = (file) => owned(file) && branch.some((member) => lib.ownedBy(file, member.assignment.ownership.editable, tree));
+      const attempts = [...after, ...branch.map((member) => span(member, next))];
+      lines.push({ attempts, holds: (file) => claims.has(file) || ownedHere(file) });
+      const end = branch[branch.length - 1];
+      if (end && (end.previous || []).length > 1) joins.push([end, attempts]);
     }
   }
-  const timeline = [...[...snapshots.keys()].sort((left, right) => left - right).map((seq) => snapshots.get(seq)), now];
-  const flagged = new Set();
+  return lines;
+}
+
+/**
+ * A peer's change must lie inside the ownership of the attempt that made it or of one after it, and
+ * outside this item's when it ran beside the item, but where `excused` reads it as a sibling's run
+ * after the item or one integrated before the item took the path (run-attribute.cjs). `own` is the
+ * item's history. One outside the peer's own ownership joins `strays`, refused once the whole timeline
+ * is read, so that refusal names them all.
+ */
+function checkPeerChange(tree, own, run, file, excused, strays) {
+  if (!run.owned(file)) strays.push({ run, file });
+  else if (run.overlaps(file) && !excused(run, file)) throw overlapRefusal(tree, own, run, file);
+}
+
+/**
+ * The item's timeline from its first baseline to `now`, and the runs of its peers on it, each
+ * marked `beside` when it ran beside one of the item's own attempts, and able to tell whether its
+ * change to a path `overlaps` the item: beside a history of the item that claims the path or owns
+ * it by `editable`. `peers` are accepted records, `open` the records still running beside the item.
+ */
+function layout(tree, own, peers, open, now, editable = []) {
+  const first = dispatch.listed(tree, own.before);
+  const root = seqOf(first);
+  const next = successors(own.members);
+  const attempts = own.members.map((member) => span(member, next));
+  const lines = histories(tree, own, editable);
+  const overlapping = (run) => (lines
+    ? (file) => lines.some((line) => line.holds(file) && ranBesideAt(tree, run, line.attempts, file))
+    : (file) => (own.claimed.includes(file) || lib.ownedBy(file, editable, tree)) && ranBesideAt(tree, run, attempts, file));
+  const runs = [];
+  for (const [records, accepted] of [[peers, true], [open, false]]) {
+    for (const peer of records) {
+      dispatch.validateDispatch(tree, peer, {}, accepted);
+      if (own.ids.has(peer.dispatchId)) continue;
+      for (const run of windows(tree, peer, !accepted).filter((entry) => entry.end > root)) {
+        const entry = { ...run, beside: ranBeside(run, attempts) };
+        runs.push({ ...entry, overlaps: overlapping(entry) });
+      }
+    }
+  }
+  const snapshots = new Map([[root, first]]);
+  for (const member of [...own.members, ...runs.map((run) => run.member)]) {
+    for (const snapshot of [member.beforeSnapshot, member.acceptedSnapshot]) {
+      if (snapshot && seqOf(snapshot) > root) snapshots.set(snapshot.seq, dispatch.listed(tree, snapshot));
+    }
+  }
+  return { runs, attempts, timeline: [...[...snapshots.keys()].sort((left, right) => left - right).map((seq) => snapshots.get(seq)), now] };
+}
+
+/** The peer runs across the stretch between two neighbouring snapshots that claim `file`. A frozen claim yields to a path the item claims. */
+function runsAcross(runs, before, after, file, claimed) {
+  return runs.filter((entry) => entry.start <= before.seq && after.seq <= entry.end && entry.claims.has(file) &&
+    !(claimed && entry.claims.frozen));
+}
+
+/**
+ * The peer run a change of `file` between two neighbouring snapshots is read as: one that ran
+ * across that stretch and claims the path, an overlap that `excused` does not explain before a run
+ * beside the item, and that before one after it.
+ */
+function runAt(runs, before, after, file, claimed, excused) {
+  const across = runsAcross(runs, before, after, file, claimed);
+  return across.find((entry) => entry.overlaps(file) && !excused(entry, file)) || across.find((entry) => entry.beside) || across[0];
+}
+
+/**
+ * Whether the stretch from `before` to `after` lies between two of the item's own `attempts`: no attempt
+ * ran across it and one began after it. One was accepted before it, since the timeline starts with the first.
+ */
+function betweenAttempts(attempts, before, after) {
+  return attempts.every((run) => run.end <= before.seq || after.seq <= run.start) && attempts.some((run) => after.seq <= run.start);
+}
+
+/**
+ * The paths that nobody's changes since the item's first baseline leave on other bytes, as
+ * `{ flagged, between }`. `now` is the tree as verify-item reads it, and `folded` tells whether a
+ * fold of the base made a change. `peers` are accepted records, `open` the records still running
+ * beside the item, and `excused` the overlaps a sibling's commit explains (run-attribute.cjs). A path
+ * of the ledger is skipped.
+ *
+ * A run of nobody's changes that a peer's run writes back to the bytes it found is no change. One
+ * made between two of the item's attempts is no work of the item, so a path the item neither owns
+ * nor claims goes to `between`: a dispatch over several items joins an older baseline to its own and
+ * then spans such changes, which no later record can claim. `flagged` maps each other path to the
+ * stretches that changed it, as `{ from, to, during, ran }` on the tree's sequence, `during` true when
+ * one of the item's attempts ran across it and `ran` the dispatch ids of the peers that did.
+ */
+function unexplainedChanges(tree, own, editable, peers, now, folded, open, excused) {
+  const { runs, attempts, timeline } = layout(tree, own, peers, open, now, editable);
+  const [flagged, between] = [new Map(), new Set()];
+  const strays = [];
   const stretches = new Map();
-  const close = (file) => {
+  // `by` is what the run that takes the path over leaves there.
+  const close = (file, by = null) => {
     const stretch = stretches.get(file);
-    if (stretch && stretch.found !== stretch.left) flagged.add(file);
     stretches.delete(file);
+    if (!stretch || stretch.found === stretch.left) return;
+    const held = stretch.parts.filter((part) => !part.apart && part.found !== part.left && part.found !== by);
+    if (held.length > 0) flagged.set(file, [...(flagged.get(file) || []), ...held.flatMap((part) => part.changes)]);
+    else if (stretch.parts.some((part) => part.apart)) between.add(file);
   };
   for (let index = 1; index < timeline.length; index += 1) {
     const [before, after] = [timeline[index - 1], timeline[index]];
     for (const file of dispatch.snapshotDelta(before, after, true)) {
+      if (lib.inLedger(file)) continue;
       const claimed = own.claimed.includes(file);
-      if (folded.has(file) && !claimed) continue;
-      const run = runs.find((entry) => entry.start <= before.seq && after.seq <= entry.end && entry.claims.has(file));
-      if (run) checkPeerChange(tree, run, file, own, editable);
-      if (run || claimed) {
+      if (!claimed && folded(before, after, file)) {
         close(file);
         continue;
       }
-      const stretch = stretches.get(file) || { found: dispatch.identity(before, file) };
-      stretch.left = dispatch.identity(after, file);
+      const run = runAt(runs, before, after, file, claimed, excused);
+      if (run) checkPeerChange(tree, own, run, file, excused, strays);
+      if (run || claimed) {
+        close(file, run ? dispatch.identity(after, file) : null);
+        continue;
+      }
+      const [found, left] = [before, after].map((snapshot) => dispatch.identity(snapshot, file));
+      const stretch = stretches.get(file) || { found, parts: [] };
+      const apart = betweenAttempts(attempts, before, after) && !lib.ownedBy(file, editable, tree);
+      const last = stretch.parts[stretch.parts.length - 1];
+      const part = last && last.apart === apart ? last : { apart, found, changes: [] };
+      if (part !== last) stretch.parts.push(part);
+      const across = (run) => run.start <= before.seq && after.seq <= run.end;
+      // An open record's accepted attempts are no run of the builder it still waits for.
+      const ran = runs.filter((run) => across(run) && (run.peer.phase === 'accepted' || run.claims.frozen)).map((run) => run.peer.dispatchId);
+      part.changes.push({ from: before.seq, to: after.seq, during: attempts.some(across), ran });
+      part.left = stretch.left = left;
       stretches.set(file, stretch);
     }
   }
+  if (strays.length > 0) throw strayRefusal(tree, own, strays);
   for (const file of [...stretches.keys()]) close(file);
-  return flagged;
+  return { flagged, between };
 }
 
-module.exports = { unexplainedChanges };
+/** The current records of other lineages than `own`'s with an attempt that ran in a part of the stretch between `from` and `to`. */
+function ranDuring(tree, own, from, to) {
+  return dispatch.currentRecords(tree).filter((record) => !own.ids.has(record.dispatchId) &&
+    windows(tree, record).some((run) => run.start < to && from < run.end));
+}
+
+/**
+ * The record of the dispatch that stands in the way of the item owning `file`, the check
+ * verify-item runs once the item claims it: an open one whose frozen ownership covers the path,
+ * or one whose change to it lies in a stretch it ran beside the item and that `excused` does not
+ * explain, as `{ record, open, run }`, `open` telling the first from the second and `run` naming the
+ * attempt that changed it. Null when no dispatch stands in the way.
+ */
+function besideAt(tree, own, file, peers, open, now, excused) {
+  const holder = open.find((record) => !own.ids.has(record.dispatchId) && lib.ownedBy(file, record.assignment.ownership.editable, tree));
+  if (holder) return { record: holder, open: true };
+  const { runs, timeline } = layout(tree, own, peers, open, now);
+  for (let index = 1; index < timeline.length; index += 1) {
+    const [before, after] = [timeline[index - 1], timeline[index]];
+    if (!dispatch.snapshotDelta(before, after, true).includes(file)) continue;
+    const run = runsAcross(runs, before, after, file, true).find((entry) => entry.beside && !excused(entry));
+    if (run) return { record: run.peer, open: false, run };
+  }
+  return null;
+}
+
+module.exports = { besideAt, claimedBeyond, firstShared, ownershipOverlaps, ranDuring, unexplainedChanges };

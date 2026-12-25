@@ -2,15 +2,19 @@
 # Every key is optional; only the non-default ones are set here.
 
 verification:
-  # CLAUDE.md step 2. Agent tests never run on Alpha, so the gate runs it on Delta
-  # through remote-run.sh, which mirrors this tree (".") and keeps src/node_modules there.
+  # CLAUDE.md step 2. Agent tests never run on Alpha, so the gate runs it on Omega, Beta or Delta through
+  # remote-run.sh, which mirrors this tree (".") and keeps src/node_modules there. `auto` leaves out a machine that is
+  # away, takes one whose lock is free, else the shorter queue. All three carry other work, so nothing runs there
+  # outside that queue.
+  # scripts/validate-in-parts.sh runs what `npm run validate:all` runs, in six parts beside each other: in one row it
+  # passes the 20 minutes a command gets on Beta (2026-12-24, stopped at suite 81 of 193 after 15 minutes).
   # The mirror carries no ignored build output, so the webview bundle the sync check reads is built there once.
   finalize:
-    - "SSH_AUTH_SOCK=/run/user/1000/gcr/ssh bash $HOME/.local/share/skoft-agent-hooks/remote-run.sh delta . bash -c 'cd vs-code-extension && { [ -f dist/webview/bundle.js ] || { npm ci --no-audit --no-fund && npm run compile:webview; }; } && cd ../src && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run validate:all'"
+    - "SSH_AUTH_SOCK=/run/user/1000/gcr/ssh REMOTE_RUN_MACHINES='omega beta delta' bash $HOME/.local/share/skoft-agent-hooks/remote-run.sh auto . bash -c 'cd vs-code-extension && { [ -f dist/webview/bundle.js ] || { npm ci --no-audit --no-fund && npm run compile:webview; }; } && cd ../src && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && bash ../scripts/validate-in-parts.sh'"
 
 dispatch:
   constraints:
-    - "Agent tests never run on this machine (Alpha). Run every test on Delta with export SSH_AUTH_SOCK=/run/user/1000/gcr/ssh; bash ~/.local/share/skoft-agent-hooks/remote-run.sh delta <worktree path> bash -c 'cd <dir relative to the worktree> && <test command>'. It mirrors the worktree, uncommitted edits included, and prints the exit code."
+    - "Agent tests never run on this machine (Alpha). Run every test on Omega, Beta or Delta with export SSH_AUTH_SOCK=/run/user/1000/gcr/ssh REMOTE_RUN_MACHINES='omega beta delta'; bash ~/.local/share/skoft-agent-hooks/remote-run.sh auto <worktree path> bash -c 'cd <dir relative to the worktree> && <test command>'. It picks the machine, waits its turn there, mirrors the worktree, uncommitted edits included, and prints the exit code. Nothing runs on those machines outside this call, a single vitest file included, since a run beside another one's test can turn it red."
     - "remote-run allows one run per tree from Alpha, so a refusal that a run of this tree is already going means a sibling builder holds it, and you run the same command again. Never kill a remote-run you did not start."
     - "Run only the verification budget this dispatch names, the test files you wrote or changed, run with node --test. The full vitest and validate:all suites are the orchestrator's gate, so never run one."
     - "No git mutation of any kind (no add, no commit, no branch, no worktree), because the orchestrator integrates."

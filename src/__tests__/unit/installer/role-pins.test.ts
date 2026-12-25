@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, readFileSync, readdirSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import path from 'path';
 import { SRC, openSandbox, readLock, sha256, snapshot, write } from './sandbox';
 
@@ -7,29 +7,28 @@ const { installFlow } = require('../../../lib/installer');
 
 const CLAUDE_ROLE_FILES: Record<string, string[]> = {
   builder: [
-    '.claude/commands/specsmd-inferno-builder.md',
     '.claude/agents/specsmd-inferno-builder.md',
     '.specsmd/inferno/agents/builder/agent.md',
   ],
   'builder-cheap': [
-    '.claude/commands/specsmd-inferno-builder-cheap.md',
     '.claude/agents/specsmd-inferno-builder-cheap.md',
     '.specsmd/inferno/agents/builder-cheap/agent.md',
   ],
-  config: ['.claude/commands/specsmd-inferno-config.md', '.claude/agents/specsmd-inferno-config.md'],
+  config: ['.claude/commands/specsmd-inferno-config.md'],
   oracle: [
-    '.claude/commands/specsmd-inferno-oracle.md',
     '.claude/agents/specsmd-inferno-oracle.md',
     '.specsmd/inferno/agents/oracle/agent.md',
   ],
   planner: ['.claude/agents/specsmd-inferno-planner.md', '.specsmd/inferno/agents/planner/agent.md'],
   reviewer: [
-    '.claude/commands/specsmd-inferno-reviewer.md',
     '.claude/agents/specsmd-inferno-reviewer.md',
     '.specsmd/inferno/agents/reviewer/agent.md',
   ],
+  'reviewer-quality': [
+    '.claude/agents/specsmd-inferno-reviewer-quality.md',
+    '.specsmd/inferno/agents/reviewer-quality/agent.md',
+  ],
   scanner: [
-    '.claude/commands/specsmd-inferno-scanner.md',
     '.claude/agents/specsmd-inferno-scanner.md',
     '.specsmd/inferno/agents/scanner/agent.md',
   ],
@@ -40,17 +39,19 @@ function pins(rel: string) {
   return [fm.match(/^model:\s*(\S+)\s*$/m)?.[1], fm.match(/^effort:\s*(\S+)\s*$/m)?.[1]];
 }
 
-// Subagents write the 5 minute cache by default. The three roles that wait on a warm resume ask for 1 hour.
-const CACHE_1H_ROLES = ['builder', 'builder-escalate', 'reviewer'];
-const CACHE_5M_ROLES = ['builder-cheap', 'config', 'oracle', 'planner', 'scanner'];
+// Subagents write the 5 minute cache by default. The roles that wait on a warm resume ask for 1 hour.
+// The quality reviewer reads a diff and writes one file, and 98% of its calls follow the last within five minutes.
+const CACHE_1H_ROLES = ['builder', 'builder-cheap', 'builder-escalate', 'reviewer'];
+const CACHE_5M_ROLES = ['config', 'oracle', 'planner', 'reviewer-quality', 'scanner'];
 
 function cacheTtl(rel: string) {
   const fm = (readFileSync(rel, 'utf8').match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
   return fm.match(/^experimental:\n {2}cacheTtl: (\S+)$/m)?.[1];
 }
 
+/** Where Claude Code reads a role: its agent file, and for the config role, which a person types, its command. */
 function installed(role: string) {
-  return [`.claude/commands/specsmd-inferno-${role}.md`, `.claude/agents/specsmd-inferno-${role}.md`];
+  return `.claude/${role === 'config' ? 'commands' : 'agents'}/specsmd-inferno-${role}.md`;
 }
 
 function tomlPins(rel: string) {
@@ -74,37 +75,32 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
   it('installs the source defaults when the host config names no role', async () => {
     await installFlow('inferno', ['claude']);
     const expected: Record<string, [string, string]> = {
-      builder: ['claude-opus-5-5', 'high'],
-      'builder-cheap': ['claude-sonnet-5-5', 'high'],
-      config: ['claude-sonnet-5-5', 'high'],
-      oracle: ['claude-opus-5-5', 'xhigh'],
-      planner: ['claude-opus-5-5', 'xhigh'],
-      reviewer: ['claude-opus-5-5', 'xhigh'],
-      scanner: ['claude-opus-5-5', 'high'],
+      builder: ['claude-opus-5-6', 'high'],
+      'builder-cheap': ['claude-sonnet-5-6', 'high'],
+      config: ['claude-sonnet-5-6', 'high'],
+      oracle: ['claude-opus-5-6', 'xhigh'],
+      planner: ['claude-opus-5-6', 'xhigh'],
+      reviewer: ['claude-opus-5-6', 'xhigh'],
+      'reviewer-quality': ['claude-opus-5-6', 'high'],
+      scanner: ['claude-opus-5-6', 'high'],
     };
     for (const [role, files] of Object.entries(CLAUDE_ROLE_FILES)) {
       for (const rel of files) expect(pins(rel), rel).toEqual(expected[role]);
     }
   });
 
-  it('asks for the 1 hour cache on the builder, builder-escalate and reviewer agents only', async () => {
+  it('asks for the 1 hour cache on the builders and the contract reviewer only', async () => {
     await installFlow('inferno', ['claude']);
-    for (const role of CACHE_1H_ROLES) for (const rel of installed(role)) expect(cacheTtl(rel), rel).toBe('1h');
-    for (const role of CACHE_5M_ROLES) {
-      for (const rel of installed(role)) {
-        if (existsSync(rel)) expect(readFileSync(rel, 'utf8'), rel).not.toMatch(/^experimental:/m);
-      }
-    }
+    for (const role of CACHE_1H_ROLES) expect(cacheTtl(installed(role)), role).toBe('1h');
+    for (const role of CACHE_5M_ROLES) expect(readFileSync(installed(role), 'utf8'), role).not.toMatch(/^experimental:/m);
   });
 
   it('keeps the 1 hour cache when a role pins its model and effort', async () => {
     write('.specs-inferno/config.yaml', 'roles:\n  builder: {model: claude-test-model, effort: low}\n  reviewer: {effort: max}\n');
     await installFlow('inferno', ['claude']);
-    for (const rel of installed('builder')) {
-      expect(pins(rel), rel).toEqual(['claude-test-model', 'low']);
-      expect(cacheTtl(rel), rel).toBe('1h');
-    }
-    for (const rel of installed('reviewer')) expect(cacheTtl(rel), rel).toBe('1h');
+    expect(pins(installed('builder'))).toEqual(['claude-test-model', 'low']);
+    expect(cacheTtl(installed('builder'))).toBe('1h');
+    expect(cacheTtl(installed('reviewer'))).toBe('1h');
   });
 
   it('renders a Claude role entry into every file of that role and records the rendered bytes', async () => {
@@ -112,18 +108,40 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
     await installFlow('inferno', ['claude']);
 
     for (const rel of CLAUDE_ROLE_FILES.builder) expect(pins(rel), rel).toEqual(['claude-test-model', 'low']);
-    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(pins(rel), rel).toEqual(['claude-opus-5-5', 'xhigh']);
+    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(pins(rel), rel).toEqual(['claude-opus-5-6', 'xhigh']);
     const lock = readLock();
     for (const rel of CLAUDE_ROLE_FILES.builder) expect(lock.files[rel].sha256).toBe(sha256(readFileSync(rel)));
+  });
+
+  // The quality lens is a role of its own, so a host pins it apart from the contract reviewer.
+  it('renders the reviewer-quality role on both hosts and leaves the contract reviewer at its default', async () => {
+    write('.specs-inferno/config.yaml', 'roles:\n  reviewer-quality: {model: claude-test-model, effort: low}\n');
+    write('.specs-inferno/config.codex.yaml', 'roles:\n  reviewer_quality:\n    agent: specsmd_inferno_reviewer_quality\n    model: gpt-test-quality\n');
+    await installFlow('inferno', ['claude', 'codex']);
+
+    for (const rel of CLAUDE_ROLE_FILES['reviewer-quality']) expect(pins(rel), rel).toEqual(['claude-test-model', 'low']);
+    for (const rel of CLAUDE_ROLE_FILES.reviewer) expect(pins(rel), rel).toEqual(['claude-opus-5-6', 'xhigh']);
+    expect(tomlPins('.codex/agents/specsmd_inferno_reviewer_quality.toml')).toEqual(['gpt-test-quality', 'high']);
+    expect(tomlPins('.codex/agents/specsmd_inferno_reviewer.toml')).toEqual(['gpt-6.1-sol', 'xhigh']);
   });
 
   it('renders only the key a role entry names and never pins the orchestrator', async () => {
     write('.specs-inferno/config.yaml', 'roles:\n  oracle: {effort: max}\n  orchestrator: {model: claude-test-model}\n');
     await installFlow('inferno', ['claude']);
 
-    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(pins(rel), rel).toEqual(['claude-opus-5-5', 'max']);
+    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(pins(rel), rel).toEqual(['claude-opus-5-6', 'max']);
     expect(pins('.claude/commands/specsmd-inferno.md')).toEqual([undefined, undefined]);
     expect(pins('.specsmd/inferno/agents/orchestrator/agent.md')).toEqual([undefined, undefined]);
+  });
+
+  // The installer rewrites a role's frontmatter alone, so an effort in the oracle's text would contradict a host's pin.
+  it('names the effort of the oracle in its frontmatter and nowhere else, pinned or not', async () => {
+    const efforts = (rel: string) => readFileSync(rel, 'utf8').split('\n').filter((line) => /\b(?:xhigh|max)\b/.test(line));
+    await installFlow('inferno', ['claude']);
+    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(efforts(rel), rel).toEqual(['effort: xhigh']);
+    write('.specs-inferno/config.yaml', 'roles:\n  oracle: {effort: max}\n');
+    await installFlow('inferno', ['claude']);
+    for (const rel of CLAUDE_ROLE_FILES.oracle) expect(efforts(rel), rel).toEqual(['effort: max']);
   });
 
   it('re-renders a changed role entry on the next install without force', async () => {

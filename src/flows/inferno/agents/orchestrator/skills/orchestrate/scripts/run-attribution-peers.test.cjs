@@ -25,7 +25,7 @@ test('a batch dispatched item by item is reviewed as one, each item against its 
 test('two dispatches that both report a shared file are refused with the chain form named', (t) => {
   const f = fixture(t, { a: ['shared.cjs', 'a.cjs'], b: ['shared.cjs', 'b.cjs'] });
   const one = f.start('--item', 'a');
-  const two = f.start('--item', 'b');
+  const two = f.startOverlapping('b');
   for (const file of ['shared.cjs', 'a.cjs', 'b.cjs']) f.write(file, 'module.exports = 2;\n');
   f.accepted(one, ['shared.cjs', 'a.cjs']);
   f.accepted(two, ['shared.cjs', 'b.cjs']);
@@ -97,7 +97,7 @@ test('an escape into a sibling\'s ownership that nobody reported is named after 
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('b.cjs', 'module.exports = 2;\n');
   f.write('a2.cjs', 'written by the builder of b\n');
-  f.accepted(one, ['a.cjs']);
+  f.acceptedPast(one, ['a.cjs']);
   f.accepted(two, ['b.cjs']);
   assert.deepEqual(f.verify('a').data.unreported, ['a2.cjs']);
   f.land('a.cjs', 'a2.cjs');
@@ -106,7 +106,7 @@ test('an escape into a sibling\'s ownership that nobody reported is named after 
   assert.deepEqual(result.data.outside, ['a2.cjs']);
 });
 
-test('a later round is waited for, and its patches on top of a landed sibling are not the earlier item\'s', (t) => {
+test('a later round on top of a landed sibling is not the earlier item\'s, open or accepted', (t) => {
   const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'], c: ['a.cjs', 'c.cjs'] });
   const one = f.start('--item', 'a');
   const two = f.start('--item', 'b');
@@ -118,7 +118,9 @@ test('a later round is waited for, and its patches on top of a landed sibling ar
   const later = f.start('--item', 'c');
   f.write('a.cjs', 'module.exports = 3;\n');
   f.write('c.cjs', 'module.exports = 3;\n');
-  assert.match(f.verify('b').out, new RegExp(`dispatch ${later} for c is still open`));
+  const open = f.verify('b');
+  assert.equal(open.code, 0, open.out);
+  assert.deepEqual(open.data.outside, []);
   f.accepted(later, ['a.cjs', 'c.cjs']);
   assert.deepEqual(f.verify('b').data.outside, []);
   f.land('a.cjs', 'c.cjs');
@@ -213,7 +215,7 @@ test('re-logging an item and accepting its full list clears a sibling\'s review,
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('a2.cjs', 'written by the builder of a\n');
   f.write('b.cjs', 'module.exports = 2;\n');
-  f.accepted(first, ['a.cjs']);
+  f.acceptedPast(first, ['a.cjs']);
   f.accepted(two, ['b.cjs']);
   assert.deepEqual(f.verify('b').data.outside, ['a2.cjs']);
   f.accepted(f.start('--item', 'a'), ['a.cjs', 'a2.cjs']);
@@ -313,21 +315,6 @@ test('a correction logged for one item of a chain covers the whole chain', (t) =
   }
 });
 
-test('verify-item waits for a correction of a landed item that started after its own baseline', (t) => {
-  const f = fixture(t, { b: ['b.cjs'], c: ['c.cjs'] });
-  const two = f.start('--item', 'b');
-  f.write('b.cjs', 'module.exports = 2;\n');
-  f.accepted(two, ['b.cjs']);
-  f.land('b.cjs');
-  const later = f.start('--item', 'c');
-  f.write('c.cjs', 'module.exports = 2;\n');
-  f.accepted(later, ['c.cjs']);
-  const fix = f.start('--item', 'b');
-  const result = f.verify('c');
-  assert.equal(result.code, 2, result.out);
-  assert.match(result.out, new RegExp(`dispatch ${fix} for b is still open`));
-});
-
 test('a file nobody claims that is written and put back before the review is no change', (t) => {
   const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
   const two = f.start('--item', 'b');
@@ -379,13 +366,13 @@ test('a retry that edits again what a blocked attempt wrote keeps a sibling\'s r
   const other = g.start('--item', 'b');
   g.write('f.cjs', 'partial\n');
   g.write('a.cjs', 'first attempt\n');
-  g.accepted(first, ['a.cjs']);
+  g.acceptedPast(first, ['a.cjs']);
   g.write('b.cjs', 'module.exports = 2;\n');
   g.accepted(other, ['b.cjs']);
   const fix = g.start('--item', 'a');
   g.write('f.cjs', 'module.exports = 1;\n');
   g.accepted(fix, ['f.cjs']);
-  assert.deepEqual(g.verify('b').data.outside, ['f.cjs']);
+  assert.deepEqual(g.verify('b').data.outside, [], 'the fix writes back the bytes the partial edit found');
   g.accepted(g.start('--item', 'a'), ['a.cjs', 'f.cjs']);
   assert.deepEqual(g.verify('b').data.outside, []);
 });

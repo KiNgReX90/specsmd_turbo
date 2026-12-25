@@ -8,8 +8,48 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
+const { measuredBefore } = require('./run-measured-fixture.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
+
+/** The record functions dispatch-log calls for the items it is given, without its door, run with the tree and the items as arguments. */
+const PAST_THE_DOOR = `const { scope } = require(${JSON.stringify(path.join(__dirname, 'run-dispatch-overlap.cjs'))});
+const { recordDispatch } = require(${JSON.stringify(path.join(__dirname, 'run-dispatch.cjs'))});
+const [tree, ...named] = process.argv.slice(1);
+const { items, editable } = scope(tree, 'alpha', named);
+process.stdout.write(recordDispatch(tree, { intent: 'alpha', items, dispatch_id: require('node:crypto').randomUUID(), editable }).dispatchId);`;
+
+/** The accept of a dispatch without its door, run with the tree, the dispatch id and the reported paths as JSON. */
+const ACCEPT_PAST = `const { acceptDispatch } = require(${JSON.stringify(path.join(__dirname, 'run-dispatch.cjs'))});
+const [tree, id, paths] = process.argv.slice(1);
+acceptDispatch(tree, { dispatch_id: id, changed_paths: JSON.parse(paths) });`;
+
+/** `script` run on the tree `root` and `args`, with its state under `cache`; returns what it printed. */
+function pastTheDoor(script, root, cache, args) {
+  const result = spawnSync(process.execPath, ['-e', script, root, ...args], { encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache } });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+
+/**
+ * The record dispatch-log signs for `items` of intent alpha and the chains their current records
+ * cover, written past the door that refuses it beside an open record its ownership overlaps, or over
+ * a change no dispatch made: the state a case of what verify-item reads afterwards starts on purpose,
+ * and one from before the door. Returns the dispatch id.
+ */
+const loggedPast = (root, cache, ...items) => pastTheDoor(PAST_THE_DOOR, root, cache, items);
+
+/**
+ * The accept of `dispatch` with `paths`, written past the door that refuses a path it does not own
+ * and an own one the list leaves out: the state a case of what is read afterwards starts on
+ * purpose, and one from before the door.
+ */
+const acceptedPast = (root, cache, dispatch, paths) => pastTheDoor(ACCEPT_PAST, root, cache, [dispatch, JSON.stringify(paths)]);
+
+/** Each runner call a line prints, in order: the words after `run.cjs`, up to the clause after the call. */
+function printedCalls(text) {
+  return [...text.matchAll(/run\.cjs (.+?)(?=; |, or |, then |$)/gm)].map((match) => match[1]);
+}
 
 function git(root, ...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -25,11 +65,12 @@ function spec(id, editable, check) {
     `${editable.map((entry) => `    - ${entry}`).join('\n')}\n${check ? `finalize_check: ${check}\n` : ''}\n## Technical Notes\n\nFixture.\n`;
 }
 
-/** A repository with intent alpha and the items given as id -> editable list (or { editable, check }). */
-function fixture(t, items) {
+/** A repository with intent alpha and the items given as id -> editable list (or { editable, check }); `linked` puts the intent in a worktree of its own. */
+function fixture(t, items, { linked = false } = {}) {
   const directory = tempDir('inferno-attribution-');
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const root = path.join(directory, 'repo');
+  const repo = path.join(directory, 'repo');
+  let root = repo;
   fs.mkdirSync(root);
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'config', 'user.name', 'Fixture');
@@ -45,9 +86,13 @@ function fixture(t, items) {
   write(root, 'other.cjs', 'other\n');
   git(root, 'add', '-A');
   git(root, 'commit', '-qm', 'fixture');
-  git(root, 'checkout', '-qb', 'intent');
+  if (linked) {
+    root = path.join(directory, 'intent');
+    git(repo, 'worktree', 'add', '-q', '-b', 'intent', root);
+  } else git(root, 'checkout', '-qb', 'intent');
   const cache = path.join(directory, 'cache');
   function callIn(env, ...args) {
+    measuredBefore(args, root, cache);
     // CLAUDE_BUILD_WRAPPED is claude-build's nested-call marker: a fake command runs as is and never queues on the machine-wide build lock.
     const result = spawnSync(process.execPath, [RUN, ...args, '--json'], {
       cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: cache, ...env }, timeout: 60000,
@@ -75,6 +120,7 @@ function fixture(t, items) {
     return { ...result, calls };
   }
   function human(...args) {
+    measuredBefore(args, root, cache);
     const result = spawnSync(process.execPath, [RUN, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: cache } });
     return { code: result.status, out: result.stdout + result.stderr };
   }
@@ -82,6 +128,15 @@ function fixture(t, items) {
     const result = call('dispatch-log', 'alpha', ...selector, '--tier', 'strong', '--agent', 'builder', '--tree', root);
     assert.equal(result.code, 0, result.out);
     return result.data.dispatch_id;
+  }
+  const startOverlapping = (...items) => loggedPast(root, cache, ...items);
+  /** One call a line printed, run as printed through a shell from the project root, the runner named by its path. */
+  function asPrinted(line) {
+    measuredBefore(line.split(' '), root, cache);
+    const result = spawnSync('sh', ['-c', `node '${RUN}' ${line} --json`], { cwd: root, encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache } });
+    let data = null;
+    try { data = JSON.parse(result.stdout); } catch (error) { data = null; }
+    return { code: result.status, data, out: result.stdout + result.stderr };
   }
   function accept(dispatch, paths) {
     return call('accept-dispatch', dispatch, '--changed-paths', JSON.stringify(paths), '--tree', root);
@@ -98,13 +153,14 @@ function fixture(t, items) {
   }
   /** Commit on the base branch from a worktree of its own, the way another intent's ship does. */
   function moveBase(file, value) {
-    const base = path.join(directory, 'base');
+    const base = linked ? repo : path.join(directory, 'base');
     if (!fs.existsSync(base)) git(root, 'worktree', 'add', '-q', base, 'main');
     write(base, file, value);
     git(base, 'add', file);
     git(base, 'commit', '-qm', 'the base moved');
   }
-  return { root, cache, call, human, start, accept, accepted, verify, verifyCounted, land, moveBase, write: (file, value) => write(root, file, value), git: (...args) => git(root, ...args) };
+  return { root, cache, call, human, start, accept, accepted, verify, verifyCounted, land, moveBase, write: (file, value) => write(root, file, value), git: (...args) => git(root, ...args),
+    acceptedPast: (dispatch, paths) => { acceptedPast(root, cache, dispatch, paths); }, startOverlapping, asPrinted };
 }
 
-module.exports = { fixture, git, spec, write };
+module.exports = { acceptedPast, fixture, git, loggedPast, printedCalls, spec, write };

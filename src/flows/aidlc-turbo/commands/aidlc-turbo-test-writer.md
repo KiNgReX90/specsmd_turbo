@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-test-writer
 description: Use when the AI-DLC Turbo construction agent, at finish, asks for the manual test case and the Playwright twin of one finished tester-verifiable story, against the running application.
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 ---
 

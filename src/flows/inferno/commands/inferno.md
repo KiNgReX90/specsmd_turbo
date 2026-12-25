@@ -31,7 +31,7 @@ Optional `.specs-inferno/config.yaml`: builder model tiers, the finalize gate an
 ## Routing Targets
 
 - **Builders**: dispatched as `specsmd-inferno-builder`, `specsmd-inferno-builder-cheap` or `specsmd-inferno-builder-escalate` subagents by the orchestrator
-- **Oracle**: `specsmd-inferno-oracle`, spawned by the orchestrator (`claude-opus-5-5`, effort xhigh) for a judgment call the thread that met it could not decide; Fable 5.2 above it only after the user's yes
+- **Oracle**: `specsmd-inferno-oracle`, spawned by the orchestrator on the model and effort `run.cjs dispatch-log --tier oracle` prints, only for a question the run hands over: an `oracle:` block, or a line of `run.cjs` that names the oracle
 - **To INFERNO Planner**: `/specsmd-inferno-planner`
 
 ---

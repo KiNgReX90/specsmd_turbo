@@ -39,12 +39,15 @@ function running(tree, job) {
   );
 }
 
-/** A plain detach: refused while a supersede is pending or a job of the tree runs. */
-function refusePlain(tree) {
+/**
+ * A plain detach: refused while a supersede is pending or a job of the tree runs. A gate passes
+ * `early`: a lane the early checks started may walk on, since `startLanes` joins it or refuses there.
+ */
+function refusePlain(tree, { early = false } = {}) {
   if (fs.existsSync(pendingPath(tree))) {
     throw new RunError(`a superseded lane is not proven stopped: run ${gateSupersedeCall(tree)}`, 'SUPERSEDE_PENDING');
   }
-  const live = jobs.everyJob(tree).find((job) => jobs.alive(job));
+  const live = jobs.everyJob(tree).find((job) => jobs.alive(job) && !(early && job.home && job.lane));
   if (live) throw running(tree, live);
 }
 
@@ -73,11 +76,12 @@ function targets(tree, config, live) {
     }
     return { lane, job };
   });
+  // A move names both of its paths, as the lane's start read them: one out of the scope touches it too.
   const touched = lanes.some(({ lane, job }) =>
-    lib.gitLines(tree, ['diff', '--name-only', job.head, 'HEAD'], { tolerate: true }).some((file) => lib.matchesAny(file, lane.scope)));
+    lib.gitLines(tree, ['diff', '--name-only', '--no-renames', job.head, 'HEAD'], { tolerate: true }).some((file) => lib.matchesAny(file, lane.scope)));
   if (!touched) throw new RunError(`the fix changes nothing a running lane proves; wait for it: ${gateWaitCall(tree)}`, 'NOT_SUPERSEDED');
   return {
-    lanes: lanes.map(({ job }) => ({ lane: job.lane, pid: job.pid, log: laneLog(tree, job) })),
+    lanes: lanes.map(({ job }) => ({ lane: job.lane, pid: job.pid, log: laneLog(tree, job), ...(job.home ? { tree: job.tree } : {}) })),
     groups: live.map((job) => job.pid),
   };
 }
@@ -153,15 +157,15 @@ function stopGroups(groups) {
   return membersAfter(stubborn, GRACE_MS);
 }
 
-/** Run one lane's stop in the tree; returns null when it proved the walk gone, else its failing lines. */
-function proveStopped(tree, lane, entry, selected) {
+/** Run one lane's stop in the tree it walks; returns null when it proved the walk gone, else its failing lines. */
+function proveStopped(tree, walked, lane, entry, selected) {
   // runShell inherits this one-shot process's environment.
   Object.assign(process.env, {
     INFERNO_LANE: entry.lane, INFERNO_LANE_PID: String(entry.pid), INFERNO_LANE_LOG: String(entry.log || ''),
     INFERNO_GATE_CONFIG: path.relative(tree, path.resolve(tree, selected || `${lib.SPECS_DIR}/config.yaml`)),
   });
   const log = path.join(path.dirname(pendingPath(tree)), `lane-${entry.lane}-stop-${lib.stamp()}.log`);
-  const run = lib.runShell(lane.stop, tree, log);
+  const run = lib.runShell(lane.stop, walked, log);
   if (run.code === 0) return null;
   const said = lib.tail(log, 1)[0] || '(no output)';
   return [`the ${entry.lane} lane's stop exited ${run.code}: ${said.trim()}`, `log ${log}`];
@@ -196,7 +200,7 @@ function supersede(tree, config, selected, { lanesOnly = false } = {}) {
   for (const entry of record.lanes || []) {
     const lane = configured.find((candidate) => candidate.name === entry.lane);
     if (!lane || !lane.stop) failed.push(`cannot prove the ${entry.lane} lane stopped: set verification.${entry.lane}.stop`);
-    else failed.push(...(proveStopped(tree, lane, entry, selected) || []));
+    else failed.push(...(proveStopped(tree, entry.tree || tree, lane, entry, selected) || []));
   }
   if (left.length > 0) failed.push(`still running after SIGKILL: process group ${left.join(', ')}`);
   if (failed.length > 0) {

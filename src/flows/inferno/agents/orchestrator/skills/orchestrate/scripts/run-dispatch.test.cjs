@@ -8,7 +8,9 @@ const { execFileSync } = require('node:child_process');
 
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
+const { measured } = require('./run-measured-fixture.cjs');
 const { verifyDispatch } = require('./run-attribute.cjs');
+const { turnOld } = require('./run-dispatch-forms-fixture.cjs');
 
 function git(tree, ...args) {
   return execFileSync('git', args, { cwd: tree, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -26,7 +28,7 @@ function fixture(t) {
   git(tree, 'init', '-q', '-b', 'main'); git(tree, 'config', 'user.name', 'Fixture'); git(tree, 'config', 'user.email', 'fixture@example.test');
   write(tree, 'src/a.ts', 'a'); write(tree, 'src/b.ts', 'b');
   write(tree, '.specs-inferno/config.yaml', 'verification:\n  finalize:\n    - echo fixture\ndelivery:\n  base_branch: main\n');
-  write(tree, '.specs-inferno/state.yaml', 'intents: []\n');
+  write(tree, '.specs-inferno/state.yaml', 'intents:\n  - id: demo\n    status: in_progress\n');
   write(tree, '.specs-inferno/intents/a/work-items/one.md', '---\nstatus: pending\n---\nRequirement one\n');
   commit(tree); git(tree, 'checkout', '-qb', 'fixture');
   return { tree, write: (f, v) => write(tree, f, v), commit: () => commit(tree) };
@@ -34,6 +36,10 @@ function fixture(t) {
 
 function begin(f, id, editable) {
   return require('./run-dispatch.cjs').recordDispatch(f.tree, { intent: 'alpha', item: id, dispatch_id: id, editable });
+}
+/** A snapshot of `tree` as a dispatch takes it, under the lock it waits for as `options` say. */
+function sequenced(tree, options) {
+  return require('./run-snapshot.cjs').withSequenceLock(tree, () => require('./run-listings.cjs').nextSnapshot(tree), options);
 }
 function accept(f, id, changed_paths) {
   return require('./run-dispatch.cjs').acceptDispatch(f.tree, { dispatch_id: id, changed_paths });
@@ -67,7 +73,9 @@ test('concurrent uncommitted patches require accepted peers and reject escaped e
 test('changed baseline bytes and forged accepted flag are refused', (t) => {
   const f = fixture(t); const proof = require('./run-dispatch.cjs');
   begin(f, 'a', ['src/a.ts']); f.write('src/a.ts', 'accepted change');
-  const record = accept(f, 'a', ['src/a.ts']);
+  accept(f, 'a', ['src/a.ts']); turnOld(f.tree);
+  const record = proof.loadDispatch(f.tree, { intent: 'alpha', item: 'a' });
+  assert.deepEqual(verifyDispatch(f.tree, record, ['src/a.ts']).outside, []);
   record.beforeSnapshot.files['src/a.ts'].hash = 'tampered';
   assert.throws(() => verifyDispatch(f.tree, record, ['src/a.ts']), /snapshot|baseline/i);
   assert.throws(() => verifyDispatch(f.tree, { accepted: true }, ['src/a.ts']), /snapshot/i);
@@ -107,6 +115,7 @@ test('dispatch-log records the baseline and accept-dispatch checks the result ag
   f.write('.specs-inferno/intents/demo/work-items/a.md', '---\nid: a\n---\n\n## Execution Manifest\n\nownership:\n  editable: [src/a.ts]\n');
   f.commit();
   const intents = require('./run-intents.cjs');
+  measured(f.tree, 'demo', ['a']);
   const started = intents.dispatchLog('demo', { cwd: f.tree, item: 'a', tier: 'strong', agent: 'builder', dispatch_id: 'native-fixture' });
   assert.equal(started.payload.dispatch_id, 'native-fixture');
   f.write('src/a.ts', 'new');
@@ -118,13 +127,51 @@ test('dispatch-log records the baseline and accept-dispatch checks the result ag
   assert.deepEqual(verifyDispatch(f.tree, record, ['src/**']).outside, []);
 });
 
+test('a path of the ledger stays among what a builder reported and out of what its dispatch claims, now and when a correction carries it', (t) => {
+  const f = fixture(t); const proof = require('./run-dispatch.cjs');
+  const spec = '.specs-inferno/intents/demo/work-items/a.md';
+  begin(f, 'a', ['src/a.ts']); f.write('src/a.ts', 'new'); f.write(spec, 'amended by the builder');
+  const first = accept(f, 'a', ['src/a.ts', spec]);
+  assert.deepEqual(first.completion, { filesModified: ['src/a.ts'], carried: [], reported: [spec, 'src/a.ts'] });
+  assert.equal(proof.acceptDispatch(f.tree, { dispatch_id: first.dispatchId, changed_paths: [spec, 'src/a.ts'] }).phase, 'accepted');
+  proof.recordDispatch(f.tree, { intent: 'alpha', item: 'a', dispatch_id: 'fix', editable: ['src/a.ts'] }); f.write('src/a.ts', 'fixed');
+  assert.deepEqual(accept(f, 'fix', ['src/a.ts', spec]).completion, { filesModified: ['src/a.ts'], carried: [], reported: [spec, 'src/a.ts'] });
+});
+
 test('a record rewritten without the key is refused by its signature', (t) => {
   const f = fixture(t); const proof = require('./run-dispatch.cjs');
   begin(f, 'a', ['src/a.ts']); f.write('src/a.ts', 'new'); f.write('src/b.ts', 'escaped');
-  const record = accept(f, 'a', ['src/a.ts']);
+  accept(f, 'a', ['src/a.ts']); turnOld(f.tree);
+  const record = proof.loadDispatch(f.tree, { intent: 'alpha', item: 'a' });
   record.beforeSnapshot.files['src/b.ts'] = record.acceptedSnapshot.files['src/b.ts'];
   record.beforeSnapshot.digest = proof.hash(record.beforeSnapshot.files);
   assert.throws(() => verifyDispatch(f.tree, record, ['src/a.ts']), /signature/);
+});
+
+test('a record costs the paths that changed, not the tree', (t) => {
+  const f = fixture(t); const proof = require('./run-dispatch.cjs');
+  for (let n = 0; n < 3000; n += 1) write(f.tree, `pad/f${n}.txt`, String(n));
+  f.commit();
+  for (const id of ['first', 'second']) {
+    proof.recordDispatch(f.tree, { intent: 'alpha', items: ['one', 'two'], dispatch_id: id, editable: ['src/a.ts'] });
+    f.write('src/a.ts', id); accept(f, id, ['src/a.ts']);
+  }
+  const folder = proof.dispatchDirectory(f.tree);
+  const sizes = (at, names) => names.map((name) => fs.statSync(path.join(at, name)).size);
+  const names = fs.readdirSync(folder);
+  const currents = sizes(folder, names.filter((name) => name.startsWith('current-')));
+  assert.equal(currents.length, 2);
+  assert.ok(Math.max(...currents) < 1024, `current files of ${currents} bytes`);
+  const records = ['first', 'second'].map((id) => fs.statSync(proof.recordFile(f.tree, id)).size);
+  assert.ok(Math.max(...records) < 16 * 1024, `records of ${records} bytes`);
+  const [whole, ...changes] = sizes(path.join(folder, 'listings'), ['1.json', '2.json', '3.json', '4.json']);
+  assert.ok(whole > 3000 * 60, 'the first listing holds the tree');
+  assert.ok(Math.max(...changes) < 1024, `each one after it holds what changed, and they took ${changes} bytes`);
+  const record = proof.loadDispatch(f.tree, { intent: 'alpha', item: 'two' });
+  const read = verifyDispatch(f.tree, record, ['src/a.ts']);
+  assert.deepEqual([read.outside, read.changed, read.seq], [[], ['src/a.ts'], 1]);
+  f.write('pad/f7.txt', 'escaped');
+  assert.deepEqual(verifyDispatch(f.tree, record, ['src/a.ts']).outside, ['pad/f7.txt']);
 });
 
 test('a record copied into another tree of the same repository is refused by its tree identity', (t) => {
@@ -134,8 +181,7 @@ test('a record copied into another tree of the same repository is refused by its
   git(f.tree, 'worktree', 'add', '-q', '-b', 'other', other);
   const from = path.dirname(proof.recordFile(f.tree, 'a'));
   const to = path.dirname(proof.recordFile(other, 'a'));
-  fs.mkdirSync(to, { recursive: true });
-  for (const name of fs.readdirSync(from)) fs.copyFileSync(path.join(from, name), path.join(to, name));
+  fs.cpSync(from, to, { recursive: true });
   assert.throws(() => proof.loadDispatch(other, { intent: 'alpha', item: 'a' }), /tree identity/);
 });
 
@@ -163,18 +209,18 @@ test('a dispatch snapshot waits while another of the same tree holds the sequenc
   };
   hold();
   let polls = 0;
-  const snapshot = proof.sequencedSnapshot(f.tree, { sleep: () => { polls += 1; if (polls === 3) fs.rmSync(lock); } });
+  const snapshot = sequenced(f.tree, { sleep: () => { polls += 1; if (polls === 3) fs.rmSync(lock); } });
   assert.equal(polls, 3);
   assert.equal(snapshot.seq, 1);
   const gone = require('node:child_process').spawnSync(process.execPath, ['-e', '']).pid;
   writeFile(lock, JSON.stringify({ pid: gone, start: null, since: 'a moment ago', token: 'gone' }));
-  assert.equal(proof.sequencedSnapshot(f.tree, { wait: 0, sleep: () => {} }).seq, 2);
+  assert.equal(sequenced(f.tree, { wait: 0, sleep: () => {} }).seq, 2);
   if (fs.existsSync('/proc/self/stat')) {
     writeFile(lock, JSON.stringify({ pid: process.pid, start: 'an earlier process', since: 'a moment ago', token: 'reused' }));
-    assert.equal(proof.sequencedSnapshot(f.tree, { wait: 0, sleep: () => {} }).seq, 3);
+    assert.equal(sequenced(f.tree, { wait: 0, sleep: () => {} }).seq, 3);
   }
   hold();
-  assert.throws(() => proof.sequencedSnapshot(f.tree, { wait: 0, sleep: () => {} }),
+  assert.throws(() => sequenced(f.tree, { wait: 0, sleep: () => {} }),
     new RegExp(`sequence lock ${lock.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} is held by pid ${process.pid}[\\s\\S]*run this step again`));
 });
 
@@ -182,14 +228,14 @@ test('a warm snapshot takes an unchanged file from the tree\'s index and reads a
   const f = fixture(t); const proof = require('./run-dispatch.cjs');
   const now = Date.now;
   t.mock.method(Date, 'now', () => now() + 5000);
-  proof.sequencedSnapshot(f.tree);
+  sequenced(f.tree);
   const index = path.join(proof.dispatchDirectory(f.tree), 'index.json');
   const stored = JSON.parse(fs.readFileSync(index, 'utf8'));
   stored['src/a.ts'].hash = 'from the index';
   writeFile(index, JSON.stringify(stored));
-  assert.equal(proof.sequencedSnapshot(f.tree).files['src/a.ts'].hash, 'from the index');
+  assert.equal(sequenced(f.tree).files['src/a.ts'].hash, 'from the index');
   f.write('src/a.ts', 'changed');
-  assert.notEqual(proof.sequencedSnapshot(f.tree).files['src/a.ts'].hash, 'from the index');
+  assert.notEqual(sequenced(f.tree).files['src/a.ts'].hash, 'from the index');
 });
 
 test('a same-size rewrite whose mtime is put back is still read again', (t) => {

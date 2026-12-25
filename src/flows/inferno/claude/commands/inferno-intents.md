@@ -17,14 +17,17 @@ The selector already ran. Its output is below, injected at expansion, so the lis
 
 Present that output as the list of intents, grouped the way it is printed:
 
-- `claimable`, with their item grades and tester cases
-- `blocked`, with what each one waits on
-- `parked`, with the reason it is parked
 - `running`, with the step it is on, never offered
+- `busy`, with the process or the recent work in its worktree, never offered
 - `recover` candidates, with the reason each is a candidate
 - `leftover`, with the worktree a finished run left standing
+- `owed`, with the proof a shipped intent still owes after its ship and the path that will hold it
+- `claimable`, with their item grades and tester cases, and what `holds` names: the items that wait on another intent
+- `waiting`, with the intent its last items wait on, never offered
+- `blocked`, with what each one waits on
+- `parked`, with the reason it is parked
 
-Keep every intent id verbatim. Name an empty group instead of dropping it, for example when the output opens with `no claimable intent`.
+Keep every intent id verbatim. Name an empty group instead of dropping it, for example when the output says `no claimable intent`.
 
 ## Then stop
 

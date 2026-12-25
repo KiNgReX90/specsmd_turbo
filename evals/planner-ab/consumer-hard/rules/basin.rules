@@ -1,0 +1,34 @@
+# The gates of Quillhaven Basin. The language is described in docs/rule-language.md.
+
+sensor sea_level   range 0cm to 1200cm;
+sensor basin_level range 0cm to 1200cm;
+
+gate storm_gate travel 8 rest 40s;    # between the sea and the basin
+gate sluice     travel 4 rest 30s;    # lets the basin out at low tide
+gate flush      travel 3 rest 30s;    # river water that rinses the silt off the sill
+
+# Both at once would wash the sill away.
+interlock sluice with flush;
+
+let head = sea_level - basin_level;
+
+latch surge on sea_level >= 640cm off sea_level <= 600cm;
+latch full  on basin_level >= 520cm off basin_level <= 440cm;
+latch low   on sea_level <= 380cm off sea_level >= 420cm;
+
+control storm_gate {
+  when surge then close;
+  when head <= 30cm and head >= 0cm - 60cm then open;
+}
+
+control sluice {
+  when head >= 0cm - 10cm then close;
+  when full and not surge then open;
+  when not full then close;
+}
+
+control flush {
+  when surge or not low then close;
+  when idle(flush) > 2min then open;
+  when idle(flush) > 45s then close;
+}

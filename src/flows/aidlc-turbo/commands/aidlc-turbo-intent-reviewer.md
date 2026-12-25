@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-intent-reviewer
 description: Use when the AI-DLC Turbo construction agent asks at finish for one fresh-eyes review of a whole intent, or a delta re-review of an intent fix.
 tools: Read, Grep, Glob, Bash, LSP
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 ---
 

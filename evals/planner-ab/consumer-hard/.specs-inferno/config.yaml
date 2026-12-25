@@ -1,0 +1,11 @@
+# INFERNO config of the invented Quillhaven Basin consumer that evals/planner-ab plans against on Claude Code.
+host: claude
+mode: production
+
+verification:
+  finalize:
+    - npm test
+    - npm run sim
+  integrate:
+    - npm test
+    - npm run sim

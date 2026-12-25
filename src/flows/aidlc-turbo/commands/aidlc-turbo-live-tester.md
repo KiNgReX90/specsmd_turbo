@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-live-tester
 description: Use when the AI-DLC Turbo construction agent, at finish, asks to start the application on the finished intent and try every observable acceptance criterion like a user, or only to start it.
 tools: Read, Write, Bash, Grep, Glob
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 ---
 

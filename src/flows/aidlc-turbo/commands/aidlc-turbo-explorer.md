@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-explorer
 description: Use when the AI-DLC Turbo inception agent, after its own locating greps, sends a read-only explorer into one area of code that is still dark, with the exact questions to answer, or, during its questions, asks which existing structure in the code fits a proposal before it puts that proposal to the user, or, while plan draws the Code Scaffold, asks where an existing part is defined and where it offers what a call needs.
 tools: Read, Grep, Glob, LSP
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 omitClaudeMd: true
 ---

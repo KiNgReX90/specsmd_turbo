@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-debugger
 description: Use when an AI-DLC Turbo story, or a finish finding, missed twice. Finds the root cause with evidence and returns a fix plan for the builder, or a stop with one question for the human. Never edits.
 tools: Read, Grep, Glob, Bash, LSP
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

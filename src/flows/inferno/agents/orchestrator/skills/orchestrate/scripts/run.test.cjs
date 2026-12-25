@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { CONFIG, ITEMS, STATE, git, item, lines, opened, repo, run, write } = require("./run-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -37,6 +37,26 @@ test("select withholds an intent whose prerequisite intent is still open", () =>
   assert.deepEqual(result.blocked[0].unmet, ["alpha"]);
 });
 
+test("select says on the blocked line what of the prerequisite is open and for which path, and the id alone when no spec tells", () => {
+  const piece = (text) => ITEMS["beta/b-one"].replace("\n## Technical Notes", `${text}\n## Technical Notes`);
+  const builds = "builds_on:\n    - intent: alpha\n      item: a-one\n      path: src/coupon.ts\n";
+  const line = (body, state = STATE, spoil = () => {}) => {
+    const fixture = repo({ state, items: { ...ITEMS, "beta/b-one": body } });
+    spoil(path.join(fixture.root, ".specs-inferno/intents/beta/work-items/b-one.md"));
+    const result = run(fixture, ["select"]);
+    assert.equal(result.code, 0, result.err);
+    return lines(result.out).find((text) => text.startsWith("blocked beta"));
+  };
+  assert.equal(line(piece(builds)), "blocked beta  waiting on alpha (2 of 2 items open) for src/coupon.ts");
+  const landed = STATE.replace("        status: pending\n        depends_on: []\n      - id: a-two", "        status: completed\n        depends_on: []\n      - id: a-two");
+  const two = `${builds}    - intent: alpha\n      item: a-two\n      path: src/page.ts\n    - intent: gamma\n      item: g-one\n      path: src/g.ts\n`;
+  assert.equal(line(piece(two), landed), "blocked beta  waiting on alpha (1 of 2 items open) for src/coupon.ts and src/page.ts, gamma (1 of 1 items open) for src/g.ts");
+  // No builds_on, a spec that is gone and one out of form leave the line as it always was.
+  for (const [body, spoil] of [[ITEMS["beta/b-one"]], [piece(builds), (file) => fs.rmSync(file)], [piece(builds).replace("    - docs/b.md", "    - note: the page")]]) {
+    assert.equal(line(body, STATE, spoil), "blocked beta  waiting on alpha");
+  }
+});
+
 // A parked intent exists and cannot be built yet. It used to fall through the loop and
 // appear nowhere, so the only record of it was the ledger nobody reads mid-run.
 test("select lists a blocked intent with its reason and never offers it", () => {
@@ -61,10 +81,14 @@ test("select reports a claimed intent with no branch as a recovery candidate", (
 
 test("select keeps a claimed intent off the recovery list while its worktree is being edited", () => {
   const fixture = repo();
-  const { tree } = opened(fixture);
+  const { tree, branch } = opened(fixture);
   write(tree, "src/a.ts", "export const a = 2;\n");
+  // The session that opened the tree is this test, alive; a tree moved here from another machine has none on record.
+  fs.rmSync(path.join(cacheOf(fixture, branch), "owner.json"), { force: true });
   const result = JSON.parse(run(fixture, ["select", "--json"]).out);
   assert.deepEqual(result.recovery.map((entry) => entry.id), ["gamma"]);
+  assert.deepEqual(result.busy, [{ id: "alpha", tree, reason: "last work 0 min ago, inside the 60 min recovery window" }]);
+  assert.match(run(fixture, ["select"]).out, /^busy alpha {2}last work \d+ min ago, inside the 60 min recovery window$/m);
 });
 
 test("select recovers a claimed intent whose worktree has been idle past the window once its session is gone", () => {
@@ -154,6 +178,75 @@ test("select reports an intent as running while a detached gate is alive for it,
   await new Promise((resolve) => child.on("exit", resolve));
   const after = JSON.parse(run(fixture, ["select", "--json"]).out);
   assert.ok(after.recovery.some((entry) => entry.id === "alpha"), "with the gate gone the idle tree is recoverable again");
+});
+
+/** Alpha claimed, its worktree idle past the window, and no owner on record. */
+function abandoned() {
+  const fixture = repo();
+  const { tree, branch } = opened(fixture);
+  idled(tree);
+  fs.rmSync(path.join(cacheOf(fixture, branch), "owner.json"), { force: true });
+  return { fixture, tree };
+}
+
+/** The list of a select answer that holds alpha. */
+const listOf = (result) => ["claimable", "blocked", "parked", "running", "busy", "recovery"]
+  .find((list) => result[list].some((entry) => entry.id === "alpha"));
+
+/**
+ * `select --json` as a shell started in the tree runs it, beside another process that shell
+ * started there. `argv0` names the shell: `claude` makes it a session. The shell is handed to
+ * init first, so no session of the machine this suite runs on stands above it.
+ */
+async function askedInside({ fixture, tree }, argv0) {
+  const out = path.join(fixture.dir, `${argv0}.json`);
+  const ask = `sleep 30 & "${process.execPath}" "${path.join(__dirname, "run.cjs")}" select --json > "${out}.part"; kill $!; mv "${out}.part" "${out}"`;
+  spawnSync("bash", ["-c", 'exec -a "$1" bash -c "$2" > /dev/null 2>&1 &', "start", argv0, ask], {
+    cwd: tree, stdio: "ignore", env: { ...process.env, XDG_CACHE_HOME: fixture.cache },
+  });
+  for (let waited = 0; !fs.existsSync(out) && waited < 60000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+  return JSON.parse(fs.readFileSync(out, "utf8"));
+}
+
+test("select asked from inside an idle worktree still offers it for recovery", () => {
+  const { fixture, tree } = abandoned();
+  const shell = spawnSync("sh", ["-c", `"${process.execPath}" "${path.join(__dirname, "run.cjs")}" select --json; true`], {
+    cwd: tree, encoding: "utf8", env: { ...process.env, XDG_CACHE_HOME: fixture.cache },
+  });
+  assert.equal(listOf(JSON.parse(shell.stdout)), "recovery");
+});
+
+test("select leaves out every process of the session that asks, and without a session only its own line of parents", { skip: !LINUX }, async () => {
+  const idle = abandoned();
+  assert.equal(listOf(await askedInside(idle, "claude")), "recovery", "the session's own shell and its background command are no one else's work");
+  const alone = await askedInside(idle, "bash");
+  assert.equal(listOf(alone), "busy", "with no session above it, the process beside the asking shell counts");
+  assert.match(alone.busy[0].reason, /^process \d+ in the worktree$/, "the asking shell and its select do not count");
+});
+
+test("select lists an idle worktree as busy while another process sits in it", { skip: !LINUX }, () => {
+  const { fixture, tree } = abandoned();
+  // The shell ends at once, so its sleep is handed to init and is no child of whoever runs this.
+  const pid = Number(spawnSync("sh", ["-c", "sleep 60 > /dev/null 2>&1 & echo $!"], { cwd: tree, encoding: "utf8" }).stdout);
+  try {
+    const result = JSON.parse(run(fixture, ["select", "--json"]).out);
+    assert.equal(listOf(result), "busy");
+    assert.deepEqual(result.busy, [{ id: "alpha", tree, reason: `process ${pid} in the worktree` }]);
+  } finally {
+    process.kill(pid, "SIGKILL");
+  }
+});
+
+test("select prints what a session acts on before what the line cap may cut", () => {
+  const waiting = Array.from({ length: 12 }, (_, at) => `  - id: ready-${at}\n    title: "Ready"\n    status: pending
+  - id: held-${at}\n    title: "Held"\n    status: pending\n    depends_on_intents: [nobody]
+  - id: parked-${at}\n    title: "Parked"\n    status: blocked\n    blocked_reason: "waits"
+`).join("");
+  const dead = ["one", "two", "three"].map((id) => `  - id: dead-${id}\n    title: "Dead"\n    status: in_progress\n`).join("");
+  const out = lines(run(repo({ state: `intents:\n${waiting}${dead}`, items: {} }), ["select"]).out);
+  assert.equal(out.length, 30);
+  assert.deepEqual(out.slice(0, 4).map((line) => line.split("  ")[0]), ["recover dead-one", "recover dead-two", "recover dead-three", "claimable"]);
+  assert.match(out[29], /^\.\.\. \d+ more lines$/);
 });
 
 test("a tree-bound step stamps the session running it as the tree's owner", { skip: !LINUX }, () => {
@@ -345,7 +438,7 @@ test("frontier suggests one dispatch for consecutive low items of the same tier"
 
 // --- dispatch-log --------------------------------------------------------
 test("dispatch-log appends one line per dispatch", () => {
-  const fixture = repo();
+  const fixture = repo({ state: STATE.replace("        depends_on: [a-one]", "        depends_on: []") });
   run(fixture, ["dispatch-log", "alpha", "--item", "a-one", "--tier", "cheap", "--agent", "builder"]);
   const result = JSON.parse(
     run(fixture, ["dispatch-log", "alpha", "--item", "a-two", "--tier", "strong", "--agent", "builder", "--json"]).out
@@ -357,8 +450,8 @@ test("dispatch-log appends one line per dispatch", () => {
 });
 
 
-test("selected lifecycle uses host base and project worktree fallback", () => {
-  const fixture = repo({ config: CONFIG.replace("base_branch: main", "base_branch: other-base") });
+test("selected lifecycle uses the host base for an intent that names none, and the project worktree fallback", () => {
+  const fixture = repo({ state: STATE.replace("    base_branch: main\n", ""), config: CONFIG.replace("base_branch: main", "base_branch: other-base") });
   git(fixture.root, ["branch", "other-base"]);
   const config = ".specs-inferno/config.codex.yaml";
   write(fixture.root, config, `verification:

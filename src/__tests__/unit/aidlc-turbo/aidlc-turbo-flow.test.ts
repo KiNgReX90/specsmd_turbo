@@ -155,8 +155,8 @@ const PHASE_COMMANDS = [
   'commands/aidlc-turbo-review-fix.md',
 ];
 
-const OPUS = 'claude-opus-5-5';
-const SONNET = 'claude-sonnet-5-5';
+const OPUS = 'claude-opus-5-6';
+const SONNET = 'claude-sonnet-5-6';
 const BUILDER_TOOLS = 'Read, Write, Edit, MultiEdit, Bash, Grep, Glob, TodoWrite, LSP';
 const READ_BASH = 'Read, Grep, Glob, Bash, LSP';
 const READ_ONLY = 'Read, Grep, Glob';

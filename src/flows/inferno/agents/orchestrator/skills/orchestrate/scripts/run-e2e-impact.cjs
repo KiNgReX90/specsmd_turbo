@@ -16,6 +16,7 @@
 
 const lib = require('./run-lib.cjs');
 const { resolveBase } = require('./run-intents.cjs');
+const { newestBase } = require('./run-intent-fold.cjs');
 
 const SPEC = /\.spec\.[tj]s$/;
 
@@ -112,22 +113,25 @@ function committedPaths(tree, start, end, excluded, firstParent = false) {
     .filter((file) => own.has(file));
 }
 
-/** The intent's net changes against its base, plus staged, unstaged and new files. */
-function changedSince(tree, since) {
+/** The paths the intent committed against its base, sorted; never a work-tree path. */
+function committedSince(tree, since) {
   const anchor = typeof since === 'object' && since !== null
     ? since : { ...anchorFor(tree, resolveBase(lib.readConfig(tree), null, tree)), since };
   let committed;
   if (anchor.direct) {
     committed = committedPaths(tree, anchor.since, anchor.head, [anchor.since], true);
   } else {
-    const bases = [anchor.base];
-    const remote = `origin/${anchor.base}`;
-    if (lib.git(tree, ['rev-parse', '--verify', '--quiet', `${remote}^{commit}`], { tolerate: true })) {
-      bases.push(remote);
-    }
-    const fork = lib.git(tree, ['merge-base', anchor.base, 'HEAD']);
+    const bases = [anchor.base, `origin/${anchor.base}`]
+      .filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { tolerate: true }));
+    const fork = lib.git(tree, ['merge-base', newestBase(tree, anchor.base), 'HEAD']);
     committed = committedPaths(tree, fork, 'HEAD', bases);
   }
+  return [...new Set(committed)].sort();
+}
+
+/** The intent's net changes against its base, plus staged, unstaged and new files. */
+function changedSince(tree, since) {
+  const committed = committedSince(tree, since);
   const working = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', 'HEAD', '--']);
   const untracked = lib.gitLines(tree, ['ls-files', '--others', '--exclude-standard']);
   return [...new Set([...committed, ...working, ...untracked])].sort();
@@ -151,15 +155,15 @@ function sinceRef(tree, ledger, options) {
   return options.anchor || null;
 }
 
-/** Retain the selected base and direct-build head before integrate folds the base. */
-function anchorFor(tree, base) {
-  const head = lib.git(tree, ['rev-parse', 'HEAD']);
+/** Retain the selected base and direct-build head before integrate folds the base: HEAD, or `at` once it folded. */
+function anchorFor(tree, base, at = 'HEAD') {
+  const head = lib.git(tree, ['rev-parse', at]);
   const selectedBase = base || resolveBase(lib.readConfig(tree), null, tree);
   const direct = lib.currentBranch(tree) === selectedBase;
   const since = direct
-    ? lib.git(tree, ['rev-parse', '--verify', '--quiet', 'HEAD~1'], { tolerate: true }) || head
-    : lib.git(tree, ['merge-base', 'HEAD', selectedBase]);
+    ? lib.git(tree, ['rev-parse', '--verify', '--quiet', `${head}~1`], { tolerate: true }) || head
+    : lib.git(tree, ['merge-base', head, newestBase(tree, selectedBase)]);
   return { base: selectedBase, head, since, direct };
 }
 
-module.exports = { anchorFor, changedSince, mapped, section, select, sinceRef, specTargets };
+module.exports = { anchorFor, changedSince, committedSince, mapped, section, select, sinceRef, specTargets };

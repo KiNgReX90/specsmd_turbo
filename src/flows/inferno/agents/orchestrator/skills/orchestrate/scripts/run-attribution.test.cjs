@@ -70,7 +70,7 @@ test('an owned file left out of changed_files is reported as unreported, not as 
   const dispatch = f.start('--item', 'a');
   f.write('src/a.cjs', 'module.exports = 2;\n');
   f.git('mv', 'src/old.cjs', 'src/new.cjs');
-  f.accepted(dispatch, ['src/a.cjs', 'src/new.cjs']);
+  f.acceptedPast(dispatch, ['src/a.cjs', 'src/new.cjs']);
   const result = f.verify('a');
   assert.equal(result.code, 0, result.out);
   assert.deepEqual(result.data.outside, []);
@@ -84,7 +84,7 @@ test('a second accept-dispatch with another list is refused and names the frozen
   const dispatch = f.start('--item', 'a');
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('b.cjs', 'module.exports = 2;\n');
-  f.accepted(dispatch, ['a.cjs']);
+  f.acceptedPast(dispatch, ['a.cjs']);
   f.accepted(dispatch, ['a.cjs']);
   const result = f.accept(dispatch, ['a.cjs', 'b.cjs']);
   assert.equal(result.code, 2, result.out);
@@ -98,16 +98,16 @@ test('accept-dispatch for an unknown id names the tree it looked in', (t) => {
   assert.match(result.out, /no dispatch no-such-dispatch recorded for .*--tree/);
 });
 
-test('verify-item waits for every open dispatch of the round to be accepted', (t) => {
+test('verify-item verifies an item beside a disjoint open dispatch, and waits on nothing once it is accepted', (t) => {
   const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
   const one = f.start('--item', 'a');
   const two = f.start('--item', 'b');
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('b.cjs', 'module.exports = 2;\n');
   f.accepted(one, ['a.cjs']);
-  const waiting = f.verify('a');
-  assert.equal(waiting.code, 2, waiting.out);
-  assert.match(waiting.out, new RegExp(`dispatch ${two} for b is still open[\\s\\S]*accept-dispatch`));
+  const beside = f.verify('a');
+  assert.equal(beside.code, 0, beside.out);
+  assert.deepEqual(beside.data.outside, []);
   f.accepted(two, ['b.cjs']);
   assert.equal(f.verify('a').code, 0);
 });
@@ -133,7 +133,7 @@ test('ownership is checked against the dispatch record, so a widened spec does n
   f.write('.specs-inferno/intents/alpha/work-items/a.md', spec('a', ['a.cjs', 'other.cjs']));
   f.write('a.cjs', 'module.exports = 2;\n');
   f.write('other.cjs', 'escaped\n');
-  f.accepted(dispatch, ['a.cjs', 'other.cjs']);
+  f.acceptedPast(dispatch, ['a.cjs', 'other.cjs']);
   const result = f.verify('a');
   assert.equal(result.code, 2, result.out);
   assert.deepEqual(result.data.outside, ['other.cjs']);

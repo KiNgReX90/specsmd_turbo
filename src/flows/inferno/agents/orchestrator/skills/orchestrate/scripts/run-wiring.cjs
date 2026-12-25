@@ -6,8 +6,9 @@
  *
  * A work item declares what it adds under `provides:` and what it calls under `consumes:`.
  * A consumed entry counts as wired when an item of the same intent provides it, completed
- * items included, or when the host registry names it. The registry is the `wiring` block of
- * the config: per kind, the file that registers the host's entries, a `within` pattern that
+ * items included, when an item of an intent it depends on does that has shipped or that the consumer
+ * waits for (run-prerequisites.cjs), or when
+ * the host registry names it. The registry is the `wiring` block of the config: per kind, the file that registers the host's entries, a `within` pattern that
  * cuts the registering block out of it, and a `name` pattern whose last group is one name.
  */
 
@@ -86,10 +87,11 @@ function registered(tree, kind, entry) {
 }
 
 /**
- * Every consumes entry of the open items that no item of the intent provides and the host
- * does not register. `all` holds the manifests of every item of the intent, completed ones too.
+ * Every consumes entry of the open items that no item of the intent or of an intent it depends on
+ * provides and the host does not register. `all` holds the manifests of all those items, completed
+ * ones too, and `later` those of an intent that ships after the open items are built, as `{ intent, manifest }`.
  */
-function wiringErrors(tree, intentId, open, all, config) {
+function wiringErrors(tree, intentId, open, all, config, later = []) {
   const key = (kind, name) => `${kind} ${name}`;
   const provided = new Set();
   for (const item of all) {
@@ -111,11 +113,19 @@ function wiringErrors(tree, intentId, open, all, config) {
         continue;
       }
       if (read && read.names.has(entry.name)) continue;
+      const early = later.find(({ manifest }) => (Array.isArray(manifest.provides) ? manifest.provides : [])
+        .some((one) => one && one.kind === entry.kind && one.name === entry.name));
+      if (early) {
+        errors.push(`${item.id}: consumes ${key(entry.kind, entry.name)}, which intent ${early.intent} provides, and ${early.intent} has not shipped. ` +
+          `Name what ${item.id} reads of it under its builds_on (intent, item, path, symbol), so it waits for ${early.intent}`);
+        continue;
+      }
+      const fix = 'Add it to the provides of the item that builds it, name the intent of that item under depends_on_intents';
       const host = registry
-        ? `${registry.file} does not register it. Add it to the provides of the item that builds it, or register it in that file`
-        : `no wiring.${entry.kind} file is configured to register it. Add it to the provides of the item that builds it, ` +
-          `or name the registering file under wiring.${entry.kind} in the config`;
-      errors.push(`${item.id}: consumes ${key(entry.kind, entry.name)}: no item in ${intentId} provides it and ${host}`);
+        ? `${registry.file} does not register it. ${fix}, or register it in that file`
+        : `no wiring.${entry.kind} file is configured to register it. ${fix}, or name the registering file under ` +
+          `wiring.${entry.kind} in the config`;
+      errors.push(`${item.id}: consumes ${key(entry.kind, entry.name)}: no item in ${intentId} or in an intent it depends on provides it and ${host}`);
     }
   }
   return errors;

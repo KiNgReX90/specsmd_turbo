@@ -93,8 +93,8 @@ test("a switch that does not compile goes to a build of its own, and the rest st
     entry(f, "AC2", 4, "4", "5", "delta", "{ 4 }"),
   ], { json: true });
   assert.equal(result.code, 0, result.out + result.err);
-  assert.equal(builds(f), 3, "a failed control, a green one, and delta's own build");
-  assert.equal(result.payload.builds, 3);
+  assert.equal(builds(f), 4, "a failed control, a green one, and delta's own two: the tree as it is and its mutant");
+  assert.equal(result.payload.builds, 4);
   assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["switch", true], ["classic", true]]);
   assert.match(result.payload.entries[1].own, /switch did not compile/);
   assert.equal(read(f), LIB);
@@ -108,7 +108,7 @@ test("a compile error on a line no entry holds moves that file's switches to the
   ], { json: true });
   assert.equal(result.code, 0, result.out + result.err);
   assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["classic", true], ["classic", true]]);
-  assert.equal(builds(f), 3, "the failed control, then one build each");
+  assert.equal(builds(f), 5, "the failed control, then each on the tree as it is and on its mutant");
 });
 
 test("a mistake that builds neither way reads no verdict: did not build, and it is never pasted as caught", (t) => {
@@ -131,11 +131,31 @@ test("an entry on an attribute line takes its own build in place, beside the sha
     entry(f, "AC2", 6, "\"alpha\"", "\"omega\"", "attr", "\"alpha\""),
   ], { json: true });
   assert.equal(result.code, 0, result.out + result.err);
-  assert.equal(builds(f), 2);
+  assert.equal(builds(f), 3, "the shared one, then its own on the tree as it is and on its mutant");
   assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["switch", true], ["classic", true]]);
   assert.match(result.payload.entries[1].own, /attribute/);
   const human = runBatch(f, [entry(f, "AC2", 6, "\"alpha\"", "\"omega\"", "attr", "\"alpha\"")]);
   assert.match(human.out, /^caught yes \| src\/lib\.rs:6 \| AC2 \| own build: on an attribute line$/m);
+});
+
+// A script that reads the source: behind a switch it would still read the original and stay green.
+const READS_SOURCE = "'use strict';\nconst ok = require('fs').readFileSync('src/lib.rs', 'utf8').includes(process.argv[2]);\n" +
+  "console.log(ok ? '# pass 1' : '# fail 1');\nprocess.exit(ok ? 0 : 1);\n";
+
+test("a Rust entry whose test reads the source is built in place and caught, beside a switched one whose test starts cargo", (t) => {
+  const f = batchTree(t, { "src/lib.rs": LIB, "checks/reads.cjs": READS_SOURCE, "src/m.js": "module.exports = 1;\n" });
+  const result = runBatch(f, [
+    entry(f, "AC1", 3, "3", "9", "gamma", "{ 3 }"),
+    { criterion: "AC2", file: "src/lib.rs", line: 2, find: "2", replace: "8", test: "node checks/reads.cjs '{ 2 }'" },
+    // Only a Rust entry is switched, whatever its test runs.
+    { criterion: "AC3", file: "src/m.js", line: 1, find: "1", replace: "2", test: fakeTest(f, "gamma", "{ 3 }") },
+  ], { json: true });
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["switch", true], ["classic", true], ["classic", false]]);
+  assert.equal(result.payload.entries[1].own, "its test starts no cargo run, so it reads the source in place");
+  assert.equal(result.payload.switched, 1);
+  assert.equal(read(f), LIB);
+  assert.equal(git(f.root, "status", "--porcelain"), "");
 });
 
 test("a test red with every switch off stops the batch with no verdict at all, and every file is restored", (t) => {
@@ -154,9 +174,11 @@ test("a test red with every switch off stops the batch with no verdict at all, a
   assert.equal(journalOf(f), null);
 });
 
-test("a JavaScript entry runs its test once in place beside the Rust ones", (t) => {
+test("a JavaScript entry runs its test in place beside the Rust ones", (t) => {
   const f = batchTree(t, { "src/lib.rs": LIB, "src/m.js": "module.exports = 1;\n" });
-  const check = "node -e \"process.exit(require('./src/m.js') === 1 ? 0 : 1)\"";
+  // The check prints node --test's failing summary when it is red, as a real runner does: a red run
+  // without one reads no verdict.
+  const check = "node -e \"process.exit(require('./src/m.js') === 1 ? 0 : 1)\" || { s=$?; echo '# fail 1'; exit $s; }";
   const result = runBatch(f, [
     entry(f, "AC1", 3, "3", "9", "gamma", "{ 3 }"),
     { criterion: "AC2", file: "src/m.js", line: 1, find: "1", replace: "2", test: check },
@@ -270,11 +292,15 @@ for (const [shape, files, entries, first] of [
     [[1, "1"], [2, "2"], [3, "3"]].map(([line, find]) => ({ criterion: `AC${line}`, file: "src/lib.rs", line, find, replace: "9" })), "switch"],
   ["JavaScript entries in place", { "src/m.js": "module.exports = [1, 2, 3];\n" },
     ["1", "2", "3"].map((find, i) => ({ criterion: `AC${i + 1}`, file: "src/m.js", line: 1, find, replace: "9" })), "own"],
+  ["JavaScript entries, while their test runs on the tree as it is,", { "src/m.js": "module.exports = [1, 2, 3];\n" },
+    ["1", "2", "3"].map((find, i) => ({ criterion: `AC${i + 1}`, file: "src/m.js", line: 1, find, replace: "9" })), "asis"],
 ]) {
-  test(`a SIGTERM to the batch during entry 1 of ${shape} stops it before entry 2, and every file is restored`, async (t) => {
+  test(`a SIGTERM to the batch during entry 1 of ${shape} stops it before the next run, and every file is restored`, async (t) => {
     const f = batchTree(t, files);
     const marks = path.join(f.dir, "marks");
-    const sleeper = `echo "\${INFERNO_MUTANT:-off}" >> ${JSON.stringify(marks)}; sleep 1`;
+    // A switched entry's test starts a cargo run; the fake's answer is thrown away, since the sleep decides.
+    const cargo = first === "switch" ? `${JSON.stringify(f.cargo)} test none none > /dev/null; ` : "";
+    const sleeper = `${cargo}echo "\${INFERNO_MUTANT:-off}" >> ${JSON.stringify(marks)}; sleep 1`;
     const file = path.join(f.dir, "batch.json");
     writeFile(file, JSON.stringify(entries.map((e) => ({ ...e, test: sleeper }))));
     const child = spawn(process.execPath, [RUN, "mutate", "--tree", f.root, "--batch", file], { cwd: f.root, env: env(f), stdio: ["ignore", "pipe", "pipe"] });
@@ -282,10 +308,11 @@ for (const [shape, files, entries, first] of [
     let out = "";
     child.stdout.on("data", (chunk) => { out += chunk; });
     const done = new Promise((resolve) => child.on("close", (code) => resolve(code)));
-    const entryOne = first === "switch" ? "1" : "off";
+    // In place no run has a switch on: the first is the tree as it is, the second entry 1's mutant.
+    const started = () => (first === "switch" ? seen().includes("1") : seen().length >= (first === "own" ? 2 : 1));
     const seen = () => (fs.existsSync(marks) ? fs.readFileSync(marks, "utf8").split("\n").filter(Boolean) : []);
-    for (let i = 0; i < 400 && !seen().includes(entryOne); i += 1) await new Promise((r) => setTimeout(r, 25));
-    assert.ok(seen().includes(entryOne), "entry 1 never started");
+    for (let i = 0; i < 400 && !started(); i += 1) await new Promise((r) => setTimeout(r, 25));
+    assert.ok(started(), "entry 1 never started");
     child.kill("SIGTERM");
     const code = await done;
     assert.equal(code, 2, out);
@@ -294,7 +321,7 @@ for (const [shape, files, entries, first] of [
     assert.match(out, /^no verdict: not run \| \S+ \| AC3$/m);
     const logs = fs.readdirSync(path.join(f.cache), { recursive: true }).filter((p) => p.endsWith(".log"));
     assert.ok(logs.some((p) => p.endsWith(`-${first}-1.log`)), logs.join(", "));
-    assert.ok(!logs.some((p) => /-(switch|own)-[23]\.log$/.test(p)), logs.join(", "));
+    assert.ok(!logs.some((p) => (first === "asis" ? /-own-\d\.log$/ : /-(switch|own)-[23]\.log$/).test(p)), logs.join(", "));
     for (const [rel, body] of Object.entries(files)) assert.equal(read(f, rel), body);
     assert.equal(journalOf(f), null);
   });

@@ -2,9 +2,9 @@
 
 /**
  * Snapshots of a tree for dispatch attribution: every tracked and untracked path by identity,
- * and the paths `info/exclude` hides. A snapshot a dispatch record stores takes the next number
- * of the tree's sequence while it holds the tree's sequence lock, so numbers follow the order the
- * snapshots were taken. A per-tree stat index lets a warm snapshot read only the files that
+ * and the paths `info/exclude` hides. A snapshot a dispatch record names takes the next number
+ * of the tree's sequence while it holds the tree's sequence lock (run-listings.cjs), so numbers follow
+ * the order the snapshots were taken. A per-tree stat index lets a warm snapshot read only the files that
  * changed, which keeps a round of snapshots well inside the lock's wait.
  */
 
@@ -59,8 +59,17 @@ function gitNames(tree, args) {
   return out.split('\0').filter(Boolean);
 }
 
+/** The repository's cache folder by tree: git tells it, and one step asks for it at every record and listing it reads. */
+const caches = new Map();
+
+function cacheOf(tree) {
+  const asked = `${process.env.XDG_CACHE_HOME || process.env.HOME} ${path.resolve(tree)}`;
+  if (!caches.has(asked)) caches.set(asked, lib.cacheDir(tree));
+  return caches.get(asked);
+}
+
 function dispatchDirectory(tree) {
-  return path.join(lib.cacheDir(tree), 'dispatch', hash(fs.realpathSync(tree)));
+  return path.join(cacheOf(tree), 'dispatch', hash(fs.realpathSync(tree)));
 }
 
 /** The tree's stat index: a file's content hash, kept while its size, times, inode and mode hold. */
@@ -133,7 +142,17 @@ function captureSnapshot(tree) {
   }
   const hidden = hiddenPaths(tree, index);
   index.save();
-  return { version: 1, head_sha: lib.git(tree, ['rev-parse', 'HEAD']), files, digest: hash(files), hidden };
+  const snapshot = { version: 2, head_sha: lib.git(tree, ['rev-parse', 'HEAD']), files, hidden };
+  return { ...snapshot, digest: digestOf(snapshot) };
+}
+
+/** The digest of each listing this process holds, by its files: no reader changes a listing. */
+const digests = new WeakMap();
+
+/** The digest over a snapshot's listing: its files and its hidden paths, or in version 1, where the record's own signature covers the hidden ones, its files alone. */
+function digestOf({ version, files, hidden }) {
+  if (!digests.has(files)) digests.set(files, hash(version === 1 ? files : { files, hidden }));
+  return digests.get(files);
 }
 
 function processStart(pid) {
@@ -173,8 +192,10 @@ function clearStale(lock, token) {
 
 /**
  * Run `fn` holding the tree's sequence lock, a file of its own in the dispatch directory that
- * never blocks a ledger transition. It waits up to `options.wait` for another snapshot of the
- * tree and takes over from a holder that is gone. Past the wait it refuses and names the holder.
+ * never blocks a ledger transition. Every step that writes a dispatch record holds it from the first
+ * record it reads to the last it saves, so none builds on a record another is about to replace. It waits
+ * up to `options.wait` for another such step of the tree and takes over from a holder that is gone. Past
+ * the wait it refuses and names the holder. Nobody who holds it calls this again: it would wait for itself.
  */
 function withSequenceLock(tree, fn, options = {}) {
   const directory = dispatchDirectory(tree);
@@ -201,8 +222,8 @@ function withSequenceLock(tree, fn, options = {}) {
       }
       if (Date.now() >= deadline) {
         throw refuse(`the dispatch sequence lock ${lock} is held by pid ${current ? current.pid : 'unknown'} since ` +
-          `${current ? current.since : 'an unknown time'}: another dispatch-log or accept-dispatch of this tree is still taking its ` +
-          'snapshot, so run this step again once that process ends');
+          `${current ? current.since : 'an unknown time'}: another step that writes dispatch records of this tree is still ` +
+          'at work, so run this step again once that process ends');
       }
       pause(50);
     }
@@ -216,16 +237,6 @@ function withSequenceLock(tree, fn, options = {}) {
   }
 }
 
-/** A snapshot a record stores: the tree's next sequence number, taken with the snapshot under the lock. */
-function sequencedSnapshot(tree, options = {}) {
-  return withSequenceLock(tree, () => {
-    const file = path.join(dispatchDirectory(tree), 'sequence');
-    const seq = (Number.parseInt(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '0', 10) || 0) + 1;
-    atomicWrite(file, `${seq}\n`);
-    return { ...captureSnapshot(tree), seq };
-  }, options);
-}
-
 /** A path's identity in a snapshot, read from the hidden paths when `info/exclude` hid it. */
 const entryIn = (snapshot, file) => snapshot.files[file] || (snapshot.hidden || {})[file] || null;
 const identity = (snapshot, file) => {
@@ -235,7 +246,7 @@ const identity = (snapshot, file) => {
 const same = (left, right, file) => identity(left, file) === identity(right, file);
 
 function checkSnapshot(snapshot) {
-  if (!snapshot || snapshot.version !== 1 || !snapshot.files || snapshot.digest !== hash(snapshot.files) ||
+  if (!snapshot || ![1, 2].includes(snapshot.version) || !snapshot.files || snapshot.digest !== digestOf(snapshot) ||
       !/^[a-f0-9]{40,64}$/.test(snapshot.head_sha || '')) {
     throw refuse('dispatch baseline or accepted snapshot is missing or changed');
   }
@@ -251,8 +262,10 @@ function snapshotDelta(before, after, checked = false) {
 }
 
 module.exports = {
+  cacheOf,
   captureSnapshot,
   checkSnapshot,
+  digestOf,
   dispatchDirectory,
   entryIn,
   excludeFile,
@@ -261,7 +274,7 @@ module.exports = {
   readJson,
   refuse,
   same,
-  sequencedSnapshot,
   snapshotDelta,
   stable,
+  withSequenceLock,
 };

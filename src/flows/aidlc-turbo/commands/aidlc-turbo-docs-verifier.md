@@ -2,7 +2,7 @@
 name: specsmd-aidlc-turbo-docs-verifier
 description: Use when the AI-DLC Turbo inception agent has rendered and linted the specs and needs the meaning of every register statement checked against the requirement and story text that cite it, or against the reason it was left out.
 tools: Read, Grep, Glob
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 omitClaudeMd: true
 ---

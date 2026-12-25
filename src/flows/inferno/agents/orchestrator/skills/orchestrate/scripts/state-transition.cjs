@@ -24,7 +24,14 @@
  *                                             item is already completed
  *   block-intent   --intent <id> --reason <w> park a pending intent outside the queue
  *   unblock-intent --intent <id>              return a parked intent to the queue
- *   review-item    --intent <id> --item <id>  record an item review verdict (state-review.cjs)
+ *   review-item    --intent <id> --item <id>  record an item review verdict, clean, fix or settled
+ *                                             (state-review.cjs)
+ *   defer-item     --intent <id> --item <id>  take one item out of its intent for a later plan
+ *                  --reason <why> [--rewire <item>=<new-dep>]... (state-defer.cjs)
+ *   rewire-item    --intent <id> --item <id>  give one waiting item other edges, in the ledger and its spec
+ *                  --depends-on <b,c|none> --reason <why> (state-rewire.cjs)
+ *   defer-finding  --intent <id> --entry <n>  move one finding of the recorded intent review into
+ *                  --to <file> --reason <why> its deferred list, on the host's rule (state-defer-finding.cjs)
  *   check [--intent <id>]                     report ledger drift; exit 1 if any found
  *
  * `check` itself lives in state-check.cjs, the reader beside this writer, and is re-exported
@@ -35,15 +42,19 @@ const fs = require('fs');
 const path = require('path');
 const {
   TransitionError, unquote, findKeyLine, loadState, locateIntents, locateWorkItems,
-  getIntent, statusOf, isComplete, setField, removeField, nowIso, writeState,
+  getIntent, statusOf, isComplete, isDeferred, isClosed, setField, removeField, nowIso, writeState,
 } = require('./state-ledger.cjs');
 const { listValues } = require('./state-lists.cjs');
 const archive = require('./state-archive.cjs');
 const { archivePaths, archivedIds } = archive;
+const { heldItems, neverWords } = require('./state-holds.cjs');
 const { check } = require('./state-check.cjs');
 const block = require('./state-block.cjs');
 const review = require('./state-review.cjs');
-const { integrateCall } = require('./run-call.cjs');
+const { deferItem } = require('./state-defer.cjs');
+const { rewireItem } = require('./state-rewire.cjs');
+const { deferFinding } = require('./state-defer-finding.cjs');
+const { blockIntentCall, integrateCall, unclaimIntentCall } = require('./run-call.cjs');
 const { withStateLock, atomicWrite } = require('./state-store.cjs');
 const { main: runCli } = require('./state-cli.cjs');
 
@@ -120,6 +131,12 @@ function completeItem(options) {
       'ITEM_NOT_FOUND'
     );
   }
+  if (isDeferred(statusOf(lines, item))) {
+    throw new TransitionError(
+      `refusing to complete ${options.item}: it is deferred out of ${options.intent} for a later plan, so nothing lands for it.`,
+      'ITEM_DEFERRED'
+    );
+  }
 
   const proof = options.proof ? String(options.proof).trim() : '';
   if (!proof) {
@@ -166,10 +183,10 @@ function closeIntent(options) {
   const intent = getIntent(lines, options.intent);
   const items = locateWorkItems(lines, intent);
 
-  // The guard that makes "intent completed over pending items" unrepresentable.
-  const outstanding = items
-    .map((item) => ({ id: item.id, status: statusOf(lines, item) }))
-    .filter((item) => !isComplete(item.status));
+  // The guard that makes "intent completed over pending items" unrepresentable. A deferred item
+  // is closed for this intent (state-defer.cjs), and the next plan reads it from the archive.
+  const statuses = items.map((item) => ({ id: item.id, status: statusOf(lines, item) }));
+  const outstanding = statuses.filter((item) => !isClosed(item.status));
 
   if (outstanding.length > 0) {
     const detail = outstanding.map((item) => `${item.id} (${item.status || 'no status'})`).join(', ');
@@ -177,6 +194,14 @@ function closeIntent(options) {
       `refusing to close ${options.intent}: ${outstanding.length} work item(s) not completed: ${detail}. ` +
         `Land each with ${integrateCall(options.tree || '<worktree>', '<id>', options.intent)}`,
       'ITEMS_OUTSTANDING'
+    );
+  }
+  const deferred = statuses.filter((item) => isDeferred(item.status)).map((item) => item.id);
+  if (items.length > 0 && deferred.length === items.length) {
+    throw new TransitionError(
+      `refusing to close ${options.intent}: every work item is deferred, so it built nothing. Leave the whole intent ` +
+        `for later: ${unclaimIntentCall(options.intent)}, then ${blockIntentCall(options.intent)}.`,
+      'NOTHING_BUILT'
     );
   }
 
@@ -191,7 +216,7 @@ function closeIntent(options) {
   removeField(lines, intent, 'claimed_by');
   writeState(file, lines);
 
-  return { changed: true, intent: options.intent, status: 'completed', previous, completed_at: completedAt, items: items.length };
+  return { changed: true, intent: options.intent, status: 'completed', previous, completed_at: completedAt, items: items.length, deferred };
 }
 
 /** Read either supported sequence form through the shared parser. */
@@ -205,8 +230,11 @@ function dependsOnIntents(lines, intent) {
  * This is the transition that stops two sessions building the same intent, so it is a
  * refusal first and a write second. It refuses an intent another run holds, and it refuses
  * one whose prerequisites have not shipped; both were prose rules an orchestrator could
- * read past. `claimed_by` carries the run id (the branch the run will use), which is what
- * makes the claim idempotent for the run that already holds it.
+ * read past. An intent only some of whose items wait on such a prerequisite is taken all the
+ * same, and `held` names each that does (state-holds.cjs), and one that waits on an intent that
+ * never ships is refused with what the planner does about it. `base` is the ledger's branch, where
+ * a refusal has to name it. `claimed_by` carries the run id (the branch the run will use), which is
+ * what makes the claim idempotent for the run that already holds it.
  *
  * A prerequisite id the ledger does not answer to counts as met: an archived intent is
  * removed from the live ledger by design, so refusing it would make every intent whose
@@ -253,11 +281,20 @@ function claimIntent(options) {
       'DEPENDS_UNKNOWN'
     );
   }
-  const unmet = prerequisites.filter((id) => known.has(id) && !isComplete(known.get(id)));
-  if (unmet.length > 0) {
+  // The specs beside this ledger say which items wait, and the rest of the intent is built meanwhile.
+  const { whole, on: unmet, never, waits } = heldItems(path.dirname(path.dirname(path.resolve(file))),
+    { file, intents: locateIntents(lines).map((entry) => ({ id: entry.id, status: statusOf(lines, entry), get depends_on_intents() { return dependsOnIntents(lines, entry); } })) },
+    {
+      id: options.intent,
+      depends_on_intents: prerequisites,
+      items: locateWorkItems(lines, intent)
+        .map((item) => ({ id: item.id, status: statusOf(lines, item), depends_on: listValues(lines, item, 'depends_on') })),
+    });
+  if (never.length > 0) throw new TransitionError(`refusing to claim ${options.intent}: ${neverWords(never, options.intent)}.`, 'DEPENDS_NEVER');
+  if (whole) {
     throw new TransitionError(
-      `refusing to claim ${options.intent}: prerequisite intent(s) not completed: ` +
-        `${unmet.join(', ')}. Build those first.`,
+      `refusing to claim ${options.intent}: prerequisite intent(s) not completed${options.base ? ` on ${options.base}` : ''}: ` +
+        `${unmet.join(', ')}. Build those first${options.base ? `, and bring them into ${options.base}` : ''}.`,
       'DEPENDS_UNMET'
     );
   }
@@ -277,6 +314,7 @@ function claimIntent(options) {
     previous,
     claimed_at: claimedAt,
     run: options.run || null,
+    held: waits.map(({ item, on }) => ({ item, on })),
   };
 }
 
@@ -328,6 +366,9 @@ const blockIntent = locked(block.blockIntent);
 const unblockIntent = locked(block.unblockIntent);
 const lockedCommands = {
   completeItem: locked(completeItem),
+  deferItem: locked(deferItem),
+  rewireItem: locked(rewireItem),
+  deferFinding: locked(deferFinding),
   closeIntent: locked(closeIntent),
   claimIntent: locked(claimIntent),
   unclaimIntent: locked(unclaimIntent),
@@ -369,6 +410,8 @@ module.exports = {
   statusOf,
   dependsOnIntents,
   isComplete,
+  isDeferred,
+  isClosed,
   unquote,
   findKeyLine,
 };
