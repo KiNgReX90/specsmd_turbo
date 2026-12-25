@@ -127,7 +127,7 @@ async function asJob(step, options, foreground) {
 /** How a step's job that is no longer running ended: as the step did, or without a result. A result of another commit than HEAD says so first. */
 function ended(tree, job, options) {
   const record = jobs.readJson(job.result);
-  const other = record && otherHead(tree, job, (own) => CALLS[job.step].start(tree, job.items, own), options, record.end);
+  const other = record && otherHead(tree, job, (own) => CALLS[job.step].start(tree, job.items, own), options, record);
   const first = other ? [other.line] : [];
   if (record && record.refused) throw new RunError([...first, record.refused.message].join('\n'), record.refused.code, record.refused.exit);
   if (record) return { exit: record.exit, payload: other ? { ...record.payload, behind: other.behind } : record.payload, out: [...first, ...record.out] };

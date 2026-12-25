@@ -67,6 +67,39 @@ test("a fold git refuses with no conflicted file prints what git said, and a rea
   ]);
 });
 
+/** Commit 2,200 generated files with long names in `root`, each holding `body`: git names every one, in more than 1 MiB. */
+function generated(root, body) {
+  const dir = `vendor/${"gift-card-".repeat(23)}`;
+  for (let at = 0; at < 2200; at += 1) write(root, `${dir}/${"catalogue-".repeat(22)}${at}.ts`, body);
+  git(root, ["add", "-A"]);
+  git(root, ["commit", "-qm", "generated files"]);
+}
+
+test("a fold git says more than 1 MiB about ends as git ended it: a merge is in and closed, and a conflict names its files", () => {
+  const fixture = repo();
+  const { tree, branch } = closed(fixture);
+  generated(fixture.root, "of the base\n");
+  git(fixture.root, ["push", "-q", "origin", "main"]);
+  const folded = run(fixture, ["ship", "alpha", "--tree", tree]);
+  assert.equal(folded.code, 3, folded.out + folded.err);
+  assert.equal(lines(folded.out)[0], `${branch} is not green after folding main in`);
+  assert.equal(git(tree, ["rev-parse", "HEAD^2"]), git(fixture.root, ["rev-parse", "main"]));
+  assert.equal(fs.existsSync(path.resolve(tree, git(tree, ["rev-parse", "--git-path", "MERGE_HEAD"]).trim())), false, "the merge is closed");
+
+  const other = repo();
+  const { tree: apart, branch: own } = closed(other);
+  generated(other.root, "of the base\n");
+  git(other.root, ["push", "-q", "origin", "main"]);
+  generated(apart, "of the intent\n");
+  const conflict = run(other, ["ship", "alpha", "--tree", apart]);
+  assert.equal(conflict.code, 2, conflict.out + conflict.err);
+  const said = lines(conflict.out);
+  assert.equal(said[0], `conflict folding main into ${own}:`);
+  assert.match(said[1], /^vendor\//);
+  assert.equal(said[said.length - 1], "resolve them in the worktree, commit, then run ship again. Nothing else was done.");
+  assert.equal(git(apart, ["diff", "--name-only", "--diff-filter=U"]).trim().split("\n").length, 2200);
+});
+
 test("ship refuses an intent that is not closed", () => {
   const fixture = repo();
   const { tree } = opened(fixture);

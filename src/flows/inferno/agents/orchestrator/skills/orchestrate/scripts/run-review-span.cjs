@@ -121,6 +121,19 @@ function changedSince(tree, context, from, listed, to = 'HEAD') {
     .filter((file) => (inLedger(file) ? listed.includes(file) && planFile(context.rel, file) : lib.ownedBy(file, owned) || listed.includes(file)));
 }
 
+/**
+ * Why the review on record, of an item or of the intent, is owed whatever its hash says: this clone does not
+ * hold `commit`, the one it read, as in a fresh clone of a branch rewritten since. Every walk from there reads
+ * as nothing changed, so a later change no hash of that review holds would pass unread. Null while the clone holds it.
+ */
+function lostCommit(tree, commit) {
+  if (!commit || lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null) return null;
+  return `this clone does not hold ${commit.slice(0, 7)}, the commit its last review read, so nothing tells what changed since`;
+}
+
+/** Where the range of a review of what changed since `commit` starts: there, or at `start()`, where the whole of the work does, in a clone that does not hold it. */
+const heldFrom = (tree, commit, start) => (commit && !lostCommit(tree, commit) ? commit : start());
+
 /** The most paths a range line lists itself. */
 const LISTED_PATHS = 40;
 
@@ -158,16 +171,16 @@ function rangeLines(tree, context, which, range, read, gone) {
 /**
  * The paths a dispatch reads, split: those the range deleted are `gone`, the rest are `paths`. A
  * path is gone when the tree the reviewer reads does not hold it and the range's start `from`
- * did, so a path deleted and put back stands, and an owned path the item never wrote, which the
- * owned entries of a first review without a proof can name, is no deletion and stays read. A
- * start no longer in this history, as a delta's review commit can be, holds nothing to ask: every
- * path the tree lacks is gone, which only a delta reads.
+ * did, or a commit of the range deleted it, as one the item wrote and dropped again. So a path
+ * deleted and put back stands, and an owned path the item never wrote, which the owned entries of
+ * a first review without a proof can name, is no deletion and stays read.
  */
 function splitGone(tree, from, read) {
   const missing = read.filter((file) => !fs.existsSync(path.join(tree, file)));
-  const held = lib.git(tree, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', from, '--', ...missing], { tolerate: true });
+  const held = lib.git(tree, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', from, '--', ...missing]);
   const at = (file) => held.split('\0').some((entry) => `${entry}/`.startsWith(file.endsWith('/') ? file : `${file}/`));
-  const gone = missing.filter((file) => held === null || at(file));
+  const dropped = (file) => lib.git(tree, ['--literal-pathspecs', 'log', '-1', '--format=%h', '--no-renames', '--diff-filter=D', `${from}..HEAD`, '--', file]) !== '';
+  const gone = missing.filter((file) => at(file) || dropped(file));
   return { paths: read.filter((file) => !gone.includes(file)), gone };
 }
 
@@ -185,5 +198,7 @@ function goneLine(gone) {
 module.exports = {
   changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, readsNone, splitGone,
   attemptsBehind,
+  heldFrom,
+  lostCommit,
   specOwned,
 };

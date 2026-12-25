@@ -261,26 +261,28 @@ test("each lens's read line is held to its own dispatch: a quality lens reading 
   assert.equal(recorded.code, 0, shown(recorded));
 });
 
-test("a range whose start this history does not hold is held as it was printed", () => {
-  const fixture = repo();
-  const at = (args) => run(fixture, [...args, "--tree", fixture.root]);
-  write(fixture.root, REVIEW, contractFix("major"));
-  assert.equal(at(["review", "--item", "a-one", "--reviewer", "rev-1"]).code, 2);
-  const state = path.join(fixture.root, ".specs-inferno/state.yaml");
-  write(fixture.root, ".specs-inferno/state.yaml", read(fixture.root, ".specs-inferno/state.yaml").replace(/review_commit: [0-9a-f]+/, `review_commit: ${"d".repeat(40)}`));
-  git(fixture.root, ["commit", "-qm", "a ledger whose review commit is not in this history", "--", state]);
-  write(fixture.root, "src/a.ts", "export const a = 2;\n");
-  git(fixture.root, ["commit", "-qm", "the fix", "--", "src/a.ts"]);
-  const owed = at(["review", "--item", "a-one"]);
+test("a range printed over a review whose commit this history does not hold is one git reads, and is held as it was printed", () => {
+  const h = host();
+  write(h.tree, REVIEW, contractFix("major"));
+  write(h.tree, QUALITY, QCLEAN);
+  assert.equal(h.review().code, 2);
+  const state = ".specs-inferno/state.yaml";
+  write(h.tree, state, read(h.tree, state).replace(/review_commit: [0-9a-f]+/, `review_commit: ${"d".repeat(40)}`));
+  git(h.tree, ["commit", "-qm", "a ledger whose review commit is not in this history", "--", state]);
+  write(h.tree, "src/a.ts", "export const a = 3;\n");
+  git(h.tree, ["commit", "-qm", "the fix", "--", "src/a.ts"]);
+  const owed = h.review();
   assert.equal(owed.code, 3, shown(owed));
   const range = rangeOf(owed.out, LENSES[0]);
-  assert.match(range, /^d{7}\.\./);
-  write(fixture.root, REVIEW, `${CLEAN}read: eeeeeee..${range.split("..")[1]}\n`);
-  const refused = at(["review", "--item", "a-one", "--reviewer", "rev-2"]);
+  assert.match(git(h.tree, ["diff", "--name-only", range]), /^src\/a\.ts$/m);
+  assert.equal(readLine(owed.out, LENSES[0]), `  read ${range}: write read: ${range} into the file, also when the earlier verdict still holds`);
+  write(h.tree, REVIEW, `${CLEAN}read: eeeeeee..${range.split("..")[1]}\n`);
+  write(h.tree, QUALITY, `${QCLEAN}read: ${range}\n`);
+  const refused = h.review();
   assert.equal(refused.code, 2, shown(refused));
   assert.match(refused.err, new RegExp(`its dispatch printed ${range.replace(/\./g, "\\.")}: `));
-  write(fixture.root, REVIEW, `${CLEAN}read: ${range}\n`);
-  const recorded = at(["review", "--item", "a-one", "--reviewer", "rev-2"]);
+  write(h.tree, REVIEW, `${CLEAN}read: ${range}\n`);
+  const recorded = h.review();
   assert.equal(recorded.code, 0, shown(recorded));
 });
 

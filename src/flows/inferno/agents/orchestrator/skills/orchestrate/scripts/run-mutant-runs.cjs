@@ -44,7 +44,8 @@ const { RunError } = lib;
 
 /** Every path git calls changed or new, each file of a new directory by its own name. */
 function changedFiles(tree) {
-  const result = spawnSync('git', ['status', '--porcelain', '-z', '--untracked-files=all'], { cwd: tree, encoding: 'utf8' });
+  const result = spawnSync('git', ['status', '--porcelain', '-z', '--untracked-files=all'],
+    { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (result.status !== 0) throw new RunError(`git status failed in ${tree}`, 'GIT');
   const fields = (result.stdout || '').split('\0');
   const files = [];
