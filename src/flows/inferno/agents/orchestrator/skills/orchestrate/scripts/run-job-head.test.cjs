@@ -161,11 +161,11 @@ test('a run that names no item counts on while each commit after it is of items 
     told('one that names it beside a new item', () => h.commit('src/a.ts', 'export const a = 6;\n', 'a-three', 'a-one'));
     told('one of an item whose only commit came before the last one it read', () => h.commit('docs/a.md', 'again\n', 'a-two'));
     told('a commit that names no item', () => h.commit('docs/b.md', 'whose\n'));
-    told('a merge, whose own content no trailer tells', () => {
-      git(h.tree, ['checkout', '-q', '-b', 'peer', read]);
+    told('a merge, though every commit it brings names a new item', () => {
+      git(h.tree, ['checkout', '-q', '-b', 'peer']);
       h.commit('docs/c.md', 'a peer\n', 'a-five');
       git(h.tree, ['checkout', '-q', `inferno-intent/${INTENT_TREE}`]);
-      git(h.tree, ['merge', '-q', '--no-edit', 'peer']);
+      git(h.tree, ['merge', '-q', '--no-ff', '--no-edit', 'peer']);
       git(h.tree, ['branch', '-q', '-D', 'peer']);
       return git(h.tree, ['rev-parse', 'HEAD']);
     });
