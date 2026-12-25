@@ -15,6 +15,7 @@ const lib = require('./run-lib.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { owedProposals } = require('./run-mutant-coverage.cjs');
 const { previousEntries } = require('./run-mutant-runs.cjs');
+const { proofTree } = require('./run-state-dir.cjs');
 
 /** An entry still to run: a proposal that never ran, or one whose test stayed green. */
 const due = (entry) => Boolean(entry) && entry.find !== undefined && (entry.caught === undefined || entry.caught === 'no');
@@ -25,6 +26,20 @@ function writtenMutants(tree, rel) {
   return doc && Array.isArray(doc.mutants) ? doc.mutants : [];
 }
 
+/** The entries of a review file and the pins beside them, as its reviewer wrote them and as the last record left them. */
+function entriesOf(tree, rel) {
+  const doc = lib.parseYaml(fs.readFileSync(path.join(tree, rel), 'utf8'));
+  const listed = (key) => (doc && Array.isArray(doc[key]) ? doc[key] : []);
+  return [...listed('mutants'), ...listed('pins'), ...previousEntries(tree, rel)].filter((entry) => entry && typeof entry.file === 'string');
+}
+
+/**
+ * Whether an item's record runs anything in the tree its commit is proven in (run-record-tree.cjs): an entry its
+ * reviewer wrote, one still to run, or a check a carried catch rests on (run-mutant-checks.cjs).
+ */
+const runsAny = (tree, rel) => writtenMutants(tree, rel).length > 0 ||
+  previousEntries(tree, rel).some((entry) => due(entry) || (entry.check === 'true' && entry.caught === 'yes'));
+
 const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
 
 function mutantsDue(tree, options) {
@@ -32,7 +47,8 @@ function mutantsDue(tree, options) {
     if (options.item) {
       const intent = lib.readLedger(tree).intents.find((entry) => (!options.intent || entry.id === options.intent) && entry.items.some((item) => item.id === options.item));
       const rel = intent && reviewPath(intent.id, options.item);
-      return Boolean(rel) && isPending(tree, rel) && [...writtenMutants(tree, rel), ...previousEntries(tree, rel)].some(due);
+      if (!rel || !isPending(tree, rel)) return false;
+      return proofTree(tree) !== tree ? runsAny(tree, rel) : [...writtenMutants(tree, rel), ...previousEntries(tree, rel)].some(due);
     }
     // Required here, not at the top: run-intent-owed loads run-intents, which loads run-frontier and run-review.
     const owed = require('./run-intent-owed.cjs');
@@ -47,4 +63,4 @@ function mutantsDue(tree, options) {
   }
 }
 
-module.exports = { mutantsDue };
+module.exports = { entriesOf, mutantsDue, runsAny };

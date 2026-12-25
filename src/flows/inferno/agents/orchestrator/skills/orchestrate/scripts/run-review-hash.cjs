@@ -194,13 +194,12 @@ function scopeOf(tree, context) {
 /**
  * The walk behind a hash that no longer holds: from the review commit along HEAD's first-parent
  * line, every commit that changed a listed file must leave the review standing. The record must
- * bind the review commit's files, and the listed files must be committed.
+ * bind the review commit's files.
  */
 function standsSince(tree, context) {
   const { item, files } = context;
   const from = commitOf(tree, item.review_commit);
   if (!from || !isAncestor(tree, from, 'HEAD') || filesHashAt(tree, from, files) !== item.review_hash) return false;
-  if (lib.gitLines(tree, ['--literal-pathspecs', 'status', '--porcelain', '--', ...files]).length > 0) return false;
   return foreignSince(tree, context, from, files);
 }
 
@@ -226,18 +225,19 @@ function foreignSince(tree, context, from, files) {
 }
 
 /**
- * Whether the item's recorded review binds the files it lists as they stand. `context` holds
+ * Whether the item's recorded review binds the files it lists as HEAD holds them: the commit is what lands,
+ * and an edit nobody committed yet, as another builder's of a file it lists, is none of it. `context` holds
  * the intent and the item as the ledger reads them, the files the review lists, and the host
  * config, or `configFile` to read it from when the walk needs it.
  */
 function itemReviewCurrent(tree, context) {
   const { item, files } = context;
   if (!item.review_hash) return false;
-  if (filesHash(tree, files) === item.review_hash || standsSince(tree, context)) return true;
+  if (filesHash(tree, files, 'HEAD') === item.review_hash || standsSince(tree, context)) return true;
   // The released flow hashed no rule file (lib.inLedger), so its review holds while the rule files it lists are as it read them.
   const rules = files.filter(lib.inStandards);
   const from = rules.length > 0 && commitOf(tree, item.review_commit);
-  return Boolean(from) && filesHash(tree, rules) === filesHashAt(tree, from, rules) &&
+  return Boolean(from) && filesHash(tree, rules, 'HEAD') === filesHashAt(tree, from, rules) &&
     itemReviewCurrent(tree, { ...context, files: files.filter((file) => !lib.inStandards(file)) });
 }
 

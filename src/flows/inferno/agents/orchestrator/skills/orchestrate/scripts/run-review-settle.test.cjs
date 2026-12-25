@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { INTENT_TREE, git, intentReviewed, nextReviewer, repo, run, worktree, write } = require("./review-fixture.cjs");
+const { CONFIG, INTENT_TREE, READY, git, intentReviewed, nextReviewer, repo, run, worktree, write } = require("./review-fixture.cjs");
 const { loggedPast } = require("./run-attribution-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 const { CAUGHT_ONE, INTENT_REVIEW, itemReview, mutantRepo } = require("./run-review-mutants-fixture.cjs");
@@ -113,6 +113,20 @@ test("a minor-only fix settles when the correction stays inside the listed files
   assert.equal(again.code, 0, again.out + again.err);
   assert.match(again.out, /^review a-one settled for the current files \(settled at [0-9a-f]{7}\)$/m);
   assert.equal(git(host.tree, ["log", "-1", "--format=%s"]), "specsmd(alpha): review a-one settled");
+});
+
+test("a settled review binds the files it lists as the commit holds them, not another builder's edit of one", () => {
+  const host = minorReviewed({ intentTree: true, config: `${CONFIG}${READY}`, body: MINOR.replace("src/a.test.ts]", "src/a.test.ts, src/b.ts]") });
+  corrected(host, NAMED);
+  write(host.tree, "src/b.ts", "export const b = 0; // half made\n");
+
+  const settled = host.review();
+
+  assert.equal(settled.code, 0, settled.out + settled.err);
+  assert.match(settled.out, /^review a-one settled at /m);
+  git(host.tree, ["checkout", "-q", "--", "src/b.ts"]);
+  const again = host.at(["review", "--item", "a-one"]);
+  assert.equal(again.code, 0, again.out + again.err);
 });
 
 test("one touched file of the item outside the listed ones owes a delta review", () => {

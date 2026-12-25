@@ -13,9 +13,9 @@
  * without a result did not finish: the wait says so, puts back what it left, and prints the call
  * that starts it again. The record called in the foreground is untouched.
  *
- * The batch changes the tree's files in place, and a caller blocked on the record started nothing
- * beside it. A caller of a job does, so while a record job runs it keeps out of its tree every
- * call that would race it. A second record would meet the batch's journal and leave its own mutants
+ * The batch changes files in place in the tree it runs in, for an item's record on a linked worktree the
+ * one beside it (run-record-tree.cjs), and a caller blocked on the record started nothing beside it. A
+ * caller of a job does, so while a record job runs it keeps out of that tree every call that would race it. A second record would meet the batch's journal and leave its own mutants
  * owed, so the job of another item waits for its turn in the tree (run-record-turn.cjs), and any
  * other second record is refused. verify-item and integrate run checks that may read a
  * planted mutant, and integrate's own guard sees a batch only while its journal is open. The gate
@@ -41,6 +41,8 @@ const { mutantsDue } = require('./run-review-due.cjs');
 const { greenNow } = require('./run-green.cjs');
 const { closeLeft } = require('./run-check-session.cjs');
 const { waitTurn } = require('./run-record-turn.cjs');
+const { proofTree } = require('./run-state-dir.cjs');
+const { ensure } = require('./run-proof-tree.cjs');
 
 const { RunError } = lib;
 
@@ -59,9 +61,14 @@ function recordPaths(tree, id) {
 
 /** run.cjs refuses each call a step running in its tree keeps out, before the call starts; a --wait only waits, and a step's own job refuses in its result. */
 function keepOut(command, options) {
-  if (busy.keepsOut('record', command) && !options.wait && !options.job) busy.refuseRacing(treeOf(options));
+  if (busy.keepsOut('record', command) && !options.wait && !options.job) {
+    (command === 'verify-item' ? busy.refuseRacingHere : busy.refuseRacing)(treeOf(options));
+  }
   if (command === 'mutate') busy.refuseBusy(treeOf(options), 'mutate');
 }
+
+/** The tree the record of item `id` plants in: the one its commit is proven in, and for the intent review, which every item has landed for, `tree` itself. */
+const plantsIn = (tree, id) => (id ? proofTree(tree) : tree);
 
 const foreground = (options) => (options.item ? review(options) : reviewIntent(options));
 
@@ -70,18 +77,21 @@ function start(options) {
   const tree = treeOf(options);
   const id = options.item;
   const paths = recordPaths(tree, id);
+  const at = plantsIn(tree, id);
+  const made = at === tree ? [] : ensure(tree, lib.readConfig(tree, options.config));
   // Only an item's record starts beside others, and all of them are of other items (`refuseRacing`).
-  const ahead = busy.records(tree).map(({ items: [item] }) => ({ item }));
-  const behind = ahead.length > 0 ? [`it runs after ${busy.recordsNamed(ahead)}, in the same host session when only the ledger moves meanwhile`] : [];
+  const ahead = busy.records(at).map(({ items: [item] }) => ({ item }));
+  const kept = at === tree ? 'only the ledger moves meanwhile' : 'no commit changes what it reads meanwhile';
+  const behind = ahead.length > 0 ? [`it runs after ${busy.recordsNamed(ahead)}, in the same host session when ${kept}`] : [];
   const carried = CARRIED.flatMap((flag) => {
     const value = options[flag.slice(2).replace(/-/g, '_')];
     return value ? [flag, value] : [];
   });
-  const job = jobs.detach(tree, ['review', ...carried, '--job'], paths, { item: id, quality: Boolean(options.quality_reviewer) });
+  const job = jobs.detach(tree, ['review', ...carried, '--job'], paths, { item: id, quality: Boolean(options.quality_reviewer), ...(at === tree ? {} : { at }) });
   return {
     exit: 0,
     payload: job,
-    out: [`record of ${named(id)} started pid ${job.pid}`, ...behind, `log ${paths.log}`, `result ${paths.result}`, `wait with: ${recordWaitCall(tree, id)}`],
+    out: [...made, `record of ${named(id)} started pid ${job.pid}`, ...behind, `log ${paths.log}`, `result ${paths.result}`, `wait with: ${recordWaitCall(tree, id)}`],
   };
 }
 
@@ -91,7 +101,7 @@ const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)],
 /** The record as the call runs it once its turn came, or its refusal. */
 async function inTurn(tree, options) {
   try {
-    waitTurn(tree);
+    waitTurn(plantsIn(tree, options.item));
     busy.refuseRacing(tree);
     const { exit, payload, out, whole } = await foreground(options);
     return { exit, payload, out, whole };
@@ -126,7 +136,9 @@ function ended(tree, job) {
   if (record && record.refused) throw new RunError(record.refused.message, record.refused.code, record.refused.exit);
   if (record) return { exit: record.exit, payload: record.payload, out: record.out, whole: record.whole };
   // A job killed outright left its mutant and its session to the next step that reads the tree: this is that step.
-  const restored = recoverInterrupted(tree);
+  // The tree beside is another step's by now when one runs there, and that step put it back.
+  const beside = job.at && fs.existsSync(job.at) && busy.running(job.at).length === 0 ? recoverInterrupted(job.at) : [];
+  const restored = [...recoverInterrupted(tree), ...beside];
   return {
     exit: 2,
     payload: { ok: false, item: job.item, died: true },
@@ -149,7 +161,7 @@ function wait(options) {
   while (jobs.alive(job)) {
     if (Date.now() >= deadline) {
       const elapsed = Math.round((Date.now() - Date.parse(job.started)) / 60000);
-      const { ahead = [] } = busy.records(tree).find((entry) => entry.pid === job.pid) || {};
+      const { ahead = [] } = busy.records(plantsIn(tree, id)).find((entry) => entry.pid === job.pid) || {};
       return {
         exit: 4,
         payload: { running: true, ...job, elapsed_minutes: elapsed, ...(ahead.length > 0 ? { waits_for: ahead.map((one) => one.item) } : {}) },

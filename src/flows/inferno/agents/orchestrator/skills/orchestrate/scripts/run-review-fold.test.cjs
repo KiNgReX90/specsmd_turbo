@@ -7,7 +7,7 @@ const { execFileSync, spawnSync } = require("node:child_process");
 const lib = require("./run-lib.cjs");
 const proofs = require("./run-proofs.cjs");
 const { itemReviewCurrent } = require("./run-review-hash.cjs");
-const { CONFIG, git, intentReviewed, nextReviewer, repo, reviewed, run, worktree, write } = require("./review-fixture.cjs");
+const { CONFIG, READY, git, intentReviewed, nextReviewer, repo, reviewed, run, worktree, write } = require("./review-fixture.cjs");
 
 // A review binds the files it lists. A fold of the base used to re-owe the review of every item
 // that lists a file the fold touched, and every item lists the shared case registry whole, so one
@@ -57,8 +57,8 @@ function named(tree, id, cases) {
  * An intent worktree cut from main, where a-one names TC-001 and a-two names TC-002, and a-one
  * has changed line 5 of its source and filled its case block. Nothing names TC-009.
  */
-function built() {
-  const fixture = repo({ config: CASED, editable: LISTED, files: { "src/a.ts": source(), [REGISTRY]: CASES } });
+function built({ config = CASED } = {}) {
+  const fixture = repo({ config, editable: LISTED, files: { "src/a.ts": source(), [REGISTRY]: CASES } });
   commit(fixture.root, { ...named(fixture.root, "a-one", "TC-001"), ...named(fixture.root, "a-two", "TC-002") }, "name the cases");
   const tree = worktree(fixture);
   commit(tree, {
@@ -101,10 +101,10 @@ function owed(fixture, tree) {
 }
 
 /** The check itself, in this process, for a state no caller of it lets through. */
-function standing(tree) {
+function standing(tree, files = LISTED) {
   const intent = lib.readLedger(tree).intents.find((entry) => entry.id === "alpha");
   const item = intent.items.find((entry) => entry.id === "a-one");
-  return itemReviewCurrent(tree, { intent, item, files: LISTED, config: lib.readConfig(tree) });
+  return itemReviewCurrent(tree, { intent, item, files, config: lib.readConfig(tree) });
 }
 
 /** Record a clean review of a-one by hand: the ledger line and the recorded file, under `hash` and `at`. */
@@ -274,16 +274,30 @@ test("a record whose hash does not bind the review commit's files re-owes the re
   owed(fixture, tree);
 });
 
-// review and integrate both refuse an uncommitted change to a listed file before they ask, so
-// only a caller of the check itself meets this state.
-test("an uncommitted change to a listed file after a fold that would stand leaves the review unbound", () => {
-  const { fixture, tree } = built();
-  reviewed(run, fixture, tree, ["a-one"], LISTED);
+// The review binds commits and its landing proves one, so a next builder's edit of a file it lists takes nothing from it.
+test("an uncommitted change to a listed file leaves the review standing, after a fold that would stand and at the landing", () => {
+  const { fixture, tree } = built({ config: `${CASED}${READY}` });
+  reviewed(run, fixture, tree, ["a-one"], [...LISTED, "src/b.ts"]);
   onMain(fixture, { "src/a.ts": source({ 1: "export const a = 10;" }) });
   assert.ok(fold(tree));
-  assert.equal(standing(tree), true, "the fold alone leaves the review standing");
+  write(tree, "src/b.ts", "export const b = 0; // half made\n");
+  const listed = [...LISTED, "src/b.ts"];
+  assert.equal(standing(tree, listed), true);
+  current(fixture, tree);
+  lands(fixture, tree);
+  assert.equal(git(tree, ["status", "--porcelain"]), "M src/b.ts");
 
-  write(tree, "src/a.ts", source({ 1: "export const a = 10;", 3: "export const c = 30;", 5: "export const e = 50;" }));
+  commit(tree, { "src/b.ts": "export const b = 0; // committed\n" }, "a-two");
+  assert.equal(standing(tree, listed), false, "the commit of it is what the review never read");
+});
+
+test("an uncommitted edit that puts the reviewed bytes back over a commit no reviewer read leaves the review owed: the commit lands", () => {
+  const { fixture, tree } = built({ config: `${CASED}${READY}` });
+  const before = read(tree, "src/a.ts");
+  reviewed(run, fixture, tree, ["a-one"], LISTED);
+  assert.equal(standing(tree), true);
+  commit(tree, { "src/a.ts": source({ 5: "export const e = 51;" }) }, "a-one again");
+  write(tree, "src/a.ts", before);
   assert.equal(standing(tree), false);
 });
 

@@ -32,7 +32,7 @@ const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const { proofTree, sameTree } = require('./run-state-dir.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
-const { refuseRacing } = require('./run-busy.cjs');
+const { refuseRacing, refuseRacingHere } = require('./run-busy.cjs');
 const { TransitionError } = require('./state-transition.cjs');
 const { integrateStartCall, integrateWaitCall, verifyItemStartCall, verifyItemWaitCall } = require('./run-call.cjs');
 
@@ -109,9 +109,9 @@ async function start(step, ids, options, foreground) {
 const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)], record: record.refused || record });
 
 /** The job's own run: the step's result or its refusal as one JSON line on its stdout. A crash prints none, and its log says why. */
-async function asJob(options, foreground) {
+async function asJob(step, options, foreground) {
   try {
-    refuseRacing(treeOf(options));
+    (step === 'verify-item' ? refuseRacingHere : refuseRacing)(treeOf(options));
     const { exit, payload, out } = await foreground(options);
     return jobResult({ exit, payload, out });
   } catch (error) {
@@ -171,7 +171,7 @@ function wait(step, ids, options) {
 function stepCall(step, args, options, foreground) {
   const ids = [...new Set([...listOf(options.items), ...(step === 'integrate' ? listOf(options.item) : options.items ? [] : args.slice(0, 1))])];
   if (options.detach && options.wait) throw new RunError(`${step} takes --detach or --wait, not both`, 'BAD_ARGS', 1);
-  if (options.job) return asJob(options, foreground);
+  if (options.job) return asJob(step, options, foreground);
   if (options.wait) return wait(step, ids, options);
   refuseRunning(treeOf(options), step, ids);
   if (options.detach) return start(step, ids, options, foreground);

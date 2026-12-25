@@ -52,7 +52,7 @@ function refuseSpelled(tree, dir, commands) {
   const stray = commands.find((command) => typeof command === 'string' && forms.some((form) => spelled(form).test(command)));
   if (stray === undefined) return;
   throw new RunError(`this step runs in ${dir}, and "${stray}" names ${tree} by its path, so it would check that tree and file its green for another: ` +
-    'write . in place of that path in the config, then run the step again', 'TREE_PATH');
+    'write . in place of that path where the command stands, then run the step again', 'TREE_PATH');
 }
 
 /** Make the tree at `dir` on `head`, or find the one there whose note says it is this tree's. Returns whether it was made now. */

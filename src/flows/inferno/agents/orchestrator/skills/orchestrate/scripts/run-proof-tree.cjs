@@ -11,7 +11,7 @@
  * The first step that needs the tree makes it and says so, a run that was in flight before there were such
  * trees included, and each one after it finds it at the same path, installed and warm. It stands at one
  * commit at a time, so a step marks it before it moves it and waits for the one that works there
- * (`refuseStanding`, run-busy.cjs). Ship and teardown remove it.
+ * (`refuseStanding`, run-busy.cjs). A mutant a killed record left there is put back first. Ship and teardown remove it.
  *
  * The primary checkout has none, nor has a host without a `worktree.bootstrap` list (`proofTree`,
  * run-state-dir.cjs): there each step works in place, as it did.
@@ -19,8 +19,10 @@
 
 const fs = require('fs');
 
+const lib = require('./run-lib.cjs');
 const busy = require('./run-busy.cjs');
 const { proofTree } = require('./run-state-dir.cjs');
+const { recoverInterrupted } = require('./run-mutate.cjs');
 const { bootstrapSide, copyConfig, make, move, refuseSpelled } = require('./run-side-tree.cjs');
 
 /** Whether the commits of `tree` are proven in a tree of their own. */
@@ -42,9 +44,15 @@ function stand(tree, step, { head, selected, config, items = [] }) {
   busy.begin(dir, step, { items });
   // Once more behind the mark: of two steps that looked at the same moment each sees the other here.
   busy.refuseStanding(dir);
-  const out = made ? [madeLine(dir, config)] : [];
+  const out = made ? [madeLine(dir, config)] : recoverInterrupted(dir);
   if (!made) move(dir, head);
   return { dir, selected: copyConfig(tree, dir, selected), out };
+}
+
+/** Make the proof tree of `tree` when it is not there yet, for a job that is about to be filed as working in it. Returns the line that says so. */
+function ensure(tree, config) {
+  const dir = proofTree(tree);
+  return make(tree, dir, lib.git(tree, ['rev-parse', 'HEAD'])) ? [madeLine(dir, config)] : [];
 }
 
 /** Refuse each of `commands` that names the intent tree's own path, before any of them runs. */
@@ -59,4 +67,4 @@ function leave(tree, step) {
   if (dir !== tree && fs.existsSync(dir)) busy.end(dir, step);
 }
 
-module.exports = { apart, install: bootstrapSide, leave, refusePaths, stand };
+module.exports = { apart, ensure, install: bootstrapSide, leave, refusePaths, stand };

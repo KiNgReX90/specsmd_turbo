@@ -330,7 +330,7 @@ test('a command that names the intent tree by its path is refused before the tre
     const refused = early(f);
     assert.equal(refused.code, 2, refused.out + refused.err);
     assert.ok(refused.err.includes(`ERROR [TREE_PATH] this step runs in ${f.lanes}, and "${command}" names ${f.tree} by its path`), refused.err);
-    assert.match(refused.err, /write \. in place of that path in the config, then run the step again/);
+    assert.match(refused.err, /write \. in place of that path where the command stands, then run the step again/);
     assert.ok(!fs.existsSync(f.lanes));
   }
   write(f.tree, '.specs-inferno/config.yaml', config({ smoke: '0' }).replace('node lane.cjs smoke 0', `cd ${f.tree} && node lane.cjs smoke 0`));
