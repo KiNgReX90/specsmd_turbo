@@ -5,8 +5,8 @@
  * an item with a builder line or a review is never ready. It is
  *
  *   dispatched   its current dispatch is not accepted: its builder runs, or has to be sent again
- *                on a resume. A builder line with no record in this tree's cache, as after a move,
- *                reads the same while no review of the item exists;
+ *                on a resume, by the dispatch-log the line prints. A builder line with no record in
+ *                this tree's cache, as after a move, reads the same while no review of the item exists;
  *   built        its dispatch is accepted, and it owes its verify-item and commit, its review
  *                record or its integrate; or its review says fix, and the ladder's line names who
  *                takes it.
@@ -26,6 +26,7 @@ const { reviewPath } = require('./run-review-file.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { builderLines } = require('./run-manifest-paths.cjs');
 const { reviewLands } = require('./state-review.cjs');
+const { itemDispatchCall } = require('./run-call.cjs');
 
 const VERIFY = 'verify-item and commit';
 const RECORD = 'review record';
@@ -58,21 +59,27 @@ function owes(tree, ledger, intentId, item, { config, configFile }) {
   return proof && proof.passed === true && proofAtHead(tree, intentId, item.id, config).state === 'current' ? RECORD : VERIFY;
 }
 
+/** The end of a dispatched line, the way out of a dispatch whose builder is gone: the dispatch-log of its items `ids`, for the builder the item's log line `last` names. */
+const sendAgain = (tree, intentId, ids, last) =>
+  `; when no builder runs on it, send it again: ${itemDispatchCall(tree, intentId, ids, last ? last[3] : '<tier>', last ? last[4] : '<agent>')}`;
+
 /**
  * The stage of one started item: `state`, the `lines` frontier prints, and its `detail` for --json, the `dispatch_id` or what it `owes`.
  * `records` are the tree's current dispatch records of the intent and `lines` its builder log lines.
  */
 function stageOf(tree, ledger, intentId, item, { inGit, records, lines, ...host }) {
   const record = records.find((entry) => itemsOf(entry).includes(item.id));
+  const [last] = lines.filter((fields) => fields[2] === item.id).slice(-1);
   if (record && record.phase !== 'accepted') {
-    return { state: 'dispatched', detail: { dispatch_id: record.dispatchId }, lines: [`dispatched ${item.id}: its dispatch ${record.dispatchId} is not accepted`] };
+    const way = sendAgain(tree, intentId, itemsOf(record), last);
+    return { state: 'dispatched', detail: { dispatch_id: record.dispatchId }, lines: [`dispatched ${item.id}: its dispatch ${record.dispatchId} is not accepted${way}`] };
   }
   if (item.review === 'fix') return { state: 'built', detail: { owes: 'correction' }, lines: nextLines(tree, intentId, item, host.config) };
   if (inGit && !record && !reviewed(tree, intentId, item)) {
-    const [last] = lines.filter((fields) => fields[2] === item.id).slice(-1);
     // A line the runner before signed records wrote ends before the dispatch id: its moment names it.
     const id = last[6] || last[0];
-    return { state: 'dispatched', detail: { dispatch_id: id }, lines: [`dispatched ${item.id}: its dispatch ${id} is not accepted, and this tree holds no record of it`] };
+    const way = sendAgain(tree, intentId, last[5] ? last[5].split(',') : [item.id], last);
+    return { state: 'dispatched', detail: { dispatch_id: id }, lines: [`dispatched ${item.id}: its dispatch ${id} is not accepted, and this tree holds no record of it${way}`] };
   }
   const owed = inGit ? owes(tree, ledger, intentId, item, host) : reviewLands(item.review) ? INTEGRATE : RECORD;
   return { state: 'built', detail: { owes: owed }, lines: [`built ${item.id} owes its ${owed}`] };

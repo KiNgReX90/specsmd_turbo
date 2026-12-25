@@ -329,6 +329,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
     ],
     itemDispatchCall: [
       [["/w", "beta", "b-one", "strong", "deep"], `run.cjs dispatch-log beta --item b-one --tier strong --agent deep --tree /w --config ${CODEX}`],
+      [["/w", "beta", ["b-one", "b-two"], "strong", "deep"], `run.cjs dispatch-log beta --items b-one,b-two --tier strong --agent deep --tree /w --config ${CODEX}`],
     ],
     shellPath: [
       [["src/a.ts"], "src/a.ts"],

@@ -203,9 +203,9 @@ function chainDispatchCall(tree, intent, ids, builder = true) {
     flag('config', called.config);
 }
 
-/** The dispatch-log of item `id` for the builder `agent` of `tier`, for a site that knows them; of the intent the site names, as above. */
+/** The dispatch-log of item `id`, or of the chain a list of ids is, for the builder `agent` of `tier`, for a site that knows them; of the intent the site names, as above. */
 const itemDispatchCall = (tree, intent, id, tier, agent) =>
-  `${RUNNER} dispatch-log ${intent} --item ${id} --tier ${tier} --agent ${agent} --tree ${tree}${flag('config', called.config)}`;
+  `${RUNNER} dispatch-log ${intent} ${landNames([].concat(id)).join(' ')} --tier ${tier} --agent ${agent} --tree ${tree}${flag('config', called.config)}`;
 
 /** The real-app check over a review's range, read from the item's own paths when one is named. */
 const realAppCall = (tree, range, id = null) => runCall('real-app', tree, null, ['--range', range, ...(id ? ['--item', id] : [])]);
