@@ -86,24 +86,51 @@ test("a command that prints no file names, or lists for another command to read,
     "git grep -l balance -- src | wc -l", "git grep -l balance -- src | xargs sed -n 1p", "test -z \"$(git grep -l balance -- src)\"", "! git grep -l balance -- src",
     "git grep -n -C 3 --color balance", "git grep -n 'read -l balance' -- src", "git grep -n -e -l -- src", "git grep -n -elabel -- src", "grep -r --include -l balance src", "git grep balance -- -l", "npm run cards -- -l",
     "cd app && git grep -l balance", "git -C app grep -l balance", "git grep -l balance 1a2b3c4 -- src", "git grep -l balance 1a2b3c4d5e",
-  ].map((command) => `\`${command}\` holds, and \`src/cards.ts\` shows it`));
+  ].map((command) => `\`${command}\` prints \`src/cards.ts\` and no other`));
 });
 
 test("a path that stands inside the command alone is no printed file", () => {
   cleanEach(["`git grep -lE 'balance|card' -- src/cards.ts` exits 0", "`grep -c balance src/cards.ts` shows 3"]);
 });
 
-test("a claim that the command prints nothing makes no list of the paths behind it, and an exception to it does", () => {
-  const claims = (...said) => said.map((claim) => `${LISTS} ${claim} \`src/cards.ts\``);
-  cleanEach(claims("prints nothing, now in", "shows no file, as", "is empty beside", "no longer prints", "does not list", "exits 1, so", "must print nothing of", "prints nothing outside"));
-  findsEach(claims("prints nothing but", "shows no files other than", "lists no file except", "prints six files, nothing else, no screen among them:", "prints"));
+const claims = (...said) => said.map((claim) => `${LISTS} ${claim} \`src/cards.ts\``);
+
+test("a criterion that says the command finds nothing, in whatever words, claims no printed file", () => {
+  cleanEach([
+    ...claims("prints nothing, now in", "shows no file, as", "is empty beside", "no longer prints", "does not list", "exits 1, shows", "must print nothing of", "prints nothing outside",
+      "matches nothing in", "matches no line of", "has no hit in", "comes back empty for", "counts 0 in", "shows 0 in", "prints zero lines of", "prints no", "finds none in", "doesn't print",
+      "prints every file but", "prints each file except", "prints the same files without", "prints the new page instead of",
+      "prints other files rather than", "prints a list unlike", "prints the files outside", "prints an empty list for", "prints neither", "prints a list that doesn't hold"),
+    `${LISTS} prints nothing, \`src/cards.ts\` included`,
+    "`grep -c balance src/store.ts src/cards.ts` prints `src/store.ts:0` and `src/cards.ts:0`",
+    `${LISTS}, run over \`src/store.ts\` and \`src/cards.ts\`, prints nothing`,
+  ]);
+});
+
+test("a path is printed only behind a verb of printing that is the command's own, in the command's own sentence", () => {
+  cleanEach([
+    ...claims("exits 0 for", "is run by", "is green over", "exits 0 and the names in", "exits 0 and the page shows", "exits 0. The page, too, shows", "prints six files. The page reads", "exits 0; it shows", "on the tree exits 0 and the page shows", "exits 0, the names stand in", "stays as it is: see"),
+    `${LISTS}, run over \`src/cards.ts\`, prints \`src/store.ts\``,
+    `${LISTS} runs \`npm run cards, prints\` for \`src/cards.ts\``,
+    `${LISTS} shows that \`src/cards.ts\` no longer holds it`,
+    `${LISTS} prints \`src/store.ts\`, and \`src/cards.ts\` is clean`,
+  ]);
+  findsEach([
+    ...claims("prints", "must print", "exits 0 and prints", "in the item's tree prints", ", run on the tree, lists", "is", "prints two files. They are", "runs, and the files of its list are", "prints these six files and no other:", "prints these six files and no other (",
+      "prints nothing but", "shows no files other than", "lists no file except", "prints one file, nothing else:"),
+    ...["shows", "names", "finds", "returns", "gives", "reports", "outputs", "yields"].map((verb) => `${LISTS} ${verb} \`src/cards.ts\``),
+    `${LISTS}: \`src/cards.ts\``,
+    `${LISTS}, run over \`src/store.ts\`, prints \`src/cards.ts\``,
+    `\`git grep -l card\` and ${LISTS} both print \`src/cards.ts\``,
+  ]);
 });
 
 test("a path behind the end of the list, or the test that proves it, is no printed file", () => {
   const behind = (...rest) => rest.map((text) => `${LISTS} prints the files that hold it. They are \`src/store.ts\`${text}`);
   cleanEach(behind(
-    " and no other (`test/cards.test.ts` :: holds the list)", " and no other (e.g. `src/cards.ts`)",
-    ...["such as", "for example", "for instance,", "like", "unlike", "instead of", "rather than", "not", "not in", "no longer"].map((words) => ` and no other, ${words} \`src/cards.ts\``),
+    " (`test/cards.test.ts` :: holds the list)", " and no other (e.g. `src/cards.ts`)",
+    ...["such as", "for example", "for instance,", "like", "unlike", "instead of", "rather than"].map((words) => `, ${words} \`src/cards.ts\``),
+    ...["not", "not in", "no longer", "never", "without", "except", "but not", "no"].map((word) => ` alone, ${word} \`src/cards.ts\``), " and no other (`test/cards.test.ts` pins it)",
     ". `src/cards.ts` holds the new one", ". The page `CardPage` reads `src/cards.ts`", "; the page reads `src/cards.ts`", " and `npm run lint` is green on `src/cards.ts`",
     " and `prettier --check` is green on `src/cards.ts`",
   ));
@@ -115,7 +142,7 @@ test("a list is read behind whatever span it follows, each file once, with its c
     `\`balance\` stands in one file, by ${LISTS}: \`src/cards.ts\`, and \`src/cards.ts\` alone`,
     `${LISTS} prints nothing, and \`git grep -l card -- src\` prints \`src/cards.ts\``,
     `${LISTS}, run after \`npm run build\`, prints \`src/cards.ts\``,
-    "`git grep -c balance` prints `src/cards.ts:3`",
+    "`git grep -c balance` prints `src/cards.ts:3` and `test/cards.test.ts:0`", "`git grep -c balance` prints `src/cards.ts:10`",
     "`grep -rl balance .` prints `./src/cards.ts`",
   ]);
 });

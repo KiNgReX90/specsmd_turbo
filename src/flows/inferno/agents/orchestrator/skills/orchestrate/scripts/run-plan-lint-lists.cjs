@@ -10,10 +10,12 @@
  *   - the command prints the names of files: a `grep -l` or `-c`, `git grep` or not, that is the last
  *     of its pipe. A count that prints a number alone, a quiet or negated grep, one whose output another
  *     command reads, one in another folder and one over a named commit list no file of the tree;
- *   - a path is printed when it stands in a code span of its own behind that command, up to the end of
- *     the list: a new sentence, an example, a `not`, or the next command. The test a criterion names as
- *     `<path>` :: <case> is no printed file, and a claim that the command prints nothing prints none.
- * A path in the list's own sentence that is named for another reason reads as printed.
+ *   - the criterion claims the path as printed: it stands in a code span of its own behind a verb of
+ *     printing that is the command's (`claimsPrint`), up to the end of the list: a new sentence, the next
+ *     command, or a word that denies the path or sets it apart. A count of 0, the test a criterion names
+ *     as `<path>` :: <case>, and a path the sentence says something else of, are no printed files.
+ * A claim it does not know is let through: a missed one costs an amend at the intent review, a false one
+ * stops a run. A path in the list's own sentence that is named for another reason reads as printed.
  */
 
 const fs = require('fs');
@@ -77,18 +79,33 @@ function listsFiles(span) {
   return parts.some(({ text, sign }) => sign !== '|' && !/^\s*!/.test(text) && printsNames((commandsOf(text) || []).pop() || []));
 }
 
-/** What a criterion says of a command that prints nothing, and no exception behind it. */
-const NOTHING = new RegExp('\\b(?:is|(?:print|show|list|find|name|give|return|report|output|yield|stay)s?)\\s+' +
-  '(?:nothing|none|empty|0|zero|no\\s+(?:file|line|path|match|hit|output|result)(?:e?s)?)\\b(?!\\s+(?:else|other|but|except|besides|beyond|apart|save|more)\\b)|' +
-  '\\b(?:not|never|no longer)\\s+(?:print|show|list|find|name|give|return|report)|\\bexits\\s+1\\b', 'i');
-/** What ends a list between two of its spans: a new sentence, or a word that sets the next path apart. */
-const ENDS = /\.(?:\s|$)|;\s+(?!(?:and|or)\b)\w|\b(?:such as|for example|for instance|(?:un)?like|instead of|rather than|(?:not|no longer)(?: in)?)\W*$/i;
+/** A verb of printing whose subject is the command: at the start, behind a comma, an `and` or a `must`, or behind where it ran. */
+const PRINTS = new RegExp('(?:^\\s*(?:(?:in|on|over|at|from|after|under)\\b(?:(?!\\band\\b)[^,;:])*\\s)?|[,)]\\s*|\\b(?:and|must|should|will|to|still|now|then|only|both|also|it|which)\\s+)' +
+  '(?:(?:print|list|show|name|find|return|give|report|yield)s?|outputs)\\b|(?:\\b(?:is|are)\\b|:)\\W*$', 'i');
+/** Any word of absence or denial, but for the 0 a command exits with. */
+const DENIES = /\b(?:no|not|never|nothing|none|neither|without|except|but|instead|rather|unlike|outside|empty|zero|exits [1-9])\b|n't\b|(?<!\bexits? )\b0\b/i;
+/** The words that close a list, "and no other", or open it with an exception, "nothing but": they deny none of its paths. */
+const CLOSES = /\b(?:no|nothing|none)(?:\s+\w+)?\s+(?:others?|else|but|except)\b/gi;
+/** What ends a sentence, and the words that go on with its list in the next one. */
+const BREAKS = /\.(?:\s|$)|;\s+(?!(?:and|or)\b)\w/;
+const GOES_ON = /\.(?=\s+(?:they|these)\s+are\b)/gi;
+const EXAMPLE = /\b(?:such as|for example|for instance|like)\b/i;
+/** What stands behind a path that is a test's, or of which the sentence says something of its own. */
+const OTHERWISE = /^\s*::|^\s+(?:is|has|holds|reads|stays|does|no|not|never)\b/;
+
+/** Whether the text between a command and a path says for certain that the command prints the path. */
+function claimsPrint(between) {
+  const said = between.replace(/(`+)(.+?)\1/g, '``').replace(GOES_ON, '').replace(CLOSES, '');
+  return PRINTS.test(said) && !DENIES.test(said) && !BREAKS.test(said);
+}
+
 /** A code span that is a command of its own: an everyday program opens it, or it holds an option. */
 const COMMAND = /^(?:git|grep|npm|npx|node|test)\s|\s--?\w/;
 const PATH = /^[\w@.()[\]$+-]+(?:\/[\w@.()[\]$+-]+)+\.\w+$/;
 
-/** The file a code span names, or null: a path with a type, or any file the tree holds. */
+/** The file a code span names, or null: a path with a type, or any file the tree holds. One with a count of 0 names none. */
 function fileOf(tree, span) {
+  if (/:0$/.test(span)) return null;
   const file = path.posix.normalize(span.replace(/:\d+$/, ''));
   if (/\[[^\]]*$/.test(file)) return null;
   const at = path.join(tree, file);
@@ -104,10 +121,10 @@ function printedFiles(tree, criterion) {
     let begun = false;
     for (let i = at + 1; i < spans.length; i += 1) {
       const span = spans[i];
-      if (begun && (COMMAND.test(span.text) || ENDS.test(criterion.slice(spans[i - 1].to, span.from)))) return;
-      const file = /^\s*::/.test(criterion.slice(span.to)) ? null : fileOf(tree, span.text);
-      if (file === null) continue;
-      if (!begun && NOTHING.test(criterion.slice(command.to, span.from))) return;
+      const gap = criterion.slice(spans[i - 1].to, span.from);
+      if (begun && (COMMAND.test(span.text) || BREAKS.test(gap) || DENIES.test(gap) || EXAMPLE.test(gap))) return;
+      const file = OTHERWISE.test(criterion.slice(span.to)) ? null : fileOf(tree, span.text);
+      if (file === null || (!begun && !claimsPrint(criterion.slice(command.to, span.from)))) continue;
       begun = true;
       printed.add(file);
     }
