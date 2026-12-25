@@ -74,14 +74,16 @@ function ownFiles(tree, base, at = 'HEAD') {
 
 /**
  * The files a fold of the base since `from` changed that the review binds: each the intent
- * changed then or now, or outside the key's globs. Null when the key is unset, no fold came in
- * since `from`, or the intent's files cannot be told: the review then reads the range whole.
+ * changed then or now, or outside the key's globs. Null when the key is unset, no fold of the base
+ * came in since `from`, or the intent's files cannot be told: the review then reads the range whole.
+ * No base holds a landing yet (run-landing.cjs), so its files are the intent's own and one beside
+ * the base's fold is bound with them.
  */
 function foldBound(tree, config, from, base) {
   const globs = reviewOutside(config || {});
   if (globs.length === 0 || !from) return null;
   const ranges = foldRanges(tree, from, base);
-  const now = ranges.length > 0 && ownFiles(tree, base);
+  const now = ranges.some((range) => !range.landing) && ownFiles(tree, base);
   const then = now && ownFiles(tree, base, from);
   if (!then) return null;
   const folded = new Map();
@@ -98,17 +100,19 @@ function foldBound(tree, config, from, base) {
   return { bound, ranges: ranges.filter((range) => bound.some((file) => folded.get(file).includes(range))) };
 }
 
-/** The delta dispatch's line on a fold since `from`: what of the base to read, or nothing when the range is read whole. */
+/** The delta dispatch's line on a fold since `from`: what of the base, and of a landing beside it, to read, or nothing when the range is read whole. */
 function foldLines(tree, config, from, base) {
   const fold = foldBound(tree, config, from, base);
   if (!fold) return [];
   const short = (ref) => lib.git(tree, ['rev-parse', '--short', ref]);
   const own = `read the intent's own commits (git log -p --first-parent --no-merges ${short(from)}..HEAD)`;
-  const head = `  the base folded in since ${short(from)} changed`;
+  const rides = fold.ranges.some((range) => range.landing);
+  const what = !rides ? 'the base' : fold.ranges.every((range) => range.landing) ? 'the landing' : 'the base and the landing';
+  const head = `  ${what} folded in since ${short(from)} changed`;
   if (fold.bound.length === 0) return [`${head} no file the review binds: ${own} and none of the base delta`];
   const files = fold.bound.join(' ');
   const diffs = fold.ranges.map((range) => `git diff ${short(range.held)} ${short(range.tip)} -- ${files}`).join('; ');
-  return [`${head} ${files}, which the review binds: ${own} and, of the base, only its change to them (${diffs}) ` +
+  return [`${head} ${files}, which the review binds: ${own} and, of ${what}, only ${what.includes(' and ') ? 'their' : 'its'} change to them (${diffs}) ` +
     'and what calls them, not the rest of the base delta'];
 }
 

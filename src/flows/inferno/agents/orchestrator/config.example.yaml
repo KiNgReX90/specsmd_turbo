@@ -172,6 +172,7 @@ dispatch:
 # delivery:
 #   mode: auto-close              # auto-close or merge-request
 #   base_branch: main             # the branch an intent merges into when its own base_branch in the ledger names none; omit to have the orchestrator propose and confirm
+#   landings: ["landing/**"]      # optional: globs of the branches you order into a running intent before the base holds them, because it needs them now; the merge of one then reads as a fold of the base does, so what it brought is no item's own and an item's review stands over it where it merged cleanly, while the intent review, the lanes and the gate go on proving it with the intent, and its Cases line answers for its own change alone; merge one with --no-ff and keep its branch, here or on origin and without the intent merged into it, until the intent ships, or its change reads as the intent's own, as a merge of every other branch does; every step reads this key from this file, whatever --config it was given
 
 # recovery:
 #   idle_minutes: 60                                     # an in_progress intent is offered for recovery only after this long with no process, edit or commit in its worktree
