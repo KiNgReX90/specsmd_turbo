@@ -445,7 +445,7 @@ describe('each host\'s wizard names the keys a host sets for its checks', () => 
     'codex/skills/specsmd-inferno-config/references/procedure.md',
   ])('%s says what the runner does with each', (rel) => {
     const text = read(rel);
-    for (const key of ['verification.item_checks', 'verification.groups', 'delivery.landings']) expect(text.split(`\`${key}\``), key).toHaveLength(2);
+    for (const key of ['verification.item_checks', 'verification.groups', 'delivery.landings', 'review.explain']) expect(text.split(`\`${key}\``), key).toHaveLength(2);
     for (const words of [
       'run for every item whose change reaches one of its paths',
       'side by side after every command no group names',
@@ -458,6 +458,7 @@ describe('each host\'s wizard names the keys a host sets for its checks', () => 
       'default for an intent that names no `base_branch` of its own',
       'order into a running intent before the base holds them; merge one with `--no-ff` and keep its branch until the ship, and it is no item\'s own work',
       'while the intent review and the gate still prove it',
+      'each reviewer also explains a new finding to an owner who does not know the code',
     ]) expect(text, words).toContain(words);
   });
 });

@@ -122,6 +122,10 @@ describe('the reviewers read what their dispatch shows them', () => {
     expect(read(rel)).toContain('When your file is refused you get that file back and nothing else: mend it, and take no new range, finding or item in this thread.');
   });
 
+  it.each([...CLAUDE, ...QUALITY])('%s names the keys a dispatch may ask for beside the schema', (rel) => {
+    expect(read(rel)).toContain('Only these keys, and `read:`, or `explain:` under a finding, when the dispatch asks for it');
+  });
+
   it.each([...CLAUDE, CODEX])('%s judges a criterion rewritten since its item review', (rel) => {
     expect(read(rel)).toContain('A `rewritten <item>:<n>` line names a criterion whose words no item review read: judge it against the code and propose a mutant or a pin for it.');
   });
