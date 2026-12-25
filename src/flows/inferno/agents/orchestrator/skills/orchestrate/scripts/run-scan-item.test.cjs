@@ -2,9 +2,11 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
 const { INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
 const { codexSkillFile } = require("./test-codex-text.cjs");
+const { CARDS, buildsOn, cards } = require("./state-holds-fixture.cjs");
 
 // The slice check: once per item, just before its dispatch, one cross-checker reads the item's
 // spec against the tree its predecessors left. The plan's cross-check read the item before any
@@ -74,6 +76,57 @@ test("an item whose only depends_on names no item of its intent gets no slice ch
   assert.equal(result.code, 0, result.out + result.err);
   assert.equal(dispatchLines(result.out).length, 0, result.out);
   assert.match(result.out, /a-two has no predecessor in alpha/);
+});
+
+/** The tree above with `entries` under the builds_on of item `id`, while `cards` is `made` in its ledger. */
+function reading(id, entries, made = "completed") {
+  const { fixture, tree } = landed();
+  const spec = `.specs-inferno/intents/alpha/work-items/${id}.md`;
+  const state = ".specs-inferno/state.yaml";
+  const at = (rel) => fs.readFileSync(path.join(tree, rel), "utf8");
+  write(tree, spec, `${at(spec)}${buildsOn(entries)}`);
+  write(tree, state, `${at(state)}${cards(made)}`);
+  return { fixture, tree, ship: () => write(tree, state, at(state).replace(cards(made), cards("completed"))) };
+}
+
+test("an item that reads what another intent made gets its check with no predecessor too, and its brief names each piece", () => {
+  const { fixture, tree } = reading("a-one", [CARDS, { intent: "cards", item: "card-store", path: "src/ledger.ts" }]);
+  const sent = scan(fixture, tree, ["--item", "a-one"]);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  assert.match(sent.out, /^slice check of a-one against the tree with what cards made$/m);
+  const text = fs.readFileSync(dispatchLines(sent.out)[0][3], "utf8");
+  const base = git(tree, ["merge-base", "HEAD", "main"]).slice(0, 7);
+  assert.match(text, new RegExp(`^- builds on: src/cards\\.ts \\(balanceOf\\) of cards/card-store, src/ledger\\.ts of cards/card-store\\. They came in with the base, so ` +
+    `git diff ${base}\\.\\.HEAD does not show them: read them where they stand$`, "m"));
+  assert.doesNotMatch(text, /^- predecessors: /m);
+
+  const both = reading("a-two", [CARDS]);
+  const beside = scan(both.fixture, both.tree, ["--item", "a-two"]);
+  assert.match(beside.out, /^slice check of a-two against the tree a-one left, with what cards made$/m);
+  const brief = fs.readFileSync(dispatchLines(beside.out)[0][3], "utf8");
+  assert.match(brief, /^- predecessors: work-items\/a-one\.md, landed in git diff /m);
+  assert.match(brief, /^- builds on: src\/cards\.ts \(balanceOf\) of cards\/card-store\. /m);
+});
+
+test("the line of an item that had no predecessor does not count once the item reads what another intent made", () => {
+  const { fixture, tree } = landed();
+  assert.equal(scan(fixture, tree, ["--item", "a-one"]).code, 0);
+  const spec = ".specs-inferno/intents/alpha/work-items/a-one.md";
+  write(tree, spec, `${fs.readFileSync(path.join(tree, spec), "utf8")}${buildsOn([CARDS])}`);
+  write(tree, ".specs-inferno/archive/state.yaml", "intents:\n  - id: cards\n    status: completed\n");
+  const refused = spawnSync(process.execPath, [path.join(__dirname, "run.cjs"), "dispatch-log", "alpha", "--item", "a-one", "--tier", "strong", "--agent", "builder", "--tree", tree],
+    { cwd: tree, encoding: "utf8", env: { ...process.env, XDG_CACHE_HOME: fixture.cache } });
+  assert.match(refused.stderr, /no slice check ran for a-one/);
+  assert.equal(scan(fixture, tree, ["--item", "a-one"]).code, 3);
+});
+
+test("the check of an item that still waits on another intent is refused and not spent: it runs once, over the piece", () => {
+  const { fixture, tree, ship } = reading("a-one", [CARDS], "in_progress");
+  const early = scan(fixture, tree, ["--item", "a-one"]);
+  assert.equal(early.code, 2, early.out + early.err);
+  assert.match(early.err, /\[WAITING\] refusing the slice check of a-one: it reads what intent cards makes, which has not shipped, and it runs once\. Once cards has shipped, run run\.cjs integrate --detach --tree \S+, then node \S+ integrate --wait --tree \S+ to fold the base in, then run\.cjs scan --item a-one --tree \S+$/m);
+  ship();
+  assert.equal(scan(fixture, tree, ["--item", "a-one"]).code, 3);
 });
 
 test("a wrong assumption or a rebuilt part goes into the dispatch as a measured fact, and nothing waits", () => {

@@ -4,6 +4,7 @@ const fs = require("node:fs");
 
 const { claimIntent, unclaimIntent, main } = require("./state-transition.cjs");
 const { FIXTURE, multisetDifference, sandbox, NOW, withArchive, CLAIMABLE, RUN } = require("./state-transition-fixture.cjs");
+const { CARDS, cards, intentEntry, shelf } = require("./state-holds-fixture.cjs");
 
 // --- claim-intent / unclaim-intent ---------------------------------------
 
@@ -60,6 +61,46 @@ test("claim-intent refuses while a prerequisite intent is still open", () => {
     () => claimIntent({ file, intent: "waiting", run: RUN, now: NOW }),
     (error) => error.code === "DEPENDS_UNMET" && /blocker/.test(error.message)
   );
+});
+
+const claimPage = (file) => claimIntent({ file, intent: "page", run: "inferno-intent/page-20260714T120000Z", now: NOW });
+
+test("claim-intent takes an intent while a prerequisite is open when only some of its items wait on it, and names each that does", () => {
+  const { file } = shelf({ items: { frame: {}, balance: { builds: [CARDS] }, history: { after: ["balance"] } } });
+  const result = claimPage(file);
+
+  assert.equal(result.changed, true);
+  assert.deepEqual(result.held, [{ item: "balance", on: ["cards"] }, { item: "history", on: ["cards"] }]);
+  assert.match(fs.readFileSync(file, "utf8"), /- id: page\n {4}title: "page"\n {4}status: in_progress\n/);
+
+  const shipped = shelf({ items: { frame: {}, balance: { builds: [CARDS] } }, entries: [cards("completed")] });
+  assert.deepEqual(claimPage(shipped.file).held, [], "a shipped prerequisite holds nothing");
+});
+
+test("claim-intent holds the whole intent while nothing says which of its items waits, or none is free", () => {
+  const other = intentEntry("prices", { items: { "price-list": {} } });
+  const cases = {
+    "no item names the edge, as in a plan from before builds_on": { items: { frame: {}, balance: {} } },
+    "one of two edges is named by no item": { items: { frame: {}, balance: { builds: [CARDS] } }, after: ["cards", "prices"], entries: [cards(), other] },
+    "a spec is gone": { items: { frame: { spec: null }, balance: { builds: [CARDS] } } },
+    "a spec cannot be read": { items: { frame: { editable: '""' }, balance: { builds: [CARDS] } } },
+    "every open item waits": { items: { frame: { builds: [CARDS] }, balance: { after: ["frame"] } } },
+    "the free item is completed already": { items: { frame: { status: "completed" }, balance: { builds: [CARDS] } } },
+    "the item that names the edge is deferred": { items: { frame: {}, balance: { builds: [CARDS], status: "deferred" } } },
+    "an entry names no intent": { items: { frame: { builds: [{ path: "src/cards.ts" }] }, balance: { builds: [CARDS] }, total: {} } },
+    "an entry names an intent nobody planned": { items: { frame: { builds: [{ ...CARDS, intent: "crads" }] }, balance: { builds: [CARDS] }, total: {} } },
+  };
+  for (const [when, options] of Object.entries(cases)) {
+    const { file } = shelf(options);
+    const before = fs.readFileSync(file, "utf8");
+    assert.throws(() => claimPage(file), (error) => error.code === "DEPENDS_UNMET" && /not completed: cards/.test(error.message), when);
+    assert.equal(fs.readFileSync(file, "utf8"), before, `${when}: a refusal writes nothing`);
+  }
+});
+
+test("claim-intent refuses an intent with no edge whose every item reads what an open intent makes", () => {
+  const { file } = shelf({ items: { balance: { builds: [CARDS] } }, after: [] });
+  assert.throws(() => claimPage(file), (error) => error.code === "DEPENDS_UNMET" && /cards/.test(error.message));
 });
 
 test("claim-intent accepts a prerequisite the archive holds", () => {

@@ -5,6 +5,7 @@ const path = require("node:path");
 
 const { CONFIG, repo, run, write } = require("./review-fixture.cjs");
 const { READER_WORDS, planCuts } = require("./run-scan-slices.cjs");
+const { CARDS, cards, intentEntry, ledgerOf, specsOf } = require("./state-holds-fixture.cjs");
 
 // The plan-time cross-check: one reader takes the brief and every work item in one batch. A plan
 // too large for one reader is cut along its dependency chains, one cross-checker per cut, all
@@ -194,6 +195,39 @@ test("a plan that builds on an unmerged intent is not cross-checked until that i
   assert.equal(held.code, 3, held.out + held.err);
   assert.equal(dispatchLines(held.out).length, 0, held.out);
   assert.match(held.out, /builds on alpha, not merged/);
+});
+
+/** A host that holds the plan of `page`, whose `items` may read what `cards` makes. */
+const page = (items, made) => repo({ files: { ...INSTALLED, ".specs-inferno/intents/page/brief.md": "# Intent: Page\n", ...specsOf(items) },
+  state: ledgerOf([intentEntry("page", { after: ["cards"], items }), cards(made)]) });
+
+test("a plan only some of whose items wait on an unmerged intent is cross-checked now, and every brief says which pieces may be missing", () => {
+  const LEDGER = { intent: "cards", item: "card-store", path: "src/ledger.ts" };
+  const items = { frame: {}, balance: { builds: [CARDS, LEDGER] }, history: { after: ["balance"] } };
+  const fixture = page(items);
+  const sent = scan(fixture, ["--plan", "page"]);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  const [first] = dispatchLines(sent.out);
+  const held = /^- held: work-items\/balance\.md waits for intent cards, which has not shipped, and reads src\/cards\.ts \(balanceOf\) and src\/ledger\.ts of it\. That one of these is missing from the tree is no finding\.$/m;
+  assert.match(fs.readFileSync(first[3], "utf8"), held);
+  assert.equal(fs.readFileSync(first[3], "utf8").match(/^- held: /gm).length, 1, "an item behind it reads nothing the plan does not make");
+
+  // The fix round reads the repair against the same tree, so it is told the same.
+  answer(first[3], LINE("a gap"));
+  assert.equal(scan(fixture, ["--collect", "--plan", "page"]).code, 2);
+  const [fix] = dispatchLines(scan(fixture, ["--plan", "page"]).out);
+  assert.match(fs.readFileSync(fix[3], "utf8"), /^# INFERNO cross-check: fix round 1 of 2/);
+  assert.match(fs.readFileSync(fix[3], "utf8"), held);
+
+  const shipped = dispatchLines(scan(page(items, "completed"), ["--plan", "page"]).out);
+  assert.doesNotMatch(fs.readFileSync(shipped[0][3], "utf8"), /^- held: /m, "the piece is on the base, so a path that is missing is a finding");
+});
+
+test("a plan every open item of which waits on an unmerged intent is cross-checked after that merge", () => {
+  const held = scan(page({ balance: { builds: [CARDS] }, history: { after: ["balance"] } }), ["--plan", "page"]);
+  assert.equal(held.code, 3, held.out + held.err);
+  assert.equal(dispatchLines(held.out).length, 0, held.out);
+  assert.match(held.out, /builds on cards, not merged yet/);
 });
 
 test("collect refuses results when the plan's items changed since the dispatch", () => {

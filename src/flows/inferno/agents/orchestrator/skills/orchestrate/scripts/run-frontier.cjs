@@ -22,13 +22,14 @@ const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = r
 // The tier and the ladder live with the review that moves an item up it, so frontier and
 // `run.cjs review --item` print the same actor.
 const { LAST_MISS, actorLabel, hostActor, isBlocked, nextActor, nextLines, tierOf } = require('./run-review.cjs');
-const { integrateCall, itemReviewCall } = require('./run-call.cjs');
+const { integrateAgainCall, integrateCall, itemReviewCall } = require('./run-call.cjs');
 const { waitFloorRefusal } = require('./run-codex-wait.cjs');
 const { RunError } = require('./run-error.cjs');
 const { frontierFindings } = require('./run-plan-lint.cjs');
 const { pathCheck, startedItems } = require('./run-manifest-paths.cjs');
 const { stages } = require('./run-frontier-stage.cjs');
 const { deltas, releases } = require('./run-release.cjs');
+const { buildsOnErrors, heldBy, shippedIn } = require('./state-holds.cjs');
 
 /**
  * The hour the proof rule landed. Every ledger written before it carries completed items and
@@ -98,6 +99,7 @@ function loadItems(tree, intent) {
         context: manifest.context || {},
         ownership: manifest.ownership || {},
         reads: manifest.reads,
+        builds_on: manifest.builds_on || [],
         writes: manifest.writes,
         design_contract: manifest.design_contract,
         provides: manifest.provides,
@@ -129,7 +131,7 @@ function completedManifests(tree, intent) {
  * took yet have to exist, or be owned by an item this one depends on that has not completed yet,
  * nor is committed by `built` (run-manifest-paths.cjs).
  */
-function contractErrors(tree, intent, items, built) {
+function contractErrors(tree, intent, items, built, ledger) {
   const errors = [];
   const pathErrors = pathCheck(tree, intent, built);
   for (const item of items) {
@@ -137,9 +139,36 @@ function contractErrors(tree, intent, items, built) {
     errors.push(...probes.shapeErrors(item.id, item.probes));
     errors.push(...probes.diagnosisErrors(item));
     errors.push(...writes.writesErrors(item.id, item.writes));
+    errors.push(...buildsOnErrors(item, intent.id, ledger));
     errors.push(...pathErrors(item));
   }
   return errors;
+}
+
+/**
+ * The wiring of the open items. What a prerequisite that has not shipped provides counts for the items that wait
+ * on it alone, so the items are checked per set of intents they wait on, the free ones as one.
+ */
+function wiring(tree, ledger, intent, items, config) {
+  const held = heldBy(items, shippedIn(ledger));
+  const waitsFor = (item) => [...(held.get(item.id) || [])].sort().join(' ');
+  const own = [...items, ...completedManifests(tree, intent)];
+  const errors = [...new Set(items.map(waitsFor))].flatMap((on) => {
+    const { landed, later } = prerequisiteManifests(tree, ledger, intent, on.split(' ').filter(Boolean));
+    return wiringErrors(tree, intent.id, items.filter((item) => waitsFor(item) === on), [...own, ...landed], config, later);
+  });
+  return [...new Set(errors)];
+}
+
+/**
+ * How the run goes on once only items that wait on another intent are left: one line for each set of intents that lets an
+ * item go, with the fold that brings them into this tree, and, where a claimed intent owes no other step, that its run ends here.
+ */
+function foldLines(tree, intent, waiting, owes) {
+  const sets = waiting.filter((holds) => holds.every((hold) => hold.intent)).map((holds) => [...new Set(holds.map((hold) => hold.intent))].join(' and '));
+  const lines = [...new Set(sets)].map((names) =>
+    `once ${names} ${names.includes(' and ') ? 'have' : 'has'} shipped, run ${integrateAgainCall(tree, [])} to fold the base in`);
+  return lines.length > 0 && !owes && intent.status === 'in_progress' ? [...lines, `until then nothing of ${intent.id} is left to do: end the run here`] : lines;
 }
 
 function frontier(intentId, options) {
@@ -159,11 +188,8 @@ function frontier(intentId, options) {
 
   // Which items have let the ones after them go, and what still holds an item back (run-release.cjs).
   const release = releases(tree, intent, { integrated, config });
-  const errors = contractErrors(tree, intent, items, release.released);
-  if (errors.length === 0) {
-    const landed = [...completedManifests(tree, intent), ...prerequisiteManifests(tree, ledger, intent)];
-    errors.push(...wiringErrors(tree, intent.id, items, [...items, ...landed], config));
-  }
+  const errors = contractErrors(tree, intent, items, release.released, ledger);
+  if (errors.length === 0) errors.push(...wiring(tree, ledger, intent, items, config));
   if (errors.length > 0) {
     return { exit: 2, payload: { ok: false, errors }, out: errors.map((error) => `INVALID ${error}`) };
   }
@@ -256,8 +282,9 @@ function frontier(intentId, options) {
     out.push(...(stage ? stage.lines : [`ready ${item.id} ${item.complexity} ${item.kind || 'unset'} ${actorLabel(item, config)}`]));
   }
   const deferred = intent.items.filter((item) => isDeferred(item.status));
-  const dependency = ({ id, shares: file }) => (file ? `${id} (shares ${file})` : deferred.some((item) => item.id === id) ? `${id} (deferred)` : id);
-  for (const item of waiting) out.push(`waiting ${item.id} on ${holding.get(item.id).map(dependency).join(', ')}`);
+  const dependency = ({ id, shares: file, intent: other }) => (other ? `intent ${other}` : file ? `${id} (shares ${file})` : deferred.some((item) => item.id === id) ? `${id} (deferred)` : id);
+  if (given.length === 0) out.push(...foldLines(tree, intent, waiting.map((item) => holding.get(item.id)), out.length > 0));
+  for (const item of waiting) out.push(`waiting ${item.id} on ${[...new Set(holding.get(item.id).map(dependency))].join(', ')}`);
   // What an item before it changed since its builder went out, for that builder's next correction.
   const changed = taken.flatMap((item) => deltas(tree, intent, item).map((file) => ({ item: item.id, path: file })));
   for (const { item, path: file } of changed) out.push(`delta ${item} ${file}`);

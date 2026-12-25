@@ -22,6 +22,7 @@ const { planOracleCall, scanCall } = require('./run-call.cjs');
 const { NOT_A_FINDING, PLAN_ID, PLAN_KINDS, numbered } = require('./run-scan-file.cjs');
 const { planCuts, planItems } = require('./run-scan-slices.cjs');
 const rounds = require('./run-scan-rounds.cjs');
+const { heldItems } = require('./state-holds.cjs');
 
 const { RunError } = lib;
 
@@ -59,6 +60,20 @@ function standardsLine(tree, context, items) {
   return `- standards: ${files.length > 0 ? files.join(', ') : 'none listed for these items'}`;
 }
 
+/** The pieces entries of a `builds_on` name, as a brief lists them. */
+const pieces = (entries) => entries.map(({ path: file, symbol }) => `${file}${symbol ? ` (${symbol})` : ''}`).join(' and ');
+
+/** A line per item that reads what an unmerged intent makes: the tree lacks it, and the item is built once that intent shipped. */
+function heldLines(tree, intentId) {
+  if (!fs.existsSync(lib.statePath(tree))) return [];
+  const ledger = lib.readLedger(tree);
+  const intent = ledger.intents.find((entry) => entry.id === intentId);
+  const waits = intent ? heldItems(tree, ledger, intent).waits : [];
+  return waits.flatMap(({ item, builds }) => [...new Set(builds.map((entry) => entry.intent))].map((id) =>
+    `- held: ${itemPaths([item])} waits for intent ${id}, which has not shipped, and reads ${pieces(builds.filter((entry) => entry.intent === id))} of it. ` +
+      'That one of these is missing from the tree is no finding.'));
+}
+
 /** The question, its five kinds, and what is no finding: the same for every round. */
 const kindLines = () => [
   `- question ${PLAN_ID}: report each problem as one line, tagged with its kind:`,
@@ -83,6 +98,7 @@ function passBrief(tree, context, entry, entries) {
     ...(others.length > 0
       ? [`- other cuts, which other cross-checkers read: ${itemPaths(others)}. Open one only to check a producer or consumer your cut relies on.`]
       : []),
+    ...heldLines(tree, context.intent),
     standardsLine(tree, context, entry.items),
     ...kindLines(),
     `- budget: at most ${CALLS.claims} tool calls on the code to check the plan's claims, and ${CALLS.reuse} more for the reuse ` +
@@ -116,6 +132,7 @@ function fixBrief(tree, context, entry, round, earlier, changes) {
     `- plan ${lib.SPECS_DIR}/intents/${context.intent}`,
     ...earlier.map((line) => `- earlier ${gapText(line).slice('GAP '.length)}`),
     ...repairLines(changes, round),
+    ...heldLines(tree, context.intent),
     standardsLine(tree, context, entry.items),
     ...kindLines(),
     `- budget: at most ${CALLS.fix} tool calls on the code. ${RULES} ${SPENT}`,

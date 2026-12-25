@@ -11,7 +11,8 @@
  * landed or only committed (run-release.cjs), and no builder's edit is in what it reads. Before that it
  * would read a tree without the code it is asked about, and it never runs again.
  *
- * Only an item with a `depends_on` predecessor gets one: for the others the plan's cross-check
+ * Only an item with a `depends_on` predecessor gets one, or with a `builds_on` entry, whose piece another
+ * intent made after the plan was read (state-holds.cjs): for the others the plan's cross-check
  * read the tree they build on, and the plan lint keeps a sibling with no path between them off
  * their files. It runs once, with no rounds. A wrong assumption or a rebuilt part goes into the
  * dispatch as the measured fact, the way a `drift` line does, and nothing waits on it. A
@@ -25,7 +26,9 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const gate = require('./run-gate.cjs');
 const { resolveBase } = require('./run-intents.cjs');
+const { integrateAgainCall, itemScanCall } = require('./run-call.cjs');
 const { NOT_A_FINDING, SLICE_ID, SLICE_KINDS } = require('./run-scan-file.cjs');
+const { entriesOf, shippedIn, waitsOn } = require('./state-holds.cjs');
 
 const { RunError } = lib;
 
@@ -46,7 +49,7 @@ const saysNone = (lines, id) => lines.some((line) => line.startsWith(noneFor(id)
 
 /**
  * The lines kept at `dir` for item `id`, or null while its slice check is owed: none ran, or the one
- * kept says the item has no predecessor and it has one now, `before` holding any.
+ * kept says the item has no predecessor and it reads what another item made now, as `before` holds any.
  */
 function sliceReceipt(dir, id, before) {
   if (!fs.existsSync(doneFile(dir))) return null;
@@ -71,18 +74,40 @@ function predecessors(tree, intent, id) {
   });
 }
 
-function briefText(tree, context, entry, before, base) {
+/** What an item reads that another item made: its predecessors, and the entries of its `builds_on`. */
+function readsOf(tree, intent, id) {
+  const builds = entriesOf(lib.readItemSpec(tree, intent, id).manifest || {});
+  const before = predecessors(tree, intent, id);
+  return { before, builds, all: [...before, ...builds] };
+}
+
+/** Refuse the one check of an item whose piece the tree lacks: it would read a tree without the code it is asked about. */
+function refuseEarly(tree, intent, id, builds) {
+  const waits = [...new Set(waitsOn({ builds_on: builds }, shippedIn(lib.readLedger(tree))).map((entry) => entry.intent))];
+  if (waits.length === 0) return;
+  const [names, has, makes] = [waits.join(' and '), waits.length > 1 ? 'have' : 'has', waits.length > 1 ? 'intents' : 'intent'];
+  throw new RunError(`refusing the slice check of ${id}: it reads what ${makes} ${names} ${waits.length > 1 ? 'make' : 'makes'}, which ${has} not shipped, and it runs once. ` +
+    `Once ${names} ${has} shipped, run ${integrateAgainCall(tree, [])} to fold the base in, then ${itemScanCall(tree, id)}`, 'WAITING');
+}
+
+/** The brief's line on the pieces of other intents: they came in with the base, so the range of this intent does not hold them. */
+const buildsLine = (builds, base) => `- builds on: ${builds.map(({ intent, item, path: file, symbol }) =>
+  `${file}${symbol ? ` (${symbol})` : ''} of ${intent}${item ? `/${item}` : ''}`).join(', ')}. They came in with the base, so ` +
+  `git diff ${base}..HEAD does not show them: read them where they stand`;
+
+function briefText(tree, context, entry, { before, builds }, base) {
   const { intent, options } = context;
   return [
     `# INFERNO slice check: ${options.item}`,
     '',
-    `Check one work item of intent ${intent} against the tree its predecessors left, just before its build, and write only the ` +
-      "result file. The plan's cross-check read this item before any of them landed: look only for what shows now.",
+    `Check one work item of intent ${intent} against the tree ${before.length > 0 ? 'its predecessors left' : 'it builds on'}, just before its build, and write only the ` +
+      `result file. The plan's cross-check read this item before any ${before.length > 0 ? 'of them landed' : 'piece named below stood there'}: look only for what shows now.`,
     '',
     `- tree ${tree}`,
     `- item ${lib.SPECS_DIR}/intents/${intent}/work-items/${options.item}.md: read it whole`,
-    `- predecessors: ${before.map((id) => `work-items/${id}.md`).join(', ')}, landed in git diff ${base}..HEAD: ` +
-      "read only the hunks the item's claims touch",
+    ...(before.length > 0 ? [`- predecessors: ${before.map((id) => `work-items/${id}.md`).join(', ')}, landed in git diff ${base}..HEAD: ` +
+      "read only the hunks the item's claims touch"] : []),
+    ...(builds.length > 0 ? [buildsLine(builds, base)] : []),
     `- question ${SLICE_ID}: report each problem as one line, tagged with its kind:`,
     ...Object.entries(SLICE_KINDS).map(([kind, what]) => `- ${kind}: ${what}`),
     `- not a finding: ${NOT_A_FINDING} Nor is anything the plan's cross-check could already see.`,
@@ -96,26 +121,30 @@ function briefText(tree, context, entry, before, base) {
 
 /**
  * What the slice check sends, `{ entries, lead }`, or `{ done }` when the item gets none: no
- * predecessor, or a check already collected.
+ * predecessor and no piece of another intent, or a check already collected.
  */
 function itemDispatch(tree, context) {
   const { intent, options, dir } = context;
   const id = options.item;
   const done = (out) => ({ done: { exit: 0, payload: { ok: true, intent, item: id, owed: null }, out } });
-  const before = predecessors(tree, intent, id);
+  const reads = readsOf(tree, intent, id);
+  const { before, builds } = reads;
   const kept = sliceReceipt(dir, id, before);
   if (kept && !saysNone(kept, id)) {
     return done([`the slice check of ${id} ran once, and its lines are in ${doneFile(dir)}: it never runs again, so dispatch ${id}`]);
   }
-  if (before.length === 0) {
+  if (reads.all.length === 0) {
     const line = `${noneFor(id)}${intent}: the plan's cross-check read the tree it builds on, so dispatch it`;
     keep(dir, line);
     return done([line]);
   }
+  refuseEarly(tree, intent, id, builds);
   const base = lib.git(tree, ['rev-parse', '--short', gate.mergeBase(tree, resolveBase(context.config, null, tree))]);
   const entry = { id: SLICE_ID, question: SLICE_ID, items: [id], brief: path.join(dir, `${SLICE_ID}.md`), result: path.join(dir, `${SLICE_ID}.yaml`) };
-  entry.text = briefText(tree, context, entry, before, base);
-  return { entries: [entry], lead: `slice check of ${id} against the tree ${before.join(', ')} left` };
+  entry.text = briefText(tree, context, entry, reads, base);
+  const made = builds.length > 0 ? `with what ${[...new Set(builds.map((one) => one.intent))].join(', ')} made` : '';
+  const left = before.length > 0 ? `${before.join(', ')} left` : '';
+  return { entries: [entry], lead: `slice check of ${id} against the tree ${[left, made].filter(Boolean).join(', ')}` };
 }
 
 /** The collect: every line for the dispatch, a conflict for the planner once, and the check kept as run. */
@@ -142,4 +171,4 @@ function itemCollect(tree, context, results) {
   };
 }
 
-module.exports = { CALLS, itemCollect, itemDispatch, predecessors, sliceReceipt };
+module.exports = { CALLS, itemCollect, itemDispatch, readsOf, sliceReceipt };
