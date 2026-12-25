@@ -223,11 +223,10 @@ On 2026-12-24 every handoff was read again against the code at `1eb4a145`. All n
 | 9 | A criterion keeps its own proof | 0dx + 0al, 0dd, 0aj + 0dy, 0an, 0cf, 0de, 0ce, 0db + 0br | building since 2026-12-24 |
 | 10 | An intent lands on its own base | 0ao, 0dh, 0cd, 0bc + 0ar, 0dc, 0ap | building since 2026-12-24, built: 0dh, 0cd, 0ap |
 | 11 | An intent is found, planned and cleaned up whole | 0ag + 0cm, 0cl, 0df, 0dt, 0dl + 0bp, 0ba + 0bi + 0bj | building since 2026-12-24, built: 0ag + 0cm, 0cl, 0df |
+| 12 | An intent edge holds only the item that reads something | item 1 of 0bk, 0cy, item 2 of 0bk | open, after group 11, whose last item changes the same planner text |
+| 13 | An item keeps its proof under `--since` and on another machine | the `--since` half of 0bm, the carry of 0bm | open. The first item can start now, the carry after rows 0cq and 0dm of group 5, which change the form of a dispatch record |
 
-**Not ready: rows 0bk, 0bm and 0cy.** They stand in no group, and nobody builds them yet. The defects stand, but the handoffs of 0bk and 0bm were not corrected in the check of 2026-12-24, and 0cy comes after 0bk. What is known to be off:
-
-- **0bk.** Its fix works. Its word budget does not: the Claude planner stands at 3165 of 3165 words and the Codex planner at 2946 of 2946, and its Codex change ends one word over. It is two work items: the rule text, `builds_on:` and the lint first, the hold per item in `claim` and `frontier` second.
-- **0bm.** Its import check, that a snapshot's hash equals the blob in git, refuses honest records whose baseline held uncommitted or filtered bytes. It also leaves out rewriting `tree`, raising `sequence` above the carried `seq`, and merging the dispatch log.
+**Groups 12 and 13 came last, on 2026-12-25.** Rows 0bk and 0bm waited because their handoffs held text that was wrong, and 0cy waited for 0bk. The three handoffs were corrected that day against the code at `dc180384`. Both items of 0bm were tried as prototypes on a scratch copy. The fixes of 0bk and 0cy were read against the code and not run.
 
 What holds for every group:
 
