@@ -19,11 +19,14 @@ const show = (parts = {}) => item({
 });
 const entry = (parts = {}) => ({ intent: "card-ledger", item: "ledger-store", path: LEDGER, ...parts });
 
-/** The plan of gift-cards with an edge to card-ledger; `ledger` is what differs in card-ledger. */
+/**
+ * The plan of gift-cards with an edge to card-ledger; `ledger` is what differs in card-ledger. That one is
+ * claimed unless a test says otherwise, so no test but those of the way out meets the finding on it.
+ */
 function edged(parts, { edges = ["card-ledger"], ledger = {}, others = {}, files = {}, ...own } = {}) {
   const tree = plan({
     items: { ...ITEMS, "show-balance": show(parts) }, edges, ...own,
-    others: { "card-ledger": { items: { "ledger-store": {} }, specs: { "ledger-store": STORE }, ...ledger }, ...others },
+    others: { "card-ledger": { status: "in_progress", items: { "ledger-store": {} }, specs: { "ledger-store": STORE }, ...ledger }, ...others },
   });
   for (const [file, body] of Object.entries(files)) write(tree.root, file, body);
   return tree;
@@ -41,7 +44,7 @@ test("an edge whose builds_on names a new path the item cites passes, in each pl
   assertClean(edged({ requires: [LEDGER], builds: [entry()] }));
   assertClean(edged({ edits: [LEDGER], builds: [entry()] }));
   const reads = show({ builds: [entry()] }).replace("\nbuilds_on:", `\nreads:\n    - path: ${LEDGER}\n      source: the card row\n      when: on every open\n      stale: the old balance stays\nbuilds_on:`);
-  assertClean(plan({ items: { ...ITEMS, "show-balance": reads }, edges: ["card-ledger"], others: { "card-ledger": { items: { "ledger-store": {} }, specs: { "ledger-store": STORE } } } }));
+  assertClean(plan({ items: { ...ITEMS, "show-balance": reads }, edges: ["card-ledger"], others: { "card-ledger": { status: "in_progress", items: { "ledger-store": {} }, specs: { "ledger-store": STORE } } } }));
 });
 
 test("an edge whose builds_on names a symbol the base lacks in a file it holds passes", () => {
@@ -99,7 +102,7 @@ test("a builds_on path the item cites nowhere is refused", () => {
 test("an entry out of form is refused: no list, no map, no intent, no path, a pattern, a folder the base holds", () => {
   const good = entry();
   const written = (text) => ({ ...ITEMS, "show-balance": show({ requires: [LEDGER], builds: [good] }).replace(/\nbuilds_on:\n(?: {4}.*\n)+/, `\nbuilds_on:${text}\n`) });
-  const others = { "card-ledger": { items: { "ledger-store": {} }, specs: { "ledger-store": STORE } } };
+  const others = { "card-ledger": { status: "in_progress", items: { "ledger-store": {} }, specs: { "ledger-store": STORE } } };
   const said = (text) => findings(lint(plan({ items: written(text), edges: ["card-ledger"], others })).out).join("\n");
   assert.match(said(" card-ledger"), /^FINDING show-balance: builds_on is no list; write it as reads: is, one entry per piece with intent, item, path, and symbol where the base holds the file$/m);
   assert.match(said("\n    - card-ledger"), /^FINDING show-balance: builds_on entry 1 is no map; give it intent, item, path, and symbol where the base holds the file, one key a line$/m);
@@ -109,6 +112,7 @@ test("an entry out of form is refused: no list, no map, no intent, no path, a pa
   assertOneFinding(edged({ requires: [LEDGER], builds: [good, entry({ symbol: "[saveBalance, readBalance]" })] }),
     /^FINDING show-balance: builds_on entry 2 gives symbol more than one value; write one entry per piece, each with intent, item, path/);
   assertOneFinding(edged({ builds: [entry({ path: "[src/ledger.ts, src/page.ts]" })] }, { ledger: { status: "completed" } }), /^FINDING show-balance: builds_on entry 1 gives path more than one value;/);
+  assertOneFinding(second(entry({ keep: "[the seam, the order]" })), /^FINDING show-balance: builds_on entry 2 gives keep more than one value;/);
   assertOneFinding(second(entry({ path: "src/*.ts" })), /^FINDING show-balance: builds_on src\/\*\.ts is a pattern; name the one file card-ledger\/ledger-store creates or changes$/);
   assertOneFinding(edged({ requires: [LEDGER, "src/book"], builds: [good, entry({ path: "src/book", symbol: "page" })] }, { ledger: { specs: { "ledger-store": storing("src/book") } }, files: { "src/book/page.ts": "export {};\n" } }),
     /^FINDING show-balance: builds_on src\/book is a folder the base already holds; name the one file card-ledger\/ledger-store creates or changes$/);
@@ -194,7 +198,7 @@ test("a new folder the other item owns creates the file too, and a folder the ba
 
 test("a chain of items that share the new path gives one finding, and its first item's entry covers the rest", () => {
   const first = (builds) => item({ id: "card-store", delivers: ["SC-1"], owns: "src/store.ts", adds: "`test/store.test.ts` :: saves a balance", edits: [LEDGER], builds });
-  const others = { "card-ledger": { items: { "ledger-store": {} }, specs: { "ledger-store": STORE } } };
+  const others = { "card-ledger": { status: "in_progress", items: { "ledger-store": {} }, specs: { "ledger-store": STORE } } };
   const chain = (builds, edges) => plan({ items: { "card-store": first(builds), "show-balance": show({ edits: [LEDGER] }) }, edges, others });
   assertOneFinding(chain([], []), /^FINDING card-store: owns src\/ledger\.ts, which the base lacks/);
   assertClean(chain([entry()], ["card-ledger"]));
@@ -222,6 +226,126 @@ test("a spec of another intent that cannot be read stops no lint", () => {
   const broken = STORE.replace(`    - ${LEDGER}\n    - test`, "    - note: what it owns\n    - test");
   assertClean(edged({ edits: [LEDGER] }, { edges: [], ledger: { specs: { "ledger-store": broken } } }));
   assertClean(edged({ edits: [LEDGER] }, { edges: [], ledger: { specs: {} } }));
+});
+
+// --- what an edge waits for ----------------------------------------------------------------------
+
+// An edge waits for the earlier intent's every item, its review, its gate and its ship, and never for
+// the piece alone. ledger-page is a second item of card-ledger, before or after ledger-store.
+const PAGE = "src/page.ts";
+const page = (parts = {}) => item({ id: "ledger-page", intent: "card-ledger", delivers: ["SC-2"], owns: PAGE, adds: "`test/page.test.ts` :: shows the page", ...parts });
+const pair = ({ store = STORE, other = page(), pageFirst = true, ...own } = {}) => ({
+  status: "pending", specs: { "ledger-store": store, "ledger-page": other },
+  items: pageFirst ? { "ledger-page": {}, "ledger-store": { depends: ["ledger-page"] } } : { "ledger-store": {}, "ledger-page": { depends: ["ledger-store"] } },
+  ...own,
+});
+const reading = (parts) => ({ requires: [LEDGER], builds: [entry(parts)] });
+const edges = (out) => out.split("\n").filter((line) => line.startsWith("EDGE "));
+const EDGE = (place, open, piece = LEDGER) =>
+  [`EDGE gift-cards on card-ledger for ${piece}: card-ledger/ledger-store is item ${place} of 2; the edge waits for ${open} open items of card-ledger, its intent review, its gate and its ship`];
+const EXTRACT = /^FINDING brief: card-ledger\/ledger-store creates src\/ledger\.ts and reads nothing else of card-ledger; plan it as a direct: block on the base ahead of both and drop the edge, or name why the edge stays in its builds_on keep: line\. /;
+
+/** What plan-lint printed of the edge, on a plan it finds nothing wrong with. */
+function costOf(tree) {
+  const result = lint(tree);
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(findings(result.out), []);
+  return edges(result.out);
+}
+
+test("a piece whose item reads nothing else of its pending intent is the one finding, beside the line that says what the edge waits for", () => {
+  const tree = edged(reading(), { ledger: pair() });
+  assertOneFinding(tree, EXTRACT);
+  assert.deepEqual(edges(lint(tree).out), EDGE(2, 2));
+  // The way out stands in the finding, since no role text has it.
+  const [said] = findings(lint(tree).out);
+  for (const step of [
+    "take the item out of card-ledger: its spec, its state entry, its id in the depends_on of the item after it, which takes the item's own depends_on,",
+    "the success criterion and Item Map row that it alone delivers, which go into the block",
+    "In gift-cards, drop the edge and the builds_on entry, and give show-balance a probes: line on the piece",
+    "until it has, cite the folder of src/ledger.ts in place of the file",
+  ]) assert.ok(said.includes(step), step);
+  // A symbol in a file the base holds is named with its file, and the file can stay cited.
+  const symbol = edged(reading({ symbol: "saveBalance" }), { ledger: pair(), files: { [LEDGER]: "export {};\n" } });
+  assertOneFinding(symbol, /^FINDING brief: card-ledger\/ledger-store creates src\/ledger\.ts:saveBalance and reads nothing else of card-ledger; (?!.*cite the folder)/);
+  assert.deepEqual(edges(lint(symbol).out), EDGE(2, 2, `${LEDGER}:saveBalance`));
+});
+
+test("an item that comes after the piece creates nothing the piece reads, also when it owns the same file", () => {
+  assertOneFinding(edged(reading(), { ledger: pair({ pageFirst: false, other: page({ edits: [LEDGER] }) }) }), EXTRACT);
+});
+
+test("a keep: reason lets the edge stand, and its line still says what it costs", () => {
+  assert.deepEqual(costOf(edged(reading({ keep: "ledger-page adds the seam it draws through" }), { ledger: pair() })), EDGE(2, 2));
+});
+
+test("a creating item that reads a path another item of its intent creates gives the line and no finding", () => {
+  const storeOf = (parts) => item({ id: "ledger-store", intent: "card-ledger", delivers: ["SC-1"], owns: LEDGER, adds: "`test/ledger.test.ts` :: keeps a balance", ...parts });
+  const block = (text) => STORE.replace("\n\n## Technical Notes", `\n${text}\n\n## Technical Notes`);
+  const stores = {
+    required: storeOf({ requires: [PAGE] }),
+    patterns: STORE.replace("- path: src/money.ts", `- path: ${PAGE}`),
+    tests: storeOf({ adds: "`test/page.test.ts` :: keeps a balance" }),
+    reads: block(`reads:\n    - path: ${PAGE}\n      source: the card row\n      when: on every open\n      stale: the old balance stays`),
+    builds_on: storeOf({ builds: [{ intent: "shop", item: "shop-page", path: PAGE }] }),
+  };
+  for (const [field, store] of Object.entries(stores)) assert.deepEqual(costOf(edged(reading(), { ledger: pair({ store }) })), EDGE(2, 2), field);
+  // Once the base holds that path, the piece can land first.
+  assertOneFinding(edged(reading(), { ledger: pair({ store: stores.required }), files: { [PAGE]: "export {};\n" } }), EXTRACT);
+});
+
+test("a spec beside the creating item that cannot be read leaves the edge its line and stops no lint", () => {
+  const broken = page().replace(`    - ${PAGE}\n    - test`, "    - note: what it owns\n    - test");
+  assert.deepEqual(costOf(edged(reading(), { ledger: pair({ other: broken }) })), EDGE(2, 2));
+});
+
+test("a prerequisite in progress gives the line and no finding, and an item that landed or was deferred is no wait", () => {
+  assert.deepEqual(costOf(edged(reading(), { ledger: pair({ status: "in_progress" }) })), EDGE(2, 2));
+  for (const status of ["completed", "deferred"]) {
+    const items = { "ledger-page": { status }, "ledger-store": { depends: ["ledger-page"] } };
+    assert.deepEqual(costOf(edged(reading(), { ledger: pair({ status: "in_progress", items }) })), EDGE(2, 1), status);
+  }
+});
+
+test("a builds_on that names two items of the prerequisite prints a line for each and no finding", () => {
+  const tree = edged({ requires: [LEDGER, PAGE], builds: [entry(), entry({ item: "ledger-page", path: PAGE })] }, { ledger: pair() });
+  assert.deepEqual(costOf(tree).map((line) => line.split(";")[0]), [
+    "EDGE gift-cards on card-ledger for src/ledger.ts: card-ledger/ledger-store is item 2 of 2",
+    "EDGE gift-cards on card-ledger for src/page.ts: card-ledger/ledger-page is item 1 of 2",
+  ]);
+});
+
+test("a prerequisite with no item yet says so, and a met edge prints no line", () => {
+  const unplanned = { status: "on_hold", items: {}, specs: {} };
+  assert.deepEqual(costOf(edged({ requires: [LEDGER], builds: [{ intent: "card-ledger", path: LEDGER }] }, { ledger: unplanned })),
+    ["EDGE gift-cards on card-ledger for src/ledger.ts: card-ledger has no work item yet; the edge waits for its plan, its items, its intent review, its gate and its ship"]);
+  assert.deepEqual(costOf(edged(reading(), { ledger: { status: "completed" }, files: { [LEDGER]: "export {};\n" } })), []);
+});
+
+test("an entry that is wrong gives its own finding alone: whether the piece can land first is asked once it holds", () => {
+  assertOneFinding(edged(reading(), { ledger: pair(), files: { [LEDGER]: "export {};\n" } }), /which the base already holds; name the symbol/);
+});
+
+test("the way out lints clean on both sides, and a criterion left behind is delivered by no item", () => {
+  const only = BRIEF.replace(/- SC-1: .*\n/, "").replace("| SC-1 | card-store |\n", "").replace("| SC-2 | show-balance |", "| SC-2 | ledger-page |");
+  const probe = "\nprobes:\n    - run: \"grep -c saveBalance src/ledger.ts\"\n      shows: \"1\"\n\n## Technical Notes";
+  const after = (brief) => {
+    const tree = plan({
+      items: { ...ITEMS, "show-balance": show({ requires: ["src/"] }).replace("\n\n## Technical Notes", probe) }, edges: [],
+      others: { "card-ledger": { items: { "ledger-page": {} }, specs: { "ledger-page": page() } } },
+    });
+    write(tree.root, ".specs-inferno/intents/card-ledger/brief.md", brief);
+    write(tree.root, PAGE, "export {};\n");
+    return tree;
+  };
+  assert.deepEqual(costOf(after(only)), []);
+  const ready = run(after(only), ["frontier", "gift-cards"]);
+  assert.equal(ready.code, 0, ready.out + ready.err);
+  const prerequisite = run(after(only), ["plan-lint", "card-ledger"]);
+  assert.equal(prerequisite.code, 0, prerequisite.out + prerequisite.err);
+  const stayed = run(after(only.replace("- SC-2: ", "- SC-1: the ledger keeps a balance\n- SC-2: ")), ["plan-lint", "card-ledger"]);
+  assert.equal(stayed.code, 2, stayed.out + stayed.err);
+  assert.match(stayed.out, /^FINDING brief: SC-1 is delivered by no item$/m);
 });
 
 // --- the frontier --------------------------------------------------------------------------------

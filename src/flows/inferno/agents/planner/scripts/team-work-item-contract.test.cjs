@@ -164,9 +164,14 @@ test("the planner text asks an edge for its builds_on entry, and the template re
   const template = fs.readFileSync(templatePath, "utf8");
   const block = template.split("{{#if builds_on}}\n")[1].split("## Technical Notes")[0];
   assert.match(block, /^builds_on:\n\{\{#each builds_on\}\}\n {4}- intent: \{\{this\.intent\}\}\n/);
-  for (const key of ["item", "path", "symbol"]) assert.ok(block.split("\n").includes(`      ${key}: {{this.${key}}}`), key);
+  for (const key of ["item", "path", "symbol", "keep"]) assert.ok(block.split("\n").includes(`      ${key}: {{this.${key}}}`), key);
   const comment = template.split("\n").find((line) => line.startsWith("{{!-- builds_on:"));
-  for (const key of ["intent", "item", "path", "symbol"]) assert.match(comment, new RegExp(`\\b${key}\\b`), key);
+  for (const key of ["intent", "item", "path", "symbol", "keep"]) assert.match(comment, new RegExp(`\\b${key}\\b`), key);
+});
+
+// Taking a small piece out of another intent is the one repair that edits that intent's entry.
+test("the planner text leaves another intent's entry alone unless a plan-lint finding names it", () => {
+  assert.match(fs.readFileSync(agentPath, "utf8"), /never overwrite blind, nor another intent's entry unless a plan-lint finding names it\./);
 });
 
 function wired(wiring) {

@@ -177,13 +177,13 @@ Every number that travelled with a command becomes a `probes:` entry on the item
 
 You are the sole writer of `.specs-inferno/state.yaml`, once per intent, after that intent's artifacts exist on disk.
 
-- Keep the established entry shape: id, title, status `pending`, created, `base_branch` (the branch it ships into, which wins over the config's), `depends_on_intents` when there is one, the comment block, and `work_items` with id, title, kind, complexity, mode and status. A runnable intent goes before any ON HOLD banner.
+- Keep the established entry shape: id, title, status `pending`, created, `base_branch` (the branch it ships into, which wins over the config's), `depends_on_intents` if any, the comment block, and `work_items` with id, title, kind, complexity, mode and status. A runnable intent goes before any ON HOLD banner.
 - `depends_on_intents`, work-item `depends_on` and `tester_cases` are identifier sequences, `[]` when empty; preserve every work-item dependency. In a claimed intent only `state-transition.cjs rewire-item` drops one.
 - The entry comment is the changelog, three to ten lines: the source, the measured ground truth, why the chain is shaped so, the cross-intent decisions, the tester case ids, the look change, and the `INTENT.` line.
 - Double-quote any value holding a colon followed by a space, a space followed by a hash, or a leading indicator character. A title takes a comma or a period, never a colon or a dash.
-- Concurrent sessions edit this file. Read only the lines at your anchor, again on a modified-since-read failure; never overwrite blind or rewrite another intent's entry.
+- Concurrent sessions edit this file. Read only your anchor's lines, again on a modified-since-read failure; never overwrite blind, nor another intent's entry unless a plan-lint finding names it.
 
-Repair every finding `run.cjs plan-lint <id>` prints before you return. Report nothing as done until the YAML parse of state, `state-transition.cjs check --intent <id>` and `run.cjs frontier <id>` (under `.specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/`) exit 0 for every intent you wrote, with every file at the path its entry names.
+Repair every finding `run.cjs plan-lint <id>` prints before you return. Report nothing done until the YAML parse of state, `state-transition.cjs check --intent <id>` and `run.cjs frontier <id>` (under `.specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/`) exit 0 for every intent you wrote, with every file at the path its entry names.
 
 ## Handoff
 

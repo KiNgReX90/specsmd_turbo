@@ -37,6 +37,26 @@ test("select withholds an intent whose prerequisite intent is still open", () =>
   assert.deepEqual(result.blocked[0].unmet, ["alpha"]);
 });
 
+test("select says on the blocked line what of the prerequisite is open and for which path, and the id alone when no spec tells", () => {
+  const piece = (text) => ITEMS["beta/b-one"].replace("\n## Technical Notes", `${text}\n## Technical Notes`);
+  const builds = "builds_on:\n    - intent: alpha\n      item: a-one\n      path: src/coupon.ts\n";
+  const line = (body, state = STATE, spoil = () => {}) => {
+    const fixture = repo({ state, items: { ...ITEMS, "beta/b-one": body } });
+    spoil(path.join(fixture.root, ".specs-inferno/intents/beta/work-items/b-one.md"));
+    const result = run(fixture, ["select"]);
+    assert.equal(result.code, 0, result.err);
+    return lines(result.out).find((text) => text.startsWith("blocked beta"));
+  };
+  assert.equal(line(piece(builds)), "blocked beta  waiting on alpha (2 of 2 items open) for src/coupon.ts");
+  const landed = STATE.replace("        status: pending\n        depends_on: []\n      - id: a-two", "        status: completed\n        depends_on: []\n      - id: a-two");
+  const two = `${builds}    - intent: alpha\n      item: a-two\n      path: src/page.ts\n    - intent: gamma\n      item: g-one\n      path: src/g.ts\n`;
+  assert.equal(line(piece(two), landed), "blocked beta  waiting on alpha (1 of 2 items open) for src/coupon.ts and src/page.ts");
+  // No builds_on, a spec that is gone and one out of form leave the line as it always was.
+  for (const [body, spoil] of [[ITEMS["beta/b-one"]], [piece(builds), (file) => fs.rmSync(file)], [piece(builds).replace("    - docs/b.md", "    - note: the page")]]) {
+    assert.equal(line(body, STATE, spoil), "blocked beta  waiting on alpha");
+  }
+});
+
 // A parked intent exists and cannot be built yet. It used to fall through the loop and
 // appear nowhere, so the only record of it was the ledger nobody reads mid-run.
 test("select lists a blocked intent with its reason and never offers it", () => {
