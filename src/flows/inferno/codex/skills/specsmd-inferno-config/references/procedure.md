@@ -90,6 +90,7 @@ Allowed values:
 - `dispatch.constraints`: machine rules pasted verbatim into every builder and tester dispatch.
 - `dispatch.tools`: the tools the roles and checks use, each with the version every machine of the host installs; `run.cjs tools` prints a line for each one this machine lacks.
 - `delivery.base_branch`: a real branch confirmed by the user, the default for an intent that names no `base_branch` of its own.
+- `delivery.landings`: globs of the branches you order into a running intent before the base holds them; merge one with `--no-ff` and keep its branch until the ship, and it is no item's own work, as a fold of the base is none, while the intent review and the gate still prove it. Every step reads it from `.specs-inferno/config.yaml`, whatever `--config` it was given.
 - halt paths and knowledge index: project-relative paths when present.
 - `real_app.paths`: globs of the helpers and case texts that drive the real app binary, which builders update and the reviewer checks. This file inherits the key from `.specs-inferno/config.yaml` when it sets none.
 - `real_app.prove`: one command that runs the journeys an item changed on the real app binary. `verify-item` runs it with `INFERNO_JOURNEYS`, a file listing those paths, records the run in the item's proof and fails on a red. It runs last, not beside a failed check or a path its dispatch claimed outside the ownership, and the item's clean record and its landing wait for it; `INFERNO_SINCE` holds the commit the item's work starts from. It needs `real_app.paths` and is inherited with it.
