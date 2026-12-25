@@ -15,10 +15,10 @@ const test = require('node:test');
 const dispatch = require('./run-dispatch.cjs');
 const { removeRecords, sweepRecords } = require('./run-dispatch-cleanup.cjs');
 const { fixture, printedCalls } = require('./run-attribution-fixture.cjs');
-const { carriedOut, first, folderOf, on, second, stateOf } = require('./run-carry-fixture.cjs');
+const { carriedOut, first, folderOf, landItem, on, second, stateOf } = require('./run-carry-fixture.cjs');
 const { turnOld } = require('./run-dispatch-forms-fixture.cjs');
 const lib = require('./run-lib.cjs');
-const { keepListing } = require('./run-listings.cjs');
+const { keepListing, nextSnapshot } = require('./run-listings.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 const two = (value) => `module.exports = ${value};\n`;
@@ -47,10 +47,8 @@ function reviewed(t) {
   f.write('g.cjs', 'granted\n');
   f.accepted(a, ['a.cjs', 'g.cjs']);
   f.accepted(b, ['b.cjs']);
-  for (const [item, ...files] of [['a', 'a.cjs', 'g.cjs'], ['b', 'b.cjs']]) {
-    f.git('add', ...files);
-    f.git('commit', '-qm', 'an item landed', '-m', `Item: ${item}`);
-  }
+  landItem(f, 'a', 'a.cjs', 'g.cjs');
+  landItem(f, 'b', 'b.cjs');
   return { f, a, b, from };
 }
 
@@ -94,11 +92,7 @@ test('a clone that checks out CRLF takes the same carry', (t) => {
       assert.equal(dispatch.same(dispatch.listed(m.root, record.beforeSnapshot), now, 'other.cjs'), true, 'a path nobody changed reads unchanged');
     }
   });
-  // An uncommitted edit travels as the hash of the bytes it had there, so the plain call asks for more and excuses nothing.
-  const plain = m.verify('a');
-  assert.equal(plain.code, 2, plain.out);
-  assert.match(plain.out, /accepted dispatch bytes changed at a\.cjs/);
-  assert.doesNotMatch(plain.out, /other\.cjs/);
+  for (const item of ['a', 'b']) proven(m, item);
   // The commit before the dispatch, named by hand, proves the item: the carried grant answers for g.cjs, and b's commit for b.cjs.
   const named = m.verify('a', '--since', from);
   assert.equal(named.code, 0, named.out);
@@ -121,7 +115,7 @@ test('a carry altered on the way is refused', (t) => {
   refusedWith(m.take(file, digest.slice(0, 12)), /is not the file --digest names/);
   refusedWith(m.take(`${file}.gone`, digest), /cannot be read/);
   refusedWith(m.call('carry', 'beta', '--in', file, '--digest', digest, '--tree', m.root), /holds the dispatches of alpha, not of beta/);
-  const later = JSON.stringify({ ...JSON.parse(good), version: 2 });
+  const later = JSON.stringify({ ...JSON.parse(good), version: 1 });
   writeFile(file, later);
   refusedWith(m.take(file, dispatch.hash(later)), /in a form this runner does not read/);
   assert.deepEqual(stateOf(m), nothing, 'a refused carry wrote nothing');
@@ -219,7 +213,7 @@ test('an intent worked on at the second machine comes back to the first, which h
   f.git('pull', '-q', '--no-rebase', m.root, 'intent');
 
   // The file the first machine wrote holds less than it does now, and a dispatch its own runner was killed in left a listing under a number the second took.
-  on(f, () => keepListing(f.root, dispatch.sequencedSnapshot(f.root)));
+  on(f, () => keepListing(f.root, nextSnapshot(f.root)));
   const listed = () => [1, 2, 3].map((seq) => fs.readFileSync(path.join(folderOf(f), `listings/${seq}.json`), 'utf8'));
   const own = listed();
   const back = carriedOut(m, 'back.json');

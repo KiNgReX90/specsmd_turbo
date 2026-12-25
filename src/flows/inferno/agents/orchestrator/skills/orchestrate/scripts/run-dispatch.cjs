@@ -34,9 +34,9 @@ const snapshots = require('./run-snapshot.cjs');
 const grants = require('./run-grant.cjs');
 const { carryInCall, carryOutCall, chainDispatchCall } = require('./run-call.cjs');
 const { broken, signedCopy, signedHere } = require('./run-dispatch-sign.cjs');
-const { keepListing, listed, sequencedSnapshot } = require('./run-listings.cjs');
+const { keepListing, listed, nextSnapshot } = require('./run-listings.cjs');
 
-const { dispatchDirectory, hash, readJson, refuse, snapshotDelta } = snapshots;
+const { dispatchDirectory, hash, readJson, refuse, snapshotDelta, withSequenceLock } = snapshots;
 
 function exactPaths(paths) {
   const exact = (file) => typeof file === 'string' && !path.posix.isAbsolute(file) &&
@@ -175,7 +175,7 @@ function effective(tree, record) {
 }
 
 /**
- * What a new dispatch of `items` is signed with: the current records it supersedes, by id, and its
+ * What a new dispatch of `items` of `intent` is signed with: the current records it supersedes, by id, and its
  * frozen ownership, the spec's `editable` with every grant of those records, or the part of it `owns`
  * names.
  */
@@ -186,11 +186,14 @@ function planned(tree, intent, items, editable, owns = null) {
     if (current) previous.set(validateSigned(tree, current).dispatchId, current);
   }
   const whole = grants.withGrants({ editable }, grants.inherited([...previous.values()]));
-  return { previous, ownership: owns ? grants.narrowed(whole, owns, tree) : whole };
+  return { intent, previous, ownership: owns ? grants.narrowed(whole, owns, tree) : whole };
 }
 
 /** The orchestrator captures this immediately before it launches the builder of an item or a chain. */
-function recordDispatch(tree, options) {
+const recordDispatch = (tree, options) => withSequenceLock(tree, () => started(tree, options));
+
+/** The record of a dispatch that starts. The caller holds the tree's sequence lock. */
+function started(tree, options) {
   const id = options.dispatch_id;
   const items = options.items || (options.item ? [options.item] : []);
   if (!id || !options.intent || items.length === 0 || !Array.isArray(options.editable)) {
@@ -214,7 +217,7 @@ function recordDispatch(tree, options) {
     assignment: { intent: options.intent, items, ownership },
     ...(options.tier ? { tier: options.tier } : {}),
     previous: [...previous.keys()].sort(),
-    beforeSnapshot: keepListing(tree, sequencedSnapshot(tree)),
+    beforeSnapshot: keepListing(tree, nextSnapshot(tree)),
   });
 }
 
@@ -245,10 +248,16 @@ function coveredItems(tree, intent, items) {
  * written and may refuse it (run-dispatch-doors.cjs).
  */
 function acceptDispatch(tree, options) {
-  const record = readRecord(tree, options.dispatch_id);
-  if (!record) {
+  // Asked before the lock, which makes the folder it lies in: a tree that never dispatched gets none.
+  if (!readRecord(tree, options.dispatch_id)) {
     throw refuse(`no dispatch ${options.dispatch_id} recorded for ${fs.realpathSync(tree)}: pass the --tree its dispatch-log used`);
   }
+  return withSequenceLock(tree, () => frozen(tree, options));
+}
+
+/** The record of an accepted dispatch. The caller holds the tree's sequence lock. */
+function frozen(tree, options) {
+  const record = readRecord(tree, options.dispatch_id);
   validateDispatch(tree, record, {}, false);
   const reported = exactPaths(options.changed_paths);
   if (record.phase === 'accepted') {
@@ -256,7 +265,7 @@ function acceptDispatch(tree, options) {
     throw refuse(`dispatch ${record.dispatchId} is already accepted with ${record.completion.reported.join(', ') || 'no paths'}: ` +
       'a correction takes a fresh dispatch-log');
   }
-  const snapshot = sequencedSnapshot(tree);
+  const snapshot = nextSnapshot(tree);
   const changed = snapshotDelta(listed(tree, record.beforeSnapshot), snapshot);
   const view = effective(tree, record);
   const earlier = new Set([...view.claimed, ...snapshotDelta(listed(tree, view.before), snapshot)]);
@@ -326,7 +335,6 @@ function currentRecords(tree) {
 module.exports = {
   ...snapshots,
   listed,
-  sequencedSnapshot,
   acceptDispatch,
   answers,
   carryOver,

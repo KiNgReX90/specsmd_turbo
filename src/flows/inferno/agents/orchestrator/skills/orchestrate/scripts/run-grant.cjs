@@ -111,10 +111,6 @@ function treePath(tree, options) {
 /** The started, current dispatch a grant goes on, or a refusal that names it. */
 function grantable(dispatch, tree, id) {
   const record = dispatch.readRecord(tree, id);
-  if (!record) {
-    throw dispatch.refuse(`no dispatch ${id} recorded for ${fs.realpathSync(tree)}: grant on the dispatch_id dispatch-log printed, ` +
-      'with the --tree it used');
-  }
   refuseOtherRecord(tree, record.assignment.intent, `grant on ${id}`);
   const named = `dispatch ${id} for ${dispatch.itemsOf(record).join(', ')}`;
   try {
@@ -164,13 +160,21 @@ function grant(id, options) {
   const dispatch = require('./run-dispatch.cjs');
   const tree = options.tree || lib.repoRoot(options.cwd);
   const file = treePath(tree, options);
-  const { record, named } = grantable(dispatch, tree, id);
-  const owned = lib.ownedBy(file, record.assignment.ownership.editable, tree);
-  if (!owned) checkBeside(dispatch, tree, record, file);
-  const entry = { path: file, signer: SIGNER, dispatch: id, granted_at: new Date().toISOString() };
-  const saved = owned ? record : dispatch.saveDispatch(tree, {
-    ...record,
-    assignment: { ...record.assignment, ownership: withGrants(record.assignment.ownership, [entry]) },
+  // Asked before the lock, which makes the folder it lies in: a tree that never dispatched gets none.
+  if (!dispatch.readRecord(tree, id)) {
+    throw dispatch.refuse(`no dispatch ${id} recorded for ${fs.realpathSync(tree)}: grant on the dispatch_id dispatch-log printed, ` +
+      'with the --tree it used');
+  }
+  // Under the lock of every step that writes a record: an accept or a carry beside it would save the record without this grant.
+  const { saved, named, owned } = dispatch.withSequenceLock(tree, () => {
+    const { record, named: dispatched } = grantable(dispatch, tree, id);
+    const already = lib.ownedBy(file, record.assignment.ownership.editable, tree);
+    if (!already) checkBeside(dispatch, tree, record, file);
+    const entry = { path: file, signer: SIGNER, dispatch: id, granted_at: new Date().toISOString() };
+    return { named: dispatched, owned: already, saved: already ? record : dispatch.saveDispatch(tree, {
+      ...record,
+      assignment: { ...record.assignment, ownership: withGrants(record.assignment.ownership, [entry]) },
+    }) };
   });
   return {
     exit: 0,

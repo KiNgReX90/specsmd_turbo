@@ -70,7 +70,7 @@ const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { attribute } = require('./run-attribute.cjs');
-const { foldRanges } = require('./run-fold.cjs');
+const { foldRanges, shallowEnd } = require('./run-fold.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
@@ -418,7 +418,7 @@ function verified(tree, itemId, options) {
     dispatches: attributed, ...(byHand ? { explained: byHand.explained } : {}), ...rest,
   });
   if (outside.length > 0) {
-    out.push(`outside ${label} ownership.editable: ${outside.slice(0, 10).join(', ')}`);
+    out.push(`outside ${label} ownership.editable: ${outside.slice(0, 10).join(', ')}${shallowEnd(tree)}`);
   } else {
     out.push(`ownership clean since ${since}`);
   }

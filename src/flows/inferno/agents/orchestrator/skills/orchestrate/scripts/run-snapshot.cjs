@@ -192,8 +192,10 @@ function clearStale(lock, token) {
 
 /**
  * Run `fn` holding the tree's sequence lock, a file of its own in the dispatch directory that
- * never blocks a ledger transition. It waits up to `options.wait` for another snapshot of the
- * tree and takes over from a holder that is gone. Past the wait it refuses and names the holder.
+ * never blocks a ledger transition. Every step that writes a dispatch record holds it from the first
+ * record it reads to the last it saves, so none builds on a record another is about to replace. It waits
+ * up to `options.wait` for another such step of the tree and takes over from a holder that is gone. Past
+ * the wait it refuses and names the holder. Nobody who holds it calls this again: it would wait for itself.
  */
 function withSequenceLock(tree, fn, options = {}) {
   const directory = dispatchDirectory(tree);
@@ -220,8 +222,8 @@ function withSequenceLock(tree, fn, options = {}) {
       }
       if (Date.now() >= deadline) {
         throw refuse(`the dispatch sequence lock ${lock} is held by pid ${current ? current.pid : 'unknown'} since ` +
-          `${current ? current.since : 'an unknown time'}: another dispatch-log or accept-dispatch of this tree is still taking its ` +
-          'snapshot, so run this step again once that process ends');
+          `${current ? current.since : 'an unknown time'}: another step that writes dispatch records of this tree is still ` +
+          'at work, so run this step again once that process ends');
       }
       pause(50);
     }

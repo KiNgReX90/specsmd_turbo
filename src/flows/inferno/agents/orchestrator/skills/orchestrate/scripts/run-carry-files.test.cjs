@@ -14,9 +14,9 @@ const dispatch = require('./run-dispatch.cjs');
 const { printedCalls } = require('./run-attribution-fixture.cjs');
 const { carry } = require('./run-carry.cjs');
 const { cacheOf, carriedOut, first, folderOf, on, second, stateOf } = require('./run-carry-fixture.cjs');
-const { chunks, hiddenFor, readGit } = require('./run-carry-files.cjs');
+const { chunks, hiddenFor, readGit, sized } = require('./run-carry-files.cjs');
 const { bareLines, mergeLines } = require('./run-dispatch-log.cjs');
-const { keepListing } = require('./run-listings.cjs');
+const { keepListing, nextSnapshot } = require('./run-listings.cjs');
 const { signedCopy } = require('./run-dispatch-sign.cjs');
 const { repoMark } = require('./run-state-dir.cjs');
 const { writeFile } = require('./test-write.cjs');
@@ -43,7 +43,7 @@ test('every listing is built again as it was taken, whatever kind of path change
   f.git('commit', '-qm', 'every kind of path');
 
   const taken = [];
-  const take = () => on(f, () => { taken.push(dispatch.sequencedSnapshot(f.root)); });
+  const take = () => on(f, () => { taken.push(nextSnapshot(f.root)); });
   take();
   f.write('with space.txt', 'edited\n');
   f.write(' leading.txt', 'edited\n');
@@ -79,8 +79,8 @@ test('every listing is built again as it was taken, whatever kind of path change
   const m = second(t, f);
   on(m, () => {
     const git = readGit(m.root);
-    moved.forEach(({ head_sha: head, differs }, at) => {
-      assert.deepEqual(present({ ...git.filesAt(head), ...differs }), present(taken[at].files), `snapshot ${at + 1}`);
+    moved.forEach((snapshot, at) => {
+      assert.deepEqual(present(git.filesOf(snapshot)), present(taken[at].files), `snapshot ${at + 1}`);
     });
   });
 });
@@ -98,7 +98,7 @@ test('a commit that is not what stands in the tree is read as a checkout here wr
   f.git('commit', '-qam', 'after');
   const m = second(t, f, ['core.autocrlf=true']);
   m.write('other.cjs', 'an edit nobody carried\r\n');
-  const [then, now] = on(m, () => { const git = readGit(m.root); return [git.filesAt(before), git.filesAt(git.head)]; });
+  const [then, now] = on(m, () => { const git = readGit(m.root); return [before, git.now.head_sha].map((commit) => git.filesOf({ head_sha: commit, differs: {} })); });
   const crlf = (text) => dispatch.hash(text.replace(/\n/g, '\r\n'));
   assert.deepEqual([then['long.txt'].hash, now['long.txt'].hash], [crlf('one\n'), crlf('one\ntwo\n')]);
   assert.equal(then[' lead.txt'].hash, dispatch.hash('one\n'), 'a name that starts with a blank keeps its own attributes');
@@ -131,20 +131,57 @@ test('only a path git calls clean, whatever the host hides from its own diff, is
   // A path a sparse checkout leaves out stands for what the commit holds.
   m.git('update-index', '--skip-worktree', 'b.cjs');
   fs.rmSync(path.join(m.root, 'b.cjs'));
+  const taken = on(m, () => dispatch.captureSnapshot(m.root));
   const { files, differs } = on(m, () => {
     const git = readGit(m.root);
-    return { files: git.filesAt(git.head), differs: git.unexplained(dispatch.captureSnapshot(m.root)).differs };
+    return { files: git.filesOf({ head_sha: git.now.head_sha, differs: {} }), differs: git.unexplained(taken).differs };
   });
   assert.deepEqual(files.module, { kind: 'commit', hash: link, executable: false });
   assert.equal(files['other.cjs'].hash, dispatch.hash('other\n'));
   assert.equal(files['b.cjs'], null);
   assert.deepEqual(Object.keys(differs).sort(), ['module', 'other.cjs', 'renamed.cjs']);
+  // Landed, each travels as what git holds of it, the move and the submodule as well.
+  const moved = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.join(m.root, 'module'), encoding: 'utf8' }).trim();
+  m.git('update-index', '--cacheinfo', `160000,${moved},module`);
+  m.git('commit', '-qm', 'the move and the submodule');
+  m.git('add', 'other.cjs');
+  m.git('commit', '-qm', 'the edit');
+  const landed = on(m, () => readGit(m.root).unexplained(taken).differs);
+  const held = (file) => m.git('ls-tree', 'HEAD', file).split(/[ \t]/);
+  assert.deepEqual(landed, Object.fromEntries(['module', 'other.cjs', 'renamed.cjs'].map((file) => [file, { mode: held(file)[0], id: held(file)[2] }])));
+});
+
+test('an edit landed when a commit on HEAD\'s own line holds it, a merge by what it brought in, and not when one of a merged branch did on the way', (t) => {
+  const f = first(t, { a: ['a.cjs', 'gone.cjs'], b: ['b.cjs'] });
+  for (const file of ['a.cjs', 'b.cjs', 'gone.cjs']) f.write(file, 'module.exports = 2;\n');
+  const taken = on(f, () => dispatch.captureSnapshot(f.root));
+  f.git('checkout', '-qb', 'side');
+  f.git('commit', '-qam', 'on the way');
+  f.write('a.cjs', 'module.exports = 3;\n');
+  f.git('commit', '-qam', 'the side is done');
+  f.git('checkout', '-q', 'intent');
+  f.git('merge', '-q', '--no-ff', '--no-edit', 'side');
+  f.git('rm', '-q', 'gone.cjs');
+  f.git('commit', '-qm', 'and one is gone again');
+  const { differs } = on(f, () => readGit(f.root).unexplained(taken));
+  assert.deepEqual(differs, {
+    'a.cjs': taken.files['a.cjs'],
+    'b.cjs': { mode: '100644', id: f.git('rev-parse', 'HEAD:b.cjs') },
+    'gone.cjs': { mode: '100644', id: f.git('rev-parse', 'HEAD~1:gone.cjs') },
+  });
 });
 
 test('the blobs of one git call stay under a size, and one that is over it goes alone', () => {
   const mb = (size) => ({ size: size * 1024 * 1024 });
   assert.deepEqual(chunks([mb(40), mb(20), mb(10), mb(200), mb(1), mb(60)]).map((run) => run.length), [2, 1, 1, 2]);
   assert.deepEqual(chunks([]), []);
+});
+
+test('what landed is asked for its size, and a submodule or a blob git lacks has none', (t) => {
+  const f = first(t, { a: ['a.cjs'] });
+  const id = f.git('rev-parse', 'HEAD:other.cjs');
+  const asked = [{ mode: '160000', id: f.git('rev-parse', 'HEAD') }, { mode: '100644', id: '1'.repeat(40) }, { mode: '100644', id }];
+  assert.deepEqual(sized(f.root, asked).map((blob) => [blob.id, blob.size]), asked.map((blob) => [blob.id, blob.id === id ? 'other\n'.length : 0]));
 });
 
 test('a path hidden here is added to a listing unless the records saw it appear', () => {
@@ -154,6 +191,9 @@ test('a path hidden here is added to a listing unless the records saw it appear'
   const snapshots = [at(1, ['before/']), at(2, ['before/']), at(3), at(4, ['came/']), at(5, [], ['seen.txt'])];
   const added = hiddenFor(mine, snapshots);
   assert.deepEqual(snapshots.map((snapshot) => Object.keys(added(snapshot))), [['own/'], ['own/'], ['own/', 'before/'], ['own/', 'before/'], ['own/', 'before/', 'came/']]);
+  // What the other tree held in sight and no commit does is no file of this machine alone, nor is a folder it lies in.
+  const open = hiddenFor(at(0, ['own/', 'dump.log', 'logs/', 'log']).hidden, snapshots, ['dump.log', 'logs/of/a.log']);
+  assert.deepEqual(Object.keys(open(snapshots[0])), ['own/', 'log']);
 });
 
 test('the file holds no key, no path of its machine and no bytes, for its owner alone, and lies outside the repository', (t) => {
@@ -176,7 +216,7 @@ test('the file holds no key, no path of its machine and no bytes, for its owner 
     assert.equal(body.includes(secret), false, secret);
   }
   const { records: [record], ...held } = JSON.parse(body);
-  assert.deepEqual([held.version, held.intent, held.head_sha, held.log.length], [1, 'alpha', f.git('rev-parse', 'HEAD'), 1]);
+  assert.deepEqual([held.version, held.intent, held.head_sha, held.log.length, Object.keys(held.uncommitted)], [2, 'alpha', f.git('rev-parse', 'HEAD'), 1, ['a.cjs']]);
   assert.deepEqual(Object.keys(record.acceptedSnapshot.differs), ['a.cjs']);
   assert.deepEqual(record.beforeSnapshot, { head_sha: held.head_sha, seq: 1, hidden: {}, differs: {} });
 
@@ -227,7 +267,7 @@ test('a listing written over one no record names stands on no other, and the new
   on(f, () => {
     const orphans = ['one', 'two', 'three'].map((value) => {
       f.write('a.cjs', value);
-      return dispatch.sequencedSnapshot(f.root);
+      return nextSnapshot(f.root);
     });
     const [, , last] = orphans.map((snapshot) => keepListing(f.root, snapshot));
     f.write('a.cjs', 'carried');
@@ -235,7 +275,7 @@ test('a listing written over one no record names stands on no other, and the new
     const named = keepListing(f.root, carried);
     assert.equal(read(path.join(folderOf(f), 'listings/1.json')).after, null);
     assert.deepEqual(dispatch.listed(f.root, named).files, carried.files);
-    const next = dispatch.sequencedSnapshot(f.root);
+    const next = nextSnapshot(f.root);
     assert.equal(next.seq, 4);
     assert.deepEqual(dispatch.listed(f.root, keepListing(f.root, next)).files, next.files);
     assert.equal(last.seq, 3);

@@ -5,7 +5,8 @@
  * appears in one. Each kind of call has one named builder that owns its own flags, so a site
  * names the call it means and cannot drop or change a flag. A call carries the caller's tree,
  * intent and host config, so run as printed it reads the config the caller's call read and
- * dispatches that host's agents.
+ * dispatches that host's agents. Every value of a flag is one word for the shell, so a tree or a runner
+ * whose path holds a space runs as printed too.
  *
  * The carried flags are the process's own. The runner and the writer record the flags they
  * were called with through `caller` once, when they parse them, and every call reads the host
@@ -37,7 +38,17 @@ function caller(options) {
   called.base = options.base || null;
 }
 
-const flag = (name, value) => (value ? ` --${name} ${value}` : '');
+/** One word for a POSIX shell, whatever quotes or dollar signs a test name carries. */
+const shellWord = (text) => `'${text.replace(/'/g, "'\\''")}'`;
+
+/** One path for a POSIX shell: as it is when no character of it needs a quote. */
+const shellPath = (file) => (/^[\w@%+=:,./-]+$/.test(file) ? file : shellWord(file));
+
+/** A flag of a printed call with its value as one word for the shell, a place to fill in (`<tree>`) as it stands. Without a value, no flag. */
+const flag = (name, value) => (value ? ` --${name} ${/^<[^<>]*>$/.test(value) ? value : shellPath(String(value))}` : '');
+
+/** How a line calls the runner by its own path, from anywhere. */
+const NODE_RUNNER = `node ${shellPath(RUNNER_PATH)}`;
 
 /** The steps that fold or read the `--base` a call names, so the next call of one names it too; an item's review reads its own base. */
 const FOLDS = new Set(['gate', 'integrate', 'review', 'scan']);
@@ -49,12 +60,12 @@ const baseFlag = (step, flags) => (FOLDS.has(step) && !(step === 'review' && fla
  * positional one does; else the call carries the caller's.
  */
 function runCall(step, tree, intent, flags = []) {
-  return `${RUNNER} ${[step, ...flags].join(' ')} --tree ${tree}${flag('intent', intent || called.intent)}${baseFlag(step, flags)}${flag('config', called.config)}`;
+  return `${RUNNER} ${[step, ...flags].join(' ')}${flag('tree', tree)}${flag('intent', intent || called.intent)}${baseFlag(step, flags)}${flag('config', called.config)}`;
 }
 
 /** The same call by the runner's own path, for a line the caller runs from anywhere. */
 function nodeCall(step, tree, intent, flags = []) {
-  return `node ${RUNNER_PATH}${runCall(step, tree, intent, flags).slice(RUNNER.length)}`;
+  return `${NODE_RUNNER}${runCall(step, tree, intent, flags).slice(RUNNER.length)}`;
 }
 
 /**
@@ -111,9 +122,6 @@ const recordWaitCall = (tree, id = null) => nodeCall('review', tree, null, [...(
 /** The green lines of the open review dispatch of item `id`, or of the intent review without one, by the runner's own path: a reviewer calls it from its copy. */
 const greenCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--green']);
 
-/** One word for a POSIX shell, whatever quotes or dollar signs a test name carries. */
-const shellWord = (text) => `'${text.replace(/'/g, "'\\''")}'`;
-
 /** The same, bare where the shell reads it as one plain word. */
 const plainWord = (text) => (/^[\w./~^@:,=+-]+$/.test(text) ? text : shellWord(text));
 
@@ -158,7 +166,7 @@ const integrateAgainCall = (tree, ids, since = null, more = []) => inTwo(
   integrateStartCall(tree, ids, since ? [['--since', since]] : [], null, more), integrateWaitCall(tree, ids));
 
 /** Wait on for the subagents `words` names, each with the line its wait reads from, for the minutes the call gave. */
-const agentWaitCall = (words, minutes) => `node ${RUNNER_PATH} wait-agent ${words.join(' ')}${flag('minutes', minutes)}`;
+const agentWaitCall = (words, minutes) => `${NODE_RUNNER} wait-agent ${words.join(' ')}${flag('minutes', minutes)}`;
 
 /** Run integrate again as it was called on the code a command of it was red on, with the red's cause and its signer. */
 const integrateCauseCall = (tree, ids, since = null) => integrateAgainCall(tree, ids, since, ['--cause', '"<why>"', '--by', '<who>']);
@@ -190,7 +198,7 @@ const probesCall = (tree, id, intent = null) => runCall('probes', tree, intent, 
  * the positional one, so the call carries no other.
  */
 function planOracleCall(tree, plan) {
-  return `${RUNNER} dispatch-log ${plan} --tier oracle --tree ${tree}${flag('config', called.config)}`;
+  return `${RUNNER} dispatch-log ${plan} --tier oracle${flag('tree', tree)}${flag('config', called.config)}`;
 }
 
 /**
@@ -199,7 +207,7 @@ function planOracleCall(tree, plan) {
  * site names, the positional one, so the call carries no other.
  */
 function chainDispatchCall(tree, intent, ids, builder = true) {
-  return `${RUNNER} dispatch-log ${intent} --items ${ids.join(',')} ${builder ? '--tier <tier> --agent <agent>' : '--no-builder'} --tree ${tree}` +
+  return `${RUNNER} dispatch-log ${intent} --items ${ids.join(',')} ${builder ? '--tier <tier> --agent <agent>' : '--no-builder'}${flag('tree', tree)}` +
     flag('config', called.config);
 }
 
@@ -209,7 +217,7 @@ function chainDispatchCall(tree, intent, ids, builder = true) {
  */
 const itemDispatchCall = (tree, intent, id, tier, agent, owns = []) =>
   `${RUNNER} dispatch-log ${intent} ${landNames([].concat(id)).join(' ')} --tier ${tier} --agent ${agent}` +
-  `${owns.length > 0 ? ` --owns ${shellPath(owns.join(','))}` : ''} --tree ${tree}${flag('config', called.config)}`;
+  `${owns.length > 0 ? ` --owns ${shellPath(owns.join(','))}` : ''}${flag('tree', tree)}${flag('config', called.config)}`;
 
 /** The real-app check over a review's range, read from the item's own paths when one is named. */
 const realAppCall = (tree, range, id = null) => runCall('real-app', tree, null, ['--range', range, ...(id ? ['--item', id] : [])]);
@@ -228,19 +236,17 @@ const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
 const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>') => runCall('accept-dispatch', tree, null,
   [id, '--changed-paths', shellWord(changed)]);
 
-/** One path for a POSIX shell: as it is when no character of it needs a quote. */
-const shellPath = (file) => (/^[\w@%+=:,./-]+$/.test(file) ? file : shellWord(file));
-
 /** Add `file` to the ownership of the running dispatch `id`. */
 const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', shellPath(file)]);
 
 /**
  * Carry the dispatch records of `intent` out of the tree that dispatched them, and into `tree`, another machine's, by the
- * digest the first call prints; of the intent the site names, the positional one, so neither call carries another.
+ * digest the first call prints, and by its `file` where the site has it; of the intent the site names, the positional one,
+ * so neither call carries another.
  */
-const carryOutCall = (intent) => `${RUNNER} carry ${intent} --out <file> --tree <its tree>${flag('config', called.config)}`;
-const carryInCall = (intent, tree = '<tree>', digest = '<sha256>') =>
-  `${RUNNER} carry ${intent} --in <file> --digest ${digest} --tree ${tree}${flag('config', called.config)}`;
+const carryOutCall = (intent) => `${RUNNER} carry ${intent} --out <file>${flag('tree', '<its tree>')}${flag('config', called.config)}`;
+const carryInCall = (intent, tree = '<tree>', digest = '<sha256>', file = '<file>') =>
+  `${RUNNER} carry ${intent}${flag('in', file)}${flag('digest', digest)}${flag('tree', tree)}${flag('config', called.config)}`;
 
 /**
  * A merge slot call for a holder by the runner's own path, for a driver that holds its own
@@ -252,7 +258,7 @@ const slotCall = (tree, verb, holder) => nodeCall('slot', tree, null, verb ? [`-
 const closeIntentCall = (intent) => writerCall('close-intent', intent);
 
 /** Check an intent, which takes its halt notes out of the tree `tree`, the one the site names and not the caller's. */
-const haltNotesCall = (tree, intent) => `${WRITER_SCRIPT} check --intent ${intent} --tree ${tree}${flag('config', called.config)}`;
+const haltNotesCall = (tree, intent) => `${WRITER_SCRIPT} check --intent ${intent}${flag('tree', tree)}${flag('config', called.config)}`;
 
 /** Park a pending intent with the reason it waits on. */
 const blockIntentCall = (intent) => writerCall('block-intent', intent, ['--reason', '"<why it cannot be built yet>"']);

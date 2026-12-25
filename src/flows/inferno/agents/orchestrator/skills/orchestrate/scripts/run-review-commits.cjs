@@ -33,18 +33,20 @@ function forkPoint(tree, config, intent) {
   throw new lib.RunError(`no merge base between HEAD and ${base}, here or on origin, so the review has no range to read: fetch ${base}, then run the step again.`, 'NO_MERGE_BASE');
 }
 
-/**
- * The commits from `from` to HEAD that name `id` in an `Item:` trailer, as git reads trailers: `{ sha, items, files }`.
- * git names no file of a merge. One a landing brought in speaks of the landing's own items (run-landing.cjs).
- */
-function commitsNaming(tree, id, from) {
+/** The commits from `from` to HEAD, the newest first, with the `items` their `Item:` trailers name, as git reads trailers, and the `files` each changed. git names no file of a merge. */
+function commitsSince(tree, from) {
   const text = lib.git(tree, ['log', '--no-renames', '--name-only', '-z',
     '--format=%x01%H%x02%h%x02%(trailers:key=Item,valueonly,separator=%x02)%x03', `${from}..HEAD`], { tolerate: true }) || '';
-  const naming = text.split('\x01').slice(1).map((entry) => {
+  return text.split('\x01').slice(1).map((entry) => {
     const [head, names] = entry.split('\x03');
     const [commit, sha, ...items] = head.split('\x02').map((part) => part.trim());
     return { commit, sha, items: items.filter(Boolean), files: names.split('\0').map((name) => name.replace(/^\n/, '')).filter(Boolean) };
-  }).filter(({ items }) => items.includes(id));
+  });
+}
+
+/** Those of them that name `id`. One a landing brought in speaks of the landing's own items (run-landing.cjs). */
+function commitsNaming(tree, id, from) {
+  const naming = commitsSince(tree, from).filter(({ items }) => items.includes(id));
   const landed = landedCommits(tree, from);
   return naming.filter(({ commit }) => !landed.has(commit));
 }
@@ -78,4 +80,4 @@ function mixedLine(tree, id, from, owned) {
     `which ${id} does not own. A commit under \`Item: ${id}\` alone sends them`];
 }
 
-module.exports = { committedFiles, forkPoint, mixedLine, reviewClaims };
+module.exports = { commitsSince, committedFiles, forkPoint, mixedLine, reviewClaims };
