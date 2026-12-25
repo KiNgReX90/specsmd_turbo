@@ -10,9 +10,11 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const lib = require('./run-lib.cjs');
-const { CONFIG, git, repo, reviewed, run, worktree, write } = require('./review-fixture.cjs');
+const { CONFIG, STATE, git, repo, reviewed, run, worktree, write } = require('./review-fixture.cjs');
 const { CLEAN, QCLEAN, firstRound, host, shown } = require('./run-review-quality-fixture.cjs');
 const { foldBound, foldLines, ownFiles } = require('./run-intent-fold.cjs');
+const { onLanding } = require('./run-landing.cjs');
+const { sideTree } = require('./run-side-tree.cjs');
 const { committedFiles, mixedLine } = require('./run-review-commits.cjs');
 
 const LANDINGS = CONFIG.replace('  base_branch: main\n', '  base_branch: main\n  landings: ["direct/**"]\n');
@@ -45,6 +47,19 @@ function listed(config = LANDINGS) {
   commit(tree, { 'src/a.ts': spread('one', 'the item') });
   reviewed(run, fixture, tree, ['a-one'], ['src/a.ts']);
   return { fixture, tree };
+}
+
+/** A host whose key names its landings by `globs`. */
+const naming = (globs) => listed(LANDINGS.replace('["direct/**"]', JSON.stringify(globs)));
+const branchOf = (tree) => git(tree, ['rev-parse', '--abbrev-ref', 'HEAD']);
+
+/** `files` committed on the branch `name` cut from the run, as an item's correction in merge-request mode is, and merged into the run. */
+function through(tree, name, files) {
+  const run = branchOf(tree);
+  git(tree, ['checkout', '-q', '-b', name]);
+  commit(tree, files, 'a-one again\n\nItem: a-one');
+  git(tree, ['checkout', '-q', run]);
+  git(tree, ['merge', '-q', '--no-ff', '-m', `Merge ${name}`, name]);
 }
 
 const steps = ({ fixture, tree }) => ['review', 'integrate'].map((step) => run(fixture, [step, '--item', 'a-one', '--tree', tree]));
@@ -110,4 +125,49 @@ test('the intent review binds a landing\'s files as the intent\'s own, reads a r
   commit(fixture.root, { 'src/a.ts': spread('main', 'two') });
   git(tree, ['merge', '-q', '--no-edit', 'main']);
   assert.match(foldLines(tree, config, from, 'main')[0], /^ {2}the base and the landing folded in since \S+ changed docs\/y\.md src\/a\.ts, .* and, of the base and the landing, only their change to them \(/);
+});
+
+test('an item branch is no landing whatever the key names, so a correction merged through one owes its review', () => {
+  for (const globs of [['inferno-item/**'], ['a-*'], ['**']]) {
+    const h = naming(globs);
+    through(h.tree, 'inferno-item/alpha/a-one', { 'src/a.ts': 'nobody read this\n' });
+    for (const result of steps(h)) assert.equal(result.code, 3, `${globs}: ${shown(result)}`);
+  }
+  const pushed = naming(['**']);
+  through(pushed.tree, 'inferno-item/alpha/a-one', { 'src/a.ts': 'nobody read this\n' });
+  git(pushed.tree, ['update-ref', 'refs/remotes/origin/inferno-item/alpha/a-one', 'inferno-item/alpha/a-one']);
+  git(pushed.tree, ['branch', '-q', '-D', 'inferno-item/alpha/a-one']);
+  for (const result of steps(pushed)) assert.equal(result.code, 3, `on origin alone: ${shown(result)}`);
+});
+
+test('a file an item changed outside its ownership goes to its reviewer when it came through the item branch', () => {
+  const h = naming(['**']);
+  git(h.tree, ['rm', '-q', '.specs-inferno/intents/alpha/reviews/a-one.yaml']);
+  write(h.tree, '.specs-inferno/state.yaml', STATE);
+  commit(h.tree, {}, 'no review yet');
+  through(h.tree, 'inferno-item/alpha/a-one', { 'src/a.ts': 'the item\n', 'src/extra.ts': 'beyond it\n' });
+  const [first] = steps(h);
+  assert.equal(first.code, 3, shown(first));
+  assert.match(first.out, /^ {2}range \S+ paths src\/a\.ts src\/extra\.ts$/m);
+});
+
+test('the run\'s own branch is no landing, as another clone pushed it, also asked from a tree beside the run', () => {
+  const h = naming(['**']);
+  const [run, origin] = [branchOf(h.tree), `refs/remotes/origin/${branchOf(h.tree)}`];
+  git(h.tree, ['checkout', '-q', '--detach']);
+  commit(h.tree, { 'src/a.ts': 'from another clone\n' }, 'a-one again\n\nItem: a-one');
+  git(h.tree, ['update-ref', origin, 'HEAD']);
+  git(h.tree, ['checkout', '-q', run]);
+  commit(h.tree, { 'docs/x.md': 'here\n' });
+  git(h.tree, ['merge', '-q', '--no-ff', '-m', 'pull', origin]);
+  for (const result of steps(h)) assert.equal(result.code, 3, shown(result));
+  const [merge, , tip] = git(h.tree, ['rev-list', '--parents', '-1', 'HEAD']).split(' ');
+  const { dir } = sideTree(h.tree, 'lanes', undefined, []);
+  assert.deepEqual([h.tree, dir].map((tree) => onLanding(tree, tip, merge)), [false, false]);
+});
+
+test('a glob for every branch still reads a branch the host ordered in as a landing', () => {
+  const h = naming(['**']);
+  ride(h.fixture.root, h.tree, 'main', [{ 'src/a.ts': spread('the landing', 'two') }]);
+  for (const result of steps(h)) assert.equal(result.code, 0, shown(result));
 });

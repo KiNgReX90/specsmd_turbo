@@ -8,7 +8,9 @@
  * then a fold beside the base's (`foldRanges` in run-fold.cjs): what it brought is no item's own, a review
  * stands over it where it merged cleanly, and its commits answer for its own change alone. No base holds
  * it yet, so what reads the run against its base goes on reading it as the run's: the intent review, the
- * lanes, the gate and the ship. A merge of any branch the key does not name stays the run's own change.
+ * lanes, the gate and the ship. A merge of any branch the key does not name stays the run's own change,
+ * and so does one of an item branch or of the run's own branch, whatever the key names: a wide glob
+ * reads neither as a landing, or an item's correction would land under the review of what it replaced.
  *
  * The key is read from the project's own config, whatever `--config` a step was given: a dispatch, a
  * proof, a review and an integrate have to read one merge the same way. Nothing else in that file is
@@ -21,6 +23,10 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { landings } = require('./run-config-gates.cjs');
+const { homeOf } = require('./run-state-dir.cjs');
+
+/** The branches items land through in merge-request mode, `inferno-item/<intent>/<item>`. */
+const ITEM_BRANCH = 'inferno-item/';
 
 /** The globs `delivery.landings` of the project's own config names, or none. */
 function named(tree) {
@@ -32,13 +38,19 @@ function named(tree) {
  * Whether `merge` folded in a landing: its second parent `tip` is a commit of the own line of a branch,
  * here or on origin, that the key names. A branch that only merged `tip` in did not make it, and one that
  * holds the merge itself was cut from the run afterwards or took it in: neither says where `tip` came from.
+ * An item branch and the branch the run stands on, or its copy on origin as another clone pushed it, hold
+ * the run's own work.
  */
 function onLanding(tree, tip, merge) {
   const globs = named(tree);
   if (globs.length === 0) return false;
+  const run = lib.currentBranch(homeOf(tree));
   return lib.gitLines(tree, ['for-each-ref', '--format=%(refname)', '--contains', tip, '--no-contains', merge, 'refs/heads', 'refs/remotes/origin'])
-    .some((ref) => lib.matchesAny(ref.replace(/^refs\/(heads|remotes\/origin)\//, ''), globs) &&
-      lib.gitLines(tree, ['rev-list', '--first-parent', ref, '--not', `${tip}^@`]).includes(tip));
+    .some((ref) => {
+      const branch = ref.replace(/^refs\/(heads|remotes\/origin)\//, '');
+      return !branch.startsWith(ITEM_BRANCH) && branch !== run && lib.matchesAny(branch, globs) &&
+        lib.gitLines(tree, ['rev-list', '--first-parent', ref, '--not', `${tip}^@`]).includes(tip);
+    });
 }
 
 /** The two-parent merges on `to`'s own line since `from`, newest first, each as `[merge, first, second]`. */
