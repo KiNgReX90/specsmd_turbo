@@ -241,14 +241,16 @@ test('with only such items left the frontier prints the fold to run once that in
 });
 
 test('an intent gone to the archive lets the item go, and one put back in the queue holds it', () => {
-  for (const [status, held] of [['completed', false], ['pending', true], ['blocked', true]]) {
-    assert.equal(/^waiting a-three on intent cards$/.test(across({ beside: cards(status) }).line('a-three')), held, status);
-  }
-  const inArchive = (beside) => {
+  /** a-three's line with `beside` in the ledger and the piece in the tree. */
+  const line = (beside, archive) => {
     const h = across({ beside });
-    write(h.tree, '.specs-inferno/archive/state.yaml', 'intents:\n  - id: cards\n    status: completed\n');
+    write(h.tree, 'src/cards.ts', 'export const balanceOf = () => 25;\n');
+    if (archive) write(h.tree, '.specs-inferno/archive/state.yaml', archive);
     return h.line('a-three');
   };
+  assert.match(line(cards('completed')), /^ready a-three /);
+  for (const status of ['pending', 'blocked']) assert.equal(line(cards(status)), 'waiting a-three on intent cards', status);
+  const inArchive = (beside) => line(beside, 'intents:\n  - id: cards\n    status: completed\n');
   assert.match(inArchive(''), /^ready a-three /);
   assert.equal(inArchive(cards('pending')), 'waiting a-three on intent cards', 'an id planned anew is the live one');
 });
@@ -275,17 +277,20 @@ test('an item waits on each intent it reads, and the fold line names the ones th
 });
 
 test('a builds_on that names no intent, its own, or one nobody planned is INVALID, and no builder goes out on it', () => {
+  /** The INVALID lines of the frontier with `builds` on a-three. */
   const invalid = (builds) => {
     const h = plan({ more: { 'a-three': { after: '', editable: 'src/c.ts', builds } }, beside: cards() });
     const result = h.at('frontier', 'alpha');
     assert.equal(result.code, 2, shown(result));
     assert.match(h.send('a-three').err, /\[WAITING\]/);
-    return result.out;
+    return result.out.trim().split('\n');
   };
-  assert.match(invalid([{ path: 'src/cards.ts' }]), /^INVALID a-three: builds_on\[0\]\.intent must name the intent whose item makes what this item reads$/m);
-  assert.match(invalid([CARDS, { ...CARDS, intent: 'alpha' }]), /^INVALID a-three: builds_on\[1\] names its own intent alpha; an item of the same intent goes under depends_on$/m);
-  assert.match(invalid([{ ...CARDS, intent: 'crads' }]), /^INVALID a-three: builds_on\[0\] names intent crads, which neither the ledger nor the archive holds; fix the name$/m);
+  const form = 'give it intent, item, path, and symbol where the base holds the file';
+  assert.deepEqual(invalid([{ path: 'src/cards.ts' }]), [`INVALID a-three: builds_on entry 1 names no intent; ${form}`]);
+  assert.deepEqual(invalid([CARDS, { ...CARDS, intent: 'alpha' }]), ['INVALID a-three: builds_on names alpha, its own intent; name the item under depends_on, and drop the entry']);
+  assert.deepEqual(invalid([{ ...CARDS, intent: 'crads' }]), ['INVALID a-three: builds_on names crads, which neither the ledger nor the archive holds; fix the name, or drop the entry']);
   const flat = plan({ more: { 'a-three': { after: '', editable: 'src/c.ts' } }, beside: cards() });
   write(flat.tree, SPEC('a-three'), `${read(flat.tree, SPEC('a-three'))}builds_on: cards\n`);
-  assert.match(flat.at('frontier', 'alpha').out, /^INVALID a-three: builds_on must be a list of entries of intent, item, path and symbol$/m);
+  assert.match(flat.at('frontier', 'alpha').out, /^INVALID a-three: builds_on is no list; write it as reads: is, /);
+  assert.match(flat.send('a-three').err, /\[WAITING\]/);
 });

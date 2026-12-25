@@ -235,6 +235,14 @@ const shellPath = (file) => (/^[\w@%+=:,./-]+$/.test(file) ? file : shellWord(fi
 const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', shellPath(file)]);
 
 /**
+ * Carry the dispatch records of `intent` out of the tree that dispatched them, and into `tree`, another machine's, by the
+ * digest the first call prints; of the intent the site names, the positional one, so neither call carries another.
+ */
+const carryOutCall = (intent) => `${RUNNER} carry ${intent} --out <file> --tree <its tree>${flag('config', called.config)}`;
+const carryInCall = (intent, tree = '<tree>', digest = '<sha256>') =>
+  `${RUNNER} carry ${intent} --in <file> --digest ${digest} --tree ${tree}${flag('config', called.config)}`;
+
+/**
  * A merge slot call for a holder by the runner's own path, for a driver that holds its own
  * ticket: `take`, `renew` or `release`, or the queue itself when `verb` is null.
  */
@@ -280,4 +288,6 @@ module.exports = {
   shellPath,
   probesCall,
   greenCall,
+  carryInCall,
+  carryOutCall,
 };

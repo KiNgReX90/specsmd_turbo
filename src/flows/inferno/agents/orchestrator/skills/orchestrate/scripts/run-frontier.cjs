@@ -27,9 +27,10 @@ const { waitFloorRefusal } = require('./run-codex-wait.cjs');
 const { RunError } = require('./run-error.cjs');
 const { frontierFindings } = require('./run-plan-lint.cjs');
 const { pathCheck, startedItems } = require('./run-manifest-paths.cjs');
+const { formErrors } = require('./run-plan-edges.cjs');
 const { stages } = require('./run-frontier-stage.cjs');
 const { deltas, releases } = require('./run-release.cjs');
-const { buildsOnErrors, heldBy, shippedIn } = require('./state-holds.cjs');
+const { heldBy, shippedIn } = require('./state-holds.cjs');
 
 /**
  * The hour the proof rule landed. Every ledger written before it carries completed items and
@@ -129,9 +130,10 @@ function completedManifests(tree, intent) {
 /**
  * The contract check, plus the one team-scheduler cannot make: the paths of an item no builder
  * took yet have to exist, or be owned by an item this one depends on that has not completed yet,
- * nor is committed by `built` (run-manifest-paths.cjs).
+ * nor is committed by `built`, or be named by its `builds_on` in an intent that is still open
+ * (run-manifest-paths.cjs).
  */
-function contractErrors(tree, intent, items, built, ledger) {
+function contractErrors(tree, intent, items, built) {
   const errors = [];
   const pathErrors = pathCheck(tree, intent, built);
   for (const item of items) {
@@ -139,7 +141,7 @@ function contractErrors(tree, intent, items, built, ledger) {
     errors.push(...probes.shapeErrors(item.id, item.probes));
     errors.push(...probes.diagnosisErrors(item));
     errors.push(...writes.writesErrors(item.id, item.writes));
-    errors.push(...buildsOnErrors(item, intent.id, ledger));
+    errors.push(...formErrors(item, intent.id));
     errors.push(...pathErrors(item));
   }
   return errors;
@@ -188,7 +190,7 @@ function frontier(intentId, options) {
 
   // Which items have let the ones after them go, and what still holds an item back (run-release.cjs).
   const release = releases(tree, intent, { integrated, config });
-  const errors = contractErrors(tree, intent, items, release.released, ledger);
+  const errors = contractErrors(tree, intent, items, release.released);
   if (errors.length === 0) errors.push(...wiring(tree, ledger, intent, items, config));
   if (errors.length > 0) {
     return { exit: 2, payload: { ok: false, errors }, out: errors.map((error) => `INVALID ${error}`) };
@@ -320,4 +322,4 @@ function frontier(intentId, options) {
   };
 }
 
-module.exports = { frontier, itemIntegrated, tierOf };
+module.exports = { frontier, itemIntegrated, loadItems, tierOf };

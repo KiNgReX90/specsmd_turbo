@@ -18,10 +18,12 @@ const writer = require('./state-transition.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { standardsFor } = require('./run-standards.cjs');
 const { frontier, tierOf } = require('./run-frontier.cjs');
+const { waitWords } = require('./run-plan-edges.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
 const { PARKED_VALUES } = require('./state-ledger.cjs');
 const { bootstrap, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, worktreeFor } = require('./run-worktrees.cjs');
 const { recordOwnership } = require('./run-processes.cjs');
+const { carryFirst } = require('./run-carry.cjs');
 const { sweepRecords } = require('./run-dispatch-cleanup.cjs');
 const { teardownCall } = require('./run-call.cjs');
 const { activity, askedBy, idleMinutes, ownership, processesIn } = require('./run-owner.cjs');
@@ -185,7 +187,7 @@ function select(options) {
     out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}${holdsText(entry.holds)}`);
   }
   for (const entry of waiting) out.push(waitingLine(entry));
-  for (const entry of blocked) out.push(`blocked ${entry.id}  waiting on ${entry.unmet.join(', ')}`);
+  for (const entry of blocked) out.push(`blocked ${entry.id}  waiting on ${waitWords(root, ledger, entry.id, entry.unmet)}`);
   for (const entry of parked) {
     out.push(`parked ${entry.id}  ${entry.status}: ${entry.reason || 'no reason recorded'}`);
   }
@@ -320,16 +322,18 @@ function worktree(intentId, options) {
   const claimed = intentOf(intent.claimed_by) === intentId ? intent.claimed_by : null;
   const branch = open ? open.branch : claimed || `inferno-intent/${intentId}-${lib.stamp()}`;
   const target = open ? open.path : options.path || path.join(path.dirname(root), `${path.basename(root)}-inferno-${intentId}`);
+  const came = [];
   if (!open) {
     if (fs.existsSync(target)) throw new RunError(`refusing to open ${target}: the path already exists`, 'PATH_TAKEN');
     const exists = lib.git(root, ['rev-parse', '--verify', '--quiet', branch], { tolerate: true });
     // Off the primary's branch the run is cut from its base as the last fetch brought it, and takes no upstream from it.
     const from = base === lib.currentBranch(root) ? [] : [newestBase(root, base)];
     lib.git(root, ['worktree', 'add', ...(exists ? [target, branch] : ['--no-track', target, '-b', branch, ...from])]);
+    if (exists) came.push(...carryFirst(target, intentId));
   }
   recordOwnership(target, { intent: intentId, run_id: intent.claimed_by || branch });
 
-  const out = [`${open ? 'resume' : 'worktree'} ${target}`, `branch ${branch}`, ...sweepRecords(root, ledger)];
+  const out = [`${open ? 'resume' : 'worktree'} ${target}`, `branch ${branch}`, ...came, ...sweepRecords(root, ledger)];
   const commands = (config.worktree && config.worktree.bootstrap) || [];
   const result = bootstrap(target, intentId, commands, { root, runShell: options.runShell });
   for (const run of result.results) out.push(`bootstrap ${run.code === 0 ? 'PASS' : 'FAIL'} ${run.seconds}s ${run.command}`);

@@ -24,21 +24,27 @@ const { isClosed, isComplete } = require('./state-ledger.cjs');
 const filled = (value) => typeof value === 'string' && value.trim().length > 0;
 
 /** What an entry that names no intent waits for: no ledger holds it, so it never ships. */
-const NO_INTENT = '(none named)';
+const NO_INTENT = '(an entry of builds_on that names no intent)';
 
 /** The entries of an item's `builds_on`, whatever the spec wrote, each with an `intent`; an item with no such key has none. */
-const entriesOf = ({ builds_on: named }) => (named === undefined || named === null || named === '' ? [] : [].concat(named))
+const entriesOf = ({ builds_on: named }) => (named ? [].concat(named) : [])
   .map((entry) => ({ ...(entry && typeof entry === 'object' ? entry : {}), intent: entry && filled(entry.intent) ? entry.intent : NO_INTENT }));
 
-/** Whether an intent has shipped by `ledger`, its `file` and its `intents` with their status. One neither it nor its archive holds has not. */
-function shippedIn({ file, intents }) {
+/** Another intent as a ledger's `file` and `intents` have it: `open`, `completed`, which an archived one is too, or null for an id neither holds. */
+function intentStanding({ file, intents }) {
   const live = new Map(intents.map(({ id, status }) => [id, status]));
   let archived = null;
   return (id) => {
-    if (live.has(id)) return isComplete(live.get(id));
+    if (live.has(id)) return isComplete(live.get(id)) ? 'completed' : 'open';
     archived = archived || archivedIds(archivePaths(file).archiveFile);
-    return archived.has(id);
+    return archived.has(id) ? 'completed' : null;
   };
+}
+
+/** Whether an intent has shipped by `ledger`. One neither it nor its archive holds has not. */
+function shippedIn(ledger) {
+  const standing = intentStanding(ledger);
+  return (id) => standing(id) === 'completed';
 }
 
 /** The entries of the item's `builds_on` whose intent has not shipped. */
@@ -66,6 +72,7 @@ function heldBy(items, shipped) {
  * intent it waits for; and `whole`, whether all of it does.
  */
 function heldItems(root, ledger, intent) {
+  const standing = intentStanding(ledger);
   const shipped = shippedIn(ledger);
   const unmet = intent.depends_on_intents.filter((id) => !shipped(id));
   const open = intent.items.filter((item) => !isClosed(item.status));
@@ -77,8 +84,7 @@ function heldItems(root, ledger, intent) {
   }
   const held = heldBy(items, shipped);
   const named = new Set([...held.values()].flat());
-  const planned = new Set(ledger.intents.map(({ id }) => id));
-  const unclear = unmet.some((id) => !named.has(id)) || [...named].some((id) => !planned.has(id));
+  const unclear = unmet.some((id) => !named.has(id)) || [...named].some((id) => standing(id) === null);
   const free = items.map(({ id }) => id).filter((id) => !held.has(id));
   return {
     whole: (unmet.length > 0 && unclear) || (held.size > 0 && free.length === 0),
@@ -88,18 +94,4 @@ function heldItems(root, ledger, intent) {
   };
 }
 
-/** What is wrong with the form of an item's `builds_on`, one line each: an entry that names no intent to wait for holds its item for good. */
-function buildsOnErrors(item, intentId, ledger) {
-  if (entriesOf(item).length === 0) return [];
-  if (!Array.isArray(item.builds_on)) return [`${item.id}: builds_on must be a list of entries of intent, item, path and symbol`];
-  const live = new Set(ledger.intents.map(({ id }) => id));
-  const shipped = shippedIn(ledger);
-  return entriesOf(item).flatMap(({ intent: id }, index) => {
-    const at = `${item.id}: builds_on[${index}]`;
-    if (id === NO_INTENT) return [`${at}.intent must name the intent whose item makes what this item reads`];
-    if (id === intentId) return [`${at} names its own intent ${id}; an item of the same intent goes under depends_on`];
-    return live.has(id) || shipped(id) ? [] : [`${at} names intent ${id}, which neither the ledger nor the archive holds; fix the name`];
-  });
-}
-
-module.exports = { buildsOnErrors, entriesOf, heldBy, heldItems, shippedIn, waitsOn };
+module.exports = { entriesOf, heldBy, heldItems, intentStanding, shippedIn, waitsOn };

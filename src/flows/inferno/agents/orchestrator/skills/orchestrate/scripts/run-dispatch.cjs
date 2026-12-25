@@ -21,7 +21,8 @@
  *
  * Records are signed with a key kept in the user's cache beside them (run-dispatch-sign.cjs). That makes
  * them tamper evident against accidents (a hand edit, a record carried into another tree, a stale copy),
- * not against a builder that sets out to read the key and forge one.
+ * not against a builder that sets out to read the key and forge one. `run.cjs carry` moves the records of an
+ * intent to another machine, which signs them again with its own key (run-carry.cjs).
  */
 
 const fs = require('fs');
@@ -31,7 +32,7 @@ const crypto = require('crypto');
 const lib = require('./run-lib.cjs');
 const snapshots = require('./run-snapshot.cjs');
 const grants = require('./run-grant.cjs');
-const { chainDispatchCall } = require('./run-call.cjs');
+const { carryInCall, carryOutCall, chainDispatchCall } = require('./run-call.cjs');
 const { broken, signedCopy, signedHere } = require('./run-dispatch-sign.cjs');
 const { keepListing, listed, sequencedSnapshot } = require('./run-listings.cjs');
 
@@ -275,15 +276,33 @@ function acceptDispatch(tree, options) {
   });
 }
 
+/** How the records of `intent` come over from the machine that dispatched it, for a refusal of a tree that lacks them. */
+const carryOver = (tree, intent = '<intent-id>') =>
+  `When another machine dispatched it, run there: ${carryOutCall(intent)}, then here: ${carryInCall(intent, tree)}`;
+
 function loadDispatch(tree, options) {
   const record = options.snapshot ||
     (options.dispatch_id ? readRecord(tree, options.dispatch_id) : recordAt(tree, currentFile(tree, options.intent, options.item)));
   if (!record) {
     throw refuse(`no dispatch recorded for ${options.dispatch_id || options.item}: run dispatch-log before the builder ` +
-      'starts and accept-dispatch on its result, or name a baseline with --since');
+      `starts and accept-dispatch on its result. ${carryOver(tree, options.intent)}, or name a baseline with --since`);
   }
   return validateDispatch(tree, record, options);
 }
+
+/** Every record of this tree one by one, superseded and started ones too, each refused unless it stands as its key signed it. */
+function* everyRecord(tree) {
+  const directory = dispatchDirectory(tree);
+  for (const name of fs.existsSync(directory) ? fs.readdirSync(directory).filter((file) => /^[a-f0-9]{64}\.json$/.test(file)) : []) {
+    const file = path.join(directory, name);
+    const record = readJson(file);
+    if (!record || !record.dispatchId || recordFile(tree, record.dispatchId) !== file) throw broken(tree, `a dispatch record does not read: ${file}`);
+    yield validateSigned(tree, record);
+  }
+}
+
+/** Whether the current file of every one of `items` names the dispatch `id`. */
+const answers = (tree, intent, items, id) => items.every((item) => (readCurrent(tree, currentFile(tree, intent, item)) || {}).id === id);
 
 /**
  * Every current record of this tree, one per dispatch. One that lost the current file of one of its
@@ -309,10 +328,13 @@ module.exports = {
   listed,
   sequencedSnapshot,
   acceptDispatch,
+  answers,
+  carryOver,
   claimedPaths,
   coveredItems,
   currentRecords,
   effective,
+  everyRecord,
   itemsOf,
   lineage,
   loadDispatch,

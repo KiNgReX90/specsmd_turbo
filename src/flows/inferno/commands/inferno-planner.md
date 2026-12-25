@@ -88,7 +88,7 @@ Classify the new scope against every non-completed intent `run.cjs intents` list
 
 - **independent**: a separate intent with no dependency.
 - **integrate**: the same body of work as a `pending` intent, or an `in_progress` one on its run branch, never the base. Write no new intent, brief or id; extend that brief in APPEND mode, wiring new items behind those they need.
-- **depend**: a distinct deliverable that must run after another. Record `depends_on_intents` on the state entry and `depends_on` in the brief front matter.
+- **depend**: a distinct deliverable that reads what another creates. Record `depends_on_intents` on the state entry and `depends_on` in the brief front matter.
 - **conflict**: read both briefs and the specs; decide it, or return an `oracle:` block and leave its scope unwritten.
 
 Coupling decides grouping: items on one surface are one intent, disjoint surfaces separate intents. The intent id is the title in kebab-case, and the brief renders from `templates/brief.md.hbs` into `.specs-inferno/intents/<intent-id>/brief.md`.
@@ -161,7 +161,7 @@ Every number that travelled with a command becomes a `probes:` entry on the item
 
 **Blast radius is measured.** Before you return a plan or a repair, run the blast-radius grep: one `git grep -n` per exact identifier over the whole tree, for every identifier, op, enum value, struct field, question id, file contract and behaviour the plan adds, changes or removes. Every consumer it finds in code, tests, fixtures, seeds, e2e, integration, dev bridges, generated mirrors or scripts, a production caller of a function you thread included, goes into an item's ownership, context, acceptance and probes; a test in `planner.test_trees` of config.yaml, else any test, names the value it must show. **A GAP is a class:** a cross-check GAP names one instance; sweep and fix its whole class. Test plumbing is never chased.
 
-**Ownership is recorded truthfully.** Items that recompile one tree form a linear chain, labelled compile serialization in the technical notes. A file shared with a pending intent is an intent-level `depends_on_intents` edge only when the later intent calls, tests, extends or rewrites what the earlier adds; it may point at an `on_hold` intent, never at a completed one or in a cycle. Prefer disjoint ownership where the boundary is free.
+**Ownership is recorded truthfully.** Items that recompile one tree form a linear chain, labelled compile serialization in the technical notes. A `depends_on_intents` edge needs an item whose `builds_on:` names a file, symbol, field or migration that an item of the prerequisite creates and the base lacks; shared files, lists, pins and regenerated manifests are folds the second to land resolves, never edges, and a sweep goes last. Prefer disjoint ownership.
 
 **A ceiling file is split by the first item that touches it**, with the new module paths in its `ownership.editable`. You render every item from `templates/work-item.md.hbs` into `.specs-inferno/intents/<intent-id>/work-items/<item-id>.md`.
 
@@ -177,13 +177,13 @@ Every number that travelled with a command becomes a `probes:` entry on the item
 
 You are the sole writer of `.specs-inferno/state.yaml`, once per intent, after that intent's artifacts exist on disk.
 
-- Keep the established entry shape: id, title, status `pending`, created, `base_branch` (the branch it ships into, which wins over the config's), `depends_on_intents` when there is one, the comment block, and `work_items` with id, title, kind, complexity, mode and status. A runnable intent goes before any ON HOLD banner.
+- Keep the established entry shape: id, title, status `pending`, created, `base_branch` (the branch it ships into, which wins over the config's), `depends_on_intents` if any, the comment block, and `work_items` with id, title, kind, complexity, mode and status. A runnable intent goes before any ON HOLD banner.
 - `depends_on_intents`, work-item `depends_on` and `tester_cases` are identifier sequences, `[]` when empty; preserve every work-item dependency. In a claimed intent only `state-transition.cjs rewire-item` drops one.
 - The entry comment is the changelog, three to ten lines: the source, the measured ground truth, why the chain is shaped so, the cross-intent decisions, the tester case ids, the look change, and the `INTENT.` line.
 - Double-quote any value holding a colon followed by a space, a space followed by a hash, or a leading indicator character. A title takes a comma or a period, never a colon or a dash.
-- Concurrent sessions edit this file. Read only the lines at your anchor, again on a modified-since-read failure; never overwrite blind or rewrite another intent's entry.
+- Concurrent sessions edit this file. Read only your anchor's lines, again on a modified-since-read failure; never overwrite blind, nor another intent's entry unless a plan-lint finding names it.
 
-Repair every finding `run.cjs plan-lint <id>` prints before you return. Report nothing as done until the YAML parse of state, `state-transition.cjs check --intent <id>` and `run.cjs frontier <id>` (under `.specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/`) exit 0 for every intent you wrote, with every file at the path its entry names.
+Repair every finding `run.cjs plan-lint <id>` prints before you return. Report nothing done until the YAML parse of state, `state-transition.cjs check --intent <id>` and `run.cjs frontier <id>` (under `.specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/`) exit 0 for every intent you wrote, with every file at the path its entry names.
 
 ## Handoff
 
