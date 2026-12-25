@@ -17,6 +17,10 @@
  * beside this one (run-proof-tree.cjs). Such a commit is no reason to land its item again, so its result counts
  * from where HEAD stood as it ended, unless a file of an item it lands moved meanwhile. One that lands no item
  * has nothing to tell that commit by, and counts from the one it read.
+ *
+ * A run that landed the items it names is over: what others commit after it, in a file of those items too, asks
+ * for no second landing, which would send reviewers to a landed item. Only a later commit of such an item itself,
+ * its correction, is code that green says nothing of.
  */
 
 const lib = require('./run-lib.cjs');
@@ -55,18 +59,32 @@ function countsFrom(tree, job, end, options) {
   return beside && spares(tree, job, beside, options, () => false) ? end : job.head;
 }
 
+/** Whether the ended `job` landed its items, as its `record` says, and none of them changed a file of its own since the commit it read. */
+function landed(tree, job, moved, options, { exit }) {
+  if (job.step !== 'integrate' || job.items.length === 0 || exit !== 0) return false;
+  // Required here, not at the top, as above.
+  const { itemOwns } = require('./run-item-proof.cjs');
+  const { ownChange } = require('./run-review-answer.cjs');
+  return spares(tree, job, moved, options, (intentId, id) => {
+    const owns = itemOwns(tree, intentId, id);
+    return !ownChange(tree, id, job.head, 'HEAD', moved.filter((file) => lib.ownedBy(file, owns, tree)));
+  });
+}
+
 /** The flags a start on HEAD leaves out: they answer for a red on the code the run read. */
 const OF_THAT_CODE = ['--cause', '--by'];
 
 /**
  * The line that says the ended `job` read another commit than HEAD, as `{ line, behind }`, `behind` the two
- * commits, or null when it read HEAD's code. `start` builds the call that starts it, from its flags, and `end`
- * is where HEAD stood as the job ended, which a result written before the runner kept it does not say.
+ * commits, or null when it read HEAD's code. `start` builds the call that starts it, from its flags. `record` is
+ * what it ended with: its `exit`, none for a refusal, and `end`, where HEAD stood then, which a result written
+ * before the runner kept it does not say.
  */
-function otherHead(tree, job, start, options = {}, end = job.head) {
+function otherHead(tree, job, start, options, record) {
   if (!job.head) return null;
-  const moved = movedSince(tree, countsFrom(tree, job, end, options));
-  if (moved && (moved.length === 0 || (job.step === 'verify-item' && spares(tree, job, moved, options, provenAtHead(tree, options))))) return null;
+  const moved = movedSince(tree, countsFrom(tree, job, record.end || job.head, options));
+  if (moved && (moved.length === 0 || landed(tree, job, moved, options, record) ||
+    (job.step === 'verify-item' && spares(tree, job, moved, options, provenAtHead(tree, options))))) return null;
   const head = lib.git(tree, ['rev-parse', 'HEAD']);
   return {
     behind: { read: job.head, head },

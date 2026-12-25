@@ -23,10 +23,11 @@ function host(check) {
   const fixture = repo({ config: CONFIG.replace('echo integrate ran', check), state: STATE });
   const tree = worktree(fixture, INTENT_TREE);
   const at = (...args) => run(fixture, [...args, '--tree', tree]);
-  const commit = (rel, body) => {
+  /** `rel` changed in a commit of its own, under an `Item:` trailer for each of `items`. */
+  const commit = (rel, body, ...items) => {
     write(tree, rel, body);
     git(tree, ['add', '--', rel]);
-    git(tree, ['commit', '-qm', `change ${rel}`, '--', rel]);
+    git(tree, ['commit', '-qm', [`change ${rel}`, ...(items.length > 0 ? ['', ...items.map((id) => `Item: ${id}`)] : [])].join('\n'), '--', rel]);
     return git(tree, ['rev-parse', 'HEAD']);
   };
   /** The checks started as a job and waited for. */
@@ -89,6 +90,47 @@ test('a run whose commit left the history or this clone says so, and one of a co
   const other = h.at('integrate', '--wait');
   assert.equal(other.code, 0, shown(other));
   assert.match(other.out, opens(read, head, `run\\.cjs integrate --since [0-9a-f]{40} --detach --tree ${quoted(h.tree)}`), 'the start keeps the flags of the run');
+});
+
+test('the wait of a run that landed its items says nothing of what others commit after it, and says it once an item of the landing is changed again', () => {
+  const h = host('true');
+  h.commit('src/a.ts', 'export const a = 4;\n', 'a-one');
+  reviewed(run, h.fixture, h.tree, ['a-one']);
+  const read = git(h.tree, ['rev-parse', 'HEAD']);
+  const landed = h.checked('--item', 'a-one');
+  assert.equal(landed.code, 0, shown(landed));
+  const wait = () => h.at('integrate', '--item', 'a-one', '--wait');
+
+  // The next item, in a file of its own and in one the landed item owns too.
+  h.commit('docs/b.md', 'the next item\n', 'a-two');
+  assert.equal(wait().out, landed.out);
+  h.commit('src/a.ts', 'export const a = 5;\n', 'a-two');
+  assert.equal(wait().out, landed.out);
+  assert.equal(JSON.parse(h.at('integrate', '--item', 'a-one', '--wait', '--json').out).behind, undefined);
+
+  // A correction of the landed item is code its green says nothing of.
+  const head = h.commit('src/a.ts', 'export const a = 6;\n', 'a-one');
+  const older = wait();
+  assert.equal(older.code, 0, shown(older));
+  assert.match(older.out, opens(read, head, `run\\.cjs integrate --item a-one --detach --tree ${quoted(h.tree)}`));
+});
+
+test('a named run that was red or refused landed nothing, so a commit of the next item after it is told', () => {
+  const h = host('grep -q "a = 9" src/a.ts');
+  h.commit('src/a.ts', 'export const a = 4;\n', 'a-one');
+  reviewed(run, h.fixture, h.tree, ['a-one']);
+  const read = git(h.tree, ['rev-parse', 'HEAD']);
+  const started = JSON.parse(h.at('integrate', '--item', 'a-one', '--detach', '--json').out);
+  const red = h.at('integrate', '--item', 'a-one', '--wait', '--minutes', '2');
+  assert.equal(red.code, 2, shown(red));
+  assert.doesNotMatch(red.out, SAYS);
+  const head = h.commit('docs/b.md', 'the next item\n', 'a-two');
+  const start = `run\\.cjs integrate --item a-one --detach --tree ${quoted(h.tree)}`;
+  assert.match(h.at('integrate', '--item', 'a-one', '--wait').out, opens(read, head, start));
+  writeFile(started.result, JSON.stringify({ refused: { code: 'TREE_BUSY', message: 'a record runs in this tree', exit: 2 } }));
+  const refused = h.at('integrate', '--item', 'a-one', '--wait');
+  assert.equal(refused.code, 2, shown(refused));
+  assert.match(refused.err, opens(read, head, start));
 });
 
 test('a refused run and one of a commit this clone lacks open the same way, and the start leaves out the cause of the old red', () => {
