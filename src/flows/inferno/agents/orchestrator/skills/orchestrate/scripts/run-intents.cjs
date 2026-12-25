@@ -18,6 +18,7 @@ const writer = require('./state-transition.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { standardsFor } = require('./run-standards.cjs');
 const { frontier, tierOf } = require('./run-frontier.cjs');
+const { waitWords } = require('./run-plan-edges.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
 const { PARKED_VALUES } = require('./state-ledger.cjs');
 const { bootstrap, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, worktreeFor } = require('./run-worktrees.cjs');
@@ -187,7 +188,7 @@ function select(options) {
   for (const entry of claimable) {
     out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}`);
   }
-  for (const entry of blocked) out.push(`blocked ${entry.id}  waiting on ${entry.unmet.join(', ')}`);
+  for (const entry of blocked) out.push(`blocked ${entry.id}  waiting on ${waitWords(root, ledger, entry.id, entry.unmet)}`);
   for (const entry of parked) {
     out.push(`parked ${entry.id}  ${entry.status}: ${entry.reason || 'no reason recorded'}`);
   }
