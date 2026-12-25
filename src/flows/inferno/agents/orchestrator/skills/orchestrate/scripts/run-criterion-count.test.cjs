@@ -84,6 +84,20 @@ test("a gate mark on a count proves nothing at the intent review, one added in a
   assert.equal(proven.code, 0, `its check mutant proves it, the mark left as it is: ${shown(proven)}`);
 });
 
+// The plan lint leaves an item a builder took alone, so the intent review is what still holds these.
+test("a count beside a gate mark and a look at a picture pass the lint once a builder took the item, and the intent review owes both a proof", () => {
+  for (const text of [`${COUNT} (gate: ${GATE})`, "the notes read as `mockups/notes.png` draws them"]) {
+    const { fixture, tree } = cited(text, "export const notes = 'docs/b.md';");
+    assert.equal(findings(lint(fixture, tree)).length, 1, text);
+    itemReviewed(fixture, tree);
+    const passed = lint(fixture, tree);
+    assert.equal(passed.code, 0, shown(passed));
+    const refused = intentReview(fixture, tree, FIRST_AND_THIRD);
+    assert.equal(refused.code, 2, shown(refused));
+    assert.ok(refused.err.includes(`a-one owes a caught mutant or a checked pin for criteria 2 "${text}"`), shown(refused));
+  }
+});
+
 test("a mark whose own command runs the count proves it at the intent review", () => {
   const { fixture, tree } = cited(`${COUNT} (gate: ${CHECK})`, "export const notes = 'docs/b.md';");
   counting(tree, CHECK);

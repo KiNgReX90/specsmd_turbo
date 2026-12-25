@@ -12,7 +12,9 @@
  *     `delivers:`, and the brief's Item Map is the inverse of those lists;
  *   - every acceptance criterion holds the form run-plan-lint-criteria.cjs says: a code span or a mark,
  *     a claim of its own, and never a look at a picture alone; and a lane it is marked for walks
- *     the cases it names, where the host can tell (run-plan-lint-walks.cjs);
+ *     the cases it names, where the host can tell (run-plan-lint-walks.cjs). Until a builder took
+ *     the item: after that the review of its work holds each criterion to a proof, and a finding
+ *     here would stop every other item over a plan nobody builds from any more;
  *   - every open item has the nine sections in order, Edge Cases, Out of Scope and Reuse hold
  *     their content or exactly `None.`, every fixed line holds its form, and no line holds a
  *     TBD or a TODO;
@@ -254,8 +256,11 @@ function testPlanFindings(id, item, editable, parsed, tree, add) {
   if (!breaks.none && !breaks.named) add('Test Plan has no Breaks line');
 }
 
-/** Every finding on one open item's own text. `configOf` is read only for a criterion that needs it (run-plan-lint-criteria.cjs). */
-function itemFindings(tree, item, spec, criteria, findings, configOf) {
+/**
+ * Every finding on one open item's own text; `taken` is whether a builder took it. `configOf` is read
+ * only for a criterion that needs it (run-plan-lint-criteria.cjs).
+ */
+function itemFindings(tree, item, spec, criteria, findings, configOf, taken) {
   const add = (message) => findings.push(`${item.id}: ${message}`);
   const parsed = sections(spec.content);
   const delivers = list(spec.frontmatter.delivers);
@@ -267,7 +272,7 @@ function itemFindings(tree, item, spec, criteria, findings, configOf) {
 
   const acceptance = acceptanceCriteria(spec.content);
   if (section(parsed, 'Acceptance Criteria') && acceptance.length === 0) add('## Acceptance Criteria lists no criterion');
-  for (const finding of criterionFindings(acceptance, spec.manifest || {}, configOf)) add(finding);
+  if (!taken) for (const finding of criterionFindings(acceptance, spec.manifest || {}, configOf)) add(finding);
 
   tableFindings(parsed, 'Edge Cases', EDGE_HEADER, add, (row, label) => {
     if (!testPath(row[2])) add(`${label} names no test as \`<path>\` :: <case>`);
@@ -355,6 +360,7 @@ function lintPlan(tree, intent, configOf) {
   const manifests = new Map();
   const marked = [];
   const open = new Set();
+  const started = startedItems(tree, intent.id, intent.items);
   for (const item of intent.items) {
     const spec = readSpec(tree, intent.id, item.id);
     if (isComplete(item.status) || isDeferred(item.status)) {
@@ -368,8 +374,8 @@ function lintPlan(tree, intent, configOf) {
       delivered.set(item.id, []);
       continue;
     }
-    delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, configOf));
-    marked.push({ id: item.id, criteria: acceptanceCriteria(spec.content) });
+    delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, configOf, started.has(item.id)));
+    if (!started.has(item.id)) marked.push({ id: item.id, criteria: acceptanceCriteria(spec.content) });
     const manifest = spec.manifest || {};
     editable.set(item.id, list(manifest.ownership && manifest.ownership.editable));
     manifests.set(item.id, manifest);
@@ -379,7 +385,6 @@ function lintPlan(tree, intent, configOf) {
   const pathErrors = pathCheck(tree, intent);
   for (const [id, manifest] of manifests) findings.push(...pathErrors({ id, context: manifest.context, reads: manifest.reads }));
   // An item a builder took is left to verify-item, which reads the tree after its own build.
-  const started = startedItems(tree, intent.id, intent.items);
   for (const [id, { finalize_check: check }] of manifests) {
     if (started.has(id)) continue;
     const upstream = [...reach(id, intent.items)].flatMap((one) => editable.get(one) || []);
