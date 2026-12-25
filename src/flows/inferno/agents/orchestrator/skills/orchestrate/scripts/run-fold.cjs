@@ -305,18 +305,21 @@ function decidedByHand(tree, fold, ours, theirs) {
   return merge ? [...new Set([...merge.conflicted, ...changesOf(tree, merge.merged, fold).keys()])].sort() : [];
 }
 
+/** The paths among those that git's own merge left in conflict: a person resolved these, and edited the others. */
+const resolvedIn = (tree, fold, ours, theirs) => [...(autoMerge(tree, ours, theirs) || { conflicted: [] }).conflicted].sort();
+
 /**
  * The folds from `from` to HEAD that a person finished or edited, oldest first, each as `{ fold, files }`: the merge
- * commit on HEAD's own line, and the paths that person decided in it (`decidedByHand`). A fold is a
+ * commit on HEAD's own line, and the paths `read` names in it, those that person decided or resolved. A fold is a
  * merge of `base`, a base rewritten since included, or of a landing, as `foldRanges` reads one. Without a `base` any merge is one.
  */
-function handFolds(tree, from, base = null) {
+function handFolds(tree, from, base = null, read = decidedByHand) {
   if (base !== null && lib.currentBranch(tree) === base) return [];
   const refs = [base, `origin/${base}`].filter((ref) => base !== null && lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }));
   return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', '--min-parents=2', '--parents', `${from}..HEAD`], { tolerate: true })
     .map((row) => row.split(' '))
     .filter(([fold, , second]) => base === null || refs.some((ref) => samePatches(tree, ref, second)) || onLanding(tree, second, fold))
-    .map(([fold, ours, theirs]) => ({ fold, files: decidedByHand(tree, fold, ours, theirs) }))
+    .map(([fold, ours, theirs]) => ({ fold, files: read(tree, fold, ours, theirs) }))
     .filter(({ files }) => files.length > 0);
 }
 
@@ -324,4 +327,5 @@ module.exports = {
   autoMerge, baseLines, carried, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf,
   decidedByHand,
   handFolds, ownPart,
+  resolvedIn,
 };
