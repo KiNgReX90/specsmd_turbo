@@ -133,6 +133,51 @@ test('a named run that was red or refused landed nothing, so a commit of the nex
   assert.match(refused.err, opens(read, head, start));
 });
 
+test('a run that names no item counts on while each commit after it is of items no commit it read names, and says so for any other', () => {
+  for (const [check, code] of [['true', 0], ['false', 2]]) {
+    const h = host(check);
+    h.commit('docs/a.md', 'the item before\n', 'a-two');
+    const read = h.commit('src/a.ts', 'export const a = 4;\n', 'a-one');
+    const first = h.checked();
+    assert.equal(first.code, code, shown(first));
+    const wait = () => h.at('integrate', '--wait');
+    const start = `run\\.cjs integrate --detach --tree ${quoted(h.tree)}`;
+
+    // The next items, the second commit of one too, in a file the run judged as well, and the ledger beside them.
+    h.commit('docs/b.md', 'the next item\n', 'a-three');
+    h.commit('src/a.ts', 'export const a = 5;\n', 'a-three', 'a-four');
+    const beside = h.commit('.specs-inferno/intents/alpha/notes.md', 'a note\n');
+    assert.equal(wait().out, first.out);
+    assert.equal(JSON.parse(h.at('integrate', '--wait', '--json').out).behind, undefined);
+
+    const told = (what, make) => {
+      const head = make();
+      const older = wait();
+      assert.equal(older.code, code, shown(older));
+      assert.match(older.out, opens(read, head, start), what);
+      git(h.tree, ['reset', '-q', '--hard', beside]);
+    };
+    told('a correction of an item the run judged', () => h.commit('src/a.ts', 'export const a = 6;\n', 'a-one'));
+    told('one that names it beside a new item', () => h.commit('src/a.ts', 'export const a = 6;\n', 'a-three', 'a-one'));
+    told('one of an item whose only commit came before the last one it read', () => h.commit('docs/a.md', 'again\n', 'a-two'));
+    told('a commit that names no item', () => h.commit('docs/b.md', 'whose\n'));
+    told('a merge, whose own content no trailer tells', () => {
+      git(h.tree, ['checkout', '-q', '-b', 'peer', read]);
+      h.commit('docs/c.md', 'a peer\n', 'a-five');
+      git(h.tree, ['checkout', '-q', `inferno-intent/${INTENT_TREE}`]);
+      git(h.tree, ['merge', '-q', '--no-edit', 'peer']);
+      git(h.tree, ['branch', '-q', '-D', 'peer']);
+      return git(h.tree, ['rev-parse', 'HEAD']);
+    });
+    told('the commit it read made anew', () => {
+      git(h.tree, ['reset', '-q', '--hard', read]);
+      write(h.tree, 'src/a.ts', 'export const a = 7;\n');
+      git(h.tree, ['commit', '-q', '--amend', '-am', 'made anew\n\nItem: a-three']);
+      return git(h.tree, ['rev-parse', 'HEAD']);
+    });
+  }
+});
+
 test('a refused run and one of a commit this clone lacks open the same way, and the start leaves out the cause of the old red', () => {
   const h = host('true');
   const read = h.commit('src/a.ts', 'export const a = 4;\n');
@@ -176,6 +221,11 @@ test('verify-item --wait says it when a file of its item moved since, and not ov
   f.write('b.cjs', 'module.exports = 2;\n');
   f.land('b.cjs');
   assert.equal(wait().out, first.out);
+
+  // A sibling's commit in a file of the item: what was checked is not what HEAD holds, whoever changed it.
+  f.write('a.cjs', 'module.exports = 4;\n');
+  f.git('commit', '-qam', 'a peer\n\nItem: b');
+  assert.match(wait().out, opens(read, f.git('rev-parse', 'HEAD'), `run\\.cjs verify-item a --detach --tree ${quoted(f.root)}`));
 
   f.write('a.cjs', 'module.exports = 3;\n');
   f.land('a.cjs');

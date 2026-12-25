@@ -15,8 +15,12 @@
  *
  * The next item may be built and committed while an integrate runs, whose checks read their commit in a tree
  * beside this one (run-proof-tree.cjs). Such a commit is no reason to land its item again, so its result counts
- * from where HEAD stood as it ended, unless a file of an item it lands moved meanwhile. One that lands no item
- * has nothing to tell that commit by, and counts from the one it read.
+ * from where HEAD stood as it ended, unless a file of an item it lands moved meanwhile.
+ *
+ * One that names no item, as after a correction, judged every commit it read. It counts on while each commit since
+ * is of items, by its `Item:` trailers, that no commit it read names: that is new work beside, which a landing of its
+ * own checks, and no correction of what the run judged. A commit without a trailer, a merge, and one that names an
+ * item with a commit before it can be that correction, and so can any where the commit it read left the history.
  *
  * A run that landed the items it names is over: what others commit after it, in a file of those items too, asks
  * for no second landing, which would send reviewers to a landed item. Only a later commit of such an item itself,
@@ -59,6 +63,19 @@ function countsFrom(tree, job, end, options) {
   return beside && spares(tree, job, beside, options, () => false) ? end : job.head;
 }
 
+/** Whether every commit since the one `job` read that changes code is of items alone that had no commit there. */
+function newWork(tree, { head }) {
+  const git = (...args) => lib.git(tree, args, { tolerate: true });
+  if (git('merge-base', '--is-ancestor', head, 'HEAD') === null || git('rev-list', '--min-parents=2', '-n', '1', `${head}..HEAD`) !== '') return false;
+  /** The items each commit of `range` names, as git reads its trailers. */
+  const named = (...range) => lib.gitLines(tree, ['log', '--format=%h %(trailers:key=Item,valueonly,separator=%x2C)', ...range])
+    .map((row) => row.split(' ').slice(1).join(' ').split(',').map((id) => id.trim()).filter(Boolean));
+  const since = named(`${head}..HEAD`, '--', '.', `:(exclude)${lib.SPECS_DIR}`);
+  if (since.some((items) => items.length === 0)) return false;
+  const before = new Set(named(head).flat());
+  return !since.flat().some((id) => before.has(id));
+}
+
 /** Whether the ended `job` landed its items, as its `record` says, and none of them changed a file of its own since the commit it read. */
 function landed(tree, job, moved, options, { exit }) {
   if (job.step !== 'integrate' || job.items.length === 0 || exit !== 0) return false;
@@ -83,7 +100,7 @@ const OF_THAT_CODE = ['--cause', '--by'];
 function otherHead(tree, job, start, options, record) {
   if (!job.head) return null;
   const moved = movedSince(tree, countsFrom(tree, job, record.end || job.head, options));
-  if (moved && (moved.length === 0 || landed(tree, job, moved, options, record) ||
+  if (moved && (moved.length === 0 || landed(tree, job, moved, options, record) || (job.items.length === 0 && newWork(tree, job)) ||
     (job.step === 'verify-item' && spares(tree, job, moved, options, provenAtHead(tree, options))))) return null;
   const head = lib.git(tree, ['rev-parse', 'HEAD']);
   return {
