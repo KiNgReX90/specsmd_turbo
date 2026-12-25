@@ -4,7 +4,8 @@
  * The plan lint: the form of one intent's brief and open work items, checked by script before
  * any builder reads them. `run.cjs plan-lint <intent>` prints one finding per line and exits 2
  * on any; `run.cjs frontier` runs the same check and stops on a finding before it prints a
- * ready set. Modelled on the Turbo spec lint, the hard gate before that flow's approval: a
+ * ready set. The edges between two intents are the one exception: plan-lint alone judges them
+ * (run-plan-edges.cjs). Modelled on the Turbo spec lint, the hard gate before that flow's approval: a
  * scanner that finds a missing section by reading costs a round, a script costs nothing.
  *
  * What it holds, against templates/work-item.md.hbs and templates/brief.md.hbs of the planner:
@@ -20,7 +21,11 @@
  *     TBD or a TODO;
  *   - every breaking test of the Test Plan is in the item's `ownership.editable`;
  *   - every `context.required` and `reads` path exists, or an open item the item depends on owns
- *     it (run-manifest-paths.cjs), the check the frontier makes before a dispatch;
+ *     it, or its `builds_on` names it in an open intent (run-manifest-paths.cjs), the check the
+ *     frontier makes before a dispatch;
+ *   - every edge to another intent names what an item reads there, and no such read stands without
+ *     its edge (run-plan-edges.cjs). Only when the plan is written: a run under way never stops
+ *     because a piece reached the base early;
  *   - an item's own `finalize_check` has an exit code that can mean what it says, until a builder
  *     took the item (run-plan-lint-check.cjs);
  *   - an after-ship mark is spelled `(after ship)` and sits on a success criterion of the brief
@@ -51,7 +56,8 @@ const { codeSpans } = require('./run-criterion-count.cjs');
 const { criterionFindings } = require('./run-plan-lint-criteria.cjs');
 const { walkFindings } = require('./run-plan-lint-walks.cjs');
 const { MARK, NEAR } = require('./run-after-ship.cjs');
-const { pathCheck, startedItems } = require('./run-manifest-paths.cjs');
+const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs');
+const { edgeFindings } = require('./run-plan-edges.cjs');
 const { checkFindings } = require('./run-plan-lint-check.cjs');
 const { provesFindings } = require('./run-cases.cjs');
 
@@ -346,7 +352,8 @@ function overlaps(tree, intent, editable) {
 /**
  * The lint of one intent from the ledger. `form` is `old` for a plan written before the lint,
  * which then carries no finding. `configOf` reads the config the step runs with, only for a line
- * that needs it, such as a criterion that carries a gate mark.
+ * that needs it, such as a criterion that carries a gate mark. `manifests` holds the manifest of
+ * each open item by its id, for the edges plan-lint judges.
  */
 function lintPlan(tree, intent, configOf) {
   const findings = [];
@@ -383,7 +390,7 @@ function lintPlan(tree, intent, configOf) {
   findings.push(...walkFindings(tree, marked, configOf));
   // The frontier's existence check, at plan time: a cited path exists or an open item it depends on creates it.
   const pathErrors = pathCheck(tree, intent);
-  for (const [id, manifest] of manifests) findings.push(...pathErrors({ id, context: manifest.context, reads: manifest.reads }));
+  for (const [id, manifest] of manifests) findings.push(...pathErrors({ id, context: manifest.context, reads: manifest.reads, builds_on: buildsOn(manifest) }));
   // An item a builder took is left to verify-item, which reads the tree after its own build.
   for (const [id, { finalize_check: check }] of manifests) {
     if (started.has(id)) continue;
@@ -397,7 +404,7 @@ function lintPlan(tree, intent, configOf) {
     }
   }
   coverageFindings(brief, delivered, open, findings);
-  return { form: 'new', findings, overlaps: overlaps(tree, intent, editable), open: open.size, criteria: brief.criteria.length };
+  return { form: 'new', findings, overlaps: overlaps(tree, intent, editable), open: open.size, criteria: brief.criteria.length, manifests };
 }
 
 const findingLine = (finding) => `FINDING ${finding}`;
@@ -412,15 +419,17 @@ function frontierFindings(tree, intent, config) {
 
 function planLint(intentId, options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
-  const intent = lib.findIntent(lib.readLedger(tree), intentId);
+  const ledger = lib.readLedger(tree);
+  const intent = lib.findIntent(ledger, intentId);
   const result = lintPlan(tree, intent, () => lib.readConfig(tree, options.config));
-  const payload = { ok: result.findings.length === 0, form: result.form, findings: result.findings, overlaps: result.overlaps };
+  const findings = result.form === 'old' ? [] : [...result.findings, ...edgeFindings(tree, ledger, intent, result.manifests)];
+  const payload = { ok: findings.length === 0, form: result.form, findings, overlaps: result.overlaps };
   if (result.form === 'old') {
     return { exit: 0, payload, out: [`plan of ${intent.id} was written before the plan lint, so it is not linted`] };
   }
-  const out = [...result.findings.map(findingLine), ...result.overlaps.map(overlapLine)];
-  if (result.findings.length === 0) out.push(`clean ${intent.id}: ${result.open} open items, ${result.criteria} criteria`);
-  return { exit: result.findings.length > 0 ? 2 : 0, payload, out };
+  const out = [...findings.map(findingLine), ...result.overlaps.map(overlapLine)];
+  if (findings.length === 0) out.push(`clean ${intent.id}: ${result.open} open items, ${result.criteria} criteria`);
+  return { exit: findings.length > 0 ? 2 : 0, payload, out };
 }
 
 module.exports = { frontierFindings, lintPlan, planLint };
