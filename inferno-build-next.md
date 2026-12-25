@@ -307,16 +307,17 @@ All eleven groups of the list of 2026-12-24 are built, with the four rows that a
 | 12 | An intent edge holds only the item that reads something | item 1 of 0bk, 0cy, item 2 of 0bk | open |
 | 13 | An item keeps its proof under `--since` and on another machine | the `--since` half of 0bm, the carry of 0bm | open |
 
-Rows 0bk and 0bm waited because their handoffs held text that was wrong, and 0cy waited for 0bk. The three handoffs were corrected on 2026-12-25 against the code at `dc180384`, before the rows of section 1j joined this branch, so a diff in them can need a refit. Both items of 0bm were tried as prototypes on a scratch copy. The fixes of 0bk and 0cy were read against the code and not run.
+The two groups may run side by side, each as an intent of its own. The second to land folds the first in. The three handoffs were read again on 2026-12-25 against `2c6ab7cf`, the tip with groups 1 to 11 in it, and their line numbers are that tip's. The fixes of 0bk and 0cy were read against the code and not run. The handoff of 0bm says itself what was run.
 
 What holds when they are built:
 
 - **The handoff is the specification.** Its fix points, its red test and what must not change go into the work item. A diff printed in a handoff was tried on a scratch copy unless the file says it was only read, and it may need a refit after the groups before it.
 - **The flow's own suite never ran on these diffs.** Tests a handoff names as turning red were found by reading. A test that turns red and is not named there is a finding, not a pin to loosen.
 - **A path of another repository is evidence.** Files under `integration/`, `docs/` or `scripts/integration-*` belong to the first host. Nothing is built there and nothing is looked for here.
-- **An "Open choice" is no question to the owner.** Build what the file advises. The five choices that touch what counts as proof were decided on 2026-12-24 by a fresh oracle, and those files hold the decision.
+- **An "Open choice" is no question to the owner.** Build what the file advises. What was decided stands under "Decided" in the file.
 - **No fix may make a check catch less than its handoff says.** The rows that do take something away name what still catches it, and the item's test proves that.
 - **The word ceilings are full.** A text that grows gives up as many words elsewhere, and only what cannot be cut raises a ceiling.
+- **No Codex.** The owner uses that host no longer. No row changes a Codex text, adds a Codex test or measures on it, and a new handoff has no Codex half. The Codex files that stand here stay as they are, and a test that already reads them stays green.
 
 ### Seen while building, not built
 
