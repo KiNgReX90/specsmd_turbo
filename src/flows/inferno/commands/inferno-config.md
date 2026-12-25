@@ -31,7 +31,7 @@ through every key one at a time.
    - **Delivery** → *autonomous* (build, merge, and close automatically) or *production* (open merge requests for review, per work item into the intent and the whole intent into your base branch). *(default: autonomous)*
    - **Final check before closing** → the project's build + tests. *(propose what you discover from the repo, e.g. `package.json` scripts)*
    - **Skipping a check that cannot be affected** → per command, the paths that make it worth running. *(offer it only when the final check has more than one command; the orchestrator runs an unlisted command every time)*
-   - **Preparing a fresh worktree** → commands run once in a new intent worktree, e.g. an install step. *(propose what the repo needs, or none)*
+   - **Preparing a fresh worktree** → commands run once in a new intent worktree, e.g. an install step. The same list installs the tree a commit is proven in, beside that worktree; `[]` says nothing is needed. *(propose what the repo needs, or none)*
    - **Machine rules for every worker** → lines pasted verbatim into each builder prompt: wrappers, caps, what may not run in parallel. *(offer it, do not invent one)*
    Keep the model IDs parenthetical/secondary: the user reasons about "complex vs simple work", not provider naming.
 3. If the user accepts, you're done, write only the non-default keys. If they want to adjust, change only what they name; everything else keeps its default. Map their plain-language choices to keys: complex→`models.strong`, simple→`models.cheap`, delivery→`delivery.mode`, final check→`verification.finalize`, skipping→`verification.finalize_scopes`, fresh worktree→`worktree.bootstrap`, machine rules→`dispatch.constraints`.

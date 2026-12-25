@@ -50,7 +50,7 @@ If a fresh run is abandoned before any item integrates, run `run.cjs unclaim <in
 
 Repeat until all items are completed or the run blocks or halts.
 
-1. Build the graph from `depends_on`. Ready items are pending, have completed dependencies, are not in flight, and do not overlap an in-flight or co-selected `ownership.editable` path. `run.cjs frontier` also prints a `candidate` line for every file outside an item that references what the item owns; grant each with `run.cjs grant <dispatch_id> --path <file> --tree <path> --config .specs-inferno/config.codex.yaml` right after its `dispatch-log` unless you can say why it is not this item's.
+1. Build the graph from `depends_on`. Dispatch what `frontier` prints `ready`, and paste each `delta` line into that item's next correction. `run.cjs frontier` also prints a `candidate` line for every file outside an item that references what the item owns; grant each with `run.cjs grant <dispatch_id> --path <file> --tree <path> --config .specs-inferno/config.codex.yaml` right after its `dispatch-log` unless you can say why it is not this item's.
 2. Before each frontier, compare the base branch since the merge base across the frontier's editable and required paths. Merge it in before dispatch when relevant changes landed and no work is in flight; when work is in flight, hold only the affected items.
 3. Check the configured halt flag before every frontier; a future `resets_at` stops new dispatch.
 4. Batch a few consecutive low or medium items only when a serial dependency chain or a shared compile tree prevents parallelism, keeping combined required context near six files. Never batch high-complexity work, different worker tiers, or across a point where disjoint work can run in parallel.
@@ -116,7 +116,7 @@ Run `run.cjs dispatch-log <intent-id> --item <item-id> --tier <tier> --agent <na
 
    and the same call with `--wait` until the exit is not 4. Every red, also one beside the review, goes to the builder with the findings in one correction.
 5. For `merge-request`, commit the same exact paths on an item branch off the current intent head, push, open a non-blocking item-to-intent request, merge it serially and return to the intent branch. Without a forge, push and report the request details.
-6. For a batch, commit once and pass every id to one `integrate --items <a,b> --tree <path> --config .specs-inferno/config.codex.yaml`. Recompute the frontier immediately after.
+6. For a batch, commit once and pass every id to one `integrate --items <a,b> --tree <path> --config .specs-inferno/config.codex.yaml`. Recompute the frontier after each commit and landing.
 
 ## Halt and resume
 
