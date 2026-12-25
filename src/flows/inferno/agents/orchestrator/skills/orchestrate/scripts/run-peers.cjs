@@ -223,7 +223,8 @@ function checkPeerChange(tree, own, run, file, excused, strays) {
  * it by `editable`. `peers` are accepted records, `open` the records still running beside the item.
  */
 function layout(tree, own, peers, open, now, editable = []) {
-  const root = seqOf(dispatch.checkSnapshot(own.before));
+  const first = dispatch.listed(tree, own.before);
+  const root = seqOf(first);
   const next = successors(own.members);
   const attempts = own.members.map((member) => span(member, next));
   const lines = histories(tree, own, editable);
@@ -241,10 +242,10 @@ function layout(tree, own, peers, open, now, editable = []) {
       }
     }
   }
-  const snapshots = new Map([[root, own.before]]);
+  const snapshots = new Map([[root, first]]);
   for (const member of [...own.members, ...runs.map((run) => run.member)]) {
     for (const snapshot of [member.beforeSnapshot, member.acceptedSnapshot]) {
-      if (snapshot && seqOf(snapshot) > root) snapshots.set(snapshot.seq, dispatch.checkSnapshot(snapshot));
+      if (snapshot && seqOf(snapshot) > root) snapshots.set(snapshot.seq, dispatch.listed(tree, snapshot));
     }
   }
   return { runs, attempts, timeline: [...[...snapshots.keys()].sort((left, right) => left - right).map((seq) => snapshots.get(seq)), now] };

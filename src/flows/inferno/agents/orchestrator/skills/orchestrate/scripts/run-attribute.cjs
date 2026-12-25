@@ -85,8 +85,9 @@ function readHistory(tree, record, own, specEditable, snapshot, options) {
   const editable = [...specEditable, ...inherited([record]).map((entry) => entry.path)];
   const siblings = [];
   const moved = [];
+  const accepted = dispatch.listed(tree, record.acceptedSnapshot);
   for (const file of own.claimed) {
-    if (!dispatch.same(snapshot, record.acceptedSnapshot, file) && !foldedAlone(tree, options.base, record.acceptedSnapshot, snapshot, file)) {
+    if (!dispatch.same(snapshot, accepted, file) && !foldedAlone(tree, options.base, accepted, snapshot, file)) {
       const theirs = siblingCommits(tree, record, file, options.base);
       if (theirs) siblings.push(...theirs);
       else moved.push(file);
@@ -118,12 +119,12 @@ function verifyDispatch(tree, record, specEditable, options = {}) {
   dispatch.validateDispatch(tree, record);
   const own = dispatch.effective(tree, record);
   for (const entry of own.members.filter((member) => member.phase === 'accepted')) {
-    const patch = dispatch.snapshotDelta(entry.beforeSnapshot, entry.acceptedSnapshot);
+    const patch = dispatch.snapshotDelta(dispatch.listed(tree, entry.beforeSnapshot), dispatch.listed(tree, entry.acceptedSnapshot));
     const missing = dispatch.claimedPaths(entry).filter((file) => !patch.includes(file));
     if (missing.length > 0) throw refuse(`accepted paths have no dispatch patch: ${missing.join(', ')}`);
   }
   const snapshot = { ...dispatch.captureSnapshot(tree), seq: Infinity };
-  const hidden = newlyHidden(tree, own.before, snapshot);
+  const hidden = newlyHidden(tree, dispatch.listed(tree, own.before), snapshot);
   if (hidden.length > 0) {
     throw refuse(`${dispatch.excludeFile(tree)} hides ${hidden.slice(0, 5).join(', ')}, new or changed since the dispatch baseline: ` +
       'make it visible to git, then verify again');
@@ -247,4 +248,7 @@ function attribute(tree, items, options) {
   return { since: first.since, outside: [...outside].sort(), unreported: [...unreported].sort(), attributed, lines };
 }
 
-module.exports = { attribute, editableOf, mayExplain, openDispatches, readHistory, verifyDispatch };
+module.exports = {
+  attribute, editableOf, mayExplain, openDispatches, readHistory, verifyDispatch,
+  loggedDispatches,
+};

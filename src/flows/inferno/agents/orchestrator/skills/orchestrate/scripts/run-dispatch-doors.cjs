@@ -13,6 +13,9 @@
  * outside its ownership, and a path it owns that changed in its window and is left out of the list,
  * a deletion included, are refused here rather than by a later verify-item. run-dispatch.cjs runs no
  * door of its own, so a record from before them still reads as it did.
+ *
+ * Before both, dispatch-log refuses an item whose current file is gone while the record it named still
+ * stands (`refuseLost`): logged as a first dispatch, it would hide what the attempts before it changed.
  */
 
 const fs = require('fs');
@@ -20,18 +23,32 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
+const { broken } = require('./run-dispatch-sign.cjs');
+const { loggedDispatches } = require('./run-attribute.cjs');
 const { foldReader } = require('./run-fold.cjs');
 const { exactPath } = require('./run-grant.cjs');
 const { putBack } = require('./run-outside.cjs');
 const { ranDuring } = require('./run-peers.cjs');
 const { acceptDispatchCall, chainDispatchCall, grantCall } = require('./run-call.cjs');
 
-/** The newest snapshot any record of the tree holds, or null when none does or HEAD is no longer built on its commit. */
+/**
+ * Refuse a dispatch-log of an item that no current record among `previous` covers and whose logged dispatch still
+ * has its record here. The log line is written last, so a dispatch-log stopped halfway leaves none and is no such case.
+ */
+function refuseLost(tree, intent, items, { previous }) {
+  const covered = new Set([...previous.values()].flatMap(dispatch.itemsOf));
+  for (const item of items.filter((id) => !covered.has(id))) {
+    const id = loggedDispatches(tree, intent, item).reverse().find((logged) => logged && fs.existsSync(dispatch.recordFile(tree, logged)));
+    if (id) throw broken(tree, `the current file of ${item} is missing, though its dispatch ${id} is on record`);
+  }
+}
+
+/** The newest snapshot any record of the tree names, whole, or null when none does or HEAD is no longer built on its commit. */
 function lastSnapshot(tree, records) {
   const taken = records.flatMap((record) => [record.beforeSnapshot, record.acceptedSnapshot]).filter((snapshot) => snapshot && Number.isInteger(snapshot.seq));
   if (taken.length === 0) return null;
   const last = taken.reduce((left, right) => (right.seq > left.seq ? right : left));
-  return lib.git(tree, ['merge-base', '--is-ancestor', last.head_sha, 'HEAD'], { tolerate: true }) === null ? null : last;
+  return lib.git(tree, ['merge-base', '--is-ancestor', last.head_sha, 'HEAD'], { tolerate: true }) === null ? null : dispatch.listed(tree, last);
 }
 
 /**
@@ -98,8 +115,9 @@ function acceptDoor(tree, base) {
     const owned = (file) => lib.ownedBy(file, record.assignment.ownership.editable, tree);
     const beyond = reported.filter((file) => !lib.inLedger(file) && !owned(file));
     const folded = foldReader(tree, base);
+    const before = dispatch.listed(tree, record.beforeSnapshot);
     const leftOut = changed.filter((file) => owned(file) && !reported.includes(file) && !lib.inLedger(file) &&
-      !folded(record.beforeSnapshot, snapshot, file));
+      !folded(before, snapshot, file));
     if (beyond.length === 0 && leftOut.length === 0) return;
     const told = [
       ...(leftOut.length > 0 ? [leftOutLine(tree, view, snapshot, leftOut)] : []),
@@ -111,4 +129,4 @@ function acceptDoor(tree, base) {
   };
 }
 
-module.exports = { acceptDoor, refuseUndispatched };
+module.exports = { acceptDoor, refuseLost, refuseUndispatched };
