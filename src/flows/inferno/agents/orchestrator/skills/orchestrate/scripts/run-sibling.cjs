@@ -80,7 +80,7 @@ function cleanFold(tree, tips, [commit, first, second], file) {
  */
 function siblingCommits(tree, record, file, base) {
   // Absent is empty, as bytesAt reads it, and a link or a submodule matches no commit's regular file.
-  const accepted = record.acceptedSnapshot.files[file] || { kind: 'none' };
+  const accepted = dispatch.listed(tree, record.acceptedSnapshot).files[file] || { kind: 'none' };
   const want = { none: '', file: `100${accepted.executable ? 755 : 644} ${accepted.hash}` }[accepted.kind];
   // A path whose name reads as a pattern may match more than itself here, which only refuses more.
   if (lib.gitLines(tree, ['status', '--porcelain', '--', file]).length > 0) return null;
@@ -148,7 +148,7 @@ function integratedBefore(tree, own, run, file, taking = null) {
     .map((entry) => entry.beforeSnapshot);
   if (takes.length === 0) return false;
   const first = takes.reduce((left, right) => (right.seq < left.seq ? right : left));
-  if (run.end >= first.seq || !heldAt(tree, first.head_sha, file, dispatch.identity(first, file))) return false;
+  if (run.end >= first.seq || !heldAt(tree, first.head_sha, file, dispatch.identity(dispatch.listed(tree, first), file))) return false;
   const since = [own.before, run.member.beforeSnapshot].map((snapshot) => `^${snapshot.head_sha}`);
   return lib.gitLines(tree, ['--literal-pathspecs', 'rev-list', first.head_sha, ...since, '--', file])
     .some((commit) => trailerItems(tree, commit).some((id) => dispatch.itemsOf(run.peer).includes(id)));

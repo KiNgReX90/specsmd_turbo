@@ -94,7 +94,7 @@ function namingWayOn(tree, fold) {
  * back to its accepted bytes first, or no dispatch could claim that later change.
  */
 function resolvedByHand(tree, own, base, moved, now) {
-  const accepted = own.record.acceptedSnapshot;
+  const accepted = dispatch.listed(tree, own.record.acceptedSnapshot);
   const at = new Map();
   for (const { fold, files } of handFolds(tree, accepted.head_sha, base)) for (const file of files) at.set(file, fold);
   const files = moved.filter((file) => at.has(file));

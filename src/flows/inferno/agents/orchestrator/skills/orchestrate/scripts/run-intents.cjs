@@ -34,7 +34,7 @@ const { builderHandle } = require('./run-describe.cjs');
 const { builderOf, ownsOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
 const { meetLines } = require('./run-busy.cjs');
 const { refuseRound, refuseWaiting, whyOf } = require('./run-dispatch-round.cjs');
-const { acceptDoor, refuseUndispatched } = require('./run-dispatch-doors.cjs');
+const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-doors.cjs');
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 
@@ -369,6 +369,7 @@ function dispatchLog(intentId, options) {
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
   const owns = ownsOf(options);
   const plan = dispatch.planned(tree, intentId, items, editable, owns);
+  refuseLost(tree, intentId, items, plan);
   if (options.no_builder) refuseNoBuilder(tree, items, plan);
   refuseWaiting(tree, intentId, items, options);
   refuseRound(root, tree, intentId, items, options);

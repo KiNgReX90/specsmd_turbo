@@ -15,6 +15,7 @@ const dispatch = require('./run-dispatch.cjs');
 const intents = require('./run-intents.cjs');
 const lib = require('./run-lib.cjs');
 const { removeRecords, sweepRecords } = require('./run-dispatch-cleanup.cjs');
+const { RECORD, turnOld } = require('./run-dispatch-forms-fixture.cjs');
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
 
@@ -181,16 +182,39 @@ test('ship\'s removal says nothing without a folder, takes one that holds no rec
   assert.equal(fs.existsSync(standing.folder), true);
 });
 
+test('a folder is swept in either form of its records, and its listings are never read as one', (t) => {
+  const h = host(t);
+  const made = ['named', 'whole', 'mixed'].map((name) => {
+    const one = h.tree(name, { id: `${name}-1`, intent: 'shipped' }, { id: `${name}-2`, intent: 'done' });
+    if (name !== 'named') turnOld(one.at);
+    if (name === 'mixed') dispatch.acceptDispatch(one.at, { dispatch_id: 'mixed-2', changed_paths: [] });
+    return one;
+  });
+  assert.deepEqual(made.map(({ folder }) => fs.existsSync(path.join(folder, 'listings'))), [true, false, true]);
+  // An open intent named by the second record of a folder keeps it, whichever form it has.
+  const open = ['open-named', 'open-whole'].map((name) => {
+    const one = h.tree(name, { id: `${name}-1`, intent: 'shipped' }, { id: `${name}-2`, intent: 'open' });
+    if (name === 'open-whole') turnOld(one.at);
+    return one;
+  });
+  assert.deepEqual(h.sweep(), [], 'every tree stands');
+  for (const { at } of [...made, ...open]) fs.rmSync(at, { recursive: true, force: true });
+  assert.equal(h.sweep().length, 3);
+  assert.deepEqual(left(...made, ...open), [false, false, false, true, true]);
+});
+
 test('a record is read without its snapshots, and one whose snapshots do not follow its head is read whole', (t) => {
   const h = host(t);
-  const cut = h.gone('cut', { id: 'd-1', intent: 'shipped' });
+  const cut = h.tree('cut', { id: 'd-1', intent: 'shipped' });
+  turnOld(cut.at);
+  fs.rmSync(cut.at, { recursive: true, force: true });
   // Only the snapshots of a real record are megabytes: a sweep that parsed them would fail on this one.
-  for (const name of fs.readdirSync(cut.folder).filter((one) => /[a-f0-9]{64}\.json$/.test(one))) {
+  for (const name of fs.readdirSync(cut.folder).filter((one) => RECORD.test(one))) {
     const text = fs.readFileSync(path.join(cut.folder, name), 'utf8');
     writeFile(path.join(cut.folder, name), text.slice(0, text.indexOf(',"beforeSnapshot":') + 40));
   }
   const turned = h.gone('turned', { id: 'd-2', intent: 'shipped' });
-  for (const name of fs.readdirSync(turned.folder).filter((one) => /[a-f0-9]{64}\.json$/.test(one))) {
+  for (const name of fs.readdirSync(turned.folder).filter((one) => RECORD.test(one))) {
     const { beforeSnapshot, ...rest } = JSON.parse(fs.readFileSync(path.join(turned.folder, name), 'utf8'));
     writeFile(path.join(turned.folder, name), JSON.stringify({ beforeSnapshot, ...rest }));
   }
