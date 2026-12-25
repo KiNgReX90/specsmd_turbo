@@ -208,10 +208,14 @@ const reading = (found) => `${found.map(say).join(' and ')} ${found.length === 1
 /**
  * Refuse `call`, a record with a mutant to run or a mutate, while a step that keeps it out runs in the tree: what
  * runs, and how to wait for it. A record commits what an integrate beside it lands over, so it asks both trees; an
- * item's names the tree it plants in. `queued` as in `refuseRacing`.
+ * item's names the tree it plants in. `queued` as in `refuseRacing`: that one plants beside this tree where it can, and
+ * a verify-item here goes on.
  */
 function refuseBusy(tree, call, queued = null) {
-  const found = (call === 'record' ? runningFor : running)(tree).filter((entry) => keepsOut(entry.step, call) && (entry.step !== 'record' || races(entry, queued)));
+  const beside = proofTree(tree);
+  const here = running(tree).filter((entry) => !(queued && beside !== tree && entry.step === 'verify-item'));
+  const steps = call === 'record' && beside !== tree ? [...here, ...running(beside)] : here;
+  const found = steps.filter((entry) => keepsOut(entry.step, call) && (entry.step !== 'record' || races(entry, queued)));
   if (found.length === 0) return;
   throw new lib.RunError(`${reading(found)}, and a mutant planted under a check voids it ` +
     `or turns it red, so nothing was planted: ${waitFor(found)}, then run this again`, 'TREE_BUSY');

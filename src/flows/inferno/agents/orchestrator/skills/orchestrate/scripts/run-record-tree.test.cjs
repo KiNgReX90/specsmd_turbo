@@ -15,7 +15,9 @@ const { CAUGHT_ONE, CONFIG, REVIEW, STRONG_TWO, SURVIVES_TWO, itemReview, itemSp
 const { mutantsDue } = require('./run-review-due.cjs');
 const { REMOTE, sessionBlock } = require('./run-mutate-session-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
+const { stateDir } = require('./run-state-dir.cjs');
 const jobs = require('./run-jobs.cjs');
+const busy = require('./run-busy.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
 const STATE = '.specs-inferno/state.yaml';
@@ -326,4 +328,42 @@ test('a record with a mutant to run waits for an integrate that works there, at 
   assert.equal(free.code, 0, shown(free));
   writeFile(h.beside('go'), '');
   assert.equal(h.at('integrate', '--wait', '--minutes', '2').code, 0);
+});
+
+test('a record is started beside a verify-item that runs here, and beside no gate that does', async (t) => {
+  const h = host();
+  const hold = 'touch ../held; until [ -f ../go ] || [ ! -d ../app ] || [ $((n+=1)) -gt 600 ]; do sleep 0.05; done';
+  h.commit('.specs-inferno/intents/alpha/work-items/a-two.md', itemSpec('a-two', ['b reads two'], ['src/b.ts']).replace('ownership:', `finalize_check: ${JSON.stringify(hold)}\nownership:`));
+  write(h.tree, REVIEW, withMutants(CAUGHT_ONE, STRONG_TWO));
+  const start = () => h.at('review', '--item', 'a-one', '--reviewer', 'rev-1', '--detach');
+  const verify = spawn(process.execPath, [RUN, 'verify-item', 'a-two', '--since', 'HEAD', '--tree', h.tree], {
+    cwd: h.tree, stdio: 'ignore', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: h.fixture.cache },
+  });
+  const verified = new Promise((resolve) => verify.on('close', resolve));
+  t.after(() => writeFile(h.beside('go'), ''));
+  for (let i = 0; i < 400 && !fs.existsSync(h.beside('held')); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+
+  const cache = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = h.fixture.cache;
+  const folder = stateDir(h.tree);
+  // The intent review plants its mutants here, so its record waits for it as before.
+  assert.throws(() => busy.refuseBusy(h.tree, 'record'), { code: 'TREE_BUSY' });
+  if (cache === undefined) delete process.env.XDG_CACHE_HOME;
+  else process.env.XDG_CACHE_HOME = cache;
+  const [mark] = fs.readdirSync(folder).filter((name) => /verify-item.*\.json$/.test(name));
+  const gate = path.join(folder, mark.replace('verify-item', 'gate'));
+  writeFile(gate, fs.readFileSync(path.join(folder, mark), 'utf8').replace('"verify-item"', '"gate"'));
+  const refused = start();
+  assert.equal(refused.code, 2, shown(refused));
+  assert.match(refused.err, /TREE_BUSY\] a gate.* reads? this tree now/);
+  fs.rmSync(gate);
+
+  const started = start();
+  assert.equal(started.code, 0, shown(started));
+  const ended = h.at('review', '--item', 'a-one', '--wait');
+  assert.equal(ended.code, 0, shown(ended));
+  assert.match(ended.out, /^mutants: 2 ran, 2 caught/m);
+  assert.equal(verify.exitCode, null);
+  writeFile(h.beside('go'), '');
+  assert.equal(await verified, 0);
 });
