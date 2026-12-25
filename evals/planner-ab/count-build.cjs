@@ -186,8 +186,15 @@ function echoPattern(echo) {
   return new RegExp(`^${parts.join('(\\d+)')}$`);
 }
 
+/** The call with each `$NAME` it sets itself, to one plain word, written out: an orchestrator often keeps the runner's path in one. */
+function withVariables(command) {
+  const set = [...command.matchAll(/(?:^|[;&\s])([A-Za-z_]\w*)=("[^"\s`]*"|'[^'\s]*'|[^\s;&|"'`()]+)(?=[;&\s]|$)/g)];
+  return set.reduce((text, [, name, value]) => text.replace(new RegExp(`\\$(?:${name}\\b|\\{${name}\\})`, 'g'), () => value.replace(/^["']|["']$/g, '')), command);
+}
+
 /** Each `run.cjs integrate` of one orchestrator shell call: the items it names and whether it came back red. */
-function integrateSteps(command, result) {
+function integrateSteps(call, result) {
+  const command = withVariables(call);
   let subs;
   try {
     subs = subcommands(command);
@@ -201,7 +208,7 @@ function integrateSteps(command, result) {
   subs.forEach((sub, index) => {
     if (!INTEGRATE.test(sub)) return;
     const named = /--items?\s+(\S+)/.exec(sub);
-    const items = named ? named[1].replace(/["']/g, '').split(',').filter(Boolean) : [];
+    const items = named ? named[1].replace(/["']/g, '').split(',').filter((id) => id && !id.includes('$')) : [];
     const echo = subs[index + 1];
     let exit = null;
     if (echo && /^echo\b/.test(echo) && echo.includes('$?')) {
