@@ -339,6 +339,14 @@ test("a tree that lists more than 1 MiB of tracked paths is read whole, from its
   }
 });
 
+test("a status of more than 1 MiB is read whole too, by the ledger's writers and by the mutants", () => {
+  const root = wideRepo();
+  assert.deepEqual(inPlainNode(root, "lib.dirtyPaths(tree).length"), { value: FILES });
+  const from = (name) => `require(${JSON.stringify(path.join(__dirname, name))})`;
+  assert.deepEqual(inPlainNode(root, `${from("run-mutate-seal.cjs")}.changedPaths(tree).length`), { value: FILES });
+  assert.match(inPlainNode(root, `${from("run-mutant-runs.cjs")}.busy(tree, []).why`).value, /^the tree holds uncommitted work in gift-cards\//);
+});
+
 test("a read past the cap throws and names ENOBUFS, also where git's own failure is tolerated", () => {
   const root = tempdir("inferno-lib-cap-");
   const git = (...args) => execFileSync("git", args, { cwd: root });

@@ -76,7 +76,7 @@ function currentBranch(root) {
  * first path.
  */
 function statusPaths(root) {
-  const result = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8', maxBuffer: GIT_OUTPUT_CAP });
   if (result.status !== 0) throw new RunError(`git status failed in ${root}`, 'GIT');
   return (result.stdout || '').split('\n').filter((line) => line.length > 3).map((line) => {
     const body = line.slice(3);
