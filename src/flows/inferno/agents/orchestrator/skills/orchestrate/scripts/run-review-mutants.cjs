@@ -76,6 +76,7 @@ const {
 const { carryAside, itemWithdrawn, without } = require('./run-review-aside.cjs');
 const { correctedLines } = require('./run-review-delta.cjs');
 const { answerLine } = require('./run-review-copy.cjs');
+const { carryHere } = require('./run-tree-path.cjs');
 const { checkPins, pinProblem, previousPins, testPaths } = require('./run-review-pins.cjs');
 const { caughtChecks } = require('./run-mutant-checks.cjs');
 const { standAt } = require('./run-mutant-line.cjs');
@@ -218,7 +219,8 @@ async function itemMutants(tree, context) {
   let entries;
   let pins;
   // The last review's entries under the numbers their words open now, before anything reads a number (run-criterion-moved.cjs).
-  const carry = carryItem(doc, item.review ? { mutants: previousEntries(home, rel), pins: previousPins(home, rel) } : {}, item.id, criteria);
+  const recorded = home === tree ? previousEntries(home, rel) : carryHere(home, doc, previousEntries(home, rel));
+  const carry = carryItem(doc, item.review ? { mutants: recorded, pins: previousPins(home, rel) } : {}, item.id, criteria);
   out.push(...carry.lines);
   // The caught entries that count for nothing on the tree as it is.
   const fallen = [];

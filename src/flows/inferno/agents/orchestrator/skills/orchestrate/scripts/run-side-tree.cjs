@@ -23,7 +23,6 @@
  */
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
@@ -34,26 +33,12 @@ const { bootstrap } = require('./run-worktrees.cjs');
 const { closeLeft } = require('./run-check-session.cjs');
 const busy = require('./run-busy.cjs');
 const { gitDirOf, worktrees } = require('./run-review-copy.cjs');
-const { spelled } = require('./run-lanes-intermittent.cjs');
+const { refuseSpelled } = require('./run-tree-path.cjs');
 
 const { RunError } = lib;
 const DEFAULT_CONFIG = `${lib.SPECS_DIR}/config.yaml`;
 /** How long a removal waits for the jobs a teardown just stopped. */
 const STOPPED_MS = 10000;
-
-/** Every way a shell line spells `dir`: whole, and from the home folder it lies in. */
-function spellings(dir) {
-  const home = os.homedir();
-  return dir.startsWith(`${home}${path.sep}`) ? [dir, ...['~', '$HOME', '${HOME}'].map((start) => `${start}${dir.slice(home.length)}`)] : [dir];
-}
-
-function refuseSpelled(tree, dir, commands) {
-  const forms = [...new Set([path.resolve(tree), real(tree)])].flatMap(spellings);
-  const stray = commands.find((command) => typeof command === 'string' && forms.some((form) => spelled(form).test(command)));
-  if (stray === undefined) return;
-  throw new RunError(`this step runs in ${dir}, and "${stray}" names ${tree} by its path, so it would check that tree and file its green for another: ` +
-    'write . in place of that path where the command stands, then run the step again', 'TREE_PATH');
-}
 
 /** Make the tree at `dir` on `head`, or find the one there whose note says it is this tree's. Returns whether it was made now. */
 function make(tree, dir, head) {
@@ -133,4 +118,4 @@ function removeSides(tree) {
   });
 }
 
-module.exports = { bootstrapSide, copyConfig, make, move, refuseSpelled, removeSides, sideTree };
+module.exports = { bootstrapSide, copyConfig, make, move, removeSides, sideTree };
