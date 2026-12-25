@@ -19,7 +19,7 @@ The dispatch names these lines, `standards` once per rule file that applies to t
 ```text
 dispatch specsmd-inferno-reviewer-quality item <item>
   range <from>..<to> paths <the item's paths>
-  fold <commit> <the files somebody resolved by hand>
+  fold <commit> <the files somebody resolved or edited by hand>
   spec <the item spec>
   brief <the intent brief>
   standards <rule file under .specs-inferno/standards/>

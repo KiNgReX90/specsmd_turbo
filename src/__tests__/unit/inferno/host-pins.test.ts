@@ -268,6 +268,8 @@ describe('the orchestrator takes each step the way the runner takes it', () => {
     ['every review round takes a fresh reviewer', 'Every round takes a fresh reviewer; an earlier one gets back only its own refused file.'],
     ['a late gate mark comes in a commit of its intent\'s specs', 'in one commit that changes specs of its intent alone, then record the review again'],
     ['exit 5 of verify-item is no verdict either', 'Exit 5, from verify-item, integrate or the gate, is no verdict'],
+    ['a wait that ends on an older commit\'s run sends nobody its reds', 'A first line `this run read` names older code: run the start it prints',
+      'On a first line `this run read`, run the printed start'],
     ['the oracle is asked for its fresh context', 'model and effort: the fresh context is what'],
     ['the same question once more names the first ask, another one says what differs',
       'takes `--again {dispatch_id}`, another question about that item `--new "{what differs}"`',
