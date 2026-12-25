@@ -178,3 +178,25 @@ test('a real-app prove reads those commits as it did', () => {
   const [intent] = lib.readLedger(h.tree).intents;
   assert.equal(foreignSince(h.tree, { intent, item: intent.items[0], config: lib.readConfig(h.tree) }, from, ['src/b.ts']), false);
 });
+
+test('a listed file another builder moved away, uncommitted, is bound by the record, and no dispatch calls it gone', () => {
+  const h = host();
+  h.build('a-one', 'src/a.ts');
+  h.written(CLEAN);
+  fs.renameSync(path.join(h.tree, 'src/b.ts'), path.join(h.tree, 'src/b2.ts'));
+  const recorded = h.record();
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.match(fs.readFileSync(path.join(h.tree, REVIEW), 'utf8'), /src\/b\.ts/);
+
+  // Two files changed since: a-four's builder has one away now, and has back the other, which its commit deleted.
+  h.commit(['a-four'], 'src/d.ts');
+  git(h.tree, ['rm', '-q', 'src/e.ts']);
+  git(h.tree, ['commit', '-qm', 'e goes\n\nItem: a-four', '--', 'src/e.ts']);
+  fs.rmSync(path.join(h.tree, 'src/d.ts'));
+  write(h.tree, 'src/e.ts', 'export const e = 2;\n');
+  const sent = h.at('review', '--item', 'a-one', '--json');
+  assert.equal(sent.code, 3, shown(sent));
+  const { paths, gone } = JSON.parse(sent.out);
+  assert.ok(paths.includes('src/d.ts') && paths.includes('src/b.ts'), paths.join(' '));
+  assert.deepEqual(gone, ['src/e.ts']);
+});

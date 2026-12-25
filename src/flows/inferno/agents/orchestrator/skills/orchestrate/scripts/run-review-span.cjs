@@ -155,19 +155,28 @@ function rangeLines(tree, context, which, range, read, gone) {
   return { file, lines: [`  range ${range} paths ${read.length}, one per line in the paths-file below`, `  paths-file ${file}`] };
 }
 
+/** The paths of `files`, a folder among them, that the commit `rev` holds, or null when it is not in this history. */
+function heldAt(tree, rev, files) {
+  if (files.length === 0) return [];
+  const out = lib.git(tree, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', rev, '--', ...files], { tolerate: true });
+  if (out === null) return null;
+  const held = out.split('\0');
+  return files.filter((file) => held.some((entry) => `${entry}/`.startsWith(file.endsWith('/') ? file : `${file}/`)));
+}
+
 /**
  * The paths a dispatch reads, split: those the range deleted are `gone`, the rest are `paths`. A
- * path is gone when the tree the reviewer reads does not hold it and the range's start `from`
- * did, so a path deleted and put back stands, and an owned path the item never wrote, which the
+ * path is gone when HEAD does not hold it and the range's start `from` did: the reviewer reads HEAD in a
+ * copy of its own, whatever another item's builder has moved away here since. So a path deleted and put
+ * back stands, and an owned path the item never wrote, which the
  * owned entries of a first review without a proof can name, is no deletion and stays read. A
  * start no longer in this history, as a delta's review commit can be, holds nothing to ask: every
  * path the tree lacks is gone, which only a delta reads.
  */
 function splitGone(tree, from, read) {
-  const missing = read.filter((file) => !fs.existsSync(path.join(tree, file)));
-  const held = lib.git(tree, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', from, '--', ...missing], { tolerate: true });
-  const at = (file) => held.split('\0').some((entry) => `${entry}/`.startsWith(file.endsWith('/') ? file : `${file}/`));
-  const gone = missing.filter((file) => held === null || at(file));
+  const now = heldAt(tree, 'HEAD', read);
+  const missing = read.filter((file) => !now.includes(file));
+  const gone = heldAt(tree, from, missing) || missing;
   return { paths: read.filter((file) => !gone.includes(file)), gone };
 }
 
@@ -183,7 +192,7 @@ function goneLine(gone) {
 }
 
 module.exports = {
-  changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, readsNone, splitGone,
+  changedSince, dispatchClaims, goneLine, heldAt, itemFiles, rangeLines, readsNone, splitGone,
   attemptsBehind,
   specOwned,
 };

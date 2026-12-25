@@ -183,15 +183,19 @@ function relativePath(rel, file, what) {
 
 /**
  * The files a review binds: paths inside the tree and outside the ledger, and for a fresh file,
- * one being recorded, present on disk. A listed path under the ledger, such as a host config the
- * item owns and changed, is left out: the proof holds none (inLedger in run-item-proof.cjs), so
- * the review binds the same set, and a list of ledger paths alone binds nothing and is refused.
+ * one being recorded, on disk or in HEAD: its reviewer read that commit in a copy of its own, and
+ * another item's builder may have moved the file away here since; one on disk alone is a file git
+ * ignores. A listed path under the ledger, such as a host config the item owns and changed, is left
+ * out: the proof holds none (inLedger in run-item-proof.cjs), so the review binds the same set, and a
+ * list of ledger paths alone binds nothing and is refused.
  * A recorded review keeps a path that left the tree since: a file deleted or renamed after its
  * review is a file that changed, so the review's hash no longer holds and the review reads as
  * stale (itemReviewCurrent), never as a malformed file. An empty list is the review of an item
  * whose dispatch printed no paths, every one being gone (run-review-span.cjs), and is recorded so.
  */
 function boundFiles(tree, rel, doc, { recorded = false } = {}) {
+  // Required here: run-review-span loads run-review-delta, which loads this file.
+  const { heldAt } = require('./run-review-span.cjs');
   const listed = listOf(rel, doc, 'files');
   if (listed.length === 0 && (recorded || readsNone(tree, rel))) return [];
   const empty = () => bad(rel, 'files must list every file the review read for this item');
@@ -201,7 +205,7 @@ function boundFiles(tree, rel, doc, { recorded = false } = {}) {
     if (typeof file !== 'string' || file.trim() === '') throw bad(rel, 'files holds paths only');
     const normal = relativePath(rel, file, 'files');
     if (lib.inLedger(normal)) continue;
-    if (!recorded && !fs.existsSync(path.join(tree, normal))) {
+    if (!recorded && !fs.existsSync(path.join(tree, normal)) && heldAt(tree, 'HEAD', [normal]).length === 0) {
       throw bad(rel, `files lists ${file}, which is not in the tree; list only files the tree holds, never one the change deleted`);
     }
     files.push(normal);
