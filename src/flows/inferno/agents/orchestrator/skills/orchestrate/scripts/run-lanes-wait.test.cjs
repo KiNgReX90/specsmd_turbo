@@ -84,11 +84,11 @@ test('gate --detach refuses while a lane of the earlier gate still runs', (t) =>
   assert.match(again.err, /a windows lane is already running for this tree \(pid \d+, .*\); wait for it: node \S+run\.cjs gate --wait/);
 });
 
-const RED_LINE = { smoke: { red_line: '"^PRODUCT RED "' } };
+const LINE_OF_RED = { smoke: { red_line: '"^PRODUCT RED "' } };
 const laneJob = (f) => JSON.parse(fs.readFileSync(path.join(cacheOf(f), 'lane-smoke-job.json'), 'utf8'));
 
 test("a running lane's red line ends the wait with exit 2 while the lane walks on", (t) => {
-  const f = fixture(t, config({ smoke: 'redwait' }, undefined, undefined, RED_LINE));
+  const f = fixture(t, config({ smoke: 'redwait' }, undefined, undefined, LINE_OF_RED));
   touch(f);
   passed(run(f, 'gate', '--detach'));
   const result = run(f, 'gate', '--wait', '--minutes', '0.1');
@@ -116,7 +116,7 @@ test('a line the pattern does not match keeps the wait at 4', (t) => {
 });
 
 test('a red line from an earlier run of the lane is not read', (t) => {
-  const f = fixture(t, config({ smoke: 'wait' }, undefined, undefined, RED_LINE));
+  const f = fixture(t, config({ smoke: 'wait' }, undefined, undefined, LINE_OF_RED));
   touch(f);
   passed(run(f, 'gate', '--detach'));
   const runFile = path.join(cacheOf(f), 'lane-smoke-job.run.json');
@@ -132,7 +132,7 @@ test('a red line from an earlier run of the lane is not read', (t) => {
 });
 
 test('a commit after the red line turns the walking lane back to running, so the wait blocks on it', (t) => {
-  const f = fixture(t, config({ smoke: 'redwait' }, undefined, undefined, RED_LINE));
+  const f = fixture(t, config({ smoke: 'redwait' }, undefined, undefined, LINE_OF_RED));
   touch(f);
   passed(run(f, 'gate', '--detach'));
   const red = run(f, 'gate', '--wait', '--minutes', '0.1');
@@ -158,7 +158,7 @@ test('a commit after the red line turns the walking lane back to running, so the
 });
 
 /** Commit once the smoke lane walks, let it end, and wait on it; the lane's head is the one before that commit. */
-function movedUnder(t, token, extra = RED_LINE) {
+function movedUnder(t, token, extra = LINE_OF_RED) {
   const f = fixture(t, config({ smoke: token }, undefined, undefined, extra));
   touch(f);
   passed(run(f, 'gate', '--detach', '--lanes-only'));

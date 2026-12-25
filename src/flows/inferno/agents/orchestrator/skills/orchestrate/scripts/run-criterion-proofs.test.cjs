@@ -345,7 +345,7 @@ test("12. the refusal's last sentence names the entry a marked criterion takes",
 
 const GONE = "test ! -e src/extra.ts";
 const codeEntry = (where) => `criteria:\n${entry({ proof: "code", where })}`;
-const RED_ENTRY = /criteria entry 1 \(a-one:2\): its check is red on the tree as it is \(exit 1 -> \S+\.log\)/;
+const ENTRY_IS_RED = /criteria entry 1 \(a-one:2\): its check is red on the tree as it is \(exit 1 -> \S+\.log\)/;
 
 /**
  * A fix review whose one finding is the runner's survivor of criterion 3, and the commit that
@@ -373,7 +373,7 @@ test("13. a file that reads fix and would end clean, its survivor now caught, ru
   const pending = fs.readFileSync(path.join(red.tree, INTENT_REVIEW), "utf8");
   const refused = record(red.fixture, red.tree);
   assert.equal(refused.code, 2, shown(refused));
-  assert.match(refused.err, RED_ENTRY);
+  assert.match(refused.err, ENTRY_IS_RED);
   assert.equal(fs.readFileSync(path.join(red.tree, INTENT_REVIEW), "utf8"), pending, "the pending file is as it was");
 
   const green = survivorFixed(false);
@@ -407,7 +407,7 @@ function deferred(tree) {
 test("14. a fix record holds each entry too, so a deferral reads clean only on a check that ran green", () => {
   const red = fixRecorded(codeEntry("test -f src/gone.ts"));
   assert.equal(red.result.code, 2, shown(red.result));
-  assert.match(red.result.err, RED_ENTRY);
+  assert.match(red.result.err, ENTRY_IS_RED);
   assert.equal(git(red.tree, ["status", "--porcelain", "--", INTENT_REVIEW]), `?? ${INTENT_REVIEW}`, "nothing is recorded");
 
   const green = fixRecorded(codeEntry("test -f src/a.ts"));
@@ -430,7 +430,7 @@ test("15. an entry whose criterion bears no mark yet is held at the record, so a
 
   const red = intentReview(fixture, tree, `${FIRST_AND_THIRD}${codeEntry("test -f src/gone.ts")}`);
   assert.equal(red.code, 2, shown(red));
-  assert.match(red.err, RED_ENTRY);
+  assert.match(red.err, ENTRY_IS_RED);
   assert.equal(git(tree, ["status", "--porcelain", "--", INTENT_REVIEW]), `?? ${INTENT_REVIEW}`, "nothing is recorded");
 
   // An external entry is held to its static problems the same way, and a criterion the item does not hold is no way past.

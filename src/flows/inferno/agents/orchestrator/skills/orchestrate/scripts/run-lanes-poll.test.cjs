@@ -15,7 +15,7 @@ const { writeFile } = require('./test-write.cjs');
 // pace once it lasts, and a running lane's log is read from where the last pass stopped.
 
 const HOLD = 'node proof.cjs hold';
-const RED_LINE = { smoke: { red_line: '"^PRODUCT RED "' } };
+const LINE_OF_RED = { smoke: { red_line: '"^PRODUCT RED "' } };
 const resultFile = (f, lane) => path.join(cacheOf(f), `lane-${lane}-job.result.json`);
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -90,7 +90,7 @@ test('a commit in the lane\'s scope after its accept does not end the wait with 
 });
 
 test('a red line that reaches a walking lane\'s log in two halves ends the wait with 2 while the lane walks on', async (t) => {
-  const f = fixture(t, config({ smoke: 'wait' }, undefined, undefined, RED_LINE));
+  const f = fixture(t, config({ smoke: 'wait' }, undefined, undefined, LINE_OF_RED));
   touch(f);
   passed(run(f, 'gate', '--detach'));
   const runFile = path.join(cacheOf(f), 'lane-smoke-job.run.json');
