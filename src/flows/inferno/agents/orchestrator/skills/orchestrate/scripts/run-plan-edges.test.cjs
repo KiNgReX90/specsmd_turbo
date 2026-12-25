@@ -348,6 +348,57 @@ test("the way out lints clean on both sides, and a criterion left behind is deli
   assert.match(stayed.out, /^FINDING brief: SC-1 is delivered by no item$/m);
 });
 
+// --- the place of a waiting item in its chain -----------------------------------------------------
+
+const holds = (out) => out.split("\n").filter((line) => line.startsWith("hold "));
+const LAST = "put it last in its chain unless";
+
+/** gift-cards with show-balance, which reads the ledger, before the items of `after`: each its depends, status, `extra` and what it `builds` on. */
+function chain(after, { builds = [entry()], state = {}, ...own } = {}) {
+  const items = Object.fromEntries(Object.entries(after).map(([id, one]) =>
+    [id, item({ id, delivers: ["SC-1"], owns: `src/${id}.ts`, adds: `\`test/${id}.test.ts\` :: works`, ...one })]));
+  return edged({}, {
+    items: { ...items, "show-balance": show({ requires: [LEDGER], depends: [], integration: [], builds }) },
+    state: { "show-balance": state, ...after }, ...own,
+  });
+}
+
+test("an item that waits on another intent before others is named with how many it holds, and that is no finding", () => {
+  const store = item({ id: "card-store", depends: ["show-balance"], delivers: ["SC-1"], owns: "src/store.ts", adds: "`test/store.test.ts` :: saves a balance",
+    integration: ["show-balance: `test/store.test.ts` :: saves the balance the page shows"] });
+  const first = show({ requires: [LEDGER], depends: [], integration: [], builds: [entry()] });
+  const tree = edged({}, { items: { "card-store": store, "show-balance": first }, state: { "show-balance": {}, "card-store": { depends: ["show-balance"] } } });
+  assertClean(tree);
+  const one = `hold show-balance waits for card-ledger, and 1 item waits behind it: ${LAST} that item reads what it makes`;
+  assert.deepEqual(holds(lint(tree).out), [one]);
+  assert.deepEqual(JSON.parse(run(tree, ["plan-lint", "gift-cards", "--json"]).out).holds, [one]);
+
+  const more = chain({ history: { depends: ["show-balance"] }, receipt: { depends: ["history"] }, "card-store": {} });
+  assert.deepEqual(holds(lint(more).out), [`hold show-balance waits for card-ledger, and 2 items wait behind it: ${LAST} they read what it makes`]);
+});
+
+test("an item that waits last in its chain, or on an intent that shipped, holds nothing", () => {
+  assert.deepEqual(holds(lint(edged({ requires: [LEDGER], builds: [entry()] })).out), []);
+  const history = { history: { depends: ["show-balance"] } };
+  assert.deepEqual(holds(lint(chain(history, { ledger: { status: "completed" }, files: { [LEDGER]: "export {};\n" } })).out), []);
+  // An entry on its own intent is a finding, and nothing waits by it.
+  assert.deepEqual(holds(lint(chain(history, { builds: [{ intent: "gift-cards", item: "history", path: "src/history.ts" }] })).out), []);
+  // A builder took the item, so it waits for nothing any more.
+  assert.deepEqual(holds(lint(chain(history, { state: { extra: "\n        review: fix" } })).out), []);
+  for (const status of ["completed", "deferred"]) assert.deepEqual(holds(lint(chain({ history: { depends: ["show-balance"], status } })).out), [], status);
+});
+
+test("an item behind it that waits on the same intent of its own is not held by it, and one that waits on another intent is", () => {
+  const others = { shop: { status: "in_progress", items: { "shop-page": {} } } };
+  const shop = { intent: "shop", item: "shop-page", path: PAGE };
+  const behind = (builds) => holds(lint(chain({ history: { depends: ["show-balance"], builds } }, { others })).out);
+  assert.deepEqual(behind([entry()]), []);
+  assert.deepEqual(behind([shop]).map((line) => line.split(":")[0]), ["hold show-balance waits for card-ledger, and 1 item waits behind it"]);
+  assert.deepEqual(behind([entry(), shop]), []);
+  const both = chain({ history: { depends: ["show-balance"], builds: [entry()] } }, { others, builds: [entry(), entry({ symbol: "saveBalance" }), shop] });
+  assert.deepEqual(holds(lint(both).out).map((line) => line.split(",")[0]), ["hold show-balance waits for card-ledger and shop"]);
+});
+
 // --- the frontier --------------------------------------------------------------------------------
 
 test("frontier on a claimed intent prints no edge finding, whatever plan-lint says of its edge", () => {
@@ -411,8 +462,24 @@ test("frontier hands each item's builds_on on, an empty list when the spec has n
   const tree = edged({ requires: [LEDGER], builds: [entry({ symbol: "saveBalance" })] });
   const items = loadItems(tree.root, lib.findIntent(lib.readLedger(tree.root), "gift-cards"));
   assert.deepEqual(items.map((one) => [one.id, one.builds_on]), [["card-store", []], ["show-balance", [entry({ symbol: "saveBalance" })]]]);
-  // An entry out of form is plan-lint's to refuse: whoever reads the list gets maps alone.
+});
+
+test("frontier refuses a builds_on out of form with the words of plan-lint, whatever stands there", () => {
   const SPEC = ".specs-inferno/intents/gift-cards/work-items/show-balance.md";
-  write(tree.root, SPEC, show({ builds: [entry()] }).replace("\nbuilds_on:\n", "\nbuilds_on:\n    - card-ledger\n"));
-  assert.deepEqual(loadItems(tree.root, lib.findIntent(lib.readLedger(tree.root), "gift-cards"))[1].builds_on, [entry()]);
+  const spec = show({ builds: [entry()] });
+  const block = spec.slice(spec.indexOf("\nbuilds_on:\n"), spec.indexOf("\n", spec.indexOf(`      path: ${LEDGER}`)));
+  for (const [form, words] of Object.entries({
+    "\nbuilds_on: card-ledger": "is no list; write it as reads: is",
+    "\nbuilds_on:\n    intent: card-ledger\n    path: src/ledger.ts": "is no list; write it as reads: is",
+    [block.replace("\nbuilds_on:\n", "\nbuilds_on:\n    - card-ledger\n")]: "entry 1 is no map",
+    [block.replace(`      path: ${LEDGER}`, "      symbol: saveBalance")]: "entry 1 names no path",
+  })) {
+    const tree = edged({ builds: [entry()] });
+    write(tree.root, SPEC, spec.replace(block, form));
+    for (const [command, prefix] of [["frontier", "INVALID"], ["plan-lint", "FINDING"]]) {
+      const result = run(tree, [command, "gift-cards"]);
+      assert.equal(result.code, 2, result.out + result.err);
+      assert.ok(result.out.includes(`${prefix} show-balance: builds_on ${words}`), `${command} ${form}: ${result.out}${result.err}`);
+    }
+  }
 });

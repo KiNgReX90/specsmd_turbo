@@ -11,8 +11,8 @@
  *
  * At plan time, `--plan <intent>` is the cross-check of the captured plan before anything is
  * built (run-scan-plan.cjs): a pass over the whole plan, then at most two fix rounds, and its
- * collect hands every finding back to the planner instead of recording. A plan that builds on
- * an unmerged intent waits for that merge, so it is checked against the real tree.
+ * collect hands every finding back to the planner instead of recording. A plan every open item of
+ * which waits on an unmerged intent is checked after that merge, against the real tree.
  *
  * Just before an item's dispatch, `--item <id>` is its slice check (run-scan-item.cjs): one
  * cross-checker over that item against the tree its predecessors left, once.
@@ -24,7 +24,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { planDir, stateDir } = require('./run-state-dir.cjs');
 const gate = require('./run-gate.cjs');
-const { resolveBase, unmetPrerequisites } = require('./run-intents.cjs');
+const { resolveBase } = require('./run-intents.cjs');
 const { hostActor } = require('./run-review.cjs');
 const owed = require('./run-intent-owed.cjs');
 const { dispatchHolds, dispatchedTree } = require('./run-intent-read.cjs');
@@ -35,6 +35,7 @@ const { planItems } = require('./run-scan-slices.cjs');
 const { planCollect, planDispatch } = require('./run-scan-plan.cjs');
 const { itemCollect, itemDispatch } = require('./run-scan-item.cjs');
 const { readerHandle } = require('./run-describe.cjs');
+const { heldItems } = require('./state-holds.cjs');
 
 const { RunError } = lib;
 
@@ -237,14 +238,16 @@ function collect(tree, context) {
 }
 
 /**
- * The intents a plan builds on that have not merged yet. Until they merge the plan pins detail
- * of a tree that does not exist, so its cross-check waits and then runs against the real tree.
+ * The unmerged intents the whole plan waits on, so `claim` would refuse it. Until they merge it pins detail of a tree
+ * that does not exist, so its cross-check waits and then runs against the real tree. A plan with a free item is
+ * built before that merge, so it is checked now, and its brief names what the others wait for.
  */
 function unmergedBase(tree, intent) {
   if (!fs.existsSync(lib.statePath(tree))) return [];
   const ledger = lib.readLedger(tree);
   const entry = ledger.intents.find((candidate) => candidate.id === intent);
-  return entry ? unmetPrerequisites(ledger, entry) : [];
+  const held = entry && heldItems(tree, ledger, entry);
+  return held && held.whole ? held.on : [];
 }
 
 /** The folder of the tree's scan briefs and results. */

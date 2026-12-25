@@ -15,6 +15,10 @@
  * spec lists and each path a dispatch of it claimed or was granted. So an item that owns one of those
  * waits for the integrate all the same, of an item it depends on through another as well.
  *
+ * An item that names a piece of another intent under `builds_on` waits until the tree's own ledger holds that
+ * intent as shipped (state-holds.cjs), whatever stands at the piece's path: the fold of the base that brings the
+ * completion brings the piece. The items behind it wait on it as on any other.
+ *
  * Items land in the order they depend on each other, so an integrate of the next one waits for theirs, and every
  * line that names such an integrate as the next step says after which one it is (`landsAfter`, `landLine`).
  *
@@ -30,6 +34,7 @@ const { dependencies } = require('./run-manifest-paths.cjs');
 const { attemptsBehind } = require('./run-review-span.cjs');
 const { isBlocked } = require('./run-review-ladder.cjs');
 const { apart } = require('./run-state-dir.cjs');
+const { shippedIn, waitsOn } = require('./state-holds.cjs');
 const { reviewRuleSince } = require('./state-review.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 
@@ -48,7 +53,8 @@ function committed(tree, intent, item, files, config) {
 /**
  * What holds each item of `intent` back, as `{ released, holds }`: whether the item `id` is landed, by
  * `integrated`, or committed, and the items that hold `item` back, each as `{ id }`, or with the path both
- * have as `{ id, shares }`. `item` carries its `ownership`.
+ * have as `{ id, shares }`, beside each piece of an intent that has not shipped, as `{ intent, path }`. `item`
+ * carries its `ownership` and its `builds_on`.
  */
 function releases(tree, intent, { integrated, config }) {
   const byId = new Map(intent.items.map((item) => [item.id, item]));
@@ -57,6 +63,7 @@ function releases(tree, intent, { integrated, config }) {
   /** The files of the item `id`, once per call. */
   const filesOf = (id) => known.get(id) || known.set(id, itemProofs().itemOwns(tree, intent.id, id)).get(id);
   const beside = new Map();
+  const shipped = shippedIn(lib.readLedger(tree));
   const released = (id) => {
     if (landed(id)) return true;
     if (!byId.has(id) || !apart(tree)) return false;
@@ -65,7 +72,7 @@ function releases(tree, intent, { integrated, config }) {
   };
   const holds = (item) => {
     const owned = (item.ownership && item.ownership.editable) || [];
-    const waits = item.depends_on.filter((id) => !released(id)).map((id) => ({ id }));
+    const waits = [...item.depends_on.filter((id) => !released(id)).map((id) => ({ id })), ...waitsOn(item, shipped).map(({ intent: id, path }) => ({ intent: id, path }))];
     if (!apart(tree)) return waits;
     const shared = [...dependencies(item.id, intent.items)].filter((id) => byId.has(id) && !landed(id) && !waits.some((one) => one.id === id))
       .map((id) => ({ id, shares: filesOf(id).find((file) => owned.some((entry) => lib.overlaps(entry, file, tree))) }));

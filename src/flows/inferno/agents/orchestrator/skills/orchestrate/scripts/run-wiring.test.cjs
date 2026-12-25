@@ -6,6 +6,7 @@ const { spawnSync } = require("node:child_process");
 const { codexStub } = require("./review-fixture.cjs");
 const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
+const { buildsOn } = require("./state-holds-fixture.cjs");
 
 const RUN = path.join(__dirname, "run.cjs");
 
@@ -212,8 +213,8 @@ ${Object.entries(edges).map(([key, ids]) => `    ${key}: [${ids.join(", ")}]\n`)
         depends_on: []
 `;
 
-/** The provider's intent alpha, any `mid` one, and beta, whose window listens to alpha's event. */
-function pair({ alpha = "pending", provider = alpha, provides = EVENT, edges = { depends_on_intents: ["alpha"] }, mid = "", alphaEdges = { depends_on_intents: [] } } = {}) {
+/** The provider's intent alpha, any `mid` one, and beta, whose window listens to alpha's event and names `builds` under builds_on. */
+function pair({ alpha = "pending", provider = alpha, provides = EVENT, edges = { depends_on_intents: ["alpha"] }, mid = "", alphaEdges = { depends_on_intents: [] }, builds = [] } = {}) {
   const tree = fixture({});
   const write = (rel, body) => {
     fs.mkdirSync(path.dirname(path.join(tree.root, rel)), { recursive: true });
@@ -224,7 +225,7 @@ function pair({ alpha = "pending", provider = alpha, provides = EVENT, edges = {
     entry("beta", "pending", "c-window", "pending", edges));
   write(".specs-inferno/intents/alpha/work-items/p-event.md", item("p-event", provides));
   if (mid) write(".specs-inferno/intents/mid/work-items/m-one.md", item("m-one", "", "mid"));
-  write(".specs-inferno/intents/beta/work-items/c-window.md", item("c-window", LISTENS, "beta"));
+  write(".specs-inferno/intents/beta/work-items/c-window.md", item("c-window", `${LISTENS}${buildsOn(builds.map((intent) => ({ intent, item: "p-event", path: "src/p-event.ts" })))}`, "beta"));
   return { ...tree, write };
 }
 
@@ -246,8 +247,24 @@ function assertRefused(tree, when) {
   assert.match(result.out, /INVALID c-window: consumes event card:changed: no item in beta or in an intent it depends on provides it and no wiring\.event file is configured to register it\. Add it to the provides of the item that builds it, name the intent of that item under depends_on_intents, or name the registering file under wiring\.event in the config/, when);
 }
 
-test("an event an item of a prerequisite intent provides counts, while that intent waits, once it is complete and once it is archived", () => {
-  assertWired(pair(), "alpha pending");
+/** The consumer is wired and waits for the intent that provides what it consumes. */
+function assertHeld(tree, on, when) {
+  const result = frontier(tree, [], "beta");
+  assert.equal(result.code, 0, `${when}: ${result.out}`);
+  assert.match(result.out, new RegExp(`^waiting c-window on intent ${on}$`, "m"), when);
+  assert.doesNotMatch(result.out, /^until then /m, "a plan nobody claimed has no run to end");
+}
+
+/** The consumer would be built before the intent that provides what it consumes has shipped. */
+function assertEarly(tree, when) {
+  const result = frontier(tree, [], "beta");
+  assert.equal(result.code, 2, `${when}: ${result.out}`);
+  assert.match(result.out, /INVALID c-window: consumes event card:changed, which intent alpha provides, and alpha has not shipped\. Name what c-window reads of it under its builds_on \(intent, item, path, symbol\), so it waits for alpha/, when);
+}
+
+test("an event an item of a prerequisite intent provides counts for the item that waits on that intent, and for any once it is complete or archived", () => {
+  assertHeld(pair({ builds: ["alpha"] }), "alpha", "alpha pending");
+  assertEarly(pair(), "nothing holds the consumer until alpha has shipped");
   const tree = pair({ alpha: "completed" });
   assertWired(tree, "alpha completed");
   archive(tree, ["--intent", "alpha"]);
@@ -270,7 +287,7 @@ test("a prerequisite that provides the name as another kind, or whose provider i
   assertRefused(deferred, "deferred");
   archive(deferred, ["--intent", "alpha"]);
   assertRefused(deferred, "deferred and archived");
-  const gone = pair();
+  const gone = pair({ builds: ["alpha"] });
   fs.rmSync(path.join(gone.root, ".specs-inferno/intents/alpha/work-items/p-event.md"));
   assertRefused(gone, "its spec is gone");
 });
@@ -278,7 +295,9 @@ test("a prerequisite that provides the name as another kind, or whose provider i
 test("a prerequisite's own prerequisite counts, live and by either edge the archive kept, and a loop of edges ends", () => {
   const mid = (status) => entry("mid", status, "m-one", status, { depends_on_intents: ["alpha"] });
   const through = { depends_on_intents: ["mid"] };
-  assertWired(pair({ mid: mid("pending"), edges: through }), "both live");
+  assertHeld(pair({ mid: mid("pending"), edges: through, builds: ["mid"] }), "mid", "both live, and mid ships after alpha");
+  assertEarly(pair({ mid: mid("pending"), edges: through }), "both live, and nothing holds the consumer");
+  assertEarly(pair({ mid: mid("completed"), edges: through }), "mid shipped without the item that waited on alpha");
   const together = pair({ alpha: "completed", mid: mid("completed"), edges: through });
   archive(together, ["--sweep"]);
   assertWired(together, "archived together, so mid's record still names alpha under depends_on_intents");
@@ -286,6 +305,19 @@ test("a prerequisite's own prerequisite counts, live and by either edge the arch
   for (const id of ["alpha", "mid"]) archive(inTurn, ["--intent", id]);
   assertWired(inTurn, "archived in turn, so mid's record names alpha under shipped_prerequisites");
   assertRefused(pair({ provides: "", alphaEdges: { depends_on_intents: ["beta"] } }), "a loop with no provider");
+});
+
+test("what an unshipped intent provides counts for the item behind the one that waits on it, and not for the item that waits on another", () => {
+  const tree = pair({ builds: ["alpha"], mid: entry("mid", "pending", "m-one", "pending", { depends_on_intents: [] }), edges: { depends_on_intents: ["alpha", "mid"] } });
+  const spec = ".specs-inferno/intents/beta/work-items";
+  const state = path.join(tree.root, ".specs-inferno/state.yaml");
+  const more = (id, after) => `      - id: ${id}\n        title: "${id}"\n        kind: behavior\n        complexity: low\n        status: pending\n        depends_on: [${after}]\n`;
+  writeFile(state, `${fs.readFileSync(state, "utf8")}${more("d-behind", "c-window")}${more("e-other", "")}`);
+  tree.write(`${spec}/d-behind.md`, item("d-behind", LISTENS, "beta"));
+  tree.write(`${spec}/e-other.md`, item("e-other", `${LISTENS}${buildsOn([{ intent: "mid", item: "m-one", path: "src/m-one.ts" }])}`, "beta"));
+  const result = frontier(tree, [], "beta");
+  assert.equal(result.code, 2, result.out);
+  assert.deepEqual([...result.out.matchAll(/^INVALID (\S+): consumes event card:changed, which intent alpha provides/gm)].map((hit) => hit[1]), ["e-other"]);
 });
 
 test("an archive the script cannot read provides nothing, and the frontier still answers", () => {

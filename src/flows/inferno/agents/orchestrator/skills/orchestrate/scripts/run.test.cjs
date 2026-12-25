@@ -50,7 +50,7 @@ test("select says on the blocked line what of the prerequisite is open and for w
   assert.equal(line(piece(builds)), "blocked beta  waiting on alpha (2 of 2 items open) for src/coupon.ts");
   const landed = STATE.replace("        status: pending\n        depends_on: []\n      - id: a-two", "        status: completed\n        depends_on: []\n      - id: a-two");
   const two = `${builds}    - intent: alpha\n      item: a-two\n      path: src/page.ts\n    - intent: gamma\n      item: g-one\n      path: src/g.ts\n`;
-  assert.equal(line(piece(two), landed), "blocked beta  waiting on alpha (1 of 2 items open) for src/coupon.ts and src/page.ts");
+  assert.equal(line(piece(two), landed), "blocked beta  waiting on alpha (1 of 2 items open) for src/coupon.ts and src/page.ts, gamma (1 of 1 items open) for src/g.ts");
   // No builds_on, a spec that is gone and one out of form leave the line as it always was.
   for (const [body, spoil] of [[ITEMS["beta/b-one"]], [piece(builds), (file) => fs.rmSync(file)], [piece(builds).replace("    - docs/b.md", "    - note: the page")]]) {
     assert.equal(line(body, STATE, spoil), "blocked beta  waiting on alpha");

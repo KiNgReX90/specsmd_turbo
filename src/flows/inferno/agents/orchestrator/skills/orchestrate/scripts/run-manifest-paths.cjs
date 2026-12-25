@@ -34,7 +34,8 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
-const { archivePaths, archivedIds, standsAt } = require('./state-archive.cjs');
+const { intentStanding } = require('./state-holds.cjs');
+const { standsAt } = require('./state-archive.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { readLines } = require('./run-dispatch-log.cjs');
 
@@ -72,20 +73,10 @@ function editableReader(tree, intentId) {
 
 /**
  * What an item reads that an item of another intent creates: its `builds_on` entries that are maps of
- * intent, item, path, symbol and keep. plan-lint refuses any other form (run-plan-edges.cjs).
+ * intent, item, path, symbol and keep. plan-lint and the frontier refuse any other form (run-plan-edges.cjs).
  */
 const buildsOn = (manifest) =>
   (Array.isArray(manifest.builds_on) ? manifest.builds_on : []).filter((entry) => entry && typeof entry === 'object');
-
-/** Another intent as the ledger has it: `open`, `completed`, which an archived one is too, or null for an id neither holds. */
-function intentStanding(ledger) {
-  const archived = archivedIds(archivePaths(ledger.file).archiveFile);
-  return (id) => {
-    const live = ledger.intents.find((entry) => entry.id === id);
-    if (live) return isComplete(live.status) ? 'completed' : 'open';
-    return archived.has(id) ? 'completed' : null;
-  };
-}
 
 const plain = (rel) => path.posix.normalize(String(rel)).replace(/\/+$/, '');
 /** Whether two cited paths are one, or one lies in the folder the other names. */
@@ -132,7 +123,7 @@ function pieceErrors(tree, id, pieces, standing) {
  */
 function pathErrors(tree, item, ledgerItems, editableOf, built, standing) {
   const errors = [];
-  const pieces = (item.builds_on || []).filter((piece) => [piece.intent, piece.path].every((value) => value && typeof value === 'string'));
+  const pieces = buildsOn(item).filter((piece) => [piece.intent, piece.path].every((value) => value && typeof value === 'string'));
   const upstream = [...dependencies(item.id, ledgerItems)]
     .map((id) => ledgerItems.find((entry) => entry.id === id))
     .filter(Boolean);
@@ -196,5 +187,5 @@ function pathCheck(tree, intent, built = () => false) {
 }
 
 module.exports = {
-  builderLines, buildsOn, dependencies, editableReader, holdsSymbol, intentStanding, meets, movedPaths, pathCheck, startedItems,
+  builderLines, buildsOn, dependencies, editableReader, holdsSymbol, meets, movedPaths, pathCheck, startedItems,
 };

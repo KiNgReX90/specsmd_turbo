@@ -40,6 +40,8 @@ const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-d
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
+const { heldItems } = require('./state-holds.cjs');
+const { allWaiting, holdsText, waitingLine } = require('./run-intent-waits.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -50,18 +52,6 @@ const { isComplete } = writer;
 
 /** The `TC-12` case-id convention a project's case list uses. */
 const CASE_ID = /\bTC-\d+\b/g;
-
-/**
- * Prerequisite ids that have not shipped. A shipped prerequisite answers from the archive, and
- * an id neither the ledger nor the archive knows is a name nobody planned, so it blocks too.
- */
-function unmetPrerequisites(ledger, intent) {
-  const known = new Map(ledger.intents.map((entry) => [entry.id, entry.status]));
-  const archived = archivedIds(archivePaths(ledger.file).archiveFile);
-  return intent.depends_on_intents.filter((id) =>
-    known.has(id) ? !isComplete(known.get(id)) : !archived.has(id)
-  );
-}
 
 function grades(intent) {
   const open = intent.items.filter((item) => !isComplete(item.status) && !writer.isDeferred(item.status));
@@ -109,14 +99,16 @@ function select(options) {
   const recovery = [];
   const running = [];
   const busy = [];
+  const waiting = [];
   const own = askedBy();
 
   for (const intent of ledger.intents) {
     if (intent.status === 'pending') {
-      const unmet = unmetPrerequisites(ledger, intent);
+      // An id neither the ledger nor the archive knows is a name nobody planned, so it blocks too.
+      const { whole, on: unmet, waits: holds } = heldItems(root, ledger, intent);
       const entry = { id: intent.id, title: intent.title, items: grades(intent) };
-      if (unmet.length > 0) blocked.push({ ...entry, unmet });
-      else claimable.push({ ...entry, cases: testerCases(root, intent) });
+      if (whole) blocked.push({ ...entry, unmet });
+      else claimable.push({ ...entry, cases: testerCases(root, intent), holds });
       continue;
     }
     // A parked intent exists and cannot be built yet. It used to fall through this loop and
@@ -148,6 +140,12 @@ function select(options) {
       const owner = ownership(tree.path);
       if (owner) {
         running.push({ id: intent.id, tree: tree.path, ...owner });
+        continue;
+      }
+      // Only items that wait on another intent are left, so no session has a step to take here until that one ships.
+      const holds = allWaiting(tree.path, ledger, intent.id);
+      if (holds) {
+        waiting.push({ id: intent.id, tree: tree.path, holds });
         continue;
       }
       const shown = activity(processesIn(tree.path, own), idleMinutes(tree.path), idleWindow);
@@ -186,13 +184,14 @@ function select(options) {
   for (const entry of owed) out.push(`owed ${entry.id}  after ship: ${entry.where} -> ${entry.evidence}`);
   out.push(claimable.length > 0 ? 'claimable' : 'no claimable intent');
   for (const entry of claimable) {
-    out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}`);
+    out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}${holdsText(entry.holds)}`);
   }
+  for (const entry of waiting) out.push(waitingLine(entry));
   for (const entry of blocked) out.push(`blocked ${entry.id}  waiting on ${waitWords(root, ledger, entry.id, entry.unmet)}`);
   for (const entry of parked) {
     out.push(`parked ${entry.id}  ${entry.status}: ${entry.reason || 'no reason recorded'}`);
   }
-  return { exit: 0, payload: { claimable, blocked, parked, running, busy, recovery, leftovers, owed }, out };
+  return { exit: 0, payload: { claimable, blocked, waiting, parked, running, busy, recovery, leftovers, owed }, out };
 }
 
 // ---------------------------------------------------------------------------
@@ -260,8 +259,9 @@ function claim(intentId, options) {
     const sha = stageAndCommit(at, intentId, `specsmd(${intentId}): claim intent for run`);
     return {
       exit: 0,
-      payload: { claimed: true, intent: intentId, run, base, sha },
-      out: [`claimed ${intentId} on ${base} as ${run}`, `commit ${sha}`],
+      payload: { claimed: true, intent: intentId, run, base, sha, held: result.held },
+      out: [`claimed ${intentId} on ${base} as ${run}`, `commit ${sha}`,
+        ...result.held.map(({ item, on }) => `held ${item} on ${on.map((id) => `intent ${id}`).join(', ')}`)],
     };
   });
 }
@@ -438,4 +438,4 @@ function acceptDispatch(dispatchId, options) {
   };
 }
 
-module.exports = { acceptDispatch, claim, dispatchLog, frontier, resolveBase, select, tierOf, unclaim, unmetPrerequisites, worktree };
+module.exports = { acceptDispatch, claim, dispatchLog, frontier, resolveBase, select, tierOf, unclaim, worktree };

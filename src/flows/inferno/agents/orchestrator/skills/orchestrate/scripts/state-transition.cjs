@@ -47,6 +47,7 @@ const {
 const { listValues } = require('./state-lists.cjs');
 const archive = require('./state-archive.cjs');
 const { archivePaths, archivedIds } = archive;
+const { heldItems } = require('./state-holds.cjs');
 const { check } = require('./state-check.cjs');
 const block = require('./state-block.cjs');
 const review = require('./state-review.cjs');
@@ -229,7 +230,8 @@ function dependsOnIntents(lines, intent) {
  * This is the transition that stops two sessions building the same intent, so it is a
  * refusal first and a write second. It refuses an intent another run holds, and it refuses
  * one whose prerequisites have not shipped; both were prose rules an orchestrator could
- * read past. `claimed_by` carries the run id (the branch the run will use), which is what
+ * read past. An intent only some of whose items wait on such a prerequisite is taken all the
+ * same, and `held` names each that does (state-holds.cjs). `claimed_by` carries the run id (the branch the run will use), which is what
  * makes the claim idempotent for the run that already holds it.
  *
  * A prerequisite id the ledger does not answer to counts as met: an archived intent is
@@ -277,8 +279,16 @@ function claimIntent(options) {
       'DEPENDS_UNKNOWN'
     );
   }
-  const unmet = prerequisites.filter((id) => known.has(id) && !isComplete(known.get(id)));
-  if (unmet.length > 0) {
+  // The specs beside this ledger say which items wait, and the rest of the intent is built meanwhile.
+  const { whole, on: unmet, waits } = heldItems(path.dirname(path.dirname(path.resolve(file))),
+    { file, intents: [...known].map(([id, status]) => ({ id, status })) },
+    {
+      id: options.intent,
+      depends_on_intents: prerequisites,
+      items: locateWorkItems(lines, intent)
+        .map((item) => ({ id: item.id, status: statusOf(lines, item), depends_on: listValues(lines, item, 'depends_on') })),
+    });
+  if (whole) {
     throw new TransitionError(
       `refusing to claim ${options.intent}: prerequisite intent(s) not completed: ` +
         `${unmet.join(', ')}. Build those first.`,
@@ -301,6 +311,7 @@ function claimIntent(options) {
     previous,
     claimed_at: claimedAt,
     run: options.run || null,
+    held: waits.map(({ item, on }) => ({ item, on })),
   };
 }
 

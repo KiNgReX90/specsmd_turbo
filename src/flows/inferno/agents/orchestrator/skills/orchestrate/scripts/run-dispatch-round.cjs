@@ -5,7 +5,8 @@
  *
  * The first dispatch of an item is refused while an item it depends on, and not in the same dispatch,
  * has not let it go, the rule `frontier` prints as `waiting` (run-release.cjs): the item before it is
- * neither integrated nor committed as its proof read it, or has a file the new builder would edit. A
+ * neither integrated nor committed as its proof read it, or has a file the new builder would edit. So is one that
+ * reads a piece of another intent, until the tree holds that intent as shipped. A
  * correction of an item a builder took, and a join of chains already dispatched, wait on nothing.
  *
  * A builder is refused while a review of one of its items is printed and not recorded, since the
@@ -18,7 +19,7 @@
  */
 
 const lib = require('./run-lib.cjs');
-const { itemRecordCall } = require('./run-call.cjs');
+const { integrateAgainCall, itemRecordCall } = require('./run-call.cjs');
 const { itemIntegrated } = require('./run-frontier.cjs');
 const { startedItems } = require('./run-manifest-paths.cjs');
 const { oracleAsks } = require('./run-oracle-route.cjs');
@@ -33,13 +34,16 @@ const WHY = 'pass --why "<the red and its log, the grant, or the user\'s answer>
 
 /** Why the items of `owed`, holds of `releases`, keep the next one waiting, and what ends that, one text each. */
 function heldWhy(tree, owed) {
-  const plain = owed.filter((hold) => !hold.shares).map((hold) => hold.id);
+  const others = [...new Set(owed.filter((hold) => hold.intent).map((hold) => hold.intent))];
+  const [which, has, once] = others.length > 1 ? ['intents', 'have', 'they have'] : ['intent', 'has', 'it has'];
+  const plain = owed.filter((hold) => hold.id && !hold.shares).map((hold) => hold.id);
   const named = plain.join(', ');
   const are = plain.length > 1 ? 'are' : 'is';
   const held = apart(tree) ? `${named}, which ${are} neither integrated nor committed with a verify-item proof of what HEAD holds. Verify and commit ${named}`
     : `${named}, which ${are} not integrated. Integrate ${named}`;
   return [...(plain.length > 0 ? [held] : []),
-    ...owed.filter((hold) => hold.shares).map(({ id, shares }) => `${id} (shares ${shares}), whose correction may need that file. Integrate ${id}`)];
+    ...owed.filter((hold) => hold.shares).map(({ id, shares }) => `${id} (shares ${shares}), whose correction may need that file. Integrate ${id}`),
+    ...(others.length > 0 ? [`${which} ${others.join(' and ')}, which ${has} not shipped. Once ${once}, run ${integrateAgainCall(tree, [])} to fold the base in`] : [])];
 }
 
 /** Refuse a dispatch of `items` that would put a new builder ahead of what an item one of them depends on still owes. */
@@ -50,8 +54,8 @@ function refuseWaiting(tree, intentId, items, options) {
   const started = startedItems(tree, intentId, intent.items);
   const release = releases(tree, intent, { integrated: (item) => itemIntegrated(item, since), config: lib.readConfig(tree, options.config) });
   for (const item of intent.items.filter((entry) => items.includes(entry.id) && !started.has(entry.id))) {
-    const { ownership } = lib.readItemSpec(tree, intentId, item.id).manifest || {};
-    const owed = release.holds({ ...item, ownership }).filter(({ id }) => !items.includes(id));
+    const { ownership, builds_on } = lib.readItemSpec(tree, intentId, item.id).manifest || {};
+    const owed = release.holds({ ...item, ownership, builds_on }).filter(({ id }) => !items.includes(id));
     if (owed.length === 0) continue;
     throw new RunError(`refusing to dispatch ${item.id}: it waits on ${heldWhy(tree, owed).join('. And it waits on ')}, then run frontier.`, 'WAITING');
   }

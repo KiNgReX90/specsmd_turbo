@@ -49,8 +49,8 @@ function keptProbes(tree, id) {
 function keptSlice(tree, intentId, id) {
   // Required here, not at the top: run-scan loads run-intents, which loads this file.
   const { itemDir } = require('./run-scan.cjs');
-  const { predecessors, sliceReceipt } = require('./run-scan-item.cjs');
-  return sliceReceipt(itemDir(tree, id), id, predecessors(tree, intentId, id));
+  const { readsOf, sliceReceipt } = require('./run-scan-item.cjs');
+  return sliceReceipt(itemDir(tree, id), id, readsOf(tree, intentId, id).all);
 }
 
 /** Why the probes of `id` have to run before its builder goes out, or null while they hold; `base` is the branch whose fold is the base's; a landing's (run-landing.cjs) moves the code they measured as well. */

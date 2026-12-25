@@ -3,7 +3,8 @@
 /**
  * The edges between two intents, judged when a plan is written: `run.cjs plan-lint` runs this and
  * `run.cjs frontier` never does, since a run under way must not stop because a piece reached the
- * base early. What the frontier keeps is the check of the paths (run-manifest-paths.cjs).
+ * base early. What the frontier keeps is the check of the paths (run-manifest-paths.cjs) and of the form of
+ * an entry (formErrors), since an item with an entry nobody can read would wait for good.
  *
  * An edge under `depends_on_intents` holds the later intent through the earlier one's whole run, so it
  * stands only where an item of the later intent reads a file, symbol, field or migration that an item
@@ -18,7 +19,8 @@
  *
  * A true edge still waits for the earlier intent's every item, its intent review, its gate and its ship,
  * and never for the piece alone. So each edge prints what it waits for (edgeLines), as `select` does on
- * its blocked line (waitWords). And a piece one item creates that reads nothing else of its intent can
+ * its blocked line (waitWords). Only the item that reads the piece waits, with every item behind it, so an
+ * item that holds others that way prints a `hold` line with how many (holdLines). And a piece one item creates that reads nothing else of its intent can
  * land on the base first, as a `direct:` block ahead of both: that is a finding while the earlier intent
  * is pending, until the entry says under `keep` why the edge stays.
  *
@@ -29,7 +31,8 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { buildsOn, dependencies, editableReader, holdsSymbol, intentStanding, meets, startedItems } = require('./run-manifest-paths.cjs');
+const { buildsOn, dependencies, editableReader, holdsSymbol, meets, startedItems } = require('./run-manifest-paths.cjs');
+const { intentStanding } = require('./state-holds.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 const { standsAt } = require('./state-archive.cjs');
 
@@ -74,6 +77,14 @@ function shapeFindings(raw) {
   });
 }
 
+const ownIntent = (id) => `builds_on names ${id}, its own intent; name the item under depends_on, and drop the entry`;
+
+/** The errors `run.cjs frontier` prints on one item's `builds_on`: its form, and an entry on the item's own intent. */
+function formErrors(item, intentId) {
+  const own = buildsOn(item).some((entry) => entry.intent === intentId) ? [ownIntent(intentId)] : [];
+  return [...shapeFindings(item.builds_on), ...own].map((finding) => `${item.id}: ${finding}`);
+}
+
 /** Whether the item reads or changes `target` by what it cites itself. */
 function cites(tree, manifest, target) {
   const read = [...values(manifest.context && manifest.context.required), ...values(manifest.reads)];
@@ -94,7 +105,7 @@ function ownerFinding(tree, from, piece, target, editable) {
 /** The first thing wrong with one well-formed entry of an item, or null. */
 function entryFinding(tree, ledger, intent, manifest, entry, standing) {
   const { intent: id, item: piece, path: target, symbol } = entry;
-  if (id === intent.id) return `builds_on names ${id}, its own intent; name the item under depends_on, and drop the entry`;
+  if (id === intent.id) return ownIntent(id);
   // A completed intent is history, and an unknown one is refused with the paths (run-manifest-paths.cjs).
   if (standing(id) !== 'open') return null;
   if (!intent.depends_on_intents.includes(id)) return `builds_on names ${id}, which depends_on_intents does not hold; add the edge, or drop the entry`;
@@ -213,6 +224,23 @@ function edgeLines(ledger, intent, manifests) {
 }
 
 /**
+ * One line per item that waits on another open intent while items behind it wait for that alone. No finding: the order
+ * may be right. An item behind it that waits on the same intents of its own is not held by it.
+ */
+function holdLines(tree, ledger, intent, manifests) {
+  const standing = intentStanding(ledger);
+  const started = startedItems(tree, intent.id, intent.items);
+  const waits = new Map([...manifests].filter(([id]) => !started.has(id)).map(([id, manifest]) =>
+    [id, [...new Set(buildsOn(manifest).map((entry) => entry.intent))].filter((other) => other !== intent.id && standing(other) === 'open')]));
+  return [...waits].flatMap(([id, on]) => {
+    const behind = [...waits].filter(([other, own]) => on.some((one) => !own.includes(one)) && dependencies(other, intent.items).has(id)).length;
+    if (behind === 0) return [];
+    const [count, they] = behind === 1 ? ['1 item waits', 'that item reads'] : [`${behind} items wait`, 'they read'];
+    return [`hold ${id} waits for ${on.join(' and ')}, and ${count} behind it: put it last in its chain unless ${they} what it makes`];
+  });
+}
+
+/**
  * The intents one intent still waits on, in the words of select's blocked line: each id, and behind it what
  * is open there and the paths this intent's items build on. A spec that is gone or cannot be read, and an
  * edge no item names, leave the id alone: select never fails on a plan.
@@ -277,4 +305,4 @@ function edgeFindings(tree, ledger, intent, manifests) {
   return findings;
 }
 
-module.exports = { edgeFindings, edgeLines, waitWords };
+module.exports = { edgeFindings, edgeLines, formErrors, holdLines, waitWords };
