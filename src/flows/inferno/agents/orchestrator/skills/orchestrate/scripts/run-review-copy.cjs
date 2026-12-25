@@ -166,4 +166,11 @@ const answerLine = (tree, rel, criteria) => `${ANSWER}${criteria.join(', ')} now
 /** Whether the lines of a record ask its contract reviewer for an answer. */
 const asksAnswer = (lines) => lines.some((line) => line.startsWith(ANSWER));
 
-module.exports = { answerLine, asksAnswer, copyPath, gitDirOf, real, removeCopies, reviewerCopy, worktrees };
+/** The tree `dir` is a copy of, by its note, or `dir` itself when it is no copy. */
+function copiedTree(dir) {
+  const gitDir = gitDirOf(dir);
+  const note = gitDir && read(path.join(gitDir, NOTE), JSON.parse);
+  return note ? note.tree : dir;
+}
+
+module.exports = { answerLine, asksAnswer, copiedTree, copyPath, gitDirOf, real, removeCopies, reviewerCopy, worktrees };

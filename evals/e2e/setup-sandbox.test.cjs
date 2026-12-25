@@ -30,6 +30,12 @@ test('setup-sandbox.sh --source installs the flow and seeds the intent', () => {
   assert.equal(sh('git', ['rev-parse', 'main'], work).stdout, sh('git', ['rev-parse', 'origin/main'], work).stdout, 'and pushed');
 });
 
+// The runner keeps its dispatch log per project name, outside the tree. Two sandboxes of one name would
+// share it, and the second one's frontier would read the first one's builders as its own.
+test('each sandbox has a project name of its own', () => {
+  assert.match(path.basename(work), /^specsmd-e2e\.\w{6}$/);
+});
+
 test('plan-lint finds the seeded plan clean', () => {
   const lint = sh('node', [RUN, 'plan-lint', 'toy-math'], work);
   assert.equal(lint.code, 0, lint.out);

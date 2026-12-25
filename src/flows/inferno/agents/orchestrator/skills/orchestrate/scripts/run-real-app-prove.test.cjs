@@ -314,14 +314,19 @@ test('under --since a grant reads outside, so the prove walks and the review goe
   assert.equal(f.ran(), 'integration/a.journey.mjs\n');
 });
 
-test('a switched-off line alone does not stop the prove', (t) => {
+test('a guard on a new test does not stop the prove, and a test switched off does', (t) => {
   const f = setup(t, HOST);
   configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
   work(f, { 'integration/a.test.mjs': "test('needs a display', { skip: await noDisplay() }, async () => {});\n" });
   const result = f.verify('a');
-  assert.equal(result.code, 2, result.out);
-  assert.equal(result.data.tests_changed.switched_off.length, 1);
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual([result.data.tests_changed.switched_off, result.data.tests_changed.guarded.length], [[], 1]);
   assert.equal(f.ran(), 'integration/a.test.mjs\n');
+  work(f, { 'integration/a.test.mjs': "test('needs a display', { skip: true }, async () => {});\n" });
+  const muted = f.verify('a');
+  assert.equal(muted.code, 2, muted.out);
+  assert.equal(muted.data.tests_changed.switched_off.length, 1);
+  assert.equal(f.ran(), 'integration/a.test.mjs\n', 'no second walk');
 });
 
 test('a path no dispatch claims does not stop the prove, since no grant clears it', (t) => {

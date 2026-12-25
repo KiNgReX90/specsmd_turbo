@@ -9,6 +9,8 @@
  * item also changed, a line those ranges added is the base's (`baseLines`), and a path an
  * accepted dispatch recorded that changed since by their change alone is the base's too
  * (`foldedAlone`). Whether a fold made one change between two snapshots, `foldReader` tells.
+ * Which folds left a file to a person to resolve, `handFolds` tells: the review shows its reader such
+ * a resolution, and verify-item names the fold it came by (run-fold-hand.cjs).
  */
 
 const fs = require('fs');
@@ -152,16 +154,25 @@ function commitHolding(tree, since, file, hash) {
   return null;
 }
 
-/** The clean three-way merge of the bytes `ours` with the base's change from `held` to `tip`, as bytes, or null on a conflict. */
-function mergeBytes(tree, ours, held, tip) {
+/** The `merge` attribute of `file`, as git reads it for a merge: `unspecified`, `set`, `unset`, or the name of a driver. */
+const mergeAttribute = (tree, file) => (lib.git(tree, ['check-attr', '-z', 'merge', '--', file], { tolerate: true }) || '').split('\0')[2];
+
+/**
+ * The clean three-way merge of the bytes `ours` of `file` with the base's change from `held` to `tip`, as
+ * bytes, or null on a conflict. It merges as git does for that path: a file under `merge=union` takes the
+ * lines of both sides, and one under `-merge` or `merge=binary` is left to a person whenever both changed it.
+ */
+function mergeBytes(tree, file, ours, held, tip) {
+  const driver = mergeAttribute(tree, file);
+  if (driver === 'unset' || driver === 'binary') return null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inferno-fold-'));
   try {
-    const files = [['ours', ours], ['held', bytesOf(tree, held)], ['tip', bytesOf(tree, tip)]].map(([name, bytes]) => {
-      const file = path.join(dir, name);
-      fs.writeFileSync(file, bytes);
-      return file;
+    const sides = [['ours', ours], ['held', bytesOf(tree, held)], ['tip', bytesOf(tree, tip)]].map(([name, bytes]) => {
+      const side = path.join(dir, name);
+      fs.writeFileSync(side, bytes);
+      return side;
     });
-    const result = spawnSync('git', ['merge-file', '-p', ...files], { cwd: tree, maxBuffer: 256 * 1024 * 1024 });
+    const result = spawnSync('git', ['merge-file', '-p', ...(driver === 'union' ? ['--union'] : []), ...sides], { cwd: tree, maxBuffer: 256 * 1024 * 1024 });
     return result.status === 0 ? result.stdout : null;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -186,7 +197,7 @@ function foldedAlone(tree, base, accepted, now, file) {
     const [from, to] = [blob(tree, held, file), blob(tree, tip, file)];
     if (!from || !to || from === to) continue;
     // Bytes the range starts from take its end whole, which a binary file needs: git merges none.
-    merged = merged.equals(bytesOf(tree, from)) ? bytesOf(tree, to) : mergeBytes(tree, merged, from, to);
+    merged = merged.equals(bytesOf(tree, from)) ? bytesOf(tree, to) : mergeBytes(tree, file, merged, from, to);
     if (merged === null) return false;
   }
   return sha256(merged) === after.hash;
@@ -222,18 +233,24 @@ function changesOf(tree, from, to) {
   return changes;
 }
 
+/** Git's own merge of `theirs` into `ours`: the tree it writes, and the paths it could not merge. Null with a git that has no `merge-tree --write-tree`. */
+function autoMerge(tree, ours, theirs) {
+  const result = spawnSync('git', ['merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', ours, theirs],
+    { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (result.status !== 0 && result.status !== 1) return null;
+  const [merged, ...conflicted] = result.stdout.split('\0').filter(Boolean);
+  return merged ? { merged, conflicted: new Set(conflicted) } : null;
+}
+
 /**
  * Git's own merge of `tip` into `ours`, as a function that tells whether it left `file` as `entry`
- * (`[mode, id]`) or in conflict. Nothing is, with a git that has no `merge-tree --write-tree`.
+ * (`[mode, id]`) or in conflict. Nothing is, with a git that cannot tell (`autoMerge`).
  */
 function mergeOf(tree, ours, tip) {
-  const result = spawnSync('git', ['merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', ours, tip],
-    { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  if (result.status !== 0 && result.status !== 1) return () => false;
-  const [merged, ...conflicts] = result.stdout.split('\0').filter(Boolean);
+  const merge = autoMerge(tree, ours, tip);
   return (file, [mode, id]) => {
-    if (conflicts.includes(file)) return true;
-    const [was, , left] = (lib.git(tree, ['ls-tree', merged, '--', file], { tolerate: true }) || '').split(/\s/);
+    if (!merge || merge.conflicted.has(file)) return Boolean(merge);
+    const [was, , left] = (lib.git(tree, ['ls-tree', merge.merged, '--', file], { tolerate: true }) || '').split(/\s/);
     return was ? was === mode && left === id : /^0+$/.test(mode);
   };
 }
@@ -278,4 +295,22 @@ function foldReader(tree, base) {
   };
 }
 
-module.exports = { baseLines, carried, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf, ownPart };
+/**
+ * The folds from `from` to HEAD that a person had to finish, oldest first, each as `{ fold, files }`: the merge
+ * commit on HEAD's own line, and the paths git's own merge of its two parents left in conflict. A fold is a
+ * merge of `base`, a base rewritten since included, or of a landing, as `foldRanges` reads one. Without a `base` any merge is one.
+ */
+function handFolds(tree, from, base = null) {
+  if (base !== null && lib.currentBranch(tree) === base) return [];
+  const refs = [base, `origin/${base}`].filter((ref) => base !== null && lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }));
+  return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', '--min-parents=2', '--parents', `${from}..HEAD`], { tolerate: true })
+    .map((row) => row.split(' '))
+    .filter(([fold, , second]) => base === null || refs.some((ref) => samePatches(tree, ref, second)) || onLanding(tree, second, fold))
+    .map(([fold, ours, theirs]) => ({ fold, files: [...(autoMerge(tree, ours, theirs) || { conflicted: [] }).conflicted].sort() }))
+    .filter(({ files }) => files.length > 0);
+}
+
+module.exports = {
+  autoMerge, baseLines, carried, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf,
+  handFolds, ownPart,
+};

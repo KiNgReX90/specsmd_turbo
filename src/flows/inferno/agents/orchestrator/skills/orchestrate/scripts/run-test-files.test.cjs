@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { fixture } = require('./run-attribution-fixture.cjs');
-const { isSwitchOff, isTestFile, parseAddedLines } = require('./run-test-files.cjs');
+const { isGuard, isSwitchOff, isTestFile, parseAddedLines } = require('./run-test-files.cjs');
 
 test('a test file is known by its name or its folder, per language', () => {
   for (const file of [
@@ -68,6 +68,15 @@ test('each runner\'s way of switching a test off is found', () => {
     "it('pays', { timeout: 50, skip: process.platform === 'win32' }, () => {",
     '  t.skip(\'not on this host\');',
     '  t.todo();',
+    // Playwright's other word for a skip, vitest's computed ones, and the marker as a conditional callee
+    "test.fixme('logs in', async () => {",
+    "test.describe.fixme('login', () => {",
+    '  t.fixme();',
+    "it.skipIf(process.platform === 'win32')('logs in', () => {",
+    "describe.runIf(hasLedger)('the ledger', () => {",
+    "(hasGl ? test : test.skip)('draws a card', async () => {",
+    "(isMobile ? test.fixme : test)('draws a card', async () => {",
+    "(hasGl ? test : test.skip).each([1, 2])('draws card %i', async () => {",
     // cargo test
     '#[ignore]',
     '    #[ignore = "slow"]',
@@ -99,9 +108,118 @@ test('a line that only looks like a switch-off is none', () => {
     '#[should_panic]',
     '// #[ignore] would hide this test',
     "assert.equal(t.name, 'skip');",
+    // What a string, a template or a regex holds is no marker.
+    `const planted = "test.todo('x');";`,
+    "const planted = 'test.skip(\\'x\\', () => {});';",
+    "const planted = `test('x', { skip: true }, () => {});`;",
+    "assert.match(out, /'x'|it.skip('x')/);",
   ]) {
     assert.equal(isSwitchOff(line), false, line);
   }
+});
+
+test('a marker beside a string is one, and a line whose quotes do not balance is read as it stands', () => {
+  for (const line of [
+    `const planted = "a card"; test.skip('x', f);`,
+    "s.replace(/'/g, ''); test.skip('x', f);",
+    "x(/'/); test.skip('held', f); y(/'/);",
+    "const planted = `test.todo('x');",
+    "test.skip('x', f); // it's too slow",
+    "const planted = [\"test.skip('x', f)\", `",
+    "if (total / 2 > n) test.skip('half', () => n / 3);",
+  ]) {
+    assert.equal(isSwitchOff(line, 'web/cart.test.js'), true, line);
+    assert.equal(isGuard(line, 'web/cart.test.js'), false, line);
+  }
+});
+
+test('a computed skip is a guard, however it is spelled', () => {
+  for (const line of [
+    "test('draws a card', { skip: await noDisplay('gl') }, async (t) => {",
+    "it('pays', { timeout: 50, skip: process.platform === 'win32' }, () => {",
+    "describe('the ledger', { skip: !hasLedger && 'no ledger here' }, () => {",
+    '  test(name, { skip: noLedger }, async () => {',
+    '  test.skip(isMobile);',
+    "  test.skip(lacks(browser, 'webgl'));",
+    "  test.skip(!isLocale('nl'), 'Dutch is switched off');",
+    "  test.skip(browserName === 'webkit', `no ${browserName} here`);",
+    '  test.skip(isMobile || !hasGl, why);',
+    '  test.fixme(isMobile);',
+    "  test.fixme(isMobile, 'draws too small');",
+    "(hasGl ? test : test.skip)('draws a card', async () => {",
+    "(isMobile ? test.skip : test)('draws a card', async () => {",
+    "(hasGl && !isMobile ? test : test.fixme)(",
+    "(hasGl ? test : test.skip).each([1, 2])('draws card %i', async () => {",
+    "it.skipIf(process.platform === 'win32')('logs in', () => {",
+    "it.runIf(hasLedger)('books a refund', () => {",
+    'describe.skipIf(',
+    "  if (error.code === 'EPERM') return t.skip('no symlinks for this user');",
+    "  if (!hasGl) t.skip('no GL here');",
+    "  if (!hasGl) { log('no GL'); t.skip('no GL here'); }",
+    "test('draws a card', { skip: noGl }, (t) => { if (isMobile) t.skip(); });",
+  ]) {
+    assert.equal(isSwitchOff(line, 'web/cart.test.js'), true, line);
+    assert.equal(isGuard(line, 'web/cart.test.js'), true, line);
+    assert.equal(isGuard(line), true, line);
+  }
+});
+
+test('a skip that is not computed is no guard, nor is a line that holds one beside a guard', () => {
+  for (const line of [
+    "test('x', { skip: true }, () => {",
+    "test('x', { skip: 'needs the ledger' }, () => {",
+    'test("x", { skip: `needs ${what}` }, () => {',
+    "test('x', { skip: 1 }, () => {",
+    "test('x', { todo: noLedger }, () => {",
+    "test('x', { only: focused }, () => {",
+    "test.skip('x', async () => {",
+    "test.skip('x', () => {});",
+    "test.skip('x', body);",
+    'test.skip(name, async () => {',
+    'test.skip(name, async () => {});',
+    'test.skip(name, body);',
+    "test.skip(name, { tag: '@slow' });",
+    "test.skip('x');",
+    "test.skip('draws ' + name);",
+    "test.skip(n > 1 ? 'draws cards' : 'draws a card', async () => {});",
+    '  test.skip();',
+    '  test.skip(true);',
+    "  test.skip(true, 'too slow');",
+    "  test.fixme(true, 'too slow');",
+    '  test.skip(!hasGl,',
+    "test.fixme('x', async () => {",
+    'test.describe.skip(noGl);',
+    "it.skipIf(true)('x', () => {",
+    "(true ? test.skip : test)('x', () => {",
+    "(hasGl ? test.skip : test.fixme)('x', () => {",
+    "  t.skip('no GL here');",
+    "  hasGl || t.skip('no GL here');",
+    "  if (true) t.skip('no GL here');",
+    "  if (!hasGl) log('no GL'); t.skip('no GL here');",
+    "  if (!hasGl) { log('no GL'); } t.skip('no GL here');",
+    '  if (!hasGl) t.todo();',
+    // One mute on the line, and the line mutes.
+    "test('x', { skip: noGl, only: true }, () => {",
+    "test('x', { skip: noGl }, (t) => { t.skip(); });",
+    "it.skipIf(noGl).only('x', () => {",
+    "xit('x', (t) => { if (noGl) t.skip(); });",
+    '  if (isMobile) if (noGl) t.skip(); t.todo();',
+    '  t.skip(); if (noGl) warn();',
+  ]) {
+    assert.equal(isSwitchOff(line, 'web/cart.test.js'), true, line);
+    assert.equal(isGuard(line, 'web/cart.test.js'), false, line);
+  }
+});
+
+test('a guard is read only in the files whose runner knows its marker, and a line that switches nothing off is none', () => {
+  assert.equal(isGuard("test('x', { skip: noGl }, () => {", 'tests/checkout.feature'), true);
+  assert.equal(isGuard("test('x', { skip: noGl }, () => {", 'tests/test_cart.py'), false);
+  assert.equal(isGuard('@pytest.mark.skipif(sys.platform == "win32", reason="x")', 'tests/test_cart.py'), false);
+  assert.equal(isGuard('#[cfg_attr(windows, ignore)]', 'crate/tests/checkout.rs'), false);
+  assert.equal(isGuard('\tif testing.Short() { t.Skip("slow") }', 'pkg/cart_test.go'), false);
+  assert.equal(isGuard("test('x', { skip: false }, () => {", 'web/cart.test.js'), false);
+  assert.equal(isGuard("test('x', () => {", 'web/cart.test.js'), false);
+  assert.equal(isGuard("(isMobile ? it : test)('x', () => {", 'web/cart.test.js'), false);
 });
 
 test('a marker is read only in the languages whose runner knows it', () => {

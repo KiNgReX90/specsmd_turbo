@@ -14,8 +14,8 @@
  *   passed           true when every check it ran passed, nothing changed outside the ownership
  *                    and no test was switched off
  *   void             on a proof that did not pass, why a builder has to clear it first: a failed
- *                    check, or a changed path outside the ownership that a dispatch claimed. Null
- *                    when no such red is in it, as beside a switched-off line, a path no dispatch
+ *                    check, a test switched off, or a changed path outside the ownership that a
+ *                    dispatch claimed. Null when no such red is in it, as beside a path no dispatch
  *                    claims or a red real-app run alone (`voidedBy` in run-real-app-prove.cjs)
  *   finished_at      when it was written, ISO
  *   head             the commit HEAD stood on
@@ -28,7 +28,8 @@
  *                    `counts` is { passed, failed } where the runner prints them (vitest, jest,
  *                    node --test, cargo, Playwright, mocha, pytest, go test -v, dotnet, phpunit,
  *                    maven), else null; `tail` is the last 40 lines, ANSI codes removed; the
- *                    full output stays in `log` and never in the proof
+ *                    full output stays in `log` and never in the proof. One that was not run, since its
+ *                    `git grep` names paths that hold no file, has those under `lost` and `exit` null
  *   diff             { from, paths, sha256 }: the item's diff is every path changed since the
  *                    baseline `from` (a full sha) that the item owns or a dispatch of it claimed
  *                    or was granted (`dispatchClaims` in run-review-span.cjs),
@@ -38,12 +39,11 @@
  *                    is committed, the same diff from `from` to HEAD hashes the same: that is
  *                    the range its review reads. `diffHash` computes it. Null when the baseline
  *                    names no commit.
- *   tests_changed    { modified, deleted, switched_off }: the test files (run-test-files.cjs)
- *                    that existed at `from` and the item modified or deleted, a new one never,
- *                    and every line the diff adds to a test file, new ones included, that
- *                    switches a test off, as { file, line, text }, `line` 1-based in the new
- *                    file, but for a line a fold of the base added (run-fold.cjs), which is the
- *                    base's. A switch-off fails verify-item. Null when `diff` is.
+ *   tests_changed    { modified, deleted, switched_off, guarded }: the test files the item
+ *                    modified or deleted, the lines it added that switch a test off, each of which
+ *                    fails verify-item, and those that guard a new test, which fail nothing
+ *                    (run-test-changes.cjs). Null when `diff` is, and with no `guarded` in a proof
+ *                    of the runner that failed a guard too.
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,
  *                    whose red fails verify-item, or null when the diff changed none. Absent when
@@ -68,12 +68,11 @@ const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { attribute } = require('./run-attribute.cjs');
-const { baseLines, foldRanges } = require('./run-fold.cjs');
+const { foldRanges } = require('./run-fold.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
-const { isSwitchOff, isTestFile, parseAddedLines } = require('./run-test-files.cjs');
-const { movedSwitchOffs } = require('./run-test-moves.cjs');
+const { testsChanged } = require('./run-test-changes.cjs');
 const { owedProof, proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
@@ -153,7 +152,7 @@ const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id)
  * any other state, with `beyond`, those other paths, when its own still hold what it proved, and
  * `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
  * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
- * the proof's, cut to the item's own for a batch.
+ * the proof's, cut to the item's own for a batch, and `guarded` its guards on new tests.
  * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
  * tree's own config when none is given), why a current proof holds no run of the journeys its diff
  * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs).
@@ -176,7 +175,7 @@ function proofAtHead(tree, intent, item, config = null) {
   const beyond = changed.filter((entry) => !paths.includes(entry));
   if (beyond.length > 0) return { ...stale, beyond };
   const own = items.length > 1 ? paths.filter((entry) => lib.ownedBy(entry, files(item), tree)) : paths;
-  return { state: 'current', file, items, from, paths: own, prove: owedProof(tree, host, proof, file, () => []) };
+  return { state: 'current', file, items, from, paths: own, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
 }
 
 // ---------------------------------------------------------------------------
@@ -291,34 +290,12 @@ function diffHash(tree, from, files) {
   return withScratchIndex(tree, files, (git) => hashOf(git, from, files));
 }
 
-/**
- * The item's diff and the tests it changed, both from one scratch index. A line one of the fold
- * `ranges` added to a test file (run-fold.cjs) is the base's and switches nothing off for the item,
- * nor does a switch-off a moved test file's source already held on the same test (run-test-moves.cjs).
- */
+/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the lines of the fold `ranges` left out of the second. */
 function readDiff(tree, from, files, ranges = []) {
-  return withScratchIndex(tree, files, (git) => {
-    const tests = files.filter((file) => isTestFile(file));
-    const moved = movedSwitchOffs(git, from, files, ranges);
-    const status = new Map();
-    if (tests.length > 0) {
-      const fields = git([...DIFF, '--name-status', '-z', from, '--', ...tests.map(literal)]).split('\0').filter(Boolean);
-      for (let i = 0; i + 1 < fields.length; i += 2) status.set(fields[i + 1], fields[i][0]);
-    }
-    const changed = { modified: [], deleted: [], switched_off: [] };
-    for (const file of tests) {
-      const letter = status.get(file);
-      if (letter === 'M' || letter === 'T') changed.modified.push(file);
-      if (letter === 'D') changed.deleted.push(file);
-      if (!letter || letter === 'D') continue;
-      const off = parseAddedLines(git([...DIFF, '-U0', from, '--', literal(file)])).filter((added) => isSwitchOff(added.text, file));
-      const base = off.length > 0 && ranges.length > 0 ? baseLines(git, ranges, file) : new Set();
-      for (const added of moved(file, off.filter((entry) => !base.has(entry.line)))) {
-        changed.switched_off.push({ file, line: added.line, text: added.text.trim() });
-      }
-    }
-    return { diff: { from, paths: files, sha256: hashOf(git, from, files) }, tests_changed: changed };
-  });
+  return withScratchIndex(tree, files, (git) => ({
+    diff: { from, paths: files, sha256: hashOf(git, from, files) },
+    tests_changed: testsChanged(git, DIFF, from, files, ranges),
+  }));
 }
 
 /**
@@ -450,11 +427,12 @@ function verified(tree, itemId, options) {
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
   const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), foldRanges(tree, from, base))
     : { diff: null, tests_changed: null };
-  const switchedOff = read.tests_changed ? read.tests_changed.switched_off : [];
+  const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
   if (switchedOff.length > 0) failed = true;
   for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
+  for (const entry of guarded) out.push(`guard: ${entry.file}:${entry.line}: ${entry.text}`);
   // On a host with real_app.prove the journeys the diff changed run here, last, and a red fails the item. A signed proof that is red already over what a builder clears walks none.
-  const voided = voidedBy(attributed, outside, checks);
+  const voided = voidedBy(attributed, outside, checks, switchedOff);
   const head = lib.git(tree, ['rev-parse', 'HEAD']);
   const realApp = proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'), read.diff, items[0].id, summarize, {
     cheap: Boolean(options.no_prove), voided: attribution && voided, base, head, verify, last: readItemProof(tree, items[0].intent, items[0].id),

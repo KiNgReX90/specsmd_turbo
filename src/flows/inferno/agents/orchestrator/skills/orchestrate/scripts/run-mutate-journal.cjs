@@ -70,11 +70,14 @@ function alive(entry) {
   return now !== null && now.state !== 'Z' && now.start === entry.start;
 }
 
-/** The journal's owner: this process, by pid and start time. */
-function owner() {
-  const self = procStat('self');
-  return { pid: process.pid, start: self && self.start };
+/** A process as a record names its owner, by pid and start time. */
+function ownerOf(pid) {
+  const stat = procStat(pid);
+  return { pid, start: stat && stat.start };
 }
+
+/** The journal's owner: this process. */
+const owner = () => ownerOf(process.pid);
 
 /**
  * The original of a file a dead mutate left, or null: `rebuilt` (the mutant with its original
@@ -338,4 +341,4 @@ function openSession(tree) {
   };
 }
 
-module.exports = { afterRecovery, alive, holdSignals, journalPath, openSession, owner, recoverInterrupted, restore, sha };
+module.exports = { afterRecovery, alive, holdSignals, journalPath, openSession, owner, ownerOf, recoverInterrupted, restore, sha };

@@ -29,6 +29,7 @@ const { checkDoubles } = require('./check-doubles.cjs');
 const cases = require('./run-cases.cjs');
 const { owedReviews } = require('./run-review.cjs');
 const { refuseUnproven } = require('./run-prove-owed.cjs');
+const { namingWayOn } = require('./run-fold-hand.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { landingSince, sinceCommit } = require('./run-since.cjs');
 const dirt = require('./run-dirt.cjs');
@@ -239,7 +240,7 @@ function checkAndLand(tree, options, initial) {
   // Preserve the branch position before folding the base. Only the browser selection reads it,
   // so a project that configures none reads no git history for it.
   const anchor = impact.section(initial) ? impact.anchorFor(tree, base) : null;
-  const folded = gate.foldBase(tree, base, { beside: true });
+  const folded = namingWayOn(tree, () => gate.foldBase(tree, base, { beside: true }));
   // origin/<base> is read after the fold, which merged it: on the base branch the diff from it
   // is then exactly the unpushed commits. Off the base the merge base stays the anchor.
   const landing = landingSince(tree, base, named);

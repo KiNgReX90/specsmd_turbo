@@ -189,6 +189,89 @@ test("a proof that predates the fix review, that failed, or that the item outgre
   for (const host of [stale, early, failed, outgrown]) assert.doesNotMatch(ledger(host.tree), /review: settled/);
 });
 
+/** a-one built with a new guarded test and src/c.ts, granted to it, its minor-only fix review recorded and `files`, the correction, committed. */
+function guardedThenCorrected(files) {
+  const fixture = repo();
+  const host = { fixture, tree: fixture.root, at: (args) => run(fixture, [...args, "--tree", fixture.root]) };
+  const logged = host.at(["dispatch-log", "alpha", "--item", "a-one", "--tier", "cheap", "--agent", "specsmd-inferno-builder-cheap", "--json"]);
+  const id = JSON.parse(logged.out).dispatch_id;
+  assert.equal(host.at(["grant", id, "--path", "src/c.ts"]).code, 0);
+  const work = { "src/a.ts": "export const a = 1; // built\n", "src/c.ts": "// c\n",
+    "src/a2.test.ts": "const guard = async () => false;\ntest('TC-1 a new journey', { skip: await guard('pixman') }, async () => {});\n" };
+  built(host, id, work);
+  git(host.tree, ["add", "--", ...Object.keys(work)]);
+  git(host.tree, ["commit", "-qm", "a-one built"]);
+  verified(host);
+  const [file] = Object.keys(files);
+  write(host.tree, REVIEW, MINOR.replace("files: [src/a.ts, src/a.test.ts]", "files: [src/a.ts, src/a2.test.ts, src/c.ts]").replace("    file: src/a.ts\n", `    file: ${file}\n`));
+  const recorded = host.at(["review", "--item", "a-one", "--reviewer", nextReviewer(host.tree)]);
+  assert.equal(recorded.code, 2, recorded.out + recorded.err);
+  corrected(host, files, { verify: false });
+  return { ...host, review: () => host.at(["review", "--item", "a-one"]) };
+}
+
+for (const file of ["src/a.ts", "src/c.ts"]) {
+  test(`a corrected item that guards a new test settles on a plain verify-item, its correction in ${file === "src/a.ts" ? "its own file" : "a granted one"}`, () => {
+    const host = guardedThenCorrected({ [file]: "// corrected\n" });
+    verified(host);
+    const settled = host.review();
+    assert.equal(settled.code, 0, settled.out + settled.err);
+    assert.match(settled.out, /^review a-one settled at /m);
+  });
+}
+
+test("a proof that does not hold what the correction changed settles nothing, and one from the review's commit does", () => {
+  const host = guardedThenCorrected({ "src/a.ts": "// corrected\n" });
+  assert.equal(host.at(["verify-item", "a-one", "--since", "HEAD"]).code, 0, "a proof of an empty diff passes");
+  const refused = host.review();
+  assert.equal(refused.code, 3, refused.out + refused.err);
+  assert.match(refused.out, /^settle owed for a-one: .* but its verify-item proof does not hold src\/a\.ts, which the correction changed$/m);
+  assert.match(refused.out, /^run run\.cjs verify-item a-one --detach /m);
+  assert.doesNotMatch(ledger(host.tree), /review: settled/);
+  const read = /^commit: ([0-9a-f]+)$/m.exec(fs.readFileSync(path.join(host.tree, REVIEW), "utf8"))[1];
+  assert.equal(host.at(["verify-item", "a-one", "--since", read]).code, 0);
+  assert.equal(host.review().code, 0);
+});
+
+test("a correction that takes the item's own change back settles, though the proof's diff holds the file no more", () => {
+  // src/a.ts reads as it did before the item, so the diff from its first dispatch leaves the file out.
+  const host = guardedThenCorrected({ "src/a.ts": "export const a = 1;\n" });
+  const proof = JSON.parse(fs.readFileSync(verified(host), "utf8"));
+  assert.deepEqual(proof.diff.paths, ["src/a2.test.ts", "src/c.ts"]);
+  assert.equal(host.review().code, 0);
+  assert.match(ledger(host.tree), /review: settled\n/);
+});
+
+test("a proof from the correction on holds no file the correction took back, so it settles nothing", () => {
+  const host = guardedThenCorrected({ "src/a.ts": "export const a = 1;\n" });
+  assert.equal(host.at(["verify-item", "a-one", "--since", "HEAD"]).code, 0);
+  assert.match(host.review().out, /^settle owed for a-one: .* its verify-item proof does not hold src\/a\.ts, which /m);
+});
+
+test("a listed file that only a fold of the base changed since the review is no correction, so the proof need not hold it", () => {
+  const host = minorReviewed({ intentTree: true });
+  corrected(host, NAMED);
+  write(host.fixture.root, "src/a.test.ts", "// proof, of the base\n");
+  git(host.fixture.root, ["commit", "-qam", "the base moved a test the review lists"]);
+  git(host.tree, ["merge", "-q", "--no-edit", "main"]);
+  const proof = JSON.parse(fs.readFileSync(verified(host), "utf8"));
+  assert.deepEqual(proof.diff.paths, ["src/a.ts"]);
+  const settled = host.review();
+  assert.equal(settled.code, 0, settled.out + settled.err);
+  assert.match(settled.out, /^review a-one settled at /m);
+});
+
+test("a correction of the item's spec beside its code settles, though no proof holds a file of the ledger", () => {
+  const spec = ".specs-inferno/intents/alpha/work-items/a-one.md";
+  const host = minorReviewed({ body: `${MINOR}  - criterion: AC1 the value reads two\n    file: ${spec}\n    line: 1\n    evidence: the spec names no count\n    fix: name it\n    severity: minor\n` });
+  write(host.tree, spec, fs.readFileSync(path.join(host.tree, spec), "utf8").replace("# Work Item: a-one\n", "$&\nThe value is a count.\n"));
+  git(host.tree, ["commit", "-qam", "the spec names the count"]);
+  corrected(host, NAMED);
+  const settled = host.review();
+  assert.equal(settled.code, 0, settled.out + settled.err);
+  assert.match(settled.out, /^review a-one settled at .* inside .*a-one\.md/m);
+});
+
 test("a listed file of the item that changed after the proof, outside the proof's paths, does not settle it", () => {
   // The review lists src/a2.test.ts, which the build wrote; the correction's proof covers only src/a.ts.
   const body = MINOR.replace("files: [src/a.ts, src/a.test.ts]", "files: [src/a.ts, src/a.test.ts, src/a2.test.ts]");

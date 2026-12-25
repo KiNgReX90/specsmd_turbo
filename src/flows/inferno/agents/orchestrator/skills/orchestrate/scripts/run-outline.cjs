@@ -38,7 +38,7 @@ function outline(options) {
     ...held.map((banner) => [banner.line, `${banner.line}  ${banner.text}`]),
   ].sort(([a], [b]) => a - b);
   // Every entry: an outline the line cap cut would hide the intents it exists to list.
-  return { exit: 0, full: true, payload: { intents, banners: held }, out: rows.length > 0 ? rows.map(([, text]) => text) : ['no intent in the ledger'] };
+  return { exit: 0, whole: true, payload: { intents, banners: held }, out: rows.length > 0 ? rows.map(([, text]) => text) : ['no intent in the ledger'] };
 }
 
 module.exports = { outline };

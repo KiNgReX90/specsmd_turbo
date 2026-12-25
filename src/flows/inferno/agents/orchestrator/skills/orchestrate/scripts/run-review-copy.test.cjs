@@ -91,6 +91,7 @@ test('a copy that cannot be made, or whose bootstrap fails, stops no review: its
   assert.equal(none.code, 3, shown(none));
   assert.match(none.out, new RegExp(`^ {2}copy none: ${taken.copies[0]} exists and is no copy of this tree\\. Read here, and break and run nothing in this tree: `, 'm'));
   assert.match(none.out, new RegExp(`^ {2}real-app .* --tree ${taken.tree}$`, 'm'));
+  assert.match(none.out, new RegExp(`^ {2}before you run a test: node \\S+ review --item a-one --green --tree ${taken.tree} prints `, 'm'));
   assert.equal(fs.readFileSync(path.join(taken.copies[0], 'mine.txt'), 'utf8'), 'a folder of somebody else\n');
 });
 

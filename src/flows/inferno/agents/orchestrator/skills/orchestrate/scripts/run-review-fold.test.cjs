@@ -7,7 +7,7 @@ const { execFileSync, spawnSync } = require("node:child_process");
 const lib = require("./run-lib.cjs");
 const proofs = require("./run-proofs.cjs");
 const { itemReviewCurrent } = require("./run-review-hash.cjs");
-const { CONFIG, git, repo, reviewed, run, worktree, write } = require("./review-fixture.cjs");
+const { CONFIG, git, intentReviewed, nextReviewer, repo, reviewed, run, worktree, write } = require("./review-fixture.cjs");
 
 // A review binds the files it lists. A fold of the base used to re-owe the review of every item
 // that lists a file the fold touched, and every item lists the shared case registry whole, so one
@@ -300,4 +300,112 @@ test("a review commit off HEAD's first-parent line re-owes the review, though no
   assert.doesNotMatch(read(tree, "src/a.ts"), /d = 40/, "the reviewed change never reached this line");
 
   owed(fixture, tree);
+});
+
+// --- what the reviewer of a fold resolved by hand is shown ---------------------------------------
+// The range shows what the resolution kept of the base and never what it dropped, so the dispatch
+// names each such fold with the call that shows both.
+
+/** The lines of a dispatch that name a fold resolved by hand, each with what its call prints. */
+const shownFolds = (tree, out) => out.split("\n").filter((line) => line.startsWith("  fold "))
+  .map((line) => ({ line, prints: raw(tree, line.split(": git ")[1].split(" ")) }));
+const foldLine = (sha, files) => `  fold ${sha} resolved ${files} by hand: read it as part of the change, and judge whether both sides' goals survive: ` +
+  `git show --remerge-diff ${sha} -- ${files}`;
+const short = (tree) => git(tree, ["rev-parse", "--short", "HEAD"]);
+
+/** Fold a base that moved `files` in conflict with the branch, finish it with `kept`, and return the fold's short sha. */
+function folded(fixture, tree, files, kept) {
+  onMain(fixture, files);
+  assert.equal(fold(tree), false, "the fold conflicts");
+  resolve(tree, kept);
+  return short(tree);
+}
+
+/** Record the review of a-one that `sent` dispatched: the contract lens says `body`, the quality lens, when it went out too, is clean. */
+function records(fixture, tree, sent, body) {
+  const ranges = [...sent.out.matchAll(/^ {2}range (\S+)/gm)].map((match) => match[1]);
+  const reviews = ".specs-inferno/intents/alpha/reviews";
+  const listed = `files: [${LISTED.join(", ")}]\n`;
+  write(tree, `${reviews}/a-one.yaml`, `item: a-one\n${listed}read: ${ranges[0]}\n${body}`);
+  if (ranges[1]) write(tree, `${reviews}/quality/a-one.yaml`, `item: a-one\nverdict: clean\n${listed}read: ${ranges[1]}\n`);
+  const reviewer = nextReviewer(tree);
+  return run(fixture, ["review", "--item", "a-one", "--tree", tree, "--reviewer", reviewer, ...(ranges[1] ? ["--quality-reviewer", `${reviewer}-quality`] : [])]);
+}
+
+test("the review a conflicted fold re-owes shows its reviewer the side the resolution dropped, which the range does not", () => {
+  const { fixture, tree } = built();
+  reviewed(run, fixture, tree, ["a-one"], LISTED);
+  const from = git(tree, ["rev-parse", "HEAD"]);
+  const sha = folded(fixture, tree, { "src/a.ts": source({ 1: "export const a = 10;", 5: "export const e = 500;" }) },
+    { "src/a.ts": source({ 1: "export const a = 10;", 5: "export const e = 50;" }) });
+
+  const sent = review(fixture, tree);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  const folds = shownFolds(tree, sent.out);
+  assert.deepEqual(folds.map(({ line }) => line), sent.out.match(/^dispatch /gm).map(() => foldLine(sha, "src/a.ts")));
+  assert.match(folds[0].prints, /^-export const e = 500;$/m);
+  assert.doesNotMatch(raw(tree, ["diff", from, "HEAD", "--", "src/a.ts"]), /500/);
+
+  // Once that review is recorded, the next range starts past the fold.
+  const clean = records(fixture, tree, sent, "verdict: clean\n");
+  assert.equal(clean.code, 0, clean.out + clean.err);
+  commit(tree, { "src/a.ts": source({ 1: "export const a = 10;", 3: "export const c = 30;", 5: "export const e = 50;" }) }, "a-one correction");
+  const next = review(fixture, tree);
+  assert.equal(next.code, 3, next.out + next.err);
+  assert.deepEqual(shownFolds(tree, next.out), []);
+});
+
+test("a clean fold, and one resolved in a file the review does not read, name no line", () => {
+  const { fixture, tree } = built();
+  commit(tree, { "docs/b.md": "ours\n" }, "a-two");
+  reviewed(run, fixture, tree, ["a-one"], LISTED);
+  onMain(fixture, { "src/a.ts": source({ 1: "export const a = 10;" }) });
+  assert.ok(fold(tree));
+  folded(fixture, tree, { "docs/b.md": "theirs\n" }, { "docs/b.md": "both\n" });
+  commit(tree, { "src/a.ts": source({ 1: "export const a = 10;", 3: "export const c = 30;", 5: "export const e = 50;" }) }, "a-one correction");
+
+  const sent = review(fixture, tree);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  assert.deepEqual(shownFolds(tree, sent.out), []);
+});
+
+test("a delta takes a serious finding on a file whose resolution kept the item's side whole, and none on a file nothing changed", () => {
+  const { fixture, tree } = built();
+  // The item's own file, which its review left out of the files it lists.
+  reviewed(run, fixture, tree, ["a-one"], [REGISTRY]);
+  const sha = folded(fixture, tree, { "src/a.ts": source({ 5: "export const e = 500;" }) }, { "src/a.ts": source({ 5: "export const e = 50;" }) });
+  // The file reads as it did before the fold, so the fold alone owes this item nothing.
+  current(fixture, tree);
+  commit(tree, { [REGISTRY]: read(tree, REGISTRY).replace("2. Read the balance.\n\n### TC-002", "2. Read the new balance.\n\n### TC-002") }, "a-one correction");
+  const sent = review(fixture, tree);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  assert.deepEqual(shownFolds(tree, sent.out).map(({ line }) => line), sent.out.match(/^dispatch /gm).map(() => foldLine(sha, "src/a.ts")));
+
+  const finds = (file) => records(fixture, tree, sent, "verdict: fix\nfindings:\n" +
+    `  - criterion: AC1 the value reads two\n    file: ${file}\n    line: 1\n    evidence: the fold dropped the value of the base\n    fix: keep both\n    severity: major\n`);
+  const refused = finds("src/b.ts");
+  assert.match(refused.err, /BAD_REVIEW.* names src\/b\.ts, which the range \S+ did not change: .* in (?=.*src\/a\.ts)/, refused.out);
+  const recorded = finds("src/a.ts");
+  assert.equal(recorded.code, 2, recorded.out + recorded.err);
+  assert.match(recorded.out, /^review a-one fix, recorded at /m);
+});
+
+test("the intent review is shown every fold resolved by hand, whatever item claims the file, and a delta those since", () => {
+  const { fixture, tree } = built();
+  const intentReview = () => run(fixture, ["review", "--intent", "alpha", "--tree", tree]);
+  commit(tree, { "docs/b.md": "ours\n", ".specs-inferno/intents/alpha/scan.yaml": "lines: []\n",
+    ".specs-inferno/state.yaml": read(tree, ".specs-inferno/state.yaml").replace(/(- id: a-two[\s\S]*?status: )pending/, "$1completed") }, "a-two landed");
+  const first = folded(fixture, tree, { "docs/b.md": "theirs\n" }, { "docs/b.md": "ours\n" });
+  const whole = intentReview();
+  assert.equal(whole.code, 3, whole.out + whole.err);
+  const [only, ...rest] = shownFolds(tree, whole.out);
+  assert.deepEqual([only.line, rest], [foldLine(first, "docs/b.md"), []]);
+  assert.match(only.prints, /^-theirs$/m);
+
+  intentReviewed(tree);
+  const second = folded(fixture, tree, { "src/a.ts": source({ 5: "export const e = 500;" }) }, { "src/a.ts": source({ 5: "export const e = 550;" }) });
+  const delta = intentReview();
+  assert.equal(delta.code, 3, delta.out + delta.err);
+  assert.match(delta.out, /^ {2}previous /m);
+  assert.deepEqual(shownFolds(tree, delta.out).map(({ line }) => line), [foldLine(second, "src/a.ts")]);
 });

@@ -8,6 +8,7 @@ const { execFileSync } = require('node:child_process');
 
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
+const { measured } = require('./run-measured-fixture.cjs');
 const { verifyDispatch } = require('./run-attribute.cjs');
 
 function git(tree, ...args) {
@@ -107,6 +108,7 @@ test('dispatch-log records the baseline and accept-dispatch checks the result ag
   f.write('.specs-inferno/intents/demo/work-items/a.md', '---\nid: a\n---\n\n## Execution Manifest\n\nownership:\n  editable: [src/a.ts]\n');
   f.commit();
   const intents = require('./run-intents.cjs');
+  measured(f.tree, 'demo', ['a']);
   const started = intents.dispatchLog('demo', { cwd: f.tree, item: 'a', tier: 'strong', agent: 'builder', dispatch_id: 'native-fixture' });
   assert.equal(started.payload.dispatch_id, 'native-fixture');
   f.write('src/a.ts', 'new');

@@ -15,9 +15,9 @@ const { fixture } = require('./run-attribution-fixture.cjs');
 const { proofAtHead } = require('./run-item-proof.cjs');
 const { committedFiles, mixedLine } = require('./run-review-commits.cjs');
 
-/** Items a and b with one file each, and the cache where proofAtHead reads it. */
-function pair(t) {
-  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+/** Items a and b with one file each, b with `more` beside it, and the cache where proofAtHead reads it. */
+function pair(t, ...more) {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs', ...more] });
   const before = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = f.cache;
   t.after(() => { if (before === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = before; });
@@ -74,6 +74,16 @@ test('a commit that names both items sends nothing more, and the print names wha
   assert.ok(printed.includes(line), printed.join('\n'));
 });
 
+test('the reviewer of each item of a batch is shown the guards in that item\'s files alone', (t) => {
+  const f = pair(t, 'b.test.cjs');
+  batch(f, ['a.cjs', 'b.cjs', 'b.test.cjs'], () => {
+    commit(f, { 'a.cjs': 'the work of a\n' }, 'a');
+    commit(f, { 'b.cjs': 'the work of b\n', 'b.test.cjs': "test('sells a card', { skip: noTill }, () => {});\n" }, 'b');
+  });
+  const shown = (id) => f.human('review', '--item', id, '--tree', f.root).out.match(/^ {2}guard .*$/gm);
+  assert.deepEqual([shown('a'), shown('b')], [null, ["  guard b.test.cjs:1: test('sells a card', { skip: noTill }, () => {});"]]);
+});
+
 test('a correction of the item in a sibling\'s file is read by its next review', (t) => {
   const f = pair(t);
   batch(f, ['b.cjs'], () => commit(f, { 'b.cjs': 'the work of b\n' }, 'b'));
@@ -86,6 +96,26 @@ test('a correction of the item in a sibling\'s file is read by its next review',
   assert.equal(recorded.code, 2, recorded.out);
   batch(f, ['a.cjs'], () => commit(f, { 'a.cjs': 'the correction of b\n' }, 'b'));
   assert.deepEqual(sent(f, 'b').paths, ['b.cjs', 'a.cjs']);
+});
+
+test('a minor correction of the item in a sibling\'s file settles on a proof of both items, and the settle asks for that one', (t) => {
+  const f = pair(t);
+  batch(f, ['b.cjs'], () => commit(f, { 'b.cjs': 'the work of b\n' }, 'b'));
+  sent(f, 'b');
+  const reviews = '.specs-inferno/intents/alpha/reviews';
+  f.write(`${reviews}/b.yaml`, 'item: b\nverdict: fix\nfiles: [a.cjs, b.cjs]\nfindings:\n  - criterion: AC1 the card is sold\n    file: a.cjs\n    line: 1\n' +
+    '    evidence: a.cjs names no card\n    fix: name the card\n    severity: minor\n');
+  f.write(`${reviews}/quality/b.yaml`, 'item: b\nverdict: clean\nfiles: [b.cjs]\n');
+  const recorded = f.call('review', '--item', 'b', '--reviewer', 'rev-1', '--quality-reviewer', 'rev-2', '--tree', f.root);
+  assert.equal(recorded.code, 2, recorded.out);
+  batch(f, ['a.cjs'], () => commit(f, { 'a.cjs': 'the correction of b\n' }, 'b'));
+  assert.equal(f.verify('b').code, 0);
+  const owed = f.human('review', '--item', 'b', '--tree', f.root);
+  assert.equal(owed.code, 3, owed.out);
+  assert.match(owed.out, /^settle owed for b: .* its verify-item proof does not hold a\.cjs, which the correction changed$/m);
+  assert.match(owed.out, /^run run\.cjs verify-item --items b,a --detach /m);
+  assert.equal(f.verify('--items', 'b,a').code, 0);
+  assert.equal(f.human('review', '--item', 'b', '--tree', f.root).code, 0);
 });
 
 test('a late commit of the item in a sibling\'s file owes the delta at the review step and at the landing alike', (t) => {
