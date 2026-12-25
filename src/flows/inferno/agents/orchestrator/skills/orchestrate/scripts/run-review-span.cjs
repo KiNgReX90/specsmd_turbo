@@ -25,6 +25,7 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { grantsOf } = require('./run-grant.cjs');
 const { planFile } = require('./run-review-delta.cjs');
+const { namePaths } = require('./run-tree-read.cjs');
 
 const { RunError } = lib;
 
@@ -203,9 +204,31 @@ function goneLine(gone) {
   return [`  gone ${gone.join(' ')}: the range deleted ${it}, so read the removal in the range and leave ${it} out of files`];
 }
 
+const counted = (files) => `${files.length} path${files.length === 1 ? '' : 's'}`;
+
+/**
+ * The line under the proof a contract dispatch names, `proof` as proofAtHead reads it, that says in short what
+ * that proof excused beside the item's spec (run-since-outside.cjs): each granted path, which stands in the
+ * diff and is the reviewer's to read, and how many a sibling's commits or a fold of the base brought, which
+ * are not the item's. None when it excused nothing.
+ */
+function excusedLine({ explained, paths }) {
+  const { granted, siblings, folded } = explained || { granted: [], siblings: [], folded: [] };
+  const read = granted.filter((file) => paths.includes(file));
+  const theirs = [...new Set(siblings.flatMap((entry) => entry.paths))];
+  const said = [
+    ...(read.length > 0 ? [`granted ${namePaths(read)}`] : []),
+    ...(theirs.length > 0 ? [`${counted(theirs)} committed by ${[...new Set(siblings.flatMap((entry) => entry.items))].join(' and ')}`] : []),
+    ...(folded.length > 0 ? [`${counted(folded)} of a fold of the base`] : []),
+  ];
+  return said.length > 0 ? [`  beside its spec, explained: ${said.join('; ')}`] : [];
+}
+
 module.exports = {
   changedSince, dispatchClaims, goneLine, heldAt, itemFiles, rangeLines, readsNone, splitGone,
   attemptsBehind,
+  counted,
+  excusedLine,
   heldFrom,
   lostCommit,
   specOwned,

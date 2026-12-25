@@ -295,7 +295,7 @@ test('a path outside the signed dispatch stops the prove, and one prove walks af
   assert.equal(f.ran(), 'integration/a.journey.mjs\n', 'one prove');
 });
 
-test('under --since a grant reads outside, so the prove walks and the review goes out on that proof', (t) => {
+test('under --since a grant is the item\'s own, so the prove walks on a proof that passed and the review goes out on it', (t) => {
   const f = setup(t, HOST);
   configure(f, `${HOST}${PATHS}  ${f.prove(0)}`);
   const base = f.git('rev-parse', 'HEAD').toString().trim();
@@ -306,8 +306,8 @@ test('under --since a grant reads outside, so the prove walks and the review goe
   f.accepted(one, Object.keys(files));
   f.land(...Object.keys(files));
   const result = f.verify('a', '--since', base);
-  assert.equal(result.code, 2, result.out);
-  assert.deepEqual(result.data.outside, ['b-new.cjs']);
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual([result.data.outside, result.data.explained.granted], [[], ['b-new.cjs']]);
   const printed = review(f);
   assert.doesNotMatch(printed.out, /verify-item owed/, printed.out);
   assert.match(printed.out, /review owed for a/);

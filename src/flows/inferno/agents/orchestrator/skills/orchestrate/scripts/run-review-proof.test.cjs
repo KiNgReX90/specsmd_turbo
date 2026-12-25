@@ -111,6 +111,60 @@ test('a current proof is named in the dispatch and the payload, and a first revi
   assert.deepEqual(data.paths, ['a.cjs']);
 });
 
+test('under the proof the contract dispatch says in short what a proof from a baseline named by hand excused, and nothing for a proof that excused nothing', (t) => {
+  const f = setup(t);
+  const from = f.git('rev-parse', 'HEAD');
+  const dispatch = f.start('--item', 'a');
+  assert.equal(f.call('grant', dispatch, '--path', path.join(f.root, 'g.cjs'), '--tree', f.root).code, 0);
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.write('g.cjs', 'granted\n');
+  f.accepted(dispatch, ['a.cjs', 'g.cjs']);
+  f.land('a.cjs', 'g.cjs');
+  const file = proofPath(f.root, 'alpha', 'a');
+  /** The lines of the contract dispatch from its range to its guards, after a verify-item that passed. */
+  const sent = (...args) => {
+    const verified = f.verify('a', ...args);
+    assert.equal(verified.code, 0, verified.out);
+    const lines = block(review(f).out);
+    return lines.slice(1, lines.findIndex((line) => line.startsWith('  spec ')));
+  };
+  const said = (head = 'HEAD') => [`  range ${short(f, from)}..${short(f, head)} paths a.cjs g.cjs`, `  proof ${file}`];
+  assert.deepEqual(sent('--since', from), [...said(), '  beside its spec, explained: granted g.cjs']);
+  const beside = f.start('--item', 'b');
+  f.write('b.cjs', 'module.exports = 2;\n');
+  f.accepted(beside, ['b.cjs']);
+  f.git('commit', '-qam', 'b lands', '-m', 'Item: b');
+  f.moveBase('one.cjs', 'the base\n');
+  f.moveBase('two.cjs', 'the base\n');
+  f.git('merge', '-q', '--no-edit', 'main');
+  assert.deepEqual(sent('--since', from), [...said(), '  beside its spec, explained: granted g.cjs; 1 path committed by b; 2 paths of a fold of the base']);
+  const quality = block(review(f).out.split(/^(?=dispatch specsmd-inferno-reviewer-quality)/m)[1]);
+  assert.ok(!quality.some((line) => line.includes('explained')), quality.join('\n'));
+  assert.deepEqual(sent(), said(), 'a proof from the signed record');
+  f.write('a.cjs', 'module.exports = 3;\n');
+  f.land('a.cjs');
+  const later = f.git('rev-parse', 'HEAD~1');
+  assert.equal(f.verify('a', '--since', later).code, 0);
+  assert.ok(!block(review(f).out).some((line) => line.includes('explained')), 'a hand baseline that excused nothing');
+});
+
+test("a proof of a batch says a grant to the item it went to alone, by ten paths at most", (t) => {
+  const f = setup(t);
+  const from = f.git('rev-parse', 'HEAD');
+  const grants = Array.from({ length: 11 }, (_, at) => `g/${10 + at}.cjs`);
+  const dispatch = f.start('--item', 'a');
+  for (const file of grants) {
+    assert.equal(f.call('grant', dispatch, '--path', path.join(f.root, file), '--tree', f.root).code, 0);
+    f.write(file, 'granted\n');
+  }
+  f.write('b.cjs', 'module.exports = 2;\n');
+  f.land(...grants, 'b.cjs');
+  assert.equal(f.verify('--items', 'a,b', '--since', from).code, 0);
+  const said = (id) => block(review(f, id).out).filter((line) => line.includes('explained'));
+  assert.deepEqual(said('a'), [`  beside its spec, explained: granted ${grants.slice(0, 10).join(', ')} and 1 more`]);
+  assert.deepEqual(said('b'), []);
+});
+
 test('a proof of an older state is never named: the review stops on the verify-item call, and as printed it writes a current one', (t) => {
   const f = setup(t);
   const baseline = f.git('rev-parse', 'HEAD');

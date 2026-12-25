@@ -22,6 +22,8 @@
  *   since            the baseline as verify-item named it: the dispatch's first baseline sha,
  *                    `--since`, or HEAD for an item the runner before signed records dispatched
  *   outside, unreported   as verify-item reports them
+ *   explained        only under `--since`: the paths beside the items' specs that a signed grant, a sibling's
+ *                    commit or a fold of the base explains, { granted, siblings, folded } (run-since-outside.cjs)
  *   commands         [{ item, command, exit, seconds, counts, tail, log }] per check it ran, with
  *                    `items` in place of `item` for one of the host's `verification.item_checks`,
  *                    `command` as it ran: through the host's `verification.run` (run-item-check.cjs);
@@ -84,6 +86,7 @@ const { PREFLIGHT } = require('./run-jobs.cjs');
 const { movedPaths, namePaths, readTree, rewriteLine } = require('./run-tree-read.cjs');
 const { rewritesOf } = require('./run-config-gates.cjs');
 const busy = require('./run-busy.cjs');
+const { outsideSince } = require('./run-since-outside.cjs');
 const { leaveProve, proveTree } = require('./run-prove-beside.cjs');
 
 const { RunError } = lib;
@@ -153,7 +156,7 @@ const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id)
  * any other state, with `beyond`, those other paths, when its own still hold what it proved, and
  * `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
  * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
- * the proof's, cut to the item's own for a batch, and `guarded` its guards on new tests.
+ * the proof's, cut to the item's own for a batch, `guarded` its guards on new tests, and `explained` what it excused.
  * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
  * tree's own config when none is given), why a current proof holds no run of the journeys its diff
  * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs).
@@ -176,7 +179,7 @@ function proofAtHead(tree, intent, item, config = null) {
   const beyond = changed.filter((entry) => !paths.includes(entry));
   if (beyond.length > 0) return { ...stale, beyond };
   const own = items.length > 1 ? paths.filter((entry) => lib.ownedBy(entry, files(item), tree)) : paths;
-  return { state: 'current', file, items, from, paths: own, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
+  return { state: 'current', file, items, from, paths: own, explained: proof.explained, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +341,8 @@ function sinceOutside(tree, since, editable) {
 /**
  * One item's own check plus its ownership, and its proof. A batch is reviewed as the unit it
  * was built as: each item against its own dispatch, so a change one item of the batch reported
- * is that item's, and under `--since` against the union of its items' editable lists.
+ * is that item's, and under `--since` against the union of its items' editable lists and what
+ * run-since-outside.cjs finds to explain a path beside them.
  */
 function verifyItem(itemId, options) {
   const tree = treeOf(options);
@@ -376,16 +380,17 @@ function verified(tree, itemId, options) {
   const out = [];
   const config = lib.readConfig(tree, options.config);
   const base = options.base || resolveBase(config, null, tree);
-  let attribution = options.since ? null : attribute(tree, items, { ...options, base });
+  const byHand = options.since ? outsideSince(tree, items, { since: options.since, base, editable }) : null;
+  let attribution = byHand ? null : attribute(tree, items, { ...options, base });
   if (attribution && attribution.legacy) {
     out.push(`no signed dispatch for ${attribution.legacy.join(', ')}: checked since HEAD as the runner before signed records did`);
     attribution = null;
   }
   const since = attribution ? attribution.since : options.since || 'HEAD';
-  const outside = attribution ? attribution.outside : sinceOutside(tree, since, editable);
+  const outside = (attribution || byHand || { outside: sinceOutside(tree, since, editable) }).outside;
   const unreported = attribution ? attribution.unreported : [];
   const attributed = attribution ? attribution.attributed : [];
-  if (attribution) out.push(...attribution.lines);
+  if (attribution || byHand) out.push(...(attribution || byHand).lines);
   let failed = outside.length > 0;
   // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.
   // A path of another item of their chain is that item's, and its own proof holds it.
@@ -410,7 +415,7 @@ function verified(tree, itemId, options) {
 
   const payloadOf = (rest) => ({
     items: items.map((entry) => entry.id), item: items[0].id, intent: items[0].intent, since, outside, unreported, checks,
-    dispatches: attributed, ...rest,
+    dispatches: attributed, ...(byHand ? { explained: byHand.explained } : {}), ...rest,
   });
   if (outside.length > 0) {
     out.push(`outside ${label} ownership.editable: ${outside.slice(0, 10).join(', ')}`);
@@ -461,7 +466,7 @@ function verified(tree, itemId, options) {
   }
   const proof = {
     items: items.map((entry) => entry.id), passed: !failed, void: voided, finished_at: new Date().toISOString(),
-    head, since, outside, unreported, commands, ...read,
+    head, since, outside, unreported, ...(byHand ? { explained: byHand.explained } : {}), commands, ...read,
     ...(realApp ? { real_app: realApp.record } : {}),
   };
   const written = items.map((entry) => proofPath(tree, entry.intent, entry.id));
