@@ -43,9 +43,9 @@
  *                    names no commit.
  *   tests_changed    { modified, deleted, switched_off, guarded }: the test files the item
  *                    modified or deleted, the lines it added that switch a test off, each of which
- *                    fails verify-item, and those that guard a new test, which fail nothing
- *                    (run-test-changes.cjs). Null when `diff` is, and with no `guarded` in a proof
- *                    of the runner that failed a guard too.
+ *                    fails verify-item, and those that guard a new test or reword a switch-off of
+ *                    the base, which fail nothing (run-test-changes.cjs). Null when `diff` is, and
+ *                    with no `guarded` in a proof of the runner that failed a guard too.
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,
  *                    whose red fails verify-item, or null when the diff changed none. Absent when
@@ -74,7 +74,7 @@ const { foldRanges, shallowEnd } = require('./run-fold.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
-const { testsChanged } = require('./run-test-changes.cjs');
+const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { owedProof, proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
@@ -156,7 +156,7 @@ const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id)
  * any other state, with `beyond`, those other paths, when its own still hold what it proved, and
  * `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
  * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
- * the proof's, cut to the item's own for a batch, `guarded` its guards on new tests, and `explained` what it excused.
+ * the proof's, cut to the item's own for a batch, `guarded` its guards and reworded switch-offs, and `explained` what it excused.
  * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
  * tree's own config when none is given), why a current proof holds no run of the journeys its diff
  * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs).
@@ -172,13 +172,13 @@ function proofAtHead(tree, intent, item, config = null) {
   if (!lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true })) return stale;
   const known = new Map();
   const files = (id) => known.get(id) || known.set(id, itemOwns(tree, intent, id)).get(id);
-  const owned = items.flatMap(files);
+  const owns = lib.owner(items.flatMap(files), tree);
   const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
-    .filter((entry) => !inLedger(entry) && lib.ownedBy(entry, owned, tree));
+    .filter((entry) => !inLedger(entry) && owns(entry));
   if (headDiffHash(tree, from, paths) !== proof.diff.sha256) return stale;
   const beyond = changed.filter((entry) => !paths.includes(entry));
   if (beyond.length > 0) return { ...stale, beyond };
-  const own = items.length > 1 ? paths.filter((entry) => lib.ownedBy(entry, files(item), tree)) : paths;
+  const own = items.length > 1 ? paths.filter(lib.owner(files(item), tree)) : paths;
   return { state: 'current', file, items, from, paths: own, explained: proof.explained, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
 }
 
@@ -307,9 +307,10 @@ function readDiff(tree, from, files, ranges = []) {
  * claimed by or granted to their dispatches, never the ledger's.
  */
 function itemFiles(tree, since, editable, claimed) {
+  const owns = lib.owner(editable, tree);
   return changedPaths(tree, since)
     .filter((file) => !inLedger(file))
-    .filter((file) => claimed.has(file) || lib.ownedBy(file, editable, tree))
+    .filter((file) => claimed.has(file) || owns(file))
     .sort();
 }
 
@@ -333,9 +334,8 @@ function reviewed(ledger, itemId, options) {
 
 /** Every path changed since `since` that the union of the reviewed items does not own. */
 function sinceOutside(tree, since, editable) {
-  return changedPaths(tree, since).filter(
-    (file) => !inLedger(file) && !lib.ownedBy(file, editable, tree)
-  );
+  const owns = lib.owner(editable, tree);
+  return changedPaths(tree, since).filter((file) => !inLedger(file) && !owns(file));
 }
 
 /**
@@ -396,6 +396,7 @@ function verified(tree, itemId, options) {
   // A path of another item of their chain is that item's, and its own proof holds it.
   const claimed = new Set(items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id)));
   const files = itemFiles(tree, since, editable, claimed);
+  // Asked before the checks and after them, and a check may write here: each ask reads the entries as they stand.
   const owns = (file) => claimed.has(file) || lib.ownedBy(file, editable, tree);
   // The prove of committed work walks its commit in a tree beside this one, taken before the first check (run-prove-beside.cjs).
   const beside = proveTree(tree, config, { selected: options.config, items: items.map((entry) => entry.id), files, owns, base, cheap: Boolean(options.no_prove) });
@@ -441,7 +442,7 @@ function verified(tree, itemId, options) {
   const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
   if (switchedOff.length > 0) failed = true;
   for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
-  for (const entry of guarded) out.push(`guard: ${entry.file}:${entry.line}: ${entry.text}`);
+  for (const entry of guarded) out.push(guardWords(entry, ':'));
   // On a host with real_app.prove the journeys the diff changed run here, last, and a red fails the item. A signed proof that is red already over what a builder clears walks none.
   const voided = voidedBy(attributed, outside, checks, switchedOff);
   const head = beside ? beside.head : lib.git(tree, ['rev-parse', 'HEAD']);

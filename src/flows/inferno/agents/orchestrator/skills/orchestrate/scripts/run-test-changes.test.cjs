@@ -4,6 +4,8 @@
 // run.cjs as the orchestrator does. A computed skip on a test the base did not hold is a guard: it is
 // listed and printed, and fails nothing. A skip that is no guard fails the item, on a new test too, and a
 // computed one fails it on a test the base held, unless the base held that test under the same condition.
+// A line that rewords a literal skip of the base is listed beside the guards and fails nothing: what may
+// not pass as one is in run-test-changes-reworded.test.cjs.
 // How a line is told apart by itself: run-test-files.test.cjs.
 
 const assert = require('node:assert/strict');
@@ -194,6 +196,40 @@ test('a guard a fold of the base brought in is held, so an edit of its line list
   passes(built(f, { 'src/a.js': 'one\n' }));
   f.git('merge', '-q', '--no-edit', 'main');
   passes(built(f, { [JS]: guarded.replace('});', '}); // edited') }));
+});
+
+const HAND = (title, reason = 'run by hand') => `test('${title}', { skip: '${reason}' }, () => {});`;
+const LIVE = "test('pays', () => {});";
+
+for (const [what, base, now, off, reworded] of [
+  ['a skipped test renamed', [HAND('sells a card')], [HAND('sells a gift card')], [], [1]],
+  ['its reason reworded', [HAND('sells a card')], [HAND('sells a card', 'needs a till')], [], [1]],
+  ['a live test skipped', [LIVE], [HAND('pays')], [1], []],
+  ['a live test renamed and skipped', [LIVE], [HAND('pays by card')], [1], []],
+  ['a skipped test out, the live one beside it renamed and skipped', [HAND('sells a card'), LIVE], [HAND('pays by card')], [1], []],
+  ['a skipped test out, the live one beside it skipped under its own title', [HAND('sells a card'), LIVE], [HAND('pays')], [1], []],
+  ['a computed skip made a literal one', ["test('sells a card', { skip: noTill }, () => {});"], [HAND('sells a card')], [1], []],
+  ['one skipped test becomes two', [HAND('sells a card')], [HAND('sells a gift card'), HAND('sells a wallet')], [2], [1]],
+  ['a new skipped test elsewhere', [HAND('sells a card'), LIVE], [HAND('sells a card'), LIVE, HAND('sells a wallet')], [3], []],
+]) {
+  test(`${what}: ${off.length > 0 ? 'the item fails' : 'the item passes, and its line is listed'}`, (t) => {
+    const [reds, listed] = [off, reworded].map((at) => at.map((line) => `${JS}:${line}`));
+    const result = built(host(t, { [JS]: lines(...base) }), { [JS]: lines(...now) });
+    if (reds.length > 0) refused(result, reds, listed);
+    else passes(result, listed);
+  });
+}
+
+test('a reworded skip is printed as one the base had, with its words of then, and as no guard', (t) => {
+  const f = host(t, { [JS]: lines(HAND('sells a card')) });
+  const { data } = built(f, { [JS]: lines(HAND('sells a gift card'), GUARD) });
+  assert.deepEqual(data.tests_changed.guarded, [
+    { file: JS, line: 1, text: HAND('sells a gift card'), was: HAND('sells a card') },
+    { file: JS, line: 2, text: GUARD },
+  ]);
+  const { out } = f.human('verify-item', 'a', '--tree', f.root);
+  assert.ok(out.includes(`\nalready off: ${JS}:1: ${HAND('sells a gift card')}, before the item: ${HAND('sells a card')}\nguard: ${JS}:2: ${GUARD}\n`), out);
+  assert.doesNotMatch(out, /switched off/);
 });
 
 const RUST = (mark) => lines('pub fn one() -> u8 { 1 }', '#[cfg(test)]', 'mod tests {', '    #[test]', ...(mark ? ['    #[ignore]'] : []), '    fn held() {}', '}');

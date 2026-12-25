@@ -13,7 +13,8 @@ const { CLEAN, QCLEAN, QUALITY, REVIEW, block, contractFix, host, ledger, qualit
 // the commit read, in every lens that was dispatched. The files hash is taken there too, so a review
 // holds only for the bytes its reviewer read. A dispatch printed again stamps the end of the print each
 // lens names under `read`, the older of the two, and for a lens that names none the oldest end printed
-// since the last record; a record with no range noted stamps HEAD as before.
+// since the last record. With no range noted the end a file names under `read` counts all the same, and
+// with no such line the record stamps HEAD as before.
 
 const head = (tree) => git(tree, ["rev-parse", "HEAD"]);
 const read = (tree, rel) => fs.readFileSync(path.join(tree, rel), "utf8");
@@ -181,6 +182,162 @@ test("a record with no range noted, as for a dispatch the released flow printed 
     assert.equal(recorded.code, 0, shown(recorded));
     assert.match(ledger(h.tree), new RegExp(`review_commit: ${at}\\n`));
     assert.match(read(h.tree, QUALITY), new RegExp(`^commit: ${at}$`, "m"));
+  }
+});
+
+/**
+ * a-one's first review printed and its note gone, as when the session wrote the brief itself or another machine
+ * printed it: the ends of its range as printed, and the full commit read. `kept` is a note that names no range.
+ */
+function unnoted(kept = null) {
+  const h = host();
+  const first = h.review();
+  assert.equal(first.code, 3, shown(first));
+  const { from, to } = rangeOf(first.out, LENSES[0]);
+  if (kept) writeFile(note(h), `${JSON.stringify(kept)}\n`);
+  else fs.rmSync(note(h));
+  return { h, from, to, readAt: head(h.tree) };
+}
+/** Both lens files as `[contract, quality]`, each with the `read` line given for it, none for null. */
+const wrote = (h, lines, bodies = [CLEAN, QCLEAN]) => [REVIEW, QUALITY].forEach((file, at) =>
+  write(h.tree, file, `${bodies[at]}${lines[at] === null ? "" : `read: ${lines[at]}\n`}`));
+const stamped = (h) => /review_commit: ([0-9a-f]+)/.exec(ledger(h.tree))[1];
+
+test("a record with no range noted stamps the end its files name under read, and owes the delta over what came after it until that is read", () => {
+  for (const kept of [null, { lenses: ["contract", "quality"] }]) {
+    const { h, from, to, readAt } = unnoted(kept);
+    wrote(h, [`${from}..${to}`, `${from}..${to}`]);
+    const late = commitOnly(h.tree, "src/a.ts", "export const a = 7;\n", "a later change");
+
+    const recorded = h.review();
+
+    assert.equal(recorded.code, 3, shown(recorded));
+    assert.match(recorded.out, new RegExp(`the item changed after its reviewer read it at ${readAt.slice(0, 7)}, and that change is read before the item lands$`, "m"));
+    assert.equal(stamped(h), readAt);
+    for (const file of [REVIEW, QUALITY]) assert.match(read(h.tree, file), new RegExp(`^commit: ${readAt}$`, "m"));
+    assert.notEqual(h.at(["integrate", "--item", "a-one"]).code, 0);
+    const owed = h.review();
+    assert.equal(owed.code, 3, shown(owed));
+    const delta = rangeOf(owed.out, LENSES[0]);
+    assert.ok(readAt.startsWith(delta.from), "the delta starts at the commit read");
+    assert.ok(git(h.tree, ["rev-list", `${delta.from}..${delta.to}`]).split("\n").includes(late), "and holds the later change");
+
+    // The delta's own files name its range, from the last stamp on. Its print noted or gone again, the record holds and owes nothing.
+    const deltaAt = head(h.tree);
+    if (kept) fs.rmSync(note(h));
+    wrote(h, [0, 1].map(() => `${delta.from}..${delta.to}`));
+    commitOnly(h.tree, "docs/b.md", "a-two's docs\n", "a-two's work");
+    const clean = h.review();
+    assert.equal(clean.code, 0, shown(clean));
+    assert.equal(stamped(h), deltaAt);
+    assert.equal(h.review().code, 0, "the same delta is not owed again");
+    const landed = h.at(["integrate", "--item", "a-one"]);
+    assert.equal(landed.code, 0, shown(landed));
+  }
+});
+
+test("a delta recorded with no range noted that kept the read line of the round before is stamped there, and its delta is printed and held", () => {
+  const { h, from, to, readAt } = unnoted();
+  const line = `${from}..${to}`;
+  wrote(h, [line, line], [contractFix("major"), qualityFix("major")]);
+  assert.equal(h.review().code, 2);
+  commitOnly(h.tree, "src/a.ts", "export const a = 3;\n", "the correction");
+  wrote(h, [line, line]);
+
+  const recorded = h.review();
+
+  assert.equal(recorded.code, 3, shown(recorded));
+  assert.equal(stamped(h), readAt);
+  const owed = h.review();
+  assert.equal(owed.code, 3, shown(owed));
+  const delta = rangeOf(owed.out, LENSES[0]);
+  const deltaAt = head(h.tree);
+  wrote(h, [line, line]);
+  const refused = h.review();
+  assert.equal(refused.code, 2, shown(refused));
+  assert.match(refused.err, /its dispatch printed [0-9a-f.]+: write the range it printed/);
+  wrote(h, [0, 1].map(() => `${delta.from}..${delta.to}`));
+  assert.equal(h.review().code, 0);
+  assert.equal(stamped(h), deltaAt);
+});
+
+test("with no range noted the older of the ends two lenses name is stamped, and a lens that names none this clone holds leaves it to the other", () => {
+  for (const [contract, quality] of [["later", "first"], ["first", "later"], ["first", null], [null, "first"], ["unknown", "first"]]) {
+    const { h, from, to, readAt } = unnoted();
+    const later = commitOnly(h.tree, "src/a.ts", "export const a = 6;\n", "the builder's last commit");
+    const lines = { first: `${from}..${to}`, later: `${from}..${later}`, unknown: `${from}..${"e".repeat(40)}` };
+    wrote(h, [contract, quality].map((one) => (one ? lines[one] : null)), [contractFix("major"), qualityFix("major")]);
+
+    const recorded = h.review();
+
+    assert.equal(recorded.code, 3, shown(recorded));
+    assert.match(recorded.out, /and that change is read before a builder takes a finding$/m);
+    assert.equal(stamped(h), readAt, `contract names ${contract}, quality names ${quality}`);
+  }
+});
+
+test("a lens whose own print is not noted names its end beside the noted print of the other, and the older one is stamped", () => {
+  for (const named of ["first", "later"]) {
+    const h = host();
+    const { from, to } = rangeOf(h.review().out, LENSES[0]);
+    const readAt = head(h.tree);
+    if (named === "first") fs.rmSync(note(h));
+    const later = commitOnly(h.tree, "src/a.ts", "export const a = 6;\n", "the builder's last commit");
+    // The contract print noted ends at the later commit, or at the first one; the quality lens names the other.
+    if (named === "first") assert.equal(h.review().code, 3);
+    const noted = JSON.parse(fs.readFileSync(note(h), "utf8"));
+    writeFile(note(h), `${JSON.stringify({ ...noted, ranges: noted.ranges.filter(({ lens }) => lens === "contract") })}\n`);
+    wrote(h, [null, `${from}..${named === "first" ? to : later}`]);
+
+    const recorded = h.review();
+
+    assert.equal(recorded.code, 3, shown(recorded));
+    assert.equal(stamped(h), readAt, `quality names the ${named} commit`);
+  }
+});
+
+test("with no range noted the end counts in any spelling git reads and whatever the start says; a line that names no commit HEAD shares a history with stamps HEAD", () => {
+  const unknown = "e".repeat(40);
+  const orphan = (h) => git(h.tree, ["commit-tree", "-m", "no history of ours", "HEAD^{tree}"]);
+  for (const [name, spelled, counts] of [
+    ["both ends in full", ({ h, from, readAt }) => `${git(h.tree, ["rev-parse", from])}..${readAt}`, true],
+    ["a start this clone does not hold", ({ to }) => `${unknown}..${to}`, true],
+    ["a start after its end", ({ late, to }) => `${late}..${to}`, true],
+    ["an end this clone does not hold", ({ from }) => `${from}..${unknown}`, false],
+    ["an end of another history", ({ h, from }) => `${from}..${orphan(h)}`, false],
+    ["a start that is no commit id", ({ to }) => `zzzzzzz..${to}`, false],
+    ["a name that moves with HEAD", ({ from }) => `${from}..HEAD~1`, false],
+  ]) {
+    const made = unnoted();
+    const { h, readAt } = made;
+    const late = commitOnly(h.tree, "src/a.ts", "export const a = 7;\n", "a later change");
+    const line = spelled({ ...made, late });
+    wrote(h, [line, line]);
+
+    const recorded = h.review();
+
+    assert.equal(recorded.code, counts ? 3 : 0, `${name}: ${shown(recorded)}`);
+    assert.equal(stamped(h), counts ? readAt : late, name);
+  }
+});
+
+test("with no range noted an end an amend took out of HEAD's history stamps the newest commit both hold, and the review holds only for the bytes read", () => {
+  for (const [bytes, both, holds] of [["export const a = 8;\n", true, false], [null, true, true], ["export const a = 8;\n", false, false]]) {
+    const { h, from, to } = unnoted();
+    const parent = git(h.tree, ["rev-parse", "HEAD~1"]);
+    if (bytes) write(h.tree, "src/a.ts", bytes);
+    git(h.tree, ["add", "--", "src/a.ts"]);
+    git(h.tree, ["commit", "-q", "--amend", "-m", "a-one built, amended"]);
+    // The quality lens read the amended commit where `both` is false: neither end holds the other.
+    wrote(h, [`${from}..${to}`, `${from}..${both ? to : head(h.tree)}`]);
+
+    const recorded = h.review();
+
+    assert.equal(recorded.code, holds ? 0 : 3, shown(recorded));
+    assert.equal(stamped(h), parent);
+    const next = h.review();
+    assert.equal(next.code, holds ? 0 : 3, shown(next));
+    if (!holds) assert.ok(parent.startsWith(rangeOf(next.out, LENSES[0]).from), "the delta reads every change since");
   }
 });
 

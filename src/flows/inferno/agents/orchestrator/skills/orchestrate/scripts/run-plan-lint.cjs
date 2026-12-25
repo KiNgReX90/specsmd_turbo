@@ -57,6 +57,7 @@ const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
 const { codeSpans } = require('./run-criterion-count.cjs');
 const { criterionFindings } = require('./run-plan-lint-criteria.cjs');
 const { walkFindings } = require('./run-plan-lint-walks.cjs');
+const { listFindings } = require('./run-plan-lint-lists.cjs');
 const { MARK, NEAR } = require('./run-after-ship.cjs');
 const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs');
 const { edgeFindings, edgeLines, holdLines } = require('./run-plan-edges.cjs');
@@ -390,6 +391,7 @@ function lintPlan(tree, intent, configOf) {
     manifests.set(item.id, manifest);
   }
   findings.push(...walkFindings(tree, marked, configOf));
+  findings.push(...listFindings(tree, intent.items, marked, editable));
   // The frontier's existence check, at plan time: a cited path exists or an open item it depends on creates it.
   const pathErrors = pathCheck(tree, intent);
   for (const [id, manifest] of manifests) findings.push(...pathErrors({ id, context: manifest.context, reads: manifest.reads, builds_on: buildsOn(manifest) }));
