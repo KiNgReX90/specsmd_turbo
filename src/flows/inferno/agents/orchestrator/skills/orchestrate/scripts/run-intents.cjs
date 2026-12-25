@@ -40,7 +40,7 @@ const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-d
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
-const { heldItems } = require('./state-holds.cjs');
+const { heldItems, neverWords } = require('./state-holds.cjs');
 const { allWaiting, holdsText, waitingLine } = require('./run-intent-waits.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
@@ -105,9 +105,9 @@ function select(options) {
   for (const intent of ledger.intents) {
     if (intent.status === 'pending') {
       // An id neither the ledger nor the archive knows is a name nobody planned, so it blocks too.
-      const { whole, on: unmet, waits: holds } = heldItems(root, ledger, intent);
+      const { whole, on: unmet, never, waits: holds } = heldItems(root, ledger, intent);
       const entry = { id: intent.id, title: intent.title, items: grades(intent) };
-      if (whole) blocked.push({ ...entry, unmet });
+      if (whole) blocked.push({ ...entry, unmet, never });
       else claimable.push({ ...entry, cases: testerCases(root, intent), holds });
       continue;
     }
@@ -143,9 +143,9 @@ function select(options) {
         continue;
       }
       // Only items that wait on another intent are left, so no session has a step to take here until that one ships.
-      const holds = allWaiting(tree.path, ledger, intent.id);
-      if (holds) {
-        waiting.push({ id: intent.id, tree: tree.path, holds });
+      const held = allWaiting(tree.path, ledger, intent.id);
+      if (held && held.never.length === 0) {
+        waiting.push({ id: intent.id, tree: tree.path, holds: held.holds });
         continue;
       }
       const shown = activity(processesIn(tree.path, own), idleMinutes(tree.path), idleWindow);
@@ -156,6 +156,8 @@ function select(options) {
         busy.push({ id: intent.id, tree: tree.path, reason });
         continue;
       }
+      // One of those will never ship, and only a change of the plan ends the wait.
+      if (held) reason = neverWords(held.never, intent.id);
     }
     recovery.push({ id: intent.id, reason, tree: tree ? tree.path : null, check: checkLine(ledger.file, intent.id) });
   }
@@ -187,7 +189,7 @@ function select(options) {
     out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}${holdsText(entry.holds)}`);
   }
   for (const entry of waiting) out.push(waitingLine(entry));
-  for (const entry of blocked) out.push(`blocked ${entry.id}  waiting on ${waitWords(root, ledger, entry.id, entry.unmet)}`);
+  for (const entry of blocked) out.push(`blocked ${entry.id}  ${waitWords(root, ledger, entry.id, entry.unmet, entry.never)}`);
   for (const entry of parked) {
     out.push(`parked ${entry.id}  ${entry.status}: ${entry.reason || 'no reason recorded'}`);
   }

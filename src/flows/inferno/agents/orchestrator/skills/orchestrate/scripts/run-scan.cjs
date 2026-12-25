@@ -35,7 +35,7 @@ const { planItems } = require('./run-scan-slices.cjs');
 const { planCollect, planDispatch } = require('./run-scan-plan.cjs');
 const { itemCollect, itemDispatch } = require('./run-scan-item.cjs');
 const { readerHandle } = require('./run-describe.cjs');
-const { heldItems } = require('./state-holds.cjs');
+const { heldItems, neverWords } = require('./state-holds.cjs');
 
 const { RunError } = lib;
 
@@ -238,16 +238,16 @@ function collect(tree, context) {
 }
 
 /**
- * The unmerged intents the whole plan waits on, so `claim` would refuse it. Until they merge it pins detail of a tree
- * that does not exist, so its cross-check waits and then runs against the real tree. A plan with a free item is
- * built before that merge, so it is checked now, and its brief names what the others wait for.
+ * What holds the whole plan (heldItems), so `claim` would refuse it, or null when a part of it can be built. Until those
+ * intents merge it pins detail of a tree that does not exist, so its cross-check waits and then runs against the real
+ * tree. A plan with a free item is built before that merge, so it is checked now, and its brief names what the others wait for.
  */
 function unmergedBase(tree, intent) {
-  if (!fs.existsSync(lib.statePath(tree))) return [];
+  if (!fs.existsSync(lib.statePath(tree))) return null;
   const ledger = lib.readLedger(tree);
   const entry = ledger.intents.find((candidate) => candidate.id === intent);
   const held = entry && heldItems(tree, ledger, entry);
-  return held && held.whole ? held.on : [];
+  return held && held.whole ? held : null;
 }
 
 /** The folder of the tree's scan briefs and results. */
@@ -266,8 +266,16 @@ function scan(options) {
   if (options.plan && !fs.existsSync(path.join(tree, lib.SPECS_DIR, 'intents', intent))) {
     throw new RunError(`no plan of ${intent} in ${path.join(tree, lib.SPECS_DIR, 'intents')}: capture the intent first, then run this again`, 'NO_PLAN');
   }
-  const unmerged = options.plan ? unmergedBase(tree, intent) : [];
-  if (unmerged.length > 0) {
+  const held = options.plan ? unmergedBase(tree, intent) : null;
+  if (held && held.never.length > 0) {
+    return {
+      exit: 2,
+      payload: { ok: false, intent, owed: 'plan', never: held.never },
+      out: [`the plan of ${intent} waits for what never comes: ${neverWords(held.never, intent)}`, `then run ${scanCall(tree, options.plan)}`],
+    };
+  }
+  if (held) {
+    const unmerged = held.on;
     return {
       exit: 3,
       payload: { ok: false, intent, owed: 'merge', unmerged },

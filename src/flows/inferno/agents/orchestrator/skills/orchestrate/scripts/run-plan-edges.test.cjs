@@ -2,41 +2,14 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const { BRIEF, DEPENDS, ITEMS, assertOneFinding, findings, item, lint, plan, run, write } = require("./run-plan-lint-fixture.cjs");
+const { LEDGER, PAGE, STORE, assertClean, edged, entry, page, pair, reading, show, store } = require("./run-plan-edges-fixture.cjs");
 
 // An edge under depends_on_intents holds the later intent through the earlier one's whole run, so
 // plan-lint asks each edge what an item of the later intent reads that an item of the earlier one
 // creates and the base lacks (run-plan-edges.cjs). Two intents of an Acme Shop: gift-cards, whose
 // show-balance reads what ledger-store of the intent card-ledger creates.
 
-const LEDGER = "src/ledger.ts";
-const STORE = item({ id: "ledger-store", intent: "card-ledger", delivers: ["SC-1"], owns: LEDGER, adds: "`test/ledger.test.ts` :: keeps a balance" });
-const storing = (...edits) => item({ id: "ledger-store", intent: "card-ledger", delivers: ["SC-1"], owns: LEDGER, adds: "`test/ledger.test.ts` :: keeps a balance", edits });
-
-/** show-balance in the clean plan of the fixture, with what it reads, owns and builds on. */
-const show = (parts = {}) => item({
-  id: "show-balance", depends: ["card-store"], delivers: ["SC-2"], owns: "src/cards.ts", adds: "`test/cards.test.ts` :: shows the balance",
-  integration: ["card-store: `test/cards.test.ts` :: reads the balance the real store saved"], ...parts,
-});
-const entry = (parts = {}) => ({ intent: "card-ledger", item: "ledger-store", path: LEDGER, ...parts });
-
-/**
- * The plan of gift-cards with an edge to card-ledger; `ledger` is what differs in card-ledger. That one is
- * claimed unless a test says otherwise, so no test but those of the way out meets the finding on it.
- */
-function edged(parts, { edges = ["card-ledger"], ledger = {}, others = {}, files = {}, ...own } = {}) {
-  const tree = plan({
-    items: { ...ITEMS, "show-balance": show(parts) }, edges, ...own,
-    others: { "card-ledger": { status: "in_progress", items: { "ledger-store": {} }, specs: { "ledger-store": STORE }, ...ledger }, ...others },
-  });
-  for (const [file, body] of Object.entries(files)) write(tree.root, file, body);
-  return tree;
-}
-
-function assertClean(tree) {
-  const result = lint(tree);
-  assert.equal(result.code, 0, result.out + result.err);
-  assert.deepEqual(findings(result.out), []);
-}
+const storing = (...edits) => store({ edits });
 
 // --- what makes an edge real --------------------------------------------------------------------
 
@@ -171,7 +144,7 @@ test("a plan written before the lint keeps its edge, and a completed or deferred
 
 // --- the edge a plan leaves out ------------------------------------------------------------------
 
-const OWNS = /^FINDING show-balance: owns src\/ledger\.ts, which the base lacks and card-ledger\/ledger-store creates; name it in builds_on with an edge to card-ledger, or take it out of ownership$/;
+const OWNS = /^FINDING show-balance: owns src\/ledger\.ts, which the base lacks and card-ledger\/ledger-store creates; name it in builds_on with an edge to card-ledger, or take the file out of ownership$/;
 
 test("an owned path the base lacks that an item of another open intent creates needs its edge", () => {
   const edits = [LEDGER];
@@ -232,14 +205,6 @@ test("a spec of another intent that cannot be read stops no lint", () => {
 
 // An edge waits for the earlier intent's every item, its review, its gate and its ship, and never for
 // the piece alone. ledger-page is a second item of card-ledger, before or after ledger-store.
-const PAGE = "src/page.ts";
-const page = (parts = {}) => item({ id: "ledger-page", intent: "card-ledger", delivers: ["SC-2"], owns: PAGE, adds: "`test/page.test.ts` :: shows the page", ...parts });
-const pair = ({ store = STORE, other = page(), pageFirst = true, ...own } = {}) => ({
-  status: "pending", specs: { "ledger-store": store, "ledger-page": other },
-  items: pageFirst ? { "ledger-page": {}, "ledger-store": { depends: ["ledger-page"] } } : { "ledger-store": {}, "ledger-page": { depends: ["ledger-store"] } },
-  ...own,
-});
-const reading = (parts) => ({ requires: [LEDGER], builds: [entry(parts)] });
 const edges = (out) => out.split("\n").filter((line) => line.startsWith("EDGE "));
 const EDGE = (place, open, piece = LEDGER) =>
   [`EDGE gift-cards on card-ledger for ${piece}: card-ledger/ledger-store is item ${place} of 2; the edge waits for ${open} open items of card-ledger, its intent review, its gate and its ship`];
@@ -280,14 +245,13 @@ test("a keep: reason lets the edge stand, and its line still says what it costs"
 });
 
 test("a creating item that reads a path another item of its intent creates gives the line and no finding", () => {
-  const storeOf = (parts) => item({ id: "ledger-store", intent: "card-ledger", delivers: ["SC-1"], owns: LEDGER, adds: "`test/ledger.test.ts` :: keeps a balance", ...parts });
   const block = (text) => STORE.replace("\n\n## Technical Notes", `\n${text}\n\n## Technical Notes`);
   const stores = {
-    required: storeOf({ requires: [PAGE] }),
+    required: store({ requires: [PAGE] }),
     patterns: STORE.replace("- path: src/money.ts", `- path: ${PAGE}`),
-    tests: storeOf({ adds: "`test/page.test.ts` :: keeps a balance" }),
+    tests: store({ adds: "`test/page.test.ts` :: keeps a balance" }),
     reads: block(`reads:\n    - path: ${PAGE}\n      source: the card row\n      when: on every open\n      stale: the old balance stays`),
-    builds_on: storeOf({ builds: [{ intent: "shop", item: "shop-page", path: PAGE }] }),
+    builds_on: store({ builds: [{ intent: "shop", item: "shop-page", path: PAGE }] }),
   };
   for (const [field, store] of Object.entries(stores)) assert.deepEqual(costOf(edged(reading(), { ledger: pair({ store }) })), EDGE(2, 2), field);
   // Once the base holds that path, the piece can land first.
