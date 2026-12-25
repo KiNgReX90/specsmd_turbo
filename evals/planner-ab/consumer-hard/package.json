@@ -1,0 +1,12 @@
+{
+  "name": "quillhaven-gates",
+  "version": "2.6.0",
+  "private": true,
+  "description": "Quillhaven Basin: the two controllers of the tide gates, and the simulator that tries to break them",
+  "type": "commonjs",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "sim": "node sim/run.js"
+  }
+}
