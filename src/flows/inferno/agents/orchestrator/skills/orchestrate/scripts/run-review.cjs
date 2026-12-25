@@ -51,6 +51,7 @@ const { caseWordsLines } = require('./run-case-words.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
+const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { guardLines } = require('./run-test-changes.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { readerHandle } = require('./run-describe.cjs');
@@ -429,6 +430,8 @@ function settledResult(tree, context, head) {
  */
 function settle(tree, context, ledger, current, touched) {
   const { intent, item } = context;
+  // Its commit is by path, which git refuses in an open merge, and the ledger would be written by then.
+  refuseOpenFold(tree, itemReviewCall(tree, item.id));
   const unproven = proofProblem(tree, context, touched);
   if (unproven) {
     const { problem, items } = unproven;

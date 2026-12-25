@@ -302,4 +302,4 @@ function reviewIntent(options) {
   return dispatch(tree, context, state.owed, from, folded, state.review ? rel : null, base, options.base);
 }
 
-module.exports = { reviewIntent };
+module.exports = { rerunCall, reviewIntent };
