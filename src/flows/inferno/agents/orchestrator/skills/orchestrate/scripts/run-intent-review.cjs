@@ -286,8 +286,8 @@ function reviewIntent(options) {
   if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, folded);
   const state = owed.intentReviewState(tree, context.config, intent);
   // A fix review whose every finding is deferred owes its reviewer for the criteria still without a proof (run-review-aside.cjs).
-  // One whose finding names a file changed since owes the delta that reads the fix.
-  const current = state.review && owed.reviewCurrent(tree, context.config, state.review) && (state.fixed || []).length === 0 &&
+  // One whose finding names a file changed since owes the delta that reads the fix, and one whose commit this clone lacks a review.
+  const current = state.review && owed.reviewCurrent(tree, context.config, state.review) && !state.fixed &&
     !proofOwed(tree, intent, state.review, context.config);
   if (current) {
     if (options.rerun) return rerun(tree, context, state.review, folded);

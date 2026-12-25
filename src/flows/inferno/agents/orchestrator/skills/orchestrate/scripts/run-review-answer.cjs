@@ -27,7 +27,7 @@ const dispatch = require('./run-dispatch.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { baseRefs } = require('./run-intent-fold.cjs');
 const { listedIn } = require('./run-review-delta.cjs');
-const { attemptsBehind, changedSince } = require('./run-review-span.cjs');
+const { attemptsBehind, changedSince, lostCommit } = require('./run-review-span.cjs');
 const { beyondSiblings, filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
 const { decidedByHand } = require('./run-fold.cjs');
 const { landedCommits } = require('./run-landing.cjs');
@@ -47,16 +47,6 @@ function binds(tree, context, review) {
   const files = bound(item, review);
   return itemReviewCurrent(tree, { intent, item, config, files }) ||
     (files.length > review.files.length && itemReviewCurrent(tree, { intent, item, config, files: review.files }));
-}
-
-/**
- * Why the review on record is owed whatever its hash says: this clone does not hold the commit it read, as in a
- * fresh clone of a branch rewritten since. Every walk from that commit reads as nothing changed, so a later
- * change of the item on a file no review lists would pass unread. Null while the clone holds it.
- */
-function lostCommit(tree, { review_commit: commit }) {
-  if (!commit || lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null) return null;
-  return `this clone does not hold ${commit.slice(0, 7)}, the commit its last review read, so nothing tells what changed since`;
 }
 
 /** The commits of `range` that changed one of `files`, no merge among them, each with the items its `Item:` trailers name. */
@@ -200,11 +190,11 @@ const unreadWhy = (files, since) => `${files.join(', ')} changed since ${since},
 
 /** Why an item with the clean or settled `review` may not land, or null when that review holds everything the item is. */
 function owedWhy(tree, context, review) {
-  const lost = lostCommit(tree, context.item);
+  const lost = lostCommit(tree, context.item.review_commit);
   if (lost) return lost;
   if (!binds(tree, context, review)) return 'a file it lists changed since its review';
   const late = unreadFiles(tree, context, bound(context.item, review));
   return late.length > 0 ? unreadWhy(late, 'its review') : null;
 }
 
-module.exports = { answer, attempted, binds, bound, decidedWhy, listedBy, lostCommit, ownChange, owedWhy, unreadFiles, unreadWhy };
+module.exports = { answer, attempted, binds, bound, decidedWhy, listedBy, ownChange, owedWhy, unreadFiles, unreadWhy };

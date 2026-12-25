@@ -3,18 +3,21 @@
 // A review says what it read by a commit, and every reader of what changed since walks from it. In a clone that
 // does not hold it, as a fresh one of a branch whose history was rewritten, that walk came back empty: a clean
 // review stood, and the item landed over a later change of its own that no review had read. Such a review is
-// owed now, whatever it says, and names the commit that is missing.
+// owed now, whatever it says, and names the commit that is missing. So is an intent review that says fix: the
+// commit that corrects the brief or a spec alone moves no hash, and the review printed its old finding for ever.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { git, run, write } = require('./review-fixture.cjs');
+const { git, nextReviewer, run, write } = require('./review-fixture.cjs');
 const { OTHER, commitAll, field, printed, recorded, turn, verify } = require('./run-review-answer-fixture.cjs');
+const { INTENT_REVIEW, caughtTree } = require('./run-review-mutants-fixture.cjs');
 const { CLEAN, QCLEAN, QUALITY, REVIEW, contractFix, shown } = require('./run-review-quality-fixture.cjs');
 
 const STATE = '.specs-inferno/state.yaml';
+const BRIEF = '.specs-inferno/intents/alpha/brief.md';
 const LOST = (commit) => `this clone does not hold ${commit.slice(0, 7)}, the commit its last review read, so nothing tells what changed since`;
 
 /** The run gone on in a fresh clone of its branch, after a rewrite of its messages when `rewritten`; its caller and its commits as in the first. */
@@ -81,5 +84,34 @@ test('a settled review and a fix review nobody answered owe it the same way', ()
     const owed = h.review();
     assert.equal(owed.code, 3, shown(owed));
     assert.ok(owed.out.startsWith(`review owed for a-one: ${LOST('d'.repeat(40))}\n`), shown(owed));
+  }
+});
+
+/** An intent worktree whose recorded intent review says fix over the brief alone. */
+function briefFinding() {
+  const h = caughtTree();
+  assert.equal(run(h.fixture, ['review', '--tree', h.tree]).code, 3);
+  write(h.tree, INTENT_REVIEW, `verdict: fix\nfindings:\n  - criterion: SC-1\n    file: ${BRIEF}\n    line: 1\n    evidence: the brief names no amount\n` +
+    '    fix: say it\n    severity: major\n    owner: a-one\n');
+  const recorded = run(h.fixture, ['review', '--tree', h.tree, '--reviewer', nextReviewer(h.tree)]);
+  assert.equal(recorded.code, 2, shown(recorded));
+  return { ...h, read: /^commit: (\S+)$/m.exec(fs.readFileSync(path.join(h.tree, INTENT_REVIEW), 'utf8'))[1] };
+}
+
+test('an intent fix review whose commit a fresh clone lacks is owed once the brief it names is corrected, as in a clone that holds it', () => {
+  for (const rewritten of [true, false]) {
+    const h = briefFinding();
+    const { clone, at } = cloned(h, rewritten);
+    write(clone, BRIEF, `${fs.readFileSync(path.join(clone, BRIEF), 'utf8')}\nA gift card holds 10 to 500.\n`);
+    commitAll(clone, 'the brief says it');
+    const owed = at('review');
+    assert.equal(owed.code, 3, shown(owed));
+    const why = rewritten ? LOST(h.read) : `${BRIEF}, which a finding names, changed since the review read it at ${h.read.slice(0, 7)}`;
+    assert.ok(owed.out.startsWith(`intent review owed for alpha: ${why}\n`), shown(owed));
+
+    write(clone, INTENT_REVIEW, 'verdict: clean\n');
+    const again = at('review', '--reviewer', nextReviewer(clone));
+    assert.equal(again.code, 0, shown(again));
+    assert.match(at('review').out, /^intent review clean for the current tree /m, 'the record names a commit this clone holds');
   }
 });

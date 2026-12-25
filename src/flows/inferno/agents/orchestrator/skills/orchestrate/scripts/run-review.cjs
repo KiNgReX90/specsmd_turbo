@@ -43,8 +43,8 @@ const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
-const { changedSince, goneLine, itemFiles, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
-const { answer, attempted, binds, bound, decidedWhy, listedBy, lostCommit, owedWhy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
+const { changedSince, goneLine, itemFiles, lostCommit, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
+const { answer, attempted, binds, bound, decidedWhy, listedBy, owedWhy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
@@ -380,7 +380,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
   const { intent, item, config } = context;
   if (!exists) return owed(tree, context, 'no review yet', startOf(tree, context), itemFiles(context));
   if (pending) return record(tree, context, ledger);
-  const lost = lostCommit(tree, item);
+  const lost = lostCommit(tree, item.review_commit);
   if (lost) return owed(tree, context, lost, item.review_commit, [...new Set([...listedBy(current), ...itemFiles(context)])]);
   // A fix review is owed again by any commit on the item's own paths, a granted one too, not only on
   // the files it lists or its findings name: the usual answer to "this criterion has no test" is a new file.

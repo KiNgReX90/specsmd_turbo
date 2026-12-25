@@ -121,6 +121,16 @@ function changedSince(tree, context, from, listed, to = 'HEAD') {
     .filter((file) => (inLedger(file) ? listed.includes(file) && planFile(context.rel, file) : lib.ownedBy(file, owned) || listed.includes(file)));
 }
 
+/**
+ * Why the review on record, of an item or of the intent, is owed whatever its hash says: this clone does not
+ * hold `commit`, the one it read, as in a fresh clone of a branch rewritten since. Every walk from there reads
+ * as nothing changed, so a later change no hash of that review holds would pass unread. Null while the clone holds it.
+ */
+function lostCommit(tree, commit) {
+  if (!commit || lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null) return null;
+  return `this clone does not hold ${commit.slice(0, 7)}, the commit its last review read, so nothing tells what changed since`;
+}
+
 /** The most paths a range line lists itself. */
 const LISTED_PATHS = 40;
 
@@ -185,5 +195,6 @@ function goneLine(gone) {
 module.exports = {
   changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, readsNone, splitGone,
   attemptsBehind,
+  lostCommit,
   specOwned,
 };
