@@ -20,15 +20,6 @@ test("a criterion marked with a gate command owes no mutant, and one the config 
   const clean = lint(fixture, tree);
   assert.equal(clean.code, 0, shown(clean));
   assert.match(clean.out, /^clean alpha: 2 open items, 1 criteria$/m);
-  itemReviewed(fixture, tree);
-  runs(fixture);
-
-  const result = intentReview(fixture, tree);
-
-  assert.equal(result.code, 0, shown(result));
-  assert.match(result.out, /intent review clean, recorded/);
-  assert.deepEqual(runs(fixture), ["checks/one.expect", "checks/a2.expect"], "criterion 3's mutant still counts for criterion 3");
-
   write(tree, SPEC, aOne(`the size cap holds on every file (gate: echo nothing)`));
   const refused = lint(fixture, tree);
   assert.equal(refused.code, 2, shown(refused));
@@ -38,6 +29,15 @@ test("a criterion marked with a gate command owes no mutant, and one the config 
       "or a lane the config sets as verification.<lane>; a one-time measurement goes to the brief, " +
       "as a success criterion the intent review proves external with an evidence file, or its item criterion ends in (proof: external)",
   ]);
+  write(tree, SPEC, aOne());
+  itemReviewed(fixture, tree);
+  runs(fixture);
+
+  const result = intentReview(fixture, tree);
+
+  assert.equal(result.code, 0, shown(result));
+  assert.match(result.out, /intent review clean, recorded/);
+  assert.deepEqual(runs(fixture), ["checks/one.expect", "checks/a2.expect"], "criterion 3's mutant still counts for criterion 3");
 });
 
 test("the same criterion without the mark still owes its mutant", () => {
