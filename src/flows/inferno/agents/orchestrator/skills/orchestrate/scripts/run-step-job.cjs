@@ -30,7 +30,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
-const { sameTree } = require('./run-state-dir.cjs');
+const { proofTree, sameTree } = require('./run-state-dir.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { refuseRacing } = require('./run-busy.cjs');
 const { TransitionError } = require('./state-transition.cjs');
@@ -94,8 +94,9 @@ async function start(step, ids, options, foreground) {
   const { from, ...carried } = ready.carried || {};
   const flags = given({ ...options, ...carried });
   const items = ids.length > 1 || (ids.length > 0 && step === 'integrate') ? ['--items', ids.join(',')] : ids;
+  const at = step === 'integrate' ? proofTree(tree) : tree;
   const job = jobs.detach(tree, [step, ...items, '--tree', tree, ...flags.flat(), ...(from ? [FROM, from] : []), '--job'], stepPaths(tree, step, ids), {
-    step, items: ids, head: lib.git(tree, ['rev-parse', 'HEAD']), own: flags.filter(([flag]) => !PRINTED.includes(flag)),
+    step, items: ids, head: lib.git(tree, ['rev-parse', 'HEAD']), own: flags.filter(([flag]) => !PRINTED.includes(flag)), ...(at === tree ? {} : { at }),
   });
   return {
     exit: 0,
@@ -154,7 +155,7 @@ function wait(step, ids, options) {
       return {
         exit: 4,
         payload: { running: true, ...job, elapsed_minutes: elapsed },
-        out: [`${label(step, ids)} still running pid ${job.pid}, ${elapsed} min so far`, `log ${job.log}`, `call ${CALLS[step].wait(tree, ids)} again`],
+        out: [`${label(step, ids)} still running pid ${job.pid}, ${elapsed} min so far`, `log ${job.log}`, ...lib.tail(job.log, 1), `call ${CALLS[step].wait(tree, ids)} again`],
       };
     }
     jobs.sleepSync(Math.min(500, Math.max(1, deadline - Date.now())));

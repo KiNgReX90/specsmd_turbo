@@ -34,6 +34,11 @@
  * A dispatch is never refused beside a running check: with one check that reads the whole tree a
  * refusal would put builders and integrates one after another. Its log says which run it meets
  * (`meetLines`).
+ *
+ * A step that proves a commit of an intent's own worktree does so in a tree beside it
+ * (run-proof-tree.cjs), and is kept apart there: its job says so (`at`) and its mark lies there. So no
+ * call in the intent tree meets it, and each step that would stand that tree at a commit of its own
+ * waits for the one that works there, whichever it is (`refuseStanding`).
  */
 
 const fs = require('fs');
@@ -41,7 +46,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
-const { homeDir, homeOf, stateDir } = require('./run-state-dir.cjs');
+const { homeDir, homeOf, real, stateDir } = require('./run-state-dir.cjs');
 const { alive, journalPath, owner, ownerOf } = require('./run-mutate-journal.cjs');
 const { gateWaitCall, integrateWaitCall, recordWaitCall, verifyItemWaitCall } = require('./run-call.cjs');
 const { atomicWrite } = require('./state-store.cjs');
@@ -114,11 +119,8 @@ function marks(tree) {
   });
 }
 
-/** Whether a job runs in `tree`: one of a side tree is filed with its intent tree's, and reads only its own. */
-const within = (tree) => {
-  const side = homeOf(tree) !== tree;
-  return (job) => Boolean(job.home) === side;
-};
+/** Whether a job runs in `tree`, whose folder `home` is: one started in a side tree, or that proves its commit in one (`at`), is filed with its intent tree's and reads only its own. */
+const within = (tree, home) => (job) => real(job.at || (job.home ? job.tree : home)) === real(tree);
 
 /**
  * The record jobs that run in the tree now, this process's own included, in the order their processes
@@ -141,11 +143,12 @@ const recordsNamed = (list) => `the record${list.length === 1 ? '' : 's'} of ${l
  * what it reads. A detached step has a job from its start and a mark once it folded, and is one.
  */
 function running(tree) {
+  const home = homeOf(tree);
   const marked = marks(tree);
   const stepJobs = named(tree, STEP, homeDir(tree)).map(jobs.readJson);
-  const started = [...jobs.everyJob(tree), ...stepJobs].filter((job) => jobs.alive(job)).filter(within(tree)).map((job) => ({
+  const started = [...jobs.everyJob(tree), ...stepJobs].filter((job) => jobs.alive(job)).filter(within(tree, home)).map((job) => ({
     step: job.lane ? 'lane' : job.step || 'gate', items: job.items || [], ...marked.find((mark) => mark.pid === job.pid),
-    pid: job.pid, started: job.started, lane: job.lane, wait: job.step ? STEP_WAITS[job.step](tree, job.items) : gateWaitCall(tree),
+    pid: job.pid, started: job.started, lane: job.lane, wait: job.step ? STEP_WAITS[job.step](home, job.items) : gateWaitCall(home),
   }));
   return [...records(tree), ...started, ...marked.filter((mark) => !started.some((job) => job.pid === mark.pid))]
     .filter((entry) => !own.has(entry.pid));
@@ -175,7 +178,7 @@ function refuseRacing(tree, queued = null) {
   const turn = ahead.length > 0 ? `, waiting its turn behind ${recordsNamed(ahead)}`
     : behind.length > 0 ? `, with ${recordsNamed(behind.map(({ items: [item] }) => ({ item })))} behind it` : '';
   throw new lib.RunError(`a record of ${id ? `item ${id}` : 'the intent review'} is running in this tree (pid ${pid}, started ${started})${turn}; ` +
-    `wait for ${behind.length > 0 ? 'the last' : 'it'}: ${recordWaitCall(tree, found[found.length - 1].items[0])}`, 'RECORD_RUNNING');
+    `wait for ${behind.length > 0 ? 'the last' : 'it'}: ${recordWaitCall(homeOf(tree), found[found.length - 1].items[0])}`, 'RECORD_RUNNING');
 }
 
 /** What waits for the steps `found` to end: the wait of each that is a job, and the end of every other. */
@@ -196,6 +199,15 @@ function refuseBusy(tree, call, queued = null) {
   if (found.length === 0) return;
   throw new lib.RunError(`${reading(found)}, and a mutant planted under a check voids it ` +
     `or turns it red, so nothing was planted: ${waitFor(found)}, then run this again`, 'TREE_BUSY');
+}
+
+/** Refuse a step that would stand the side tree `tree` at a commit of its own while another works there: what runs, and how to wait for it. */
+function refuseStanding(tree) {
+  refuseRacing(tree);
+  const found = running(tree);
+  if (found.length === 0) return;
+  throw new lib.RunError(`${found.map(say).join(' and ')} ${found.length === 1 ? 'works' : 'work'} in ${tree} now, and it stands at one commit at a time, ` +
+    `so nothing was started there: ${waitFor(found)}, then run this again`, 'TREE_BUSY');
 }
 
 /** Refuse to fold `base`, which holds commits this tree lacks, while a step that keeps a fold out runs in the tree. */
@@ -237,5 +249,5 @@ function mutating(tree) {
 }
 
 module.exports = {
-  KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, partOf, records, recordsNamed, refuseBusy, refuseFold, refuseRacing, running, say,
+  KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, partOf, records, recordsNamed, refuseBusy, refuseFold, refuseRacing, refuseStanding, running, say,
 };

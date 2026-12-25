@@ -20,6 +20,7 @@ const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const busy = require('./run-busy.cjs');
 const { stepJob } = require('./run-step-job.cjs');
+const { proofTree } = require('./run-state-dir.cjs');
 const { integrateStartCall, integrateWaitCall } = require('./run-call.cjs');
 
 /** Whether an integrate of this host checks anything beside its fold: a command, a browser step, the doubles or the tester cases. */
@@ -51,7 +52,7 @@ function besideReview(tree, config) {
   if (last && holds(tree, ['diff', '--quiet', last.head, 'HEAD', '--', '.', `:(exclude)${lib.SPECS_DIR}`])) {
     return { start: [`the integrate checks of this commit ${last.state === 'running' ? 'run already' : `ran already and were ${last.state}`}`], record };
   }
-  const other = busy.running(tree).find((entry) => entry.step === 'integrate');
+  const other = busy.running(proofTree(tree)).find((entry) => entry.step === 'integrate');
   const after = other ? `, once ${busy.say(other)} has ended${other.wait ? ` (${other.wait} blocks on it)` : ''}` : '';
   return { start: [`start the integrate checks of this commit in the same message as its reviewers${after}: ${integrateStartCall(tree, [])} folds the base, runs them and lands nothing`], record };
 }

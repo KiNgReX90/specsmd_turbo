@@ -59,11 +59,15 @@ test("integrate stops at the first failing command and points at its log", () =>
 
 // An unscoped check reads every path outside .specs-inferno/, so a dirty path anywhere there is
 // refused. Integrate refuses only what it reads or commits: siblings work beside a landing.
-test("integrate refuses a dirty path an unscoped check reads, and folds only when the config lists nothing", () => {
+test("integrate refuses a dirty path an unscoped check reads, checks an intent tree's commit beside one, and folds only when the config lists nothing", () => {
   const checked = repo({ config: INTEGRATE });
   const opening = opened(checked);
   write(opening.tree, "src/a.ts", "export const a = 5;\n");
-  const refused = run(checked, ["integrate", "--tree", opening.tree]);
+  const beside = run(checked, ["integrate", "--tree", opening.tree]);
+  assert.equal(beside.code, 0, beside.out + beside.err);
+  assert.match(beside.out, /^made \S+\.proof: .*\nPASS \d+s echo integrate ran$/m);
+  write(checked.root, "src/a.ts", "export const a = 5;\n");
+  const refused = run(checked, ["integrate", "--tree", checked.root]);
   assert.equal(refused.code, 2, refused.out + refused.err);
   assert.match(refused.err, /ERROR \[DIRTY\] .*a check this landing runs reads: src\/a\.ts\./);
   assert.doesNotMatch(refused.out, /PASS/);

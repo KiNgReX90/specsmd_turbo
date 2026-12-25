@@ -19,6 +19,7 @@
  * A tree a step made beside an intent tree, to prove a commit in (run-side-tree.cjs), keeps its own
  * folder for its marks and sessions. What it proves is the intent tree's, so its jobs, their results
  * and logs and the gate's verdict go to that tree's folder (`homeDir`), where the gate looks for them.
+ * `proofTree` names the one a commit of an intent's own worktree is proven in (run-proof-tree.cjs).
  *
  * A plan's cross-check belongs to no tree: it is checked on the base and repaired in its intent's own
  * tree, so its folder is named by the intent alone, `<cache>/.plans/<intent>/`, in every tree.
@@ -46,6 +47,15 @@ function realTree(dir) {
     return dir;
   }
 }
+
+/** The real path of a folder, or its whole path as given while it is not there. */
+const real = (dir) => {
+  try {
+    return fs.realpathSync(dir);
+  } catch (error) {
+    return path.resolve(dir);
+  }
+};
 
 /** Do two paths name one tree. */
 const sameTree = (a, b) => realTree(a) === realTree(b);
@@ -95,4 +105,25 @@ function homeOf(tree) {
 /** The folder of the jobs, logs and verdict of what runs in a tree: its own, or its intent tree's. */
 const homeDir = (tree) => stateDir(homeOf(tree));
 
-module.exports = { SIDE_NOTE, branchDir, holderOf, homeDir, homeOf, planDir, sameTree, stateDir };
+/** Whether the host's config says how to make a fresh worktree ready, an empty list that it needs nothing. A config no step can read says nothing. */
+function namesBootstrap(tree) {
+  try {
+    const { worktree } = lib.parseYaml(fs.readFileSync(path.join(tree, lib.SPECS_DIR, 'config.yaml'), 'utf8'));
+    return Boolean(worktree) && Array.isArray(worktree.bootstrap);
+  } catch (error) {
+    return false;
+  }
+}
+
+/**
+ * Where a step proves a commit of `tree`, there or not yet: `<tree>.proof` beside an intent's own worktree on
+ * a host whose `worktree.bootstrap` can install one. Without that list whoever installed the worktree did it
+ * by hand, and a check beside it would go red on what is missing there: it stays in the tree itself, as on
+ * the primary checkout, in a side tree and outside git.
+ */
+function proofTree(tree) {
+  const [own, common] = lib.gitLines(tree, ['rev-parse', '--git-dir', '--git-common-dir'], { tolerate: true }).map((dir) => path.resolve(tree, dir));
+  return !common || own === common || homeOf(tree) !== tree || !namesBootstrap(tree) ? tree : `${realTree(tree)}.proof`;
+}
+
+module.exports = { SIDE_NOTE, branchDir, holderOf, homeDir, homeOf, planDir, proofTree, real, sameTree, stateDir };
