@@ -7,6 +7,7 @@ const { CONFIG, STATE, repo, run } = require("./run-fixture.cjs");
 const { currentRecords } = require("./run-dispatch.cjs");
 const { nextLine } = require("./run-review.cjs");
 const { oracleAsks, oracleRoute } = require("./run-oracle-route.cjs");
+const { repoMark } = require("./run-state-dir.cjs");
 const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -45,6 +46,8 @@ const asked = (fixture, extra, item) => {
   return JSON.parse(result.out);
 };
 const logLines = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+/** The mark every line of the log ends on (run-dispatch-log.cjs). */
+const MARK = (fixture) => `repo=${repoMark(fixture.root)}`;
 const refused = (result, code, pattern) => {
   assert.equal(result.code, code, result.out + result.err);
   assert.match(result.err, pattern);
@@ -73,9 +76,9 @@ test("a first ask prints the pin, and the same question once more prints max and
   assert.equal(second.code, 0, second.out + second.err);
   assert.match(second.out, /^oracle second ask: dispatch specsmd-inferno-oracle model model-oracle effort max$/m);
   const [first, again] = logLines(/-> (\S+\.log)$/m.exec(second.out)[1]).map((line) => line.split("\t"));
-  assert.deepEqual(first.slice(1), ["alpha", "a-one", "oracle", "specsmd-inferno-oracle", "", id]);
+  assert.deepEqual(first.slice(1, 7), ["alpha", "a-one", "oracle", "specsmd-inferno-oracle", "", id]);
   assert.deepEqual(again.slice(1, 6), ["alpha", "a-one", "oracle", "specsmd-inferno-oracle", ""]);
-  assert.deepEqual(again.slice(7), [`again=${id}`]);
+  assert.deepEqual([first.slice(7), again.slice(7)], [[MARK(fixture)], [`again=${id}`, MARK(fixture)]]);
 });
 
 test("a pin reads the same as an inline map and as a block, comment and quotes included", () => {
@@ -110,7 +113,7 @@ test("an item with an ask on record gets no other one until the call says what i
   assert.equal(asked(fixture, [], "a-two").effort, "xhigh", "another item is another question");
   const other = asked(fixture, ["--new", "the rounding,\n not the label"]);
   assert.equal(other.effort, "xhigh", "another question is a first ask");
-  assert.equal(other.line.split("\t").slice(7).join(), "new=the rounding, not the label");
+  assert.deepEqual(other.line.split("\t").slice(7), ["new=the rounding, not the label", MARK(fixture)]);
   const again = asked(fixture, ["--again", other.dispatch_id]);
   assert.equal(again.effort, "max");
   const spent = ask(fixture);

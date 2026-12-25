@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { CONFIG, STATE, git, repo, reviewed, run, write } = require("./review-fixture.cjs");
+const { CONFIG, STATE, asPrinted, git, repo, reviewed, run, write } = require("./review-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 
 // The command beside integrate is another process: it loads the same helper by its path.
@@ -90,4 +90,44 @@ test("integrating a completed item again writes nothing and leaves a file staged
   assert.equal(result.code, 0, result.out + result.err);
   assert.equal(git(fixture.root, ["rev-parse", "HEAD"]), head, "no ledger commit for a completion that wrote nothing");
   assert.ok(git(fixture.root, ["diff", "--cached", "--name-only"]).split("\n").includes(HALT));
+});
+
+// A second landing beside this one folds the base, and its conflict stands open in the tree both use. The
+// completion's commit names its files, which git refuses while a merge is open, after the ledger was written.
+test("a merge left open beside an integrate completes nothing, and the printed call lands the item once it is resolved", () => {
+  for (const [body, args, unmerged] of [["the base\n", "", true], ["the base\n", ', "-s", "ours"', false]]) {
+    const fixture = landing(`cp.spawnSync("git", ["merge", "--no-commit", "--no-ff"${args}, "side"]);`);
+    const { root } = fixture;
+    write(root, ".specs-inferno/config.yaml", fixture.config.replace(/^( +- )(node \S+)$/m, '$1$2\n  finalize_scopes:\n    "$2": ["src/a.ts"]'));
+    git(root, ["commit", "-qam", "the command reads one file"]);
+    const run0 = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    git(root, ["checkout", "-q", "-b", "side", "HEAD~1"]);
+    write(root, "docs/b.md", body);
+    git(root, ["add", "-A"]);
+    git(root, ["commit", "-qm", "the base moved"]);
+    git(root, ["checkout", "-q", run0]);
+    write(root, "docs/b.md", "the item\n");
+    git(root, ["add", "-A"]);
+    git(root, ["commit", "-qm", "b here"]);
+    const [head, ledger, spec] = [git(root, ["rev-parse", "HEAD"]), ...[".specs-inferno/state.yaml", ".specs-inferno/intents/alpha/work-items/a-one.md"]
+      .map((file) => fs.readFileSync(path.join(root, file), "utf8"))];
+
+    const refused = integrate(fixture);
+
+    assert.equal(refused.code, 2, refused.out + refused.err);
+    assert.match(refused.err, new RegExp(`^ERROR \\[TREE_BUSY\\] the fold of ${git(root, ["rev-parse", "--short", "side"])} is open in this tree${unmerged ? ", unmerged in docs/b\\.md" : ""}, ` +
+      "so nothing was completed, and each check that passed keeps its proof: resolve it so both sides' goals survive, commit it, then run\\.cjs integrate --item a-one --detach --tree "));
+    assert.equal(git(root, ["rev-parse", "HEAD"]), head);
+    assert.equal(fs.readFileSync(path.join(root, ".specs-inferno/state.yaml"), "utf8"), ledger);
+    assert.equal(fs.readFileSync(path.join(root, ".specs-inferno/intents/alpha/work-items/a-one.md"), "utf8"), spec);
+
+    write(root, "docs/b.md", "both\n");
+    git(root, ["add", "docs/b.md"]);
+    git(root, ["commit", "-qm", "the fold, resolved"]);
+    const calls = asPrinted(fixture, refused.err, "integrate --item");
+    for (const call of calls) assert.equal(call.code, 0, call.out + call.err);
+    const landed = calls.pop();
+    assert.match(landed.out, /^GREEN \d+s node \S+beside\.cjs \(unchanged since /m, "its proof stood");
+    assert.deepEqual(committed(fixture), [".specs-inferno/intents/alpha/work-items/a-one.md", ".specs-inferno/state.yaml"]);
+  }
 });

@@ -97,6 +97,15 @@ test("a line on which a package manager repeats its command names no case", () =
   assertOneFinding(host(script(echo), [`The fleet loads, TC-1 and TC-2 ${SMOKE}`]), /which never walks TC-2: /);
 });
 
+test("an item a builder took is never asked about", () => {
+  const tree = host(never("TC-3"), [`The scan holds, TC-3 ${SMOKE}`]);
+  assertOneFinding(tree, /which never walks TC-3: /);
+  write(tree.root, ".specs-inferno/intents/gift-cards/reviews/card-store.yaml", "item: card-store\nverdict: fix\n");
+  const result = lint(tree);
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.equal(calls(tree).length, 1, "the one run before a builder took it");
+});
+
 test("a completed item is never asked about", () => {
   const tree = host(never("TC-3"), [`The fleet loads, TC-3 ${SMOKE}`]);
   const ledger = path.join(tree.root, ".specs-inferno/state.yaml");

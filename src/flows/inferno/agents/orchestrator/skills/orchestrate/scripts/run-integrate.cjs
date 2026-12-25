@@ -29,6 +29,7 @@ const { checkDoubles } = require('./check-doubles.cjs');
 const cases = require('./run-cases.cjs');
 const { owedReviews } = require('./run-review.cjs');
 const { refuseUnproven } = require('./run-prove-owed.cjs');
+const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { namingWayOn } = require('./run-fold-hand.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { landingSince, sinceCommit } = require('./run-since.cjs');
@@ -80,9 +81,10 @@ function commitLedger(tree, written, message) {
  * Mark every item of this landing completed, each carrying the sha the checks ran on. The
  * proof is what `state-transition.cjs complete-item` refuses to be marked without. The tree
  * goes along and the host config comes from the caller record, so a refusal the writer raises
- * prints integrate's own calls.
+ * prints integrate's own calls. A merge another call left open meanwhile is refused before the first write.
  */
 function completeItems(tree, ids, options) {
+  refuseOpenFold(tree, integrateAgainCall(tree, ids, options.since), 'nothing was completed, and each check that passed keeps its proof');
   const ledger = lib.readLedger(tree);
   const proof = lib.git(tree, ['rev-parse', '--short', 'HEAD']);
   const intentIds = new Set();

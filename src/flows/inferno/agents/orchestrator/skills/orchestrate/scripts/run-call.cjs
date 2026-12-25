@@ -75,6 +75,9 @@ const gateSupersedeCall = (tree) => runCall('gate', tree, null, ['--detach', '--
 /** Start the gate again on the code a finalize command was red on, with the red's cause and its signer. */
 const gateCauseCall = (tree) => runCall('gate', tree, null, ['--detach', '--cause', '"<why>"', '--by', '<who>']);
 
+/** Walk the lane `lane` again as a job of its own, which the gate's wait waits on. */
+const gateLaneCall = (tree, lane) => runCall('gate', tree, null, ['--detach', '--lane', lane]);
+
 /** Start the gate's checks early, beside the scan and the intent review. */
 const gateEarlyCall = (tree) => runCall('gate', tree, null, ['--detach', '--early']);
 
@@ -200,9 +203,9 @@ function chainDispatchCall(tree, intent, ids, builder = true) {
     flag('config', called.config);
 }
 
-/** The dispatch-log of item `id` for the builder `agent` of `tier`, for a site that knows them; of the intent the site names, as above. */
+/** The dispatch-log of item `id`, or of the chain a list of ids is, for the builder `agent` of `tier`, for a site that knows them; of the intent the site names, as above. */
 const itemDispatchCall = (tree, intent, id, tier, agent) =>
-  `${RUNNER} dispatch-log ${intent} --item ${id} --tier ${tier} --agent ${agent} --tree ${tree}${flag('config', called.config)}`;
+  `${RUNNER} dispatch-log ${intent} ${landNames([].concat(id)).join(' ')} --tier ${tier} --agent ${agent} --tree ${tree}${flag('config', called.config)}`;
 
 /** The real-app check over a review's range, read from the item's own paths when one is named. */
 const realAppCall = (tree, range, id = null) => runCall('real-app', tree, null, ['--range', range, ...(id ? ['--item', id] : [])]);
@@ -258,6 +261,7 @@ module.exports = {
   gateCauseCall,
   gateEarlyCall,
   gateEarlyCauseCall,
+  gateLaneCall,
   grantCall,
   haltNotesCall,
   integrateCauseCall,

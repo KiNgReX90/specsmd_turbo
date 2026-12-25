@@ -8,6 +8,9 @@ const path = require('node:path');
 
 const { git, repo, run, write } = require('./review-fixture.cjs');
 const { READER_WORDS } = require('./run-scan-slices.cjs');
+const rounds = require('./run-scan-rounds.cjs');
+const { planDir, repoMark } = require('./run-state-dir.cjs');
+const { writeFile } = require('./test-write.cjs');
 
 const PLAN = '.specs-inferno/intents/beta';
 const RUN_BRANCH = 'inferno-intent/beta-20260101T120000Z';
@@ -46,6 +49,57 @@ test('a plan repaired in its intent\'s tree gets its fix round there, over the e
   assert.match(text, /^- earlier r1-1 gap src\/a\.ts:1: nobody owns the producer/m);
   assert.match(text, /^- changed work-items\/b-one\.md: read only the hunks of diff -u /m);
   assert.doesNotMatch(text, /b-two\.md: read/);
+});
+
+/** Another repository checked out under the same folder name on the same cache, with an intent of the same name. */
+function namesake(fixture) {
+  const other = repo({ files: {
+    '.claude/agents/specsmd-inferno-scanner.md': '---\nname: specsmd-inferno-scanner\n---\n',
+    [`${PLAN}/brief.md`]: 'another plan', [`${PLAN}/work-items/b-one.md`]: item('b-one', 5),
+  } });
+  assert.equal(path.basename(other.root), path.basename(fixture.root));
+  return { ...other, cache: fixture.cache };
+}
+const recordOf = (fixture) => path.join(fixture.cache, 'specsmd-inferno', path.basename(fixture.root), '.plans', 'beta', 'plan-rounds.json');
+
+test('the rounds of another repository that shares the cache folder are none of this plan, and its pass takes the folder', () => {
+  const { fixture, tree } = repairedInItsTree();
+  const other = namesake(fixture);
+  const pass = run(other, ['scan', '--plan', 'beta', '--tree', other.root]);
+  assert.match(pass.out, /cross-check of beta: the pass over its whole plan, 1 cross-checker/);
+  assert.equal(fs.existsSync(recordOf(fixture)), false);
+  const [brief] = briefs(pass.out);
+  answer(brief, '\n  - file: src/a.ts\n    line: 1\n    kind: gap\n    claim: another gap\n    proof: "rg -n x src"');
+  assert.equal(run(other, ['scan', '--collect', '--plan', 'beta', '--tree', other.root]).code, 2);
+  assert.match(run(other, ['scan', '--plan', 'beta', '--tree', other.root]).out, /fix round 1 of 2/);
+  assert.equal(JSON.parse(fs.readFileSync(recordOf(fixture), 'utf8')).repo, repoMark(other.root));
+  assert.match(run(fixture, ['scan', '--plan', 'beta', '--tree', tree]).out, /the pass over its whole plan/);
+});
+
+test('a record of another repository outlives this one\'s clean collect and its ship, and one that names none counts', () => {
+  const { fixture, tree } = repairedInItsTree();
+  const other = namesake(fixture);
+  const held = fs.readFileSync(recordOf(fixture), 'utf8');
+  const cache = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = fixture.cache;
+  try {
+    const dir = planDir(other.root, 'beta');
+    rounds.clearRounds(other.root, dir);
+    rounds.clearPlan(other.root, 'beta', { intents: [] });
+    assert.equal(fs.readFileSync(recordOf(fixture), 'utf8'), held);
+    assert.deepEqual(rounds.readRounds(other.root, dir, 'beta'), []);
+    assert.equal(rounds.readRounds(tree, dir, 'beta').length, 1);
+    const { repo: mark, ...unmarked } = JSON.parse(held);
+    assert.ok(mark);
+    writeFile(recordOf(fixture), JSON.stringify(unmarked));
+    assert.equal(rounds.readRounds(other.root, dir, 'beta').length, 1);
+    writeFile(recordOf(fixture), held);
+    rounds.clearPlan(fixture.root, 'beta', { intents: [] });
+    assert.equal(fs.existsSync(path.dirname(recordOf(fixture))), false);
+  } finally {
+    if (cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = cache;
+  }
 });
 
 test('all there is of a plan stands under one folder of its intent, and the slice check of an item stays with its tree\'s branch', () => {

@@ -45,6 +45,8 @@ function plan({ first = {}, ...options } = {}) {
   return { fixture, tree, at, send, sent, accept, line, payload };
 }
 
+/** The end of a dispatched line: the way out of a dispatch whose builder is gone, for `items` and the tier it had. */
+const sendAgain = (h, items) => `; when no builder runs on it, send it again: run.cjs dispatch-log alpha ${items} --agent builder --tree ${h.tree}`;
 const commit = (h, message) => git(h.tree, ['commit', '-qam', message]);
 /** The intent's dispatch log as one line, as another call or another run left it. */
 const logLine = (h, item, tier, agent, id) => write(h.fixture.cache, 'specsmd-inferno/app/dispatch/alpha.log',
@@ -60,7 +62,7 @@ test('an item prints its stage from its dispatch to its integrate, and the item 
   };
   refusedOverOne('nobody took it');
   const id = h.sent('a-one');
-  assert.equal(h.line('a-one'), `dispatched a-one: its dispatch ${id} is not accepted`);
+  assert.equal(h.line('a-one'), `dispatched a-one: its dispatch ${id} is not accepted${sendAgain(h, '--item a-one --tier strong')}`);
   refusedOverOne('dispatched');
   write(h.tree, 'src/a.ts', 'export const a = 2;\n');
   h.accept(id, 'src/a.ts');
@@ -83,6 +85,26 @@ test('an item prints its stage from its dispatch to its integrate, and the item 
   assert.equal(landed.code, 0, shown(landed));
   assert.match(h.line('a-two'), /^ready a-two medium docs-only /);
   assert.equal(h.send('a-two').code, 0, 'its dependency is integrated');
+});
+
+test('the call a dispatched line prints sends its item, or the whole chain, to its own builder again', () => {
+  const chained = { first: { 'c-one': 'docs/three.md', 'c-two': 'docs/four.md' } };
+  for (const recorded of [true, false]) {
+    const h = plan(chained);
+    h.sent('c-one,c-two');
+    if (!recorded) {
+      const folder = path.join(h.fixture.cache, 'specsmd-inferno/app/dispatch');
+      for (const name of fs.readdirSync(folder)) if (!name.endsWith('.log')) fs.rmSync(path.join(folder, name), { recursive: true });
+    }
+    const line = h.line('c-two');
+    assert.match(line, recorded ? / is not accepted; / : / this tree holds no record of it; /);
+    assert.ok(line.endsWith(sendAgain(h, '--items c-one,c-two --tier strong')), line);
+    write(h.tree, 'docs/three.md', 'half done\n');
+    const again = run(h.fixture, line.split('send it again: run.cjs ')[1].split(' '));
+    assert.equal(again.code, 0, shown(again));
+    const id = /^dispatch (\S+)$/m.exec(again.out)[1];
+    assert.match(h.line('c-one'), new RegExp(`^dispatched c-one: its dispatch ${id} is not accepted; `));
+  }
 });
 
 test('a dependency marked completed with no integration proof still holds the item that waits on it', () => {
@@ -234,7 +256,7 @@ test('two chains already dispatched are joined as before, and one a builder neve
 test('a builder line with no record in this tree prints dispatched, and a dispatch no builder took starts nothing', () => {
   const h = plan();
   logLine(h, 'a-one', 'cheap', 'builder', 'd-1');
-  assert.equal(h.line('a-one'), 'dispatched a-one: its dispatch d-1 is not accepted, and this tree holds no record of it');
+  assert.equal(h.line('a-one'), `dispatched a-one: its dispatch d-1 is not accepted, and this tree holds no record of it${sendAgain(h, '--item a-one --tier cheap')}`);
   logLine(h, 'a-one', 'none', 'orchestrator', 'd-2');
   assert.match(h.line('a-one'), /^ready a-one /);
 });
@@ -274,7 +296,7 @@ test('a dispatch of another intent\'s item of the same name says nothing of this
   logLine(h, 'a-one', 'cheap', 'builder', 'd-1');
   const other = h.at('dispatch-log', 'beta', '--item', 'a-one', '--tier', 'cheap', '--agent', 'builder');
   assert.equal(other.code, 0, shown(other));
-  assert.match(h.line('a-one'), /^dispatched a-one: its dispatch d-1 is not accepted, and this tree holds no record of it$/);
+  assert.match(h.line('a-one'), /^dispatched a-one: its dispatch d-1 is not accepted, and this tree holds no record of it; /);
 });
 
 test('a file the dispatch was granted beyond the item counts as the item\'s own', () => {

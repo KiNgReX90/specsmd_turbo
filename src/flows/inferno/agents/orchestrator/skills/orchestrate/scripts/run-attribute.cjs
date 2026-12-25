@@ -12,6 +12,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
+const { readLines } = require('./run-dispatch-log.cjs');
 const { foldReader, foldedAlone } = require('./run-fold.cjs');
 const { resolvedByHand } = require('./run-fold-hand.cjs');
 const { grantedPaths, inherited } = require('./run-grant.cjs');
@@ -161,11 +162,7 @@ function peerRecords(tree, peers) {
  * records wrote: its six fields end before the seventh, the dispatch id, this runner adds.
  */
 function loggedDispatches(tree, intent, item) {
-  const log = path.join(lib.cacheDir(tree), 'dispatch', `${intent}.log`);
-  if (!fs.existsSync(log)) return [];
-  return fs.readFileSync(log, 'utf8').split('\n').map((line) => line.split('\t'))
-    .filter((fields) => fields[1] === intent && fields[2] === item)
-    .map((fields) => fields[6] || null);
+  return readLines(tree, intent).filter((fields) => fields[1] === intent && fields[2] === item).map((fields) => fields[6] || null);
 }
 
 function editableOf(tree, intent, ids) {

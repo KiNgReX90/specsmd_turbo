@@ -41,18 +41,6 @@ test('a running lane exits 4 before an unbounded instrument red exits 3', (t) =>
   assert.equal(done.code, 3, done.out + done.err);
 });
 
-test('a lane process that died without a result is red', (t) => {
-  const f = fixture(t, config({ windows: 'wait' }));
-  touch(f);
-  passed(run(f, 'gate', '--detach'));
-  const job = JSON.parse(fs.readFileSync(path.join(cacheOf(f), 'lane-windows-job.json'), 'utf8'));
-  process.kill(job.pid, 'SIGKILL');
-  writeFile(f.release, '');
-  const result = run(f, 'gate', '--wait', '--minutes', '0.5');
-  assert.equal(result.code, 2, result.out + result.err);
-  assert.match(result.out, new RegExp(`lane windows process ${job.pid} ended without a result`));
-});
-
 test('a lane whose scope changed while it ran is red and mints no proof', (t) => {
   const f = fixture(t, config({ smoke: 'movewait' }));
   touch(f);

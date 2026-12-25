@@ -233,6 +233,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
     gateCauseCall: [[["/w"], `run.cjs gate --detach --cause "<why>" --by <who> --tree /w${tail}`]],
     gateEarlyCall: [[["/w"], `run.cjs gate --detach --early --tree /w${tail}`]],
     gateEarlyCauseCall: [[["/w"], `run.cjs gate --detach --early --cause "<why>" --by <who> --tree /w${tail}`]],
+    gateLaneCall: [[["/w", "smoke"], `run.cjs gate --detach --lane smoke --tree /w${tail}`]],
     slotCall: [
       [["/w", "take", "driver"], `node ${calls.RUNNER_PATH} slot --take --holder driver --tree /w${tail}`],
       [["/w", "release", "driver"], `node ${calls.RUNNER_PATH} slot --release --holder driver --tree /w${tail}`],
@@ -328,6 +329,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
     ],
     itemDispatchCall: [
       [["/w", "beta", "b-one", "strong", "deep"], `run.cjs dispatch-log beta --item b-one --tier strong --agent deep --tree /w --config ${CODEX}`],
+      [["/w", "beta", ["b-one", "b-two"], "strong", "deep"], `run.cjs dispatch-log beta --items b-one,b-two --tier strong --agent deep --tree /w --config ${CODEX}`],
     ],
     shellPath: [
       [["src/a.ts"], "src/a.ts"],

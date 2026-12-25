@@ -53,7 +53,7 @@ function refuseDirty(tree) {
   const dirty = lib.dirtyPaths(tree);
   if (dirty.length > 0) {
     throw new RunError(afterRecovery(restored,
-      `refusing to verify a dirty tree: ${nameDirt(tree, dirty, '. Commit or discard first.')}`),
+      `refusing to verify a dirty tree: ${nameDirt(tree, dirty, '. Commit or discard first, or wait until the work that writes them is committed.')}`),
     'DIRTY');
   }
   return restored;
@@ -247,7 +247,9 @@ function verify(tree, options, { config, commands, shown, folded }) {
 // call is orphaned the moment a headless run ends its turn (2026-09-03: the orchestrator
 // wrote "I'll continue when it exits" and the process exited with it, gate and all). So the
 // gate runs as its own detached process and the orchestrator blocks on it in slices that fit
-// the cap: `--wait` exits 0 green, 2 red, 4 still running, and 4 means call it again.
+// the cap: `--wait` exits 0 green, 2 red, 4 still running, and 4 means call it again. A gate or a lane
+// whose process died without a result, as in a reboot, is no red of the branch: 5, start it again. One
+// that refused says so in its log and is 2.
 //
 // With `verification.merge_slot` on, a gate folds and starts only at the head of the merge
 // slot (run-slot.cjs), so an intent behind another folds a base that no longer moves under it.
@@ -332,8 +334,9 @@ function finished(job) {
     if (Array.isArray(result.no_verdict)) return { exit: NO_VERDICT, payload: result, out: [...out, gateNoVerdict(home, result)] };
     return { exit: result.ok ? 0 : 2, payload: result, out };
   }
+  // A refusal is the step's own answer. A process that just died gave none, and the wait ends on the call that starts it again (run-lanes.cjs).
   return {
-    exit: 2,
+    exit: jobs.refused(job.log) ? 2 : NO_VERDICT,
     payload: { ok: false, tree: home, branch: job.branch, results: [], died: true },
     out: [`gate process ${job.pid} ended without a result -> ${job.log}`, ...lib.tail(job.log, 5)],
   };
