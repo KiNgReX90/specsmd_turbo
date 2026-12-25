@@ -35,9 +35,10 @@ const proven = (m, item) => {
   return result.data;
 };
 
-/** Item a, granted g.cjs, dispatched on the uncommitted edit of b, both accepted and landed. */
+/** Item a, granted g.cjs, dispatched on the uncommitted edit of b, both accepted and each landed on its own, past the commit `from`. */
 function reviewed(t) {
   const f = first(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  const from = f.git('rev-parse', 'HEAD');
   const b = f.start('--item', 'b');
   f.write('b.cjs', two(2));
   const a = f.start('--item', 'a');
@@ -46,8 +47,11 @@ function reviewed(t) {
   f.write('g.cjs', 'granted\n');
   f.accepted(a, ['a.cjs', 'g.cjs']);
   f.accepted(b, ['b.cjs']);
-  f.land('a.cjs', 'g.cjs', 'b.cjs');
-  return { f, a, b };
+  for (const [item, ...files] of [['a', 'a.cjs', 'g.cjs'], ['b', 'b.cjs']]) {
+    f.git('add', ...files);
+    f.git('commit', '-qm', 'an item landed', '-m', `Item: ${item}`);
+  }
+  return { f, a, b, from };
 }
 
 test('a reviewed item with a grant verifies on the second machine', (t) => {
@@ -76,9 +80,11 @@ test('a reviewed item with a grant verifies on the second machine', (t) => {
 });
 
 test('a clone that checks out CRLF takes the same carry', (t) => {
-  const { f } = reviewed(t);
+  const { f, from } = reviewed(t);
   const m = second(t, f, ['core.autocrlf=true']);
   assert.match(fs.readFileSync(path.join(m.root, 'other.cjs'), 'utf8'), /\r\n/);
+  const without = m.verify('a', '--since', from);
+  assert.deepEqual([without.code, without.data.outside], [2, ['g.cjs']], 'the grant did not come with the branch');
   const { file, digest } = carriedOut(f);
   const taken = m.take(file, digest);
   assert.equal(taken.code, 0, taken.out);
@@ -93,6 +99,11 @@ test('a clone that checks out CRLF takes the same carry', (t) => {
   assert.equal(plain.code, 2, plain.out);
   assert.match(plain.out, /accepted dispatch bytes changed at a\.cjs/);
   assert.doesNotMatch(plain.out, /other\.cjs/);
+  // The commit before the dispatch, named by hand, proves the item: the carried grant answers for g.cjs, and b's commit for b.cjs.
+  const named = m.verify('a', '--since', from);
+  assert.equal(named.code, 0, named.out);
+  assert.deepEqual(named.data.outside, []);
+  assert.deepEqual(named.data.explained, { granted: ['g.cjs'], siblings: [{ commit: f.git('rev-parse', 'HEAD'), items: ['b'], paths: ['b.cjs'] }], folded: [] });
 });
 
 test('a carry altered on the way is refused', (t) => {
