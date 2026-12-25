@@ -16,8 +16,10 @@
  * so it asks for the range its reviewer read under `read`, a first review's too, and the record stamps
  * the end of the print each lens names. For a lens that names none it is the first one printed since
  * the last record, and of two lenses' prints the older end counts: that costs at most one delta too
- * many and never hides a correction. With no range noted, as for a dispatch the released flow printed
- * or a cache someone removed, the record stamps HEAD as it always did.
+ * many and never hides a correction. For a lens with no range noted, as when the session wrote its
+ * brief itself, another machine printed it or someone removed the cache, the file is all there is to
+ * go by, so the end its `read` line names counts beside the others (`namedEnds`). With no range noted
+ * and no such line the record stamps HEAD as it always did.
  *
  * The files hash is taken at that same commit, so whether the review holds is decided on the bytes
  * its reviewer read (itemReviewCurrent in run-review-hash.cjs, the step, the settle and the landing).
@@ -114,7 +116,9 @@ function holdStandards(tree, file, print) {
  * The ranges the files the record signs were written from (`files`, the contract file at
  * `context.rel`), each file's `read` line held to those of its lens and the quality file to the
  * rule files its dispatch named, in the order the dispatches printed them. With no range noted for
- * one of the lenses, every range noted since the last record.
+ * one of the lenses the first range noted since the last record and the ends the files name count
+ * together, as the one range that ends at the newest commit all of them hold: the older of two on one
+ * line. A lens that names nothing moves no end, and without any end there is no range.
  */
 function heldRanges(tree, context, files) {
   const { intent, item, rel } = context;
@@ -124,7 +128,26 @@ function heldRanges(tree, context, files) {
     if (file !== rel) holdStandards(tree, file, print);
     return print;
   });
-  return read.every(Boolean) ? ranges.filter((one) => read.includes(one)) : ranges;
+  if (read.every(Boolean)) return ranges.filter((one) => read.includes(one));
+  const end = heldByAll(tree, [...ranges.slice(0, 1).map(endOf), ...namedEnds(tree, files)]);
+  return end ? [{ range: `${end}..${end}` }] : ranges;
+}
+
+const endOf = ({ range }) => range.split('..')[1];
+
+/** The newest commit every one of `revs` holds, or null when there are none, they share none, or git reads one of them as no commit. */
+const heldByAll = (tree, revs) => lib.git(tree, ['merge-base', '--octopus', ...revs], { tolerate: true });
+
+/**
+ * The ends the `read` lines of `files` name, each a commit that shares a history with HEAD. One an amend
+ * or a rebase took out of HEAD's history counts, and `stampOf` stamps it as it does a printed one. What
+ * stands before the dots moves no stamp, so a start this clone lacks takes nothing from the end; a line
+ * that is no range of commit ids names none.
+ */
+function namedEnds(tree, files) {
+  return files.map((file) => /^[0-9a-f]+\.\.([0-9a-f]+)$/.exec(readDoc(tree, file)[READ_KEY]))
+    .filter((match) => match && heldByAll(tree, [match[1], 'HEAD']))
+    .map((match) => match[1]);
 }
 
 /**
@@ -133,7 +156,7 @@ function heldRanges(tree, context, files) {
  * HEAD hold, which is the commit read itself unless history was rewritten since.
  */
 function stampOf(tree, ranges, files) {
-  const read = ranges.length > 0 ? ranges[0].range.split('..')[1] : lib.git(tree, ['rev-parse', 'HEAD']);
+  const read = ranges.length > 0 ? endOf(ranges[0]) : lib.git(tree, ['rev-parse', 'HEAD']);
   return { read, commit: lib.git(tree, ['merge-base', read, 'HEAD']), hash: filesHash(tree, files, read) };
 }
 
