@@ -6,11 +6,13 @@
  * A review is recorded under the hash of every file it lists, whole, the rule the released flow
  * recorded by, so a review on record reads the same after an upgrade. While that hash holds, the
  * review is current. When it does not, the review stays current only when every commit since
- * the review commit that changed a listed file did so in one of two ways:
+ * the review commit that changed a listed file did so in one of three ways:
  * - a fold of the base or of a landing (run-landing.cjs), whose merge holds that file exactly as the
  *   clean merge of both sides, so every hunk it changed came from there and none from a resolution;
  * - a change to a case registry (config `cases.files`) confined to case blocks a sibling item of
- *   the intent names in its spec and this item does not, or to blocks a fold brought in.
+ *   the intent names in its spec and this item does not, or to blocks a fold brought in;
+ * - a commit of items that depend on this one, on a file of theirs that is none of this one's
+ *   (run-review-dependents.cjs): their builders go out while this review stands.
  * Every other change re-owes the review: the branch's own change to a listed file, a fold that
  * conflicted in it, a change to a case block the item's spec names, and a change to a registry
  * block or line no item names, since the item itself may have made it: a builder edits a case its
@@ -32,6 +34,8 @@ const { casesConfig } = require('./run-cases.cjs');
 const { caseBlocks, namesId } = require('./run-cases-blocks.cjs');
 const { onLanding } = require('./run-landing.cjs');
 const { autoMerge } = require('./run-fold.cjs');
+const { itemFiles } = require('./run-review-span.cjs');
+const { dependentsWork } = require('./run-review-dependents.cjs');
 
 /** The largest text read from history. A larger registry reads as unreadable, which re-owes. */
 const MAX_TEXT = 64 * 1024 * 1024;
@@ -165,7 +169,7 @@ function foreign(scope, commit, parents, changed) {
     rest = changed.filter((file) => !held || !clean || merge.conflicted.has(file) || held.get(file) !== clean.get(file));
   }
   const base = fold ? lib.git(scope.tree, ['merge-base', parents[0], parents[1]], { tolerate: true }) : null;
-  return rest.every((file) => siblingCases(scope, commit, parents, base || null, file));
+  return rest.every((file) => siblingCases(scope, commit, parents, base || null, file) || scope.theirs(commit, parents, file));
 }
 
 /** Whether `file` is a case registry in which `commit` changed a sibling's case blocks alone (`registryForeign`). */
@@ -193,14 +197,15 @@ function registriesOf(config) {
   }
 }
 
-/** What the walk reads besides the commits: the registries, the base's refs, the intent and item. */
+/** What the walk reads besides the commits: the registries, the base's refs, the intent and item, and, for a review, the work of the items after it. */
 function scopeOf(tree, context) {
   const config = context.config || lib.readConfig(tree, context.configFile);
   // Required here, not at the top: run-intents loads run-frontier, which loads run-review and so this file.
   const { resolveBase } = require('./run-intents.cjs');
   const base = resolveBase(config, context.intent, tree);
   const lines = [base, `origin/${base}`].filter((ref) => commitOf(tree, ref));
-  return { tree, intent: context.intent, item: context.item, registries: registriesOf(config), lines };
+  const theirs = context.review ? dependentsWork(tree, { ...context, config }) : () => false;
+  return { tree, intent: context.intent, item: context.item, registries: registriesOf(config), lines, theirs };
 }
 
 /**
@@ -212,7 +217,28 @@ function standsSince(tree, context) {
   const { item, files } = context;
   const from = commitOf(tree, item.review_commit);
   if (!from || !isAncestor(tree, from, 'HEAD') || filesHashAt(tree, from, files) !== item.review_hash) return false;
-  return foreignSince(tree, context, from, files);
+  return foreignSince(tree, { ...context, review: true }, from, files);
+}
+
+/**
+ * Each commit on HEAD's first-parent line since `from` that changed one of `files`, oldest first, as `{ commit, parents, changed }`,
+ * and null in place of the rest once that line cannot be read, or starts elsewhere.
+ */
+function* changesSince(tree, from, files) {
+  const chain = lib.gitLines(tree, ['rev-list', '--first-parent', '--parents', `${from}..HEAD`]).map((row) => row.split(' '));
+  if (chain.length === 0 || chain[chain.length - 1][1] !== from) {
+    yield null;
+    return;
+  }
+  for (const [commit, ...parents] of chain.reverse()) {
+    const named = gitOut(tree, ['--literal-pathspecs', 'diff', '-z', '--name-only', '--no-renames', parents[0], commit, '--', ...files]);
+    if (named === null) {
+      yield null;
+      return;
+    }
+    const changed = named.split('\0').filter(Boolean);
+    if (changed.length > 0) yield { commit, parents, changed };
+  }
 }
 
 /**
@@ -222,18 +248,30 @@ function standsSince(tree, context) {
  * (run-prove-owed.cjs).
  */
 function foreignSince(tree, context, from, files) {
-  const chain = lib.gitLines(tree, ['rev-list', '--first-parent', '--parents', `${from}..HEAD`]).map((row) => row.split(' '));
-  if (chain.length === 0 || chain[chain.length - 1][1] !== from) return false;
   let scope = null;
-  for (const [commit, ...parents] of chain.reverse()) {
-    const named = gitOut(tree, ['--literal-pathspecs', 'diff', '-z', '--name-only', '--no-renames', parents[0], commit, '--', ...files]);
-    if (named === null) return false;
-    const changed = named.split('\0').filter(Boolean);
-    if (changed.length === 0) continue;
+  for (const change of changesSince(tree, from, files)) {
+    if (!change) return false;
     scope = scope || scopeOf(tree, context);
-    if (!foreign(scope, commit, parents, changed)) return false;
+    if (!foreign(scope, change.commit, change.parents, change.changed)) return false;
   }
   return true;
+}
+
+/**
+ * `files`, which changed since `ref`, without those only the items after this one changed, as their own work: such a change
+ * is no correction of this item's, and none its delta owes a reader. `context` is the review step's.
+ */
+function withoutDependents(tree, context, ref, files) {
+  const from = commitOf(tree, ref);
+  const others = files.filter((file) => !lib.ownedBy(file, itemFiles(context)));
+  if (!from || others.length === 0) return files;
+  const theirs = dependentsWork(tree, context);
+  const stay = new Set();
+  for (const change of changesSince(tree, from, others)) {
+    if (!change) return files;
+    change.changed.filter((file) => !theirs(change.commit, change.parents, file)).forEach((file) => stay.add(file));
+  }
+  return files.filter((file) => stay.has(file) || !others.includes(file));
 }
 
 /**
@@ -253,4 +291,4 @@ function itemReviewCurrent(tree, context) {
     itemReviewCurrent(tree, { ...context, files: files.filter((file) => !lib.inStandards(file)) });
 }
 
-module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent };
+module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent, withoutDependents };

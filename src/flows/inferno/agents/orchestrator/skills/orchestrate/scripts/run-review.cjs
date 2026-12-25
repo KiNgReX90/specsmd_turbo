@@ -33,7 +33,7 @@ const { integrateCall, itemRecordCall, itemReviewCall, realAppCall, recordStartC
 const { besideReview, besideVerdict } = require('./run-review-beside.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
 const { beforeReview, proveLines, recordRefusal, redPast, refuseWalking } = require('./run-prove-owed.cjs');
-const { filesHash } = require('./run-review-hash.cjs');
+const { filesHash, withoutDependents } = require('./run-review-hash.cjs');
 const { recordMutants } = require('./run-record-tree.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
 const { criteriaLines } = require('./run-criterion-says.cjs');
@@ -385,7 +385,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
   // A fix review is owed again by any commit on the item's own paths, a granted one too, not only on
   // the files it lists or its findings name: the usual answer to "this criterion has no test" is a new file.
   const listed = listedBy(current);
-  const since = (from) => changedSince(tree, context, from, listed);
+  const since = (from) => withoutDependents(tree, context, from, changedSince(tree, context, from, listed));
   const holds = Boolean(item.review) && binds(tree, context, current);
   const late = reviewLands(item.review) ? unreadFiles(tree, context, bound(item, current)) : [];
   const unread = holds && late.length > 0 ? unreadWhy(late, 'the last review') : null;
