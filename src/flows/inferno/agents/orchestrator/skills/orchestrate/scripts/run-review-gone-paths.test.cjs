@@ -263,18 +263,24 @@ test('each lens may list no file only when its own dispatch printed none: a cont
   assert.equal(recorded.code, 0, recorded.out + recorded.err);
 });
 
-test('a delta whose review commit is no longer in the history names gone every listed path the tree lacks', () => {
-  const h = host({ editable: ['src/a.ts', 'src/old/legacy.ts'], files: { 'src/old/legacy.ts': 'export const legacy = 1;\n' } });
-  assert.equal(firstRound(h, contractFix().replace('[src/a.ts]', '[src/a.ts, src/old/legacy.ts]'), qualityFix()).code, 2);
+test('a delta whose review commit is no longer in the history reads from where the item starts, and names gone every listed path the tree lacks', () => {
+  const h = host({
+    editable: ['src/a.ts', 'src/old/'], files: { 'src/old/legacy.ts': 'export const legacy = 1;\n' },
+    // The item writes one more, which the range that reads it whole starts without.
+    change: { 'src/a.ts': 'export const a = 2;\n', 'src/old/bridge.ts': 'export const bridge = 1;\n' },
+  });
+  const listed = ['src/a.ts', 'src/old/bridge.ts', 'src/old/legacy.ts'];
+  assert.equal(firstRound(h, contractFix().replace('[src/a.ts]', `[${listed.join(', ')}]`), qualityFix()).code, 2);
   const state = path.join(h.tree, '.specs-inferno/state.yaml');
   write(h.tree, '.specs-inferno/state.yaml', fs.readFileSync(state, 'utf8').replace(/review_commit: [0-9a-f]+/, `review_commit: ${'d'.repeat(40)}`));
   git(h.tree, ['commit', '-qam', 'a ledger whose review commit is not in this history']);
-  git(h.tree, ['rm', '-q', 'src/old/legacy.ts']);
-  git(h.tree, ['commit', '-qm', 'the fix drops the legacy module']);
+  git(h.tree, ['rm', '-q', 'src/old/legacy.ts', 'src/old/bridge.ts']);
+  git(h.tree, ['commit', '-qm', 'the fix drops the legacy module and its bridge']);
 
   const data = JSON.parse(h.review(['--json']).out);
-  assert.match(data.range, /^d{7,}\.\./);
-  assert.deepEqual([data.paths, data.gone], [['src/a.ts'], ['src/old/legacy.ts']]);
+  const at = (rev) => git(h.tree, ['rev-parse', '--short', rev]);
+  assert.equal(data.range, `${at(git(h.tree, ['merge-base', 'main', 'HEAD']))}..${at('HEAD')}`);
+  assert.deepEqual([data.paths, data.gone], [['src/a.ts'], ['src/old/bridge.ts', 'src/old/legacy.ts', 'src/old/']]);
 });
 
 test('the quality lens is sent no rule file that applies only to a path the range deleted', () => {
@@ -297,4 +303,20 @@ test('a deleted path whose name git would quote or read as pathspec magic is gon
   const fork = git(h.tree, ['merge-base', 'HEAD', 'main']);
 
   assert.deepEqual(splitGone(h.tree, fork, ['src/a.ts', 'src/café.ts', ':memo.ts']), { paths: ['src/a.ts'], gone: ['src/café.ts', ':memo.ts'] });
+});
+
+test('a path is gone by the range alone: one dropped before it starts is no deletion of it, and one an amend took out of the commit it starts at is', () => {
+  const h = host({ editable: ['src/'], files: { 'src/older.ts': 'export const older = 1;\n' } });
+  git(h.tree, ['rm', '-q', 'src/older.ts']);
+  git(h.tree, ['commit', '-qm', 'the older module goes']);
+  assert.deepEqual(splitGone(h.tree, 'HEAD', ['src/older.ts']), { paths: ['src/older.ts'], gone: [] });
+
+  write(h.tree, 'src/bridge.ts', 'export const bridge = 1;\n');
+  git(h.tree, ['add', '-A']);
+  git(h.tree, ['commit', '-qm', 'the bridge']);
+  const read = git(h.tree, ['rev-parse', 'HEAD']);
+  git(h.tree, ['rm', '-q', 'src/bridge.ts']);
+  write(h.tree, 'src/a.ts', 'export const a = 3;\n');
+  git(h.tree, ['commit', '-q', '--amend', '-am', 'no bridge']);
+  assert.deepEqual(splitGone(h.tree, read, ['src/a.ts', 'src/bridge.ts']), { paths: ['src/a.ts'], gone: ['src/bridge.ts'] });
 });

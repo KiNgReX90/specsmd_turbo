@@ -5,8 +5,9 @@
  * an item with a builder line or a review is never ready. It is
  *
  *   dispatched   its current dispatch is not accepted: its builder runs, or has to be sent again
- *                on a resume, by the dispatch-log the line prints. A builder line with no record in
- *                this tree's cache, as after a move, reads the same while no review of the item exists;
+ *                on a resume, by the dispatch-log the line prints, narrowed to the files it was
+ *                (`--owns`). One no builder takes prints its accept instead. A builder line with no record
+ *                in this tree's cache, as after a move, reads the same while no review of the item exists;
  *   built        its dispatch is accepted, and it owes its verify-item and commit, its review
  *                record or its integrate; or its review says fix, and the ladder's line names who
  *                takes it.
@@ -27,7 +28,7 @@ const { dispatchClaims } = require('./run-review-span.cjs');
 const { landsAfter } = require('./run-release.cjs');
 const { builderLines } = require('./run-manifest-paths.cjs');
 const { reviewLands } = require('./state-review.cjs');
-const { itemDispatchCall } = require('./run-call.cjs');
+const { acceptDispatchCall, itemDispatchCall } = require('./run-call.cjs');
 
 const VERIFY = 'verify-item and commit';
 const RECORD = 'review record';
@@ -60,9 +61,19 @@ function owes(tree, ledger, intentId, item, { config, configFile }) {
   return proof && proof.passed === true && proofAtHead(tree, intentId, item.id, config).state === 'current' ? RECORD : VERIFY;
 }
 
-/** The end of a dispatched line, the way out of a dispatch whose builder is gone: the dispatch-log of its items `ids`, for the builder the item's log line `last` names. */
-const sendAgain = (tree, intentId, ids, last) =>
-  `; when no builder runs on it, send it again: ${itemDispatchCall(tree, intentId, ids, last ? last[3] : '<tier>', last ? last[4] : '<agent>')}`;
+/** The end of a dispatched line, the way out of a dispatch whose builder is gone: the dispatch-log of its items `ids`, for the builder the item's log line `last` names and the files `owns` it was narrowed to. */
+const sendAgain = (tree, intentId, ids, last, owns = []) =>
+  `; when no builder runs on it, send it again: ${itemDispatchCall(tree, intentId, ids, last ? last[3] : '<tier>', last ? last[4] : '<agent>', owns)}`;
+
+/** The end of the dispatched line of the open `record`: its accept where no builder takes it, else the dispatch-log it was made with. */
+function wayOut(tree, intentId, record, last) {
+  if (record.tier === 'none') {
+    return `; accept it, with the files the step that asked for it names or with none: ${acceptDispatchCall(tree, record.dispatchId, '[]')}`;
+  }
+  // `withheld`, empty or not, tells a narrowed record from a whole one (run-grant.cjs).
+  const { editable, withheld } = record.assignment.ownership;
+  return sendAgain(tree, intentId, itemsOf(record), last, withheld ? editable : []);
+}
 
 /**
  * The stage of one started item: `state`, the `lines` frontier prints, and its `detail` for --json, the `dispatch_id` or what it `owes`.
@@ -72,7 +83,7 @@ function stageOf(tree, ledger, intentId, item, { inGit, records, lines, ...host 
   const record = records.find((entry) => itemsOf(entry).includes(item.id));
   const [last] = lines.filter((fields) => fields[2] === item.id).slice(-1);
   if (record && record.phase !== 'accepted') {
-    const way = sendAgain(tree, intentId, itemsOf(record), last);
+    const way = wayOut(tree, intentId, record, last);
     return { state: 'dispatched', detail: { dispatch_id: record.dispatchId }, lines: [`dispatched ${item.id}: its dispatch ${record.dispatchId} is not accepted${way}`] };
   }
   if (item.review === 'fix') return { state: 'built', detail: { owes: 'correction' }, lines: nextLines(tree, intentId, item, host.config) };

@@ -10,7 +10,8 @@
  * intent changed. The gate checks it after its fold, so it never proves a tree the reviewer did
  * not read, and green checks it before every merge, which is the one call both hosts and a hand
  * merge make. A fix review is owed again too once a file one of its findings names changed
- * (`fixedFiles`), a spec or the brief as well, which neither hash holds.
+ * (`fixedWhy`), a spec or the brief as well, which neither hash holds, and in a clone that does not hold
+ * the commit it read, where nothing tells whether one did.
  */
 
 const fs = require('fs');
@@ -30,6 +31,7 @@ const { caseWords } = require('./run-case-words.cjs');
 const { baseRefs, foldBound, isLedger, ownFiles } = require('./run-intent-fold.cjs');
 const { reviewPath, sentBack } = require('./run-review-file.cjs');
 const { listedIn, previousReview } = require('./run-review-delta.cjs');
+const { lostCommit } = require('./run-review-span.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { evidenceExists, openAfterShip } = require('./run-after-ship.cjs');
 const { walkProblem } = require('./run-criterion-proofs.cjs');
@@ -178,20 +180,24 @@ const baseHolds = (tree, config, review) => !review.base_commit || baseRefs(tree
 const changedLine = (review) => `the code changed since the review read it at ${(review.commit || 'an unknown commit').slice(0, 7)}`;
 
 /**
- * The files the findings of the review `rel` name that changed since the commit it read, wherever they
- * sit: the commit that fixes a spec or the brief alone moves no hash of the review, and the clean
- * verdict after it has to read that commit. The review file itself is none, since its record changed it.
+ * Why the fix review `rel` is owed though its hashes hold: the files its findings name that changed since the
+ * commit it read, wherever they sit, or null when none did. The commit that fixes a spec or the brief alone moves
+ * no hash of the review, and the clean verdict after it has to read that commit. The review file itself is none,
+ * since its record changed it.
  */
-function fixedFiles(tree, rel, review) {
+function fixedWhy(tree, rel, review) {
   const named = listedIn([{ findings: review.findings }]).filter((file) => file !== rel.split(path.sep).join('/'));
-  if (named.length === 0 || !review.commit) return [];
-  return lib.gitLines(tree, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', `${review.commit}..HEAD`, '--', ...named], { tolerate: true });
+  if (named.length === 0 || !review.commit) return null;
+  const lost = lostCommit(tree, review.commit);
+  if (lost) return lost;
+  const fixed = lib.gitLines(tree, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', `${review.commit}..HEAD`, '--', ...named], { tolerate: true });
+  return fixed.length > 0 ? `${fixed.join(', ')}, which a finding names, changed since the review read it at ${review.commit.slice(0, 7)}` : null;
 }
 
 /**
  * The review as it holds for the tree: `owed` lists every reason it does not, empty when a
- * recorded review reads clean for the current content, and `fixed` the files of fixedFiles for a fix
- * review whose hashes hold. A recorded file the review refuses now is
+ * recorded review reads clean for the current content, and `fixed` says why a fix review whose hashes
+ * hold is one of them, or null (fixedWhy). A recorded file the review refuses now is
  * `refused`: it goes back to its reviewer, and the record call is what runs next, never the call
  * that read it. A clean review whose only refusal is a criterion that owes a proof, on a tree
  * that moved since its record, as a fold that rewrote a mutated line or a pinned copy leaves it,
@@ -227,15 +233,14 @@ function intentReviewState(tree, config, intentId) {
     }
     return { rel, review: null, refused: Boolean(error.refused), owed: [...owed, sentBack(error, intentRecordCall(tree))] };
   }
-  let fixed = [];
+  let fixed = null;
   if (!reviewCurrent(tree, config, review)) {
     owed.push(treeCurrent(tree, config, review)
       ? `a Case-words line came after the commit the review read, ${(review.commit || 'an unknown commit').slice(0, 7)}`
       : changedLine(review));
   } else if (review.verdict !== 'clean') {
-    fixed = fixedFiles(tree, rel, review);
-    if (fixed.length > 0) owed.push(`${fixed.join(', ')}, which a finding names, changed since the review read it at ${review.commit.slice(0, 7)}`);
-    else owed.push(proofOwed(tree, intentId, review, config) || 'the review says fix and its findings are not fixed');
+    fixed = fixedWhy(tree, rel, review);
+    owed.push(fixed || proofOwed(tree, intentId, review, config) || 'the review says fix and its findings are not fixed');
   }
   return { rel, review, owed, fixed };
 }

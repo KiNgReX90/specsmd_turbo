@@ -121,6 +121,19 @@ function changedSince(tree, context, from, listed, to = 'HEAD') {
     .filter((file) => (inLedger(file) ? listed.includes(file) && planFile(context.rel, file) : lib.ownedBy(file, owned) || listed.includes(file)));
 }
 
+/**
+ * Why the review on record, of an item or of the intent, is owed whatever its hash says: this clone does not
+ * hold `commit`, the one it read, as in a fresh clone of a branch rewritten since. Every walk from there reads
+ * as nothing changed, so a later change no hash of that review holds would pass unread. Null while the clone holds it.
+ */
+function lostCommit(tree, commit) {
+  if (!commit || lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null) return null;
+  return `this clone does not hold ${commit.slice(0, 7)}, the commit its last review read, so nothing tells what changed since`;
+}
+
+/** Where the range of a review of what changed since `commit` starts: there, or at `start()`, where the whole of the work does, in a clone that does not hold it. */
+const heldFrom = (tree, commit, start) => (commit && !lostCommit(tree, commit) ? commit : start());
+
 /** The most paths a range line lists itself. */
 const LISTED_PATHS = 40;
 
@@ -155,28 +168,27 @@ function rangeLines(tree, context, which, range, read, gone) {
   return { file, lines: [`  range ${range} paths ${read.length}, one per line in the paths-file below`, `  paths-file ${file}`] };
 }
 
-/** The paths of `files`, a folder among them, that the commit `rev` holds, or null when it is not in this history. */
+/** The paths of `files`, a folder among them, that the commit `rev` holds. */
 function heldAt(tree, rev, files) {
   if (files.length === 0) return [];
-  const out = lib.git(tree, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', rev, '--', ...files], { tolerate: true });
-  if (out === null) return null;
-  const held = out.split('\0');
+  const held = lib.git(tree, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', rev, '--', ...files]).split('\0');
   return files.filter((file) => held.some((entry) => `${entry}/`.startsWith(file.endsWith('/') ? file : `${file}/`)));
 }
 
 /**
  * The paths a dispatch reads, split: those the range deleted are `gone`, the rest are `paths`. A
- * path is gone when HEAD does not hold it and the range's start `from` did: the reviewer reads HEAD in a
- * copy of its own, whatever another item's builder has moved away here since. So a path deleted and put
- * back stands, and an owned path the item never wrote, which the
- * owned entries of a first review without a proof can name, is no deletion and stays read. A
- * start no longer in this history, as a delta's review commit can be, holds nothing to ask: every
- * path the tree lacks is gone, which only a delta reads.
+ * path is gone when HEAD does not hold it and the range's start `from` did, or a commit of the range
+ * deleted it, as one the item wrote and dropped again: the reviewer reads HEAD in a copy of its own,
+ * whatever another item's builder has moved away here since. So a path deleted and put back stands,
+ * and an owned path the item never wrote, which the owned entries of a first review without a proof
+ * can name, is no deletion and stays read.
  */
 function splitGone(tree, from, read) {
   const now = heldAt(tree, 'HEAD', read);
   const missing = read.filter((file) => !now.includes(file));
-  const gone = heldAt(tree, from, missing) || missing;
+  const before = heldAt(tree, from, missing);
+  const dropped = (file) => lib.git(tree, ['--literal-pathspecs', 'log', '-1', '--format=%h', '--no-renames', '--diff-filter=D', `${from}..HEAD`, '--', file]) !== '';
+  const gone = missing.filter((file) => before.includes(file) || dropped(file));
   return { paths: read.filter((file) => !gone.includes(file)), gone };
 }
 
@@ -194,5 +206,7 @@ function goneLine(gone) {
 module.exports = {
   changedSince, dispatchClaims, goneLine, heldAt, itemFiles, rangeLines, readsNone, splitGone,
   attemptsBehind,
+  heldFrom,
+  lostCommit,
   specOwned,
 };

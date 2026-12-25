@@ -89,7 +89,8 @@ function closedInTree(tree, intentId) {
 
 /** Merge `ref` into the tree: null once it is in, else the files in conflict and what git said, whole, since the files it names follow its first line. */
 function foldInto(tree, ref) {
-  const run = spawnSync('git', ['merge', '--no-edit', ref], { cwd: tree, encoding: 'utf8' });
+  // Git prints every file it merged, or could not, before it closes the merge: cut off there, it leaves a finished merge open.
+  const run = spawnSync('git', ['merge', '--no-edit', ref], { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (run.status === 0) return null;
   const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
   return { ref, conflicts, said: (run.stderr || run.stdout || String(run.error || '')).trim().split('\n') };

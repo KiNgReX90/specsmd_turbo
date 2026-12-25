@@ -107,6 +107,41 @@ test('the call a dispatched line prints sends its item, or the whole chain, to i
   }
 });
 
+test('a dispatched line sends a narrowed dispatch again with the files it had, the granted ones too, beside the one that holds the rest', () => {
+  const h = plan({ first: { 'c-one': 'docs/one.md\n    - docs/shared.md', 'c-two': 'docs/two.md\n    - docs/shared.md' } });
+  const narrowed = (item, owns) => {
+    const result = h.send(item, '--owns', owns, '--json');
+    assert.equal(result.code, 0, shown(result));
+    return JSON.parse(result.out).dispatch_id;
+  };
+  const one = narrowed('c-one', 'docs/one.md');
+  narrowed('c-two', 'docs/two.md,docs/shared.md');
+  assert.equal(h.at('grant', one, '--path', 'docs/extra.md').code, 0);
+  const [line] = h.line('c-one').split('\n');
+  assert.equal(line, `dispatched c-one: its dispatch ${one} is not accepted${sendAgain(h, '--item c-one --tier strong')
+    .replace(' --tree', ' --owns docs/one.md,docs/extra.md --tree')}`);
+  const again = run(h.fixture, line.split('send it again: run.cjs ')[1].split(' '));
+  assert.equal(again.code, 0, shown(again));
+  assert.match(again.out, /^owns docs\/one\.md, docs\/extra\.md alone, and a grant adds a file$/m);
+  assert.match(h.line('c-one'), / --owns docs\/one\.md,docs\/extra\.md --tree /, 'nor does the next one lose them');
+});
+
+test('a dispatch no builder takes prints its accept, and never a builder to send', () => {
+  const h = plan();
+  const id = h.sent('a-one');
+  write(h.tree, 'src/a.ts', 'export const a = 2;\n');
+  h.accept(id, 'src/a.ts');
+  const none = h.at('dispatch-log', 'alpha', '--item', 'a-one', '--no-builder', '--json');
+  assert.equal(none.code, 0, shown(none));
+  const { dispatch_id: open } = JSON.parse(none.out);
+  const line = h.line('a-one');
+  assert.equal(line, `dispatched a-one: its dispatch ${open} is not accepted; accept it, with the files the step that asked for it names or with none: ` +
+    `run.cjs accept-dispatch ${open} --changed-paths '[]' --tree ${h.tree}`);
+  const accepted = run(h.fixture, line.split('run.cjs ')[1].replace("'[]'", '[]').split(' '));
+  assert.equal(accepted.code, 0, shown(accepted));
+  assert.equal(h.line('a-one'), 'built a-one owes its verify-item and commit');
+});
+
 test('a dependency marked completed with no integration proof still holds the item that waits on it', () => {
   const h = plan();
   const file = '.specs-inferno/state.yaml';

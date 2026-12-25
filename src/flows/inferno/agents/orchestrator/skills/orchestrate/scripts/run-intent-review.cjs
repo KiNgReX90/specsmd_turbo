@@ -46,6 +46,7 @@ const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
 const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
+const { heldFrom } = require('./run-review-span.cjs');
 
 const { RunError } = lib;
 
@@ -286,8 +287,8 @@ function reviewIntent(options) {
   if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, folded);
   const state = owed.intentReviewState(tree, context.config, intent);
   // A fix review whose every finding is deferred owes its reviewer for the criteria still without a proof (run-review-aside.cjs).
-  // One whose finding names a file changed since owes the delta that reads the fix.
-  const current = state.review && owed.reviewCurrent(tree, context.config, state.review) && (state.fixed || []).length === 0 &&
+  // One whose finding names a file changed since owes the delta that reads the fix, and one whose commit this clone lacks a review.
+  const current = state.review && owed.reviewCurrent(tree, context.config, state.review) && !state.fixed &&
     !proofOwed(tree, intent, state.review, context.config);
   if (current) {
     if (options.rerun) return rerun(tree, context, state.review, folded);
@@ -299,7 +300,7 @@ function reviewIntent(options) {
     return { ...result, payload: { ...result.payload, rerun: call }, out: [...result.out, line] };
   }
   if (options.rerun) throw noRerun(`is owed: ${state.owed.join('; ')}`);
-  const from = state.review && state.review.commit ? state.review.commit : gate.mergeBase(tree, base);
+  const from = heldFrom(tree, state.review && state.review.commit, () => gate.mergeBase(tree, base));
   return dispatch(tree, context, state.owed, from, folded, state.review ? rel : null, base, options.base);
 }
 
