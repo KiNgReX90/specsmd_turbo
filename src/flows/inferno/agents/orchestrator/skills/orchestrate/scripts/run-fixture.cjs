@@ -157,6 +157,8 @@ function repo(options = {}) {
   git(dir, ["init", "-q", "-b", "main", root]);
   git(root, ["config", "user.email", "test@example.com"]);
   git(root, ["config", "user.name", "Test"]);
+  // A commit starts git's own maintenance in the background, which packs a loose object a test reads and writes while the folder is removed.
+  git(root, ["config", "maintenance.auto", "false"]);
 
   write(root, ".gitignore", "node_modules/\n");
   write(root, "src/a.ts", "export const a = 1;\n");
