@@ -25,6 +25,8 @@ const checks = (...commands) => CONFIG.replace('    - echo integrate ran\n', com
 const checking = (...commands) => `${checks(...commands)}${READY}`;
 
 const shown = (result) => result.out + result.err;
+/** The line a wait opens with when its run was of another commit. */
+const OLDER = /^this run read \w+, and HEAD is \w+ now, with other code/m;
 const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function until(done) {
@@ -100,14 +102,49 @@ test('an edit and a commit made here while a check runs leave its green and the 
   const ended = h.finish('--item', 'a-one');
   assert.equal(ended.code, 0, shown(ended));
   assert.match(ended.out, /^PASS \d+s touch /m);
+  assert.doesNotMatch(ended.out, OLDER, 'the next item\'s commit is no reason to land this one again');
   assert.ok(head.startsWith(h.landed('a-one')[1]), 'the item is integrated at the commit its checks ran on, not at the one beside it');
 });
 
-test('what the item lands on is asked again once its checks end: an edit of its own file, a commit that changed it and a branch that dropped the commit stop the landing', (t) => {
+test('a red whose checks ran beside the next item\'s commit is of the code HEAD holds, until a commit comes after it', (t) => {
+  const h = host(t, checking(`${HOLD}; grep -q "a = 9" src/a.ts`));
+  const job = h.start('--item', 'a-one');
+  h.commit('src/b.ts', 'export const b = 3;\n');
+  const red = h.finish('--item', 'a-one');
+  assert.equal(red.code, 2, shown(red));
+  assert.doesNotMatch(red.out, OLDER);
+  const wait = () => h.at('integrate', '--item', 'a-one', '--wait').out;
+  const result = fs.readFileSync(job.result, 'utf8');
+  h.commit('src/b.ts', 'export const b = 5;\n');
+  assert.match(wait(), OLDER);
+  git(h.tree, ['reset', '-q', '--hard', 'HEAD~1']);
+  assert.doesNotMatch(wait(), OLDER);
+  // A result written before the runner kept its end counts from the commit it read.
+  writeFile(job.result, JSON.stringify({ ...JSON.parse(result), end: undefined }));
+  assert.match(wait(), OLDER);
+});
+
+test('a run that lands no item says when a commit came beside it', (t) => {
+  const h = host(t, checking(HOLD));
+  h.start();
+  h.commit('src/b.ts', 'export const b = 3;\n');
+  const ended = h.finish();
+  assert.equal(ended.code, 0, shown(ended));
+  assert.match(ended.out, OLDER);
+});
+
+test('what the item lands on is asked again once its checks end: an edit of its own file, a commit that changed it, a branch that dropped the commit and a merge left open stop the landing', (t) => {
+  const conflict = (h) => {
+    write(h.fixture.root, 'src/a.ts', 'export const a = 9;\n');
+    git(h.fixture.root, ['commit', '-qam', 'the base moved']);
+    assert.throws(() => git(h.tree, ['merge', '-q', git(h.fixture.root, ['rev-parse', '--abbrev-ref', 'HEAD'])]));
+  };
   const cases = [
-    [(h) => write(h.tree, 'src/a.ts', 'export const a = 5;\n'), 2, /DIRTY\].*this landing owns or commits: src\/a\.ts/],
-    [(h) => h.commit('src/a.ts', 'export const a = 5;\n'), 3, /ITEM_REVIEW_OWED\] item review owed, nothing integrated: /],
+    // The next item's commit beside it says nothing of this refusal.
+    [(h) => { write(h.tree, 'src/a.ts', 'export const a = 5;\n'); h.commit('src/b.ts', 'export const b = 3;\n'); }, 2, /DIRTY\].*this landing owns or commits: src\/a\.ts/],
+    [(h) => h.commit('src/a.ts', 'export const a = 5;\n'), 3, /ITEM_REVIEW_OWED\] this run read \w+, and HEAD is \w+ now, .*\nitem review owed, nothing integrated: /],
     [(h) => git(h.tree, ['commit', '-q', '--amend', '-m', 'another commit']), 2, /the code changed while integrate ran/],
+    [conflict, 2, /TREE_BUSY\] the fold of \w+ is open in this tree, unmerged in src\/a\.ts, so nothing was completed, and each check that passed keeps its proof: /],
   ];
   for (const [act, code, said] of cases) {
     const h = host(t, checking(HOLD));

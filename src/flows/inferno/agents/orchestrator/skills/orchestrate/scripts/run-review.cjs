@@ -44,7 +44,7 @@ const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
 const { changedSince, goneLine, itemFiles, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
-const { answer, attempted, binds, bound, listedBy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
+const { answer, attempted, binds, bound, decidedWhy, listedBy, lostCommit, owedWhy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
@@ -52,10 +52,12 @@ const { caseWordsLines } = require('./run-case-words.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
+const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { guardLines } = require('./run-test-changes.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
+const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
 
 const { builtBy, hostActor, nextStep } = ladder;
 
@@ -157,6 +159,8 @@ const copyName = (id, which) => `${id}-${which}`;
  */
 function lensDispatch(tree, context, which, span, proof) {
   const { intent, item, config } = context;
+  // Before the copy is made: it refuses a host whose writing rules are not there.
+  const explain = explainLines(tree, config);
   const quality = which === 'quality';
   const rel = quality ? context.qualityRel : context.rel;
   const { agent, model } = hostActor(quality ? 'quality' : 'reviewer', config);
@@ -181,7 +185,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
   const proven = greenLines(tree, config, start, copy.dir, item.id);
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
-  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`];
+  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
   if (quality) {
     const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...proven.lines, ...last] });
     return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
@@ -284,7 +288,8 @@ async function record(tree, context, ledger) {
     const text = withoutRunnerKeys(tree, file, RECORDED_KEYS);
     fs.writeFileSync(abs, `${text}${text.endsWith('\n') ? '' : '\n'}tree: ${hash}\ncommit: ${commit}\nreviewer: ${id}\n`);
   }
-  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file)];
+  const found = keepExplained(tree, context.config, signed.map(([file]) => file), commit);
+  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file), ...found];
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent.id}): review ${item.id} ${review.verdict}`, '--', ...paths]);
   lens.noteDispatched(tree, intent.id, item.id, null, [], true);
@@ -327,6 +332,8 @@ function review(options) {
   const config = lib.readConfig(tree, options.config);
   const manifest = lib.readItemSpec(tree, intent.id, item.id).manifest || {};
   const editable = (manifest.ownership && manifest.ownership.editable) || [];
+  // What a reviewer wrote for the owner leaves the lens files before anything reads one (run-review-explain.cjs).
+  takeExplained(tree, config, [rel, qualityRel]);
   // A lens file is pending once its reviewer wrote it and before the record commits it.
   const isPending = (file) => fs.existsSync(path.join(tree, file)) && lib.gitLines(tree, ['status', '--porcelain', '--', file]).length > 0;
   // The lenses this round waits for: those the dispatch printed, and a quality file written all the same.
@@ -373,6 +380,8 @@ function step(tree, context, { ledger, exists, pending, current }) {
   const { intent, item, config } = context;
   if (!exists) return owed(tree, context, 'no review yet', startOf(tree, context), itemFiles(context));
   if (pending) return record(tree, context, ledger);
+  const lost = lostCommit(tree, item);
+  if (lost) return owed(tree, context, lost, item.review_commit, [...new Set([...listedBy(current), ...itemFiles(context)])]);
   // A fix review is owed again by any commit on the item's own paths, a granted one too, not only on
   // the files it lists or its findings name: the usual answer to "this criterion has no test" is a new file.
   const listed = listedBy(current);
@@ -406,7 +415,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
     }
     if (!answered.commit) return owed(tree, context, 'the item changed since the last review, and its correction round changed nothing', from, paths);
     const unlisted = touched.filter((file) => !listed.includes(file));
-    const other = otherItemCommit(tree, item.id, item.review_commit, touched);
+    const other = otherItemCommit(tree, item.id, item.review_commit, touched) || decidedWhy(tree, context, touched);
     if (other) return owed(tree, context, other, from, paths);
     if (unlisted.length === 0) return settle(tree, context, ledger, current, touched);
     return owed(tree, context, `the correction of the minor findings touches ${unlisted.join(', ')}, which the review does not list`, from, paths);
@@ -426,6 +435,8 @@ function settledResult(tree, context, head) {
  */
 function settle(tree, context, ledger, current, touched) {
   const { intent, item } = context;
+  // Its commit is by path, which git refuses in an open merge, and the ledger would be written by then.
+  refuseOpenFold(tree, itemReviewCall(tree, item.id));
   const unproven = proofProblem(tree, context, touched);
   if (unproven) {
     const { problem, items } = unproven;
@@ -479,12 +490,8 @@ function owedReviews(tree, ledger, ids, options) {
       intent, item, config: lib.readConfig(tree, options.config), editable: specOwned(tree, intent.id, id),
       get claimed() { return reviewClaims(tree, this).claimed; },
     };
-    if (!binds(tree, context, reviewed)) {
-      lines.push(`${id}: a file it lists changed since its review, run ${command}`);
-      continue;
-    }
-    const late = unreadFiles(tree, context, bound(item, reviewed));
-    if (late.length > 0) lines.push(`${id}: ${unreadWhy(late, 'its review')}, run ${command}`);
+    const why = owedWhy(tree, context, reviewed);
+    if (why) lines.push(`${id}: ${why}, run ${command}`);
   }
   return lines;
 }

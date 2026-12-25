@@ -10,6 +10,7 @@ const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
 const { measured } = require('./run-measured-fixture.cjs');
 const { verifyDispatch } = require('./run-attribute.cjs');
+const { turnOld } = require('./run-dispatch-forms-fixture.cjs');
 
 function git(tree, ...args) {
   return execFileSync('git', args, { cwd: tree, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -68,7 +69,9 @@ test('concurrent uncommitted patches require accepted peers and reject escaped e
 test('changed baseline bytes and forged accepted flag are refused', (t) => {
   const f = fixture(t); const proof = require('./run-dispatch.cjs');
   begin(f, 'a', ['src/a.ts']); f.write('src/a.ts', 'accepted change');
-  const record = accept(f, 'a', ['src/a.ts']);
+  accept(f, 'a', ['src/a.ts']); turnOld(f.tree);
+  const record = proof.loadDispatch(f.tree, { intent: 'alpha', item: 'a' });
+  assert.deepEqual(verifyDispatch(f.tree, record, ['src/a.ts']).outside, []);
   record.beforeSnapshot.files['src/a.ts'].hash = 'tampered';
   assert.throws(() => verifyDispatch(f.tree, record, ['src/a.ts']), /snapshot|baseline/i);
   assert.throws(() => verifyDispatch(f.tree, { accepted: true }, ['src/a.ts']), /snapshot/i);
@@ -134,10 +137,37 @@ test('a path of the ledger stays among what a builder reported and out of what i
 test('a record rewritten without the key is refused by its signature', (t) => {
   const f = fixture(t); const proof = require('./run-dispatch.cjs');
   begin(f, 'a', ['src/a.ts']); f.write('src/a.ts', 'new'); f.write('src/b.ts', 'escaped');
-  const record = accept(f, 'a', ['src/a.ts']);
+  accept(f, 'a', ['src/a.ts']); turnOld(f.tree);
+  const record = proof.loadDispatch(f.tree, { intent: 'alpha', item: 'a' });
   record.beforeSnapshot.files['src/b.ts'] = record.acceptedSnapshot.files['src/b.ts'];
   record.beforeSnapshot.digest = proof.hash(record.beforeSnapshot.files);
   assert.throws(() => verifyDispatch(f.tree, record, ['src/a.ts']), /signature/);
+});
+
+test('a record costs the paths that changed, not the tree', (t) => {
+  const f = fixture(t); const proof = require('./run-dispatch.cjs');
+  for (let n = 0; n < 3000; n += 1) write(f.tree, `pad/f${n}.txt`, String(n));
+  f.commit();
+  for (const id of ['first', 'second']) {
+    proof.recordDispatch(f.tree, { intent: 'alpha', items: ['one', 'two'], dispatch_id: id, editable: ['src/a.ts'] });
+    f.write('src/a.ts', id); accept(f, id, ['src/a.ts']);
+  }
+  const folder = proof.dispatchDirectory(f.tree);
+  const sizes = (at, names) => names.map((name) => fs.statSync(path.join(at, name)).size);
+  const names = fs.readdirSync(folder);
+  const currents = sizes(folder, names.filter((name) => name.startsWith('current-')));
+  assert.equal(currents.length, 2);
+  assert.ok(Math.max(...currents) < 1024, `current files of ${currents} bytes`);
+  const records = ['first', 'second'].map((id) => fs.statSync(proof.recordFile(f.tree, id)).size);
+  assert.ok(Math.max(...records) < 16 * 1024, `records of ${records} bytes`);
+  const [whole, ...changes] = sizes(path.join(folder, 'listings'), ['1.json', '2.json', '3.json', '4.json']);
+  assert.ok(whole > 3000 * 60, 'the first listing holds the tree');
+  assert.ok(Math.max(...changes) < 1024, `each one after it holds what changed, and they took ${changes} bytes`);
+  const record = proof.loadDispatch(f.tree, { intent: 'alpha', item: 'two' });
+  const read = verifyDispatch(f.tree, record, ['src/a.ts']);
+  assert.deepEqual([read.outside, read.changed, read.seq], [[], ['src/a.ts'], 1]);
+  f.write('pad/f7.txt', 'escaped');
+  assert.deepEqual(verifyDispatch(f.tree, record, ['src/a.ts']).outside, ['pad/f7.txt']);
 });
 
 test('a record copied into another tree of the same repository is refused by its tree identity', (t) => {
@@ -147,8 +177,7 @@ test('a record copied into another tree of the same repository is refused by its
   git(f.tree, 'worktree', 'add', '-q', '-b', 'other', other);
   const from = path.dirname(proof.recordFile(f.tree, 'a'));
   const to = path.dirname(proof.recordFile(other, 'a'));
-  fs.mkdirSync(to, { recursive: true });
-  for (const name of fs.readdirSync(from)) fs.copyFileSync(path.join(from, name), path.join(to, name));
+  fs.cpSync(from, to, { recursive: true });
   assert.throws(() => proof.loadDispatch(other, { intent: 'alpha', item: 'a' }), /tree identity/);
 });
 

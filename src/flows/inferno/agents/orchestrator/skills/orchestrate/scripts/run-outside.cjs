@@ -96,7 +96,7 @@ function outsideLines(tree, own, outside, flagged, view) {
     const owners = ownersOf(tree, own, view.peers, file);
     const across = owners.find((owner) => changes.every((change) => change.ran.includes(owner.dispatchId)));
     if (across) add(left, across, file);
-    else if (owners.length > 0 && changes[0].during && !dispatch.same(own.before, view.now, file)) add(escaped, owners[0], file);
+    else if (owners.length > 0 && changes[0].during && !dispatch.same(dispatch.listed(tree, own.before), view.now, file)) add(escaped, owners[0], file);
   }
   return [
     ...(claimed.length > 0 ? [claimedLine(tree, own, claimed)] : []),
@@ -108,7 +108,7 @@ function outsideLines(tree, own, outside, flagged, view) {
 /** How to put each of `files` back to the bytes the snapshot `held` has: from a commit on HEAD's own line that holds them, or by their hash. */
 function putBack(tree, held, files) {
   return files.map((file) => {
-    const entry = dispatch.entryIn(held, file);
+    const entry = dispatch.entryIn(dispatch.listed(tree, held), file);
     if (!entry) return `delete ${file}`;
     if (entry.kind !== 'file') return `put the ${entry.kind === 'symlink' ? 'link' : 'submodule'} ${file} back as it was`;
     const commit = commitHolding(tree, held.head_sha, file, entry.hash);

@@ -11,9 +11,13 @@
  * A mutant counts from the item's own review or from the intent review, and only when it reads
  * caught yes, so an entry the batch gave no verdict never counts. A proposal an item review
  * recorded without `caught` never ran: the intent review's record runs it (run-review-mutants.cjs).
- * An item review's caught mutant counts only while it can still be placed on the tree as it is, as
- * an owed proposal is placed (`placed` below): one whose line a correction or a fold rewrote proves
- * nothing about the code that replaced it, so its criterion is the intent review's again.
+ * A caught mutant of either review counts only on the line its run read, wherever the diff since
+ * carries it (`placed` below, and run-mutant-strayed.cjs for the intent review's own): one whose line a
+ * correction or a fold rewrote proves nothing about the code that replaced it. When its find stands on
+ * any other line, of its own file or another, it `strayed` there: it counts for nothing until the next
+ * record ran it there, and the intent review's record runs an item's as a proposal that never ran.
+ * One whose test changed since it caught it is held the same way (run-mutant-tests.cjs).
+ * With no place left, its criterion is the intent review's again.
  * One the intent review gave another test, its entry written again with only `test` changed, counts by
  * that entry alone (`retaken` below), so a test that selects nothing any more never counts beside it.
  * A pin counts from either review too (run-review-pins.cjs): the intent review's once its record
@@ -57,7 +61,9 @@ const { acceptanceCriteria, gateMark, homes, lateMarks, lookedUnder, markGap, pr
 const { opened, renamed } = require('./run-criterion-says.cjs');
 const { countCheck, unrunCount } = require('./run-criterion-count.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
+const { runLines } = require('./run-mutant-line.cjs');
 const { changedSince, locate } = require('./run-mutant-runs.cjs');
+const { heldToTest } = require('./run-mutant-tests.cjs');
 
 /** The review file at `parts` under the intent's folder, live or archived, as data; null when there is none. */
 function reviewDoc(tree, intentId, parts) {
@@ -134,15 +140,25 @@ const rewrittenNames = (tree, intentId, ids) => ids.flatMap((id) => {
   return rewritten(tree, intentId, id, file, acceptanceCriteria(fs.readFileSync(file, 'utf8'))).map((index) => `${id}:${index + 1}`);
 });
 
-/** The proposals an item review recorded that never ran, each with the item that owes it, under the criterion it counts for (movedMutants). */
+/**
+ * The proposals an item review recorded that no run judged where they stand, each with the item that owes it, under the
+ * criterion it counts for (movedMutants): one that never ran, and a caught one whose find strayed from the line it ran
+ * on, its place under `strayed`, or whose test changed since, under `tests` as well, its verdict left out.
+ */
 const owedProposals = (tree, intentId, ids) => {
   const moves = intentMoves(tree, intentId);
   return ids.flatMap((id) => {
     const criteria = criteriaOf(tree, intentId, id);
-    const owed = movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === undefined && typeof entry.find === 'string');
+    const spec = lib.readItemSpec(tree, intentId, id);
+    const where = placed(tree, intentId, id, spec);
+    const owed = movedMutants(tree, intentId, id, criteria, moves).filter((entry) => typeof entry.find === 'string').flatMap((entry) => {
+      if (entry.caught === undefined) return [{ item: id, entry }];
+      const { strayed, tests } = entry.caught === 'yes' ? where(entry) : {};
+      return strayed ? [{ item: id, entry: { ...entry, caught: undefined }, strayed, tests }] : [];
+    });
     if (owed.length === 0) return [];
-    const read = readBy(id, criteria, rewritten(tree, intentId, id, lib.readItemSpec(tree, intentId, id).file, criteria));
-    return owed.filter(read).map((entry) => ({ item: id, entry }));
+    const read = readBy(id, criteria, rewritten(tree, intentId, id, spec.file, criteria));
+    return owed.filter(({ entry }) => read(entry));
   });
 };
 
@@ -151,16 +167,20 @@ const criteriaOf = (tree, intentId, itemId) => acceptanceCriteria(fs.readFileSyn
 
 /**
  * Where an entry of `itemId`'s review stands on the tree now (run-mutant-runs.cjs `locate`), followed
- * into the files the item changed since its first review: `{ why }` when it has no place. Those files
- * are read from the live path's history, which holds that review's first commit after the archive
- * too, and only when the entry's own file no longer holds it. An entry that names no line, a released
- * flow's, stands as recorded. `spec` is the item's (run-lib.cjs readItemSpec).
+ * into the files the item changed since its first review: `{ why }` when it has no place, and
+ * `strayed`, that place, for a caught one the diff since its run does not carry there or whose test changed
+ * since, those files under `tests`, which runs again at the next record and counts for nothing before. Those files are read from the live path's
+ * history, which holds that review's first commit after the archive too, and only when the entry's own
+ * file no longer holds it. An entry that names no line, a released flow's, stands as recorded. `spec`
+ * is the item's (run-lib.cjs readItemSpec).
  */
 function placed(tree, intentId, itemId, spec) {
   const rel = path.posix.join(lib.SPECS_DIR, 'intents', intentId, 'reviews', `${itemId}.yaml`);
   // The manifest's ownership is read only here: an item never reviewed may have none.
   const elsewhere = () => changedSince(tree, rel, spec.manifest.ownership.editable);
-  return (entry) => (typeof entry.find === 'string' ? locate(tree, entry, elsewhere) : {});
+  const { based } = runLines(tree, rel);
+  const where = heldToTest(tree, (entry) => locate(tree, entry, elsewhere));
+  return (entry) => (typeof entry.find === 'string' ? where(based(entry)) : {});
 }
 
 /**
@@ -182,11 +202,11 @@ function markGaps(tree, criteria, late, configOf) {
 
 /**
  * What each item of the intent needs: its criteria, those `rewritten` since its last review, how its
- * tests prove them, its manifest's test paths, its own caught mutants that can still be placed and
- * its own pins that still stand, both for words that review read, and its marks that count for
- * nothing: late ones, under `unheld` those the config does not hold, and under `unproven` those of an
- * integrate command with no green proof, which `integrate` runs. `config` is the one the call runs
- * with; without one the tree's own is read, and only for a mark.
+ * tests prove them, its manifest's test paths, its own caught mutants that stand on the line they ran
+ * on, those that `strayed` from it or whose test changed, and its own pins that still stand, all for words that review read,
+ * and its marks that count for nothing: late ones, under `unheld` those the config does not hold, and
+ * under `unproven` those of an integrate command with no green proof, which `integrate` runs. `config`
+ * is the one the call runs with; without one the tree's own is read, and only for a mark.
  */
 function itemProofs(tree, intentId, ids, config) {
   const configOf = () => config || lib.readConfig(tree);
@@ -199,6 +219,8 @@ function itemProofs(tree, intentId, ids, config) {
     const late = lateMarks(tree, intentId, id, spec.file, criteria);
     const fresh = rewritten(tree, intentId, id, spec.file, criteria);
     const read = readBy(id, criteria, fresh);
+    const caught = movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes' && read(entry))
+      .map((entry) => ({ entry, at: where(entry) }));
     return {
       id,
       criteria,
@@ -210,8 +232,8 @@ function itemProofs(tree, intentId, ids, config) {
       unread: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'none'),
       tests,
       withdrawn: recorded(tree, intentId, id, 'withdrawn'),
-      mutants: movedMutants(tree, intentId, id, criteria, moves).filter((entry) => entry.caught === 'yes' && read(entry))
-        .map((entry) => ({ ...entry, ...where(entry) })).filter((entry) => !entry.why),
+      mutants: caught.filter(({ at }) => !at.why && !at.strayed).map(({ entry, at }) => ({ ...entry, ...at, at: undefined })),
+      strayed: caught.filter(({ at }) => at.strayed).map(({ entry, at }) => ({ ...entry, strayed: at.strayed, tests: at.tests })),
       pins: recorded(tree, intentId, id, 'pins').filter((pin) => read(pin) && pinProblem(tree, pin, { item: id, tests }) === null),
     };
   });
@@ -259,6 +281,9 @@ const STRUCK = ' (struck: end its line with the gate mark of the command that ru
 const UNPROVEN = (name, call, under) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree under ${under}: ` +
   `run ${call} to prove it, or prove the criterion)`;
 const REWRITTEN = " (no item review read these words, so no mutant or pin of its item's review counts for it)";
+const STRAYED = (entry) => (entry.tests
+  ? ` (its mutant was caught at ${entry.file}:${entry.line} by a test that lost or changed a line since, in ${entry.tests.join(', ')}: the next record runs it again)`
+  : ` (its mutant was caught at ${entry.file}:${entry.line} and its find stands now at ${entry.strayed}, where no run judged it: the next record runs it there)`);
 const UNCOUNTED = (name, count) => ` (its gate mark names ${name}, which never runs its count ${count}: propose ${countCheck(count)}, with check: true)`;
 
 /**
@@ -266,11 +291,12 @@ const UNCOUNTED = (name, count) => ` (its gate mark names ${name}, which never r
  * `intentPins` are the intent review's pins, which its record checked. A criterion with a gate
  * mark owes none, unless the item lists its index under `late`, `unheld`, `unproven` or `uncounted`.
  * `intentProofs` are the intent review's entries for proof marks, each with its `problem`
- * (run-criterion-proofs.cjs held): one with none holds the marked criterion it names.
+ * (run-criterion-proofs.cjs held): one with none holds the marked criterion it names. A caught entry of
+ * `intentMutants` marked `fallen` does not stand on the line it ran on any more (run-mutant-strayed.cjs) and holds nothing.
  */
 function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
   const lines = [];
-  const caught = intentMutants.filter((entry) => entry.caught === 'yes');
+  const caught = intentMutants.filter((entry) => entry.caught === 'yes' && !entry.fallen);
   for (const item of items) {
     const own = [...item.mutants.filter((entry) => !retaken(item, entry, intentMutants)), ...item.pins];
     const named = (index) => own.some((entry) => names(entry, item, index, true)) ||
@@ -288,6 +314,10 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
       const problem = entries(index).map((entry) => entry.problem).find(Boolean);
       return problem ? ` (${problem})` : RECORD[kind(index)](`${item.id}:${index + 1}`);
     };
+    // An item's strayed mutant the intent review holds an entry of is that entry's to answer.
+    const taken = (entry, index) => intentMutants.some((one) => one.find === entry.find && one.replace === entry.replace && names(one, item, index, false));
+    const strayed = (index) => intentMutants.find((entry) => entry.strayed && names(entry, item, index, false)) ||
+      (item.strayed || []).find((entry) => names(entry, item, index, true) && !taken(entry, index));
     const why = (index) => {
       if (late(index)) return LATE(kind(index) === null ? 'gate' : 'proof');
       if (unheld(index)) return UNHELD(gateMark(item.criteria[index]));
@@ -297,7 +327,8 @@ function mutantGaps(items, intentMutants, intentPins = [], intentProofs = []) {
       const [missed] = unread(item.criteria[index]);
       if (missed) return UNREAD(missed);
       if (item.criteria[index].startsWith('~~')) return STRUCK;
-      return (item.rewritten || []).includes(index) ? REWRITTEN : '';
+      if ((item.rewritten || []).includes(index)) return REWRITTEN;
+      return strayed(index) ? STRAYED(strayed(index)) : '';
     };
     // An item with no test path owes only the criteria a review proposed a mutant for that nothing judged, or that was withdrawn.
     const asked = (index) => item.tested || [...(item.unread || []), ...(item.withdrawn || [])].some((entry) => names(entry, item, index, true)) ||

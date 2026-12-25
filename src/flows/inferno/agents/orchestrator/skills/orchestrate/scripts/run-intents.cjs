@@ -34,9 +34,10 @@ const { builderHandle } = require('./run-describe.cjs');
 const { builderOf, ownsOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
 const { meetLines } = require('./run-busy.cjs');
 const { refuseRound, refuseWaiting, whyOf } = require('./run-dispatch-round.cjs');
-const { acceptDoor, refuseUndispatched } = require('./run-dispatch-doors.cjs');
+const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-doors.cjs');
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
+const { appendLines } = require('./run-dispatch-log.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -369,6 +370,7 @@ function dispatchLog(intentId, options) {
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
   const owns = ownsOf(options);
   const plan = dispatch.planned(tree, intentId, items, editable, owns);
+  refuseLost(tree, intentId, items, plan);
   if (options.no_builder) refuseNoBuilder(tree, items, plan);
   refuseWaiting(tree, intentId, items, options);
   refuseRound(root, tree, intentId, items, options);
@@ -387,14 +389,11 @@ function dispatchLog(intentId, options) {
     owns,
     tier,
   });
-  const log = path.join(lib.cacheDir(root), 'dispatch', `${intentId}.log`);
   const batch = options.batch || (items.length > 1 ? items.join(',') : '');
   // The seventh field, the dispatch id, tells this runner's line from the six of the runner before signed records.
   const why = whyOf(options);
-  const lines = items.map((id) => [new Date().toISOString(), intentId, id, tier, agent, batch, record.dispatchId,
-    ...(why ? [`why=${why}`] : [])].join('\t'));
-  fs.mkdirSync(path.dirname(log), { recursive: true });
-  fs.appendFileSync(log, `${lines.join('\n')}\n`, 'utf8');
+  const { log, lines } = appendLines(root, intentId, items.map((id) => [new Date().toISOString(), intentId, id, tier, agent, batch, record.dispatchId,
+    ...(why ? [`why=${why}`] : [])]));
   const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch ` +
     (owns ? 'answers for it too' : 'owns its files too'));
   if (owns) taken.push(`owns ${owns.join(', ')} alone, and a grant adds a file`);

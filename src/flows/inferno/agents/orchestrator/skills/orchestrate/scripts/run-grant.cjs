@@ -110,7 +110,7 @@ function treePath(tree, options) {
 
 /** The started, current dispatch a grant goes on, or a refusal that names it. */
 function grantable(dispatch, tree, id) {
-  const record = dispatch.readJson(dispatch.recordFile(tree, id));
+  const record = dispatch.readRecord(tree, id);
   if (!record) {
     throw dispatch.refuse(`no dispatch ${id} recorded for ${fs.realpathSync(tree)}: grant on the dispatch_id dispatch-log printed, ` +
       'with the --tree it used');

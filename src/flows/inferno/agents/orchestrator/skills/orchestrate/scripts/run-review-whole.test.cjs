@@ -69,9 +69,8 @@ test("the record prints a lens it still waits for whole, called in the foregroun
     assert.equal(result.code, 3, shown(result));
     assert.doesNotMatch(result.out, /more lines/);
     const lens = block(result.out, "specsmd-inferno-reviewer");
-    // A range printed again closes with what its reader writes about it.
     assert.equal(lens.at(-2), `  write ${path.join(h.tree, REVIEW)}`);
-    assert.match(lens.at(-1), /^ {2}read \w+\.\.\w+: write read: /);
+    assert.match(lens.at(-1), /^ {2}read \S+: write read: \S+ into the file/, "a dispatch printed again names the range its file must hold");
     assert.match(result.out.trimEnd().split("\n").at(-1), /^then run\.cjs review --item a-one --reviewer /);
   };
   whole(h.review());

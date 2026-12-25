@@ -51,7 +51,7 @@ test('a red beside the printed review goes out under --why, which the log line k
   assert.equal(logged(h, 'strong', ['--why', ' ']).code, 2, 'blank words send nobody out');
   const sent = logged(h, 'strong', ['--why', 'integrate red,\n .cache/integrate.log', '--json']);
   assert.equal(sent.code, 0, shown(sent));
-  assert.match(JSON.parse(sent.out).line, /\twhy=integrate red, \.cache\/integrate\.log$/);
+  assert.match(JSON.parse(sent.out).line, /\twhy=integrate red, \.cache\/integrate\.log\trepo=[0-9a-f]{12}$/);
 });
 
 test('an oracle ask passes over a printed review', () => {

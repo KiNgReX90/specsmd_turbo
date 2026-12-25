@@ -12,6 +12,7 @@ const { spawn } = require('node:child_process');
 
 const { INTENT_TREE, READY, git, run, worktree, write } = require('./review-fixture.cjs');
 const { CAUGHT_ONE, CONFIG, REVIEW, STRONG_TWO, SURVIVES_TWO, itemReview, itemSpec, mutantRepo, proposal, read, record, runs, withMutants } = require('./run-review-mutants-fixture.cjs');
+const { mutantsDue } = require('./run-review-due.cjs');
 const { REMOTE, sessionBlock } = require('./run-mutate-session-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 const jobs = require('./run-jobs.cjs');
@@ -105,6 +106,24 @@ test('a carried catch that rests on a check is read again on the commit too, wit
   assert.equal(third.code, 0, shown(third));
   assert.equal(fs.readFileSync(h.beside('where'), 'utf8').trim(), h.proof);
   assert.deepEqual(runs(h.fixture), ['install']);
+});
+
+test('a caught mutant whose test changed since runs again on the commit too, and the call knows it before the record starts', () => {
+  const h = host();
+  write(h.tree, REVIEW, withMutants(CAUGHT_ONE.replace('node checks', 'pwd >> ../where && node checks'), STRONG_TWO));
+  assert.equal(record(h.fixture, [], h.tree).code, 0);
+  h.commit('checks/one.expect', 'src/a.ts const a = 1\n');
+  fs.rmSync(h.beside('where'));
+  write(h.tree, 'src/b.ts', 'export const b = 0; // half made\n');
+  assert.equal(h.at('review', '--item', 'a-one').code, 3);
+  write(h.tree, REVIEW, itemReview(''));
+  write(h.tree, REVIEW.replace('a-one', 'quality/a-one'), itemReview(''));
+  assert.equal(mutantsDue(h.tree, { item: 'a-one' }), true);
+  const again = record(h.fixture, ['--quality-reviewer', 'rev-q'], h.tree);
+  assert.equal(again.code, 0, shown(again));
+  assert.match(again.out, /^MUTANT 1 .* in checks\/one\.expect: it runs again at this record$/m);
+  assert.match(again.out, /^mutants: 1 ran, 1 caught, 0 survived/m);
+  assert.deepEqual([...new Set(fs.readFileSync(h.beside('where'), 'utf8').trim().split('\n'))], [h.proof]);
 });
 
 test('the bootstrap runs there before the first mutant, and a record with nothing to run makes no tree and asks for none', () => {

@@ -7,8 +7,8 @@
  * recorded by, so a review on record reads the same after an upgrade. While that hash holds, the
  * review is current. When it does not, the review stays current only when every commit since
  * the review commit that changed a listed file did so in one of two ways:
- * - a fold of the base, whose merge holds that file exactly as the clean merge of both sides, so
- *   every hunk it changed came from the base and none from a resolution;
+ * - a fold of the base or of a landing (run-landing.cjs), whose merge holds that file exactly as the
+ *   clean merge of both sides, so every hunk it changed came from there and none from a resolution;
  * - a change to a case registry (config `cases.files`) confined to case blocks a sibling item of
  *   the intent names in its spec and this item does not, or to blocks a fold brought in.
  * Every other change re-owes the review: the branch's own change to a listed file, a fold that
@@ -30,6 +30,7 @@ const proofs = require('./run-proofs.cjs');
 const { blobs } = require('./run-real-app.cjs');
 const { casesConfig } = require('./run-cases.cjs');
 const { caseBlocks, namesId } = require('./run-cases-blocks.cjs');
+const { onLanding } = require('./run-landing.cjs');
 const { autoMerge } = require('./run-fold.cjs');
 
 /** The largest text read from history. A larger registry reads as unreadable, which re-owes. */
@@ -155,7 +156,7 @@ function onBaseLine(scope, commit) {
 
 /** Whether every change `commit` made to the listed files `changed` leaves the item's review standing. */
 function foreign(scope, commit, parents, changed) {
-  const fold = parents.length === 2 && onBaseLine(scope, parents[1]);
+  const fold = parents.length === 2 && (onBaseLine(scope, parents[1]) || onLanding(scope.tree, parents[1], commit));
   let rest = changed;
   const merge = fold ? autoMerge(scope.tree, parents[0], parents[1]) : null;
   if (merge) {
@@ -164,10 +165,21 @@ function foreign(scope, commit, parents, changed) {
     rest = changed.filter((file) => !held || !clean || merge.conflicted.has(file) || held.get(file) !== clean.get(file));
   }
   const base = fold ? lib.git(scope.tree, ['merge-base', parents[0], parents[1]], { tolerate: true }) : null;
-  return rest.every((file) => {
-    const registry = scope.registries.find((entry) => entry.path === file);
-    return Boolean(registry) && registryForeign(scope, registry, commit, parents, base || null);
-  });
+  return rest.every((file) => siblingCases(scope, commit, parents, base || null, file));
+}
+
+/** Whether `file` is a case registry in which `commit` changed a sibling's case blocks alone (`registryForeign`). */
+function siblingCases(scope, commit, parents, base, file) {
+  const registry = scope.registries.find((entry) => entry.path === file);
+  return Boolean(registry) && registryForeign(scope, registry, commit, parents, base);
+}
+
+/** The files among `files` in which the merge `commit` of `parents` changed more than a sibling's case blocks. */
+function beyondSiblings(tree, context, commit, parents, files) {
+  if (files.length === 0) return [];
+  const scope = scopeOf(tree, context);
+  const base = lib.git(tree, ['merge-base', ...parents], { tolerate: true }) || null;
+  return files.filter((file) => !siblingCases(scope, commit, parents, base, file));
 }
 
 /** The registries the host configures, none when it configures none or a cases section that does not parse. */
@@ -241,4 +253,4 @@ function itemReviewCurrent(tree, context) {
     itemReviewCurrent(tree, { ...context, files: files.filter((file) => !lib.inStandards(file)) });
 }
 
-module.exports = { filesHash, foreignSince, itemReviewCurrent };
+module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent };

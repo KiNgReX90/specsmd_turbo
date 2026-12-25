@@ -24,6 +24,11 @@
  * file the batch breaks or the record commits. The other direction stands in the same table
  * (run-busy.cjs): a record with a mutant to run and a mutate are kept out while an integrate, a
  * gate, a lane or a verify-item runs in the tree, a detached record before its job starts.
+ *
+ * A record commits its files by path, which git refuses while a merge is open, and by then the ledger
+ * and the review files are written. So every record refuses an open fold first (`refuseMerging`): the
+ * call before it starts a job, and the job again once its turn came. A settle does so itself, since the
+ * call that settles names no reviewer (run-review.cjs).
  */
 
 const fs = require('fs');
@@ -32,7 +37,8 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const { review } = require('./run-review.cjs');
-const { reviewIntent } = require('./run-intent-review.cjs');
+const { rerunCall, reviewIntent } = require('./run-intent-review.cjs');
+const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { recoverInterrupted } = require('./run-mutate.cjs');
 const { TransitionError } = require('./state-transition.cjs');
 const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
@@ -70,6 +76,14 @@ function keepOut(command, options) {
 /** The tree the record of item `id` plants in: the one its commit is proven in, and for the intent review, which every item has landed for, `tree` itself. */
 const plantsIn = (tree, id) => (id ? proofTree(tree) : tree);
 
+/** Refuse a record over a fold nobody finished, naming the record to run once it is committed. */
+function refuseMerging(options) {
+  const tree = treeOf(options);
+  const { item: id } = options;
+  refuseOpenFold(tree, options.rerun && !id ? rerunCall(tree)
+    : `${recordStartCall(tree, id, Boolean(options.quality_reviewer))}, then ${recordWaitCall(tree, id)}`);
+}
+
 const foreground = (options) => (options.item ? review(options) : reviewIntent(options));
 
 /** Start the record as its own process, with the flags it was called with; it writes its own result. */
@@ -103,6 +117,7 @@ async function inTurn(tree, options) {
   try {
     waitTurn(plantsIn(tree, options.item));
     busy.refuseRacing(tree);
+    refuseMerging(options);
     const { exit, payload, out, whole } = await foreground(options);
     return { exit, payload, out, whole };
   } catch (error) {
@@ -188,7 +203,10 @@ function reviewCall(options) {
   if (options.job) return asJob(options);
   if (options.wait) return wait(options);
   const queued = options.detach ? options.item : null;
-  if (options.reviewer || options.rerun) busy.refuseRacing(treeOf(options), queued);
+  if (options.reviewer || options.rerun) {
+    busy.refuseRacing(treeOf(options), queued);
+    refuseMerging(options);
+  }
   if (options.detach) {
     if (mutantsDue(treeOf(options), options)) busy.refuseBusy(treeOf(options), 'record', queued);
     return start(options);

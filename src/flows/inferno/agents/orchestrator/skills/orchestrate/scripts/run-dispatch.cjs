@@ -3,8 +3,9 @@
 /**
  * Dispatch records. `dispatch-log` records a snapshot of the tree immediately before a builder
  * starts, and `accept-dispatch` freezes the result the orchestrator accepted. verify-item
- * attributes every changed path against them (run-attribute.cjs, run-peers.cjs), and the
- * snapshots are taken in run-snapshot.cjs. Without them a parallel round showed every sibling's
+ * attributes every changed path against them (run-attribute.cjs, run-peers.cjs). The snapshots are
+ * taken in run-snapshot.cjs and kept in run-listings.cjs: a record names its two, and a reader that
+ * needs the paths of one asks `listed`. Without them a parallel round showed every sibling's
  * uncommitted edit as outside the item under review, and nothing tied a builder's reported files
  * to what it actually changed.
  *
@@ -14,8 +15,12 @@
  * attempt's baseline, so the next attempt may report what an earlier one changed and never hides
  * an escape that attempt made.
  *
- * Records are signed with a key kept in the user's cache beside them. That makes them tamper
- * evident against accidents (a hand edit, a record carried into another tree, a stale copy),
+ * An item's `current-` file names the dispatch that answers for it and holds no copy of the record. A
+ * record of version 2 holds its snapshots whole and its current files hold it whole: a tree that was at
+ * work when the runner was updated is read as it stands, and only what is written from then on names them.
+ *
+ * Records are signed with a key kept in the user's cache beside them (run-dispatch-sign.cjs). That makes
+ * them tamper evident against accidents (a hand edit, a record carried into another tree, a stale copy),
  * not against a builder that sets out to read the key and forge one.
  */
 
@@ -26,29 +31,11 @@ const crypto = require('crypto');
 const lib = require('./run-lib.cjs');
 const snapshots = require('./run-snapshot.cjs');
 const grants = require('./run-grant.cjs');
+const { chainDispatchCall } = require('./run-call.cjs');
+const { broken, signedCopy, signedHere } = require('./run-dispatch-sign.cjs');
+const { keepListing, listed, sequencedSnapshot } = require('./run-listings.cjs');
 
-const { dispatchDirectory, hash, readJson, refuse, sequencedSnapshot, snapshotDelta, stable } = snapshots;
-
-function key(tree, create = false) {
-  const file = path.join(lib.cacheDir(tree), 'proof-key');
-  if (create) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    try {
-      fs.writeFileSync(file, crypto.randomBytes(32), { mode: 0o600, flag: 'wx' });
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-    }
-  }
-  try {
-    return fs.readFileSync(file);
-  } catch (error) {
-    return null;
-  }
-}
-
-function signature(body, secret) {
-  return crypto.createHmac('sha256', secret).update(JSON.stringify(stable(body))).digest('hex');
-}
+const { dispatchDirectory, hash, readJson, refuse, snapshotDelta } = snapshots;
 
 function exactPaths(paths) {
   const exact = (file) => typeof file === 'string' && !path.posix.isAbsolute(file) &&
@@ -64,52 +51,84 @@ function claimedPaths(record) {
 function recordFile(tree, id) {
   return path.join(dispatchDirectory(tree), `${hash(id)}.json`);
 }
-function currentFile(tree, intent, item) {
-  return path.join(dispatchDirectory(tree), `current-${hash([intent, item])}.json`);
-}
+const currentName = (intent, item) => `current-${hash([intent, item])}.json`;
+const currentFile = (tree, intent, item) => path.join(dispatchDirectory(tree), currentName(intent, item));
 const itemsOf = (record) => record.assignment.items;
 
-/** `record` signed for this process alone: what a dispatch would read as, before anything is written. */
-function signedCopy(tree, record) {
-  const body = { ...record };
-  delete body.signature;
-  return { ...body, signature: signature(body, key(tree, true)) };
-}
-
+/** Write the record and the current file of each item it covers, each through a rename. */
 function saveDispatch(tree, record) {
+  const { intent } = record.assignment;
   const signed = signedCopy(tree, record);
-  const files = [recordFile(tree, record.dispatchId), ...itemsOf(record).map((item) => currentFile(tree, record.assignment.intent, item))];
-  for (const file of files) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const pending = `${file}.${crypto.randomUUID()}.tmp`;
-    fs.writeFileSync(pending, `${JSON.stringify(signed)}\n`, { mode: 0o600 });
-    fs.renameSync(pending, file);
+  const file = recordFile(tree, record.dispatchId);
+  const writes = [[file, signed], ...itemsOf(record).map((item) => [currentFile(tree, intent, item),
+    signedCopy(tree, { version: 3, intent, item, dispatchId: record.dispatchId })])];
+  // A record that stands goes last: a run killed before that leaves the one its current files name.
+  if (fs.existsSync(file)) writes.push(writes.shift());
+  for (const [target, body] of writes) {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const pending = `${target}.${crypto.randomUUID()}.tmp`;
+    fs.writeFileSync(pending, `${JSON.stringify(body)}\n`, { mode: 0o600 });
+    fs.renameSync(pending, target);
   }
   return signed;
 }
 
 function validateSigned(tree, record) {
-  const secret = key(tree);
-  const { signature: signed, ...body } = record || {};
-  if (!secret || signed !== signature(body, secret) || record.version !== 2 ||
-      record.tree !== fs.realpathSync(tree) || !record.dispatchId) {
-    throw refuse('dispatch snapshot signature or tree identity is invalid');
+  if (!signedHere(tree, record) || ![2, 3].includes(record.version) || record.tree !== fs.realpathSync(tree) || !record.dispatchId) {
+    throw broken(tree, `dispatch snapshot signature or tree identity is invalid: the record of dispatch ${(record || {}).dispatchId} was changed ` +
+      'or is another tree\'s');
   }
   return record;
 }
 
-function isCurrent(tree, record) {
-  return itemsOf(record).every((item) => {
-    const current = readJson(currentFile(tree, record.assignment.intent, item));
-    return Boolean(current) && current.dispatchId === record.dispatchId;
-  });
+/** The record of dispatch `id` as its file holds it, its signature not checked yet, or null without the file. */
+function readRecord(tree, id) {
+  const file = recordFile(tree, id);
+  if (!fs.existsSync(file)) return null;
+  const record = readJson(file);
+  if (!record || record.dispatchId !== id || !record.assignment) throw broken(tree, `the record of dispatch ${id} does not read: ${file}`);
+  return record;
+}
+
+/**
+ * What the current file `file` of an item holds, null without the file: the `id` of the dispatch that
+ * answers for the item, with the `intent` and the `item` it was signed for, or with the whole `record`
+ * as a runner before version 3 wrote it, its signature not checked yet.
+ */
+function readCurrent(tree, file) {
+  if (!fs.existsSync(file)) return null;
+  const held = readJson(file);
+  if (held && held.assignment) return { id: held.dispatchId, record: held };
+  if (!signedHere(tree, held) || path.basename(file) !== currentName(held.intent, held.item)) {
+    throw broken(tree, `the current file of an item was changed or is another item's: ${file}`);
+  }
+  return { id: held.dispatchId, intent: held.intent, item: held.item };
+}
+
+/** The record the current file `file` answers with, or null without the file. */
+function recordAt(tree, file, current = readCurrent(tree, file)) {
+  if (!current || current.record) return current && current.record;
+  const record = readRecord(tree, current.id);
+  if (!record) throw broken(tree, `the record of dispatch ${current.id}, which answers for ${current.item}, is missing: ${recordFile(tree, current.id)}`);
+  validateSigned(tree, record);
+  if (record.assignment.intent !== current.intent || !itemsOf(record).includes(current.item)) {
+    throw broken(tree, `the current file of ${current.item} names dispatch ${current.id}, which does not cover it: ${file}`);
+  }
+  return record;
 }
 
 function validateDispatch(tree, record, expected = {}, accepted = true) {
   validateSigned(tree, record);
   if (expected.intent && record.assignment.intent !== expected.intent) throw refuse('dispatch snapshot belongs to another intent');
   if (expected.item && !itemsOf(record).includes(expected.item)) throw refuse('dispatch snapshot belongs to another item');
-  if (!isCurrent(tree, record)) throw refuse('dispatch was superseded by a newer item attempt');
+  const { intent } = record.assignment;
+  const current = itemsOf(record).map((item) => readCurrent(tree, currentFile(tree, intent, item)));
+  if (current.some((held) => held && held.id !== record.dispatchId)) throw refuse('dispatch was superseded by a newer item attempt');
+  const lost = itemsOf(record).filter((item, index) => !current[index]);
+  if (lost.length > 0) {
+    throw refuse(`dispatch ${record.dispatchId} covers ${lost.join(', ')} and no current file says so: it was removed, or the dispatch-log was ` +
+      `stopped halfway. Run ${chainDispatchCall(tree, intent, itemsOf(record))}`);
+  }
   if (accepted && record.phase !== 'accepted') throw refuse('item verification needs an accepted dispatch snapshot');
   return record;
 }
@@ -123,8 +142,8 @@ function lineage(tree, record) {
     if (seen.has(entry.dispatchId)) continue;
     seen.set(entry.dispatchId, validateSigned(tree, entry));
     for (const id of entry.previous || []) {
-      const prior = readJson(recordFile(tree, id));
-      if (!prior) throw refuse(`earlier dispatch ${id} of ${itemsOf(record).join(', ')} is missing from the cache`);
+      const prior = readRecord(tree, id);
+      if (!prior) throw broken(tree, `earlier dispatch ${id} of ${itemsOf(record).join(', ')} is missing from the cache`);
       queue.push(prior);
     }
   }
@@ -162,7 +181,7 @@ function effective(tree, record) {
 function planned(tree, intent, items, editable, owns = null) {
   const previous = new Map();
   for (const item of items) {
-    const current = readJson(currentFile(tree, intent, item));
+    const current = recordAt(tree, currentFile(tree, intent, item));
     if (current) previous.set(validateSigned(tree, current).dispatchId, current);
   }
   const whole = grants.withGrants({ editable }, grants.inherited([...previous.values()]));
@@ -176,7 +195,7 @@ function recordDispatch(tree, options) {
   if (!id || !options.intent || items.length === 0 || !Array.isArray(options.editable)) {
     throw refuse('dispatch baseline needs intent, item, dispatch_id and editable paths');
   }
-  const prior = readJson(recordFile(tree, id));
+  const prior = readRecord(tree, id);
   if (prior) {
     validateDispatch(tree, prior, { intent: options.intent }, false);
     const signed = options.owns ? [grants.ownedAtStart(prior), options.owns] : [grants.startedWith(prior), options.editable];
@@ -187,14 +206,14 @@ function recordDispatch(tree, options) {
   }
   const { previous, ownership } = planned(tree, options.intent, items, options.editable, options.owns);
   return saveDispatch(tree, {
-    version: 2,
+    version: 3,
     tree: fs.realpathSync(tree),
     dispatchId: id,
     phase: 'started',
     assignment: { intent: options.intent, items, ownership },
     ...(options.tier ? { tier: options.tier } : {}),
     previous: [...previous.keys()].sort(),
-    beforeSnapshot: sequencedSnapshot(tree),
+    beforeSnapshot: keepListing(tree, sequencedSnapshot(tree)),
   });
 }
 
@@ -207,7 +226,7 @@ function coveredItems(tree, intent, items) {
   const covered = [...items];
   const takenIn = [];
   for (let index = 0; index < covered.length; index += 1) {
-    const current = readJson(currentFile(tree, intent, covered[index]));
+    const current = recordAt(tree, currentFile(tree, intent, covered[index]));
     for (const item of current ? itemsOf(current) : []) {
       if (covered.includes(item)) continue;
       covered.push(item);
@@ -225,7 +244,7 @@ function coveredItems(tree, intent, items) {
  * written and may refuse it (run-dispatch-doors.cjs).
  */
 function acceptDispatch(tree, options) {
-  const record = readJson(recordFile(tree, options.dispatch_id));
+  const record = readRecord(tree, options.dispatch_id);
   if (!record) {
     throw refuse(`no dispatch ${options.dispatch_id} recorded for ${fs.realpathSync(tree)}: pass the --tree its dispatch-log used`);
   }
@@ -237,9 +256,9 @@ function acceptDispatch(tree, options) {
       'a correction takes a fresh dispatch-log');
   }
   const snapshot = sequencedSnapshot(tree);
-  const changed = snapshotDelta(record.beforeSnapshot, snapshot);
+  const changed = snapshotDelta(listed(tree, record.beforeSnapshot), snapshot);
   const view = effective(tree, record);
-  const earlier = new Set([...view.claimed, ...snapshotDelta(view.before, snapshot)]);
+  const earlier = new Set([...view.claimed, ...snapshotDelta(listed(tree, view.before), snapshot)]);
   // The ledger is no item's work, so a builder that reports its own spec claims nothing with it.
   const code = reported.filter((file) => !lib.inLedger(file));
   const claim = code.filter((file) => changed.includes(file));
@@ -249,15 +268,16 @@ function acceptDispatch(tree, options) {
   if (options.door) options.door({ record, view, snapshot, changed, reported });
   return saveDispatch(tree, {
     ...record,
+    version: 3,
     phase: 'accepted',
     completion: { filesModified: claim, carried, reported },
-    acceptedSnapshot: snapshot,
+    acceptedSnapshot: keepListing(tree, snapshot),
   });
 }
 
 function loadDispatch(tree, options) {
-  const file = options.dispatch_id ? recordFile(tree, options.dispatch_id) : currentFile(tree, options.intent, options.item);
-  const record = options.snapshot || readJson(file);
+  const record = options.snapshot ||
+    (options.dispatch_id ? readRecord(tree, options.dispatch_id) : recordAt(tree, currentFile(tree, options.intent, options.item)));
   if (!record) {
     throw refuse(`no dispatch recorded for ${options.dispatch_id || options.item}: run dispatch-log before the builder ` +
       'starts and accept-dispatch on its result, or name a baseline with --since');
@@ -265,20 +285,29 @@ function loadDispatch(tree, options) {
   return validateDispatch(tree, record, options);
 }
 
-/** Every current record of this tree, one per dispatch. */
+/**
+ * Every current record of this tree, one per dispatch. One that lost the current file of one of its
+ * items is still current: it goes on holding its files, and `validateDispatch` refuses it.
+ */
 function currentRecords(tree) {
   const directory = dispatchDirectory(tree);
   if (!fs.existsSync(directory)) return [];
+  const ids = new Map();
   const records = new Map();
   for (const name of fs.readdirSync(directory).filter((file) => /^current-[a-f0-9]{64}\.json$/.test(file))) {
-    const record = readJson(path.join(directory, name));
-    if (record && !records.has(record.dispatchId)) records.set(record.dispatchId, record);
+    const file = path.join(directory, name);
+    const current = readCurrent(tree, file);
+    ids.set(name, current.id);
+    records.set(current.id, recordAt(tree, file, current));
   }
-  return [...records.values()].filter((record) => isCurrent(tree, record));
+  return [...records.values()].filter((record) => itemsOf(record)
+    .every((item) => [undefined, record.dispatchId].includes(ids.get(currentName(record.assignment.intent, item)))));
 }
 
 module.exports = {
   ...snapshots,
+  listed,
+  sequencedSnapshot,
   acceptDispatch,
   claimedPaths,
   coveredItems,
@@ -288,6 +317,7 @@ module.exports = {
   lineage,
   loadDispatch,
   planned,
+  readRecord,
   recordDispatch,
   recordFile,
   saveDispatch,

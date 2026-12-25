@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * What the runner says of a fold of the base a person had to resolve (`handFolds` in run-fold.cjs).
+ * What the runner says of a fold of the base, or of a landing, a person had to resolve (`handFolds` in run-fold.cjs).
  *
  * The range a review reads runs from its last commit to HEAD, so it shows what the resolution kept of the
  * base and never what it dropped. `resolvedLines` gives the reviewer the call that shows both.
@@ -14,7 +14,7 @@
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const writer = require('./state-transition.cjs');
-const { foldReader, handFolds } = require('./run-fold.cjs');
+const { foldReader, handFolds, resolvedIn } = require('./run-fold.cjs');
 const { putBack } = require('./run-outside.cjs');
 const { acceptDispatchCall, chainDispatchCall, itemReviewCall, shellPath, verifyItemCall } = require('./run-call.cjs');
 
@@ -91,12 +91,13 @@ function namingWayOn(tree, fold) {
 /**
  * The accepted paths among `moved` that a fold of `base` since the accept of `own`'s record left to a person:
  * `files`, and `text`, the refusal that names the fold and the calls. A path changed once more after its fold goes
- * back to its accepted bytes first, or no dispatch could claim that later change.
+ * back to its accepted bytes first, or no dispatch could claim that later change. A line edited in what git had
+ * merged itself is no resolution: verify-item refuses that change as any other.
  */
 function resolvedByHand(tree, own, base, moved, now) {
-  const accepted = own.record.acceptedSnapshot;
+  const accepted = dispatch.listed(tree, own.record.acceptedSnapshot);
   const at = new Map();
-  for (const { fold, files } of handFolds(tree, accepted.head_sha, base)) for (const file of files) at.set(file, fold);
+  for (const { fold, files } of handFolds(tree, accepted.head_sha, base, resolvedIn)) for (const file of files) at.set(file, fold);
   const files = moved.filter((file) => at.has(file));
   if (files.length === 0) return { files, text: '' };
   const folded = foldReader(tree, base);

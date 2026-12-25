@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
-const { CONFIG, STATE, closed, git, opened, repo, run, write } = require("./run-fixture.cjs");
+const { CONFIG, STATE, closed, git, lines, opened, repo, run, write } = require("./run-fixture.cjs");
 
 test("ship asks for the gate when the folded tree has no green marker", () => {
   const fixture = repo();
@@ -39,6 +39,32 @@ test("ship merges with a dirty primary checkout and keeps its edits", () => {
   assert.match(git(fixture.root, ["log", "-1", "--pretty=%s"]), new RegExp(`Merge branch '${branch}'`));
   assert.equal(fs.readFileSync(path.join(fixture.root, "docs/b.md"), "utf8"), "docs, edited by another session\n");
   assert.equal(fs.existsSync(path.join(fixture.root, "HANDOFF.md")), true);
+});
+
+test("a fold git refuses with no conflicted file prints what git said, and a real conflict its files", () => {
+  const fixture = repo();
+  const { tree, branch } = closed(fixture);
+  write(fixture.root, "src/a.ts", "export const a = 9;\n");
+  git(fixture.root, ["commit", "-qam", "main moved"]);
+  git(fixture.root, ["push", "-q", "origin", "main"]);
+  // Another git process holds the tree's index, or was killed over it.
+  const lock = path.resolve(tree, git(tree, ["rev-parse", "--git-path", "index.lock"]).trim());
+  write(path.dirname(lock), "index.lock", "");
+  const refused = run(fixture, ["ship", "alpha", "--tree", tree]);
+  assert.equal(refused.code, 2, refused.out + refused.err);
+  const said = lines(refused.out);
+  assert.equal(said[0], `merging main into ${branch} failed with no conflicted file, and git said:`);
+  assert.match(said[1], /index\.lock/);
+  assert.ok(said.length > 3, `what git says past its first line, the way out among it: ${refused.out}`);
+  assert.equal(said[said.length - 1], "put that right in the worktree, then run ship again. Nothing else was done.");
+  assert.doesNotMatch(refused.out, /conflict folding/);
+
+  fs.rmSync(lock);
+  const conflict = run(fixture, ["ship", "alpha", "--tree", tree]);
+  assert.equal(conflict.code, 2, conflict.out + conflict.err);
+  assert.deepEqual(lines(conflict.out), [
+    `conflict folding main into ${branch}:`, "src/a.ts", "resolve them in the worktree, commit, then run ship again. Nothing else was done.",
+  ]);
 });
 
 test("ship refuses an intent that is not closed", () => {

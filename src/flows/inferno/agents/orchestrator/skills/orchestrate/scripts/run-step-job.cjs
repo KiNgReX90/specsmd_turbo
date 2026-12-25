@@ -18,6 +18,7 @@
  * or a review. Its job folds nothing, and gets the `--since` as the commit it named and, as `--from`,
  * where HEAD stood before the fold. A job that ended without a result, as one that was killed, exits
  * 5: no verdict, so it runs again, and it never reads as running nor as a red a builder is sent to fix.
+ * A result of another commit than HEAD opens with a line that says so (run-job-head.cjs).
  *
  * An integrate commits the ledger, and the next one would fold under its checks, so a tree runs one
  * integrate job at a time, whatever items it lands. A verify-item job stands beside those of other
@@ -30,6 +31,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
+const { otherHead } = require('./run-job-head.cjs');
 const { proofTree, sameTree } = require('./run-state-dir.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { refuseRacing, refuseRacingHere } = require('./run-busy.cjs');
@@ -110,21 +112,25 @@ const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)],
 
 /** The job's own run: the step's result or its refusal as one JSON line on its stdout. A crash prints none, and its log says why. */
 async function asJob(step, options, foreground) {
+  // Where HEAD stands as the step ends, beside what it read: another item may be committed meanwhile (run-job-head.cjs).
+  const end = () => lib.git(treeOf(options), ['rev-parse', 'HEAD'], { tolerate: true });
   try {
     (step === 'verify-item' ? refuseRacingHere : refuseRacing)(treeOf(options));
     const { exit, payload, out } = await foreground(options);
-    return jobResult({ exit, payload, out });
+    return jobResult({ exit, payload, out, end: end() });
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof TransitionError)) throw error;
-    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 } });
+    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 }, end: end() });
   }
 }
 
-/** How a step's job that is no longer running ended: as the step did, or without a result. */
-function ended(tree, job) {
+/** How a step's job that is no longer running ended: as the step did, or without a result. A result of another commit than HEAD says so first. */
+function ended(tree, job, options) {
   const record = jobs.readJson(job.result);
-  if (record && record.refused) throw new RunError(record.refused.message, record.refused.code, record.refused.exit);
-  if (record) return { exit: record.exit, payload: record.payload, out: record.out };
+  const other = record && otherHead(tree, job, (own) => CALLS[job.step].start(tree, job.items, own), options, record.end);
+  const first = other ? [other.line] : [];
+  if (record && record.refused) throw new RunError([...first, record.refused.message].join('\n'), record.refused.code, record.refused.exit);
+  if (record) return { exit: record.exit, payload: other ? { ...record.payload, behind: other.behind } : record.payload, out: [...first, ...record.out] };
   return {
     exit: NO_VERDICT,
     payload: { ok: false, step: job.step, items: job.items, died: true },
@@ -160,7 +166,7 @@ function wait(step, ids, options) {
     }
     jobs.sleepSync(Math.min(500, Math.max(1, deadline - Date.now())));
   }
-  return ended(tree, job);
+  return ended(tree, job, options);
 }
 
 /**

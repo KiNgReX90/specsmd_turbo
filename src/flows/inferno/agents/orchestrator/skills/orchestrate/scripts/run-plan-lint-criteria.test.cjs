@@ -26,6 +26,18 @@ test("a criterion that ends in a colon, a lead-in of the lines under it, is a fi
   }
 });
 
+test("the criteria of an item a builder took are its review's to hold, and stop neither the lint nor the items beside it", () => {
+  const tree = planOf(HOLDS, LOOK, "The balances:", "The card shows 25 (gate: npm run nowhere)");
+  assert.equal(findings(lint(tree).out).length, 3);
+  write(tree.root, ".specs-inferno/intents/gift-cards/reviews/card-store.yaml", "item: card-store\nverdict: fix\n");
+  clean(tree, "a review of it is written");
+  const given = run(tree, ["frontier", "gift-cards"]);
+  assert.equal(given.code, 0, given.out + given.err);
+  const other = withItem("show-balance", /^- \[ \] .*$/m, () => `- [ ] ${LOOK}`)["show-balance"];
+  write(tree.root, ".specs-inferno/intents/gift-cards/work-items/show-balance.md", other);
+  assertOneFinding(tree, /^FINDING show-balance: acceptance criterion 1 names the picture /);
+});
+
 test("a criterion with a colon inside its claim, or in the code span it ends on, is no lead-in", () => {
   for (const text of ["Balances: `node --test test/store.test.ts` shows 0 fail", "The store logs `balance:`", `**Balances**: ${HOLDS}`]) clean(planOf(text), text);
 });

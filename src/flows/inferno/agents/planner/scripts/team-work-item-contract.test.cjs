@@ -34,6 +34,34 @@ test("planner body carries the blast radius rule and the per-surface test count"
   assert.match(agent, /one test per surface/);
 });
 
+// A surface with its own text to fetch or module to read costs its builder as much context as an item of its own.
+test("every planner text splits an item past three surfaces that each have their own sources to read", () => {
+  for (const file of [agentPath, codexSkillFile("specsmd-inferno-planner", "references/procedure.md")]) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.match(text, /past three surfaces that each have their own sources to read/, path.basename(file));
+    assert.match(text, /what they share goes in the first item and the others wait on it/, path.basename(file));
+    assert.match(text, /each surface's own sources (?:as files|counted)/, path.basename(file));
+  }
+});
+
+// The ledger grows with every intent, so its outline is what a planner reads first and one entry's lines after it.
+test("no planner text reads the whole ledger in its first batch, and each reads its outline there", () => {
+  const first = [
+    [agentPath, /^First round, batched: .*$/m],
+    [codexSkillFile("specsmd-inferno-planner", "SKILL.md"), /^2\. Read applicable `AGENTS\.md` files.*$/m],
+    [codexSkillFile("specsmd-inferno-planner", "references/procedure.md"), /^2\. Read config.*$/m],
+  ];
+  for (const [file, line] of first) {
+    const batch = line.exec(fs.readFileSync(file, "utf8"));
+    assert.ok(batch, `${path.basename(file)} names its first reads`);
+    assert.match(batch[0], /`run\.cjs intents`/, path.basename(file));
+    assert.doesNotMatch(batch[0], /state\.yaml|\bstate\b/, path.basename(file));
+  }
+  for (const file of [agentPath, codexSkillFile("specsmd-inferno-planner", "references/procedure.md")]) {
+    assert.match(fs.readFileSync(file, "utf8"), /every non-completed intent (?:by its )?`run\.cjs intents`/, path.basename(file));
+  }
+});
+
 test("work item template exposes the execution contract", () => {
   const template = fs.readFileSync(templatePath, "utf8");
 

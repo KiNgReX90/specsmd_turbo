@@ -30,6 +30,7 @@ const lib = require('./run-lib.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 const { standsAt } = require('./state-archive.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
+const { readLines } = require('./run-dispatch-log.cjs');
 
 /** Every ledger item `id` depends on through depends_on, directly or through others. */
 function dependencies(id, items, seen = new Set()) {
@@ -100,19 +101,9 @@ function movedPaths(tree, item) {
 /**
  * The builder lines of the intent's dispatch log, each as its fields. An oracle ask is no dispatch,
  * as for defer-item (state-defer-work.cjs): an oracle edits nothing. Neither is a line of tier
- * `none`, a dispatch no builder takes. A tree outside git keeps no dispatch log.
+ * `none`, a dispatch no builder takes.
  */
-function builderLines(tree, intentId) {
-  try {
-    const log = path.join(lib.cacheDir(tree), 'dispatch', `${intentId}.log`);
-    if (!fs.existsSync(log)) return [];
-    return fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => line.split('\t'))
-      .filter((fields) => fields[3] !== 'oracle' && fields[3] !== 'none');
-  } catch (error) {
-    if (error.code !== 'NO_REPO') throw error;
-    return [];
-  }
-}
+const builderLines = (tree, intentId) => readLines(tree, intentId).filter((fields) => fields[3] !== 'oracle' && fields[3] !== 'none');
 
 /** The items a builder already took: a builder line in the intent's dispatch log, or a review, recorded or only written. */
 function startedItems(tree, intentId, items) {

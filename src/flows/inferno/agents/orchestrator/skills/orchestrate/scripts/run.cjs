@@ -18,7 +18,7 @@
  * intent's ticket (a --wait: call it again), a subagent of wait-agent that has not handed back,
  * or a slot --take queued behind another holder (take again), 5 no verdict: the host's wrapper ran
  * nothing for a check of verify-item, integrate or the gate twice (verification.refused), or for a
- * verify-item's real-app run, or a verify-item or integrate job died without a result, so the step runs again.
+ * verify-item's real-app run, or the job of one of them or of a lane died without a result, so the step runs again.
  */
 
 const path = require('path');
@@ -92,7 +92,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs gate --detach --supersede [--tree <dir>] stop the tree's running lanes a fix touched, prove each stopped by its verification.<lane>.stop, then start the gate: 2 refused or not proven stopped
   node run.cjs gate --detach --lane <name> [--tree <dir>] walk that one lane again, also while the gate job runs, and make gate --wait wait on it: 2 while that lane still runs
   node run.cjs gate --detach --cause "<why>" --by <who> [--tree <dir>] run the gate again on the code a finalize command was red on, with why that red is not the branch's work: ship writes it into the merge commit; refused on any other gate, and past two causes under its name on the base since a "Fixes-intermittent: <name>" commit
-  node run.cjs gate --wait [--tree <dir>] [--minutes <n>] block on the gate and its lanes: 0 green, 2 red, 3 a lane red to accept, 4 still running or queued behind another intent's ticket, starting the gate at the head (default 9 min)
+  node run.cjs gate --wait [--tree <dir>] [--minutes <n>] block on the gate and its lanes: 0 green, 2 red, 3 a lane red to accept, 4 still running or queued behind another intent's ticket, starting the gate at the head (default 9 min), 5 no verdict: start it again as printed
   node run.cjs green [--tree <dir>] [--base <branch>] [--config <file>] check the proofs for every finalize command and the smoke lane
   node run.cjs smoke|windows --accept --harness-fix <sha> [--tree <dir>] [--config <file>] accept that lane's instrument red against a harness fix on the base
   node run.cjs smoke|windows --accept-intermittent --test "<name>" [--test "<name>" ...] --reason "<why>" --by <who> [--tree <dir>] [--config <file>] accept that lane's product red when its verdicts file proves every red test intermittent, one --test each; refused past two accepts of a test on the base since a "Fixes-intermittent: <name>" commit
@@ -164,7 +164,7 @@ Options
   --cause <why>     integrate and gate, on the code a command of theirs was red on: why that red is not the branch's work
   --batch <file>    mutate: a JSON or YAML list of {criterion, file, line, find, replace, test}; find occurs once on that line
 
-Exit codes: 0 ok, 1 usage, 2 failure, 3 a step is owed first (the gate, an item or intent review, the scan, external evidence, a lane accept, the smoke lane, or an item completed with no integration proof or review), 4 gate, a lane or a review's record still running, a verify-item or an integrate too, or a subagent not back, or slot --take queued behind another holder, 5 integrate or gate got no verdict, the host ran nothing twice, or a verify-item or integrate job died: run the step again.`;
+Exit codes: 0 ok, 1 usage, 2 failure, 3 a step is owed first (the gate, an item or intent review, the scan, external evidence, a lane accept, the smoke lane, or an item completed with no integration proof or review), 4 gate, a lane or a review's record still running, a verify-item or an integrate too, or a subagent not back, or slot --take queued behind another holder, 5 integrate or gate got no verdict, the host ran nothing twice, or the job of one of them, of a verify-item or of a lane died: run the step again.`;
 
 function required(value, usage) {
   if (!value) throw new RunError(`usage: node run.cjs ${usage}`, 'BAD_ARGS', 1);

@@ -199,7 +199,7 @@ test("ship and teardown remove the tree's dispatch folder and keep its intent's 
     assert.equal(fs.existsSync(tree), false);
     assert.equal(fs.existsSync(folder), false, `${step} removes the records of the tree it removed`);
     assert.ok(lines(result.out).includes(`removed ${folder}, the dispatch records of ${tree}`), result.out);
-    assert.match(fs.readFileSync(log, "utf8"), /\ta-one\t.*\td-1$/m);
+    assert.match(fs.readFileSync(log, "utf8"), /\ta-one\t.*\td-1\trepo=[0-9a-f]{12}$/m);
     assert.equal(fs.existsSync(other), true, "another tree's records stay");
     assert.equal(fs.existsSync(path.join(path.dirname(path.dirname(folder)), "proof-key")), true);
   }

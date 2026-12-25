@@ -5,7 +5,7 @@
  *
  * Every dispatch record sits in the cache under `dispatch/<hash of its tree's real path>/`, and every
  * reader finds that folder by a tree that stands (dispatchDirectory in run-snapshot.cjs). Once the tree
- * is gone nothing reads it again, and it holds two listings of the tree a record. So ship and teardown
+ * is gone nothing reads its records again, nor the listings they name. So ship and teardown
  * remove the folder of the tree they removed, and `worktree` sweeps those of trees that left another
  * way: by hand, by a crash or by a move to another machine.
  *
@@ -26,11 +26,11 @@ const { isComplete } = require('./state-transition.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
 const { ledgerOnBases } = require('./run-base.cjs');
 
-/** A record's own file: a `current-` file beside it is a copy. */
+/** A record's own file: a `current-` file beside it names it, or is a copy a runner before version 3 wrote. */
 const RECORD = /^[a-f0-9]{64}\.json$/;
 const FOLDER = /^[a-f0-9]{64}$/;
 
-/** What stands before a record's snapshots is read from the file's first bytes: the snapshots are megabytes. */
+/** What stands before a record's snapshots is read from the file's first bytes: one of version 2 holds them whole, megabytes each. */
 const HEAD_BYTES = 64 * 1024;
 const SNAPSHOT = ',"beforeSnapshot":';
 

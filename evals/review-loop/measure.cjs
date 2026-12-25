@@ -123,14 +123,15 @@ function oracleEntry(line) {
   return { ask: again ? 'second' : 'first' };
 }
 
-/** The first and second oracle asks over the dispatch logs of the measured intents. */
+/** The first and second oracle asks over the dispatch logs of the measured intents; a log a call names itself counts whole, whichever checkout wrote it. */
 function oracleDispatches(tree, intents, logFile) {
-  const lib = require(path.join(S, 'run-lib.cjs'));
-  const logs = logFile ? [path.resolve(logFile)] : intents.map((intent) => path.join(lib.cacheDir(tree), 'dispatch', `${intent}.log`));
+  const dispatchLog = require(path.join(S, 'run-dispatch-log.cjs'));
+  const logs = logFile ? [path.resolve(logFile)] : intents.map((intent) => dispatchLog.logFile(tree, intent));
+  const counts = logFile ? () => true : dispatchLog.ours(tree);
   const present = logs.filter((file) => fs.existsSync(file));
   const byAsk = {};
   for (const file of present) {
-    for (const line of fs.readFileSync(file, 'utf8').split('\n').filter((text) => text.trim() !== '')) {
+    for (const line of fs.readFileSync(file, 'utf8').split('\n').filter((text) => text.trim() !== '' && counts(text.split('\t')))) {
       const entry = oracleEntry(line);
       if (entry) byAsk[entry.ask] = (byAsk[entry.ask] || 0) + 1;
     }

@@ -386,9 +386,9 @@ test('gate names a halt note no resume took out with the step that does, apart f
   git(f.tree, 'commit', '-qm', 'old note out');
   write(f.tree, `${notes}/_intent-demo.md`, 'frontier\n');
   write(f.tree, 'src/input.txt', 'two\n');
-  refused(`src/input.txt, ${notes}/old.md. Commit or discard first. ${notes}/_intent-demo.md, ${notes}/d-one.md are halt notes no resume has taken out: ${step}`);
+  refused(`src/input.txt, ${notes}/old.md. Commit or discard first, or wait until the work that writes them is committed. ${notes}/_intent-demo.md, ${notes}/d-one.md are halt notes no resume has taken out: ${step}`);
   // A note that is committed and gone from the tree has nothing left to take out.
   commit(f.tree);
   fs.rmSync(path.join(f.tree, notes, 'd-one.md'));
-  refused(`${notes}/d-one.md. Commit or discard first.`);
+  refused(`${notes}/d-one.md. Commit or discard first, or wait until the work that writes them is committed.`);
 });

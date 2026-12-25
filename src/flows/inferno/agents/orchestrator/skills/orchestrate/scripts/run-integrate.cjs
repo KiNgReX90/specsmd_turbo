@@ -33,6 +33,7 @@ const { checkDoubles } = require('./check-doubles.cjs');
 const cases = require('./run-cases.cjs');
 const { owedReviews } = require('./run-review.cjs');
 const { refuseUnproven } = require('./run-prove-owed.cjs');
+const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { namingWayOn } = require('./run-fold-hand.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { landingSince, sinceCommit } = require('./run-since.cjs');
@@ -340,7 +341,7 @@ function checkAndLand(tree, options, initial, lands) {
       : checkDoubles({ ...options, tree, base, since: landing ? landing.ref : undefined }, config);
   if (doubles && doubles.exit !== 0) return red([...lead, ...doubles.out]);
   // The tester cases the branch changes the truth of are edited or answered before any command runs.
-  const stale = cases.refusal(tree, config, `${since || gate.mergeBase(tree, base)}..HEAD`);
+  const stale = cases.refusal(tree, config, `${since || gate.mergeBase(tree, base)}..HEAD`, null, base);
   if (stale) return red([...lead, ...stale.out]);
   // An integrate on the code a command it runs was red on runs that red again: with its cause, or the line that says it records none.
   const codeHash = lib.codeTreeHash(at.dir);
@@ -403,6 +404,8 @@ function checkAndLand(tree, options, initial, lands) {
   if (ids.length === 0) {
     return { exit: 0, payload: { ok: true, tree, branch, items: [], folded: folded.length > 0, results }, out };
   }
+  // A merge another call left open meanwhile is refused before the first write, and before anything reads its files as edits to discard.
+  refuseOpenFold(tree, integrateAgainCall(tree, ids, options.since), 'nothing was completed, and each check that passed keeps its proof');
   // In this tree the scopes stand as they were checked, whatever a sibling committed outside them; beside it the checks proved their commit alone.
   if (at.apart && !stillLands(tree, ids, options, config, lands, head)) return red([...out, MOVED], true);
   const completion = completeItems(tree, ids, options, at.apart ? head : 'HEAD');

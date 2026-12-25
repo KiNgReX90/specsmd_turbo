@@ -26,8 +26,8 @@ const { itemMutants } = require('./run-review-mutants.cjs');
 const { entriesOf, runsAny } = require('./run-review-due.cjs');
 
 /** Whether the record of `context` has something to run, or reads a file somebody edits in the intent tree. */
-function needsTree(tree, { rel }) {
-  if (runsAny(tree, rel)) return true;
+function needsTree(tree, { intent, item, rel }) {
+  if (runsAny(tree, intent.id, item.id)) return true;
   const named = new Set(entriesOf(tree, rel).map((entry) => entry.file));
   return named.size > 0 && dirtyFiles(tree).some((file) => named.has(file));
 }

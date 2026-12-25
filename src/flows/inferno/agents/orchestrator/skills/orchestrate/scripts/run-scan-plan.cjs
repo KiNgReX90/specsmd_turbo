@@ -139,7 +139,7 @@ function oracleSteps(tree, context) {
  */
 function planDispatch(tree, context) {
   const { intent, dir } = context;
-  const done = rounds.readRounds(dir, intent);
+  const done = rounds.readRounds(tree, dir, intent);
   const round = rounds.nextRound(done);
   if (round === null) {
     return {
@@ -184,7 +184,7 @@ function planCollect(tree, context, sent, results) {
   const lines = numbered(results).map((line, index) => ({ ...line, id: `r${round}-${index + 1}` }));
   if (lines.length === 0) {
     fs.rmSync(gapsFile, { force: true });
-    rounds.clearRounds(dir);
+    rounds.clearRounds(tree, dir);
     return {
       exit: 0,
       payload: { ok: true, intent, gaps: [], round },
@@ -194,7 +194,7 @@ function planCollect(tree, context, sent, results) {
   const gaps = lines.map(gapText);
   fs.mkdirSync(path.dirname(gapsFile), { recursive: true });
   fs.writeFileSync(gapsFile, `${gaps.join('\n')}\n`);
-  rounds.recordRound(dir, intent, round, lines);
+  rounds.recordRound(tree, dir, intent, round, lines);
   const last = round >= rounds.MAX_ROUNDS;
   const tail = last
     ? [`the cross-check of ${intent} has had its pass and both fix rounds, so the plan is never checked again`, ...oracleSteps(tree, context)]

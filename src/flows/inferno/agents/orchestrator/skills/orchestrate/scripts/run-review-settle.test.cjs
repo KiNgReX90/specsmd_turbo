@@ -406,7 +406,7 @@ test("a fix review whose commit is gone never settles: the correction cannot be 
   corrected(host, NAMED);
   const result = host.review();
   assert.equal(result.code, 3, result.out + result.err);
-  assert.match(result.out, /^review owed for a-one: the item changed since the last review$/m);
+  assert.match(result.out, /^review owed for a-one: this clone does not hold ddddddd, the commit its last review read, so nothing tells what changed since$/m);
   assert.doesNotMatch(ledger(host.tree), /review: settled/);
 });
 

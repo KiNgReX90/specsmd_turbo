@@ -23,6 +23,10 @@
  *
  * A plan's cross-check belongs to no tree: it is checked on the base and repaired in its intent's own
  * tree, so its folder is named by the intent alone, `<cache>/.plans/<intent>/`, in every tree.
+ *
+ * The cache folder itself is named by the folder name of the primary checkout, so two repositories
+ * checked out under one name share it. What a branch or a tree names stays apart; what an intent
+ * names, its dispatch log and its plan's rounds, carries the mark of its repository (`repoMark`).
  */
 
 const crypto = require('crypto');
@@ -59,6 +63,15 @@ const real = (dir) => {
 
 /** Do two paths name one tree. */
 const sameTree = (a, b) => realTree(a) === realTree(b);
+
+/** The repository of a tree, as a record two checkouts may share names it: a hash of its primary checkout's real path, one for every linked worktree. */
+const repoMark = (tree) => crypto.createHash('sha256').update(fs.realpathSync(lib.primaryRoot(tree))).digest('hex').slice(0, 12);
+
+/** Whether a mark is of this tree's repository, as a function of the mark; a record written before there was one carries none, and counts. */
+function ofRepo(tree) {
+  const own = repoMark(tree);
+  return (mark) => !mark || mark === own;
+}
 
 /** The folder of the branch `branch`, which claim and ship address by its name. */
 const branchDir = (tree, branch) => path.join(lib.cacheDir(tree), branch);
@@ -129,4 +142,4 @@ function proofTree(tree) {
 /** Whether a commit of `tree` is proven in a tree beside it. */
 const apart = (tree) => proofTree(tree) !== tree;
 
-module.exports = { SIDE_NOTE, apart, branchDir, holderOf, homeDir, homeOf, planDir, proofTree, real, sameTree, stateDir };
+module.exports = { SIDE_NOTE, apart, branchDir, holderOf, homeDir, homeOf, ofRepo, planDir, proofTree, real, repoMark, sameTree, stateDir };

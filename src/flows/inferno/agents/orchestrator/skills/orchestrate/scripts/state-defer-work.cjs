@@ -16,8 +16,8 @@
  *     file only this item owns. A file another item owns too proves nothing about this one; the
  *     dispatch log is what catches a builder that touched shared files only.
  *
- * The log and the branch are read through run-lib, required inside the functions: run-lib
- * loads the writer, which loads this file. A tree outside git has neither, so only the ledger
+ * The log (run-dispatch-log.cjs) and the branch are read through run-lib, required inside the functions:
+ * run-lib loads the writer, which loads this file. A tree outside git has neither, so only the ledger
  * and the review file speak there.
  */
 
@@ -25,16 +25,8 @@ const fs = require('fs');
 const path = require('path');
 
 /** The dispatch ids of every builder line the intent's log holds for the item. */
-function dispatches(lib, tree, intentId, itemId) {
-  let log;
-  try {
-    log = path.join(lib.cacheDir(tree), 'dispatch', `${intentId}.log`);
-  } catch (error) {
-    if (error.code === 'NO_REPO') return [];
-    throw error;
-  }
-  if (!fs.existsSync(log)) return [];
-  return fs.readFileSync(log, 'utf8').split('\n').map((line) => line.split('\t'))
+function dispatches(tree, intentId, itemId) {
+  return require('./run-dispatch-log.cjs').readLines(tree, intentId)
     .filter((fields) => fields[2] === itemId && fields[3] !== 'oracle')
     // A line the runner before signed records wrote ends before the dispatch id: its moment names it.
     .map((fields) => fields[6] || fields[0]);
@@ -79,7 +71,7 @@ function workOn(scope) {
   const tree = path.dirname(specsDir);
   const lib = require('./run-lib.cjs');
   const marks = [];
-  const logged = dispatches(lib, tree, scope.intent, scope.item);
+  const logged = dispatches(tree, scope.intent, scope.item);
   if (logged.length > 0) marks.push(`a builder was dispatched on it (dispatch ${logged.join(', ')})`);
   if (scope.review) marks.push(`its review is recorded (${scope.review})`);
   const file = path.join(specsDir, 'intents', scope.intent, 'reviews', `${scope.item}.yaml`);

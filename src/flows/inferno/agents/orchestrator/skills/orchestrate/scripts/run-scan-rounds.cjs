@@ -17,13 +17,17 @@
  * clean collect removes the record, so the next call is a pass over a new plan. The folder is the
  * intent's in every tree (planDir), so a plan read whole on the base and repaired in its intent's
  * tree has its fix round there, and the ship or teardown of a finished intent clears it.
+ *
+ * Two repositories checked out under one folder name share that folder, so the record names its own
+ * (`repoMark`). One of another repository is no round of this plan, and no clear here removes it: this
+ * plan's own pass does, when it takes the folder. A record that names none, as before there was a mark, counts.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { planDir } = require('./run-state-dir.cjs');
+const { ofRepo, planDir, repoMark } = require('./run-state-dir.cjs');
 
 /** The pass and its two fix rounds. */
 const FIX_ROUNDS = 2;
@@ -46,14 +50,25 @@ function planFiles(root) {
 
 const planRoot = (tree, intent) => path.join(tree, lib.SPECS_DIR, 'intents', intent);
 
-/** The rounds collected with findings, in order, each `{ round, findings }`; none for another intent. */
-function readRounds(dir, intent) {
+/** The record beside `dir`, or null when none reads. */
+function readRecord(dir) {
   try {
-    const record = JSON.parse(fs.readFileSync(recordFile(dir), 'utf8'));
-    return record && record.intent === intent && Array.isArray(record.rounds) ? record.rounds : [];
+    return JSON.parse(fs.readFileSync(recordFile(dir), 'utf8'));
   } catch (error) {
-    return [];
+    return null;
   }
+}
+
+/** Whether the record beside `dir` is another repository's. */
+function foreign(tree, dir) {
+  const record = readRecord(dir);
+  return Boolean(record) && !ofRepo(tree)(record.repo);
+}
+
+/** The rounds collected with findings, in order, each `{ round, findings }`; none for another intent or another repository. */
+function readRounds(tree, dir, intent) {
+  const record = readRecord(dir);
+  return record && record.intent === intent && Array.isArray(record.rounds) && !foreign(tree, dir) ? record.rounds : [];
 }
 
 /** The round the next dispatch is, or null when the pass and both fix rounds are spent. */
@@ -62,16 +77,20 @@ function nextRound(done) {
 }
 
 /** Record round `round`'s findings, dropping any later round a re-collect left behind. */
-function recordRound(dir, intent, round, findings) {
-  const rounds = [...readRounds(dir, intent).filter((entry) => entry.round < round), { round, findings }];
+function recordRound(tree, dir, intent, round, findings) {
+  const rounds = [...readRounds(tree, dir, intent).filter((entry) => entry.round < round), { round, findings }];
   fs.mkdirSync(path.dirname(recordFile(dir)), { recursive: true });
-  fs.writeFileSync(recordFile(dir), `${JSON.stringify({ intent, rounds })}\n`);
+  fs.writeFileSync(recordFile(dir), `${JSON.stringify({ intent, repo: repoMark(tree), rounds })}\n`);
+}
+
+function removeRounds(dir) {
+  fs.rmSync(recordFile(dir), { force: true });
+  fs.rmSync(`${dir}-rounds`, { recursive: true, force: true });
 }
 
 /** A clean collect ends the cross-check: its record and snapshots go. */
-function clearRounds(dir) {
-  fs.rmSync(recordFile(dir), { force: true });
-  fs.rmSync(`${dir}-rounds`, { recursive: true, force: true });
+function clearRounds(tree, dir) {
+  if (!foreign(tree, dir)) removeRounds(dir);
 }
 
 /**
@@ -81,11 +100,13 @@ function clearRounds(dir) {
  */
 function clearPlan(root, intent, ledger) {
   const held = ledger.intents.find((entry) => entry.id === intent);
-  if (!held || held.status === 'completed') fs.rmSync(path.dirname(planDir(root, intent)), { recursive: true, force: true });
+  const dir = planDir(root, intent);
+  if ((!held || held.status === 'completed') && !foreign(root, dir)) fs.rmSync(path.dirname(dir), { recursive: true, force: true });
 }
 
-/** Keep the plan files as round `round` is sent them, for the next round's diff. */
+/** Keep the plan files as round `round` is sent them, for the next round's diff. The folder holds one plan, so another repository's rounds go first. */
 function snapshot(tree, intent, dir, round) {
+  if (foreign(tree, dir)) removeRounds(dir);
   const to = snapshotDir(dir, round);
   fs.rmSync(to, { recursive: true, force: true });
   const from = planRoot(tree, intent);

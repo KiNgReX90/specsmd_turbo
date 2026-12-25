@@ -14,6 +14,10 @@
  * (`bound`). A later commit of the item on another file of its own is in none of them, so no lens read
  * it: `unreadFiles` names those files, and the delta is owed over them before the item lands.
  *
+ * What a person decided in a merge commit, a conflict resolved or a line edited in what git had merged, is
+ * work no builder's commit shows and no lens read, whatever the merge took in (`handMerges`). In a file of
+ * the item it owes the delta: beside the files a clean review lists, and in place of a settle.
+ *
  * Whose a commit is stands in its `Item:` trailers. One that names this item is the item's. One that
  * names other items alone is theirs. One that names none is the item's when it was made on the branch.
  */
@@ -24,7 +28,9 @@ const { resolveBase } = require('./run-base.cjs');
 const { baseRefs } = require('./run-intent-fold.cjs');
 const { listedIn } = require('./run-review-delta.cjs');
 const { attemptsBehind, changedSince } = require('./run-review-span.cjs');
-const { filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
+const { beyondSiblings, filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
+const { decidedByHand } = require('./run-fold.cjs');
+const { landedCommits } = require('./run-landing.cjs');
 
 /** The files a review lists and those its findings name: a correction in any of them is one the review asked for. */
 const listedBy = (review) => listedIn([review]);
@@ -41,6 +47,16 @@ function binds(tree, context, review) {
   const files = bound(item, review);
   return itemReviewCurrent(tree, { intent, item, config, files }) ||
     (files.length > review.files.length && itemReviewCurrent(tree, { intent, item, config, files: review.files }));
+}
+
+/**
+ * Why the review on record is owed whatever its hash says: this clone does not hold the commit it read, as in a
+ * fresh clone of a branch rewritten since. Every walk from that commit reads as nothing changed, so a later
+ * change of the item on a file no review lists would pass unread. Null while the clone holds it.
+ */
+function lostCommit(tree, { review_commit: commit }) {
+  if (!commit || lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null) return null;
+  return `this clone does not hold ${commit.slice(0, 7)}, the commit its last review read, so nothing tells what changed since`;
 }
 
 /** The commits of `range` that changed one of `files`, no merge among them, each with the items its `Item:` trailers name. */
@@ -120,28 +136,75 @@ function answer(tree, context, review) {
 }
 
 /**
+ * The run's own part of the history from `from` to HEAD: `range`, the revisions without what the base holds, and
+ * `landed`, the commits a landing brought. On the base branch itself nothing is left out.
+ */
+function runPart(tree, { intent, config }, from) {
+  const base = resolveBase(config, intent, tree);
+  const held = base === lib.currentBranch(tree) ? [] : baseRefs(tree, base);
+  return { range: [`${from}..HEAD`, ...held.map((ref) => `^${ref}`)], landed: landedCommits(tree, from) };
+}
+
+/**
+ * The merges of `part` (`runPart`) in which a person decided one of `files`, oldest first, each as `{ fold, files }`.
+ * A sibling's case in a case registry is that sibling's, as in a listed one (run-review-hash.cjs).
+ */
+function handMerges(tree, context, { range, landed }, files) {
+  return lib.gitLines(tree, ['rev-list', '--reverse', '--min-parents=2', '--max-parents=2', '--parents', ...range])
+    .map((row) => row.split(' '))
+    .filter(([fold]) => !landed.has(fold))
+    .map(([fold, ...parents]) => {
+      const decided = new Set(decidedByHand(tree, fold, ...parents));
+      return { fold, files: beyondSiblings(tree, context, fold, parents, files.filter((file) => decided.has(file))) };
+    })
+    .filter((merge) => merge.files.length > 0);
+}
+
+/** Why a minor fix does not settle over `files`: a merge since the review in which a person decided one of them, or null. */
+function decidedWhy(tree, context, files) {
+  const from = context.item.review_commit;
+  const merges = handMerges(tree, context, runPart(tree, context, from), files);
+  if (merges.length === 0) return null;
+  const short = (commit) => lib.git(tree, ['rev-parse', '--short', commit]);
+  const named = merges.map(({ fold, files: them }) => `${them.join(', ')} ${them.length > 1 ? 'were' : 'was'} left by hand in the fold ${short(fold)}`);
+  return `${named.join(', ')}, and a settle takes only the warm builder's correction`;
+}
+
+/**
  * The item's own files outside `listed`, the files its clean or settled review binds, that a commit
  * of the item changed since the commit that review is recorded at. What a fold of the base brought is
- * the base's. A commit with no trailer counts, one that came in through a merge of the item's own
- * branch too: more read here is one delta more, never a change passed by. The item's claims are read
- * only once a file outside the list changed at all, since a joined history takes seconds to read.
+ * the base's, and what a landing brought is the landing's (run-landing.cjs), but for what a person
+ * decided in that merge (`handMerges`). A commit with no trailer counts, one that came in through a merge
+ * of the item's own branch too: more read here is one delta more, never a change passed by. The item's
+ * claims are read only once a file outside the list changed at all, since a joined history takes seconds
+ * to read.
  */
 function unreadFiles(tree, context, listed) {
-  const { intent, item, config } = context;
+  const { item } = context;
   const from = item.review_commit;
   const outside = (file) => !lib.inLedger(file) && !listed.includes(file);
   if (!from || !lib.gitLines(tree, ['diff', '--name-only', '--no-renames', `${from}..HEAD`], { tolerate: true }).some(outside)) return [];
   const late = changedSince(tree, context, from, []).filter(outside);
   if (late.length === 0) return [];
-  const base = resolveBase(config, intent, tree);
-  const held = base === lib.currentBranch(tree) ? [] : baseRefs(tree, base);
-  const own = commitsOf(tree, [`${from}..HEAD`, ...held.map((ref) => `^${ref}`)], late)
-    .filter(({ items }) => items.length === 0 || items.includes(item.id));
+  const part = runPart(tree, context, from);
+  const own = commitsOf(tree, part.range, late)
+    .filter(({ commit, items }) => !part.landed.has(commit) && (items.length === 0 || items.includes(item.id)));
   const changed = new Set(own.flatMap(({ commit }) => lib.gitLines(tree, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--no-renames', commit])));
+  const rest = late.filter((file) => !changed.has(file));
+  if (rest.length > 0) for (const merge of handMerges(tree, context, part, rest)) for (const file of merge.files) changed.add(file);
   return late.filter((file) => changed.has(file));
 }
 
 /** Why the delta is owed over `files` (unreadFiles), `since` naming the review that does not list them. */
 const unreadWhy = (files, since) => `${files.join(', ')} changed since ${since}, which does not list ${files.length > 1 ? 'them' : 'it'}`;
 
-module.exports = { answer, attempted, binds, bound, listedBy, ownChange, unreadFiles, unreadWhy };
+/** Why an item with the clean or settled `review` may not land, or null when that review holds everything the item is. */
+function owedWhy(tree, context, review) {
+  const lost = lostCommit(tree, context.item);
+  if (lost) return lost;
+  if (!binds(tree, context, review)) return 'a file it lists changed since its review';
+  const late = unreadFiles(tree, context, bound(context.item, review));
+  return late.length > 0 ? unreadWhy(late, 'its review') : null;
+}
+
+module.exports = { answer, attempted, binds, bound, decidedWhy, listedBy, lostCommit, ownChange, owedWhy, unreadFiles, unreadWhy };
