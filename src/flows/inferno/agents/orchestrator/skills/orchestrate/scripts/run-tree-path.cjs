@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * A command that names the tree it was written in by its path.
+ * A command that names the tree it was written in, or a reviewer's copy of it, by its path.
  *
  * What proves a commit runs in a tree beside the intent tree (run-side-tree.cjs). A command that names the
  * intent tree by its path would check that tree there and file its green for the commit, so the step refuses
@@ -11,6 +11,11 @@
  * released flow ran it in the intent tree, where its path was right, so the record that runs beside carries it
  * with `.` in place of the path (`carryHere`), a copy the reviewer left of it in the file too, and refuses
  * only what the reviewer wrote now (`run-record-tree.cjs`).
+ *
+ * A reviewer reads, breaks and runs in a copy of its own (run-review-copy.cjs), and may write that folder into a
+ * mutant's test. The record plants the mutant in another tree, so the test reads a copy that never holds it and
+ * stays green whatever it is worth, in every round. No record runs such a test, in place or beside: one written
+ * now is refused before anything is planted (`refuseCopies`), and one the last record left is carried with `.`.
  */
 
 const os = require('os');
@@ -18,12 +23,16 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { real } = require('./run-state-dir.cjs');
+const { bad } = require('./run-review-file.cjs');
 
 /** What may stand beside a path in a command: a space, a quote, or a shell or assignment sign. */
 const EDGE = '[\\s\'"`=:;,&|()<>]';
 
-/** Every whole spelling of the path `dir` in a command: never part of a longer name, nor the end of one. */
-const spelled = (dir) => new RegExp(`(?<=^|${EDGE})${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|/|${EDGE})`, 'g');
+/** How the name of a reviewer's copy goes on after its tree's: `intent`, or an item and its lens. */
+const COPY = '-review-(?:intent|[\\w.-]+-(?:contract|quality))';
+
+/** Every whole spelling of the path `dir`, `more` after it, in a command: never part of a longer name, nor the end of one. */
+const spelled = (dir, more = '') => new RegExp(`(?<=^|${EDGE})${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${more}(?=$|/|${EDGE})`, 'g');
 
 /** Every way a shell line spells `dir`: whole, and from the home folder it lies in. */
 function spellings(dir) {
@@ -42,18 +51,26 @@ function refuseSpelled(tree, dir, commands) {
     'write . in place of that path where the command stands, then run the step again', 'TREE_PATH');
 }
 
-/** The command `text` with `.` in place of the path of `tree`. */
-const here = (tree, text) => treeForms(tree).reduce((line, form) => line.replace(spelled(form), '.'), text);
+/** Refuse a mutant of the pending review file `rel` whose test names a reviewer's copy of `tree` by its path. */
+function refuseCopies(tree, rel, doc) {
+  (Array.isArray(doc.mutants) ? doc.mutants : []).forEach((entry, index) => {
+    if (!entry || typeof entry.test !== 'string' || !treeForms(tree).some((form) => spelled(form, COPY).test(entry.test))) return;
+    throw bad(rel, `mutants entry ${index + 1} names a reviewer's copy of the tree by its path in its test, "${entry.test}", and the runner plants no mutant there, ` +
+      'so that test would stay green whatever it is worth: write . in place of that path');
+  });
+}
 
 /**
- * `last`, the mutants the last record of a review left, as a record that runs beside `tree` carries them, and each copy of
- * one the pending `doc` holds with it.
+ * `last`, the mutants the last record of a review left, as this one carries them, and each copy of one the pending `doc`
+ * holds with it: every test runs from the root of its tree, so `.` is that tree wherever the record runs.
  */
 function carryHere(tree, doc, last) {
-  const now = (entry) => (typeof entry.test === 'string' ? { ...entry, test: here(tree, entry.test) } : entry);
+  const here = (text) => treeForms(tree).flatMap((form) => [spelled(form, COPY), spelled(form)])
+    .reduce((line, path) => line.replace(path, '.'), text);
+  const now = (entry) => (typeof entry.test === 'string' ? { ...entry, test: here(entry.test) } : entry);
   const recorded = new Set(last.map((entry) => entry.test));
   if (Array.isArray(doc.mutants)) doc.mutants = doc.mutants.map((entry) => (entry && recorded.has(entry.test) ? now(entry) : entry));
   return last.map(now);
 }
 
-module.exports = { carryHere, refuseSpelled, spelled };
+module.exports = { carryHere, refuseCopies, refuseSpelled, spelled };
