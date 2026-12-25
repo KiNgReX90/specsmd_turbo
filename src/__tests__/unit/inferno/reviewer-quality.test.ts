@@ -126,6 +126,15 @@ describe('the reviewers read what their dispatch shows them', () => {
     expect(read(rel)).toContain('A `rewritten <item>:<n>` line names a criterion whose words no item review read: judge it against the code and propose a mutant or a pin for it.');
   });
 
+  it.each([
+    ...CLAUDE.map((rel) => [rel, 'when that place proves nothing for its criterion, withdraw it and propose on the line that does.']),
+    [CODEX, 'withdraw it when that line proves nothing for its criterion, and propose on the one that does.'],
+  ])('%s judges where a caught mutant stands that the record runs on another line', (rel, words) => {
+    expect(read(rel)).toMatch(/A `followed` line names a mutant (?:caught on another line, which the record runs again|the record runs again on another line)/);
+    expect(read(rel)).toContain(words);
+    expect(readFileSync(path.join(SCRIPTS, 'run-intent-review.cjs'), 'utf8')).toContain('`  followed ${name}, where no run judged it');
+  });
+
   it.each(CLAUDE)('%s holds a gate mark, an external proof, an escape and the wiring to what the runner reads', (rel) => {
     const text = read(rel);
     for (const words of [
