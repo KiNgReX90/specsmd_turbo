@@ -2,7 +2,7 @@
 
 Written 2026-11-12. This is the one list of everything open on this branch. Every line has a verdict: BUILD NOW, DONE, MEASURED ON THE HOST or NOT NOW. A NOT NOW names its reason and what unlocks it. Nothing here is a plan for some later day: what says BUILD NOW can start today.
 
-No row is left to build. Version 0.1.85 holds the six items of section 1b, the rows of sections 1c, 1d, 1e, 1g, 1h, 1i, 1j and 1k and the nine sections of section 1f, and the release steps ran on the tree that holds them all. A host's next finding arrives as a new row in section 2. The thinner work items are measured on the first host and are no work for the builder (section 4).
+The rows from 0ei on are open, in section 2. Version 0.1.85 holds the six items of section 1b, the rows of sections 1c, 1d, 1e, 1g, 1h, 1i, 1j and 1k and the nine sections of section 1f, and the release steps ran on the tree that holds them all. A host's next finding joins them there. The thinner work items are measured on the first host and are no work for the builder (section 4).
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
@@ -10,7 +10,7 @@ Where the older text went, so that nothing built reads as open:
 
 - `inferno-future-improvements.md` is gone from this branch. Of its eight items six are built or struck (sections 1b and 3). The measurement of the first is section 4, its one standing rule is under section 2, and the one idea left unbuilt is in section 5. Its text is in this branch's history at `d5d82fa1`.
 - The handoff file `inferno-0.1.84-run-defects-handoff.md` holds only the sections still to build, and none is open today. Its sections 1 to 11 are in history at the same commit, 12 to 14 at `120be9b4`, 15 to 23 at `1aa836a2`, and 24 to 26 at `f0f06aaf`.
-- Every other handoff file keeps only its open defects. Once all it holds is built, it leaves the branch, and its row or section here names it with the commit that holds its text. One hundred and nineteen are gone this way, and none stands today beside the one above. The hundred and five of sections 1i, 1j and 1k are named there, and the fourteen before them are: `inferno-remote-run-wrapped-in-local-seat-handoff.md` (row 0o), `inferno-rename-proof-stale-handoff.md` (section 1f), the five files of rows 0p to 0t (section 1g) and the seven files of rows 0u to 0x and 0ab to 0af (section 1h). The text of the first ten is in history at `f0f06aaf`, that of the next two at `ba8a86c2` and that of the last two at `f1c2c772`, as it last stood, and the first seven each have a first line there that says they are built. Defects 3 and 5 of `inferno-review-record-defects-handoff.md` were cut from it before, and their text is in history at `1aa836a2`.
+- Every other handoff file keeps only its open defects. Once all it holds is built, it leaves the branch, and its row or section here names it with the commit that holds its text. One hundred and nineteen are gone this way. The files of the rows from 0ei on stand today, beside the one above. The hundred and five of sections 1i, 1j and 1k are named there, and the fourteen before them are: `inferno-remote-run-wrapped-in-local-seat-handoff.md` (row 0o), `inferno-rename-proof-stale-handoff.md` (section 1f), the five files of rows 0p to 0t (section 1g) and the seven files of rows 0u to 0x and 0ab to 0af (section 1h). The text of the first ten is in history at `f0f06aaf`, that of the next two at `ba8a86c2` and that of the last two at `f1c2c772`, as it last stood, and the first seven each have a first line there that says they are built. Defects 3 and 5 of `inferno-review-record-defects-handoff.md` were cut from it before, and their text is in history at `1aa836a2`.
 - `inferno-generalization-plan.md` and `todo.md` are older backlogs that came from main. They ask nothing of whoever builds here, and what they hold is no commitment.
 
 ## 1. DONE: the fourteen findings of the first host, built as 0.1.84
@@ -318,9 +318,13 @@ What a host will see after the install:
 - An intent that moves to another machine takes the records of its reviewed and halted items along with two calls, `run.cjs carry <intent-id> --out` there and `--in` here. The refusals that need them print them (row 0bm).
 - The orchestrator asks the oracle only where a hand-back or a line of `run.cjs` hands it the question, and a session that runs no intent is no longer invited to ask it (row 0eh).
 
-## 2. BUILD NOW: no row
+## 2. BUILD NOW: the rows from 0ei on
 
-Every row that arrived up to 2026-12-25 is built: the fourteen groups are sections 1i, 1j and 1k. A host's next finding arrives here as a row.
+The first host met them on 2026-12-24 and 2026-12-25, and each fix was tried on a scratch copy of `12ef5060`. They touch different files, so they can be built side by side, as group 15. Every row before them is built: the fourteen groups are sections 1i, 1j and 1k. A host's next finding arrives here as a row.
+
+| Row | What | Handoff | Hours on the first host | Counted by |
+| --- | --- | --- | --- | --- |
+| 0ei | A review recorded without a noted print is stamped at the end of the range its own file names under `read`, so the next review call owes the commits after it, and at HEAD only where no file names one | `inferno-record-without-a-print-stamps-head-handoff.md` | None in hours. 19 of 69 recorded item reviews are stamped later than their reviewer read, and one of them covers 11 changed lines that no item review read. | `review_commit` against the `read:` line on five run branches, 2026-12-25 17:50Z |
 
 What holds for a new row:
 
