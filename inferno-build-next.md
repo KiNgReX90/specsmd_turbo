@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-Seven rows are open, 0ei to 0eo. Everything built up to 0.1.85 is on `main`, and `CHANGELOG.md` says what each change does.
+Eight rows are open, 0ei to 0ep. Everything built up to 0.1.85 is on `main`, and `CHANGELOG.md` says what each change does.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0ep.
+A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0eq.
 
 The list as it stood before it was emptied is in history: `git show 5af9a2a1:inferno-build-next.md`. It names the commit of every built row, what a host sees after the install (sections 1i to 1k), the candidates that were seen and not built (section 2), what is measured on the first host (section 4) and what was put off, with the reason (section 5).
 
@@ -21,6 +21,7 @@ The first host met them on 2026-12-24 and 2026-12-25, and each fix was tried on 
 | 0em | A tree that an earlier merge wrote is handed to `git merge-tree` as a commit, so with git 2.43 a run that folded two landings is no longer asked for what they answered | `inferno-bare-tree-merge-on-old-git-handoff.md` | One red whole run, 67 minutes on the machine after four hours in its queue, shared with 0en and 0eo. The false demand itself was not met in a run, only in the test. | Omega, 2026-12-25 22:33:56Z, and both git versions by hand |
 | 0en | A fold that git could not write leaves no merge open, where git 2.43 leaves an empty one and the commit that git and the flow then ask for drops what the base changed | `inferno-failed-fold-leaves-an-empty-merge-open-handoff.md` | None yet: none of the host's 2,263 merges lost anything by it. What it can cost is another session's landed work, with no conflict that shows it. | The test on the tip, red for `ship` and `gate`, Alpha, 2026-12-25 23:15Z |
 | 0eo | A fixture's fake value no longer stands as one long literal under a name with "secret" in it, which stops a host's own sweep for secrets | `inferno-fixture-literal-under-a-secret-name-handoff.md` | Part of the same red run. The sweep is the first command of the host's `integrate`. | Omega, 2026-12-25 21:29Z |
+| 0ep | A bare `archive-intent --sweep` names the intents it leaves alone, and in the tree of a closed intent it is refused with the call that names that intent, where it now says "nothing to archive" and exits 0 | `inferno-bare-sweep-leaves-its-own-intent-unsaid-handoff.md` | Two minutes and one commit whose title is false, on the branch a ship waited for. | first-sale, mail 33, 2026-12-25T23:25:08Z |
 
 What holds for a new row:
 
