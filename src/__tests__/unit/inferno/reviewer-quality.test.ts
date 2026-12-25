@@ -139,6 +139,16 @@ describe('the reviewers read what their dispatch shows them', () => {
     expect(readFileSync(path.join(SCRIPTS, 'run-intent-review.cjs'), 'utf8')).toContain('`  followed ${name}, where no run judged it');
   });
 
+  it.each([...CLAUDE, CODEX])('%s judges a caught mutant whose test changed since', (rel) => {
+    expect(read(rel)).toContain('A `caught` line names a mutant whose test lost or changed a line since it caught it, which the record runs again: ' +
+      'when that test no longer proves its criterion, propose one whose test does.');
+    expect(readFileSync(path.join(SCRIPTS, 'run-intent-review.cjs'), 'utf8')).toContain('`  caught ${name}, which lost or changed a line since: it runs again at this record`');
+  });
+
+  it.each(QUALITY)('%s reads the files of a fold line as resolved or edited by hand', (rel) => {
+    expect(read(rel)).toContain('fold <commit> <the files somebody resolved or edited by hand>');
+  });
+
   it.each(CLAUDE)('%s holds a gate mark, an external proof, an escape and the wiring to what the runner reads', (rel) => {
     const text = read(rel);
     for (const words of [
