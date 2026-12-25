@@ -61,6 +61,12 @@ function alive(job) {
   }
 }
 
+/**
+ * Whether a job that left no result ended on a refusal of its own, which its log holds as the runner
+ * prints one. Any other end without a result, as a kill, a crash or a reboot, says nothing of the code.
+ */
+const refused = (log) => fs.existsSync(log) && /^ERROR \[/m.test(fs.readFileSync(log, 'utf8'));
+
 /** The gate job and every lane job recorded for the tree's branch, whether running or not, the early ones of its side tree among them. */
 function everyJob(tree) {
   return [null, ...LANES]
@@ -109,4 +115,4 @@ function detach(tree, args, paths, fields) {
   return job;
 }
 
-module.exports = { PREFLIGHT, QUEUE_POLL_MS, alive, detach, everyJob, jobPaths, readJson, refuseOtherTree, sleepSync };
+module.exports = { PREFLIGHT, QUEUE_POLL_MS, alive, detach, everyJob, jobPaths, readJson, refuseOtherTree, refused, sleepSync };

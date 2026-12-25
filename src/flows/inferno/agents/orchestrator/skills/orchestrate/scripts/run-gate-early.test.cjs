@@ -145,6 +145,21 @@ test('no lane starts before every command is green, and a red one starts none an
   assert.deepEqual(ranIn(g.lanes), ['red']);
 });
 
+test('early checks whose process died without a result are no verdict, and the wait names their own start', (t) => {
+  const f = landed(t, config({ smoke: '0' }, ['node proof.cjs hold']));
+  passed(early(f));
+  assert.ok(until(() => ranIn(f.lanes).includes('hold')));
+  const { pid } = job(f, 'gate-job');
+  process.kill(-pid, 'SIGKILL');
+  assert.ok(until(() => !jobs.alive({ pid })));
+  const ended = wait(f);
+  assert.equal(ended.code, 5, ended.out + ended.err);
+  assert.match(ended.out, new RegExp(`^gate process ${pid} ended without a result -> [^]*\\nstart it again with: run\\.cjs gate --detach --early --tree ${f.tree}\\n$`));
+  writeFile(f.release, '');
+  passed(early(f));
+  passed(wait(f));
+});
+
 test('a red of the early checks is the red a later rerun gives its cause for, early or in the gate', (t) => {
   const check = 'node lane.cjs check file';
   const f = landed(t, config({}, [check]));
