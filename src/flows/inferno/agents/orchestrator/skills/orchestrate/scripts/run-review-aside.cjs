@@ -32,6 +32,7 @@ const { itemProofs, mutantGaps, owedProposals, recordedMutants, retaken } = requ
 const { intentNames } = require('./run-criterion-moved.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
 const { held } = require('./run-criterion-proofs.cjs');
+const { onTheirLines } = require('./run-mutant-strayed.cjs');
 
 const DEFERRED_KEYS = ['criterion', 'file', 'line', 'evidence', 'fix', 'severity', 'owner', 'to', 'reason'];
 const DEFERRED_MUTANT = ['mutant', 'says', 'find', 'replace', 'test', 'caught'];
@@ -46,7 +47,7 @@ const sameNow = (nameNow) => (a, b) => sameWherever(a, b) || sameWherever(nameNo
 
 /** The withdrawn mutants of a review: each a mutant as recorded, plus reason. */
 function withdrawnOf(rel, doc) {
-  return entries(rel, doc, 'withdrawn', [...MUTANT_KEYS, 'reason'], ['says', 'check', 'was', 'caught', 'why'], ['replace']).map((entry, index) => {
+  return entries(rel, doc, 'withdrawn', [...MUTANT_KEYS, 'reason'], ['says', 'check', 'was', 'caught', 'why', 'at'], ['replace']).map((entry, index) => {
     if (typeof entry.replace !== 'string') throw bad(rel, `withdrawn entry ${index + 1} has no replace: copy the mutant as recorded, then add reason`);
     return entry;
   });
@@ -84,13 +85,18 @@ function deferredOf(tree, rel, doc) {
 /**
  * The items' proofs with each deferred survivor counted for its criterion, as a pin of the item
  * counts: the user put that proof after the release, and the deferred file names it. An item's caught
- * mutant that a withdrawn entry gave another test stays uncounted: a withdrawal closes no gap.
+ * mutant that a withdrawn entry gave another test stays uncounted: a withdrawal closes no gap. One that strayed
+ * and is withdrawn runs at no next record, so nothing promises it.
  */
 function answered(proofs, deferred, withdrawn = []) {
   return proofs.map((proof) => {
     const extra = deferred.map((entry) => ({ match: /^([^:\s]+):(\d+)$/.exec(entry.mutant), says: entry.says }))
       .filter(({ match }) => match && match[1] === proof.id).map(({ match, says }) => ({ criterion: match[2], says }));
-    return { ...proof, mutants: proof.mutants.filter((entry) => !retaken(proof, entry, withdrawn)), pins: [...proof.pins, ...extra] };
+    const gone = (entry) => withdrawn.some((one) => sameWherever(one, { ...entry, criterion: `${proof.id}:${entry.criterion}` }));
+    return {
+      ...proof, mutants: proof.mutants.filter((entry) => !retaken(proof, entry, withdrawn)),
+      strayed: (proof.strayed || []).filter((entry) => !gone(entry)), pins: [...proof.pins, ...extra],
+    };
   });
 }
 
@@ -211,7 +217,8 @@ function proofGaps(tree, intentId, doc, config) {
   const items = require('./run-intent-owed.cjs').intentItems(tree, intentId);
   const proofs = itemProofs(tree, intentId, items, config);
   // A reader never runs a check: every recorded review, clean or fix, ran each at its record (run-criterion-proofs.cjs).
-  return mutantGaps(answered(proofs, maps(doc.deferred), maps(doc.withdrawn)), maps(doc.mutants), maps(doc.pins), held(tree, intentId, config, proofs, maps(doc.criteria)));
+  return mutantGaps(answered(proofs, maps(doc.deferred), maps(doc.withdrawn)), onTheirLines(tree, intentId, items, maps(doc.mutants)), maps(doc.pins),
+    held(tree, intentId, config, proofs, maps(doc.criteria)));
 }
 
 /**

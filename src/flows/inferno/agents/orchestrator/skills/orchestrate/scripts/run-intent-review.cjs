@@ -38,6 +38,7 @@ const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
 const { rewrittenNames } = require('./run-mutant-coverage.cjs');
+const { strayedNames } = require('./run-mutant-strayed.cjs');
 const { dispatchHolds, dropIntentDispatch, holdIntentRead, newRound, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
@@ -94,6 +95,8 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const settled = owed.settledItems(tree, intent, from);
   // The criteria whose words no item review read, which this reviewer judges against the code and proposes for.
   const rewritten = rewrittenNames(tree, intent, items);
+  // The caught mutants whose find stands on a line their run never read, which this review's record runs there.
+  const strayed = strayedNames(tree, intent, items);
   noteIntentDispatch(tree, context, range, readDispatch(tree, intent), {
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
@@ -102,7 +105,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
     exit: 3,
     payload: {
       ok: false, intent, owed: reasons, agent, model, range, previous, brief,
-      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, write: rel, copy: copy.dir,
+      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, strayed, write: rel, copy: copy.dir,
     },
     out: [
       ...folded,
@@ -117,6 +120,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...(scanned ? [`  scan ${scan}`] : []),
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
         ...rewritten.map((name) => `  rewritten ${name}`),
+        ...strayed.map((name) => `  followed ${name}, where no run judged it: it runs again at this record`),
         ...caseWordsLines(tree, base, from),
         copy.line,
         `  write ${path.join(tree, rel)}`,
