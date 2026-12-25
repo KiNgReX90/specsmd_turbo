@@ -49,6 +49,16 @@ function binds(tree, context, review) {
     (files.length > review.files.length && itemReviewCurrent(tree, { intent, item, config, files: review.files }));
 }
 
+/**
+ * Why the review on record is owed whatever its hash says: this clone does not hold the commit it read, as in a
+ * fresh clone of a branch rewritten since. Every walk from that commit reads as nothing changed, so a later
+ * change of the item on a file no review lists would pass unread. Null while the clone holds it.
+ */
+function lostCommit(tree, { review_commit: commit }) {
+  if (!commit || lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null) return null;
+  return `this clone does not hold ${commit.slice(0, 7)}, the commit its last review read, so nothing tells what changed since`;
+}
+
 /** The commits of `range` that changed one of `files`, no merge among them, each with the items its `Item:` trailers name. */
 function commitsOf(tree, range, files) {
   if (files.length === 0) return [];
@@ -188,4 +198,13 @@ function unreadFiles(tree, context, listed) {
 /** Why the delta is owed over `files` (unreadFiles), `since` naming the review that does not list them. */
 const unreadWhy = (files, since) => `${files.join(', ')} changed since ${since}, which does not list ${files.length > 1 ? 'them' : 'it'}`;
 
-module.exports = { answer, attempted, binds, bound, decidedWhy, listedBy, ownChange, unreadFiles, unreadWhy };
+/** Why an item with the clean or settled `review` may not land, or null when that review holds everything the item is. */
+function owedWhy(tree, context, review) {
+  const lost = lostCommit(tree, context.item);
+  if (lost) return lost;
+  if (!binds(tree, context, review)) return 'a file it lists changed since its review';
+  const late = unreadFiles(tree, context, bound(context.item, review));
+  return late.length > 0 ? unreadWhy(late, 'its review') : null;
+}
+
+module.exports = { answer, attempted, binds, bound, decidedWhy, listedBy, lostCommit, ownChange, owedWhy, unreadFiles, unreadWhy };
