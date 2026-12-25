@@ -44,7 +44,7 @@ const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
-const { changedSince, goneLine, heldFrom, itemFiles, lostCommit, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
+const { changedSince, excusedLine, goneLine, heldFrom, itemFiles, lostCommit, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
 const { answer, attempted, binds, bound, decidedWhy, listedBy, owedWhy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
@@ -195,7 +195,7 @@ function lensDispatch(tree, context, which, span, proof) {
     payload: { ...payload, proof: named },
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
-      ...(named ? [`  proof ${named}`, ...redPast(tree, context).map((line) => `  ${line}`)] : []),
+      ...(named ? [`  proof ${named}`, ...excusedLine(proof), ...redPast(tree, context).map((line) => `  ${line}`)] : []),
       ...guardLines(proof),
       ...proven.lines,
       ...realAppLine(copy.dir || tree, config, range, item.id),

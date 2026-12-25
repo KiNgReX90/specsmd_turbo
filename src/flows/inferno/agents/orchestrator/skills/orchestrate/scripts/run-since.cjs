@@ -13,7 +13,7 @@ const lib = require('./run-lib.cjs');
 
 const { RunError } = lib;
 
-/** The commit `since` names, refused when it names none, so a typo never skips every lane. */
+/** The commit `since` names, refused when it names none, so a typo never skips every lane nor proves an item over nothing (run-since-outside.cjs). */
 function sinceCommit(tree, since) {
   const sha = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
   if (!sha) throw new RunError(`--since ${since} names no commit in ${tree}`, 'BAD_REF');
