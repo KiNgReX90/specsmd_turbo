@@ -38,6 +38,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { branchDir } = require('./run-state-dir.cjs');
@@ -85,6 +86,14 @@ function closedInTree(tree, intentId) {
   );
 }
 
+/** Merge `ref` into the tree: null once it is in, else the files in conflict and what git said, whole, since the files it names follow its first line. */
+function foldInto(tree, ref) {
+  const run = spawnSync('git', ['merge', '--no-edit', ref], { cwd: tree, encoding: 'utf8' });
+  if (run.status === 0) return null;
+  const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
+  return { ref, conflicts, said: (run.stderr || run.stdout || String(run.error || '')).trim().split('\n') };
+}
+
 function ship(intentId, options) {
   if (!options.tree) throw new RunError('ship requires --tree <worktree path>', 'BAD_ARGS', 1);
   const tree = path.resolve(options.tree);
@@ -113,11 +122,13 @@ function ship(intentId, options) {
     if (behind && Number(behind) > 0) lib.git(primary, ['merge', '--no-edit', '--autostash', `origin/${base}`]);
   }
   const before = beforeFold(tree, options.config);
-  const fold = (start ? baseRefs(primary, base) : [base]).every((ref) => lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) !== null);
-  if (!fold) {
-    const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
-    out.push(`conflict folding ${base} into ${branch}:`, ...conflicts.slice(0, 10));
-    out.push('resolve them in the worktree, commit, then run ship again. Nothing else was done.');
+  let failed = null;
+  for (const ref of start ? baseRefs(primary, base) : [base]) failed = failed || foldInto(tree, ref);
+  if (failed) {
+    const { ref, conflicts, said } = failed;
+    if (conflicts.length > 0) out.push(`conflict folding ${base} into ${branch}:`, ...conflicts.slice(0, 10));
+    else out.push(`merging ${ref} into ${branch} failed with no conflicted file, and git said:`, ...said.slice(0, 10));
+    out.push(`${conflicts.length > 0 ? 'resolve them in the worktree, commit' : 'put that right in the worktree'}, then run ship again. Nothing else was done.`);
     return { exit: 2, payload: { ok: false, step: 'fold', conflicts }, out };
   }
 
