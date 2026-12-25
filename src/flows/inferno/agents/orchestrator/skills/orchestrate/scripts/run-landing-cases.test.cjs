@@ -11,6 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const cases = require('./run-cases.cjs');
+const { withRange } = require('./run-landing.cjs');
 const lib = require('./run-lib.cjs');
 const lanes = require('./run-lanes-fixture.cjs');
 const { tempDir } = require('./test-temp.cjs');
@@ -54,6 +55,33 @@ function ride(f, name, from, files, answered, merged = true) {
   change(f, files, answered);
   git(f.tree, 'checkout', '-q', BRANCH);
   if (merged) git(f.tree, 'merge', '-q', '--no-ff', '-m', 'the landing rides', name);
+}
+
+/** The landings `direct/x` and `direct/y`, each cut from the run and holding main by a merge of its own, ride in a run that folded that main: each shares two last commits with it. */
+function sharing(t) {
+  const f = opened(t);
+  change(f, { 'docs/run.md': 'the run\n' });
+  const own = git(f.tree, 'rev-parse', 'HEAD');
+  git(f.tree, 'checkout', '-q', 'main');
+  change(f, { 'docs/main.md': 'main moved\n' });
+  for (const name of ['x', 'y']) {
+    git(f.tree, 'checkout', '-q', '-b', `cut/${name}`, own);
+    git(f.tree, 'merge', '-q', '-m', `main for ${name}`, 'main');
+  }
+  git(f.tree, 'checkout', '-q', BRANCH);
+  git(f.tree, 'merge', '-q', '--no-edit', 'main');
+  ride(f, 'direct/x', 'cut/x', { [CARD]: block('TC-1', '30') }, 'TC-1');
+  ride(f, 'direct/y', 'cut/y', { [SHOP]: block('TC-2', '30') }, 'TC-2');
+  return f;
+}
+
+/** Put a `git` first on the PATH that runs the shell line `first` before it hands its arguments to the real one, which `real` calls. */
+function shim(t, first) {
+  const bin = tempDir('inferno-old-git-');
+  const rest = process.env.PATH;
+  writeFile(path.join(bin, 'git'), `#!/bin/sh\nreal() { PATH='${rest}' command git "$@"; }\n${first}\nPATH='${rest}' exec git "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}${path.delimiter}${rest}`;
+  t.after(() => { process.env.PATH = rest; });
 }
 
 /** What the check of an integrate or a gate refuses the run for, or null. */
@@ -134,11 +162,7 @@ test('of two landings that conflict the run answers for what it resolved, and fo
 test('with a git too old to tell a landing\'s change from a base that moved past it, the run answers for that change too', (t) => {
   const f = opened(t);
   ride(f, 'direct/x', 'main', { [CARD]: block('TC-1', '30') }, 'TC-1');
-  const bin = tempDir('inferno-old-git-');
-  const real = process.env.PATH;
-  writeFile(path.join(bin, 'git'), `#!/bin/sh\n[ "$1" = merge-tree ] && { echo no tree; exit 129; }\nPATH='${real}' exec git "$@"\n`, { mode: 0o755 });
-  process.env.PATH = `${bin}${path.delimiter}${real}`;
-  t.after(() => { process.env.PATH = real; });
+  shim(t, '[ "$1" = merge-tree ] && { echo no tree; exit 129; }');
   assert.equal(asked(f), null);
   git(f.tree, 'checkout', '-q', 'main');
   change(f, { 'docs/main.md': 'main moved\n' });
@@ -147,6 +171,41 @@ test('with a git too old to tell a landing\'s change from a base that moved past
   assert.deepEqual(asked(f), ['TC-1']);
   change(f, {}, 'TC-1');
   assert.equal(asked(f), null);
+});
+
+test('with a git that merges commits and no bare tree, landings that share two last commits with the run are asked alone as well', (t) => {
+  const f = sharing(t);
+  shim(t, '[ "$1" = merge-tree ] && for arg; do [ "$(real cat-file -t "${arg#--merge-base=}" 2>/dev/null)" = tree ] && exit 128; done');
+  assert.equal(asked(f), null);
+  change(f, { [SHOP]: block('TC-2', '35') });
+  assert.deepEqual(asked(f), ['TC-2']);
+});
+
+test('asking again writes no object and no ref, whoever asks, whenever, and under any git config', (t) => {
+  const f = sharing(t);
+  const stored = () => [git(f.tree, 'cat-file', '--batch-all-objects', '--batch-check'), git(f.tree, 'for-each-ref')];
+  const [objects, refs] = stored();
+  assert.equal(asked(f), null);
+  const once = stored();
+  assert.equal(once[1], refs);
+  const written = once[0].split('\n').filter((row) => / commit /.test(row) && !objects.includes(row)).map((row) => row.split(' ')[0]);
+  assert.equal(written.length, 2);
+  for (const commit of written) assert.equal(git(f.tree, 'show', '-s', '--format=%an %at %cn %ct', commit), 'inferno 0 inferno 0');
+  for (const [key, value] of [['user.name', 'Someone Else'], ['author.email', 'else@example.com'], ['commit.gpgSign', 'true'], ['gpg.program', 'false'], ['i18n.commitEncoding', 'latin1']]) {
+    git(f.tree, 'config', key, value);
+  }
+  const later = { GIT_AUTHOR_DATE: '2001-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2001-01-01T00:00:00Z', GIT_COMMITTER_NAME: 'Someone Else' };
+  const before = Object.keys(later).map((key) => [key, process.env[key]]);
+  t.after(() => { for (const [key, value] of before) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  Object.assign(process.env, later);
+  assert.equal(asked(f), null);
+  assert.deepEqual(stored(), once);
+});
+
+test('a git that ends a merge as a conflict and writes no tree gave no answer', (t) => {
+  const f = opened(t);
+  shim(t, '[ "$1" = merge-tree ] && exit 1');
+  assert.equal(withRange(f.tree, 'HEAD', { held: 'HEAD~1', tip: 'main' }), null);
 });
 
 test('a merged branch the key does not name answers for the run as the run\'s own commits do', (t) => {
