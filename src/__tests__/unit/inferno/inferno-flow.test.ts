@@ -292,6 +292,65 @@ describe('inferno flow', () => {
     expect(agent).toMatch(/verdict: decide \| defect \| user \| blocked/);
   });
 
+  // The oracle runs on the frontier tier, so it starts where the run itself hands over the question. A doubt
+  // of the session is its own call, and no description invites a session that runs no intent (2026-12-25).
+  describe('the oracle starts only where a run hands over the question', () => {
+    const text = (rel: string) => readFileSync(path.join(INFERNO, rel), 'utf8');
+    const orchestrator = text('agents/orchestrator/agent.md');
+    const oracle = orchestrator.match(/^## The oracle\n[\s\S]*?(?=^## )/m)?.[0] ?? '';
+
+    it('the trigger names the three places the question comes from, and no doubt of the session', () => {
+      const trigger = oracle.split('\n').find((line) => line.startsWith('**Trigger.**')) ?? '';
+      const places = ['a builder\'s `notes` starting `oracle:`', 'a planner\'s `oracle:` block', 'a `run.cjs` line that names the oracle'];
+      for (const place of places) expect(trigger, place).toContain(place);
+      expect(trigger).toMatch(/^\*\*Trigger\.\*\* Only these: .* Any other defect is a correction\.$/);
+      expect(trigger).not.toMatch(/your call|left open|contradict|no obvious fix/);
+      expect(oracle).toMatch(/Ask `specsmd-inferno-oracle` only where the run hands you the question/);
+      expect(oracle).not.toMatch(/Otherwise ask/);
+    });
+
+    it('the lines the trigger quotes are the ones the runner prints', () => {
+      const script = (name: string) => path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts', name);
+      const { nextLine } = require(script('run-review-ladder.cjs'));
+      expect(nextLine('a-one', { review: 'fix', review_weight: 'repeat' }, {})).toMatch(/^next oracle /);
+      expect(readFileSync(script('run-review.cjs'), 'utf8')).toContain('`ORACLE ${finding.id}: ');
+      expect(readFileSync(script('run-scan-plan.cjs'), 'utf8')).toContain('`ask the oracle about each GAP line');
+      expect(oracle).toContain('(`next oracle`, `ORACLE {finding}`, `ask the oracle`)');
+    });
+
+    it('no other line of the orchestrator sends a call there, and each says who decides', () => {
+      const outside = orchestrator.replace(oracle, '');
+      expect(outside.length).toBeLessThan(orchestrator.length);
+      expect(outside.split('\n').filter((line) => /\bto the oracle\b|before the ladder in The oracle/.test(line))).toEqual([]);
+      for (const words of [
+        '- NEVER guess a judgment call or hand one to the user: decide it from what you read or measured.',
+        'A baseline that refuses starts no builder: decide from what you measured whether the item falls or what it becomes, ' +
+          'and hold an undecided one as after a refused third ask.',
+        'is no fault of the builder: its review\'s `ORACLE` line sends it on.',
+        'Of two defensible answers, send the best grounded one as your decision.',
+      ]) expect(outside).toContain(words);
+      expect(oracle).toContain('Decide a judgment call yourself, from spec, code, primary sources and what you measured, ' +
+        'and write your reading with its evidence into the item\'s commit message.');
+    });
+
+    it.each(['commands/inferno-oracle.md', 'agents/oracle/agent.md'])('%s says when it is asked, and invites no session', (rel) => {
+      const description = frontmatter(text(rel)).match(/^description:.*$/m)?.[0] ?? '';
+      expect(description).toMatch(/only when an INFERNO run hands (?:it )?over/);
+      expect(description).toMatch(/when the user asks for (?:this agent|it) by name/);
+      expect(description).not.toMatch(/session/);
+      expect(stripFrontmatter(text(rel))).not.toMatch(/plain session|session that hit a judgment call/);
+    });
+
+    it('the README row and the launcher say the same', () => {
+      const row = text('README.md').split('\n').find((line) => line.startsWith('| `specsmd-inferno-oracle` |')) ?? '';
+      const target = text('commands/inferno.md').split('\n').find((line) => line.startsWith('- **Oracle**')) ?? '';
+      for (const line of [row, target]) {
+        expect(line).toMatch(/only for a question the run hands over/);
+        expect(line).not.toMatch(/session|could not decide/);
+      }
+    });
+  });
+
   // One red test fits one case, and a kind that came back needs a rule proven over all its cases (2026-12-24).
   it('the oracle answers a finding that came back with the rule that ends its kind and the set that proves it', () => {
     const agent = readFileSync(path.join(INFERNO, 'agents/oracle/agent.md'), 'utf8');
@@ -375,9 +434,9 @@ describe('inferno flow', () => {
     }
   );
 
-  // A judgment call a builder or the orchestrator would otherwise park as a
-  // "residual" or hand to the user as "your call" goes to the oracle instead.
-  it('the orchestrator and the builder route judgment calls to the oracle', () => {
+  // A judgment call a builder cannot decide, and would otherwise park as a "residual" or hand to
+  // the user as "your call", comes back as a question the orchestrator passes on to the oracle.
+  it('the builder hands a judgment call back and the orchestrator passes it on to the oracle', () => {
     const orchestrator = readFileSync(path.join(INFERNO, 'agents/orchestrator/agent.md'), 'utf8');
     expect(orchestrator).toMatch(/<oracle critical="true">/);
     expect(orchestrator).toMatch(/specsmd-inferno-oracle/);
