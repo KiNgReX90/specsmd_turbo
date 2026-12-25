@@ -165,10 +165,21 @@ function foreign(scope, commit, parents, changed) {
     rest = changed.filter((file) => !held || !clean || merge.conflicted.has(file) || held.get(file) !== clean.get(file));
   }
   const base = fold ? lib.git(scope.tree, ['merge-base', parents[0], parents[1]], { tolerate: true }) : null;
-  return rest.every((file) => {
-    const registry = scope.registries.find((entry) => entry.path === file);
-    return Boolean(registry) && registryForeign(scope, registry, commit, parents, base || null);
-  });
+  return rest.every((file) => siblingCases(scope, commit, parents, base || null, file));
+}
+
+/** Whether `file` is a case registry in which `commit` changed a sibling's case blocks alone (`registryForeign`). */
+function siblingCases(scope, commit, parents, base, file) {
+  const registry = scope.registries.find((entry) => entry.path === file);
+  return Boolean(registry) && registryForeign(scope, registry, commit, parents, base);
+}
+
+/** The files among `files` in which the merge `commit` of `parents` changed more than a sibling's case blocks. */
+function beyondSiblings(tree, context, commit, parents, files) {
+  if (files.length === 0) return [];
+  const scope = scopeOf(tree, context);
+  const base = lib.git(tree, ['merge-base', ...parents], { tolerate: true }) || null;
+  return files.filter((file) => !siblingCases(scope, commit, parents, base, file));
 }
 
 /** The registries the host configures, none when it configures none or a cases section that does not parse. */
@@ -242,4 +253,4 @@ function itemReviewCurrent(tree, context) {
     itemReviewCurrent(tree, { ...context, files: files.filter((file) => !lib.inStandards(file)) });
 }
 
-module.exports = { filesHash, foreignSince, itemReviewCurrent };
+module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent };

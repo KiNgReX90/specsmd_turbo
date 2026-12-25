@@ -16,6 +16,7 @@
  * correction or a fold rewrote proves nothing about the code that replaced it. When its find stands on
  * any other line, of its own file or another, it `strayed` there: it counts for nothing until the next
  * record ran it there, and the intent review's record runs an item's as a proposal that never ran.
+ * One whose test changed since it caught it is held the same way (run-mutant-tests.cjs).
  * With no place left, its criterion is the intent review's again.
  * One the intent review gave another test, its entry written again with only `test` changed, counts by
  * that entry alone (`retaken` below), so a test that selects nothing any more never counts beside it.
@@ -62,6 +63,7 @@ const { countCheck, unrunCount } = require('./run-criterion-count.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 const { runLines } = require('./run-mutant-line.cjs');
 const { changedSince, locate } = require('./run-mutant-runs.cjs');
+const { heldToTest } = require('./run-mutant-tests.cjs');
 
 /** The review file at `parts` under the intent's folder, live or archived, as data; null when there is none. */
 function reviewDoc(tree, intentId, parts) {
@@ -141,7 +143,7 @@ const rewrittenNames = (tree, intentId, ids) => ids.flatMap((id) => {
 /**
  * The proposals an item review recorded that no run judged where they stand, each with the item that owes it, under the
  * criterion it counts for (movedMutants): one that never ran, and a caught one whose find strayed from the line it ran
- * on, its place under `strayed` and its verdict left out.
+ * on, its place under `strayed`, or whose test changed since, under `tests` as well, its verdict left out.
  */
 const owedProposals = (tree, intentId, ids) => {
   const moves = intentMoves(tree, intentId);
@@ -151,8 +153,8 @@ const owedProposals = (tree, intentId, ids) => {
     const where = placed(tree, intentId, id, spec);
     const owed = movedMutants(tree, intentId, id, criteria, moves).filter((entry) => typeof entry.find === 'string').flatMap((entry) => {
       if (entry.caught === undefined) return [{ item: id, entry }];
-      const { strayed } = entry.caught === 'yes' ? where(entry) : {};
-      return strayed ? [{ item: id, entry: { ...entry, caught: undefined }, strayed }] : [];
+      const { strayed, tests } = entry.caught === 'yes' ? where(entry) : {};
+      return strayed ? [{ item: id, entry: { ...entry, caught: undefined }, strayed, tests }] : [];
     });
     if (owed.length === 0) return [];
     const read = readBy(id, criteria, rewritten(tree, intentId, id, spec.file, criteria));
@@ -166,8 +168,8 @@ const criteriaOf = (tree, intentId, itemId) => acceptanceCriteria(fs.readFileSyn
 /**
  * Where an entry of `itemId`'s review stands on the tree now (run-mutant-runs.cjs `locate`), followed
  * into the files the item changed since its first review: `{ why }` when it has no place, and
- * `strayed`, that place, for a caught one the diff since its run does not carry there, which runs
- * again at the next record and counts for nothing before. Those files are read from the live path's
+ * `strayed`, that place, for a caught one the diff since its run does not carry there or whose test changed
+ * since, those files under `tests`, which runs again at the next record and counts for nothing before. Those files are read from the live path's
  * history, which holds that review's first commit after the archive too, and only when the entry's own
  * file no longer holds it. An entry that names no line, a released flow's, stands as recorded. `spec`
  * is the item's (run-lib.cjs readItemSpec).
@@ -177,7 +179,8 @@ function placed(tree, intentId, itemId, spec) {
   // The manifest's ownership is read only here: an item never reviewed may have none.
   const elsewhere = () => changedSince(tree, rel, spec.manifest.ownership.editable);
   const { based } = runLines(tree, rel);
-  return (entry) => (typeof entry.find === 'string' ? locate(tree, based(entry), elsewhere) : {});
+  const where = heldToTest(tree, (entry) => locate(tree, entry, elsewhere));
+  return (entry) => (typeof entry.find === 'string' ? where(based(entry)) : {});
 }
 
 /**
@@ -200,7 +203,7 @@ function markGaps(tree, criteria, late, configOf) {
 /**
  * What each item of the intent needs: its criteria, those `rewritten` since its last review, how its
  * tests prove them, its manifest's test paths, its own caught mutants that stand on the line they ran
- * on, those that `strayed` from it, and its own pins that still stand, all for words that review read,
+ * on, those that `strayed` from it or whose test changed, and its own pins that still stand, all for words that review read,
  * and its marks that count for nothing: late ones, under `unheld` those the config does not hold, and
  * under `unproven` those of an integrate command with no green proof, which `integrate` runs. `config`
  * is the one the call runs with; without one the tree's own is read, and only for a mark.
@@ -230,7 +233,7 @@ function itemProofs(tree, intentId, ids, config) {
       tests,
       withdrawn: recorded(tree, intentId, id, 'withdrawn'),
       mutants: caught.filter(({ at }) => !at.why && !at.strayed).map(({ entry, at }) => ({ ...entry, ...at, at: undefined })),
-      strayed: caught.filter(({ at }) => at.strayed).map(({ entry, at }) => ({ ...entry, strayed: at.strayed })),
+      strayed: caught.filter(({ at }) => at.strayed).map(({ entry, at }) => ({ ...entry, strayed: at.strayed, tests: at.tests })),
       pins: recorded(tree, intentId, id, 'pins').filter((pin) => read(pin) && pinProblem(tree, pin, { item: id, tests }) === null),
     };
   });
@@ -278,8 +281,9 @@ const STRUCK = ' (struck: end its line with the gate mark of the command that ru
 const UNPROVEN = (name, call, under) => ` (its gate mark names ${name}, a command of verification.integrate with no green proof for this tree under ${under}: ` +
   `run ${call} to prove it, or prove the criterion)`;
 const REWRITTEN = " (no item review read these words, so no mutant or pin of its item's review counts for it)";
-const STRAYED = (entry) => ` (its mutant was caught at ${entry.file}:${entry.line} and its find stands now at ${entry.strayed}, where no run judged it: ` +
-  'the next record runs it there)';
+const STRAYED = (entry) => (entry.tests
+  ? ` (its mutant was caught at ${entry.file}:${entry.line} by a test that lost or changed a line since, in ${entry.tests.join(', ')}: the next record runs it again)`
+  : ` (its mutant was caught at ${entry.file}:${entry.line} and its find stands now at ${entry.strayed}, where no run judged it: the next record runs it there)`);
 const UNCOUNTED = (name, count) => ` (its gate mark names ${name}, which never runs its count ${count}: propose ${countCheck(count)}, with check: true)`;
 
 /**

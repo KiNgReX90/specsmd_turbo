@@ -73,9 +73,9 @@ function folded(h) {
   git(h.tree, ['merge', '-q', '--no-edit', 'main']);
 }
 
-/** a-one built and its first review printed. */
-function printed() {
-  const h = host({ files: { 'src/a.ts': code(1), [OTHER]: '// t\n' }, change: { 'src/a.ts': code(2) } });
+/** a-one built and its first review printed; `files` are more the base holds. */
+function printed(files = {}) {
+  const h = host({ files: { 'src/a.ts': code(1), [OTHER]: '// t\n', ...files }, change: { 'src/a.ts': code(2) } });
   turn(h, { 'src/a.ts': code(3) });
   assert.equal(h.review().code, 3);
   return h;

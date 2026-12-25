@@ -101,8 +101,8 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const settled = owed.settledItems(tree, intent, from);
   // The criteria whose words no item review read, which this reviewer judges against the code and proposes for.
   const rewritten = rewrittenNames(tree, intent, items);
-  // The caught mutants whose find stands on a line their run never read, which this review's record runs there.
-  const strayed = strayedNames(tree, intent, items);
+  // The caught mutants whose find stands on a line their run never read, or whose test changed since, which this review's record runs again.
+  const { strayed, changed } = strayedNames(tree, intent, items);
   noteIntentDispatch(tree, context, range, readDispatch(tree, intent), {
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
@@ -114,7 +114,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
     whole: true,
     payload: {
       ok: false, intent, owed: reasons, agent, model, describe, green: proven.green, range, previous, brief,
-      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, strayed, write: rel, copy: copy.dir,
+      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, strayed, test_changed: changed, write: rel, copy: copy.dir,
     },
     out: [
       ...folded,
@@ -131,6 +131,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
         ...rewritten.map((name) => `  rewritten ${name}`),
         ...strayed.map((name) => `  followed ${name}, where no run judged it: it runs again at this record`),
+        ...changed.map((name) => `  caught ${name}, which lost or changed a line since: it runs again at this record`),
         ...caseWordsLines(tree, base, from),
         ...proven.lines,
         `  describe ${describe}`,
@@ -302,4 +303,4 @@ function reviewIntent(options) {
   return dispatch(tree, context, state.owed, from, folded, state.review ? rel : null, base, options.base);
 }
 
-module.exports = { reviewIntent };
+module.exports = { rerunCall, reviewIntent };

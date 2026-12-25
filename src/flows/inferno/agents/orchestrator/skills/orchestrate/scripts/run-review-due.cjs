@@ -4,7 +4,7 @@
  * Whether a record that is about to start as its own process may have a mutant to run. `review
  * --detach` asks it, so a tree that a check reads refuses the call itself and not a job somebody
  * has to wait for first. Of the entries it reads it places only the caught ones, since one whose find
- * strayed from the line it ran on runs again: the batch decides what runs, and is held to the same
+ * strayed from the line it ran on, or whose test changed since, runs again: the batch decides what runs, and is held to the same
  * rule (run-mutant-runs.cjs). A ledger or a file that cannot be read has no mutant
  * here; the job reads the same and says what is wrong with it.
  */
@@ -21,7 +21,7 @@ const { intentPlaces } = require('./run-mutant-strayed.cjs');
 /** An entry still to run: a proposal that never ran, or one whose test stayed green. */
 const due = (entry) => Boolean(entry) && entry.find !== undefined && (entry.caught === undefined || entry.caught === 'no');
 
-/** Whether a caught entry stands, by `where`, on a line its run never read. */
+/** Whether a caught entry stands, by `where`, on a line its run never read, or its test changed since. */
 const strayed = (where) => (entry) => entry.caught === 'yes' && Boolean(where(entry).strayed);
 
 /** The mutants the review file at `rel` holds in the tree, as its reviewer wrote them. */

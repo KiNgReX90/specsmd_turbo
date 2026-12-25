@@ -43,7 +43,7 @@ const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
 const { changedSince, goneLine, itemFiles, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
-const { answer, attempted, binds, bound, listedBy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
+const { answer, attempted, binds, bound, decidedWhy, listedBy, lostCommit, owedWhy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
@@ -51,6 +51,7 @@ const { caseWordsLines } = require('./run-case-words.cjs');
 const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
+const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { guardLines } = require('./run-test-changes.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { readerHandle } = require('./run-describe.cjs');
@@ -376,6 +377,8 @@ function step(tree, context, { ledger, exists, pending, current }) {
   const { intent, item, config } = context;
   if (!exists) return owed(tree, context, 'no review yet', startOf(tree, context), itemFiles(context));
   if (pending) return record(tree, context, ledger);
+  const lost = lostCommit(tree, item);
+  if (lost) return owed(tree, context, lost, item.review_commit, [...new Set([...listedBy(current), ...itemFiles(context)])]);
   // A fix review is owed again by any commit on the item's own paths, a granted one too, not only on
   // the files it lists or its findings name: the usual answer to "this criterion has no test" is a new file.
   const listed = listedBy(current);
@@ -409,7 +412,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
     }
     if (!answered.commit) return owed(tree, context, 'the item changed since the last review, and its correction round changed nothing', from, paths);
     const unlisted = touched.filter((file) => !listed.includes(file));
-    const other = otherItemCommit(tree, item.id, item.review_commit, touched);
+    const other = otherItemCommit(tree, item.id, item.review_commit, touched) || decidedWhy(tree, context, touched);
     if (other) return owed(tree, context, other, from, paths);
     if (unlisted.length === 0) return settle(tree, context, ledger, current, touched);
     return owed(tree, context, `the correction of the minor findings touches ${unlisted.join(', ')}, which the review does not list`, from, paths);
@@ -429,6 +432,8 @@ function settledResult(tree, context, head) {
  */
 function settle(tree, context, ledger, current, touched) {
   const { intent, item } = context;
+  // Its commit is by path, which git refuses in an open merge, and the ledger would be written by then.
+  refuseOpenFold(tree, itemReviewCall(tree, item.id));
   const unproven = proofProblem(tree, context, touched);
   if (unproven) {
     const { problem, items } = unproven;
@@ -482,12 +487,8 @@ function owedReviews(tree, ledger, ids, options) {
       intent, item, config: lib.readConfig(tree, options.config), editable: specOwned(tree, intent.id, id),
       get claimed() { return reviewClaims(tree, this).claimed; },
     };
-    if (!binds(tree, context, reviewed)) {
-      lines.push(`${id}: a file it lists changed since its review, run ${command}`);
-      continue;
-    }
-    const late = unreadFiles(tree, context, bound(item, reviewed));
-    if (late.length > 0) lines.push(`${id}: ${unreadWhy(late, 'its review')}, run ${command}`);
+    const why = owedWhy(tree, context, reviewed);
+    if (why) lines.push(`${id}: ${why}, run ${command}`);
   }
   return lines;
 }
