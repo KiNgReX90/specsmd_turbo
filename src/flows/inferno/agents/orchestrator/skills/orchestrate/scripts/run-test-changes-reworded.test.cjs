@@ -38,12 +38,16 @@ function committed(files) {
   return git(['rev-parse', 'HEAD']).trim();
 }
 
+let calls = 0;
+const counted = (args) => { calls += 1; return git(args); };
+
 /** What the item reads as that finds `base` and leaves `now`, with the fold `ranges` since: the lines `off` and those `reworded`. */
 function read(base, now, ranges = []) {
   const from = typeof base === 'string' ? base : committed(base);
   hold(now);
   const files = git(['diff', '--cached', '--name-only', '--no-renames', from]).split('\n').filter(Boolean);
-  const { switched_off: off, guarded } = testsChanged(git, DIFF, from, files, ranges);
+  calls = 0;
+  const { switched_off: off, guarded } = testsChanged(counted, DIFF, from, files, ranges);
   const at = (entries) => entries.map(({ file, line }) => `${file}:${line}`);
   return { off: at(off), reworded: at(guarded.filter(({ was }) => was !== undefined)) };
 }
@@ -53,6 +57,22 @@ const at = (...numbers) => numbers.map((line) => `${JS}:${line}`);
 const HAND = (title, reason = 'run by hand') => `test('${title}', { skip: '${reason}' }, () => {});`;
 const body = (call, title, ...rows) => [`${call}('${title}', async () => {`, ...rows.map((row) => `  ${row}`), '});'];
 const FAR = Array.from({ length: 6 }, (_, n) => `const price${n} = ${n};`);
+
+/** A skipped group named `title` that holds `rows` and then a test of its own, `inside` behind that one. */
+const group = (title, rows, inside = []) => [`describe.skip('${title}', () => {`, ...rows.map((row) => `  ${row}`), "  test('sells', () => {});", ...inside.map((row) => `  ${row}`), '});'];
+const PAYS = "test('pays', () => {});";
+
+// What a group holds that shows brackets, quotes or slashes which are no code: [what, its rows].
+const HELD = [
+  ['steps numbered in comments', ['// 1) open the page', "// 2) press 'pay'"]],
+  ['a comment over several lines', ['/* 1) open the page', '   2) press the button */']],
+  ['a template over several lines', ['const page = `', '  1) open // the page', '  2) press the button`;']],
+  ['a template in a template', ['const list = `', "  ${cards.map((card) => `<b>${card.name})</b>`).join(')')} )", '`;']],
+  ['an address in a string', ["open('https://shop.test/a)');", 'open("//shop.test"); // 1) wait']],
+  ['regular expressions', ["ok(/[/)']/.test(page));", 'if (page) /\\)"/.exec(page);', 'const half = (price + 1) / 2; // 1) or / less',
+    "const says = (word) => /[('\"]/.test(word);", 'function digits() { return /[)]/; }', 'price0++ / 2;']],
+  ['a string that goes on over its line', ["open('shop \\", "  1) open');"]],
+];
 
 // [what, the file at the base, the file now, its lines switched off, its lines reworded]
 const CASES = [
@@ -82,6 +102,14 @@ const CASES = [
 
   ['a skipped test renamed, a live one skipped under its own title further on', [HAND('sells a card'), ...FAR, "test('pays', () => {});"],
     [HAND('sells a gift card'), ...FAR, HAND('pays')], [8], [1]],
+
+  // A call with a literal and no body runs no test.
+  ...["pay(testUser('jane'));", "await item('sku-1').add(2);", "pay(item('sku-1', 2));", "ok(/x/.test('xy'));", "pay(testUser('jane').id);", "test.todo('returns');", "it('returns');", 'open(`${itemOf(name, (one) => one)}`);'].map((row) => [
+    `a skipped test renamed, ${row} out further on`, [HAND('sells a card'), ...FAR, ...body('test', 'pays', 'open();', row)], [HAND('sells a gift card'), ...FAR, ...body('test', 'pays', 'open();')], [], [1]]),
+  ['a skipped test renamed with such a call in its body changed', body('test.skip', 'sells a card', "pay(testUser('jane'));"), body('test.skip', 'sells a gift card', "pay(testUser('joe'));"), [], [1]],
+  ['a skipped test renamed with such a call on its line', ["test.skip('sells a card', () => pay(testUser('jane')));"], ["test.skip('sells a gift card', () => pay(testUser('jane')));"], [], [1]],
+  ['a skipped test under a template title renamed', ['test.skip(`sells a card`, () => {});'], ['test.skip(`sells a gift card`, () => {});'], [], [1]],
+  ['a skipped test without a body renamed', ["xit('sells a card');"], ["xit('sells a gift card');"], [], [1]],
 
   // The live test in another hunk than the skipped one.
   ['a skipped test out in one hunk, a live one renamed and skipped in another', [HAND('sells a card'), ...FAR, "test('pays', () => {});"],
@@ -120,6 +148,13 @@ const CASES = [
   ['a live subtest beside it', [HAND('sells a card'), 'await t.test(name, () => {});'], [HAND('pays by card')], [1], []],
   ['a live test under a name of the host\'s own beside it', [HAND('sells a card'), "testWithTill('pays', () => {});"], [HAND('pays by card')], [1], []],
   ['a test under a condition beside it', [HAND('sells a card'), "(till ? test : test.skip)('pays', () => {});"], [HAND('pays by card')], [1], []],
+  ...["/* slow */ test('pays', () => {});", "test<Till>('pays', () => {});", 'test(pays);', "testWithTill('pays', pays);", "testWith({ till: 1 }, 'pays', pays);",
+    "testWith({ till: 1 })('pays', pays);", "testCase('pays')(() => {});", "testCase('pays').slow().run(pays);", 'testWithTill(name, () => {});', "test('pays ' + name, pays);", "testWithTill('pays ' + name, pays);", 'test.each`', '  card', "`('pays', () => {});"].reduce((rows, row) => {
+    // The table is one test over three lines.
+    if (/^ {2}|^`/.test(row)) rows[rows.length - 1].push(row);
+    else rows.push([row]);
+    return rows;
+  }, []).map((rows) => [`${rows.join(' ')} beside it`, [HAND('sells a card'), ...rows], [HAND('pays by card')], [1], []]),
   ['a guarded test beside it', [HAND('sells a card'), "test('pays', { skip: noTill }, () => {});"], [HAND('pays by card')], [1], []],
 
   // The new line mutes more than the one test it names.
@@ -145,8 +180,18 @@ const CASES = [
   ['a test that had to fail skipped', ["it.fails('sells a card', () => {});"], ["it.skip('sells a card', () => {});"], [1], []],
   ['a focused test skipped', ["fit('sells a card', () => {});"], ["xit('sells a card', () => {});"], [1], []],
   ['a test that skips itself behind a return skipped', ["test('pays', (t) => { if (open) return; t.skip('later'); });"], ["test.skip('pays', () => {});"], [1], []],
+  ['a live test with a skip in the comment behind it', ["test('pays', () => {}); // was it.skip('pays')"], [HAND('pays')], [1], []],
+  ['a skipped test in a comment over several lines replaced by one', ['/*', HAND('sells a card'), '*/'], [HAND('sells a gift card')], [1], []],
+  ['a computed skip made a literal one, on a line that opens a template', ["test('sells', { skip: noTill }, () => { open(`", '  page`); });'],
+    ["test('sells', { skip: 'by hand' }, () => { open(`", '  page`); });'], [1], []],
   ['a comment about a skip replaced by a skipped test', ["// test.skip('sells a card') came back"], ["test.skip('sells a gift card', () => {});"], [1], []],
   ['a skip in a test\'s body, a new skipped test in its place', ["test('pays', (t) => {", "  t.skip('later');", '});'], ["test('pays', (t) => {", `  ${HAND('sells a card')}`, '});'], [2], []],
+
+  // A text that does not read as code to its end.
+  ['a skipped test renamed above a quote that closes nowhere', [HAND('sells a card'), ...FAR, "render(<p>Don't</p>);"], [HAND('sells a gift card'), ...FAR, "render(<p>Don't</p>);"], [1], []],
+  ['a skipped test renamed above a slash that closes nowhere', [HAND('sells a card'), ...FAR, 'render(<p>1:/ open', '</p>);'], [HAND('sells a gift card'), ...FAR, 'render(<p>1:/ open', '</p>);'], [1], []],
+  ['a skipped test renamed above a bracket that closes nothing', [HAND('sells a card'), ...FAR, 'render(<p>1) open</p>);'], [HAND('sells a gift card'), ...FAR, 'render(<p>1) open</p>);'], [1], []],
+  ['a skipped test renamed above a bracket that never closes', [HAND('sells a card'), ...FAR, 'render(<p>(open</p>);'], [HAND('sells a gift card'), ...FAR, 'render(<p>(open</p>);'], [1], []],
 
   // A title the line does not hold whole.
   ['a skipped test whose title is computed', ['test.skip(name, () => {});'], ['test.skip(other, () => {});'], [1], []],
@@ -160,6 +205,29 @@ for (const [what, base, now, off, reworded] of CASES) {
     assert.deepEqual(read({ [JS]: lines(...base) }, { [JS]: lines(...now) }), { off: at(...off), reworded: at(...reworded) });
   });
 }
+
+for (const [what, rows] of HELD) {
+  test(`a skipped group that holds ${what}: reworded when renamed, switched off when a live test moves in`, () => {
+    const base = { [JS]: lines(...group('phone', rows), ...FAR, PAYS) };
+    assert.deepEqual(read(base, { [JS]: lines(...group('mobile', rows), ...FAR, PAYS) }), { off: [], reworded: at(1) });
+    assert.deepEqual(read(base, { [JS]: lines(...group('mobile', rows, [PAYS]), ...FAR) }), { off: at(1), reworded: [] });
+  });
+}
+
+test('git is asked as often for many reworded lines side by side as for a few', () => {
+  const others = (row) => Object.fromEntries([1, 2, 3].map((n) => [`web/other${n}.test.js`, `test('other ${n}', () => { ${row} });\n`]));
+  const asked = [4, 40].map((many) => {
+    const hand = (title, reason) => lines(...Array.from({ length: many }, (_, n) => HAND(`${title} ${n}`, reason)));
+    const renamed = read({ [JS]: hand('sells a card'), ...others('open();') }, { [JS]: hand('sells a gift card'), ...others('close();') });
+    assert.deepEqual([renamed.off, renamed.reworded.length], [[], many]);
+    const first = calls;
+    // One of them out, so the base has a line left that no other may take.
+    const fewer = read({ [JS]: hand('sells a card'), ...others('open();') }, { [JS]: lines(...hand('sells a card', 'needs a till').split('\n').slice(1, -1)), ...others('close();') });
+    assert.deepEqual([fewer.off, fewer.reworded.length], [[], many - 1]);
+    return [first, calls];
+  });
+  assert.deepEqual(asked[1], asked[0]);
+});
 
 // The test follows its marker here, so no line of the marker's says which one it mutes.
 for (const [file, base, now, line] of [
