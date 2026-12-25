@@ -325,6 +325,7 @@ The first host met them on 2026-12-24 and 2026-12-25, and each fix was tried on 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
 | 0ei | A review recorded without a noted print is stamped at the end of the range its own file names under `read`, so the next review call owes the commits after it, and at HEAD only where no file names one | `inferno-record-without-a-print-stamps-head-handoff.md` | None in hours. 19 of 69 recorded item reviews are stamped later than their reviewer read, and one of them covers 11 changed lines that no item review read. | `review_commit` against the `read:` line on five run branches, 2026-12-25 17:50Z |
+| 0ej | `verify-item` reads a fold's ranges once per fold, a blob once and an ownership entry once, so a joint proof over a long intent starts its first check in seconds and not after three minutes | `inferno-attribution-asks-git-once-per-file-handoff.md` | Three minutes in each joint `verify-item` of a long run, against 27 s with the scripts before the round, and 42 s in each call that reads an item's proof. With the tried change 74 s and 10 s. Calls a day were not counted. | Three replays on the live run with 23 dispatch records, Delta, 2026-12-25 17:55Z to 18:14Z |
 
 What holds for a new row:
 
