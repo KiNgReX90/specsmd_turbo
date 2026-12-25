@@ -150,19 +150,27 @@ test('a merge by hand counts on whatever line of the run it was made, and one th
   stands(based);
 });
 
-test('a landing merged cleanly owes nothing there, and one somebody edited in its merge owes the delta', () => {
-  const landing = (files, merge) => {
+test('a landing merged cleanly owes nothing there, nor does a merge its own branch holds, and one somebody edited in its merge owes the delta', () => {
+  const landing = (merge, own = () => {}) => {
     const h = host({ config: CONFIG.replace('  base_branch: main\n', '  base_branch: main\n  landings: ["direct/**"]\n'), files: { [OTHER]: LINES('one', 'two') } });
     assert.equal(h.review().code, 3);
     assert.equal(recorded(h, CLEAN).code, 0);
     git(h.fixture.root, ['checkout', '-q', '-b', 'direct/x', 'main']);
-    moved(h.fixture.root, files);
+    moved(h.fixture.root, { [OTHER]: LINES('the landing', 'two') });
+    own(h.fixture.root);
     git(h.fixture.root, ['checkout', '-q', 'main']);
     merge(h.tree);
     return h;
   };
-  stands(landing({ [OTHER]: LINES('the landing', 'two') }, (tree) => git(tree, ['merge', '-q', '--no-ff', '--no-edit', 'direct/x'])));
-  owes(landing({ [OTHER]: LINES('the landing', 'two') }, (tree) => byHand(tree, { [OTHER]: LINES('the landing', 'by hand') }, { ref: 'direct/x' })),
+  const cleanly = (tree) => git(tree, ['merge', '-q', '--no-ff', '--no-edit', 'direct/x']);
+  stands(landing(cleanly));
+  stands(landing(cleanly, (root) => {
+    git(root, ['checkout', '-q', '-b', 'side', 'main']);
+    moved(root, { [OTHER]: LINES('the side', 'two') });
+    git(root, ['checkout', '-q', 'direct/x']);
+    byHand(root, { [OTHER]: LINES('the landing and the side', 'two') }, { ref: 'side', conflict: true });
+  }));
+  owes(landing((tree) => byHand(tree, { [OTHER]: LINES('the landing', 'by hand') }, { ref: 'direct/x' })),
     'src/a2\\.test\\.ts changed since the last review, which does not list it');
 });
 
