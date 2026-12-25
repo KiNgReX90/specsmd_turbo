@@ -165,6 +165,9 @@ const integrateCall = (tree, id, intent = null) => inTwo(integrateStartCall(tree
 const integrateAgainCall = (tree, ids, since = null, more = []) => inTwo(
   integrateStartCall(tree, ids, since ? [['--since', since]] : [], null, more), integrateWaitCall(tree, ids));
 
+/** What a line says to do about a base this tree has yet to take in. */
+const foldWords = (tree) => `run ${integrateAgainCall(tree, [])} to fold the base in`;
+
 /** Wait on for the subagents `words` names, each with the line its wait reads from, for the minutes the call gave. */
 const agentWaitCall = (words, minutes) => `${NODE_RUNNER} wait-agent ${words.join(' ')}${flag('minutes', minutes)}`;
 
@@ -271,7 +274,7 @@ const deferItemCall = (intent, item, dependents = []) => writerCall('defer-item'
   ['--item', item, '--reason', '"<why it waits for a later plan>"', ...dependents.map((id) => `--rewire ${id}=<new-dep>`)]);
 
 module.exports = {
-  RUNNER, RUNNER_PATH, caller, blockIntentCall, chainDispatchCall, closeIntentCall, deferItemCall, gateStartCall, gateSupersedeCall, gateWaitCall, integrateAgainCall, integrateCall, intentRecordCall,
+  RUNNER, RUNNER_PATH, caller, blockIntentCall, chainDispatchCall, closeIntentCall, deferItemCall, foldWords, gateStartCall, gateSupersedeCall, gateWaitCall, integrateAgainCall, integrateCall, intentRecordCall,
   intentReviewCall, itemRecordCall, itemReviewCall, itemScanCall, laneAcceptCall, laneIntermittentCall, planOracleCall, realAppCall, scanCall, slotCall, teardownCall, unclaimIntentCall,
   verifyItemCall,
   verifyItemCheapCall,

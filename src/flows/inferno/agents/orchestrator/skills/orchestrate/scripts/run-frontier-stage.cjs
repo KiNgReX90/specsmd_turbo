@@ -24,7 +24,7 @@ const { dirtyFiles } = require('./run-dirt.cjs');
 const { owedReviews, nextLines } = require('./run-review.cjs');
 const { notedRanges, qualityPath } = require('./run-review-quality.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
-const { dispatchClaims } = require('./run-review-span.cjs');
+const { dispatchClaims, specOwned } = require('./run-review-span.cjs');
 const { landsAfter } = require('./run-release.cjs');
 const { builderLines } = require('./run-manifest-paths.cjs');
 const { reviewLands } = require('./state-review.cjs');
@@ -65,32 +65,35 @@ function owes(tree, ledger, intentId, item, { config, configFile }) {
 const sendAgain = (tree, intentId, ids, last, owns = []) =>
   `; when no builder runs on it, send it again: ${itemDispatchCall(tree, intentId, ids, last ? last[3] : '<tier>', last ? last[4] : '<agent>', owns)}`;
 
-/** The end of the dispatched line of the open `record`: its accept where no builder takes it, else the dispatch-log it was made with. */
-function wayOut(tree, intentId, record, last) {
+/** The end of the dispatched line of the open `record`: its accept where no builder takes it, else the dispatch-log it was made with, without the items of it that are `waiting`. */
+function wayOut(tree, intentId, record, last, waiting) {
   if (record.tier === 'none') {
     return `; accept it, with the files the step that asked for it names or with none: ${acceptDispatchCall(tree, record.dispatchId, '[]')}`;
   }
   // `withheld`, empty or not, tells a narrowed record from a whole one (run-grant.cjs).
   const { editable, withheld } = record.assignment.ownership;
-  return sendAgain(tree, intentId, itemsOf(record), last, withheld ? editable : []);
+  const [held, free] = [true, false].map((waits) => itemsOf(record).filter((id) => waiting.has(id) === waits));
+  const [theirs, ours] = [held, free].map((ids) => ids.flatMap((id) => specOwned(tree, intentId, id)));
+  const owns = editable.filter((entry) => !lib.ownedBy(entry, theirs, tree) || lib.ownedBy(entry, ours, tree));
+  return sendAgain(tree, intentId, free, last, withheld ? owns : []);
 }
 
 /**
  * The stage of one started item: `state`, the `lines` frontier prints, and its `detail` for --json, the `dispatch_id` or what it `owes`.
  * `records` are the tree's current dispatch records of the intent and `lines` its builder log lines.
  */
-function stageOf(tree, ledger, intentId, item, { inGit, records, lines, ...host }) {
+function stageOf(tree, ledger, intentId, item, { inGit, records, lines, waiting, ...host }) {
   const record = records.find((entry) => itemsOf(entry).includes(item.id));
   const [last] = lines.filter((fields) => fields[2] === item.id).slice(-1);
   if (record && record.phase !== 'accepted') {
-    const way = wayOut(tree, intentId, record, last);
+    const way = wayOut(tree, intentId, record, last, waiting);
     return { state: 'dispatched', detail: { dispatch_id: record.dispatchId }, lines: [`dispatched ${item.id}: its dispatch ${record.dispatchId} is not accepted${way}`] };
   }
   if (item.review === 'fix') return { state: 'built', detail: { owes: 'correction' }, lines: nextLines(tree, intentId, item, host.config) };
   if (inGit && !record && !reviewed(tree, intentId, item)) {
     // A line the runner before signed records wrote ends before the dispatch id: its moment names it.
     const id = last[6] || last[0];
-    const way = sendAgain(tree, intentId, last[5] ? last[5].split(',') : [item.id], last);
+    const way = sendAgain(tree, intentId, (last[5] ? last[5].split(',') : [item.id]).filter((one) => !waiting.has(one)), last);
     return { state: 'dispatched', detail: { dispatch_id: id }, lines: [`dispatched ${item.id}: its dispatch ${id} is not accepted, and this tree holds no record of it${way}`] };
   }
   const owed = inGit ? owes(tree, ledger, intentId, item, host) : reviewLands(item.review) ? INTEGRATE : RECORD;
@@ -98,7 +101,7 @@ function stageOf(tree, ledger, intentId, item, { inGit, records, lines, ...host 
   return { state: 'built', detail: { owes: owed }, lines: [`built ${item.id} owes its ${owed}${first.length > 0 ? `, after ${first.join(' and ')}` : ''}`] };
 }
 
-/** The stage of every item of `items`, each one a builder took, by its id. `host` holds the config and the file it was read from. */
+/** The stage of every item of `items`, each one a builder took, by its id. `host` holds the config, the file it was read from and the ids of the items that are `waiting`. */
 function stages(tree, ledger, intentId, items, host) {
   if (items.length === 0) return new Map();
   // A tree outside git, or with no commit yet, keeps no dispatch, no commit and no proof: there the ledger alone speaks.

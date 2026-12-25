@@ -113,12 +113,18 @@ function otherBase(config, intent, root) {
   return base === resolveBase(config, {}, root) ? null : base;
 }
 
-/** The ledger as `base` holds it, its archive's ids with it, and the reader of its specs (readItemSpec), or null when it holds none. */
-function sideOn(root, base) {
-  const ref = newestBase(root, base);
+/** The ledger as the commit `ref` holds it, with its archive's ids as `archived`, or null when it holds none. */
+function ledgerAt(root, ref) {
   const [live, archive] = LEDGERS.map((rel) => lib.git(root, ['show', `${ref}:${rel}`], { tolerate: true }));
   if (!live) return null;
-  const archived = new Set(archive ? lib.readLedger(root, archive).intents.map((entry) => entry.id) : []);
+  return { ...lib.readLedger(root, live), archived: new Set(archive ? lib.readLedger(root, archive).intents.map((entry) => entry.id) : []) };
+}
+
+/** The ledger as `base` holds it, and the reader of its specs (readItemSpec), or null when it holds none. */
+function sideOn(root, base) {
+  const ref = newestBase(root, base);
+  const ledger = ledgerAt(root, ref);
+  if (!ledger) return null;
   let specs = null;
   /** Every spec in one read, as `select` asks for those of every open item. */
   const read = (rel) => {
@@ -128,14 +134,15 @@ function sideOn(root, base) {
     }
     return specs.get(rel) || null;
   };
-  return { ledger: { ...lib.readLedger(root, live), archived }, specs: read };
+  return { ledger, specs: read };
 }
 
 /**
  * Where an intent waits for another: on its own base, since its claim reads that ledger and a fold brings its tree no more
  * than that branch holds. Returns what gives an intent's `base`; `ledger` and `specs`, that base's, for heldItems (state-holds.cjs);
  * and `other`, the base where a line has to name it. The files of `root` stand for a base it is on, and for one whose
- * ledger does not know the intent.
+ * ledger does not know the intent. A claimed intent takes no claim any more, only that fold, so origin's copy of the base stands
+ * for it where `root` is behind.
  */
 function baseSides(root, config, fetched = new Set()) {
   const on = standsOn(root);
@@ -152,7 +159,8 @@ function baseSides(root, config, fetched = new Set()) {
   return (intent) => {
     if (on === null) return { ...here(), base: 'the project', other: null };
     const base = resolveBase(config, intent, root);
-    const side = base === on ? null : sideOf(base);
+    const folds = intent.status === 'in_progress' && newestBase(root, base) !== base;
+    const side = base === on && !folds ? null : sideOf(base);
     const knows = side && side.ledger.intents.some((entry) => entry.id === intent.id);
     return { ...(knows ? side : here()), base, other: otherBase(config, intent, root) };
   };
@@ -211,5 +219,5 @@ function pushed(tree, base) {
 }
 
 module.exports = {
-  baseSides, baseStart, fetchBase, foldedOn, ledgerOnBases, onBase, onTheirBases, otherBase, recordedBase, refuseUnpushed, resolveBase, reviewBase,
+  baseSides, baseStart, fetchBase, foldedOn, ledgerAt, ledgerOnBases, onBase, onTheirBases, otherBase, recordedBase, refuseUnpushed, resolveBase, reviewBase,
 };

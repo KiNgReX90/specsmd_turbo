@@ -19,6 +19,8 @@
  * intent as shipped (state-holds.cjs), whatever stands at the piece's path: the fold of the base that brings the
  * completion brings the piece. The items behind it wait on it as on any other. A plan may name the piece only after a
  * builder went out for the item and came back without it, so that dispatch alone lifts no such wait: accepted work does, and a review.
+ * An accept is work on the items it brought a file of. One it brought none of waits like an item nobody took, with those
+ * behind it, and a dispatch of the others leaves it out, so its own goes out once the piece is there (`leaves`).
  *
  * Items land in the order they depend on each other, so an integrate of the next one waits for theirs, and every
  * line that names such an integrate as the next step says after which one it is (`landsAfter`, `landLine`).
@@ -31,15 +33,17 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { ledgerAt } = require('./run-base.cjs');
 const { integrateCall } = require('./run-call.cjs');
-const { currentRecords, itemsOf } = require('./run-dispatch.cjs');
+const { coveredItems, currentRecords, itemsOf, lastRecord } = require('./run-dispatch.cjs');
 const { dirtyFiles } = require('./run-dirt.cjs');
 const { dependencies, startedItems } = require('./run-manifest-paths.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
-const { attemptsBehind } = require('./run-review-span.cjs');
+const { attemptsBehind, specOwned } = require('./run-review-span.cjs');
 const { isBlocked } = require('./run-review-ladder.cjs');
 const { apart } = require('./run-state-dir.cjs');
-const { shippedIn, waitsOn } = require('./state-holds.cjs');
+const { heldBy, shippedIn, waitsOn } = require('./state-holds.cjs');
+const { isClosed } = require('./state-ledger.cjs');
 const { reviewRuleSince } = require('./state-review.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 
@@ -58,18 +62,57 @@ function committed(tree, intent, item, files, config) {
 /** The record of the last dispatch of item `id` of the intent, or undefined. */
 const dispatchOf = (tree, intentId, id) => currentRecords(tree).find((record) => record.assignment.intent === intentId && itemsOf(record).includes(id));
 
-/** Whether what a builder made of an item was taken in: a dispatch of it was accepted, or it has a review, recorded or only written. */
+/**
+ * Whether what a builder made of an item was taken in: a dispatch of it was accepted with a file, one of several items with a file this
+ * one owns, or it has a review, recorded or only written.
+ */
 function takenIn(tree, intentId, item) {
   if (item.review || fs.existsSync(path.join(tree, reviewPath(intentId, item.id)))) return true;
   const record = dispatchOf(tree, intentId, item.id);
-  return Boolean(record) && attemptsBehind(tree, record).some((attempt) => attempt.phase === 'accepted' && attempt.items.includes(item.id));
+  return Boolean(record) && attemptsBehind(tree, record).some((attempt) => attempt.phase === 'accepted' && attempt.items.includes(item.id) &&
+    attempt.files.some((file) => attempt.items.length === 1 || lib.ownedBy(file, specOwned(tree, intentId, item.id), tree)));
+}
+
+/** What `make` gives, made on the first question. */
+const once = (make) => {
+  let made;
+  return () => made || (made = make());
+};
+
+/**
+ * The open items of `intent` that read a piece of another intent, or sit behind one that does, as `tree` has them: `readers`, each
+ * of them; `held`, those that wait for it now, their work not taken in; and `heldAt`, whether the item `id` waited at the commit `rev`.
+ */
+function readersOf(tree, intent, started) {
+  const reads = (id) => {
+    try {
+      return (lib.readItemSpec(tree, intent.id, id).manifest || {}).builds_on;
+    } catch (error) {
+      return undefined; // whoever takes the item itself is refused over its spec
+    }
+  };
+  const open = once(() => intent.items.filter(({ status }) => !isClosed(status))
+    .map((item) => ({ ...item, builds_on: reads(item.id) })));
+  const shipped = shippedIn(lib.readLedger(tree));
+  const owing = (item) => !started.has(item.id) || !takenIn(tree, intent.id, item);
+  const readers = once(() => heldBy(open(), () => false));
+  return {
+    readers,
+    held: once(() => (readers().size === 0 ? readers() : heldBy(open().filter(owing), shipped))),
+    heldAt: (rev, id) => {
+      const then = ledgerAt(tree, rev);
+      return !then || heldBy(open(), shippedIn(then)).has(id);
+    },
+  };
 }
 
 /**
- * What holds each item of `intent` back, as `{ released, holds }`: whether the item `id` is landed, by
- * `integrated`, or committed, and the items that hold `item` back, each as `{ id }`, or with the path both
+ * What holds each item of `intent` back, as `{ released, begun, holds, leaves }`: whether the item `id` is landed, by
+ * `integrated`, or committed, whether a builder took `item`, and the items that hold it back, each as `{ id }`, or with the path both
  * have as `{ id, shares }`, beside each piece of an intent that has not shipped, as `{ intent, path }`. An item a builder went
- * out for waits on no other item, also while a correction of one before it is not committed, and on such a piece until its work was taken in.
+ * out for waits on no other item, also while a correction of one before it is not committed, and on such a piece, its own or that of an item before it,
+ * until its work was taken in. One whose builder came back without it is not begun: it waits as before its first dispatch, and on an item its
+ * next one would take over from an open dispatch. `leaves` tells whether a dispatch of an item it was batched with goes out without it.
  * `item` carries its `ownership`, its `builds_on` and its review.
  */
 function releases(tree, intent, { integrated, config }) {
@@ -81,6 +124,17 @@ function releases(tree, intent, { integrated, config }) {
   const beside = new Map();
   const shipped = shippedIn(lib.readLedger(tree));
   const started = startedItems(tree, intent.id, intent.items);
+  const { readers, held, heldAt } = readersOf(tree, intent, started);
+  const openOf = (id) => (dispatchOf(tree, intent.id, id) || { phase: 'accepted' }).phase !== 'accepted';
+  const begun = (item) => {
+    if (!started.has(item.id) || !readers().has(item.id) || takenIn(tree, intent.id, item)) return started.has(item.id);
+    const record = dispatchOf(tree, intent.id, item.id);
+    // Left out of a later dispatch of its batch. One this tree has no record of at all, as after a move, may still have its builder.
+    if (!record) return lastRecord(tree, intent.id, item.id) === null;
+    if (record.phase !== 'accepted') return true;
+    const last = attemptsBehind(tree, record).find((attempt) => attempt.phase === 'accepted' && attempt.tier !== 'none' && attempt.items.includes(item.id));
+    return !last || !heldAt(last.head, item.id);
+  };
   const released = (id) => {
     if (landed(id)) return true;
     if (!byId.has(id) || !apart(tree)) return false;
@@ -90,14 +144,19 @@ function releases(tree, intent, { integrated, config }) {
   const holds = (item) => {
     const owned = (item.ownership && item.ownership.editable) || [];
     const pieces = waitsOn(item, shipped).map(({ intent: id, path: piece }) => ({ intent: id, path: piece }));
-    if (started.has(item.id)) return pieces.length > 0 && !takenIn(tree, intent.id, item) ? pieces : [];
-    const waits = [...item.depends_on.filter((id) => !released(id)).map((id) => ({ id })), ...pieces];
+    if (begun(item)) {
+      return readers().has(item.id) && held().has(item.id) ? [...item.depends_on.filter((id) => held().has(id)).map((id) => ({ id })), ...pieces] : [];
+    }
+    const taken = started.has(item.id) ? coveredItems(tree, intent.id, [item.id]).items.filter((id) => id !== item.id && openOf(id)) : [];
+    const before = item.depends_on.filter((id) => !released(id));
+    const waits = [...[...new Set([...before, ...taken])].map((id) => ({ id })), ...pieces];
     if (!apart(tree)) return waits;
     const shared = [...dependencies(item.id, intent.items)].filter((id) => byId.has(id) && !landed(id) && !waits.some((one) => one.id === id))
       .map((id) => ({ id, shares: filesOf(id).find((file) => owned.some((entry) => lib.overlaps(entry, file, tree))) }));
     return [...waits, ...shared.filter((one) => one.shares)];
   };
-  return { released, holds };
+  const leaves = (item) => readers().has(item.id) && (!begun(item) || holds(item).length > 0);
+  return { released, begun, holds, leaves };
 }
 
 /**

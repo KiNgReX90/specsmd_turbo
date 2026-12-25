@@ -3,7 +3,7 @@
 /**
  * What a dispatch-log covers, and its door. A correction named for one item of a chain is logged
  * for the whole chain its current record covers (run-dispatch.cjs), and the record owns what every
- * covered item's spec owns.
+ * covered item's spec owns. An item of that chain that waits stays out of it (run-release.cjs).
  *
  * Two builders on one file is the state verify-item refuses once both are accepted (run-peers.cjs),
  * and only the runner holds every open record and its frozen ownership. So a dispatch whose frozen
@@ -29,16 +29,16 @@ const { joinCall } = require('./run-peer-refusals.cjs');
 
 /**
  * The items a dispatch-log of `requested` covers, each it took in that the caller did not name with
- * the dispatch id of the record that covers it, and the ownership their specs list.
+ * the dispatch id of the record that covers it, those `leaves` names, which it goes out without, and the ownership their specs list.
  */
-function scope(tree, intent, requested) {
-  const { items, takenIn } = dispatch.coveredItems(tree, intent, requested);
+function scope(tree, intent, requested, leaves) {
+  const { items, takenIn, left } = dispatch.coveredItems(tree, intent, requested, leaves);
   const editable = new Set();
   for (const id of items) {
     const spec = lib.readItemSpec(tree, intent, id);
     for (const entry of (spec.manifest.ownership && spec.manifest.ownership.editable) || []) editable.add(entry);
   }
-  return { items, takenIn, editable: [...editable] };
+  return { items, takenIn, left, editable: [...editable] };
 }
 
 /** The files `--owns` narrows a dispatch to, or null without it. */

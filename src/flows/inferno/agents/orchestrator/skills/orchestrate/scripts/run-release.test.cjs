@@ -295,12 +295,24 @@ test('the frontier ends no run on uncommitted work', () => {
   git(h.tree, ['add', '-A']);
   git(h.tree, ['commit', '-qm', 'committed']);
   assert.deepEqual(h.steps().slice(1), [END]);
+
+  // What lies there may be the work of a builder still out, so nobody commits or restores it under that one.
+  const out = plan({ more: { 'a-three': { after: '', editable: 'src/c.ts' } }, beside: cards('in_progress') });
+  const state = '.specs-inferno/state.yaml';
+  write(out.tree, state, read(out.tree, state).replace(/(- id: a-(?:one|two)\n[\s\S]*?status: )pending/g, '$1deferred'));
+  git(out.tree, ['commit', '-qam', 'its own two items deferred']);
+  const sent = out.sent('a-three');
+  write(out.tree, SPEC('a-three'), `${read(out.tree, SPEC('a-three'))}${buildsOn([CARDS])}`);
+  git(out.tree, ['commit', '-qam', 'the piece named']);
+  write(out.tree, 'src/c.ts', 'export const c = 1;\n');
+  assert.ok(sent);
+  assert.ok(out.lines().includes('until then alpha has only uncommitted work left: src/c.ts. Commit it or restore it once no builder runs on a-three, then run frontier again'), out.lines().join('\n'));
 });
 
 test('a wait that never ends by the base sends the frontier\'s reader to the planner, and ends no run', () => {
   const words = {
     'cards is superseded, so nobody builds it: have the planner drop ': (ledger) => ledger.replace(cards('in_progress'), cards('superseded')),
-    'cards stands in neither the ledger nor the archive of main, so its name is gone there and it never ships: have the planner ': (ledger) => ledger.replace(/- id: cards\n/, '- id: card-ledger\n'),
+    'cards stands in neither the ledger nor the archive of main, so its name is gone there and it never ships: run run.cjs integrate --detach ': (ledger) => ledger.replace(/- id: cards\n/, '- id: card-ledger\n'),
     'alpha -> cards -> alpha wait on each other, so none of them ever ships: have the planner drop ': (ledger) => ledger.replace(cards('in_progress'), cards('in_progress').replace('depends_on_intents: []', 'depends_on_intents: [alpha]')),
   };
   for (const [why, change] of Object.entries(words)) {
@@ -311,6 +323,8 @@ test('a wait that never ends by the base sends the frontier\'s reader to the pla
     const [line, ...rest] = h.steps();
     assert.ok(line.startsWith(`alpha waits for what never comes: ${why}`), line);
     assert.match(line, /; then run frontier again$/);
+    // The name that makes the piece now stands on the base alone, so the tree takes that in before the planner writes it.
+    if (/ is gone there /.test(line)) assert.match(line, new RegExp(`never ships: ${FOLD}, then have the planner name the intent that makes the piece now, or drop the edge to cards `));
     assert.deepEqual(rest, [], why);
   }
 });

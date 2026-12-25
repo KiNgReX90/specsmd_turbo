@@ -57,8 +57,10 @@ test("ship of an intent based on release merges into origin's release and leaves
   assert.equal(fs.existsSync(tree), false);
   assert.equal(listed(fixture, branch), "");
   assert.equal(git(fixture.root, ["worktree", "list"]).trim().split("\n").length, 1, "the tree of the merge is gone too");
-  assert.deepEqual(JSON.parse(run(fixture, ["select", "--json"]).out).claimable.map((entry) => entry.id), ["beta"],
-    "main's ledger lists alpha pending, and the base it shipped into does not");
+  const { claimable, blocked } = JSON.parse(run(fixture, ["select", "--json"]).out);
+  assert.deepEqual([claimable, blocked.map(({ id, unmet, base }) => [id, unmet, base])], [[], [["beta", ["alpha"], null]]],
+    "beta is based on main, so it waits until alpha is there too, whatever release holds");
+  assert.match(run(fixture, ["select"]).out, /^blocked beta {2}waiting on alpha$/m, "main is the config's own base, so the line names none");
 });
 
 test("ship of an intent on another base removes its dispatch records, which only that base's ledger calls closed", () => {
