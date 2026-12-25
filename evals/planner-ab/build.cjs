@@ -23,6 +23,8 @@ const { hostStored } = require('./count-build.cjs');
 const { RunError, git } = require('./run.cjs');
 
 const CODEX_NOT_BUILT = 'a Codex build is not built yet: no Codex build has been run or read, so the eval does not know its shape';
+/** Claude Code stops what runs in the background ten minutes after a headless session's last turn, a builder too: 0 waits for it, and --timeout-min still holds. */
+const WAIT_FOR_BUILDERS = { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' };
 /** The identity the host's own commits carry in a build, so no person's name lands in a kept tree. */
 const AUTHOR = { GIT_AUTHOR_NAME: 'Acme Eval', GIT_AUTHOR_EMAIL: 'eval@example.invalid', GIT_COMMITTER_NAME: 'Acme Eval', GIT_COMMITTER_EMAIL: 'eval@example.invalid' };
 
@@ -95,7 +97,7 @@ function buildReal(options, env = process.env) {
   const started = new Date();
   process.stdout.write(`build ${plan.meta.id || options.run}: ${cmd} started ${started.toISOString()} on intent ${plan.intent}\n`);
   const result = spawnSync(cmd, args, {
-    cwd: tree, env: { ...env, ...AUTHOR, SPECSMD_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1', XDG_CACHE_HOME: path.join(options.out, '.eval-cache') }, input: `${promptOf(plan.intent)}\n`,
+    cwd: tree, env: { ...env, ...AUTHOR, ...WAIT_FOR_BUILDERS, SPECSMD_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1', XDG_CACHE_HOME: path.join(options.out, '.eval-cache') }, input: `${promptOf(plan.intent)}\n`,
     stdio: ['pipe', stdout, stderr], timeout: options.timeoutMin * 60000, killSignal: 'SIGTERM',
   });
   const ended = new Date();
