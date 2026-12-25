@@ -43,7 +43,7 @@ function stand(tree, step, { head, selected, config, items = [] }) {
   // Once more behind the mark: of two steps that looked at the same moment each sees the other here.
   busy.refuseStanding(dir);
   const out = made ? [madeLine(dir, config)] : recoverInterrupted(dir);
-  if (!made) move(dir, head);
+  move(dir, head);
   return { dir, selected: copyConfig(tree, dir, selected), out };
 }
 
