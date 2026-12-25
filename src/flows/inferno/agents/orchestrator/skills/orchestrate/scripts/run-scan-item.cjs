@@ -26,7 +26,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const gate = require('./run-gate.cjs');
 const { resolveBase } = require('./run-intents.cjs');
-const { integrateAgainCall, itemScanCall } = require('./run-call.cjs');
+const { foldWords, itemScanCall } = require('./run-call.cjs');
 const { NOT_A_FINDING, SLICE_ID, SLICE_KINDS } = require('./run-scan-file.cjs');
 const { entriesOf, shippedIn, waitsOn } = require('./state-holds.cjs');
 
@@ -87,7 +87,7 @@ function refuseEarly(tree, intent, id, builds) {
   if (waits.length === 0) return;
   const [names, has, makes] = [waits.join(' and '), waits.length > 1 ? 'have' : 'has', waits.length > 1 ? 'intents' : 'intent'];
   throw new RunError(`refusing the slice check of ${id}: it reads what ${makes} ${names} ${waits.length > 1 ? 'make' : 'makes'}, which ${has} not shipped, and it runs once. ` +
-    `Once ${names} ${has} shipped, run ${integrateAgainCall(tree, [])} to fold the base in, then ${itemScanCall(tree, id)}`, 'WAITING');
+    `Once ${names} ${has} shipped, ${foldWords(tree)}, then ${itemScanCall(tree, id)}`, 'WAITING');
 }
 
 /** The brief's line on the pieces of other intents: they came in with the base, so the range of this intent does not hold them. */

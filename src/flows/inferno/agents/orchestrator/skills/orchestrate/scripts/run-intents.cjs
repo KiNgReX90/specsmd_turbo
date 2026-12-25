@@ -35,13 +35,13 @@ const { shippedOwed } = require('./run-after-ship.cjs');
 const { builderHandle } = require('./run-describe.cjs');
 const { builderOf, ownsOf, refuseNoBuilder, refuseOverlap, scope } = require('./run-dispatch-overlap.cjs');
 const { meetLines } = require('./run-busy.cjs');
-const { refuseRound, refuseWaiting, whyOf } = require('./run-dispatch-round.cjs');
+const { leavesOut, refuseRound, refuseWaiting, whyOf } = require('./run-dispatch-round.cjs');
 const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-doors.cjs');
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
 const { heldItems } = require('./state-holds.cjs');
-const { allWaiting, holdsText, toReach, waitingLine } = require('./run-intent-waits.cjs');
+const { allWaiting, holdsText, rounds, toReach, waitingLine } = require('./run-intent-waits.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -101,7 +101,7 @@ function select(options) {
   const recovery = [];
   const running = [];
   const busy = [];
-  const waiting = [];
+  let waiting = [];
   const own = askedBy();
 
   for (const intent of ledger.intents) {
@@ -149,7 +149,7 @@ function select(options) {
       const side = sideOf(intent);
       const held = allWaiting(tree.path, side, intent.id);
       if (held && !held.reason) {
-        waiting.push({ id: intent.id, tree: tree.path, holds: held.holds, base: side.other });
+        waiting.push({ id: intent.id, tree: tree.path, on: held.on, holds: held.holds, base: side.other });
         continue;
       }
       const shown = activity(processesIn(tree.path, own), idleSinceEnd(tree.path), idleWindow);
@@ -164,6 +164,9 @@ function select(options) {
     }
     recovery.push({ id: intent.id, reason, tree: tree ? tree.path : null, check: checkLine(ledger.file, intent.id) });
   }
+  const round = rounds(waiting, ledger);
+  for (const { id, tree } of waiting.filter((entry) => round.has(entry.id))) recovery.push({ id, reason: round.get(id), tree, check: checkLine(ledger.file, id) });
+  waiting = waiting.filter((entry) => !round.has(entry.id));
 
   // A repository with no commit yet has no base to resolve and no worktree to have left behind.
   const baseOf = (id) => resolveBase(config, id, root);
@@ -380,13 +383,13 @@ function dispatchLog(intentId, options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
   refuseOtherRecord(tree, intentId, `dispatch-log ${intentId} for ${requested.join(', ')}`);
   // A correction of one item of a chain is logged for the whole chain its current record covers.
-  const { items, takenIn, editable } = scope(tree, intentId, requested);
+  const { items, takenIn, left, editable } = scope(tree, intentId, requested, leavesOut(tree, intentId, options));
   // Read before anything is written: a refused dispatch leaves no record, no log line and no baseline.
   const owns = ownsOf(options);
   const plan = dispatch.planned(tree, intentId, items, editable, owns);
   refuseLost(tree, intentId, items, plan);
   if (options.no_builder) refuseNoBuilder(tree, items, plan);
-  refuseWaiting(tree, intentId, items, options);
+  refuseWaiting(tree, intentId, requested, options);
   refuseRound(root, tree, intentId, items, options);
   const base = foldBase(tree, options);
   refuseUnmeasured(tree, intentId, items, options, base);
@@ -410,6 +413,10 @@ function dispatchLog(intentId, options) {
     ...(why ? [`why=${why}`] : [])]));
   const taken = takenIn.map((entry) => `took in ${entry.item}: its current dispatch ${entry.dispatch_id} covers it, so this dispatch ` +
     (owns ? 'answers for it too' : 'owns its files too'));
+  if (left.length > 0) {
+    const [them, each] = left.length > 1 ? ['them', 'each'] : ['it', 'it'];
+    taken.push(`left out ${left.join(' and ')}: this builder makes nothing of ${them}, and ${each} goes out by a dispatch of its own once the frontier has it ready`);
+  }
   if (owns) taken.push(`owns ${owns.join(', ')} alone, and a grant adds a file`);
   // A dispatch no builder takes spawns nobody, so it names no one.
   const describe = options.no_builder ? null : builderHandle(items, record.dispatchId, agent);
@@ -417,7 +424,7 @@ function dispatchLog(intentId, options) {
   return {
     exit: 0,
     whole: true,
-    payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, describe, paste },
+    payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, left_out: left, describe, paste },
     out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }

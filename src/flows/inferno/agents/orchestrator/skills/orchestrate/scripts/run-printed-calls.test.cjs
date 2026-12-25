@@ -258,6 +258,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", []], `run.cjs integrate --detach --tree /w${tail}, then ${path} integrate --wait --tree /w${tail}`],
       [["/w", ["a-one"], "HEAD~1"], `run.cjs integrate --item a-one --since HEAD~1 --detach --tree /w${tail}, then ${path} integrate --item a-one --wait --tree /w${tail}`],
     ],
+    foldWords: [[["/w"], `run run.cjs integrate --detach --tree /w${tail}, then ${path} integrate --wait --tree /w${tail} to fold the base in`]],
     integrateStartCall: [
       [["/w", ["a-one"]], `run.cjs integrate --item a-one --detach --tree /w${tail}`],
       [["/w", [], [["--since", "HEAD~1"], ["--base", "main"]]], `run.cjs integrate --since HEAD~1 --base main --detach --tree /w${tail}`],

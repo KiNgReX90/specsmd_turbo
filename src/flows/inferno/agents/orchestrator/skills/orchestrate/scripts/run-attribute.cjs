@@ -68,10 +68,24 @@ function newlyHidden(tree, before, now) {
 }
 
 /**
+ * Whether `file` is of an item an earlier attempt of `own` covered and `record` left out, since it waits (run-release.cjs), and all of `changes`
+ * were made before the next attempt: what is there is the start of that item's own next dispatch, which carries this history.
+ */
+function ofOneLeftOut(tree, record, own, file, changes) {
+  const mine = dispatch.itemsOf(record);
+  const startOf = (member) => member.beforeSnapshot.seq;
+  return own.members.some((member) => {
+    if (dispatch.itemsOf(member).every((id) => mine.includes(id)) || !lib.ownedBy(file, member.assignment.ownership.editable, tree)) return false;
+    const next = Math.min(...own.members.map(startOf).filter((seq) => seq > startOf(member)));
+    return changes.every((change) => change.to <= next);
+  });
+}
+
+/**
  * The history `own` of the accepted `record` read against the tree as `snapshot` holds it: its
  * claimed paths outside its ownership, and the changes since its first baseline that no dispatch
- * claims (run-peers.cjs), as `unreported` when owned by the spec and the record and
- * as `outside` otherwise; `flagged` holds those changes alone, by path. A change a fold of `options.base`
+ * claims (run-peers.cjs), as `unreported` when owned by the spec and the record, not at all
+ * when of an item left out (`ofOneLeftOut`), and as `outside` otherwise; `flagged` holds those changes alone, by path. A change a fold of `options.base`
  * made is the base's. Any other commit since the baseline, a sibling's landing or a
  * builder's own, counts like an uncommitted change, at a path a fold changed too. `options.open`
  * are the records still running beside the item, each claiming what its frozen ownership covers.
@@ -111,7 +125,11 @@ function readHistory(tree, record, own, specEditable, snapshot, options) {
   const outside = own.claimed.filter((file) => beyond.includes(file) || !lib.ownedBy(file, editable, tree));
   const held = (file) => own.members.some((member) => lib.ownedBy(file, member.assignment.ownership.editable, tree));
   const unreported = [];
-  for (const file of flagged.keys()) (lib.ownedBy(file, editable, tree) && held(file) ? unreported : outside).push(file);
+  for (const [file, changes] of flagged) {
+    const owned = lib.ownedBy(file, editable, tree);
+    if (!owned && ofOneLeftOut(tree, record, own, file, changes)) flagged.delete(file);
+    else (owned && held(file) ? unreported : outside).push(file);
+  }
   return { outside: [...new Set(outside)].sort(), unreported: unreported.sort(), flagged, between: [...between].sort(), siblings, peers };
 }
 

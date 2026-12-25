@@ -118,6 +118,9 @@ function recordAt(tree, file, current = readCurrent(tree, file)) {
   return record;
 }
 
+/** The record the current file of `item` names, also one a later dispatch superseded, or null when none ever covered it here. */
+const lastRecord = (tree, intent, item) => recordAt(tree, currentFile(tree, intent, item));
+
 function validateDispatch(tree, record, expected = {}, accepted = true) {
   validateSigned(tree, record);
   if (expected.intent && record.assignment.intent !== expected.intent) throw refuse('dispatch snapshot belongs to another intent');
@@ -224,20 +227,26 @@ function started(tree, options) {
 /**
  * The items a dispatch-log for `items` covers: every item their current records cover, to a
  * fixpoint, so a correction of one item of a chain is logged for the whole chain. `takenIn` holds
- * each item the caller did not name, with the dispatch id of the current record that covers it.
+ * each item the caller did not name, with the dispatch id of the current record that covers it. One that `leaves`
+ * names is not taken along and stands in `left`: its current file goes on naming the record it came from.
  */
-function coveredItems(tree, intent, items) {
+function coveredItems(tree, intent, items, leaves = () => false) {
   const covered = [...items];
   const takenIn = [];
+  const left = [];
   for (let index = 0; index < covered.length; index += 1) {
     const current = recordAt(tree, currentFile(tree, intent, covered[index]));
     for (const item of current ? itemsOf(current) : []) {
-      if (covered.includes(item)) continue;
+      if (covered.includes(item) || left.includes(item)) continue;
+      if (leaves(item)) {
+        left.push(item);
+        continue;
+      }
       covered.push(item);
       takenIn.push({ item, dispatch_id: current.dispatchId });
     }
   }
-  return { items: covered, takenIn };
+  return { items: covered, takenIn, left };
 }
 
 /**
@@ -344,6 +353,7 @@ module.exports = {
   effective,
   everyRecord,
   itemsOf,
+  lastRecord,
   lineage,
   loadDispatch,
   planned,

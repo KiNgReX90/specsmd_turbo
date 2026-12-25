@@ -80,9 +80,12 @@ const neverWords = (never, intentId) => never.map(({ id, status, way }) => (way
   : `${id} is ${status}, so nobody builds it: have the planner drop the edge to ${id} and each builds_on entry on it, ` +
     `or plan the piece in an item of ${intentId}`)).join('; ');
 
-/** Why a claimed intent with the `never` and `gone` of heldItems waits for good on the branch `base`, and what ends that, or an empty text when it does not. */
-const endlessWords = ({ never, gone }, intentId, base) => [...(never.length > 0 ? [neverWords(never, intentId)] : []),
-  ...gone.map((id) => `${id} stands in neither the ledger nor the archive of ${base}, so its name is gone there and it never ships: have the planner ` +
+/**
+ * Why a claimed intent with the `never` and `gone` of heldItems waits for good on the branch `base`, and what ends that, or an empty text when it
+ * does not. A name that is gone there comes back under another by the fold of it, which `fold` says how to run.
+ */
+const endlessWords = ({ never, gone }, intentId, base, fold) => [...(never.length > 0 ? [neverWords(never, intentId)] : []),
+  ...gone.map((id) => `${id} stands in neither the ledger nor the archive of ${base}, so its name is gone there and it never ships: ${fold}, then have the planner ` +
     `name the intent that makes the piece now, or drop the edge to ${id} and each builds_on entry on it`)].join('; ');
 
 /** The entries of the item's `builds_on` whose intent has not shipped. */

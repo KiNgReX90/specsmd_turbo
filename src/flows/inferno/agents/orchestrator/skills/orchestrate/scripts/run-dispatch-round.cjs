@@ -8,6 +8,7 @@
  * neither integrated nor committed as its proof read it, or has a file the new builder would edit. So is one that
  * reads a piece of another intent, until the tree holds that intent as shipped, also when a builder went out for it
  * before the plan said so. A correction of an item whose work was accepted, and a join of chains already dispatched, wait on nothing.
+ * A dispatch of one item of a batch leaves out another that waits, whose own call is the one refused.
  *
  * A builder is refused while a review of one of its items is printed and not recorded, since the
  * ladder counts recorded rounds alone, and while the ladder's next actor for the item is the
@@ -19,7 +20,7 @@
  */
 
 const lib = require('./run-lib.cjs');
-const { integrateAgainCall, itemRecordCall } = require('./run-call.cjs');
+const { foldWords, itemRecordCall } = require('./run-call.cjs');
 const { otherBase } = require('./run-base.cjs');
 const { itemIntegrated } = require('./run-frontier.cjs');
 const { oracleAsks } = require('./run-oracle-route.cjs');
@@ -43,19 +44,37 @@ function heldWhy(tree, owed, base) {
     : `${named}, which ${are} not integrated. Integrate ${named}`;
   return [...(plain.length > 0 ? [held] : []),
     ...owed.filter((hold) => hold.shares).map(({ id, shares }) => `${id} (shares ${shares}), whose correction may need that file. Integrate ${id}`),
-    ...(others.length > 0 ? [`${which} ${others.join(' and ')}, which ${has} not ${base ? `reached ${base}` : 'shipped'}. Once ${once}, run ${integrateAgainCall(tree, [])} to fold the base in`] : [])];
+    ...(others.length > 0 ? [`${which} ${others.join(' and ')}, which ${has} not ${base ? `reached ${base}` : 'shipped'}. Once ${once}, ${foldWords(tree)}`] : [])];
 }
 
-/** Refuse a dispatch of `items` that would put a new builder ahead of what an item one of them depends on still owes. */
-function refuseWaiting(tree, intentId, items, options) {
-  if (options.no_builder) return;
+/** What holds the items of the intent back (run-release.cjs), with `item`, the one `id` names as `releases` reads it. */
+function releaseOf(tree, intentId, config) {
   const intent = lib.findIntent(lib.readLedger(tree), intentId);
   const since = reviewRuleSince(tree);
+  const item = (id) => {
+    const { ownership, builds_on } = lib.readItemSpec(tree, intentId, id).manifest || {};
+    return { ...intent.items.find((entry) => entry.id === id), ownership, builds_on };
+  };
+  return { intent, item, ...releases(tree, intent, { integrated: (one) => itemIntegrated(one, since), config }) };
+}
+
+/** Whether a dispatch goes out without the item `id` it does not name, of the batch one it names came from: a builder makes nothing of one that waits. */
+function leavesOut(tree, intentId, options) {
+  if (options.no_builder) return () => false;
+  let release = null;
+  return (id) => {
+    release = release || releaseOf(tree, intentId, lib.readConfig(tree, options.config));
+    return release.leaves(release.item(id));
+  };
+}
+
+/** Refuse a dispatch that names `items` and would put a new builder ahead of what an item one of them depends on still owes. */
+function refuseWaiting(tree, intentId, items, options) {
+  if (options.no_builder) return;
   const config = lib.readConfig(tree, options.config);
-  const release = releases(tree, intent, { integrated: (item) => itemIntegrated(item, since), config });
+  const { intent, ...release } = releaseOf(tree, intentId, config);
   for (const item of intent.items.filter((entry) => items.includes(entry.id))) {
-    const { ownership, builds_on } = lib.readItemSpec(tree, intentId, item.id).manifest || {};
-    const owed = release.holds({ ...item, ownership, builds_on }).filter(({ id }) => !items.includes(id));
+    const owed = release.holds(release.item(item.id)).filter(({ id }) => !items.includes(id));
     if (owed.length === 0) continue;
     throw new RunError(`refusing to dispatch ${item.id}: it waits on ${heldWhy(tree, owed, otherBase(config, intent, lib.primaryRoot(tree))).join('. And it waits on ')}, then run frontier.`, 'WAITING');
   }
@@ -89,4 +108,4 @@ function refuseRound(root, tree, intentId, items, options) {
   }
 }
 
-module.exports = { refuseRound, refuseWaiting, whyOf };
+module.exports = { leavesOut, refuseRound, refuseWaiting, whyOf };

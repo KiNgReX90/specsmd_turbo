@@ -15,6 +15,7 @@ const { CARDS, buildsOn, cards, holdSpec, intentEntry, ledgerOf } = require('./s
 
 const STATE = '.specs-inferno/state.yaml';
 const shown = (result) => result.out + result.err;
+const read = (root, rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const lineOf = (result, pattern) => result.out.split('\n').filter((line) => pattern.test(line)).map((line) => line.trim());
 
 /** A host whose ledger holds `page` with `items`, after `cards`, whose status is `made`, and the entries `beside`. */
@@ -217,8 +218,8 @@ test('uncommitted work in a tree is a step its run owes, so its intent does not 
 test('an intent the base no longer knows by its name keeps nobody waiting', () => {
   const { fixture } = waits();
   ledgerWith(fixture.root, (ledger) => ledger.replace('- id: cards\n', '- id: card-ledger\n'));
-  assert.equal(pageLine(fixture), 'recover page  cards stands in neither the ledger nor the archive of main, so its name is gone there and it never ships: ' +
-    'have the planner name the intent that makes the piece now, or drop the edge to cards and each builds_on entry on it');
+  assert.equal(pageLine(fixture).replace(/run run\.cjs integrate .* to fold the base in/, 'FOLD'), 'recover page  cards stands in neither the ledger nor the archive of main, so its name is gone there and it never ships: ' +
+    'FOLD, then have the planner name the intent that makes the piece now, or drop the edge to cards and each builds_on entry on it');
   // Archived is shipped, never gone.
   write(fixture.root, '.specs-inferno/archive/state.yaml', 'intents:\n  - id: cards\n    status: completed\n');
   assert.equal(pageLine(fixture), 'recover page  cards shipped: a fold of the base lets balance, history go');
@@ -252,4 +253,98 @@ test('an intent whose held item had a builder out waits too, until that builder\
   git(tree, ['add', '-A']);
   idle();
   assert.match(pageLine(fixture), /^recover page {2}no process in the worktree/);
+});
+
+test('a claimed intent waits on what a fold would bring: origin\'s copy where the primary is behind it, the primary\'s own where it is ahead', () => {
+  const { fixture, tree, idle } = waits();
+  const line = () => {
+    idle(); // a frontier call puts this session on record
+    return pageLine(fixture);
+  };
+  const ledger = () => read(fixture.root, STATE);
+  const planned = ledger();
+  git(fixture.root, ['push', '-q', 'origin', 'main']);
+  // Another checkout renames cards on origin, and the run tree folds that in; the primary was never pulled.
+  const renamed = (text) => text.replace('- id: cards\n', '- id: card-ledger\n').replace('depends_on_intents: [cards]', 'depends_on_intents: [card-ledger]');
+  write(fixture.root, STATE, renamed(planned));
+  git(fixture.root, ['commit', '-qam', 'cards is card-ledger now']);
+  git(fixture.root, ['push', '-q', 'origin', 'main']);
+  git(fixture.root, ['reset', '-q', '--hard', 'HEAD~1']);
+  const spec = '.specs-inferno/intents/page/work-items/balance.md';
+  write(tree, STATE, renamed(read(tree, STATE)));
+  write(tree, spec, read(tree, spec).replace('intent: cards', 'intent: card-ledger'));
+  const steps = () => run(fixture, ['frontier', 'page', '--tree', tree]).out.split('\n').filter((line) => /never comes|^once /.test(line)).map((line) => line.split(',')[0]);
+  assert.deepEqual(steps(), ['once card-ledger has shipped']);
+  assert.equal(line(), 'waiting page  on card-ledger for balance');
+
+  // Ahead of origin: a completion this checkout committed and nobody pushed is what a fold brings.
+  git(fixture.root, ['pull', '-q', '--ff-only', 'origin', 'main']);
+  write(fixture.root, STATE, ledger().replace(cards('in_progress').replace('- id: cards\n', '- id: card-ledger\n'), cards('completed').replace('- id: cards\n', '- id: card-ledger\n')));
+  git(fixture.root, ['commit', '-qam', 'card-ledger shipped']);
+  assert.deepEqual(steps(), []);
+  const shipped = 'recover page  card-ledger shipped: a fold of the base lets balance, history go';
+  assert.equal(line(), shipped);
+  git(fixture.root, ['remote', 'remove', 'origin']);
+  assert.equal(line(), shipped, 'no remote');
+});
+
+test('two claimed intents that came to read each other\'s piece, each in its own tree, are recoveries that say so', () => {
+  const { fixture, tree, idle } = waits({ frame: {}, balance: {} }, { after: [] });
+  const spec = '.specs-inferno/intents/page/work-items/balance.md';
+  const [plain, free] = [read(tree, spec), read(tree, STATE)];
+  write(tree, spec, `${plain}${buildsOn([CARDS])}`);
+  write(tree, STATE, free.replace('depends_on_intents: []', 'depends_on_intents: [cards]'));
+  idle();
+  assert.equal(pageLine(fixture), 'waiting page  on cards for balance');
+  const made = JSON.parse(run(fixture, ['worktree', 'cards', '--json']).out);
+  const own = '.specs-inferno/intents/cards/work-items/card-store.md';
+  write(made.path, own, `${read(made.path, own)}${buildsOn([{ intent: 'page', item: 'frame', path: 'src/frame.ts' }])}`);
+  write(made.path, STATE, back(read(made.path, STATE)));
+  git(made.path, ['add', '-A']);
+  rest(fixture, made.path, made.branch);
+  const lines = () => lineOf(run(fixture, ['select']), /^(?:waiting|recover|busy) (?:page|cards) /).map((line) => line.replace(/ {2}(?:ledger consistent|DRIFT|check failed).*/, ''));
+  const round = (one, other) => `recover ${one}  ${one} -> ${other} -> ${one} wait on each other, so none of them ever ships: have the planner drop the edge whose items read nothing the other makes, or plan what both need in an intent ahead of them`;
+  assert.deepEqual(lines(), [round('page', 'cards'), round('cards', 'page')]);
+  const { waiting, recovery } = JSON.parse(run(fixture, ['select', '--json']).out);
+  assert.deepEqual([waiting, recovery.map((one) => [one.id, one.tree])], [[], [['page', tree], ['cards', made.path]]]);
+
+  // The planner drops the one edge in its tree, and the other waits as any does.
+  write(tree, STATE, free);
+  write(tree, spec, plain);
+  git(tree, ['commit', '-qam', 'balance reads nothing of cards']);
+  assert.deepEqual(lines().filter((line) => / cards /.test(line)), ['waiting cards  on page for card-store']);
+});
+
+test('a ledger and an archive with CRLF line ends read as any other: an archived intent has shipped', () => {
+  const crlf = (text) => text.replace(/\n/g, '\r\n');
+  const fixture = host(ITEMS);
+  ledgerWith(fixture.root, (ledger) => crlf(ledger.replace(cards('in_progress'), '')));
+  write(fixture.root, '.specs-inferno/archive/state.yaml', crlf('intents:\n  - id: cards\n    status: completed\n'));
+  write(fixture.root, 'src/cards.ts', 'export const balanceOf = () => 25;\n');
+  git(fixture.root, ['add', '-A']);
+  git(fixture.root, ['commit', '-qm', 'cards archived']);
+  assert.match(run(fixture, ['select']).out, /^ {2}page {2}page {2}3 items: 3 low$/m);
+  const { tree } = claimed(fixture);
+  assert.match(run(fixture, ['frontier', 'page', '--tree', tree]).out, /^ready balance /m);
+
+  // Not in the archive, so it still holds, through a block list too.
+  const waiting = host(ITEMS);
+  ledgerWith(waiting.root, (ledger) => crlf(ledger.replace('depends_on_intents: [cards]', 'depends_on_intents:\n      - cards')));
+  assert.match(run(waiting, ['select']).out, /^ {2}page {2}page {2}3 items: 3 low {2}holds balance for cards; 1 more item waits behind$/m);
+});
+
+test('an intent nobody claimed yet waits on what its claim reads, the primary\'s own ledger, also behind origin', () => {
+  const fixture = host(ITEMS);
+  ledgerWith(fixture.root, (ledger) => ledger.replace(cards('in_progress'), cards('completed')));
+  git(fixture.root, ['commit', '-qam', 'cards shipped']);
+  git(fixture.root, ['push', '-q', 'origin', 'main']);
+  git(fixture.root, ['reset', '-q', '--hard', 'HEAD~1']);
+  assert.match(run(fixture, ['select']).out, /^ {2}page .* holds balance for cards; 1 more item waits behind$/m);
+});
+
+test('a way back to a waiting intent through one that is completed is no round', () => {
+  const old = intentEntry('old', { status: 'completed', after: ['page'], items: { 'old-one': { status: 'completed' } } });
+  const { fixture } = waits(ITEMS, { beside: old });
+  ledgerWith(fixture.root, (ledger) => ledger.replace(cards('in_progress'), cards('in_progress').replace('depends_on_intents: []', 'depends_on_intents: [old]')));
+  assert.equal(pageLine(fixture), 'waiting page  on cards for balance');
 });

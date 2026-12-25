@@ -33,7 +33,7 @@ function archivedIds(archiveFile) {
   const ids = new Set();
   if (!fs.existsSync(archiveFile)) return ids;
   for (const line of fs.readFileSync(archiveFile, 'utf8').split('\n')) {
-    const match = /^ *- id: (.+)$/.exec(line);
+    const match = /^ *- id: (.+?)\r?$/.exec(line);
     if (match) ids.add(unquote(stripInlineComment(match[1])));
   }
   return ids;

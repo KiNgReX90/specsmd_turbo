@@ -22,11 +22,11 @@ const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = r
 // The tier and the ladder live with the review that moves an item up it, so frontier and
 // `run.cjs review --item` print the same actor.
 const { LAST_MISS, actorLabel, hostActor, isBlocked, nextActor, nextLines, tierOf } = require('./run-review.cjs');
-const { integrateAgainCall, integrateCall, itemReviewCall } = require('./run-call.cjs');
+const { foldWords, integrateCall, itemReviewCall } = require('./run-call.cjs');
 const { waitFloorRefusal } = require('./run-codex-wait.cjs');
 const { RunError } = require('./run-error.cjs');
 const { frontierFindings } = require('./run-plan-lint.cjs');
-const { pathCheck, startedItems } = require('./run-manifest-paths.cjs');
+const { pathCheck } = require('./run-manifest-paths.cjs');
 const { formErrors } = require('./run-plan-edges.cjs');
 const { stages } = require('./run-frontier-stage.cjs');
 const { deltas, dispatchOf, releases } = require('./run-release.cjs');
@@ -182,22 +182,22 @@ function foldSteps(tree, intent, holding, sent, owes, config) {
     .map((holds) => [...new Set(holds.map((hold) => hold.intent))]);
   if (sets.length === 0) return { lines: [], ends: false };
   const { ledger, base, other } = baseSides(projectOf(tree), config)(intent);
-  const endless = endlessWords(heldItems(tree, ledger, intent), intent.id, base);
+  const fold = foldWords(tree);
+  const endless = endlessWords(heldItems(tree, ledger, intent), intent.id, base, fold);
   if (endless) return { lines: [`${intent.id} waits for what never comes: ${endless}; then run frontier again`], ends: false };
   const shipped = shippedIn(ledger);
   const came = other ? `reached ${other}` : 'shipped';
-  const fold = `run ${integrateAgainCall(tree, [])} to fold the base in`;
   const owed = sets.map((ids) => ids.filter((id) => !shipped(id)));
   const lines = [...new Set(sets.map((ids, at) => (owed[at].length === 0 ? `${ids.join(' and ')} ${came}: ${fold}, then frontier`
     : `once ${owed[at].join(' and ')} ${owed[at].length > 1 ? 'have' : 'has'} ${came}, ${fold}`)))];
   if (owes || intent.status !== 'in_progress' || owed.some((ids) => ids.length === 0)) return { lines, ends: false };
   // A tree outside git, or with no commit yet, holds nothing uncommitted.
   const dirty = lib.git(tree, ['rev-parse', '--verify', '-q', 'HEAD'], { tolerate: true }) === null ? [] : dirtyFiles(tree);
+  const when = sent.size > 0 ? ` once no builder runs on ${[...sent.keys()].join(' and ')}` : '';
   if (dirty.length > 0) {
-    const left = `until then ${intent.id} has only uncommitted work left: ${namePaths(dirty)}. Commit it or restore it, then run frontier again`;
+    const left = `until then ${intent.id} has only uncommitted work left: ${namePaths(dirty)}. Commit it or restore it${when}, then run frontier again`;
     return { lines: [...lines, left], ends: false };
   }
-  const when = sent.size > 0 ? ` once no builder runs on ${[...sent.keys()].join(' and ')}` : '';
   return { lines: [...lines, `until then nothing of ${intent.id} is left to do${when}: end the run here`], ends: true };
 }
 
@@ -230,7 +230,7 @@ function frontier(intentId, options) {
   // proves the tree it landed on (2026-09-09).
   const held = intent.items.filter((item) => isComplete(item.status) && !integrated(item));
   const holding = new Map(items.map((item) => [item.id, release.holds(item)]));
-  const begun = startedItems(tree, intent.id, items);
+  const begun = new Set(items.filter(release.begun).map((item) => item.id));
   const unblocked = items.filter((item) => holding.get(item.id).length === 0);
   // An item whose review ladder ended waits for the user, and only it: every item that does not
   // depend on it is given out, and one that does waits, since it never completes meanwhile.
@@ -242,7 +242,7 @@ function frontier(intentId, options) {
   // plan asserted a pixel cause it had never seen (2026-09-09). Only an item nobody dispatched
   // or reviewed is about to be built on it. A stale probe holds its own item: on 2026-11-10 the
   // stale probes of three built items stopped the whole frontier and hid the two truly ready.
-  // The existence check of an item's paths asks the same startedItems (run-manifest-paths.cjs).
+  // The existence check of an item's paths asks startedItems (run-manifest-paths.cjs), which also counts one whose builder came back without it.
   const started = new Set(open.map((item) => item.id).filter((id) => begun.has(id)));
   const stale = [];
   const notes = [];
@@ -260,9 +260,9 @@ function frontier(intentId, options) {
   // sent that one's builder into the tree before the integrate it waited on (2026-11-17).
   const ready = given.filter((item) => !started.has(item.id));
   const taken = given.filter((item) => started.has(item.id));
-  const stageOf = stages(tree, ledger, intent.id, taken, { config, configFile: options.config });
-
   const waiting = items.filter((item) => !unblocked.includes(item));
+  const stageOf = stages(tree, ledger, intent.id, taken, { config, configFile: options.config, waiting: new Set(waiting.map((item) => item.id)) });
+
   const owns = (item) => item.ownership.editable || [];
   const shares = (entry, other) => owns(other).some((owned) => lib.overlaps(entry, owned, tree));
 
@@ -313,7 +313,7 @@ function frontier(intentId, options) {
   const deferred = intent.items.filter((item) => isDeferred(item.status));
   const dependency = ({ id, shares: file, intent: other }) => (other ? `intent ${other}` : file ? `${id} (shares ${file})` : deferred.some((item) => item.id === id) ? `${id} (deferred)` : id);
   // A builder that went out before the plan named what its item reads of another intent may still hand back.
-  const sent = new Map(waiting.filter((item) => begun.has(item.id)).map((item) => [item.id, dispatchOf(tree, intent.id, item.id)]).filter(([, record]) => record));
+  const sent = new Map(waiting.filter((item) => begun.has(item.id)).map((item) => [item.id, dispatchOf(tree, intent.id, item.id)]).filter(([, record]) => record && record.phase !== 'accepted'));
   const steps = given.length === 0 ? foldSteps(tree, intent, holding, sent, out.length > 0, config) : { lines: [], ends: false };
   out.push(...steps.lines);
   for (const item of waiting) {
