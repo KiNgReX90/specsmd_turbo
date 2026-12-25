@@ -296,6 +296,29 @@ describe('the orchestrator takes each step the way the runner takes it', () => {
     expect(gate).toBeGreaterThan(step.indexOf(review));
   });
 
+  // run-review-beside.cjs prints the start and the wait; the landing then reads the greens that run left.
+  it.each([
+    [CLAUDE, [
+      'In one message, run the integrate start it prints, which lands nothing, and send its dispatches',
+      'Once `integrate --wait` exits other than 4, the `then` line records the files',
+      'one correction that holds every finding and every red of that run',
+      'After a clean review, land it with `run.cjs integrate --item {item-id} --tree {path} --detach`',
+    ]],
+    [CODEX, [
+      'prints the integrate start, which lands nothing, and the reviewer dispatches',
+      'after they write and `integrate --wait` exits other than 4, run the printed `then` line',
+      '4. After a clean review, land it:',
+      `run.cjs integrate --item <item-id> --detach --tree <path> ${CODEX_CONFIG}`,
+      'Every red, also one beside the review, goes to the builder with the findings in one correction.',
+    ]],
+  ])('%s runs an item\'s integrate checks beside its review, corrects once and lands it after', (rel, words) => {
+    const steps = section(read(rel as string), rel === CLAUDE ? 'Review and integrate' : 'Serialized integration');
+    const at = (words as string[]).map((word) => steps.indexOf(word));
+    expect(at.every((place, i) => place >= 0 && (i === 0 || place > at[i - 1])), `${at}`).toBe(true);
+    expect(readFileSync(path.join(SCRIPTS, 'run-review-beside.cjs'), 'utf8')).toContain('start the integrate checks of this commit in the same message as its reviewers');
+    expect(read('agents/orchestrator/config.example.yaml')).toMatch(/^ {2}integrate: .*beside every item's cold review and, .*when the item lands/m);
+  });
+
   // Codex spawns by an agent type alone and waits with its own wait_agent, and its text has no room for the strike.
   it.each([
     ['a spawn is tied to its item', 'Each spawn\'s description opens with the `describe` line its dispatch printed'],
@@ -305,6 +328,7 @@ describe('the orchestrator takes each step the way the runner takes it', () => {
     ['a hand-back that wakes the thread needs no wait', 'Where the runtime wakes you at a hand-back, ending the turn is the wait.'],
     ['a criterion whose limb went is struck and never deleted', 'strike that criterion in place, `~~<text>~~`, and never delete it'],
     ['surfaces with sources of their own are not joined again', 'unless each surface has its own sources to read'],
+    ['every fold conflict is the orchestrator\'s own to resolve', 'resolve them yourself, as at every fold, so both sides\' goals survive, never with a blanket strategy flag.'],
     ['the model and effort of an oracle ask are the printed ones', 'prints the agent, the model and the effort: pass both on the spawn'],
   ])('%s, on Claude', (_rule, words) => {
     expect(read(CLAUDE)).toContain(words);
