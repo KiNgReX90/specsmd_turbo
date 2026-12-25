@@ -88,7 +88,8 @@ function move(dir, head) {
   freeIndex(dir);
   // Over what a cut off checkout left there, which no check wrote. It goes first, since it brings the ignore file the clearing reads.
   if (!whole) lib.git(dir, ['checkout', '-qf', '--detach', head]);
-  lib.git(dir, ['clean', '-fdq']);
+  // Forced twice, or git leaves a repository a check made there, as a test that died over its fixture does.
+  lib.git(dir, ['clean', '-ffdq']);
   if (whole) lib.git(dir, ['checkout', '-q', '--detach', head]);
   save(dir, { tree, head });
 }

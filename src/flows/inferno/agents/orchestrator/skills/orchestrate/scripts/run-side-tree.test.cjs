@@ -44,11 +44,16 @@ function host(status = 'pending') {
 
 const WHOLE = 'export const a = 1;\nexport const b = 2;\n';
 
-/** An integrate whose first checkout is held, in a process group of its own. */
-function held(t, h) {
+/** Have git run `command` after each checkout of the host. */
+function hooked(h, command) {
   const hook = path.join(git(h.fixture.root, ['rev-parse', '--absolute-git-dir']), 'hooks/post-checkout');
   fs.mkdirSync(path.dirname(hook), { recursive: true });
-  writeFile(hook, '#!/bin/sh\ntouch ../making; until [ -f ../go ] || [ ! -d ../app ] || [ $((n+=1)) -gt 600 ]; do sleep 0.05; done\n', { mode: 0o755 });
+  writeFile(hook, `#!/bin/sh\n${command}\n`, { mode: 0o755 });
+}
+
+/** An integrate whose first checkout is held, in a process group of its own. */
+function held(t, h) {
+  hooked(h, 'touch ../making; until [ -f ../go ] || [ ! -d ../app ] || [ $((n+=1)) -gt 600 ]; do sleep 0.05; done');
   const child = spawn(process.execPath, [RUN, 'integrate', '--tree', h.tree], {
     cwd: h.tree, stdio: ['ignore', 'pipe', 'ignore'], detached: true, env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: h.fixture.cache },
   });
@@ -159,4 +164,19 @@ test('a teardown removes the tree a killed step never noted, and says so of one 
   git(other.tree, ['worktree', 'add', '-q', '--detach', other.beside('aside'), 'HEAD']);
   assert.doesNotMatch(shown(down(other)), /aside/);
   assert.ok(fs.existsSync(other.beside('aside')));
+});
+
+test('a repository a check left there is cleared before the next one, and a file that comes back is refused by its folder', () => {
+  const h = host();
+  assert.equal(h.at('integrate').code, 0);
+  write(h.proof, 'src/fixture/a.ts', 'left by a test\n');
+  git(path.join(h.proof, 'src/fixture'), ['init', '-q']);
+  const next = h.at('integrate');
+  assert.equal(next.code, 0, shown(next));
+  assert.ok(!fs.existsSync(path.join(h.proof, 'src/fixture')));
+
+  hooked(h, 'echo made > src/made.ts');
+  const refused = h.at('integrate');
+  assert.equal(refused.code, 2, shown(refused));
+  assert.match(refused.err, new RegExp(`DIRTY\\] refusing to integrate over uncommitted files a check this landing runs reads, in ${quoted(h.proof)}, where it runs them: src/made\\.ts\\. No builder writes there: `));
 });
