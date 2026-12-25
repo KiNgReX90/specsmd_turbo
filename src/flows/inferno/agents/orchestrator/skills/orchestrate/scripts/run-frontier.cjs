@@ -26,7 +26,7 @@ const { integrateCall, itemReviewCall } = require('./run-call.cjs');
 const { waitFloorRefusal } = require('./run-codex-wait.cjs');
 const { RunError } = require('./run-error.cjs');
 const { frontierFindings } = require('./run-plan-lint.cjs');
-const { pathCheck, startedItems } = require('./run-manifest-paths.cjs');
+const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs');
 const { stages } = require('./run-frontier-stage.cjs');
 const { deltas, releases } = require('./run-release.cjs');
 
@@ -98,6 +98,7 @@ function loadItems(tree, intent) {
         context: manifest.context || {},
         ownership: manifest.ownership || {},
         reads: manifest.reads,
+        builds_on: buildsOn(manifest),
         writes: manifest.writes,
         design_contract: manifest.design_contract,
         provides: manifest.provides,
@@ -127,7 +128,8 @@ function completedManifests(tree, intent) {
 /**
  * The contract check, plus the one team-scheduler cannot make: the paths of an item no builder
  * took yet have to exist, or be owned by an item this one depends on that has not completed yet,
- * nor is committed by `built` (run-manifest-paths.cjs).
+ * nor is committed by `built`, or be named by its `builds_on` in an intent that is still open
+ * (run-manifest-paths.cjs).
  */
 function contractErrors(tree, intent, items, built) {
   const errors = [];
@@ -293,4 +295,4 @@ function frontier(intentId, options) {
   };
 }
 
-module.exports = { frontier, itemIntegrated, tierOf };
+module.exports = { frontier, itemIntegrated, loadItems, tierOf };

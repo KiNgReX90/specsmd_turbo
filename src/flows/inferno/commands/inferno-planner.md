@@ -88,7 +88,7 @@ Classify the new scope against every non-completed intent `run.cjs intents` list
 
 - **independent**: a separate intent with no dependency.
 - **integrate**: the same body of work as a `pending` intent, or an `in_progress` one on its run branch, never the base. Write no new intent, brief or id; extend that brief in APPEND mode, wiring new items behind those they need.
-- **depend**: a distinct deliverable that must run after another. Record `depends_on_intents` on the state entry and `depends_on` in the brief front matter.
+- **depend**: a distinct deliverable that reads what another creates. Record `depends_on_intents` on the state entry and `depends_on` in the brief front matter.
 - **conflict**: read both briefs and the specs; decide it, or return an `oracle:` block and leave its scope unwritten.
 
 Coupling decides grouping: items on one surface are one intent, disjoint surfaces separate intents. The intent id is the title in kebab-case, and the brief renders from `templates/brief.md.hbs` into `.specs-inferno/intents/<intent-id>/brief.md`.
@@ -161,7 +161,7 @@ Every number that travelled with a command becomes a `probes:` entry on the item
 
 **Blast radius is measured.** Before you return a plan or a repair, run the blast-radius grep: one `git grep -n` per exact identifier over the whole tree, for every identifier, op, enum value, struct field, question id, file contract and behaviour the plan adds, changes or removes. Every consumer it finds in code, tests, fixtures, seeds, e2e, integration, dev bridges, generated mirrors or scripts, a production caller of a function you thread included, goes into an item's ownership, context, acceptance and probes; a test in `planner.test_trees` of config.yaml, else any test, names the value it must show. **A GAP is a class:** a cross-check GAP names one instance; sweep and fix its whole class. Test plumbing is never chased.
 
-**Ownership is recorded truthfully.** Items that recompile one tree form a linear chain, labelled compile serialization in the technical notes. A file shared with a pending intent is an intent-level `depends_on_intents` edge only when the later intent calls, tests, extends or rewrites what the earlier adds; it may point at an `on_hold` intent, never at a completed one or in a cycle. Prefer disjoint ownership where the boundary is free.
+**Ownership is recorded truthfully.** Items that recompile one tree form a linear chain, labelled compile serialization in the technical notes. A `depends_on_intents` edge needs an item whose `builds_on:` names a file, symbol, field or migration that an item of the prerequisite creates and the base lacks; shared files, lists, pins and regenerated manifests are folds the second to land resolves, never edges, and a sweep goes last. Prefer disjoint ownership.
 
 **A ceiling file is split by the first item that touches it**, with the new module paths in its `ownership.editable`. You render every item from `templates/work-item.md.hbs` into `.specs-inferno/intents/<intent-id>/work-items/<item-id>.md`.
 

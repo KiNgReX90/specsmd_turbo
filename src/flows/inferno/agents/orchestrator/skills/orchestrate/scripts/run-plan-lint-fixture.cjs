@@ -57,13 +57,20 @@ The card page shows no balance.
 (none)
 `;
 
-/** One open item in the new form, rendered the way work-item.md.hbs renders it. */
-function item({ id, depends = [], delivers, owns, adds, integration = [] }) {
+/** An item's builds_on block, one entry per map of intent, item, path, symbol and keep, or nothing. */
+const buildsRows = (entries) => (entries.length === 0 ? "" : `\nbuilds_on:\n${entries
+  .map((entry) => `    - ${Object.entries(entry).map(([key, value]) => `${key}: ${value}`).join("\n      ")}`).join("\n")}`);
+
+/**
+ * One open item in the new form, rendered the way work-item.md.hbs renders it. `requires` and `edits` are
+ * further paths of context.required and ownership.editable, `builds` the entries of builds_on.
+ */
+function item({ id, intent = "gift-cards", depends = [], delivers, owns, adds, integration = [], requires = [], edits = [], builds = [] }) {
   const tests = adds.split(" :: ")[0].replace(/`/g, "");
   return `---
 id: ${id}
 title: "${id}"
-intent: gift-cards
+intent: ${intent}
 kind: behavior
 complexity: low
 mode: autopilot
@@ -110,7 +117,7 @@ ${integration.length ? integration.map((line) => `- Integration with ${line}`).j
 context:
   required:
     - path: ${owns}
-      reason: primary implementation target
+      reason: primary implementation target${requires.map((entry) => `\n    - path: ${entry}\n      reason: read by the item`).join("")}
   patterns:
     - path: src/money.ts
       reason: pattern to follow
@@ -120,7 +127,7 @@ context:
 ownership:
   editable:
     - ${owns}
-    - ${tests}
+    - ${tests}${edits.map((entry) => `\n    - ${entry}`).join("")}${buildsRows(builds)}
 
 ## Technical Notes
 
@@ -149,24 +156,31 @@ const ITEMS = {
   }),
 };
 
-function ledger(items) {
-  const rows = Object.entries(items).map(([id, entry]) => `      - id: ${id}
-        title: "${id}"
+/** One intent of the ledger; `items` maps each item id to its status, depends and extra fields. */
+function intentEntry(id, title, items, { status = "pending", edges = [] }) {
+  const rows = Object.entries(items).map(([itemId, entry]) => `      - id: ${itemId}
+        title: "${itemId}"
         kind: behavior
         complexity: low
         status: ${entry.status || "pending"}
         depends_on: [${(entry.depends || []).join(", ")}]${entry.extra || ""}`);
-  return `project:
-  name: demo
-intents:
-  - id: gift-cards
-    title: "Gift cards"
-    status: pending
+  return `  - id: ${id}
+    title: "${title}"
+    status: ${status}
     base_branch: main
-    depends_on_intents: []
+    depends_on_intents: [${edges.join(", ")}]
     work_items:
 ${rows.join("\n")}
 `;
+}
+
+/** The ledger of gift-cards, with its own `status` and `edges`, and of the `others`, each by its id. */
+function ledger(items, { others = {}, ...own } = {}) {
+  return `project:
+  name: demo
+intents:
+${intentEntry("gift-cards", "Gift cards", items, own)}${Object.entries(others)
+    .map(([id, other]) => intentEntry(id, id, other.items || {}, other)).join("")}`;
 }
 
 const DEPENDS = { "card-store": {}, "show-balance": { depends: ["card-store"] } };
@@ -176,16 +190,22 @@ function write(root, rel, body) {
   writeFile(path.join(root, rel), body, "utf8");
 }
 
-/** A project tree outside git holding the plan; every part can be swapped. */
-function plan({ brief = BRIEF, items = ITEMS, state = DEPENDS } = {}) {
+/**
+ * A project tree outside git holding the plan; every part can be swapped. `status` and `edges` are gift-cards'
+ * own, and `others` the intents beside it: each its status, edges, ledger `items` and `specs` by item id.
+ */
+function plan({ brief = BRIEF, items = ITEMS, state = DEPENDS, status, edges, others = {} } = {}) {
   const dir = tempDir("inferno-plan-lint-");
   const root = path.join(dir, "app");
   for (const file of ["src/store.ts", "src/cards.ts", "src/money.ts", "test/store.test.ts", "test/cards.test.ts"]) {
     write(root, file, "export {};\n");
   }
-  write(root, ".specs-inferno/state.yaml", ledger(state));
+  write(root, ".specs-inferno/state.yaml", ledger(state, { status, edges, others }));
   if (brief !== null) write(root, ".specs-inferno/intents/gift-cards/brief.md", brief);
   for (const [id, body] of Object.entries(items)) write(root, `.specs-inferno/intents/gift-cards/work-items/${id}.md`, body);
+  for (const [intent, { specs = {} }] of Object.entries(others)) {
+    for (const [id, body] of Object.entries(specs)) write(root, `.specs-inferno/intents/${intent}/work-items/${id}.md`, body);
+  }
   return { dir, root };
 }
 

@@ -108,6 +108,20 @@ reads:
       stale: {{this.stale}}
 {{/each}}
 {{/if}}
+{{!-- builds_on: what this item reads that an item of another open intent creates and the base lacks, one entry per piece: intent, the item there that creates it (left out while that intent has no work item), path, and symbol when the base already holds the file; the state entry holds the intent under depends_on_intents --}}
+{{#if builds_on}}
+builds_on:
+{{#each builds_on}}
+    - intent: {{this.intent}}
+{{#if this.item}}
+      item: {{this.item}}
+{{/if}}
+      path: {{this.path}}
+{{#if this.symbol}}
+      symbol: {{this.symbol}}
+{{/if}}
+{{/each}}
+{{/if}}
 {{!-- writes: the functions the change writes through; run.cjs frontier prints every caller file the item does not cite as a candidate line --}}
 {{#if writes}}
 writes:

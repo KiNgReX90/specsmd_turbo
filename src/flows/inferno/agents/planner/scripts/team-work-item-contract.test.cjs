@@ -152,6 +152,23 @@ test("work item template and every planner text carry the optional writes list",
   assert.match(template, /\{\{#if writes\}\}\nwrites:\n\{\{#each writes\}\}\n {4}- \{\{this\}\}\n\{\{\/each\}\}\n\{\{\/if\}\}/);
 });
 
+// An edge to another intent holds this one through that intent's whole run, so the planner text asks
+// it for the piece an item reads there, and the template renders that piece one key a line.
+test("the planner text asks an edge for its builds_on entry, and the template renders one", () => {
+  const agent = fs.readFileSync(agentPath, "utf8");
+  const ownership = agent.split("\n").find((line) => line.startsWith("**Ownership is recorded truthfully.**"));
+  assert.match(ownership, /A `depends_on_intents` edge needs an item whose `builds_on:` names a file, symbol, field or migration that an item of the prerequisite creates and the base lacks/);
+  assert.match(ownership, /shared files, lists, pins and regenerated manifests are folds the second to land resolves, never edges, and a sweep goes last/);
+  assert.match(agent, /- \*\*depend\*\*: a distinct deliverable that reads what another creates\./);
+
+  const template = fs.readFileSync(templatePath, "utf8");
+  const block = template.split("{{#if builds_on}}\n")[1].split("## Technical Notes")[0];
+  assert.match(block, /^builds_on:\n\{\{#each builds_on\}\}\n {4}- intent: \{\{this\.intent\}\}\n/);
+  for (const key of ["item", "path", "symbol"]) assert.ok(block.split("\n").includes(`      ${key}: {{this.${key}}}`), key);
+  const comment = template.split("\n").find((line) => line.startsWith("{{!-- builds_on:"));
+  for (const key of ["intent", "item", "path", "symbol"]) assert.match(comment, new RegExp(`\\b${key}\\b`), key);
+});
+
 function wired(wiring) {
   return {
     id: "item-4",
