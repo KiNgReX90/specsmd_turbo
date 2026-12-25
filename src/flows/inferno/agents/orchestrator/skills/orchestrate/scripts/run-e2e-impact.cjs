@@ -155,14 +155,14 @@ function sinceRef(tree, ledger, options) {
   return options.anchor || null;
 }
 
-/** Retain the selected base and direct-build head before integrate folds the base. */
-function anchorFor(tree, base) {
-  const head = lib.git(tree, ['rev-parse', 'HEAD']);
+/** Retain the selected base and direct-build head before integrate folds the base: HEAD, or `at` once it folded. */
+function anchorFor(tree, base, at = 'HEAD') {
+  const head = lib.git(tree, ['rev-parse', at]);
   const selectedBase = base || resolveBase(lib.readConfig(tree), null, tree);
   const direct = lib.currentBranch(tree) === selectedBase;
   const since = direct
-    ? lib.git(tree, ['rev-parse', '--verify', '--quiet', 'HEAD~1'], { tolerate: true }) || head
-    : lib.git(tree, ['merge-base', 'HEAD', newestBase(tree, selectedBase)]);
+    ? lib.git(tree, ['rev-parse', '--verify', '--quiet', `${head}~1`], { tolerate: true }) || head
+    : lib.git(tree, ['merge-base', head, newestBase(tree, selectedBase)]);
   return { base: selectedBase, head, since, direct };
 }
 

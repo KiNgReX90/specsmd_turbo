@@ -222,6 +222,12 @@ function readLanding(tree, options) {
   }
 }
 
+/** Fold the base, or, in the job of a detach that folded it (`from`, where HEAD stood before), say what that fold did. */
+function foldOnce(tree, base, from) {
+  if (!from) return gate.foldBase(tree, base, { beside: true });
+  return from === lib.git(tree, ['rev-parse', 'HEAD']) ? [] : [`folded ${base} into ${lib.currentBranch(tree)}`];
+}
+
 function checkAndLand(tree, options, initial) {
   const base = options.base || resolveBase(initial, options.intent, tree);
   const ids = itemIds(options);
@@ -235,12 +241,12 @@ function checkAndLand(tree, options, initial) {
   // A --since is read before the fold moves HEAD, so `HEAD~1` names the commit before the edit
   // and a typo is refused before anything merges.
   const named = options.since ? sinceCommit(tree, options.since) : null;
-  // A detach asks for the refusals above alone: the fold and all after it are the job's, which then reads the --since and the anchor before its own fold.
-  if (options[PREFLIGHT]) return { exit: 0, payload: null, out: [] };
+  const from = options.job ? options.from : undefined;
+  const before = from || lib.git(tree, ['rev-parse', 'HEAD']);
   // Preserve the branch position before folding the base. Only the browser selection reads it,
   // so a project that configures none reads no git history for it.
-  const anchor = impact.section(initial) ? impact.anchorFor(tree, base) : null;
-  const folded = namingWayOn(tree, () => gate.foldBase(tree, base, { beside: true }));
+  const anchor = impact.section(initial) ? impact.anchorFor(tree, base, before) : null;
+  const folded = namingWayOn(tree, () => foldOnce(tree, base, from));
   // origin/<base> is read after the fold, which merged it: on the base branch the diff from it
   // is then exactly the unpushed commits. Off the base the merge base stays the anchor.
   const landing = landingSince(tree, base, named);
@@ -271,13 +277,16 @@ function checkAndLand(tree, options, initial) {
   const read = checksRead(config, runs, Boolean(selection && selection.command));
   // Marked until integrateTree returns, so no record plants a mutant under these checks (run-busy.cjs), and
   // before the tree is read: one that started during the fold may have a mutant in it now, which is no dirt.
-  busy.begin(tree, 'integrate', { items: ids, reads: read });
+  // A detach asks for the fold and the refusals up to here alone, so it marks nothing and the job begins at the checks.
+  if (!options[PREFLIGHT]) busy.begin(tree, 'integrate', { items: ids, reads: read });
   dirt.refuseDirt(dirt.dirtyFiles(tree).filter((file) => dirt.reads(read, file)),
     'refusing to integrate over uncommitted files a check this landing runs reads',
     'Commit or discard them, or wait until the work that writes them is committed, then run integrate again.');
+  if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0 }, out: folded, carried: { from: before, ...(named ? { since: named } : {}) } };
   const started = proofs.scopeHash(tree, read);
 
-  const red = (out) => ({ exit: 2, payload: { ok: false, tree, branch, items: ids, folded: folded.length > 0, results }, out });
+  // `moved`, as in the gate's payload: every red of it asks for a run again, so none is a builder's to correct yet.
+  const red = (out, moved = false) => ({ exit: 2, payload: { ok: false, tree, branch, items: ids, folded: folded.length > 0, results, ...(moved ? { moved } : {}) }, out });
 
   // The double ratchet runs first: a branch that fakes more of the app is refused before any
   // command spends time proving it. On the base with no landing there is nothing to count, so
@@ -314,7 +323,7 @@ function checkAndLand(tree, options, initial) {
       ...checked.notes,
       failedLine(failures, commands.length, integrateAgainCall(tree, ids, options.since)),
       ...settle({ failed: failures }),
-    ]);
+    ], failures.every(unsure));
   }
   const unrun = noVerdict(results, checked, lead, ids, options, { tree, branch, folded, total: commands.length });
   if (unrun) return unrun;
@@ -329,7 +338,7 @@ function checkAndLand(tree, options, initial) {
   if (checked.last) {
     results.push(checked.last);
     out.push(...gate.describe(results.slice(-1)));
-    if (checked.last.result === 'fail') return red([...out, ...checked.notes, ...settle({ failed: checked.last })]);
+    if (checked.last.result === 'fail') return red([...out, ...checked.notes, ...settle({ failed: checked.last })], unsure(checked.last));
   } else if (selection) {
     out.push(`SKIP e2e (${selection.reason})`);
   }
@@ -337,7 +346,7 @@ function checkAndLand(tree, options, initial) {
 
   if (proofs.movedUnder(tree, config, options.config, { scope: read, started }, results) ||
       JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition) {
-    return red([...out, 'the code changed while integrate ran. Re-run integrate.']);
+    return red([...out, 'the code changed while integrate ran. Re-run integrate.'], true);
   }
   out.push(...settle({ green: true }));
 
@@ -352,17 +361,19 @@ function checkAndLand(tree, options, initial) {
   };
 }
 
+/** A failure whose inputs moved while it ran, or were written by another's work then: nobody knows which bytes that check read. */
+const unsure = (entry) => Boolean(entry.moved || entry.beside);
+
 /**
  * The last line of a red integrate: every failure goes to the builder in one correction, but for
- * one whose inputs moved while it ran, or were written by another's work then. Nobody knows which
- * bytes that check read, so integrate runs again before it is sent.
+ * an unsure one, which integrate runs again before it is sent.
  */
 function failedLine(failures, total, again) {
-  const unsure = failures.filter((entry) => entry.moved || entry.beside);
+  const doubted = failures.filter(unsure);
   const head = `${failures.length} of ${total} integrate command(s) failed; `;
-  if (unsure.length === 0) return `${head}send every failure above to the builder in one correction.`;
-  const rest = failures.length > unsure.length ? 'send every other failure above to the builder in one correction, and ' : '';
-  return `${head}${rest}run integrate again before you send ${unsure.map((entry) => entry.command).join(', ')}, whose inputs were written while it ran: ${again}`;
+  if (doubted.length === 0) return `${head}send every failure above to the builder in one correction.`;
+  const rest = failures.length > doubted.length ? 'send every other failure above to the builder in one correction, and ' : '';
+  return `${head}${rest}run integrate again before you send ${doubted.map((entry) => entry.command).join(', ')}, whose inputs were written while it ran: ${again}`;
 }
 
 /**
