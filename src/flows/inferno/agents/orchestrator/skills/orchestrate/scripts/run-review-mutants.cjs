@@ -34,7 +34,8 @@
  * nobody and counts as caught for nothing, so the reviewer may propose for it in the same record.
  * An item's caught mutant whose find strayed from the line it ran on runs here as an owed one, and so
  * does one of the intent review's own (run-mutant-strayed.cjs); neither holds its criterion before
- * that run, so the reviewer may propose for it as well.
+ * that run, so the reviewer may propose for it as well. In both reviews one whose test lost or changed a
+ * line since it caught it runs again the same way (run-mutant-tests.cjs).
  * An item mutant recorded under the wrong criterion moves under `moved` (run-mutant-moves.cjs).
  *
  * In both reviews a carried entry may take another test: a survivor, one no run has judged, one whose test
@@ -193,7 +194,7 @@ function answersOf(tree, rel, doc, previous, named, configFile) {
   return answers;
 }
 
-/** Take the verdict of a caught entry whose find strayed from the line it ran on: it is due as one that never ran. */
+/** Take the verdict of a caught entry whose find strayed from the line it ran on, or whose test changed: it is due as one that never ran. */
 const runAgain = (entry) => ['caught', 'why'].forEach((key) => delete entry[key]);
 
 /** The item review's mutants, run and written into its pending file, and its pins checked. Returns the lines to print. */
@@ -235,7 +236,7 @@ async function itemMutants(tree, context) {
     const caught = entries.filter((one) => one.caught === 'yes' && !carry.homeless.has(one)).map((entry) => ({ entry, at: where(entry) }))
       .filter(({ entry, at }) => {
         if (!at.strayed) return true;
-        out.push(strayedLine(entry, at.strayed, waits ? 'the next' : 'this'));
+        out.push(strayedLine(entry, at, waits ? 'the next' : 'this'));
         runAgain(entry);
         return false;
       }).map(({ entry, at }) => ({ entry, gone: at.why }));
@@ -346,9 +347,9 @@ function refuseSecond(tree, rel, proofs, proposals, held) {
  */
 function placedOwed(tree, intent, items, carried) {
   return owedProposals(tree, intent, items)
-    .map(({ item, entry, strayed }) => {
+    .map(({ item, entry, strayed, tests }) => {
       const named = { ...keptSaid(entry), criterion: `${item}:${entry.criterion}` };
-      return { item, entry, named: strayed ? { ...named, told: strayedLine(named, strayed) } : named };
+      return { item, entry, named: strayed ? { ...named, told: strayedLine(named, { strayed, tests }) } : named };
     })
     .filter(({ named }) => !carried.some((one) => sameButFile(one, named)))
     .map(({ item, entry, named }) => {
@@ -413,7 +414,7 @@ async function intentMutants(tree, context) {
   refuseSecond(tree, rel, proofs, proposals, [...carried, ...fromItems].filter((entry) => entry.caught !== 'none' && stands(entry) && !entry.told));
   const strayed = fromItems.flatMap((entry) => entry.told || []);
   for (const [entry, at] of [...off].filter(([, one]) => one.strayed)) {
-    strayed.push(strayedLine(entry, at.strayed));
+    strayed.push(strayedLine(entry, at));
     runAgain(standAt(entry, at));
     off.delete(entry);
   }
