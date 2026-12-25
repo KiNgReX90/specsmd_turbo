@@ -142,6 +142,23 @@ test('a fold of the base after the probes owes them again, for a correction too,
   assert.equal(h.send('a').code, 0);
 });
 
+test('a landing merged after the probes owes them again under its own name, and the base beside it under both', (t) => {
+  const h = host(t, {}, '  landings: ["direct/**"]\n');
+  h.measure('a');
+  h.git('checkout', '-qb', 'direct/x');
+  h.write('other.cjs', 'the landing\n');
+  h.git('commit', '-qam', 'the landing');
+  h.git('checkout', '-q', '-');
+  h.git('merge', '-q', '--no-ff', '-m', 'the landing rides', 'direct/x');
+  const tip = h.git('rev-parse', '--short', 'direct/x');
+  const refused = h.send('a');
+  refusedWith(refused, 'PROBES_OWED');
+  assert.match(refused.out, new RegExp(`the landing ${tip} folded in since the probes of a measured [0-9a-f]{7}`));
+  h.moveBase('main.cjs', 'the base moved\n');
+  h.git('merge', '-q', '--no-edit', 'main');
+  assert.match(h.send('a').out, new RegExp(`main and the landing ${tip} folded in since the probes of a measured`));
+});
+
 test('probes of a commit HEAD no longer holds are owed again', (t) => {
   const h = host(t);
   h.write('other.cjs', 'a try\n');

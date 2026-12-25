@@ -17,9 +17,11 @@
  * the globs whose folded changes keep the intent review current where the intent never touched the
  * file, such as a knowledge base the base branch syncs; `["**"]` binds the review to the files the
  * intent changed (run-intent-fold.cjs), and `review.external`, the paths an external proof of an
- * item criterion binds: `scope`, a glob list, less `except`, a glob list (run-criterion-proofs.cjs), and
+ * item criterion binds: `scope`, a glob list, less `except`, a glob list (run-criterion-proofs.cjs),
  * `review.explain`, the `language` a reviewer explains each new finding to the owner in, with the host's own
- * writing `rules` for it, a path in the tree (run-review-explain.cjs).
+ * writing `rules` for it, a path in the tree (run-review-explain.cjs),
+ * and `delivery.landings`, the globs of the branches whose merge into a run is a fold beside the
+ * base's (run-landing.cjs), read from the project's own config alone, so no --config file inherits it.
  *
  * It sits apart from run-lib.cjs, as run-lane-config.cjs does, so the config reader validates
  * and inherits both keys and every reader asks one place for their values. The YAML reader has
@@ -83,6 +85,7 @@ function validateGates(config, file) {
   }
   validateExternal(review.external, file);
   validateExplain(review.explain, file);
+  landings(config, file);
 }
 
 /** `review.explain` is a map of `language` and optionally `rules`, one path, and nothing else; the dispatch that names the path looks for its file. */
@@ -286,6 +289,17 @@ function reviewOutside(config) {
   return globList(value) ? [...value] : [];
 }
 
+/** The globs of the branches a run folds in before the base holds them (run-landing.cjs), or none. Any other value is refused against `file`. */
+function landings(config, file) {
+  const value = isMap(config.delivery) ? config.delivery.landings : undefined;
+  if (value === undefined) return [];
+  if (globList(value)) return value;
+  throw new RunError(
+    `delivery.landings in ${file} must be a list of branch globs, each one not empty: "landings: [\\"landing/**\\"]" under delivery:.`,
+    'BAD_CONFIG'
+  );
+}
+
 /** The paths an external proof binds: the key's scope less its except, or every path when it is unset. */
 function reviewExternal(config) {
   const value = isMap(config.review) ? config.review.external : undefined;
@@ -300,4 +314,5 @@ module.exports = {
   baseScoped, configFile, configWith, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates,
   groupsOf, itemChecks,
   reviewExplain,
+  landings,
 };

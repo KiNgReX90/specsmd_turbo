@@ -162,7 +162,7 @@ test("a caught mutant copied as recorded stays the carried one where the correct
   const result = delta(fixture, CAUGHT_ONE);
 
   assert.equal(result.code, 0, shown(result));
-  assert.deepEqual(runs(fixture), [], "it was caught, so it does not run again");
+  assert.deepEqual(runs(fixture), ["checks/one.expect"], "the diff does not carry it there, so the one entry runs again, once");
   assert.deepEqual(recorded(fixture).mutants.map((m) => [m.criterion, m.caught]), [["1", "yes"], ["2", "yes"]]);
 });
 

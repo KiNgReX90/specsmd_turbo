@@ -9,7 +9,7 @@
  * run-review-quality.cjs for an item with production code), each reviewer writes its file, and
  * the same step validates them, runs the contract lens's mutants (run-review-mutants.cjs), and
  * records and commits both as one review. A clean review lets `integrate --item` land the
- * item. A fix review goes back to the builder the ladder names (run-review-ladder.cjs), and the
+ * item. The integrate checks run beside the reviewers (run-review-beside.cjs). A fix review goes back to the builder the ladder names (run-review-ladder.cjs), and the
  * next review reads only what changed since. A fix review whose findings are all minor gets no
  * second review: once the warm builder's correction, made after the record, stays inside the files
  * it lists or its findings name and verify-item proved it, this step records the item `settled` and
@@ -29,8 +29,8 @@ const writer = require('./state-transition.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { RECORDED_KEYS, bad, parseItemReview, reviewPath, reviewerId, withoutRunnerKeys } = require('./run-review-file.cjs');
 const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = require('./state-review.cjs');
-const { integrateCall, itemRecordCall, itemReviewCall, realAppCall, verifyItemCall } = require('./run-call.cjs');
-const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
+const { integrateCall, itemRecordCall, itemReviewCall, realAppCall, recordStartCall, recordWaitCall, verifyItemCall } = require('./run-call.cjs');
+const { besideReview, besideVerdict } = require('./run-review-beside.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
 const { beforeReview, proveLines, recordRefusal, redPast, refuseWalking } = require('./run-prove-owed.cjs');
 const { filesHash } = require('./run-review-hash.cjs');
@@ -119,14 +119,17 @@ function owed(tree, context, reason, from, paths) {
   const [contract, quality] = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
   lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range, [contract, quality][at].payload.standards]));
   const named = contract.payload.proof;
+  const beside = besideReview(tree, context.config);
   return {
     exit: 3, whole: true,
     payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,
+      ...beside.start,
       ...contract.lines,
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
       ...mixedLine(tree, item.id, from, itemFiles(context)),
+      ...beside.record,
       `then ${recordStartCall(tree, item.id, Boolean(quality))} records ${quality ? 'both files' : 'it'} as its own process, ` +
         `also while another item's record runs, and ${recordWaitCall(tree, item.id)} blocks on it`,
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
@@ -208,7 +211,7 @@ function verdictResult(tree, context, review, head) {
   const { item, config } = context;
   const out = [head];
   if (review.verdict === 'clean') {
-    out.push(`then ${integrateCall(tree, item.id)}`);
+    out.push(...besideVerdict(tree, item.review_commit, 'clean'), `then ${integrateCall(tree, item.id)}`);
     return { exit: 0, payload: { ok: true, item: item.id, verdict: 'clean' }, out, closing: 1 };
   }
   for (const finding of review.findings) {
@@ -221,7 +224,7 @@ function verdictResult(tree, context, review, head) {
   const told = (mutant) => review.findings.some((finding) => finding.mutant === mutant.criterion);
   for (const mutant of review.survivors.filter((one) => !told(one))) out.push(`MUTANT ${mutant.criterion} survived: ${mutant.test}`);
   const { next, lines } = nextStep(tree, context.intent.id, item, config);
-  out.push(...lines);
+  out.push(...besideVerdict(tree, item.review_commit, 'fix'), ...lines);
   return {
     exit: 2,
     payload: { ok: false, item: item.id, verdict: 'fix', findings: review.findings, survivors: review.survivors, next },

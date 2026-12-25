@@ -111,7 +111,8 @@ test("a review owed after a recorded one is a fresh dispatch that names the prev
   assert.match(lines[at + 7], /^ {2}copy \S+-review-a-one-contract: /);
   assert.equal(lines[at + 8], `  write ${path.join(fixture.root, ITEM_REVIEW)}`);
   assert.equal(lines[at + 9], `  read ${range}: write read: ${range} into the file, also when the earlier verdict still holds`);
-  assert.match(lines[at + 10], /^then run\.cjs review --item a-one --reviewer <agent-id> --detach --tree /);
+  assert.match(lines[at + 10], /^record only once node \S+run\.cjs integrate --wait --tree \S+ exits other than 4: /);
+  assert.match(lines[at + 11], /^then run\.cjs review --item a-one --reviewer <agent-id> --detach --tree /);
   const payload = JSON.parse(run(fixture, ["review", "--item", "a-one", "--tree", fixture.root, "--json"]).out);
   assert.equal(payload.previous, ITEM_REVIEW);
   assert.equal(payload.range, range);

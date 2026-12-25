@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { CONFIG, LOCK_PATH, STATE, git, hostLock, repo, reviewed, run, worktree, write } = require("./review-fixture.cjs");
+const { CONFIG, INTENT_TREE, LOCK_PATH, STATE, git, hostLock, repo, reviewed, run, worktree, write } = require("./review-fixture.cjs");
 
 // Every item is reviewed cold against its brief before it lands. integrate checks every id
 // before the fold and writes nothing when one review is owed, so a batch never lands half.
@@ -141,3 +141,30 @@ for (const [how, land] of Object.entries(LOCK_LANDS)) {
     assert.match(fs.readFileSync(path.join(tree, ".specs-inferno/state.yaml"), "utf8"), /integrated_sha:/);
   });
 }
+
+// The checks run beside the item's reviewers with no --item, so a red only they find comes back in the
+// same correction as the findings. The landing after the clean review reads the greens they left.
+test("the landing runs no command the checks beside the review proved, and the one a later commit reached alone", () => {
+  const config = CONFIG.replace("    - echo integrate ran", '    - echo a\n    - echo b\n  finalize_scopes:\n    "echo a": ["src/a.ts"]\n    "echo b": ["src/a.ts", "src/b.ts"]');
+  const landed = (between) => {
+    const fixture = repo({ config });
+    const tree = worktree(fixture, INTENT_TREE);
+    const change = (rel, body) => {
+      write(tree, rel, body);
+      git(tree, ["commit", "-qam", `change ${rel}`]);
+    };
+    change("src/a.ts", "export const a = 4;\n");
+    const beside = run(fixture, ["integrate", "--tree", tree]);
+    assert.equal(beside.code, 0, beside.out + beside.err);
+    assert.match(beside.out, /^PASS \d+s echo a\nPASS \d+s echo b$/m);
+    assert.doesNotMatch(beside.out, /completed/);
+    reviewed(run, fixture, tree, ["a-one"]);
+    between(change);
+    const result = run(fixture, ["integrate", "--item", "a-one", "--tree", tree]);
+    assert.equal(result.code, 0, result.out + result.err);
+    assert.match(result.out, /^completed a-one at [0-9a-f]+$/m);
+    return result.out;
+  };
+  assert.match(landed(() => {}), /^GREEN \d+s echo a \(unchanged since \S+\)\nGREEN \d+s echo b \(unchanged since \S+\)$/m);
+  assert.match(landed((change) => change("src/b.ts", "export const b = 9;\n")), /^GREEN \d+s echo a \(unchanged since \S+\)\nPASS \d+s echo b$/m);
+});

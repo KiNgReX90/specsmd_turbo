@@ -95,7 +95,7 @@ const path = require('node:path');
 const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log('claude stand-in'); process.exit(0); }
 const stdin = fs.readFileSync(0, 'utf8');
-fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args, stdin, cwd: process.cwd(), author: process.env.GIT_AUTHOR_NAME }) + '\\n');
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args, stdin, cwd: process.cwd(), author: process.env.GIT_AUTHOR_NAME, cache: process.env.XDG_CACHE_HOME }) + '\\n');
 const session = 'sess-' + process.pid;
 const store = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), session, 'subagents');
 if (!process.env.FAKE_NO_STORE) {
@@ -130,6 +130,7 @@ test('a build copies the tree, commits the plan, runs the host once and keeps wh
   assert.equal(call.stdin, '/specsmd-inferno gift-card-refunds\n');
   assert.equal(call.cwd, fs.realpathSync(path.join(out, 'tree')));
   assert.equal(call.author, 'Acme Eval', 'the host\'s own commits carry the eval\'s identity');
+  assert.equal(call.cache, path.join(out, '.eval-cache'), 'every tree is named tree, so each build keeps a dispatch log of its own');
   assert.deepEqual(JSON.parse(call.args[call.args.indexOf('--settings') + 1]), { claudeMdExcludes: [path.join(home, 'CLAUDE.md')] });
   const tree = path.join(out, 'tree');
   assert.equal(git(tree, ['log', '-1', '--format=%s %an <%ae>']), 'Plan gift-card-refunds Acme Eval <eval@example.invalid>');

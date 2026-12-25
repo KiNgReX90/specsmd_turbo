@@ -19,6 +19,7 @@
 const lib = require('./run-lib.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
+const { landedCommits } = require('./run-landing.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 
 /**
@@ -32,15 +33,20 @@ function forkPoint(tree, config, intent) {
   throw new lib.RunError(`no merge base between HEAD and ${base}, here or on origin, so the review has no range to read: fetch ${base}, then run the step again.`, 'NO_MERGE_BASE');
 }
 
-/** The commits from `from` to HEAD that name `id` in an `Item:` trailer, as git reads trailers: `{ sha, items, files }`. git names no file of a merge. */
+/**
+ * The commits from `from` to HEAD that name `id` in an `Item:` trailer, as git reads trailers: `{ sha, items, files }`.
+ * git names no file of a merge. One a landing brought in speaks of the landing's own items (run-landing.cjs).
+ */
 function commitsNaming(tree, id, from) {
   const text = lib.git(tree, ['log', '--no-renames', '--name-only', '-z',
-    '--format=%x01%h%x02%(trailers:key=Item,valueonly,separator=%x02)%x03', `${from}..HEAD`], { tolerate: true }) || '';
-  return text.split('\x01').slice(1).map((entry) => {
+    '--format=%x01%H%x02%h%x02%(trailers:key=Item,valueonly,separator=%x02)%x03', `${from}..HEAD`], { tolerate: true }) || '';
+  const naming = text.split('\x01').slice(1).map((entry) => {
     const [head, names] = entry.split('\x03');
-    const [sha, ...items] = head.split('\x02').map((part) => part.trim());
-    return { sha, items: items.filter(Boolean), files: names.split('\0').map((name) => name.replace(/^\n/, '')).filter(Boolean) };
+    const [commit, sha, ...items] = head.split('\x02').map((part) => part.trim());
+    return { commit, sha, items: items.filter(Boolean), files: names.split('\0').map((name) => name.replace(/^\n/, '')).filter(Boolean) };
   }).filter(({ items }) => items.includes(id));
+  const landed = landedCommits(tree, from);
+  return naming.filter(({ commit }) => !landed.has(commit));
 }
 
 /** The files outside the ledger that commits of `id` alone changed since `from` and the range from it to HEAD still holds. */

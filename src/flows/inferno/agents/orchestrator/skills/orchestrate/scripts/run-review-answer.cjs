@@ -25,6 +25,7 @@ const { baseRefs } = require('./run-intent-fold.cjs');
 const { listedIn } = require('./run-review-delta.cjs');
 const { attemptsBehind, changedSince } = require('./run-review-span.cjs');
 const { filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
+const { landedCommits } = require('./run-landing.cjs');
 
 /** The files a review lists and those its findings name: a correction in any of them is one the review asked for. */
 const listedBy = (review) => listedIn([review]);
@@ -122,9 +123,10 @@ function answer(tree, context, review) {
 /**
  * The item's own files outside `listed`, the files its clean or settled review binds, that a commit
  * of the item changed since the commit that review is recorded at. What a fold of the base brought is
- * the base's. A commit with no trailer counts, one that came in through a merge of the item's own
- * branch too: more read here is one delta more, never a change passed by. The item's claims are read
- * only once a file outside the list changed at all, since a joined history takes seconds to read.
+ * the base's, and what a landing brought is the landing's (run-landing.cjs). A commit with no trailer
+ * counts, one that came in through a merge of the item's own branch too: more read here is one delta
+ * more, never a change passed by. The item's claims are read only once a file outside the list changed
+ * at all, since a joined history takes seconds to read.
  */
 function unreadFiles(tree, context, listed) {
   const { intent, item, config } = context;
@@ -135,8 +137,9 @@ function unreadFiles(tree, context, listed) {
   if (late.length === 0) return [];
   const base = resolveBase(config, intent, tree);
   const held = base === lib.currentBranch(tree) ? [] : baseRefs(tree, base);
+  const landed = landedCommits(tree, from);
   const own = commitsOf(tree, [`${from}..HEAD`, ...held.map((ref) => `^${ref}`)], late)
-    .filter(({ items }) => items.length === 0 || items.includes(item.id));
+    .filter(({ commit, items }) => !landed.has(commit) && (items.length === 0 || items.includes(item.id)));
   const changed = new Set(own.flatMap(({ commit }) => lib.gitLines(tree, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--no-renames', commit])));
   return late.filter((file) => changed.has(file));
 }

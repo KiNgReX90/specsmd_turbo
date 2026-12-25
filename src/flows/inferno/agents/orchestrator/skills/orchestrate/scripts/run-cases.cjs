@@ -35,6 +35,7 @@ const { declared, finder, names } = require('./run-real-app-keys.cjs');
 const realApp = require('./run-real-app.cjs');
 const { blockAt, caseBlocks, labelPattern, namesId, pair, quotesLabel, testBlocks, trailers } = require('./run-cases-blocks.cjs');
 const { idShape, otherTokens, testerProves, tokens } = require('./run-cases-proves.cjs');
+const { ownPart } = require('./run-fold.cjs');
 
 const { RunError } = lib;
 
@@ -261,8 +262,10 @@ function cases(options, config) {
   if (!settings) return { exit: 0, payload: { ok: true, skipped: true, stale: [], unanswered: [], expectations: [] }, out: [] };
   if (!options.range) throw new RunError(USAGE, 'BAD_ARGS', 1);
   const [fromRef, toRef] = options.range.includes('..') ? options.range.split(/\.{2,3}/) : [options.range, 'HEAD'];
-  const from = commitOf(tree, fromRef);
+  const first = commitOf(tree, fromRef);
   const to = commitOf(tree, toRef || 'HEAD');
+  // The run's own part of the range when a landing rides in it (`refusal`), else the range as it stands.
+  const { start: from, landed } = options.own || { start: first, landed: new Set() };
 
   const special = (file) => settings.files.some((entry) => entry.path === file) ||
     lib.matchesAny(file, settings.tests) || lib.matchesAny(file, settings.expectations);
@@ -271,7 +274,8 @@ function cases(options, config) {
   const state = caseState(tree, from, to, settings, diff);
   const listed = lib.gitLines(tree, ['ls-tree', '-r', '--name-only', to]);
   const gone = realApp.goneKeys(tree, to, listed, diff, (file) => !isSource(file), isSource);
-  const answers = trailers(lib.git(tree, ['log', '--format=%B%x00', `${from}..${to}`]).split('\0'));
+  const answers = trailers(lib.git(tree, ['log', '--format=%H%n%B%x00', `${first}..${to}`]).split('\0')
+    .filter((entry) => !landed.has(entry.trim().split('\n')[0])));
   const hits = staleCases(state, gone);
   const claimed = (entry) => !entry.quoted && answers.words.has(pair(entry.case, entry.key));
   const stale = hits.filter((entry) => !claimed(entry));
@@ -311,14 +315,22 @@ function cases(options, config) {
 
 /**
  * The check a landing runs over `range`, with the ids the brief's `Tester proves:` line names when
- * an intent gate passes its brief: null when it holds, else the result whose lines refuse.
+ * an intent gate passes its brief: null when it holds, else the result whose lines refuse. A landing
+ * that rides in the branch (`ownPart` in run-fold.cjs, read against `base`) answers for its own change
+ * alone, so the branch's own part is asked without it once the whole range holds.
  */
-function refusal(tree, config, range, brief) {
+function refusal(tree, config, range, brief, base) {
   if (!config.cases) return null;
   const shape = idShape(casesConfig(config, HOST_CONFIG));
   const proves = brief && fs.existsSync(brief) ? testerProves(fs.readFileSync(brief, 'utf8'), shape) : [];
-  const result = cases({ tree, range, proves }, config);
-  return result.exit === 0 ? null : result;
+  const whole = cases({ tree, range, proves }, config);
+  if (whole.exit !== 0) return whole;
+  const own = ownPart(tree, base, ...range.split('..'));
+  const part = own ? cases({ tree, range, proves, own }, config) : whole;
+  if (part.exit === 0) return null;
+  const names = own.tips.map((tip) => lib.git(tree, ['rev-parse', '--short', tip])).join(', ');
+  const [ride, their] = own.tips.length > 1 ? ['landings', 'their'] : ['landing', 'its'];
+  return { ...part, payload: { ...part.payload, landings: own.tips }, out: [`without what the ${ride} ${names} in this branch answered for ${their} own change:`, ...part.out] };
 }
 
 /**

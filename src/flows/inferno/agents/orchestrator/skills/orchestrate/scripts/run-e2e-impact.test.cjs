@@ -186,6 +186,7 @@ test("a direct build on the base keeps its own commit and excludes a later fold"
   const anchor = impact.anchorFor(tree, "main");
   git("merge", "--no-edit", "origin/main");
   assert.deepEqual(impact.changedSince(tree, anchor), ["src/lib/dashboard/own.svelte"]);
+  assert.deepEqual(impact.anchorFor(tree, "main", anchor.head), anchor, "read after the fold, from where HEAD stood");
 });
 
 test("a net-reverted intent path buys no browser run", (t) => {

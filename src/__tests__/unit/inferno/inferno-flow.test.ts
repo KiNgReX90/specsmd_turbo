@@ -143,7 +143,7 @@ describe('inferno flow', () => {
   it('the reviewer carries the tools of a judge and teaches exactly the review schemas', () => {
     const reviewer = readFileSync(path.join(INFERNO, 'commands/inferno-reviewer.md'), 'utf8');
     const tools = (frontmatter(reviewer).match(/^tools:\s*(.*)$/m)?.[1] ?? '').split(/,\s*/);
-    expect(tools.sort()).toEqual(['Bash', 'Glob', 'Grep', 'Read', 'Write']);
+    expect(tools.sort()).toEqual(['Bash', 'Glob', 'Grep', 'Read', 'Skill', 'Write']);
     expect(reviewer).toMatch(/never commit/);
     const scripts = path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts');
     const item = require(path.join(scripts, 'run-review-file.cjs'));
@@ -179,8 +179,8 @@ describe('inferno flow', () => {
     const text = readFileSync(path.join(INFERNO, rel), 'utf8');
     for (const sentence of [
       "Read the `proof` of the item's checks and never rerun them; on one doubt, run one narrow test.",
-      '`passed: false` is a `blocker`.',
-      'Without a `proof`, run each test narrowly: one file or test name.',
+      '`passed: false` is a `blocker`, except when the dispatch has a `red in the proof` line: then judge each red it names.',
+      'Without a `proof` or a `green` line that shows it, run each test narrowly: one file or test name.',
       'A criterion is unproven without a test, or when its test does not assert what the criterion says, asserts only the fixture it built, ' +
         'is skipped or `todo`, asserts nothing, promises in its name more than its body checks, computes its expected value the way the code ' +
         "does, or mocks the unit under test or an earlier item's code.",

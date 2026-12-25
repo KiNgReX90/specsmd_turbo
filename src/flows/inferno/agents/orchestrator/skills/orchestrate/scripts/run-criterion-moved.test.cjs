@@ -262,7 +262,8 @@ test("a mutant a delta review adds on its correction's line names the spec as it
     const result = delta(fixture, tree, `mutants:\n${added}`, "export const a2 = 2; // in cents");
 
     assert.equal(result.code, 0, shown(result));
-    assert.deepEqual(runs(fixture), [`checks/${expect}.expect`], kept);
+    // The correction rewrote the line of the recorded one in place, so while its words open a criterion it runs again too.
+    assert.deepEqual(runs(fixture), [...(kept === "3" ? ["checks/a2.expect"] : []), `checks/${expect}.expect`], kept);
     assert.deepEqual(numbers(doc(tree, REVIEW).mutants), [["1", "a reads one", "yes"], [kept, "a2 reads two", "yes"], ["2", "the page shows the total", "yes"]]);
     const closed = intentReview(fixture, tree, "verdict: clean\n");
     assert.equal(closed.code, 0, shown(closed));
