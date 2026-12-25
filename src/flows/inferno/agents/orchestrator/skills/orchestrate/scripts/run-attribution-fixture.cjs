@@ -65,11 +65,12 @@ function spec(id, editable, check) {
     `${editable.map((entry) => `    - ${entry}`).join('\n')}\n${check ? `finalize_check: ${check}\n` : ''}\n## Technical Notes\n\nFixture.\n`;
 }
 
-/** A repository with intent alpha and the items given as id -> editable list (or { editable, check }). */
-function fixture(t, items) {
+/** A repository with intent alpha and the items given as id -> editable list (or { editable, check }); `linked` puts the intent in a worktree of its own. */
+function fixture(t, items, { linked = false } = {}) {
   const directory = tempDir('inferno-attribution-');
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const root = path.join(directory, 'repo');
+  const repo = path.join(directory, 'repo');
+  let root = repo;
   fs.mkdirSync(root);
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'config', 'user.name', 'Fixture');
@@ -85,7 +86,10 @@ function fixture(t, items) {
   write(root, 'other.cjs', 'other\n');
   git(root, 'add', '-A');
   git(root, 'commit', '-qm', 'fixture');
-  git(root, 'checkout', '-qb', 'intent');
+  if (linked) {
+    root = path.join(directory, 'intent');
+    git(repo, 'worktree', 'add', '-q', '-b', 'intent', root);
+  } else git(root, 'checkout', '-qb', 'intent');
   const cache = path.join(directory, 'cache');
   function callIn(env, ...args) {
     measuredBefore(args, root, cache);
@@ -149,7 +153,7 @@ function fixture(t, items) {
   }
   /** Commit on the base branch from a worktree of its own, the way another intent's ship does. */
   function moveBase(file, value) {
-    const base = path.join(directory, 'base');
+    const base = linked ? repo : path.join(directory, 'base');
     if (!fs.existsSync(base)) git(root, 'worktree', 'add', '-q', base, 'main');
     write(base, file, value);
     git(base, 'add', file);

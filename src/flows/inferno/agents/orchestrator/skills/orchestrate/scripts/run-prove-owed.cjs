@@ -102,9 +102,9 @@ function redPast(tree, { intent, item, config }) {
 
 /** Refuse a call that asks for the item's prove while a verify-item of the item, which may be walking it, runs in the tree. */
 function refuseWalking(tree, id, again) {
-  const walking = busy.running(tree).find((entry) => entry.step === 'verify-item' && entry.items.includes(id));
+  const walking = busy.runningFor(tree).find((entry) => entry.step === 'verify-item' && entry.items.includes(id));
   if (!walking) return;
-  throw new RunError(`${busy.say(walking)} runs in this tree now and writes the proof this call reads: wait until that process has ended, then ${again}`, 'TREE_BUSY');
+  throw new RunError(`${busy.say(walking)} runs in this tree now and writes the proof this call reads: ${walking.wait ? `wait for it with ${walking.wait}` : 'wait until that process has ended'}, then ${again}`, 'TREE_BUSY');
 }
 
 /**

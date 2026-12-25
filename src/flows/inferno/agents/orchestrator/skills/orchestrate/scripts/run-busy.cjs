@@ -148,11 +148,13 @@ const recordsNamed = (list) => `the record${list.length === 1 ? '' : 's'} of ${l
 function running(tree) {
   if (!fs.existsSync(tree)) return [];
   const home = homeOf(tree);
-  const marked = marks(tree);
-  const stepJobs = named(tree, STEP, homeDir(tree)).map(jobs.readJson);
+  const waitOf = (job) => STEP_WAITS[job.step](home, job.items);
+  const stepJobs = named(tree, STEP, homeDir(tree)).map(jobs.readJson).filter((job) => jobs.alive(job));
+  // A detached step that marks the tree beside its own is waited for as the job it is.
+  const marked = marks(tree).map((mark) => ({ ...mark, wait: stepJobs.filter((job) => job.pid === mark.pid).map(waitOf)[0] }));
   const started = [...jobs.everyJob(tree), ...stepJobs].filter((job) => jobs.alive(job)).filter(within(tree, home)).map((job) => ({
     step: job.lane ? 'lane' : job.step || 'gate', items: job.items || [], ...marked.find((mark) => mark.pid === job.pid),
-    pid: job.pid, started: job.started, lane: job.lane, wait: job.step ? STEP_WAITS[job.step](home, job.items) : gateWaitCall(home),
+    pid: job.pid, started: job.started, lane: job.lane, wait: job.step ? waitOf(job) : gateWaitCall(home),
   }));
   const known = [...records(tree), ...started];
   return [...known, ...marked.filter((mark) => !known.some((job) => job.pid === mark.pid))].filter((entry) => !own.has(entry.pid));
@@ -264,5 +266,5 @@ function mutating(tree) {
 }
 
 module.exports = {
-  KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, partOf, records, recordsNamed, refuseBusy, refuseFold, refuseRacing, refuseRacingHere, refuseStanding, running, say,
+  KEEPS_OUT, begin, end, keepsOut, meetLines, mutating, partOf, records, recordsNamed, refuseBusy, refuseFold, refuseRacing, refuseRacingHere, refuseStanding, running, runningFor, say,
 };
