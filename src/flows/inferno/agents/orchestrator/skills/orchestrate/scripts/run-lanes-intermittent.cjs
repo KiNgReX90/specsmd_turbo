@@ -43,6 +43,7 @@ const { mergeSlot } = require('./run-config-gates.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { gateStartCall, gateWaitCall } = require('./run-call.cjs');
 const { reach } = require('./run-host-session.cjs');
+const { spelled } = require('./run-tree-path.cjs');
 
 const { RunError } = lib;
 const RECORD = '.intermittent';
@@ -56,8 +57,6 @@ const RERUN = ' rerun {';
 const SHAPE = '{"red": [{"name": "<test>", "base": "green", "again": "green"}]}';
 /** A name's word for the gate tree, the placeholder `mutate.run` and `verification.run` hold. */
 const TREE = '{tree}';
-/** What may stand beside a path in a command: a space, a quote, or a shell or assignment sign. */
-const EDGE = '[\\s\'"`=:;,&|()<>]';
 
 const filled = (text) => typeof text === 'string' && text.trim().length > 0;
 
@@ -140,9 +139,6 @@ function parsed(json) {
     return null;
   }
 }
-
-/** Every whole spelling of the path `dir` in a command: never part of a longer name, nor the end of one. */
-const spelled = (dir) => new RegExp(`(?<=^|${EDGE})${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|/|${EDGE})`, 'g');
 
 /**
  * The name a finalize command's rerun is counted and written under, by the config and tree of the
@@ -277,7 +273,6 @@ module.exports = {
   SHAPE, accept, intermittentTests, proven, readAccepted, repeats, shipExceptions, unproven, usage,
   exceptionRecord,
   commandName,
-  spelled,
   rerunLine,
   rerunRecord,
 };

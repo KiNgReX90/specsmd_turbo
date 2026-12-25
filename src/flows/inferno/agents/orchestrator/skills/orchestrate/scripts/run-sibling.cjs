@@ -154,4 +154,4 @@ function integratedBefore(tree, own, run, file, taking = null) {
     .some((commit) => trailerItems(tree, commit).some((id) => dispatch.itemsOf(run.peer).includes(id)));
 }
 
-module.exports = { integratedBefore, otherItemCommit, siblingCommits, siblingLines };
+module.exports = { integratedBefore, otherItemCommit, siblingCommits, siblingLines, trailerItems };

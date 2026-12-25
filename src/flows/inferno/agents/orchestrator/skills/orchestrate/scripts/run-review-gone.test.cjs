@@ -126,6 +126,9 @@ test("a recorded review keeps a gone path in its files, and a fresh one is still
   const doc = { files: ["src/a.ts", GONE] };
   assert.deepEqual(boundFiles(h.tree, REVIEW, doc, { recorded: true }), ["src/a.ts", GONE]);
   assert.throws(() => boundFiles(h.tree, REVIEW, doc, { recorded: false }), /files lists src\/old\/legacy\.ts, which is not in the tree; list only files/);
+  // A file git ignores, such as a generated one, is on disk alone, and a reviewer may read it.
+  write(h.tree, "src/made.ts", "export const made = 1;\n");
+  assert.deepEqual(boundFiles(h.tree, REVIEW, { files: ["src/a.ts", "src/made.ts"] }, { recorded: false }), ["src/a.ts", "src/made.ts"]);
 });
 
 // --- the check over the items, and an earlier item's review ------------------------------------

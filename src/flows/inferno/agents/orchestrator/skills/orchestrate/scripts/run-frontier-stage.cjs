@@ -25,6 +25,7 @@ const { owedReviews, nextLines } = require('./run-review.cjs');
 const { notedRanges, qualityPath } = require('./run-review-quality.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
+const { landsAfter } = require('./run-release.cjs');
 const { builderLines } = require('./run-manifest-paths.cjs');
 const { reviewLands } = require('./state-review.cjs');
 const { acceptDispatchCall, itemDispatchCall } = require('./run-call.cjs');
@@ -93,7 +94,8 @@ function stageOf(tree, ledger, intentId, item, { inGit, records, lines, ...host 
     return { state: 'dispatched', detail: { dispatch_id: id }, lines: [`dispatched ${item.id}: its dispatch ${id} is not accepted, and this tree holds no record of it${way}`] };
   }
   const owed = inGit ? owes(tree, ledger, intentId, item, host) : reviewLands(item.review) ? INTEGRATE : RECORD;
-  return { state: 'built', detail: { owes: owed }, lines: [`built ${item.id} owes its ${owed}`] };
+  const first = owed === INTEGRATE ? landsAfter(tree, lib.findIntent(ledger, intentId), item.id) : [];
+  return { state: 'built', detail: { owes: owed }, lines: [`built ${item.id} owes its ${owed}${first.length > 0 ? `, after ${first.join(' and ')}` : ''}`] };
 }
 
 /** The stage of every item of `items`, each one a builder took, by its id. `host` holds the config and the file it was read from. */

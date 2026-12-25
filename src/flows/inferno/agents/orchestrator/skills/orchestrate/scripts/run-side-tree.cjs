@@ -20,11 +20,15 @@
  * no folder somebody else put there is ever cleared or removed. The note also sends the jobs, verdicts and
  * logs of what runs here to the intent tree's folder (`homeOf`, run-state-dir.cjs), where the gate looks;
  * its marks, sessions and journal stay its own. Ship and teardown remove it with the intent tree.
+ *
+ * The note stands before a file is checked out, so a second step that comes meanwhile sees whose the tree is
+ * and what works there. It names the commit the tree stands at only while all of it is there: one that names
+ * none was left by a step that was ended while it made or moved the tree, and the next step checks it out over.
  */
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
@@ -33,29 +37,24 @@ const { SIDE_NOTE, real, stateDir } = require('./run-state-dir.cjs');
 const { bootstrap } = require('./run-worktrees.cjs');
 const { closeLeft } = require('./run-check-session.cjs');
 const busy = require('./run-busy.cjs');
+const { closeInterrupted } = require('./run-mutate-journal.cjs');
 const { gitDirOf, worktrees } = require('./run-review-copy.cjs');
-const { spelled } = require('./run-lanes-intermittent.cjs');
+const { refuseSpelled } = require('./run-tree-path.cjs');
 
 const { RunError } = lib;
 const DEFAULT_CONFIG = `${lib.SPECS_DIR}/config.yaml`;
-/** How long a removal waits for the jobs a teardown just stopped. */
+/** How long a removal waits for the jobs a teardown just stopped, and a checkout for a git its killed step left at work. */
 const STOPPED_MS = 10000;
+/** Every suffix a step gives one: the proof of a commit (run-state-dir.cjs) and the early checks (run-gate-early.cjs). */
+const SUFFIXES = ['proof', 'lanes'];
 
-/** Every way a shell line spells `dir`: whole, and from the home folder it lies in. */
-function spellings(dir) {
-  const home = os.homedir();
-  return dir.startsWith(`${home}${path.sep}`) ? [dir, ...['~', '$HOME', '${HOME}'].map((start) => `${start}${dir.slice(home.length)}`)] : [dir];
-}
+const noteFile = (dir) => path.join(gitDirOf(dir), SIDE_NOTE);
+const save = (dir, note) => atomicWrite(noteFile(dir), `${JSON.stringify(note)}\n`);
 
-function refuseSpelled(tree, dir, commands) {
-  const forms = [...new Set([path.resolve(tree), real(tree)])].flatMap(spellings);
-  const stray = commands.find((command) => typeof command === 'string' && forms.some((form) => spelled(form).test(command)));
-  if (stray === undefined) return;
-  throw new RunError(`this step runs in ${dir}, and "${stray}" names ${tree} by its path, so it would check that tree and file its green for another: ` +
-    'write . in place of that path where the command stands, then run the step again', 'TREE_PATH');
-}
-
-/** Make the tree at `dir` on `head`, or find the one there whose note says it is this tree's. Returns whether it was made now. */
+/**
+ * Make the tree at `dir` on `head`, or find the one there whose note says it is this tree's. Returns whether it was made
+ * now. One made now holds no file yet: `move` writes them, once the caller marked the tree as in use.
+ */
 function make(tree, dir, head) {
   const there = fs.existsSync(dir);
   const found = worktrees(tree, SIDE_NOTE).find((entry) => entry.dir === dir);
@@ -65,20 +64,35 @@ function make(tree, dir, head) {
   }
   if (there) return false;
   // -f takes the path from what git still holds there, and that is this tree's own whose folder is gone.
-  lib.git(tree, ['worktree', 'add', '-q', ...(found ? ['-f'] : []), '--detach', dir, head]);
-  atomicWrite(path.join(gitDirOf(dir), SIDE_NOTE), `${JSON.stringify({ tree: real(tree) })}\n`);
+  lib.git(tree, ['worktree', 'add', '-q', '--no-checkout', ...(found ? ['-f'] : []), '--detach', dir, head]);
+  save(dir, { tree: real(tree) });
   return true;
 }
 
-/** Stand a tree made before at `head`, cleared of what a check left there that git does not ignore. */
+/** Drop the lock a killed git left on the index of `dir`, once a git that still writes there had its time to let go of it. */
+function freeIndex(dir) {
+  const lock = path.join(gitDirOf(dir), 'index.lock');
+  const age = () => Date.now() - (fs.statSync(lock, { throwIfNoEntry: false }) || { mtimeMs: 0 }).mtimeMs;
+  for (const deadline = Date.now() + STOPPED_MS; age() < STOPPED_MS && Date.now() < deadline;) jobs.sleepSync(100);
+  fs.rmSync(lock, { force: true });
+}
+
+/** Stand a tree of `make` at `head`, cleared of what a check left there that git does not ignore. */
 function move(dir, head) {
-  const changed = lib.gitLines(dir, ['diff', '--name-only', '--no-renames', 'HEAD']);
+  const { tree, head: whole } = JSON.parse(fs.readFileSync(noteFile(dir), 'utf8'));
+  const changed = whole ? lib.gitLines(dir, ['diff', '--name-only', '--no-renames', 'HEAD']) : [];
   if (changed.length > 0) {
     throw new RunError(`only the runner's own checks write in ${dir}, and one changed ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ` and ${changed.length - 5} more` : ''} there: ` +
       `see why, put it back with git -C ${dir} checkout -qf HEAD, then run the step again`, 'SIDE_CHANGED');
   }
-  lib.git(dir, ['clean', '-fdq']);
-  lib.git(dir, ['checkout', '-q', '--detach', head]);
+  save(dir, { tree });
+  freeIndex(dir);
+  // Over what a cut off checkout left there, which no check wrote. It goes first, since it brings the ignore file the clearing reads.
+  if (!whole) lib.git(dir, ['checkout', '-qf', '--detach', head]);
+  // Forced twice, or git leaves a repository a check made there, as a test that died over its fixture does.
+  lib.git(dir, ['clean', '-ffdq']);
+  if (whole) lib.git(dir, ['checkout', '-q', '--detach', head]);
+  save(dir, { tree, head });
 }
 
 /** Copy each config a step reads that git does not track to its place in `dir`; returns the config `selected` names there. */
@@ -101,7 +115,8 @@ function sideTree(tree, suffix, selected, commands) {
   const dir = `${real(tree)}.${suffix}`;
   refuseSpelled(tree, dir, commands);
   const head = lib.git(tree, ['rev-parse', 'HEAD']);
-  if (!make(tree, dir, head)) move(dir, head);
+  make(tree, dir, head);
+  move(dir, head);
   return { dir, selected: copyConfig(tree, dir, selected) };
 }
 
@@ -120,17 +135,41 @@ function bootstrapSide(dir, config) {
   throw new RunError(`worktree.bootstrap ${done.log ? `failed in ${dir} -> ${done.log}` : `left ${done.dirty.slice(0, 5).join(', ')} changed in ${dir}`}, so nothing was checked there`, 'BOOTSTRAP_FAILED');
 }
 
-/** Remove every side tree of `tree`, once the jobs that ran there have ended, with its own records. Returns a line for each that would not go. */
+/**
+ * Whether the detached worktree `dir` holds nothing but what the branch of `tree` does: a commit of it, and no file that differs
+ * from that commit. A missing file is nobody's work: a checkout that was cut off never wrote it.
+ */
+function holdsNothing(tree, dir) {
+  if (!fs.existsSync(dir)) return true;
+  const at = lib.git(dir, ['rev-parse', 'HEAD'], { tolerate: true });
+  if (!at || lib.git(tree, ['merge-base', '--is-ancestor', at, 'HEAD'], { tolerate: true }) === null) return false;
+  // Read by an index of its own: a checkout that was cut off wrote none, so all it got to would read as untracked, and its lock may stand.
+  const index = path.join(gitDirOf(dir), `inferno-look-${process.pid}`);
+  const ask = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_INDEX_FILE: index } });
+  const [read, seen] = [ask('read-tree', 'HEAD'), ask('status', '--porcelain', '--untracked-files=all')];
+  fs.rmSync(index, { force: true });
+  return read.status === 0 && seen.status === 0 && seen.stdout.split('\n').filter(Boolean).every((line) => line.startsWith(' D '));
+}
+
+/**
+ * Remove every side tree of `tree`, once the jobs that ran there have ended, with its own records, and one at the path of a side tree
+ * that a step was ended before it could note, as long as nothing is lost with it. Returns a line for each that stays.
+ */
 function removeSides(tree) {
-  return worktrees(tree, SIDE_NOTE).filter((entry) => entry.own && !entry.branch).flatMap(({ dir }) => {
+  const paths = SUFFIXES.map((suffix) => `${real(tree)}.${suffix}`);
+  return worktrees(tree, SIDE_NOTE).filter((entry) => !entry.branch && (entry.own || (!entry.note && paths.includes(entry.dir)))).flatMap(({ dir, own }) => {
+    if (!own && !holdsNothing(tree, dir)) {
+      return [`left ${dir}: nothing in it says a step of ${tree} made it, and it holds work this branch does not. When it is nobody's, remove it with git worktree remove --force ${dir}`];
+    }
     for (const deadline = Date.now() + STOPPED_MS; busy.running(dir).length > 0 && Date.now() < deadline;) jobs.sleepSync(100);
     const there = fs.existsSync(dir);
-    const out = there ? closeLeft(dir) : [];
+    const out = there ? [...closeInterrupted(dir), ...closeLeft(dir)] : [];
     const records = there ? stateDir(dir) : null;
-    if (lib.git(tree, ['worktree', 'remove', '--force', dir], { tolerate: true }) === null) return [...out, `left ${dir}: remove it with git worktree remove --force ${dir}`];
+    // Forced twice: git locks a worktree for as long as it adds it, and a killed git left that lock.
+    if (lib.git(tree, ['worktree', 'remove', '-f', '-f', dir], { tolerate: true }) === null) return [...out, `left ${dir}: remove it with git worktree remove --force ${dir}`];
     if (records) fs.rmSync(records, { recursive: true, force: true });
     return out;
   });
 }
 
-module.exports = { bootstrapSide, copyConfig, make, move, refuseSpelled, removeSides, sideTree };
+module.exports = { bootstrapSide, copyConfig, make, move, removeSides, sideTree };

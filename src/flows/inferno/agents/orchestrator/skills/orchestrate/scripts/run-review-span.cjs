@@ -168,19 +168,27 @@ function rangeLines(tree, context, which, range, read, gone) {
   return { file, lines: [`  range ${range} paths ${read.length}, one per line in the paths-file below`, `  paths-file ${file}`] };
 }
 
+/** The paths of `files`, a folder among them, that the commit `rev` holds. */
+function heldAt(tree, rev, files) {
+  if (files.length === 0) return [];
+  const held = lib.git(tree, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', rev, '--', ...files]).split('\0');
+  return files.filter((file) => held.some((entry) => `${entry}/`.startsWith(file.endsWith('/') ? file : `${file}/`)));
+}
+
 /**
  * The paths a dispatch reads, split: those the range deleted are `gone`, the rest are `paths`. A
- * path is gone when the tree the reviewer reads does not hold it and the range's start `from`
- * did, or a commit of the range deleted it, as one the item wrote and dropped again. So a path
- * deleted and put back stands, and an owned path the item never wrote, which the owned entries of
- * a first review without a proof can name, is no deletion and stays read.
+ * path is gone when HEAD does not hold it and the range's start `from` did, or a commit of the range
+ * deleted it, as one the item wrote and dropped again: the reviewer reads HEAD in a copy of its own,
+ * whatever another item's builder has moved away here since. So a path deleted and put back stands,
+ * and an owned path the item never wrote, which the owned entries of a first review without a proof
+ * can name, is no deletion and stays read.
  */
 function splitGone(tree, from, read) {
-  const missing = read.filter((file) => !fs.existsSync(path.join(tree, file)));
-  const held = lib.git(tree, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', from, '--', ...missing]);
-  const at = (file) => held.split('\0').some((entry) => `${entry}/`.startsWith(file.endsWith('/') ? file : `${file}/`));
+  const now = heldAt(tree, 'HEAD', read);
+  const missing = read.filter((file) => !now.includes(file));
+  const before = heldAt(tree, from, missing);
   const dropped = (file) => lib.git(tree, ['--literal-pathspecs', 'log', '-1', '--format=%h', '--no-renames', '--diff-filter=D', `${from}..HEAD`, '--', file]) !== '';
-  const gone = missing.filter((file) => at(file) || dropped(file));
+  const gone = missing.filter((file) => before.includes(file) || dropped(file));
   return { paths: read.filter((file) => !gone.includes(file)), gone };
 }
 
@@ -196,7 +204,7 @@ function goneLine(gone) {
 }
 
 module.exports = {
-  changedSince, dispatchClaims, goneLine, itemFiles, rangeLines, readsNone, splitGone,
+  changedSince, dispatchClaims, goneLine, heldAt, itemFiles, rangeLines, readsNone, splitGone,
   attemptsBehind,
   heldFrom,
   lostCommit,

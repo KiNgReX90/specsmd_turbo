@@ -76,6 +76,7 @@ const {
 const { carryAside, itemWithdrawn, without } = require('./run-review-aside.cjs');
 const { correctedLines } = require('./run-review-delta.cjs');
 const { answerLine } = require('./run-review-copy.cjs');
+const { carryHere, refuseCopies } = require('./run-tree-path.cjs');
 const { checkPins, pinProblem, previousPins, testPaths } = require('./run-review-pins.cjs');
 const { caughtChecks } = require('./run-mutant-checks.cjs');
 const { standAt } = require('./run-mutant-line.cjs');
@@ -218,7 +219,9 @@ async function itemMutants(tree, context) {
   let entries;
   let pins;
   // The last review's entries under the numbers their words open now, before anything reads a number (run-criterion-moved.cjs).
-  const carry = carryItem(doc, item.review ? { mutants: previousEntries(home, rel), pins: previousPins(home, rel) } : {}, item.id, criteria);
+  const recorded = carryHere(home, doc, previousEntries(home, rel));
+  refuseCopies(home, rel, doc);
+  const carry = carryItem(doc, item.review ? { mutants: recorded, pins: previousPins(home, rel) } : {}, item.id, criteria);
   out.push(...carry.lines);
   // The caught entries that count for nothing on the tree as it is.
   const fallen = [];
@@ -393,7 +396,9 @@ async function intentMutants(tree, context) {
   const own = ownFindings(doc);
   const counted = aside.answer(itemProofs(tree, intent, items, context.config));
   const nameNow = intentNames(tree, intent, items);
-  const carried = moves.rename(aside.keep(follow(doc, 'mutants', previousEntries(tree, rel), nameNow)
+  const recorded = carryHere(tree, doc, previousEntries(tree, rel));
+  refuseCopies(tree, rel, doc);
+  const carried = moves.rename(aside.keep(follow(doc, 'mutants', recorded, nameNow)
     .filter((entry) => entry.find !== undefined || entry.caught === 'yes')));
   const { elsewhere, where } = intentPlaces(tree, intent, items);
   retest(tree, rel, doc, carried, elsewhere);

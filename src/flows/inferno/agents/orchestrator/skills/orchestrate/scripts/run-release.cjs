@@ -15,7 +15,8 @@
  * spec lists and each path a dispatch of it claimed or was granted. So an item that owns one of those
  * waits for the integrate all the same, of an item it depends on through another as well.
  *
- * Items land in the order they depend on each other, so an integrate of the next one waits for theirs.
+ * Items land in the order they depend on each other, so an integrate of the next one waits for theirs, and every
+ * line that names such an integrate as the next step says after which one it is (`landsAfter`, `landLine`).
  *
  * Such a correction may also change a file the next item's builder was told to read. `deltas` names each,
  * from the moment its commit is there until the next builder dispatch of that item takes it along.
@@ -74,17 +75,32 @@ function releases(tree, intent, { integrated, config }) {
 }
 
 /**
- * Refuse a landing of `ids` while an item one of them depends on is neither integrated nor in the same
- * landing. `intentOf(id)` finds an item's intent. A completed item that lands again to be proved waits on nothing.
+ * The items that must land before the item `id` of `intent` does: each it depends on that is neither integrated nor in
+ * the same landing, `ids`. A completed item that lands again to be proved waits on nothing.
  */
-function refuseEarly(tree, ids, intentOf) {
+function landsAfter(tree, intent, id, ids = [id]) {
   const { itemIntegrated } = require('./run-frontier.cjs');
   const since = reviewRuleSince(tree);
+  const item = intent.items.find((entry) => entry.id === id);
+  if (isComplete(item.status)) return [];
+  return item.depends_on.filter((one) => !ids.includes(one) && !intent.items.some((entry) => entry.id === one && itemIntegrated(entry, since)));
+}
+
+/** The line that names the integrate of the reviewed item `id` as what comes next, and what must land first. */
+function landLine(tree, intent, id) {
+  const first = landsAfter(tree, intent, id);
+  const when = first.length > 0 ? `, once ${first.join(' and ')} ${first.length > 1 ? 'are' : 'is'} integrated,` : '';
+  return `then${when} ${integrateCall(tree, id)}`;
+}
+
+/**
+ * Refuse a landing of `ids` while an item one of them depends on is neither integrated nor in the same
+ * landing. `intentOf(id)` finds an item's intent.
+ */
+function refuseEarly(tree, ids, intentOf) {
   for (const id of ids) {
     const intent = intentOf(id);
-    const item = intent.items.find((entry) => entry.id === id);
-    if (isComplete(item.status)) continue;
-    const owed = item.depends_on.filter((one) => !ids.includes(one) && !intent.items.some((entry) => entry.id === one && itemIntegrated(entry, since)));
+    const owed = landsAfter(tree, intent, id, ids);
     if (owed.length === 0) continue;
     throw new lib.RunError(`refusing to integrate ${id}: it depends on ${owed.join(', ')}, which ${owed.length > 1 ? 'are' : 'is'} not integrated, ` +
       `and items land in that order. Run ${integrateCall(tree, owed[0], intent.id)}, then integrate ${id}`, 'WAITING');
@@ -113,4 +129,4 @@ function deltas(tree, intent, item) {
     .filter((file) => !lib.inLedger(file) && lib.ownedBy(file, named, tree) && lib.ownedBy(file, files, tree));
 }
 
-module.exports = { deltas, refuseEarly, releases };
+module.exports = { landLine, landsAfter, deltas, refuseEarly, releases };

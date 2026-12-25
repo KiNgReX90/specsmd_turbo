@@ -23,6 +23,7 @@ const { dirtyFiles } = require('./run-dirt.cjs');
 const { proofTree } = require('./run-state-dir.cjs');
 const { leftTo } = require('./run-record-turn.cjs');
 const { itemMutants } = require('./run-review-mutants.cjs');
+const { previousEntries } = require('./run-mutant-runs.cjs');
 const { entriesOf, runsAny } = require('./run-review-due.cjs');
 
 /** Whether the record of `context` has something to run, or reads a file somebody edits in the intent tree. */
@@ -59,7 +60,9 @@ async function recordMutants(tree, context) {
     const { dir, selected, out } = stand(tree, 'record', { head: commitFor(tree, context), selected: context.configFile, config: context.config, items: [context.item.id] });
     before = out;
     const config = lib.readConfig(dir, selected);
-    refusePaths(tree, dir, config, [...hostCommands(config), ...entriesOf(tree, context.rel).map((entry) => entry.test)]);
+    // What the last record left is carried with the path taken out (run-tree-path.cjs): the reviewer of this round never wrote it.
+    const recorded = new Set(previousEntries(tree, context.rel).map((entry) => entry.test));
+    refusePaths(tree, dir, config, [...hostCommands(config), ...entriesOf(tree, context.rel).map((entry) => entry.test).filter((command) => !recorded.has(command))]);
     return [...out, ...await itemMutants(dir, { ...context, home: tree, config, configFile: selected, ready: () => install(dir, config) })];
   } catch (error) {
     if (error instanceof lib.RunError) error.message = afterRecovery(before, error.message);

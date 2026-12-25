@@ -23,7 +23,8 @@ const lib = require('./run-lib.cjs');
 const busy = require('./run-busy.cjs');
 const { apart, proofTree } = require('./run-state-dir.cjs');
 const { recoverInterrupted } = require('./run-mutate.cjs');
-const { bootstrapSide, copyConfig, make, move, refuseSpelled } = require('./run-side-tree.cjs');
+const { bootstrapSide, copyConfig, make, move } = require('./run-side-tree.cjs');
+const { refuseSpelled } = require('./run-tree-path.cjs');
 
 /** What the step that made the tree says of it, once. */
 const madeLine = (dir, config) => `made ${dir}: from now on what proves a commit of this tree runs there, beside any edit here; ` +
@@ -42,7 +43,7 @@ function stand(tree, step, { head, selected, config, items = [] }) {
   // Once more behind the mark: of two steps that looked at the same moment each sees the other here.
   busy.refuseStanding(dir);
   const out = made ? [madeLine(dir, config)] : recoverInterrupted(dir);
-  if (!made) move(dir, head);
+  move(dir, head);
   return { dir, selected: copyConfig(tree, dir, selected), out };
 }
 

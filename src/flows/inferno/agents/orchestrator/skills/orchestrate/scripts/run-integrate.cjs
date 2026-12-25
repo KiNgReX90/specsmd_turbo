@@ -324,8 +324,9 @@ function checkAndLand(tree, options, initial, lands) {
   if (at.apart) proofTree.refusePaths(tree, at.dir, config, [...commands, last]);
   else if (!options[PREFLIGHT]) busy.begin(tree, 'integrate', { items: ids, reads: read });
   dirt.refuseDirt(dirt.dirtyFiles(at.dir).filter((file) => dirt.reads(read, file)),
-    'refusing to integrate over uncommitted files a check this landing runs reads',
-    'Commit or discard them, or wait until the work that writes them is committed, then run integrate again.');
+    `refusing to integrate over uncommitted files a check this landing runs reads${at.apart ? `, in ${at.dir}, where it runs them` : ''}`,
+    at.apart ? 'No builder writes there: see what does, as a hook of git or an install, and keep it from writing there, then run integrate again.'
+      : 'Commit or discard them, or wait until the work that writes them is committed, then run integrate again.');
   if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0 }, out: [...folded, ...at.out], carried: { from: before, ...(named ? { since: named } : {}) } };
   const reading = readTree(at.dir, config);
   const started = proofs.scopeHash(at.dir, read, { reading });
