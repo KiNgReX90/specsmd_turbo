@@ -297,3 +297,21 @@ test('the reader names each fold a person finished, one of a base rewritten sinc
     process.env.PATH = before;
   }
 });
+
+test('a landing a person resolved is one of those folds once the host names its branch, and the reviewer reads it', (t) => {
+  const f = fixture(t, { a: ['spec.cjs'] });
+  const from = f.git('rev-parse', 'HEAD');
+  f.git('checkout', '-qb', 'direct/x', from);
+  f.write('spec.cjs', `${HELD}the landing\n`);
+  f.land('spec.cjs');
+  f.git('checkout', '-q', 'intent');
+  f.write('spec.cjs', `${HELD}the item\n`);
+  f.land('spec.cjs');
+  assert.throws(() => f.git('merge', '-q', '--no-edit', 'direct/x'));
+  const fold = resolved(f, { 'spec.cjs': `${HELD}the item\nthe landing\n` });
+  assert.deepEqual(resolvedLines(f.root, from, 'main'), [], 'a merge of a branch the key does not name is the run\'s own');
+  f.write('.specs-inferno/config.yaml', 'delivery:\n  base_branch: main\n  landings: ["direct/**"]\n');
+  assert.deepEqual(resolvedLines(f.root, from, 'main'), [`  fold ${fold} resolved spec.cjs by hand: read it as part of the change, and judge whether both sides' goals survive: ` +
+    `git show --remerge-diff ${fold} -- spec.cjs`]);
+  assert.deepEqual(handFolds(f.root, from, 'intent'), [], 'on the base itself a landing has landed');
+});

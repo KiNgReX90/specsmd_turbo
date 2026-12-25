@@ -60,6 +60,7 @@ test('a red under a file another item\'s open dispatch owns names both, and inte
   assert.deepEqual(data.results.map(({ log, seconds, hash, ...entry }) => entry), [
     { command: HALF, result: 'fail', beside: [{ path: 'a.cjs', by: `dispatch ${f.dispatch} for a` }] }, { command: RED, result: 'fail' },
   ], 'a red carries no moved');
+  assert.equal(data.moved, undefined, 'a red to send among them keeps the run red');
 });
 
 test('the same edit of a path nobody else owns, or whose dispatch is accepted, is the builder\'s as before', (t) => {

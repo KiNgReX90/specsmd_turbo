@@ -16,10 +16,12 @@
  * and with no other dispatch open, or in a file the item owns or the host seals, it records
  * nothing, as before. Every guard of the batch holds: the
  * journal, the restore on every exit, the signals held until the files are back
- * (run-mutate-batch.cjs). A line that moved since its entry was written is found again by its
- * text when that text marks exactly one line of the file; once its file holds the text nowhere, it
- * is followed into the one line, among the files the item changed since its first review, that
- * holds it once.
+ * (run-mutate-batch.cjs). A line that moved since its entry was written is found again by the diff
+ * since the commit its run read it at (run-mutant-line.cjs), else by its text when that text marks
+ * exactly one line of the file; once its file holds the text nowhere, it is followed into the one
+ * line, among the files the item changed since its first review, that holds it once, and never into
+ * a test file, where a run breaks the test and not the code. A caught entry counts only on the line
+ * the diff carries: on any other its find `strayed` to, no run judged it, so it runs again there.
  */
 
 const fs = require('fs');
@@ -30,10 +32,12 @@ const lib = require('./run-lib.cjs');
 const { batch } = require('./run-mutate-batch.cjs');
 const { committedFile, readBatch } = require('./run-mutate-entries.cjs');
 const { journalPath } = require('./run-mutate-journal.cjs');
+const { lineNow, runLines } = require('./run-mutant-line.cjs');
 const { notices, reviewedBy } = require('./run-mutate-left.cjs');
 const { resealed, sealCheck, sealOf } = require('./run-mutate-seal.cjs');
 const { MUTANT_KEYS, bad, isMap } = require('./run-review-file.cjs');
 const { refuseBusy } = require('./run-busy.cjs');
+const { isTestFile } = require('./run-test-files.cjs');
 const { quoted } = require('./run-yaml.cjs');
 
 const { RunError } = lib;
@@ -148,6 +152,10 @@ function holding(tree, file, find) {
   }
 }
 
+/** The files changed from `commit` to HEAD that one of `owners`, each the editable paths of an item, owns, never the ledger's. */
+const changedFrom = (tree, commit, owners) => lib.gitLines(tree, ['-c', 'core.quotePath=off', 'diff', '--name-only', commit, 'HEAD'])
+  .filter((file) => !lib.inLedger(file) && owners.some((editable) => lib.ownedBy(file, editable, tree)));
+
 /**
  * The files an item changed since its first review, the one review that proposes its mutants:
  * changed from the commit that first recorded its review file `rel` to HEAD, owned by the item,
@@ -155,40 +163,53 @@ function holding(tree, file, find) {
  */
 function changedSince(tree, rel, editable) {
   const [first] = lib.gitLines(tree, ['log', '--format=%H', '--reverse', '--', rel.split(path.sep).join('/')]);
-  if (!first) return [];
-  return lib.gitLines(tree, ['-c', 'core.quotePath=off', 'diff', '--name-only', first, 'HEAD'])
-    .filter((file) => !lib.inLedger(file) && lib.ownedBy(file, editable, tree));
+  return first ? changedFrom(tree, first, [editable]) : [];
 }
 
 /**
- * Where `entry.find` is now: its own line, else the one line of its file that holds it once. Once
- * its file holds it nowhere or is gone, the one line among the files `elsewhere()` names that holds
- * it once, as `{ file, line }`. Two such lines are no place. Otherwise `{ why }`.
+ * Where `entry.find` is now: the line the diff since its run carries its own to, else the line at its
+ * number, else the one line of its file that holds it once. Once its file holds it nowhere or is gone,
+ * the one line among the files `elsewhere(entry)` names that holds it once, as `{ file, line }`, test
+ * files left out unless its own file is one. Two such lines are no place. Otherwise `{ why }`. A caught
+ * entry placed anywhere but on the carried line names that place under `strayed`, its own number rewritten in
+ * place included: no run judged it there.
  */
 function locate(tree, entry, elsewhere = () => []) {
   const own = holding(tree, entry.file, entry.find);
-  const at = own.lines.find((one) => one.line === String(Number(entry.line)));
-  if (at && occurrences(at.text, entry.find) === 1) return { line: at.line };
-  if (own.lines.length === 1 && occurrences(own.lines[0].text, entry.find) === 1) return { line: own.lines[0].line };
+  const once = (one) => Boolean(one) && occurrences(one.text, entry.find) === 1;
+  const lineAt = (number) => own.lines.find((one) => one.line === number);
+  const carried = own.lines.length > 0 ? lineAt(lineNow(tree, entry)) : undefined;
+  if (once(carried)) return { line: carried.line };
+  const recorded = String(Number(entry.line));
+  const place = (one, at) => {
+    const inPlace = entry.at && at.file === undefined && one.line === recorded ? ', rewritten since its run' : '';
+    return entry.caught === 'yes' ? { ...at, strayed: `${one.file}:${one.line}${inPlace}` } : at;
+  };
+  const near = [lineAt(recorded), own.lines.length === 1 ? own.lines[0] : undefined].find(once);
+  if (near) return place(near, { line: near.line });
   const why = own.gone || `${entry.file}:${entry.line} changed, and find no longer marks one line of it`;
   if (own.lines.length > 0) return { why };
-  const found = elsewhere().flatMap((file) => holding(tree, file, entry.find).lines);
-  if (found.length === 1 && occurrences(found[0].text, entry.find) === 1) return { file: found[0].file, line: found[0].line };
-  return { why: found.length > 1 ? `${why}; ${found.length} lines of the files the item changed since hold it, so none is its place` : why };
+  const inTest = (one) => !isTestFile(entry.file) && isTestFile(one.file);
+  const all = elsewhere(entry).flatMap((file) => holding(tree, file, entry.find).lines);
+  const found = all.filter((one) => !inTest(one));
+  if (found.length === 1 && once(found[0])) return place(found[0], { file: found[0].file, line: found[0].line });
+  if (found.length > 1) return { why: `${why}; ${found.length} lines of the files the item changed since hold it, so none is its place` };
+  const tests = found.length === 0 ? all.filter(inTest).map((one) => `${one.file}:${one.line}`) : [];
+  return { why: tests.length > 0 ? `${why}; ${listed(tests)} of a test file ${tests.length === 1 ? 'holds' : 'hold'} it, where a run breaks the test and not the code` : why };
 }
 
 /** What one batch row says, in the words a review file keeps. */
 const verdictOf = (row) => (row.caught === null ? { caught: 'none', why: row.why } : { caught: row.caught ? 'yes' : 'no', why: undefined });
 
 /**
- * Run `toRun` in one batch and write each result onto its entry: `caught`, with `why` for none,
- * and the file and line it ran on. `signs` are the review files this record signs, `rel` alone
- * unless named; `elsewhere` lists the files `locate` may follow a moved line into. On a busy tree
- * nothing runs and each entry loses any verdict it had, so it reads owed. Returns `{ busy }` or
- * `{ ran, builds, warned }`, `warned` the lines on paths another item's work may have moved. A
- * batch that could not put back a file of its own, or that stopped before every entry had its
- * run, records nothing: it throws, and so does an entry given another test, its first kept as `was`,
- * that is the check of the seal its file lies under.
+ * Run `toRun` in one batch and write each result onto its entry: `caught`, with `why` for none, and
+ * the file and line it ran on, with `at`, the commit they were read at. `signs` are the review files
+ * this record signs, `rel` alone unless named; `elsewhere` lists the files `locate` may follow a
+ * moved line into. On a busy tree nothing runs and each entry loses any verdict it had, so it reads
+ * owed. Returns `{ busy }` or `{ ran, builds, warned }`, `warned` the lines on paths another item's
+ * work may have moved. A batch that could not put back a file of its own, or that stopped before
+ * every entry had its run, records nothing: it throws, and so does an entry given another test, its
+ * first kept as `was`, that is the check of the seal its file lies under.
  */
 async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhere }) {
   const clear = (entry) => {
@@ -203,10 +224,11 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
     return { busy: state.why };
   }
   const runnable = [];
+  const head = toRun.length > 0 ? lib.git(tree, ['rev-parse', 'HEAD']) : undefined;
   for (const entry of toRun) {
-    const at = locate(tree, entry, elsewhere);
-    if (at.why) Object.assign(entry, { caught: 'none', why: at.why, tried: true });
-    else runnable.push(Object.assign(entry, at, { tried: true }));
+    const place = locate(tree, entry, elsewhere);
+    if (place.why) Object.assign(entry, { caught: 'none', why: place.why, tried: true });
+    else runnable.push(Object.assign(entry, place, { at: head, tried: true }));
   }
   if (runnable.length === 0) return { ran: 0, builds: 0 };
   // Nothing is planted under a check that reads the tree now, and nothing is recorded (run-busy.cjs).
@@ -319,22 +341,28 @@ function dump(doc) {
   return `${lines.join('\n')}\n`;
 }
 
-/** The mutant entries the last recorded version of `rel` holds, none when HEAD has no readable one. */
+/**
+ * The mutant entries the last recorded version of `rel` holds, each caught one with the commit its line was read at
+ * (run-mutant-line.cjs), none when HEAD has no readable one.
+ */
 function previousEntries(tree, rel) {
   const text = lib.git(tree, ['show', `HEAD:${rel.split(path.sep).join('/')}`], { tolerate: true });
-  if (text === null) return [];
+  let doc = null;
   try {
-    const doc = lib.parseYaml(text);
-    return isMap(doc) && Array.isArray(doc.mutants) ? doc.mutants.filter(isMap).map((entry) => ({ ...entry })) : [];
+    doc = text === null ? null : lib.parseYaml(text);
   } catch (error) {
     return [];
   }
+  const { based } = runLines(tree, rel);
+  return isMap(doc) && Array.isArray(doc.mutants) ? doc.mutants.filter(isMap).map((entry) => ({ ...based(entry) })) : [];
 }
 
 /** The findings the reviewer wrote: the runner writes every survivor finding again itself. */
 const ownFindings = (doc) => (Array.isArray(doc.findings) ? doc.findings.filter((finding) => !isMap(finding) || finding.mutant === undefined) : []);
 
 /** The entry as a review file keeps it: the proposal, then what the runner wrote, in that order. */
-const kept = (entry) => Object.fromEntries([...MUTANT_KEYS, 'check', 'was', 'caught', 'why'].map((key) => [key, entry[key]]).filter(([, value]) => value !== undefined));
+const kept = (entry) => Object.fromEntries([...MUTANT_KEYS, 'check', 'was', 'caught', 'why', 'at'].map((key) => [key, entry[key]]).filter(([, value]) => value !== undefined));
 
-module.exports = { busy, changedSince, checkTargets, dump, kept, locate, ownFindings, previousEntries, ranLines, runEntries, survivorFinding };
+module.exports = {
+  busy, changedFrom, changedSince, checkTargets, dump, kept, locate, ownFindings, previousEntries, ranLines, runEntries, survivorFinding,
+};

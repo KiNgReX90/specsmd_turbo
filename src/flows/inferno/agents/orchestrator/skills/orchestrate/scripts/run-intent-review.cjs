@@ -39,11 +39,13 @@ const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
 const { rewrittenNames } = require('./run-mutant-coverage.cjs');
+const { strayedNames } = require('./run-mutant-strayed.cjs');
 const { dispatchHolds, dropIntentDispatch, holdIntentRead, newRound, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
+const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
 
 const { RunError } = lib;
 
@@ -83,6 +85,8 @@ function scanRefusal(tree, context, folded) {
 function dispatch(tree, context, reasons, from, folded, previous = null, base = null, given = null) {
   const { intent, config, rel } = context;
   const { agent, model } = hostActor('reviewer', config);
+  // Before the dispatch is noted: it refuses a host whose writing rules are not there.
+  const explain = explainLines(tree, config);
   const range = `${short(tree, from)}..${short(tree, 'HEAD')}`;
   const dir = path.dirname(rel);
   const brief = path.join(dir, 'brief.md');
@@ -97,6 +101,8 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const settled = owed.settledItems(tree, intent, from);
   // The criteria whose words no item review read, which this reviewer judges against the code and proposes for.
   const rewritten = rewrittenNames(tree, intent, items);
+  // The caught mutants whose find stands on a line their run never read, which this review's record runs there.
+  const strayed = strayedNames(tree, intent, items);
   noteIntentDispatch(tree, context, range, readDispatch(tree, intent), {
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
@@ -108,7 +114,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
     whole: true,
     payload: {
       ok: false, intent, owed: reasons, agent, model, describe, green: proven.green, range, previous, brief,
-      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, write: rel, copy: copy.dir,
+      specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, strayed, write: rel, copy: copy.dir,
     },
     out: [
       ...folded,
@@ -124,11 +130,13 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...(scanned ? [`  scan ${scan}`] : []),
         ...settled.map((entry) => `  settled ${entry.item} ${entry.range}`),
         ...rewritten.map((name) => `  rewritten ${name}`),
+        ...strayed.map((name) => `  followed ${name}, where no run judged it: it runs again at this record`),
         ...caseWordsLines(tree, base, from),
         ...proven.lines,
         `  describe ${describe}`,
         copy.line,
         `  write ${path.join(tree, rel)}`,
+        ...explain,
       ]),
       `then ${recordStartCall(tree)} records it as its own process, and ${recordWaitCall(tree)} blocks on it`,
     ],
@@ -193,8 +201,9 @@ async function record(tree, context, commit, restored, again = false) {
   const outside = owed.outsideHash(tree, context.config);
   const kept = `${outside === null ? '' : `tree_outside: ${outside}\n`}${context.base_commit ? `base_commit: ${context.base_commit}\n` : ''}`;
   fs.writeFileSync(abs, `${text}${text.endsWith('\n') ? '' : '\n'}tree: ${proofs.scopeHash(tree)}\n${kept}commit: ${commit}\nreviewer: ${reviewer}\n`);
-  lib.git(tree, ['add', '--', rel]);
-  lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent}): intent review ${review.verdict}`, '--', rel]);
+  const paths = [rel, ...keepExplained(tree, context.config, [rel], commit)];
+  lib.git(tree, ['add', '--', ...paths]);
+  lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent}): intent review ${review.verdict}`, '--', ...paths]);
   const result = verdict(tree, context, review, `intent review ${review.verdict}, recorded at ${short(tree, commit)}`);
   return { ...result, out: [...restored, ...ran, ...removeCopies(tree, ['intent']), ...result.out] };
 }
@@ -239,6 +248,8 @@ function reviewIntent(options) {
   const rel = owed.intentReviewPath(tree, intent);
   const context = { intent, config, rel, reviewer: options.reviewer, configFile: options.config };
 
+  // What the reviewer wrote for the owner leaves the file before anything reads it (run-review-explain.cjs).
+  takeExplained(tree, config, [rel]);
   const pending = fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
   if (pending) {
     // The reviewer read this tree as it stands; folding now would bind content it never read.

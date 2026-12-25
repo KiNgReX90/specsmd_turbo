@@ -9,7 +9,7 @@
  * run-review-quality.cjs for an item with production code), each reviewer writes its file, and
  * the same step validates them, runs the contract lens's mutants (run-review-mutants.cjs), and
  * records and commits both as one review. A clean review lets `integrate --item` land the
- * item. A fix review goes back to the builder the ladder names (run-review-ladder.cjs), and the
+ * item. The integrate checks run beside the reviewers (run-review-beside.cjs). A fix review goes back to the builder the ladder names (run-review-ladder.cjs), and the
  * next review reads only what changed since. A fix review whose findings are all minor gets no
  * second review: once the warm builder's correction, made after the record, stays inside the files
  * it lists or its findings name and verify-item proved it, this step records the item `settled` and
@@ -29,8 +29,8 @@ const writer = require('./state-transition.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { RECORDED_KEYS, bad, parseItemReview, reviewPath, reviewerId, withoutRunnerKeys } = require('./run-review-file.cjs');
 const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = require('./state-review.cjs');
-const { integrateCall, itemRecordCall, itemReviewCall, realAppCall, verifyItemCall } = require('./run-call.cjs');
-const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
+const { integrateCall, itemRecordCall, itemReviewCall, realAppCall, recordStartCall, recordWaitCall, verifyItemCall } = require('./run-call.cjs');
+const { besideReview, besideVerdict } = require('./run-review-beside.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
 const { beforeReview, proveLines, recordRefusal, redPast, refuseWalking } = require('./run-prove-owed.cjs');
 const { filesHash } = require('./run-review-hash.cjs');
@@ -55,6 +55,7 @@ const { guardLines } = require('./run-test-changes.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
+const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
 
 const { builtBy, hostActor, nextStep } = ladder;
 
@@ -118,14 +119,17 @@ function owed(tree, context, reason, from, paths) {
   const [contract, quality] = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
   lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range, [contract, quality][at].payload.standards]));
   const named = contract.payload.proof;
+  const beside = besideReview(tree, context.config);
   return {
     exit: 3, whole: true,
     payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,
+      ...beside.start,
       ...contract.lines,
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
       ...mixedLine(tree, item.id, from, itemFiles(context)),
+      ...beside.record,
       `then ${recordStartCall(tree, item.id, Boolean(quality))} records ${quality ? 'both files' : 'it'} as its own process, ` +
         `also while another item's record runs, and ${recordWaitCall(tree, item.id)} blocks on it`,
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
@@ -153,6 +157,8 @@ const copyName = (id, which) => `${id}-${which}`;
  */
 function lensDispatch(tree, context, which, span, proof) {
   const { intent, item, config } = context;
+  // Before the copy is made: it refuses a host whose writing rules are not there.
+  const explain = explainLines(tree, config);
   const quality = which === 'quality';
   const rel = quality ? context.qualityRel : context.rel;
   const { agent, model } = hostActor(quality ? 'quality' : 'reviewer', config);
@@ -177,7 +183,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
   const proven = greenLines(tree, config, start, copy.dir, item.id);
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
-  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`];
+  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
   if (quality) {
     const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...proven.lines, ...last] });
     return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
@@ -205,7 +211,7 @@ function verdictResult(tree, context, review, head) {
   const { item, config } = context;
   const out = [head];
   if (review.verdict === 'clean') {
-    out.push(`then ${integrateCall(tree, item.id)}`);
+    out.push(...besideVerdict(tree, item.review_commit, 'clean'), `then ${integrateCall(tree, item.id)}`);
     return { exit: 0, payload: { ok: true, item: item.id, verdict: 'clean' }, out, closing: 1 };
   }
   for (const finding of review.findings) {
@@ -218,7 +224,7 @@ function verdictResult(tree, context, review, head) {
   const told = (mutant) => review.findings.some((finding) => finding.mutant === mutant.criterion);
   for (const mutant of review.survivors.filter((one) => !told(one))) out.push(`MUTANT ${mutant.criterion} survived: ${mutant.test}`);
   const { next, lines } = nextStep(tree, context.intent.id, item, config);
-  out.push(...lines);
+  out.push(...besideVerdict(tree, item.review_commit, 'fix'), ...lines);
   return {
     exit: 2,
     payload: { ok: false, item: item.id, verdict: 'fix', findings: review.findings, survivors: review.survivors, next },
@@ -280,7 +286,8 @@ async function record(tree, context, ledger) {
     const text = withoutRunnerKeys(tree, file, RECORDED_KEYS);
     fs.writeFileSync(abs, `${text}${text.endsWith('\n') ? '' : '\n'}tree: ${hash}\ncommit: ${commit}\nreviewer: ${id}\n`);
   }
-  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file)];
+  const found = keepExplained(tree, context.config, signed.map(([file]) => file), commit);
+  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file), ...found];
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent.id}): review ${item.id} ${review.verdict}`, '--', ...paths]);
   lens.noteDispatched(tree, intent.id, item.id, null, [], true);
@@ -323,6 +330,8 @@ function review(options) {
   const config = lib.readConfig(tree, options.config);
   const manifest = lib.readItemSpec(tree, intent.id, item.id).manifest || {};
   const editable = (manifest.ownership && manifest.ownership.editable) || [];
+  // What a reviewer wrote for the owner leaves the lens files before anything reads one (run-review-explain.cjs).
+  takeExplained(tree, config, [rel, qualityRel]);
   // A lens file is pending once its reviewer wrote it and before the record commits it.
   const isPending = (file) => fs.existsSync(path.join(tree, file)) && lib.gitLines(tree, ['status', '--porcelain', '--', file]).length > 0;
   // The lenses this round waits for: those the dispatch printed, and a quality file written all the same.

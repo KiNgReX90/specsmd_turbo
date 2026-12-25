@@ -95,7 +95,7 @@ function buildReal(options, env = process.env) {
   const started = new Date();
   process.stdout.write(`build ${plan.meta.id || options.run}: ${cmd} started ${started.toISOString()} on intent ${plan.intent}\n`);
   const result = spawnSync(cmd, args, {
-    cwd: tree, env: { ...env, ...AUTHOR, SPECSMD_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1' }, input: `${promptOf(plan.intent)}\n`,
+    cwd: tree, env: { ...env, ...AUTHOR, SPECSMD_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1', XDG_CACHE_HOME: path.join(options.out, '.eval-cache') }, input: `${promptOf(plan.intent)}\n`,
     stdio: ['pipe', stdout, stderr], timeout: options.timeoutMin * 60000, killSignal: 'SIGTERM',
   });
   const ended = new Date();

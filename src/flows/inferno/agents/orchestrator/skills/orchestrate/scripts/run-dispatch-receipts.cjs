@@ -53,7 +53,7 @@ function keptSlice(tree, intentId, id) {
   return sliceReceipt(itemDir(tree, id), id, predecessors(tree, intentId, id));
 }
 
-/** Why the probes of `id` have to run before its builder goes out, or null while they hold; `base` is the branch whose fold is the base's. */
+/** Why the probes of `id` have to run before its builder goes out, or null while they hold; `base` is the branch whose fold is the base's; a landing's (run-landing.cjs) moves the code they measured as well. */
 function probesOwed(tree, id, base) {
   const kept = keptProbes(tree, id);
   if (!kept) return `no probes ran for ${id} in this tree`;
@@ -61,7 +61,10 @@ function probesOwed(tree, id, base) {
   if (lib.git(tree, ['merge-base', '--is-ancestor', kept.head, 'HEAD'], { tolerate: true }) === null) {
     return `the probes of ${id} measured ${at}, which HEAD does not hold`;
   }
-  return foldRanges(tree, kept.head, base).length > 0 ? `${base} folded in since the probes of ${id} measured ${at}` : null;
+  const folds = foldRanges(tree, kept.head, base);
+  const names = [...(folds.some(({ landing }) => !landing) ? [base] : []),
+    ...folds.filter(({ landing }) => landing).map(({ tip }) => `the landing ${lib.git(tree, ['rev-parse', '--short', tip])}`)];
+  return names.length > 0 ? `${names.join(' and ')} folded in since the probes of ${id} measured ${at}` : null;
 }
 
 /**

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * What the runner says of a fold of the base a person had to resolve (`handFolds` in run-fold.cjs).
+ * What the runner says of a fold of the base, or of a landing, a person had to resolve (`handFolds` in run-fold.cjs).
  *
  * The range a review reads runs from its last commit to HEAD, so it shows what the resolution kept of the
  * base and never what it dropped. `resolvedLines` gives the reviewer the call that shows both.

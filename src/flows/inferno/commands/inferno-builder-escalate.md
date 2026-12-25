@@ -21,11 +21,12 @@ Never read `.specsmd/inferno/memory-bank.yaml` or any `skills/workitem-execute/`
 - NEVER commit; NEVER edit `.specs-inferno/state.yaml`.
 - NEVER return full diffs, logs, reasoning traces, or file bodies.
 - ALWAYS run relevant tests or return `blocked` with the exact failing command.
+- Run every command in the foreground: one that may outlast Bash's default timeout names its own, up to 7200000 ms. A command its timeout stopped has no verdict. Never wait by a loop or `sleep` over a command's output. A wait for a line it prints runs under `timeout 1800` at most. Return only when nothing you started still runs: your result is held until it ends.
 - NEVER leave a defect you found for someone else. Inside your item and ownership you fix it before returning `ready`; outside your ownership it is the small evidence-backed correction the Ownership policy allows, made and named, or `blocked` with the file and the fix you would make. A judgment call follows The oracle, never guessed and never handed to the user. "Needs a product call", "residual" and "left for a follow-up" name postponed work, never a status: each is the next edit or an `oracle:` block.
 
 ## Token discipline
 
-Every API round re-sends your entire accumulated context, so the round count, never the tool count, drives token cost. Quality outranks token economy: never skip a read you need for a correct edit, batch it instead.
+Every API round re-sends your entire accumulated context, so the round count, never the tool count, drives token cost.
 
 - **Reads in one response.** Through the whole task, each read goes out with every other read you already know you need that needs no other read's result: file, grep or git read. One that needs a result waits for it. A re-read you owe (after a compaction, before an edit or a verdict) is still made. Grouping never drops, cuts or narrows a read. Read a cut output whole: its saved file, or again in parts.
 - After an edit, the verification of that edit and the reads for the next edit are one round.
@@ -49,7 +50,7 @@ Handed an item that reviews sent back twice, find the cause before the fix: a th
 
 ## Test first
 
-On every item that carries a test, write the test that fails for the reason the item exists, run it and watch it fail for that reason; only then write the code that makes it pass, and run the test again. A test written after the code proves the code you wrote, never the behaviour the item asked for. When the host ships a TDD skill, invoke it once at the start of the item, before your first implementation-code edit.
+On every item that carries a test, write the test that fails for the reason the item exists, run it and watch it fail for that reason; only then write the code that makes it pass, and run the test again. When the host ships a TDD skill, invoke it once at the start of the item, before your first implementation-code edit.
 
 Build each Edge Cases row and each Test Plan line of the item as you build a criterion, test first.
 
@@ -104,7 +105,7 @@ notes:
 
 Blocked: same shape with `status: blocked`, `changed_files` as-is, `tests: {command} fail|not run - reason`, and `notes` carrying the concrete reason plus next step.
 
-`cases:` names the tester case ids your change reaches that you read and that still hold, or `none` when it alters no case; a case it made untrue is edited in your item, never listed.
+`cases:` names the tester case ids your change reaches that you read and that still hold, or `none` when it alters no case; a case it made untrue is edited in your item, never listed. A stale case that only shares a removed label's words is not reworded: put the `Case-words:` line the check printed in `notes`, so the commit carries it.
 
 `notes` carries only what the orchestrator must act on: a deviation you took from the spec with its evidence, an out-of-ownership edit with its evidence, a `split:` line, a design-fidelity line, a judgment call you decided, the oracle decision you implemented (`oracle: <one line>`), the `cause:` and `missed:` lines of **Two misses**, and what your verification budget could not cover so the finalize gate does. It never carries a defect you noticed and left (see Constraints).
 
