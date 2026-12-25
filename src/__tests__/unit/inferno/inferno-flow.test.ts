@@ -581,6 +581,15 @@ describe('inferno flow', () => {
       expect(selector, prefix).toMatch(new RegExp(`out\\.push\\([\\s\\S]{0,80}?[\`']${prefix}\\b`));
       expect(command, prefix).toContain(`\`${prefix}\``);
     }
+    // The line of an intent that waits, and what a claimable one holds, are built in run-intent-waits.cjs.
+    const waits = readFileSync(
+      path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-intent-waits.cjs'),
+      'utf8'
+    );
+    for (const word of ['waiting', 'holds']) {
+      expect(waits, word).toMatch(new RegExp(`\` {0,2}${word} `));
+      expect(command, word).toContain(`\`${word}\``);
+    }
   });
 
   // The check once read inferno-config.md only, so dashes in the README, a skill

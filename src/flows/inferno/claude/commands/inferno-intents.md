@@ -22,7 +22,8 @@ Present that output as the list of intents, grouped the way it is printed:
 - `recover` candidates, with the reason each is a candidate
 - `leftover`, with the worktree a finished run left standing
 - `owed`, with the proof a shipped intent still owes after its ship and the path that will hold it
-- `claimable`, with their item grades and tester cases
+- `claimable`, with their item grades and tester cases, and what `holds` names: the items that wait on another intent
+- `waiting`, with the intent its last items wait on, never offered
 - `blocked`, with what each one waits on
 - `parked`, with the reason it is parked
 

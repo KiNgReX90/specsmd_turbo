@@ -19,7 +19,8 @@
  *
  * A true edge still waits for the earlier intent's every item, its intent review, its gate and its ship,
  * and never for the piece alone. So each edge prints what it waits for (edgeLines), as `select` does on
- * its blocked line (waitWords). And a piece one item creates that reads nothing else of its intent can
+ * its blocked line (waitWords). Only the item that reads the piece waits, with every item behind it, so an
+ * item that holds others that way prints a `hold` line with how many (holdLines). And a piece one item creates that reads nothing else of its intent can
  * land on the base first, as a `direct:` block ahead of both: that is a finding while the earlier intent
  * is pending, until the entry says under `keep` why the edge stays.
  *
@@ -223,6 +224,23 @@ function edgeLines(ledger, intent, manifests) {
 }
 
 /**
+ * One line per item that waits on another open intent while items behind it wait for that alone. No finding: the order
+ * may be right. An item behind it that waits on the same intents of its own is not held by it.
+ */
+function holdLines(tree, ledger, intent, manifests) {
+  const standing = intentStanding(ledger);
+  const started = startedItems(tree, intent.id, intent.items);
+  const waits = new Map([...manifests].filter(([id]) => !started.has(id)).map(([id, manifest]) =>
+    [id, [...new Set(buildsOn(manifest).map((entry) => entry.intent))].filter((other) => other !== intent.id && standing(other) === 'open')]));
+  return [...waits].flatMap(([id, on]) => {
+    const behind = [...waits].filter(([other, own]) => on.some((one) => !own.includes(one)) && dependencies(other, intent.items).has(id)).length;
+    if (behind === 0) return [];
+    const [count, they] = behind === 1 ? ['1 item waits', 'that item reads'] : [`${behind} items wait`, 'they read'];
+    return [`hold ${id} waits for ${on.join(' and ')}, and ${count} behind it: put it last in its chain unless ${they} what it makes`];
+  });
+}
+
+/**
  * The intents one intent still waits on, in the words of select's blocked line: each id, and behind it what
  * is open there and the paths this intent's items build on. A spec that is gone or cannot be read, and an
  * edge no item names, leave the id alone: select never fails on a plan.
@@ -287,4 +305,4 @@ function edgeFindings(tree, ledger, intent, manifests) {
   return findings;
 }
 
-module.exports = { edgeFindings, edgeLines, formErrors, waitWords };
+module.exports = { edgeFindings, edgeLines, formErrors, holdLines, waitWords };

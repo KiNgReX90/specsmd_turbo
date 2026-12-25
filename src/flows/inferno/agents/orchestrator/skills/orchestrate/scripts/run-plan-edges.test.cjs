@@ -348,6 +348,57 @@ test("the way out lints clean on both sides, and a criterion left behind is deli
   assert.match(stayed.out, /^FINDING brief: SC-1 is delivered by no item$/m);
 });
 
+// --- the place of a waiting item in its chain -----------------------------------------------------
+
+const holds = (out) => out.split("\n").filter((line) => line.startsWith("hold "));
+const LAST = "put it last in its chain unless";
+
+/** gift-cards with show-balance, which reads the ledger, before the items of `after`: each its depends, status, `extra` and what it `builds` on. */
+function chain(after, { builds = [entry()], state = {}, ...own } = {}) {
+  const items = Object.fromEntries(Object.entries(after).map(([id, one]) =>
+    [id, item({ id, delivers: ["SC-1"], owns: `src/${id}.ts`, adds: `\`test/${id}.test.ts\` :: works`, ...one })]));
+  return edged({}, {
+    items: { ...items, "show-balance": show({ requires: [LEDGER], depends: [], integration: [], builds }) },
+    state: { "show-balance": state, ...after }, ...own,
+  });
+}
+
+test("an item that waits on another intent before others is named with how many it holds, and that is no finding", () => {
+  const store = item({ id: "card-store", depends: ["show-balance"], delivers: ["SC-1"], owns: "src/store.ts", adds: "`test/store.test.ts` :: saves a balance",
+    integration: ["show-balance: `test/store.test.ts` :: saves the balance the page shows"] });
+  const first = show({ requires: [LEDGER], depends: [], integration: [], builds: [entry()] });
+  const tree = edged({}, { items: { "card-store": store, "show-balance": first }, state: { "show-balance": {}, "card-store": { depends: ["show-balance"] } } });
+  assertClean(tree);
+  const one = `hold show-balance waits for card-ledger, and 1 item waits behind it: ${LAST} that item reads what it makes`;
+  assert.deepEqual(holds(lint(tree).out), [one]);
+  assert.deepEqual(JSON.parse(run(tree, ["plan-lint", "gift-cards", "--json"]).out).holds, [one]);
+
+  const more = chain({ history: { depends: ["show-balance"] }, receipt: { depends: ["history"] }, "card-store": {} });
+  assert.deepEqual(holds(lint(more).out), [`hold show-balance waits for card-ledger, and 2 items wait behind it: ${LAST} they read what it makes`]);
+});
+
+test("an item that waits last in its chain, or on an intent that shipped, holds nothing", () => {
+  assert.deepEqual(holds(lint(edged({ requires: [LEDGER], builds: [entry()] })).out), []);
+  const history = { history: { depends: ["show-balance"] } };
+  assert.deepEqual(holds(lint(chain(history, { ledger: { status: "completed" }, files: { [LEDGER]: "export {};\n" } })).out), []);
+  // An entry on its own intent is a finding, and nothing waits by it.
+  assert.deepEqual(holds(lint(chain(history, { builds: [{ intent: "gift-cards", item: "history", path: "src/history.ts" }] })).out), []);
+  // A builder took the item, so it waits for nothing any more.
+  assert.deepEqual(holds(lint(chain(history, { state: { extra: "\n        review: fix" } })).out), []);
+  for (const status of ["completed", "deferred"]) assert.deepEqual(holds(lint(chain({ history: { depends: ["show-balance"], status } })).out), [], status);
+});
+
+test("an item behind it that waits on the same intent of its own is not held by it, and one that waits on another intent is", () => {
+  const others = { shop: { status: "in_progress", items: { "shop-page": {} } } };
+  const shop = { intent: "shop", item: "shop-page", path: PAGE };
+  const behind = (builds) => holds(lint(chain({ history: { depends: ["show-balance"], builds } }, { others })).out);
+  assert.deepEqual(behind([entry()]), []);
+  assert.deepEqual(behind([shop]).map((line) => line.split(":")[0]), ["hold show-balance waits for card-ledger, and 1 item waits behind it"]);
+  assert.deepEqual(behind([entry(), shop]), []);
+  const both = chain({ history: { depends: ["show-balance"], builds: [entry()] } }, { others, builds: [entry(), entry({ symbol: "saveBalance" }), shop] });
+  assert.deepEqual(holds(lint(both).out).map((line) => line.split(",")[0]), ["hold show-balance waits for card-ledger and shop"]);
+});
+
 // --- the frontier --------------------------------------------------------------------------------
 
 test("frontier on a claimed intent prints no edge finding, whatever plan-lint says of its edge", () => {

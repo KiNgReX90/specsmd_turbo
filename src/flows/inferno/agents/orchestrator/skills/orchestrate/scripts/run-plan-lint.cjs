@@ -33,7 +33,8 @@
  * Two open items with no `depends_on` path between them that share an editable file are
  * printed as `overlap` lines, never as findings: the overlap is legal, the orchestrator
  * serializes it, and the line is there so the planner orders them on purpose. So is one `EDGE` line
- * per piece an edge to another intent waits for: it says what of that intent the wait spans.
+ * per piece an edge to another intent waits for: it says what of that intent the wait spans. And one
+ * `hold` line per item that waits on another intent with items behind it that wait for it alone.
  *
  * The sign of the new form is a numbered success criterion (`- SC-<n>: `) in the brief. A plan
  * written before this lint has none and builds from its old items (plan section 7, "Rollout
@@ -58,7 +59,7 @@ const { criterionFindings } = require('./run-plan-lint-criteria.cjs');
 const { walkFindings } = require('./run-plan-lint-walks.cjs');
 const { MARK, NEAR } = require('./run-after-ship.cjs');
 const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs');
-const { edgeFindings, edgeLines } = require('./run-plan-edges.cjs');
+const { edgeFindings, edgeLines, holdLines } = require('./run-plan-edges.cjs');
 const { checkFindings } = require('./run-plan-lint-check.cjs');
 const { provesFindings } = require('./run-cases.cjs');
 
@@ -425,11 +426,12 @@ function planLint(intentId, options) {
   const result = lintPlan(tree, intent, () => lib.readConfig(tree, options.config));
   const findings = result.form === 'old' ? [] : [...result.findings, ...edgeFindings(tree, ledger, intent, result.manifests)];
   const edges = result.form === 'old' ? [] : edgeLines(ledger, intent, result.manifests);
-  const payload = { ok: findings.length === 0, form: result.form, findings, overlaps: result.overlaps, edges };
+  const holds = result.form === 'old' ? [] : holdLines(tree, ledger, intent, result.manifests);
+  const payload = { ok: findings.length === 0, form: result.form, findings, overlaps: result.overlaps, edges, holds };
   if (result.form === 'old') {
     return { exit: 0, payload, out: [`plan of ${intent.id} was written before the plan lint, so it is not linted`] };
   }
-  const out = [...findings.map(findingLine), ...edges, ...result.overlaps.map(overlapLine)];
+  const out = [...findings.map(findingLine), ...edges, ...holds, ...result.overlaps.map(overlapLine)];
   if (findings.length === 0) out.push(`clean ${intent.id}: ${result.open} open items, ${result.criteria} criteria`);
   return { exit: findings.length > 0 ? 2 : 0, payload, out };
 }
