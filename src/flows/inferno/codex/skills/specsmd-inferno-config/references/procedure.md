@@ -86,7 +86,7 @@ Allowed values:
 - `verification.item_checks`: a block list of checks `verify-item` adds to an item's own, each with `paths` globs and one `check` command, run for every item whose change reaches one of its paths.
 - `verification.lint`: ordered lint and analysis commands the quality reviewer runs once per item review, in its copy of the tree. It takes over only what they report on lines the item added.
 - `verification.ship_runs`: path globs whose fold ship answers itself, such as a knowledge base pushed to the base branch. When the base brought in only such paths since the gate and left no lane or review owed, ship runs the finalize commands that fold left without a proof, in place of a new gate round.
-- `worktree.bootstrap`: ordered commands run inside a fresh intent worktree before the first dispatch.
+- `worktree.bootstrap`: ordered commands run inside a fresh intent worktree before the first dispatch. The same list installs the tree a commit is proven in; `[]` says nothing is needed.
 - `dispatch.constraints`: machine rules pasted verbatim into every builder and tester dispatch.
 - `dispatch.tools`: the tools the roles and checks use, each with the version every machine of the host installs; `run.cjs tools` prints a line for each one this machine lacks.
 - `delivery.base_branch`: a real branch confirmed by the user, the default for an intent that names no `base_branch` of its own.

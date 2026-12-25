@@ -10,7 +10,7 @@
  * 2026-09-09).
  *
  * A browser step runs here only for a project that configures `verification.integrate_e2e`.
- * DossierForge configures none since 2026-09-11: a selection cost as much as the whole suite
+ * The first host configures none since 2026-09-11: a selection cost as much as the whole suite
  * and the finalize gate ran the whole suite again anyway, because a proof is keyed on the
  * command string. Its browser suite is in `verification.finalize` and runs once per intent.
  *
