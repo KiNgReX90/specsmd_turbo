@@ -7,7 +7,9 @@
  * snapshot would sit in that baseline, where no record can claim it and every older item reads it as
  * nobody's (run-peers.cjs), so dispatch-log refuses it and names the way back. A fold of the base is
  * no such change, an edit its merge makes to a path the base left alone is. While any dispatch is
- * open the change may be that builder's, and its accept and verify-item judge it.
+ * open the change may be that builder's, and its accept and verify-item judge it. A change that came in
+ * with a commit that names an item may be a dispatch of another machine, whose records are not here yet: the
+ * carry (run-carry.cjs) is named first then, since putting such a change back undoes work that landed.
  *
  * accept-dispatch freezes what a dispatch claims, while a grant may still go on it. A reported path
  * outside its ownership, and a path it owns that changed in its window and is left out of the list,
@@ -29,6 +31,8 @@ const { foldReader } = require('./run-fold.cjs');
 const { exactPath } = require('./run-grant.cjs');
 const { putBack } = require('./run-outside.cjs');
 const { ranDuring } = require('./run-peers.cjs');
+const { commitsSince } = require('./run-review-commits.cjs');
+const { namePaths } = require('./run-tree-read.cjs');
 const { acceptDispatchCall, chainDispatchCall, grantCall } = require('./run-call.cjs');
 
 /**
@@ -52,10 +56,29 @@ function lastSnapshot(tree, records) {
 }
 
 /**
- * Refuse a dispatch-log of `items`, signed with `ownership`, over a change no dispatch made since the
+ * What the refusal says before its put-back when commits since `from` that changed one of `files` name an item of the
+ * ledger in their `Item:` trailer: those commits and the carry of the items' intents. Else nothing. An id that two
+ * intents hold is read as one of `intent`.
+ */
+function carriedFirst(tree, intent, files, from) {
+  const { intents } = lib.readLedger(tree);
+  const holds = (entry, id) => entry.items.some((item) => item.id === id);
+  const intentOf = (id) => (intents.filter((entry) => holds(entry, id)).sort((one, other) => Number(other.id === intent) - Number(one.id === intent))[0] || {}).id;
+  const landed = commitsSince(tree, from).reverse()
+    .map((commit) => ({ sha: commit.sha, items: commit.items.filter(intentOf), files: commit.files.filter((file) => files.includes(file)) }))
+    .filter((commit) => commit.items.length > 0 && commit.files.length > 0);
+  if (landed.length === 0) return '';
+  const theirs = [...new Set(landed.flatMap(({ items }) => items.map(intentOf)))];
+  return `${namePaths([...new Set(landed.flatMap((commit) => commit.files))].sort())} came in with ` +
+    `${namePaths(landed.map(({ sha, items }) => `commit ${sha} of ${items.join(' and ')}`))}. ${theirs.map((id) => dispatch.carryOver(tree, id)).join('; ')}; ` +
+    'that goes before this dispatch-log, which refuses the carry once it is recorded. ';
+}
+
+/**
+ * Refuse a dispatch-log of `items` of `intent`, signed with `ownership`, over a change no dispatch made since the
  * tree's last snapshot. `base` is the branch whose fold is the base's.
  */
-function refuseUndispatched(tree, items, { ownership }, base) {
+function refuseUndispatched(tree, items, { intent, ownership }, base) {
   const records = dispatch.currentRecords(tree);
   if (records.some((record) => record.phase !== 'accepted')) return;
   const last = lastSnapshot(tree, records);
@@ -75,9 +98,10 @@ function refuseUndispatched(tree, items, { ownership }, base) {
       chainDispatchCall(tree, owner.assignment.intent, ids, false);
   });
   const them = files.length > 1 ? 'them' : 'it';
+  const carry = carriedFirst(tree, intent, files, last.head_sha);
   throw dispatch.refuse(`dispatch-log ${items.join(', ')}: ${files.join(', ')} changed since the last dispatch of this tree (seq ${last.seq}) ` +
     'and no dispatch made the change. In this baseline no record could ever claim it, and a late correction of an older item would answer ' +
-    `for it. Set the change aside and put ${them} back: ${putBack(tree, last, files)}. Then log the dispatch, make the change again while ` +
+    `for it. ${carry}${carry ? 'When none did, set' : 'Set'} the change aside and put ${them} back: ${putBack(tree, last, files)}. Then log the dispatch, make the change again while ` +
     `it is open, and list its every path, both ends of a move, in its accept${others.join('')}`);
 }
 

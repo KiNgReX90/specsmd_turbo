@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { keepListing, listed, sequencedSnapshot } = require('./run-listings.cjs');
+const { keepListing, listed, nextSnapshot } = require('./run-listings.cjs');
 const { signedCopy } = require('./run-dispatch-sign.cjs');
 const { captureSnapshot } = require('./run-snapshot.cjs');
 const { plain, read } = require('./run-dispatch-forms-fixture.cjs');
@@ -32,7 +32,7 @@ function refused(fn, says) {
 
 /** A snapshot of the tree taken now and kept, whole and as a record names it. */
 function take(tree) {
-  const snapshot = sequencedSnapshot(tree);
+  const snapshot = nextSnapshot(tree);
   return { snapshot, named: keepListing(tree, snapshot) };
 }
 
@@ -169,7 +169,7 @@ test('a snapshot taken over a chain that does not read starts one of its own, an
 test('a snapshot no record names leaves no listing, and one kept late stands on the newest', (t) => {
   const f = plain(t, FILES);
   take(f.tree);
-  const late = sequencedSnapshot(f.tree);
+  const late = nextSnapshot(f.tree);
   f.write('src/a.ts', 'later');
   const third = take(f.tree);
   assert.deepEqual(fs.readdirSync(path.dirname(f.listing(1))).sort(), ['1.json', '3.json']);
@@ -181,13 +181,16 @@ test('a snapshot no record names leaves no listing, and one kept late stands on 
 
 test('processes that take a snapshot of one tree at the same time each keep a listing of the tree they saw', async (t) => {
   const f = plain(t, FILES);
-  const script = `const { keepListing, sequencedSnapshot } = require(${JSON.stringify(path.join(__dirname, 'run-listings.cjs'))});
+  const script = `const { keepListing, nextSnapshot } = require(${JSON.stringify(path.join(__dirname, 'run-listings.cjs'))});
+const { withSequenceLock } = require(${JSON.stringify(path.join(__dirname, 'run-snapshot.cjs'))});
 const { writeFile } = require(${JSON.stringify(path.join(__dirname, 'test-write.cjs'))});
 const [tree, own] = process.argv.slice(1); const taken = [];
 for (let n = 1; n <= 4; n += 1) {
   writeFile(tree + '/' + own, own + ' ' + n);
-  const snapshot = sequencedSnapshot(tree);
-  taken.push({ ...keepListing(tree, snapshot), own: snapshot.files[own].hash });
+  withSequenceLock(tree, () => {
+    const snapshot = nextSnapshot(tree);
+    taken.push({ ...keepListing(tree, snapshot), own: snapshot.files[own].hash });
+  });
 }
 process.stdout.write(JSON.stringify(taken));`;
   const run = (own) => new Promise((resolve, reject) => {

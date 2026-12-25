@@ -37,6 +37,10 @@ function fixture(t) {
 function begin(f, id, editable) {
   return require('./run-dispatch.cjs').recordDispatch(f.tree, { intent: 'alpha', item: id, dispatch_id: id, editable });
 }
+/** A snapshot of `tree` as a dispatch takes it, under the lock it waits for as `options` say. */
+function sequenced(tree, options) {
+  return require('./run-snapshot.cjs').withSequenceLock(tree, () => require('./run-listings.cjs').nextSnapshot(tree), options);
+}
 function accept(f, id, changed_paths) {
   return require('./run-dispatch.cjs').acceptDispatch(f.tree, { dispatch_id: id, changed_paths });
 }
@@ -205,18 +209,18 @@ test('a dispatch snapshot waits while another of the same tree holds the sequenc
   };
   hold();
   let polls = 0;
-  const snapshot = proof.sequencedSnapshot(f.tree, { sleep: () => { polls += 1; if (polls === 3) fs.rmSync(lock); } });
+  const snapshot = sequenced(f.tree, { sleep: () => { polls += 1; if (polls === 3) fs.rmSync(lock); } });
   assert.equal(polls, 3);
   assert.equal(snapshot.seq, 1);
   const gone = require('node:child_process').spawnSync(process.execPath, ['-e', '']).pid;
   writeFile(lock, JSON.stringify({ pid: gone, start: null, since: 'a moment ago', token: 'gone' }));
-  assert.equal(proof.sequencedSnapshot(f.tree, { wait: 0, sleep: () => {} }).seq, 2);
+  assert.equal(sequenced(f.tree, { wait: 0, sleep: () => {} }).seq, 2);
   if (fs.existsSync('/proc/self/stat')) {
     writeFile(lock, JSON.stringify({ pid: process.pid, start: 'an earlier process', since: 'a moment ago', token: 'reused' }));
-    assert.equal(proof.sequencedSnapshot(f.tree, { wait: 0, sleep: () => {} }).seq, 3);
+    assert.equal(sequenced(f.tree, { wait: 0, sleep: () => {} }).seq, 3);
   }
   hold();
-  assert.throws(() => proof.sequencedSnapshot(f.tree, { wait: 0, sleep: () => {} }),
+  assert.throws(() => sequenced(f.tree, { wait: 0, sleep: () => {} }),
     new RegExp(`sequence lock ${lock.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} is held by pid ${process.pid}[\\s\\S]*run this step again`));
 });
 
@@ -224,14 +228,14 @@ test('a warm snapshot takes an unchanged file from the tree\'s index and reads a
   const f = fixture(t); const proof = require('./run-dispatch.cjs');
   const now = Date.now;
   t.mock.method(Date, 'now', () => now() + 5000);
-  proof.sequencedSnapshot(f.tree);
+  sequenced(f.tree);
   const index = path.join(proof.dispatchDirectory(f.tree), 'index.json');
   const stored = JSON.parse(fs.readFileSync(index, 'utf8'));
   stored['src/a.ts'].hash = 'from the index';
   writeFile(index, JSON.stringify(stored));
-  assert.equal(proof.sequencedSnapshot(f.tree).files['src/a.ts'].hash, 'from the index');
+  assert.equal(sequenced(f.tree).files['src/a.ts'].hash, 'from the index');
   f.write('src/a.ts', 'changed');
-  assert.notEqual(proof.sequencedSnapshot(f.tree).files['src/a.ts'].hash, 'from the index');
+  assert.notEqual(sequenced(f.tree).files['src/a.ts'].hash, 'from the index');
 });
 
 test('a same-size rewrite whose mtime is put back is still read again', (t) => {

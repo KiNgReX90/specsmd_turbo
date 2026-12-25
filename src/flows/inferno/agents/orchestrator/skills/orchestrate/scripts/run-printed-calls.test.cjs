@@ -344,6 +344,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
     carryInCall: [
       [["beta", "/w"], `run.cjs carry beta --in <file> --digest <sha256> --tree /w --config ${CODEX}`],
       [["beta", "<tree>", "d1"], `run.cjs carry beta --in <file> --digest d1 --tree <tree> --config ${CODEX}`],
+      [["beta", "/w", "d1", "/x/a carry.json"], `run.cjs carry beta --in '/x/a carry.json' --digest d1 --tree /w --config ${CODEX}`],
     ],
     acceptDispatchCall: [
       [["/w", "d-1", "[]"], `run.cjs accept-dispatch d-1 --changed-paths '[]' --tree /w${tail}`],
@@ -377,6 +378,29 @@ test("each call builder prints its exact line from its own flags, the site's dec
     calls.caller({});
   }
   assert.deepEqual(Object.keys(calls).sort(), ["RUNNER", "RUNNER_PATH", "caller", ...Object.keys(rows)].sort());
+  // The same calls for a tree, a caller's tree and a config whose names hold a space: each stays the one word a shell hands on.
+  const spaced = (text) => text.replaceAll("--tree /w", "--tree '/my w'").replaceAll("--tree /t", "--tree '/my t'")
+    .replaceAll("--tree /other", "--tree '/my other'").replaceAll(`--config ${CODEX}`, "--config '/my config.yaml'");
+  calls.caller({ config: "/my config.yaml", intent: "alpha", tree: "/my t" });
+  try {
+    for (const [name, cases] of Object.entries(rows)) {
+      for (const [args, line] of cases) {
+        assert.equal(calls[name](...args.map((arg) => ({ "/w": "/my w", "/other": "/my other" })[arg] || arg)), spaced(line), name);
+      }
+    }
+  } finally {
+    calls.caller({});
+  }
+});
+
+test("a runner that lies under a path with a space is printed as one word too", () => {
+  const folder = path.join(tempDir("inferno-spaced-"), "my flow");
+  fs.mkdirSync(folder);
+  writeFile(path.join(folder, "run-call.cjs"), fs.readFileSync(path.join(__dirname, "run-call.cjs"), "utf8"));
+  const calls = require(path.join(folder, "run-call.cjs"));
+  assert.equal(calls.gateWaitCall("/w"), `node '${folder}/run.cjs' gate --wait --tree /w`);
+  assert.equal(calls.agentWaitCall(["a1"]), `node '${folder}/run.cjs' wait-agent a1`);
+  fs.rmSync(path.dirname(folder), { recursive: true, force: true });
 });
 
 test("on Codex the block, release and close lines the writer prints run as printed and carry the Codex config", () => {

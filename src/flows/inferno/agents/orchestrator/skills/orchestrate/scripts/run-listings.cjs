@@ -14,7 +14,8 @@
  * and an accept that is refused leaves none. The digest the record signs covers the files and the paths
  * `info/exclude` hides. A listing that is missing, that was changed or that no longer adds up to that
  * digest is refused, never read as an empty tree. A snapshot that holds its files itself, as every one in a
- * record before version 3 does, is read as it stands.
+ * record before version 3 does, is read as it stands. One a carry brought in holds each path git has as a checkout
+ * of this machine has it, whatever machine took the snapshot (run-carry-files.cjs).
  */
 
 const fs = require('fs');
@@ -22,7 +23,7 @@ const path = require('path');
 
 const { RunError } = require('./run-error.cjs');
 const { atomicWrite } = require('./state-store.cjs');
-const { captureSnapshot, checkSnapshot, digestOf, dispatchDirectory, readJson, withSequenceLock } = require('./run-snapshot.cjs');
+const { captureSnapshot, checkSnapshot, digestOf, dispatchDirectory, readJson } = require('./run-snapshot.cjs');
 const { broken, signedCopy, signedHere } = require('./run-dispatch-sign.cjs');
 
 /** How many snapshots share one whole listing. */
@@ -127,13 +128,14 @@ function numberPast(tree, seq) {
   if (lastNumber(tree) < seq) atomicWrite(counterOf(tree), `${seq}\n`);
 }
 
-/** A snapshot for a record to name, whole: the tree's next sequence number, taken with the snapshot under the lock. */
-function sequencedSnapshot(tree, options = {}) {
-  return withSequenceLock(tree, () => {
-    const seq = lastNumber(tree) + 1;
-    atomicWrite(counterOf(tree), `${seq}\n`);
-    return { ...captureSnapshot(tree), seq };
-  }, options);
+/**
+ * A snapshot for a record to name, whole, under the tree's next sequence number. The caller holds the sequence lock until that
+ * record is saved: a carry (run-carry.cjs) that ran in between would take the number for one no record names, and write over it.
+ */
+function nextSnapshot(tree) {
+  const seq = lastNumber(tree) + 1;
+  atomicWrite(counterOf(tree), `${seq}\n`);
+  return { ...captureSnapshot(tree), seq };
 }
 
 /** The whole listing of a snapshot as a record holds it, checked against the digest that record signed. */
@@ -146,4 +148,4 @@ function listed(tree, snapshot) {
   return read;
 }
 
-module.exports = { keepListing, listed, numberPast, sequencedSnapshot };
+module.exports = { keepListing, listed, nextSnapshot, numberPast };

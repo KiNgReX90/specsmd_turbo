@@ -222,9 +222,19 @@ function heldAt(tree, commit, file, named) {
   return holds(tree, [mode, id], file, named);
 }
 
+/** How a line ends that a clone without the whole history may owe to the commits it lacks, a fold's own parents among them. Nothing in any other. */
+const shallowEnd = (tree) => (lib.git(tree, ['rev-parse', '--is-shallow-repository'], { tolerate: true }) === 'true'
+  ? '. This clone is shallow and lacks the commits before its edge, which a fold is read from: run git fetch --unshallow, then this step again' : '');
+
 /** Each path `to` changed since `from`, with what git holds there on both sides as `[mode, id]`. */
 function changesOf(tree, from, to) {
-  const fields = lib.git(tree, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', from, to]).split('\0');
+  let fields;
+  try {
+    fields = lib.git(tree, ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', from, to]).split('\0');
+  } catch (error) {
+    const end = shallowEnd(tree);
+    throw end ? new lib.RunError(`${error.message.replace(/\.$/, '')}${end}`, 'GIT') : error;
+  }
   const changes = new Map();
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const [was, is, wasId, isId] = fields[index].slice(1).split(' ');
@@ -328,4 +338,5 @@ module.exports = {
   decidedByHand,
   handFolds, ownPart,
   resolvedIn,
+  shallowEnd,
 };

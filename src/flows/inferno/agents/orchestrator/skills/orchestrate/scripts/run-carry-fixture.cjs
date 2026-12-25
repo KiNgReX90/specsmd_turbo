@@ -42,20 +42,21 @@ const first = (t, items) => {
   return carrying({ ...f, dir: path.dirname(f.root) });
 };
 
-/** A second machine: a clone of the run branch of `from`, made with the git `settings`, and the calls a session makes there. */
-function second(t, from, settings = []) {
+/** A second machine: a clone of the run branch of `from` in the folder `name`, made with the git `settings`, and the calls a session makes there. */
+function second(t, from, settings = [], name = 'repo') {
   const dir = fs.realpathSync(tempDir('inferno-carry-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const [root, cache] = ['repo', 'cache'].map((name) => path.join(dir, name));
+  const [root, cache] = [name, 'cache'].map((folder) => path.join(dir, folder));
   // --no-local copies what the branches reach alone, as a clone from another machine does.
   execFileSync('git', ['clone', '-q', '--no-local', ...settings.flatMap((entry) => ['-c', entry]), '-b', 'intent', from.root, root], { stdio: ['ignore', 'pipe', 'pipe'] });
   git(root, 'config', 'user.name', 'Fixture');
   git(root, 'config', 'user.email', 'fixture@example.test');
-  const call = (...args) => {
+  const ran = (...args) => {
     measuredBefore(args, root, cache);
-    const result = spawnSync(process.execPath, [RUN, ...args, '--json'], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: cache },
-    });
+    return spawnSync(process.execPath, [RUN, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: cache } });
+  };
+  const call = (...args) => {
+    const result = ran(...args, '--json');
     let data = null;
     try { data = JSON.parse(result.stdout); } catch (error) { data = null; }
     return { code: result.status, data, out: result.stdout + result.stderr };
@@ -67,6 +68,11 @@ function second(t, from, settings = []) {
   };
   return carrying({
     dir, root, cache, call,
+    /** A call on this tree with the lines a person reads. */
+    told: (...args) => {
+      const result = ran(...args, '--tree', root);
+      return { code: result.status, out: result.stdout + result.stderr };
+    },
     git: (...args) => git(root, ...args),
     write: (file, value) => write(root, file, value),
     start: (...selector) => passed('dispatch-log', 'alpha', ...selector, '--tier', 'strong', '--agent', 'builder').dispatch_id,
@@ -103,4 +109,22 @@ function stateOf(m) {
   return { files, seqs: Object.keys(files).map((file) => /listings\/(\d+)\.json$/.exec(file)).filter(Boolean).map(([, seq]) => Number(seq)) };
 }
 
-module.exports = { cacheOf, carriedOut, first, folderOf, on, second, stateOf };
+/** Land `files` in the tree of `m` as integrate does, in a commit that names `item`. */
+function landItem(m, item, ...files) {
+  m.git('add', ...files);
+  m.git('commit', '-qm', 'an item landed', '-m', `Item: ${item}`);
+}
+
+/** Item `item` dispatched in the tree of `m`, each of `files` written with its bytes, accepted and landed. Returns the dispatch id. */
+function builtItem(m, item, files) {
+  const id = m.start('--item', item);
+  for (const [file, body] of Object.entries(files)) m.write(file, body);
+  m.accepted(id, Object.keys(files));
+  landItem(m, item, ...Object.keys(files));
+  return id;
+}
+
+module.exports = {
+  builtItem,
+  cacheOf, carriedOut, first, folderOf, landItem, on, second, stateOf,
+};
