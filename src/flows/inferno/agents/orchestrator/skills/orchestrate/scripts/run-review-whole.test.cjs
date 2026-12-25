@@ -56,7 +56,8 @@ test("the first review of an item with twenty criteria and six rule files prints
   assert.ok(lines.length > 30, "the answer is longer than a plain one may be");
   const after = lines.slice(lines.indexOf(lens.at(-1)) + 1);
   assert.match(after[0], /^send both dispatches in one message/);
-  assert.match(after[1], /^then run\.cjs review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --detach /);
+  assert.match(after[1], /^record only once \S+ \S+run\.cjs integrate --wait /);
+  assert.match(after[2], /^then run\.cjs review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --detach /);
 });
 
 test("the record prints a lens it still waits for whole, called in the foreground and through --detach and --wait", () => {
