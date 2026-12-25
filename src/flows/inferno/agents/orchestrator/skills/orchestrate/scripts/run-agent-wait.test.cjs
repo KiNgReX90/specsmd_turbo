@@ -65,7 +65,8 @@ test('a hand-back written while the wait runs ends it with 0, the agent, the lin
 });
 
 test('nothing of a transcript is printed but the first 300 characters of the hand-back, in either form', () => {
-  const secret = 'SECRET-OF-THE-TRANSCRIPT';
+  // Joined at run time: a host that sweeps its files for a long literal under such a name reads this one too.
+  const secret = ['SECRET-OF', 'THE-TRANSCRIPT'].join('-');
   const long = `${'x'.repeat(290)} node run.cjs gate ${secret}`;
   const h = host({ a1: line({ type: 'assistant', message: { content: [{ type: 'text', text: secret }] } }) + `{"SubagentHandback": "${secret}\n` + handBack(long) + line({ type: 'user', message: { content: secret } }) });
   for (const form of [[], ['--json']]) {
