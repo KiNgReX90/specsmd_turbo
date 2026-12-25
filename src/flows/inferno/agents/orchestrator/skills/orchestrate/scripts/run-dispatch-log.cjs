@@ -18,6 +18,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { ofRepo, repoMark } = require('./run-state-dir.cjs');
+const { atomicWrite } = require('./state-store.cjs');
 
 /** The first field that is named, not placed. */
 const NAMED = 7;
@@ -57,4 +58,28 @@ function readLines(tree, intent) {
   return fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => line.split('\t')).filter(ours(tree));
 }
 
-module.exports = { appendLines, logFile, ours, readLines };
+/** A line without its mark, which is a hash of a path of this machine. */
+const unmarked = (fields) => fields.filter((field, at) => at < NAMED || !field.startsWith(MARK)).join('\t');
+
+/** This repository's lines of the log as another machine takes them (run-carry.cjs). */
+const bareLines = (tree, intent) => readLines(tree, intent).map(unmarked);
+
+/**
+ * Take in the lines `bare` of another machine's log of the same intent, each with this repository's mark, and leave out
+ * those this log holds already. Returns how many came in. The lines stand in the order of the time each starts with. A
+ * line that ends before the dispatch id takes no mark: its reader would take the mark for the id.
+ */
+function mergeLines(tree, intent, bare) {
+  const log = logFile(tree, intent);
+  const known = new Set(bareLines(tree, intent));
+  const mark = `${MARK}${repoMark(tree)}`;
+  const missing = bare.filter((line) => !known.has(line)).map((line) => (line.split('\t').length < NAMED ? line : `${line}\t${mark}`));
+  if (missing.length === 0) return 0;
+  const held = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
+  const time = (line) => line.split('\t')[0];
+  const lines = [...held, ...missing].sort((one, other) => (time(one) < time(other) ? -1 : Number(time(one) > time(other))));
+  atomicWrite(log, `${lines.join('\n')}\n`);
+  return missing.length;
+}
+
+module.exports = { appendLines, bareLines, logFile, mergeLines, ours, readLines };

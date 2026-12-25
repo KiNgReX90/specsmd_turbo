@@ -28,6 +28,7 @@ const STEPS = [
   'select', 'intents', 'claim', 'unclaim', 'worktree', 'frontier', 'probes', 'verify-item', 'review', 'scan', 'mutate', 'integrate',
   'doubles', 'real-app', 'gate', 'green', 'smoke', 'windows', 'slot', 'ship', 'teardown', 'register-process', 'dispatch-log', 'accept-dispatch', 'tools', ...WRITER,
   'wait-agent',
+  'carry',
 ];
 /** A script file name, or a constant run-call.cjs exports that holds one. */
 const SCRIPT = /\b(?:run|state-transition)\.cjs\b|\b(?:RUNNER|RUNNER_PATH|WRITER_SCRIPT)\b/;

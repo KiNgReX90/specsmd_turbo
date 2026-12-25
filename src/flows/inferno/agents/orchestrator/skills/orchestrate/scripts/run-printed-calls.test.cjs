@@ -340,6 +340,11 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "d-1", "src/a.ts"], `run.cjs grant d-1 --path src/a.ts --tree /w${tail}`],
       [["/w", "d-1", "src/it's $a.ts"], `run.cjs grant d-1 --path 'src/it'\\''s $a.ts' --tree /w${tail}`],
     ],
+    carryOutCall: [[["beta"], `run.cjs carry beta --out <file> --tree <its tree> --config ${CODEX}`]],
+    carryInCall: [
+      [["beta", "/w"], `run.cjs carry beta --in <file> --digest <sha256> --tree /w --config ${CODEX}`],
+      [["beta", "<tree>", "d1"], `run.cjs carry beta --in <file> --digest d1 --tree <tree> --config ${CODEX}`],
+    ],
     acceptDispatchCall: [
       [["/w", "d-1", "[]"], `run.cjs accept-dispatch d-1 --changed-paths '[]' --tree /w${tail}`],
       [["/w", "d-1"], `run.cjs accept-dispatch d-1 --changed-paths '<changed_files as JSON>' --tree /w${tail}`],
