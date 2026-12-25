@@ -61,6 +61,8 @@ test("scan writes four briefs, each with the range, one question and its result 
     assert.match(brief, new RegExp(`result ${line[1].replace(/\.md$/, ".yaml").replace(/[.]/g, "\\.")}`));
   }
   assert.match(result.out, /run\.cjs scan --collect/);
+  const handled = /^dispatch .+\n {2}describe intent alpha scanner$/gm;
+  assert.equal(result.out.match(handled).length, 4, "each spawn has its handle under its dispatch line");
 });
 
 test("on Codex the scan prints three dispatch lines to spawn together, then the fourth", () => {
@@ -187,6 +189,7 @@ test("the plan-time cross-check reads the plan alone and hands every finding bac
   assert.match(result.out, /spawn this one/);
   const line = /dispatch specsmd-inferno-scanner scan cross-check brief (\S+)/.exec(result.out);
   assert.ok(line, result.out);
+  assert.match(result.out, /^ {2}describe intent alpha scanner$/m);
   assert.doesNotMatch(result.out, /scan (wiring|contract) /);
   const brief = fs.readFileSync(line[1], "utf8");
   assert.match(brief, /plan \.specs-inferno\/intents\/alpha/);

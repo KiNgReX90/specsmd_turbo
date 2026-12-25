@@ -38,6 +38,7 @@ const { TransitionError } = require('./state-transition.cjs');
 const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const busy = require('./run-busy.cjs');
 const { mutantsDue } = require('./run-review-due.cjs');
+const { greenNow } = require('./run-green.cjs');
 const { closeLeft } = require('./run-check-session.cjs');
 const { waitTurn } = require('./run-record-turn.cjs');
 
@@ -92,8 +93,8 @@ async function inTurn(tree, options) {
   try {
     waitTurn(tree);
     busy.refuseRacing(tree);
-    const { exit, payload, out } = await foreground(options);
-    return { exit, payload, out };
+    const { exit, payload, out, whole } = await foreground(options);
+    return { exit, payload, out, whole };
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof TransitionError)) throw error;
     return { refused: { code: error.code, message: error.message, exit: error.exit || 2 } };
@@ -123,7 +124,7 @@ async function asJob(options) {
 function ended(tree, job) {
   const record = jobs.readJson(job.result);
   if (record && record.refused) throw new RunError(record.refused.message, record.refused.code, record.refused.exit);
-  if (record) return { exit: record.exit, payload: record.payload, out: record.out };
+  if (record) return { exit: record.exit, payload: record.payload, out: record.out, whole: record.whole };
   // A job killed outright left its mutant and its session to the next step that reads the tree: this is that step.
   const restored = recoverInterrupted(tree);
   return {
@@ -163,6 +164,8 @@ function wait(options) {
 
 /** `run.cjs review`: misuse refused first, then the job's own run, the wait, the start, or the call as it always ran. */
 function reviewCall(options) {
+  // A reviewer's read, which runs beside a live record: answered before anything puts a mutant back or notes a print (run-green.cjs).
+  if (options.green) return greenNow(options);
   if (options.detach && options.wait) throw new RunError('review takes --detach or --wait, not both', 'BAD_ARGS', 1);
   if (options.wait && (options.reviewer || options.quality_reviewer || options.rerun)) {
     throw new RunError('review takes --wait without --reviewer, --quality-reviewer or --rerun: it waits on the record --detach started', 'BAD_ARGS', 1);

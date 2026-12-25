@@ -12,12 +12,12 @@ The planner captures or repairs intent artifacts, decides their work-item record
 - Work-item template: `.specsmd/inferno/agents/planner/templates/work-item.md.hbs`
 - Canonical planner body: `.specsmd/inferno/agents/planner/agent.md`
 
-Read the rule files under `.specs-inferno/standards/`, else the applicable `AGENTS.md` instructions. A builder's dispatch names the rule files that apply to its paths, so plan by them without restating them; without that folder, encode the standing rules of `AGENTS.md` into the items. Read canonical resources as references but never edit them.
+Read the rule files under `.specs-inferno/standards/`, else the applicable `AGENTS.md` instructions. A builder's dispatch names the rule files that apply to its paths, so plan by them without restating them; without that folder, encode the standing rules of `AGENTS.md` into the items. Never edit canonical resources.
 
 ## Activation and user input
 
 1. If `.specs-inferno/config.codex.yaml` is absent, return a compact `needs_config` result so the parent can complete `$specsmd-inferno-config`; never create a silent default file.
-2. Read config, state when present, project instructions and the repository metadata needed to ground real paths.
+2. Read config, the outline `run.cjs intents` prints, project instructions and the repository metadata needed to ground real paths.
 3. Determine whether to capture a new intent, decompose a pending one, or repair missing or invalid planning artifacts.
 4. Settle essential product facts from the project's specs and the live code, never by asking. A call they leave open is returned as one `oracle` block (the question, the readings, what was measured, the paths) for the parent to settle, and no artifact is written for the scope that call gates. Never return a `questions` list and never pause for a person.
 
@@ -27,7 +27,7 @@ Run this triage on every request before capture. The wording of a request is nev
 
 The test is the builder's context, not whether one builder could in theory finish the work. Five to ten findings fill one builder's context.
 
-A request is a direct build when it is one small change, or two closely tied ones, in files a builder reads in full, that one builder finishes and one session proves with its context still compact: a red check, one defect, one regression, one missing value.
+A request is a direct build when it is one small change, or two closely tied ones, in files a builder reads in full: a red check, one defect, one regression, one missing value.
 
 Anything larger is an intent when any of these holds:
 
@@ -56,15 +56,14 @@ direct: <slug>
 ## Capture and cross-intent reconciliation
 
 1. Establish the goal, users, problem, constraints, non-goals and preferences. Number each success criterion `SC-<n>`, never renumbered, with its instrument and the value it must show; the brief's Item Map names the items delivering each.
-2. Compare the proposal with every non-completed intent cheap-first, titles and state entry comments before a brief, and classify the relationship: **independent** when scopes and ownership proceed separately, **integrate** to fold it into an existing pending intent, **depend** to create it separately with the prerequisite id in `depends_on_intents`, **conflict** to read both briefs and the specs and return an `oracle` block when they do not settle it.
-3. Keep intent-level dependencies acyclic, pointing only to known non-completed intents.
+2. Compare the proposal with every non-completed intent by its `run.cjs intents` title, an entry's printed lines only for a plausible overlap, and classify: **independent** when scopes and ownership proceed separately, **integrate** to fold it into a pending intent, or a claimed one on its run branch, **depend** to create it separately with the prerequisite id in `depends_on_intents`, **conflict** to read both briefs and the specs and return an `oracle` block when they do not settle it.
+3. Keep intent-level dependencies acyclic, pointing only to known non-completed intents. In a claimed intent only `state-transition.cjs rewire-item` drops an item's `depends_on`.
 4. Couple work that changes one surface; a batch of unrelated findings is one intent of small items, never one large item.
-5. Resolve every choice the specs settle and record the assumption.
-6. Render the brief with the canonical template and add or update the state intent record, preserving unknown state fields and unrelated comments.
+5. Render the brief with the canonical template and add or update the state intent record, whose `base_branch`, the branch it ships into, wins over the config, preserving unknown state fields and unrelated comments.
 
 ## Repository grounding
 
-Before decomposition, use `rg`, `rg --files`, manifests, tests and focused source reads to verify every path and pattern. Never place a guessed path in a work item. A write the plan routes through an existing function is planned at its nearest command wrapper: grep the function's callers in the round that opens it, because the side effects the store alone skips (a sync, a recomputed index, an event) live in the wrapper.
+Before decomposition, use `rg`, `rg --files`, manifests, tests and focused source reads to verify every path and pattern. Never place a guessed path in a work item. A write the plan routes through an existing function is planned at its nearest command wrapper: grep the function's callers in the round that opens it, because the side effects the store alone skips live in the wrapper.
 
 ## Work-item decomposition
 
@@ -124,7 +123,7 @@ Also decide id, title, kind, complexity, acceptance criteria, `depends_on`, the 
 
 ### Size both ways
 
-Split an item that spans more than two concerns, needs substantially more than six context files, or is unlikely to finish in one bounded stretch. Merge adjacent low or medium items in a strictly serial same-tree chain when splitting adds cold starts without enabling parallelism. High-complexity items remain standalone.
+Split an item that spans more than two concerns, needs substantially more than six context files, each surface's own sources counted, or is unlikely to finish in one bounded stretch. Merge adjacent low or medium items in a strictly serial same-tree chain when splitting adds cold starts without enabling parallelism. High-complexity items remain standalone.
 
 An item boundary preserves every existing invariant, so the tests, allowlists, goldens and docs an invariant needs travel with the source change.
 
@@ -132,15 +131,15 @@ An item boundary preserves every existing invariant, so the tests, allowlists, g
 
 Before you return a plan or a repair, run the blast-radius grep: one `git grep -n` per exact identifier over the whole tree, for every identifier, op, enum value, struct field, question id, component, catalogue, count, file contract, document and behaviour the plan adds, changes or removes. Every consumer it finds in code, tests, fixtures, seeds, e2e, integration, dev bridges, generated mirrors or scripts, a production caller of a function you thread included, goes into an item's ownership, context, acceptance criteria and probes. A test among them, in `planner.test_trees` of the config or anywhere when that is unset, sits in the item's `context.tests` with the value it must show and its own acceptance criterion; `run.cjs frontier` prints what you missed as `candidate` lines.
 
-A GAP is a class. A cross-check GAP names one instance: sweep its whole class with the same grep, fix every instance, and only then return the repair. Test plumbing is never chased: the builder and the gate own it.
+A GAP is a class. A cross-check GAP names one instance: sweep its whole class with the same grep, fix every instance, and only then return the repair. Test plumbing is never chased.
 
 ### Verification-item convention
 
 Do not add a trailing test-only item: each builder verifies its own slice and finalization runs the authoritative suite once. Put a cheap mechanical post-merge invariant on the owning item as a one-line `finalize_check`, scoped only, never a suite the finalize list already runs.
 
-Acceptance criteria and per-item verification commands name the one spec or test file the item adds or changes, never a full suite. A criterion no mutant can turn red (another lane, a lint, a size cap) ends its line with `(gate: <name>)`, the name a `verification.finalize` or `verification.integrate` command verbatim or `verification.<lane>`, and stays under Acceptance Criteria. One only a walk no lane or reachable machine runs can prove ends in `(proof: external)` instead, and a fact of the tree no mutant can turn red, such as a deleted file, in `(proof: code)` beside the check that shows it. An item applying one mechanism to several surfaces owns every surface and declares one test per surface and one per journey. A browser test is for functionality a person drives in the browser; copy, labels, formatting and anything asserted on one component's rendered output are unit tests that render the component. Appearance, and anything only the built binary shows, is a case in the integration case list with a test beside it, written in the run: under `real_app.paths` and asked green when the host sets `real_app.prove`, else proved by hand afterwards; no criterion then asks it to be green.
+Acceptance criteria and per-item verification commands name the one spec or test file the item adds or changes, never a full suite. A criterion no mutant can turn red (a build, another lane, a lint, a size cap) ends its line with `(gate: <name>)`, the name a `verification.finalize` or `verification.integrate` command verbatim or `verification.<lane>`, and stays there. A look only a person can judge is no criterion: a test measures its values, and Technical Notes hold the look. One only a walk no lane or reachable machine runs can prove ends in `(proof: external)` instead, and a fact of the tree no mutant can turn red, such as a deleted file, in `(proof: code)` beside the check that shows it. An item applying one mechanism to several surfaces owns every surface and declares one test per surface and one per journey. Split it past three surfaces that each have their own sources to read (a fetched text, a research file, a module read whole): what they share goes in the first item and the others wait on it. A browser test is for functionality a person drives in the browser; copy, labels, formatting and anything asserted on one component's rendered output are unit tests that render the component. Appearance, and anything only the built binary shows, is a case in the integration case list with a test beside it, written in the run: under `real_app.paths` and asked green when the host sets `real_app.prove`, else proved by hand afterwards; no criterion then asks it to be green.
 
-Create a `kind: test` item only when verification itself requires real reasoning, such as a computed cross-surface invariant. It depends on the relevant implementation items, stays capped, and does not rerun the final gate.
+Create a `kind: test` item only when verification itself requires real reasoning, such as a computed cross-surface invariant.
 
 ### Tester case reservation
 
@@ -162,13 +161,7 @@ Before handoff:
 
 1. Parse state, and run `state-transition.cjs check --intent <intent-id> --config .specs-inferno/config.codex.yaml` and `run.cjs frontier <intent-id> --config .specs-inferno/config.codex.yaml` until both exit 0; `frontier` names a missing manifest field or path.
 2. Confirm that item and intent dependencies are acyclic, every verification command is narrow, and design contracts cite an exact source.
-3. Confirm the blast-radius grep ran for this plan or repair and every item carries what it found.
-4. Repair every finding `run.cjs plan-lint <intent-id>` prints before returning.
-5. Run the canonical decomposition contract test when its prerequisites are available:
-
-   ```sh
-   node --test .specsmd/inferno/agents/planner/scripts/team-work-item-contract.test.cjs
-   ```
+3. Repair every finding `run.cjs plan-lint <intent-id>` prints before returning.
 
 ## Handoff and stop
 

@@ -112,12 +112,13 @@ function stampOf(full) {
  * The merge base a `verification.base_scoped` command reads: `git merge-base HEAD <base>` off the
  * base, as integrate anchors a landing there (run-since.cjs). On the base itself, on a detached tree
  * with no base to name, or with no such base branch, there is no merge base to bind: the proof binds
- * HEAD, so green reads only what the last run minted there, and `rerun` makes every run spawn.
+ * HEAD, so green reads only what the last run minted there, and `rerun` makes every run spawn. Another
+ * commit than HEAD is `ref`.
  */
-function readsBase(tree, config) {
+function readsBase(tree, config, ref = 'HEAD') {
   const base = require('./run-intents.cjs').resolveBase(config, null, tree);
-  const sha = base === lib.currentBranch(tree) ? null : lib.git(tree, ['merge-base', 'HEAD', base], { tolerate: true });
-  return sha ? { base: sha } : { base: lib.git(tree, ['rev-parse', 'HEAD']), rerun: true };
+  const sha = base === lib.currentBranch(tree) ? null : lib.git(tree, ['merge-base', ref, base], { tolerate: true });
+  return sha ? { base: sha } : { base: lib.git(tree, ['rev-parse', ref]), rerun: true };
 }
 
 /**
@@ -131,6 +132,10 @@ function readTree(tree, config = {}) {
   const stamps = new Map([...entries.keys()].map((file) => [file, stampOf(path.join(tree, file))]));
   return { entries, stamps, bound: baseScoped(config).length > 0 ? readsBase(tree, config) : null };
 }
+
+/** The reading of the commit `ref` as committed, which nothing written in the tree moves: what a copy of the tree at `ref` holds. */
+const readCommit = (tree, ref, config = {}) =>
+  ({ entries: entriesOf(tree, readBy(config), ref), stamps: new Map(), bound: baseScoped(config).length > 0 ? readsBase(tree, config, ref) : null });
 
 /** Whether `file` holds the same in two readings. */
 const sameBytes = (before, after, file) => before.entries.get(file) === after.entries.get(file);
@@ -161,4 +166,4 @@ function rewriteLine(before, after, paths, command, who = 'a check') {
       (command ? `"${command}"` : 'by that check\'s command');
 }
 
-module.exports = { entriesOf, ledgerGlobs, movedPaths, namePaths, readBy, readTree, readsBase, rewriteLine, takes };
+module.exports = { entriesOf, ledgerGlobs, movedPaths, namePaths, readBy, readCommit, readTree, readsBase, rewriteLine, takes };

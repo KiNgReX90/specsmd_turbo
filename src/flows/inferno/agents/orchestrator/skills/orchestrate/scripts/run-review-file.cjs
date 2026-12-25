@@ -448,4 +448,5 @@ module.exports = {
   verdictParts, weightOf, withSays, withoutRunnerKeys,
   READ_KEY,
   isCarried,
+  listOf,
 };

@@ -11,6 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { fixture, printedCalls } = require('./run-attribution-fixture.cjs');
+const { measured } = require('./run-measured-fixture.cjs');
 
 const SHARING = { a: ['shared.cjs', 'a.cjs'], b: ['shared.cjs', 'b.cjs'] };
 const SELECTOR = ['--tier', 'strong', '--agent', 'builder'];
@@ -110,6 +111,8 @@ function cacheFiles(f) {
 test('a refused dispatch-log leaves the cache as it found it: no record, no log line, no baseline', (t) => {
   const f = fixture(t, SHARING);
   f.start('--item', 'a');
+  // What the door asks for first leaves its receipts, so they stand before the refusal.
+  measured(f.root, 'alpha', ['b'], f.cache);
   const before = cacheFiles(f);
   assert.equal(log(f, '--item', 'b').code, 2);
   assert.deepEqual(cacheFiles(f), before);

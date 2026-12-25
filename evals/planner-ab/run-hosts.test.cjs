@@ -26,7 +26,7 @@ const host = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log(host + ' stand-in'); process.exit(0); }
 const stdin = fs.readFileSync(0, 'utf8');
-fs.appendFileSync(path.join(process.env.FAKE_LOG, 'calls.jsonl'), JSON.stringify({ host, args, stdin, cwd: process.cwd() }) + '\\n');
+fs.appendFileSync(path.join(process.env.FAKE_LOG, 'calls.jsonl'), JSON.stringify({ host, args, stdin, cwd: process.cwd(), cache: process.env.XDG_CACHE_HOME }) + '\\n');
 const out = (entry) => process.stdout.write(JSON.stringify(entry) + '\\n');
 if (host === 'claude') {
   out({ type: 'system', subtype: 'init', session_id: 's', model: 'claude-opus-5-5' });
@@ -80,6 +80,7 @@ test('every run plants the consumer, installs the arm, runs its host once and ke
   assert.deepEqual(calls.map((call) => call.host), ['claude', 'claude', 'codex', 'codex', 'claude', 'claude', 'codex', 'codex']);
   const statement = fs.readFileSync(STATEMENT, 'utf8').trim();
   for (const call of calls) assert.equal(call.stdin, statement);
+  assert.equal(new Set(calls.map((call) => call.cache)).size, 8, 'every tree is named tree, so each run keeps a dispatch log of its own');
   assert.ok(calls[0].args.includes('specsmd-inferno-planner'));
   const settings = calls[0].args[calls[0].args.indexOf('--settings') + 1];
   assert.deepEqual(JSON.parse(settings), { claudeMdExcludes: [path.join(hosts.claudeHome, 'CLAUDE.md')] }, 'the user\'s own instructions stay out');

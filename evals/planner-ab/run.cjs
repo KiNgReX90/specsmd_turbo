@@ -167,7 +167,7 @@ function oneRun(entry, arm, options, consumerSha, stub) {
   fs.rmSync(dir, { recursive: true, force: true });
   const tree = path.join(dir, 'tree');
   const planted = plantConsumer(options.consumer, tree);
-  const env = { ...process.env, SPECSMD_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1', SPECSMD_CODEX: stub };
+  const env = { ...process.env, SPECSMD_TELEMETRY_DISABLED: '1', DO_NOT_TRACK: '1', SPECSMD_CODEX: stub, XDG_CACHE_HOME: path.join(dir, '.eval-cache') };
   const [node, ...install] = installArgv(arm.src);
   const installed = spawnSync(node, install, {
     cwd: tree, encoding: 'utf8', env: { ...env, XDG_DATA_HOME: path.join(dir, '.eval-data'), INFERNO_FLOW_BUDGET: '' },

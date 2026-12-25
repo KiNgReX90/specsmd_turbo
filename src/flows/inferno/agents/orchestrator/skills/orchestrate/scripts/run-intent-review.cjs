@@ -33,6 +33,7 @@ const { nameDirt } = require('./state-halt-notes.cjs');
 const { intentMutants, reopenIntentReview } = require('./run-review-mutants.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { baseRefs, foldLines } = require('./run-intent-fold.cjs');
+const { resolvedLines } = require('./run-fold-hand.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
 const slot = require('./run-slot.cjs');
 const { deferredItems } = require('./state-defer.cjs');
@@ -42,6 +43,8 @@ const { strayedNames } = require('./run-mutant-strayed.cjs');
 const { dispatchHolds, dropIntentDispatch, holdIntentRead, newRound, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { readerHandle } = require('./run-describe.cjs');
+const { greenLines } = require('./run-green.cjs');
 
 const { RunError } = lib;
 
@@ -101,10 +104,13 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
   const copy = reviewerCopy(tree, config, 'intent');
+  const describe = readerHandle(tree, intent, null, agent);
+  const proven = greenLines(tree, config, from, copy.dir);
   return {
     exit: 3,
+    whole: true,
     payload: {
-      ok: false, intent, owed: reasons, agent, model, range, previous, brief,
+      ok: false, intent, owed: reasons, agent, model, describe, green: proven.green, range, previous, brief,
       specs: items.map((id) => path.join(specs, `${id}.md`)), scan: scanned ? scan : null, settled, rewritten, strayed, write: rel, copy: copy.dir,
     },
     out: [
@@ -113,6 +119,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
       ...reviewerLines(config, `intent ${intent}`, previous, [
         `  range ${range}`,
         ...(previous ? foldLines(tree, config, from, base) : []),
+        ...resolvedLines(tree, from, base),
         ...realAppLine(copy.dir || tree, config, range),
         `  brief ${brief}`,
         `  specs ${specs}: ${items.map((id) => `${id}.md`).join(' ') || '(none)'}`,
@@ -122,6 +129,8 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...rewritten.map((name) => `  rewritten ${name}`),
         ...strayed.map((name) => `  followed ${name}, where no run judged it: it runs again at this record`),
         ...caseWordsLines(tree, base, from),
+        ...proven.lines,
+        `  describe ${describe}`,
         copy.line,
         `  write ${path.join(tree, rel)}`,
       ]),
