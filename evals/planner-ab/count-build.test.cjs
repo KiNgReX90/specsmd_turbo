@@ -161,6 +161,16 @@ test('the echo is read in its own wording, a call with no echo by the red lines 
   assert.deepEqual(two, [{ items: ['a'], red: false, exit: 0 }, { items: ['b'], red: true, exit: 2 }], 'each call reads its own echo');
 });
 
+test('an integrate called through a shell variable is read as the call it stands for', () => {
+  const set = 'R=$PWD/.specsmd/scripts/run.cjs; T="${PWD}-run"; I=refund-share; cd $T; ';
+  const red = { text: 'FAIL 1s x\nexit 2', isError: false };
+  assert.deepEqual(integrateSteps(`${set}node $R integrate --item $I --tree $T; echo "exit $?"`, red), [{ items: ['refund-share'], red: true, exit: 2 }]);
+  assert.deepEqual(integrateSteps(`${set}node "\${R}" integrate --items a,\${I}; echo "exit $?"`, red), [{ items: ['a', 'refund-share'], red: true, exit: 2 }]);
+  assert.deepEqual(integrateSteps(`${set}node $R frontier refunds; echo "exit $?"`, red), []);
+  assert.deepEqual(integrateSteps('R=run.cjs; for i in a b; do node $R integrate --item $i; done', { text: '', isError: false }), [{ items: [], red: false, exit: 0 }],
+    'the item of a loop is not known here, the step is');
+});
+
 test('an integrate run as a start and its waits is one step, with the verdict of the last wait', () => {
   const [start, wait] = ['node run.cjs integrate --item a --detach', 'node run.cjs integrate --item a --wait'];
   const [begun, still, red] = ['integrate of a started pid 7', 'integrate of a still running pid 7, 9 min so far', '1 of 2 integrate command(s) failed; send every failure'];
