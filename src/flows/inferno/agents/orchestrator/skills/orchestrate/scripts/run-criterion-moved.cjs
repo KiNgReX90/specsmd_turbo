@@ -19,6 +19,7 @@
 const { gateMark } = require('./run-criterion-marks.cjs');
 const { agree, opened, opening, renamed } = require('./run-criterion-says.cjs');
 const { NAMED, criteriaOf, names } = require('./run-mutant-coverage.cjs');
+const { standAt } = require('./run-mutant-line.cjs');
 const { locate } = require('./run-mutant-runs.cjs');
 const { NO_TEST } = require('./run-mutate-verdict.cjs');
 const { isCarried, mutantsOf, samePin } = require('./run-review-file.cjs');
@@ -130,7 +131,7 @@ function retest(tree, rel, doc, carried, elsewhere) {
       .map((one) => ({ one, at: standing(tree, one, elsewhere) })).find(({ at }) => at && sameKeys(['file', 'line'], at, entry));
     if (!now) continue;
     const { one, at } = now;
-    Object.assign(one, { file: at.file, line: at.line, was: one.was || one.test, test: entry.test, check: entry.check });
+    Object.assign(standAt(one, at), { was: one.was || one.test, test: entry.test, check: entry.check });
     // A survivor reads caught no, so it is due as it stands; any other loses its verdict and is due without one.
     if (one.caught !== 'no') ['caught', 'why'].forEach((key) => delete one[key]);
   }

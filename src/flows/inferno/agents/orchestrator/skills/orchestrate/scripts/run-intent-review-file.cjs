@@ -20,6 +20,7 @@ const {
   READ_KEY,
 } = require('./run-review-file.cjs');
 const { gapRefusal, mutantGaps } = require('./run-mutant-coverage.cjs');
+const { onTheirLines } = require('./run-mutant-strayed.cjs');
 const { SAME_INTENT, deltaProblem } = require('./run-review-delta.cjs');
 const { answered, deferredOf, withdrawnOf } = require('./run-review-aside.cjs');
 const { briefMarks, criterionId } = require('./run-after-ship.cjs');
@@ -127,8 +128,9 @@ function parseIntentReview(tree, rel, { recorded, items, scanIds, proofs = [], c
   const withdrawn = withdrawnOf(rel, doc);
   const deferred = deferredOf(tree, rel, doc);
   const intent = path.basename(path.dirname(rel));
+  const counted = () => (proofs.length > 0 ? onTheirLines(tree, intent, items, mutants) : mutants);
   const gaps = doc.verdict === 'clean'
-    ? mutantGaps(answered(proofs, deferred, withdrawn), mutants, pins, held(tree, intent, config, proofs, criteria)) : [];
+    ? mutantGaps(answered(proofs, deferred, withdrawn), counted(), pins, held(tree, intent, config, proofs, criteria)) : [];
   if (gaps.length > 0) throw bad(rel, gapRefusal(gaps));
   return {
     verdict: doc.verdict, criteria, findings, mutants, survivors, pins, scanner, withdrawn, deferred,

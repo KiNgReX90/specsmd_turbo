@@ -39,14 +39,15 @@ const SEVERITY_FIX = 'blocker when the change breaks a criterion or other behavi
 /**
  * A mutant as a reviewer proposes it: the criterion it breaks, a line of a file, the text on that
  * line and its broken version, and the test that should notice. The runner adds `caught` (yes, no,
- * or none when the run read no verdict, with `why`) when it runs it; an entry without `caught`
- * never ran and is owed to the intent review. `check: true` marks a test that is a plain check
- * (run-mutate-check.cjs), and travels with the entry. A file the released flow recorded holds
- * `{criterion, test, caught}`, a mutant its reviewer ran itself, and still reads.
+ * or none when the run read no verdict, with `why`) when it runs it, and `at`, the commit it read
+ * the line at (run-mutant-line.cjs); an entry without `caught` never ran and is owed to the intent
+ * review. `check: true` marks a test that is a plain check (run-mutate-check.cjs), and travels with
+ * the entry. A file the released flow recorded holds `{criterion, test, caught}`, a mutant its
+ * reviewer ran itself, and still reads.
  */
 const MUTANT_KEYS = ['criterion', 'file', 'line', 'find', 'replace', 'test'];
 const TARGET_KEYS = ['file', 'line', 'find', 'replace'];
-const RUNNER_KEYS = ['caught', 'why', 'was'];
+const RUNNER_KEYS = ['caught', 'why', 'was', 'at'];
 const CAUGHT = ['yes', 'no', 'none'];
 
 const PROPOSE = `propose {${MUTANT_KEYS.join(', ')}}; the runner runs it and writes caught`;
