@@ -222,14 +222,27 @@ test('verify-item --wait says it when a file of its item moved since, and not ov
   f.land('b.cjs');
   assert.equal(wait().out, first.out);
 
-  // A sibling's commit in a file of the item: what was checked is not what HEAD holds, whoever changed it.
-  f.write('a.cjs', 'module.exports = 4;\n');
-  f.git('commit', '-qam', 'a peer\n\nItem: b');
-  assert.match(wait().out, opens(read, f.git('rev-parse', 'HEAD'), `run\\.cjs verify-item a --detach --tree ${quoted(f.root)}`));
-
   f.write('a.cjs', 'module.exports = 3;\n');
   f.land('a.cjs');
   const older = wait();
   assert.equal(older.code, 0, older.out);
   assert.match(older.out, opens(read, f.git('rev-parse', 'HEAD'), `run\\.cjs verify-item a --detach --tree ${quoted(f.root)}`));
+});
+
+test('verify-item --wait says it too when a sibling\'s commit changed a file of its item, since it lands nothing', (t) => {
+  const f = attribution.fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  const wait = () => f.human('verify-item', 'a', '--wait', '--minutes', '2', '--tree', f.root);
+  const dispatch = f.start('--item', 'a');
+  f.write('a.cjs', 'module.exports = 2;\n');
+  f.accepted(dispatch, ['a.cjs']);
+  f.land('a.cjs');
+  const read = f.git('rev-parse', 'HEAD');
+  assert.equal(f.call('verify-item', 'a', '--detach', '--tree', f.root).code, 0);
+  const first = wait();
+  assert.equal(first.code, 0, first.out);
+  assert.doesNotMatch(first.out, SAYS);
+
+  f.write('a.cjs', 'module.exports = 4;\n');
+  f.git('commit', '-qam', 'a peer\n\nItem: b');
+  assert.match(wait().out, opens(read, f.git('rev-parse', 'HEAD'), `run\\.cjs verify-item a --detach --tree ${quoted(f.root)}`));
 });

@@ -304,3 +304,19 @@ test('a deleted path whose name git would quote or read as pathspec magic is gon
 
   assert.deepEqual(splitGone(h.tree, fork, ['src/a.ts', 'src/café.ts', ':memo.ts']), { paths: ['src/a.ts'], gone: ['src/café.ts', ':memo.ts'] });
 });
+
+test('a path is gone by the range alone: one dropped before it starts is no deletion of it, and one an amend took out of the commit it starts at is', () => {
+  const h = host({ editable: ['src/'], files: { 'src/older.ts': 'export const older = 1;\n' } });
+  git(h.tree, ['rm', '-q', 'src/older.ts']);
+  git(h.tree, ['commit', '-qm', 'the older module goes']);
+  assert.deepEqual(splitGone(h.tree, 'HEAD', ['src/older.ts']), { paths: ['src/older.ts'], gone: [] });
+
+  write(h.tree, 'src/bridge.ts', 'export const bridge = 1;\n');
+  git(h.tree, ['add', '-A']);
+  git(h.tree, ['commit', '-qm', 'the bridge']);
+  const read = git(h.tree, ['rev-parse', 'HEAD']);
+  git(h.tree, ['rm', '-q', 'src/bridge.ts']);
+  write(h.tree, 'src/a.ts', 'export const a = 3;\n');
+  git(h.tree, ['commit', '-q', '--amend', '-am', 'no bridge']);
+  assert.deepEqual(splitGone(h.tree, read, ['src/a.ts', 'src/bridge.ts']), { paths: ['src/a.ts'], gone: ['src/bridge.ts'] });
+});
