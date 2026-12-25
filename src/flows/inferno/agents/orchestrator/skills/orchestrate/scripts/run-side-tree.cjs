@@ -141,7 +141,7 @@ function holdsNothing(tree, dir) {
   if (!fs.existsSync(dir)) return true;
   const at = lib.git(dir, ['rev-parse', 'HEAD'], { tolerate: true });
   if (!at || lib.git(tree, ['merge-base', '--is-ancestor', at, 'HEAD'], { tolerate: true }) === null) return false;
-  // Read by an index of its own: a checkout that was cut off wrote none, and all it got to would read as untracked.
+  // Read by an index of its own: a checkout that was cut off wrote none, so all it got to would read as untracked, and its lock may stand.
   const index = path.join(gitDirOf(dir), `inferno-look-${process.pid}`);
   const ask = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_INDEX_FILE: index } });
   const [read, seen] = [ask('read-tree', 'HEAD'), ask('status', '--porcelain', '--untracked-files=all')];

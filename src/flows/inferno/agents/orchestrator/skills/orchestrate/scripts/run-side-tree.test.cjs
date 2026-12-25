@@ -89,6 +89,17 @@ test('a tree a killed step left half made is finished by the next one', async (t
   assert.equal(next.code, 0, shown(next));
   assert.doesNotMatch(next.out, /^made /m);
   assert.equal(h.seen(), WHOLE);
+
+  // One killed on its way to a later commit is finished too: what lies there half written, no check wrote.
+  for (const file of ['making', 'go', 'seen']) fs.rmSync(h.beside(file));
+  write(h.tree, 'src/b.ts', 'export const b = 3;\n');
+  git(h.tree, ['commit', '-qam', 'a later commit']);
+  await held(t, h).kill();
+  writeFile(h.beside('go'), '');
+  write(h.proof, 'src/a.ts', 'export const');
+  const last = h.at('integrate');
+  assert.equal(last.code, 0, shown(last));
+  assert.equal(h.seen(), WHOLE.replace('b = 2', 'b = 3'));
 });
 
 test('one cut off in its checkout is checked out over, with the lock its git left, and what a check changed later is still refused', () => {
@@ -119,6 +130,7 @@ test('a teardown removes the tree a killed step never noted, and says so of one 
   cut.unnoted();
   fs.rmSync(path.join(cut.proof, 'src/b.ts'));
   fs.rmSync(path.join(cut.gitDir(), 'index'));
+  writeFile(path.join(cut.gitDir(), 'index.lock'), '');
   writeFile(path.join(cut.gitDir(), 'locked'), 'initializing\n');
   const gone = down(cut);
   assert.equal(gone.code, 0, shown(gone));
