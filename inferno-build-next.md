@@ -2,7 +2,7 @@
 
 Written 2026-11-12. This is the one list of everything open on this branch. Every line has a verdict: BUILD NOW, DONE, MEASURED ON THE HOST or NOT NOW. A NOT NOW names its reason and what unlocks it. Nothing here is a plan for some later day: what says BUILD NOW can start today.
 
-Three rows are left, in section 2, and none is ready to build: two of their handoffs hold text that is known to be wrong. Version 0.1.85 holds the six items of section 1b, the rows of sections 1c, 1d, 1e, 1g, 1h, 1i and 1j and the nine sections of section 1f, and the release steps ran on the tree that holds them all. A host's next finding arrives as a new row in section 2. The thinner work items are measured on the first host and are no work for the builder (section 4).
+Three rows are left, in section 2, and all three can be built: their handoffs were corrected on 2026-12-25. Version 0.1.85 holds the six items of section 1b, the rows of sections 1c, 1d, 1e, 1g, 1h, 1i and 1j and the nine sections of section 1f, and the release steps ran on the tree that holds them all. A host's next finding arrives as a new row in section 2. The thinner work items are measured on the first host and are no work for the builder (section 4).
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
@@ -298,14 +298,16 @@ What a host will see after the install:
 
 What a host may now set: `verification.groups` to run integrate and finalize commands side by side (row 0bv), `verification.item_checks` for checks by path (row 0as), `verification.<lane>.walks` to name the cases a lane does not walk (row 0br), `mutate.sealed` with `reseal: "true"` and `exit: true` on a `mutate.checks` entry (rows 0dj and 0bl), `delivery.landings` for branches it orders into a run (row 0ed), `base_branch` on an intent for a release line (row 0ar) and `review.explain` for findings an owner can read (row 0eg). Its `real_app.prove` command gets `INFERNO_SINCE`, the commit the item's work starts from (row 0bq).
 
-## 2. NOT READY: three rows
+## 2. BUILD NOW: three rows, groups 12 and 13
 
-All eleven groups of the list of 2026-12-24 are built, with the four rows that arrived while they were (sections 1i and 1j). Three rows are left, and none can start before its handoff is corrected.
+All eleven groups of the list of 2026-12-24 are built, with the four rows that arrived while they were (sections 1i and 1j). Three rows are left, and all three can start.
 
-**Not ready: rows 0bk, 0bm and 0cy.** Nobody builds them yet. The defects stand, but the handoffs of 0bk and 0bm were not corrected in the check of 2026-12-24, and 0cy comes after 0bk. What is known to be off:
+| Group | What holds when it is done | Items, in order | State |
+| --- | --- | --- | --- |
+| 12 | An intent edge holds only the item that reads something | item 1 of 0bk, 0cy, item 2 of 0bk | open |
+| 13 | An item keeps its proof under `--since` and on another machine | the `--since` half of 0bm, the carry of 0bm | open |
 
-- **0bk.** Its fix works. Its word budget does not: the Claude planner stands at 3165 of 3165 words and the Codex planner at 2946 of 2946, and its Codex change ends one word over. It is two work items: the rule text, `builds_on:` and the lint first, the hold per item in `claim` and `frontier` second.
-- **0bm.** Its import check, that a snapshot's hash equals the blob in git, refuses honest records whose baseline held uncommitted or filtered bytes. It also leaves out rewriting `tree`, raising `sequence` above the carried `seq`, and merging the dispatch log.
+Rows 0bk and 0bm waited because their handoffs held text that was wrong, and 0cy waited for 0bk. The three handoffs were corrected on 2026-12-25 against the code at `dc180384`, before the rows of section 1j joined this branch, so a diff in them can need a refit. Both items of 0bm were tried as prototypes on a scratch copy. The fixes of 0bk and 0cy were read against the code and not run.
 
 What holds when they are built:
 

@@ -1,6 +1,6 @@
 # Handoff: the planner turns a shared file, a regenerated seal or a wanted order into a depends_on_intents edge, and nothing asks an edge what the later intent reads that the earlier one creates, so 17 of one host's 34 edges held intents back and moved its end estimate by five days
 
-Row 0bk. Measured on the first host on 2026-11-24 in its open plan on `main`, written by five planner runs on the planner text of the build installed there. The tip `0f29e1b3` holds the same `src/` as that build, `a8873ebb` (`git diff --stat a8873ebb 0f29e1b3 -- src` is empty).
+Row 0bk. Measured on the first host on 2026-11-24 in its open plan on `main`, written by five planner runs on the planner text of the build installed there. The tip `0f29e1b3` holds the same `src/` as that build, `a8873ebb` (`git diff --stat a8873ebb 0f29e1b3 -- src` is empty). Read again on 2026-12-25 at `dc180384`: the defect stands, the fix below was corrected and cut into two work items, and every line number is that tip's. Nothing here was run on a scratch copy. Files under `src/lib/`, `docs/` and `definitions/` in the evidence are the first host's: nothing is built there.
 
 ## What is wrong
 
@@ -8,9 +8,9 @@ Row 0bk. Measured on the first host on 2026-11-24 in its open plan on `main`, wr
 
 1. **"Depend" has no test, and the edge rule starts from a shared file.** "**depend**: a distinct deliverable that must run after another." (`src/flows/inferno/agents/planner/agent.md:93`). "A file shared with a pending intent is an intent-level `depends_on_intents` edge only when the later intent calls, tests, extends or rewrites what the earlier adds; it may point at an `on_hold` intent, never at a completed one or in a cycle." (`:166`, both the same in `src/flows/inferno/commands/inferno-planner.md`). Any later edit of a shared file extends or rewrites what the earlier adds, and "must run after" takes any order a planner prefers. The classify step meets other intents only through file overlap: "the file-level sweep is only for a plausible overlap" (`agent.md:89`). The Codex text is the same in other words: "**independent** when scopes and ownership proceed separately" (`src/flows/inferno/codex/skills/specsmd-inferno-planner/references/procedure.md:59`), so shared ownership alone rules independence out.
 2. **An edge's reason is prose that nothing reads.** "every dependency names what makes it real" (`agent.md:15`) is the only demand for evidence. It lands in the entry comment's cross-intent decisions (`:184`), the handoff's `Depends on: <intent-id>, because <one line>` (`:201`) and a brief paragraph. The brief's front matter `depends_on` (`src/flows/inferno/agents/planner/templates/brief.md.hbs:5`) and the state's `depends_on_intents` hold ids only.
-3. **A manifest cannot hold a real cross-intent read.** `pathErrors` (`S/run-manifest-paths.cjs:66-86`) refuses a `context.required` or `reads` path the base lacks unless an upstream item of the same intent owns it. So an item cannot cite the file another intent creates, and the one true reason for an edge has no place a script could check.
+3. **A manifest cannot hold a real cross-intent read.** `pathErrors` (`S/run-manifest-paths.cjs:67-86`) refuses a `context.required` or `reads` path the base lacks unless an upstream item of the same intent owns it. So an item cannot cite the file another intent creates, and the one true reason for an edge has no place a script could check.
 4. **Nothing checks an edge.** `S/run-plan-lint.cjs` reads the items' `depends_on` (`:242`, `:251-253`, `reach` at `:331`) and never `depends_on_intents` or a brief's `depends_on`. Its `overlaps` (`:342`) compares the items of one intent. `S/run-scan-plan.cjs` and the scanner's plan cross-check (`src/flows/inferno/agents/scanner/agent.md:36-52`) check no edge.
-5. **Each edge holds the later intent through the earlier one's whole run.** `claim` refuses with `DEPENDS_UNMET` until every prerequisite is completed (`S/state-transition.cjs:264-284`), and `select` prints `blocked <id>  waiting on <ids>` (`S/run-intents.cjs:172`). The plan's cross-check waits with exit 3 while a prerequisite is unmerged (`S/run-scan.cjs:243-260`). A false edge so costs the earlier intent's build, reviews, gate and ship, and a chain of them runs a plan in series.
+5. **Each edge holds the later intent through the earlier one's whole run.** `claim` refuses with `DEPENDS_UNMET` until every prerequisite is completed (`S/state-transition.cjs:264-284`), and `select` prints `blocked <id>  waiting on <ids>` (`S/run-intents.cjs:190`). The plan's cross-check waits with exit 3 while a prerequisite is unmerged (`unmergedBase`, `S/run-scan.cjs:240`, `:258-268`). A false edge so costs the earlier intent's build, reviews, gate and ship, and a chain of them runs a plan in series.
 
 ## Evidence
 
@@ -29,28 +29,81 @@ Row 0bk. Measured on the first host on 2026-11-24 in its open plan on `main`, wr
 
 One test decides an edge: an item of the later intent reads a file, symbol, field or migration that an item of the earlier intent creates and the base lacks. A shared file, a shared list or pin, a regenerated seal or manifest and a look one restyle extends are folds the second to land resolves. A sweep waits for the surfaces whose rules it lifts, since it reads what they create, and no surface waits for a sweep it reads nothing from, so a sweep goes last and never mid-chain.
 
-1. **The rule text.** `agent.md:93` and its copy: "must run after another" becomes "reads what another creates". `agent.md:166` and its copy become: "**Ownership is recorded truthfully.** Items that recompile one tree form a linear chain, labelled compile serialization in the technical notes. A `depends_on_intents` edge needs an item whose `builds_on:` names a file, symbol, field or migration that an item of the prerequisite creates and the base lacks; shared files, lists, pins and regenerated manifests are folds the second to land resolves, never edges, and a sweep goes last. Prefer disjoint ownership." The `on_hold`, completed and cycle clause moves into the lint. Codex `procedure.md:59` takes the same test for **independent** and **depend**. Its `:60`, `:122` and the words "and intent" in `:164` go, since the lint then holds them.
-2. **The budget.** Counted with the test's own split (`src/__tests__/unit/inferno/text-budget.test.ts:16-17`, `:35`, `:43-49`) on an install of the tip: the Claude planner holds 3123 of 3125 words, the Codex planner (its toml, `SKILL.md` and `procedure.md`) 2904 of 2906. Both Claude changes are word-neutral: `:93` keeps 4 words, `:166` keeps 70. The Codex change frees 19 words by its deletions and spends 20 on its new clause, 2905 of 2906.
-3. **The evidence.** The later intent's item manifest gets `builds_on:`, entries of intent, item, path and an optional symbol, in the style of `reads` (`src/flows/inferno/agents/planner/templates/work-item.md.hbs`, after the `reads` block at `:110`). `readItemSpec` already parses the manifest, and the item is what reads. `pathErrors` accepts a path the base lacks when the item's own `builds_on` names it and an item of that intent owns it (pass `builds_on` through at `run-plan-lint.cjs:393`).
-4. **The lint.** `edgeFindings` in `S/run-plan-lint.cjs`, called from `lintPlan` before its old-form return (`:365`), since the edges live in `state.yaml` whatever the brief's form. For each id in the linted intent's `depends_on_intents` that is live and not completed:
-   - one of its items names that intent in `builds_on`;
-   - each entry names an item of that intent whose `ownership.editable` holds the path (`editableReader`, exported from `S/run-manifest-paths.cjs:119`);
-   - the base lacks the path, or lacks the named symbol in it (a `git grep` of the base, or `fs` as `pathErrors` reads);
-   - the item's own `context.required` or `reads` cites the path.
-   It also refuses an id neither the ledger nor the archive holds, and a cycle, the rules that leave the text. It reads the ledger and the archive itself (`lib.readLedger`, `isComplete`, `archivePaths` and `archivedIds` from `S/state-archive.cjs`), not through `S/run-intents.cjs`, which would close a require cycle through `S/run-frontier.cjs`. Findings in the file's form, for example `FINDING brief: depends on <A>, but no item names it in builds_on; a shared file, list, pin or manifest is a fold, never an edge` and `FINDING <item>: builds_on <path>, which the base already holds; name the symbol <A>/<item> adds, or drop the edge`. An edge to a completed or archived intent is history and passes, so the check is inert at `frontier` (`S/run-frontier.cjs:154-155`), where the claim already made every prerequisite complete.
-5. **The tests**, in `S/run-plan-lint.test.cjs`. `ledger()` (`:146`, its `depends_on_intents: []` at `:160`) takes a prerequisite intent `card-ledger` with an item `ledger-store`. `plan()` (`:174`) writes that item's spec with `item()` (`:55`), `withItem` (`:197`) splices `builds_on:` in, and `assertOneFinding` (`:200`) holds each refusal to one line. The cases:
+**Two work items, in this order.** Item 1 is the evidence: the rule text, `builds_on:` and the lint. Item 2 moves the hold from the intent to the item that reads. Row 0cy goes between them, since it stands in item 1's code and item 2 changes the line of `select` it prints on.
+
+### Item 1: an edge names what it reads (size M)
+
+1. **The rule text on Claude.** In `agent.md` and its copy `commands/inferno-planner.md`:
+   - `:93`: "must run after another" becomes "reads what another creates". Ten words before and after.
+   - `:166` becomes: "**Ownership is recorded truthfully.** Items that recompile one tree form a linear chain, labelled compile serialization in the technical notes. A `depends_on_intents` edge needs an item whose `builds_on:` names a file, symbol, field or migration that an item of the prerequisite creates and the base lacks; shared files, lists, pins and regenerated manifests are folds the second to land resolves, never edges, and a sweep goes last. Prefer disjoint ownership." Seventy words before and after.
+   - The `on_hold`, completed and cycle clause leaves the text. The lint holds it (point 5).
+2. **The rule text on Codex**, `procedure.md`:
+   - `:59`: "when scopes and ownership proceed separately" becomes "when neither reads what the other creates", and "with the prerequisite id in `depends_on_intents`," becomes "with the prerequisite id in `depends_on_intents` when an item's `builds_on:` names what the base lacks (shared files are folds, never edges),". That spends 16 words.
+   - `:60` and `:122` go, and "and intent" in `:164`, since the lint then holds them. That frees 19 words. The numbers after `:60` move up by one.
+3. **The budget.** Both planners stand at their ceiling, 3165 of 3165 words on Claude and 2946 of 2946 on Codex (`src/__tests__/unit/inferno/text-budget.test.ts:35`, `:49`). Point 1 spends nothing and point 2 leaves three words, counted with that test's own split on the lines of the tip. Rows 0ba, 0bi and 0bj of group 11 change the same two texts first, so count again on the tip you start from. No ceiling is raised for this row.
+4. **The evidence.** An item's manifest gets `builds_on:`, a list of entries with `intent`, `item`, `path` and an optional `symbol`, written as `reads:` is.
+   - The template `src/flows/inferno/agents/planner/templates/work-item.md.hbs` gets the block after the `reads` block (`:102-110`), with a comment that names the four keys. No planner text carries the form. The lint's finding does (point 5).
+   - `lib.readItemSpec` parses the manifest already. `loadItems` (`S/run-frontier.cjs:77`) and the call at `S/run-plan-lint.cjs:393` pass `builds_on` on to `pathErrors`.
+   - `pathErrors` lets a missing path pass when the item's own `builds_on` names it and that intent is live and not completed in the tree's ledger. Once the intent is completed or archived the check holds again, as it does for an owner in the same intent (`:72-79`), so a file nobody created is still caught before the item starts. The same check then holds the entry's `symbol`: a file that lacks it as a whole word is refused, and the message names the intent that was to add it.
+5. **The lint.** A new module `S/run-plan-edges.cjs` with `edgeFindings(tree, ledger, intent, manifests)`. `editableReader` (`S/run-manifest-paths.cjs:45`) gets exported for it. For each id in the linted intent's `depends_on_intents` that is live and not completed:
+   - an open item names that intent in `builds_on`;
+   - each entry has `intent` and `path`, and names an item of that intent whose `ownership.editable` holds the path. A prerequisite that has no work item yet, such as an `on_hold` entry, needs no `item`;
+   - the tree lacks the path, or the file lacks the named symbol as a whole word;
+   - the item's own `context.required`, `reads` or `ownership.editable` cites the path.
+
+   It also refuses an id neither the ledger nor the archive holds, and a cycle over `depends_on_intents`. An edge to a completed or archived intent is history and passes. It reads the archive through `archivePaths` and `archivedIds` (`S/state-archive.cjs`) and never through `S/run-intents.cjs`, which would close a require cycle through `S/run-frontier.cjs`. The findings, in the file's form:
+   - `FINDING brief: depends on <A>, but no item names it in builds_on (entries of intent, item, path and symbol); a shared file, list, pin or manifest is a fold, never an edge`
+   - `FINDING <item>: builds_on <path>, which the base already holds; name the symbol <A>/<item> adds, or drop the edge`
+6. **The edge a plan leaves out.** `edgeFindings` also reads each open item's `ownership.editable`. An entry that is one file, no folder and no glob, that the tree lacks and that an item of another live intent, not completed, owns too, is a finding: `FINDING <item>: owns <path>, which the base lacks and <B>/<item> creates; name it in builds_on with an edge to <B>, or take it out of ownership`. The item passes when it names that intent in `builds_on` and the linted intent's `depends_on_intents` holds it. No finding when the other intent already waits on this one, directly or through others, since the edge would then close a cycle.
+7. **Where it runs.** `planLint` (`S/run-plan-lint.cjs:414`) runs it, after its return for an old-form plan, which is never refused (`:419`). `frontierFindings` (`:410`) does not. The edges are judged when a plan is written. A run under way must not stop because a piece landed on the base meanwhile, and the frontier keeps its own check of the paths (point 4). The module's head comment says the frontier "runs the same check", so it gets this one exception.
+8. **The tests**, in a new `S/run-plan-edges.test.cjs`, on the helpers of `S/run-plan-lint.test.cjs` (`item` at `:55`, `ledger` at `:146`, `plan` at `:174`, `assertOneFinding` at `:200`), moved to a fixture file both load. `ledger` takes a prerequisite intent `card-ledger` with an item `ledger-store`. Each is red on the tip:
    - an edge whose `builds_on` names a symbol the base lacks in a file the base holds passes, and so does a new path that `context.required` cites;
    - an edge whose only evidence is a path both intents own and the base holds is refused, `/the base already holds/`;
-   - a regenerated manifest the base holds (`definitions/pack-manifest.json` written in the fixture) is refused, with no symbol and with a symbol the file already holds;
+   - a regenerated manifest the base holds (`definitions/pack-manifest.json`, written in the fixture) is refused, with no symbol and with a symbol the file already holds;
    - an edge no item names in `builds_on` is refused, `/no item names it in builds_on/`;
-   - a path no item of the prerequisite owns is refused, and so is a cycle;
-   - a completed prerequisite gives no finding, at plan-lint and at frontier.
-   The text pins go beside those of rows 0bi and 0bj in `src/flows/inferno/agents/planner/scripts/team-work-item-contract.test.cjs`: every planner text holds `builds_on:` and "never edges", for `agent.md` and `codexSkillFile("specsmd-inferno-planner", "references/procedure.md")`.
-6. **The measurement.** The planner text change is measured on both hosts with `evals/planner-ab` before it is ported, as the standing rule under section 2 of the index asks.
+   - a path no item of the prerequisite owns is refused, and so are an unknown id and a cycle;
+   - a completed prerequisite gives no finding;
+   - an owned new path that `ledger-store` owns too gives the one finding of point 6 without `builds_on` and edge, passes with both, passes with the path on the base, and passes when `card-ledger` waits on the linted intent;
+   - `frontier` on a claimed intent prints no edge finding, and names a `builds_on` path that is still missing once its intent is completed.
+
+   The text pins go into `src/flows/inferno/agents/planner/scripts/team-work-item-contract.test.cjs` beside the `writes` pin (`:116`): both planner texts hold `builds_on:` and "never edges", and the template holds the block.
+9. **The measurement.** `evals/planner-ab` measures the planner text on both hosts, as the standing rule under section 2 of the index asks. Run it once, after the last text change of the group.
+
+### Item 2: an edge holds the item that reads (size M, after item 1 and row 0cy)
+
+The second section below has the case. Without this item a true edge still holds every item of the later intent.
+
+1. **One function decides**, `heldItems` in a new `S/state-holds.cjs`: which open items name an unmet intent in `builds_on`, and which reach such an item through `depends_on`. It reads the specs with `S/run-item-spec.cjs`, which loads only the error and YAML modules, so `S/state-transition.cjs` can load it without a cycle. The whole intent stays held, as today, when an unmet intent is named by no open item, when a spec cannot be read, or when no open item is free. So a plan from before `builds_on` keeps its refusal.
+2. **`claim`** (`S/state-transition.cjs:277-284`) refuses `DEPENDS_UNMET` only when the whole intent is held. Else it claims and prints `held <item> on intent <A>` for each item that waits.
+3. **`select`** asks the same function. The intent stands under `claimable`, with `holds <item> for <A>` behind it. An `in_progress` intent whose open items are all held, read in its own worktree's ledger, prints `waiting <id>  on <A> for <item>` and no `recover` line (`S/run-intents.cjs:160`, `:181`), since no session has to recover it.
+4. **`frontier`.** An item whose `builds_on` names an intent that is live and not completed in the tree's ledger leaves `unblocked` (`S/run-frontier.cjs:169`), before the probes are replayed, and prints `waiting <item> on intent <A>`. That ledger changes only when a fold brings the base in, and that fold brings the piece too. When nothing is ready and only such items are left, one line more says how: `once <A> has shipped, run <integrate call without an item> to fold the base in` (`integrateAgainCall(tree, [])`, `S/run-call.cjs:104`).
+5. **The cross-check.** `unmergedBase` (`S/run-scan.cjs:240`) returns nothing for an intent `claim` would take, so its plan is read before it is built. `passBrief` (`S/run-scan-plan.cjs:69`) then names each held item with its `builds_on` paths, and says that such a path missing from the tree is no finding. What the item claims about that piece is read at its dispatch, when the piece stands in the tree.
+   - That is the slice check, `scan --item`, and today it skips an item with no `depends_on` predecessor (`S/run-scan-item.cjs:86`). An item with a `builds_on` entry gets it too. Its brief names each entry's path and symbol beside the predecessors, and says that they came in with the base, since `git diff <base>..HEAD` (`:61`) does not show them.
+   - The sentence "A plan that builds on an unmerged intent is not checked: its cross-check waits for that merge, then runs against the real tree." stands in `claude/commands/inferno-planner.md:28` and `codex/skills/specsmd-inferno-planner/SKILL.md:17`. It becomes "A plan whose every item waits on an unmerged intent is checked after that merge, against the real tree." The Codex copy counts for the ceiling, and the new sentence is shorter.
+6. **The place in the chain.** An item that waits holds every item behind it. `plan-lint` prints one line for it, beside the `overlap` lines and no finding: `hold <item> waits for <A>, and <n> items wait behind it: put it last in its chain unless they read what it makes`. So the planner text needs no word for it.
+7. **The tests**, each red on the tip:
+   - `S/state-transition-claim.test.cjs`: the case at `:57` keeps its refusal, and a new one claims an intent with one held item and one free one. An intent whose edge no item names is still refused.
+   - `S/run-frontier.test.cjs`: the held item waits while its sibling is ready, is ready once the prerequisite is completed in the tree's ledger, and the fold line stands when nothing else is left.
+   - `S/run.test.cjs`, where the tests of `select` stand: the three lines of point 3.
+   - `S/run-scan-plan.test.cjs`: exit 3 for an intent that is held whole, and a pass brief with the held item for one that is not. `S/run-scan-item.test.cjs`: an item with `builds_on` and no predecessor gets its check, with the entry in the brief.
+   - `S/run-plan-edges.test.cjs`: the `hold` line, and none when the item is last.
+
+### What must not change
+
+- `claim` still refuses an unknown prerequisite with `DEPENDS_UNKNOWN`, and an intent that is held whole.
+- No builder gets an item before the piece it reads stands in its tree.
+- An old-form plan and an edge to a completed or archived intent give no finding.
+- An intent with a held item ends as one with any open item does: `ship` refuses it until every item is completed (`S/run-ship.cjs:66`).
+
+### Decided on 2026-12-25
+
+- **Edge findings at `plan-lint` only, not at `frontier`.** The other way stops a whole run when a piece reaches the base early by a direct build. What still catches a missing piece at the frontier is `pathErrors`.
+- **The release of a held item is the prerequisite's completion in the tree's ledger**, and not the path alone. A path can stand in the tree half built, on a fold of something else.
+- **The cross-check runs before the claim, with the held items in it.** The other way, waiting for the merge, would let an intent be built with no cross-check.
 
 ## Two more gaps in the first host's open plan
 
-Met on the first host on 2026-11-25 by its lead's oracle (03:42Z), in the open plan on its `main` at `6eb7cef7a`. Flow lines are at the tip, whose `src/` is that of `a8873ebb`.
+Met on the first host on 2026-11-25 by its lead's oracle (03:42Z), in the open plan on its `main` at `6eb7cef7a`. The host's lines are of that commit, the flow's lines of the tip `dc180384`.
 
 ### A real cross-intent edit stands with no edge, and nothing finds the edge missing
 
@@ -64,23 +117,23 @@ The row's lint checks each edge a plan writes. It finds no edge a plan leaves ou
 - The host's audit `2cc90cb24` (2026-11-24 12:30:04 UTC), made by hand as this row's "Until it is built" asks, cut that edge as "shared files only".
 - `state.yaml` on `main` holds no edge from the first intent to the second (`depends_on_intents`, lines 2185-2188).
 - Of the 14 items of the first intent, this is the only one that owns a path `main` lacks and an item of the motion intent owns, measured with a parse of both intents' `ownership.editable` on `main`. The seven other paths both intents own stand on `main` and are folds.
-- `pathErrors` checks only `context.required` and `reads` (`S/run-manifest-paths.cjs:82`, `:84`), and `lintPlan` hands it only those two (`S/run-plan-lint.cjs:393`).
+- `pathErrors` checks only `context.required` and `reads` (`S/run-manifest-paths.cjs:82-84`), and `lintPlan` hands it only those two (`S/run-plan-lint.cjs:393`).
 - `overlaps` compares the items of one intent (`S/run-plan-lint.cjs:342-355`).
 - So an owned path the base lacks reads as a file the item creates, also when an item of another open intent creates it.
 - The row's `builds_on` check and its `pathErrors` change read `context.required`, `reads` and the edges that exist, so this item, which cites the file only in its ownership, passes them.
 
-Fix: `edgeFindings` also reads each open item's `ownership.editable`, and a path the base lacks that an item of another live intent, not completed, owns is a finding unless the item names that intent in `builds_on` and the linted intent's `depends_on_intents` holds it, as `FINDING <item>: owns <path>, which the base lacks and <intent>/<item> creates; name it in builds_on with an edge to <intent>, or take it out of ownership`. Its cases go in `S/run-plan-lint.test.cjs` on the row's `card-ledger` fixture: a later item that owns the new path `ledger-store` owns, with no `builds_on` and no edge, gives that one finding; with both it passes; with the path on the base it passes.
+The fix is point 6 of item 1.
 
 ### An edge holds every item of the later intent for one item's read
 
 - With the edge restored as the host's oracle asks (`every-machine-starts-on-the-cut-and-earns-its-motion: src/lib/walkthrough/step-slide.test.ts`, in the row's own form), one item of 14 reads what the motion intent creates.
-- `claim` still refuses the whole intent with `DEPENDS_UNMET` until the motion intent is completed (`S/state-transition.cjs:277-283`), and `select` prints it `blocked` (`S/run-intents.cjs:172`).
-- An item's `depends_on` names only items of its own intent: the frontier readies an item when each of them is in that intent's completed ids (`S/run-frontier.cjs:169`). A host has no way to hold one item on another intent.
+- `claim` still refuses the whole intent with `DEPENDS_UNMET` until the motion intent is completed (`S/state-transition.cjs:277-284`), and `select` prints it `blocked` (`S/run-intents.cjs:190`).
+- An item's `depends_on` names only items of its own intent: the frontier readies an item when each of them is in that intent's completed ids (`S/run-frontier.cjs:163-169`). A host has no way to hold one item on another intent.
 - The motion intent has 15 items and walks its cases on machines that still need weston, per the same oracle. Its run, gate and ship are the hold.
 - The 14 items form one linear compile chain, and the reading item is its root (`depends_on: []`, every other item reaches it through `depends_on`). So an item-level hold pays here only when the planner places the reading item last in its chain.
 - The first intent also waits on three other open intents (`state.yaml` lines 2186-2188), so on this plan the edge costs time only when the motion intent ships after all three.
 
-Fix: with `builds_on` in place, the hold moves to the item. `claim` refuses `DEPENDS_UNMET` only when every open item names an unmet intent in `builds_on` or reaches such an item through `depends_on`. The frontier prints such an item `waiting <item> on intent <id>` until that intent is completed and the tree holds each `builds_on` path, which a fold of the base brings. The planner places an item with `builds_on` on an unmet intent last in its compile chain. The case `claim-intent refuses while a prerequisite intent is still open` (`S/state-transition-claim.test.cjs:57`) keeps its refusal for an intent all of whose items are held and gains a case that claims an intent with one held item. `S/run-frontier.test.cjs` gains a case where that item waits on the intent while its siblings are ready, and is ready once the prerequisite is completed and its path stands in the tree.
+The fix is item 2.
 
 **Until it is built.** An owned path the base lacks that an item of another open intent creates keeps its edge; the first host restores `every-machine-starts-on-the-cut-and-earns-its-motion` for `src/lib/walkthrough/step-slide.test.ts`, which its audit `2cc90cb24` had cut. The planner places the item that reads such a path last in its compile chain.
 
