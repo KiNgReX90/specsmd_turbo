@@ -9,8 +9,8 @@
  * item also changed, a line those ranges added is the base's (`baseLines`), and a path an
  * accepted dispatch recorded that changed since by their change alone is the base's too
  * (`foldedAlone`). Whether a fold made one change between two snapshots, `foldReader` tells.
- * Which folds left a file to a person to resolve, `handFolds` tells: the review shows its reader such
- * a resolution, and verify-item names the fold it came by (run-fold-hand.cjs).
+ * Which folds hold bytes a person wrote, `handFolds` tells: the review shows its reader such a
+ * resolution, and verify-item names the fold it came by (run-fold-hand.cjs).
  */
 
 const fs = require('fs');
@@ -296,8 +296,18 @@ function foldReader(tree, base) {
 }
 
 /**
- * The folds from `from` to HEAD that a person had to finish, oldest first, each as `{ fold, files }`: the merge
- * commit on HEAD's own line, and the paths git's own merge of its two parents left in conflict. A fold is a
+ * The paths a person decided in the merge commit `fold` of `ours` and `theirs`: those git's own merge of the two
+ * left in conflict, and those the commit holds otherwise than that merge wrote them, conflict or none. What git
+ * merges by a rule of the host (`merge=union`) is git's. None with a git that cannot tell (`autoMerge`).
+ */
+function decidedByHand(tree, fold, ours, theirs) {
+  const merge = autoMerge(tree, ours, theirs);
+  return merge ? [...new Set([...merge.conflicted, ...changesOf(tree, merge.merged, fold).keys()])].sort() : [];
+}
+
+/**
+ * The folds from `from` to HEAD that a person finished or edited, oldest first, each as `{ fold, files }`: the merge
+ * commit on HEAD's own line, and the paths that person decided in it (`decidedByHand`). A fold is a
  * merge of `base`, a base rewritten since included, or of a landing, as `foldRanges` reads one. Without a `base` any merge is one.
  */
 function handFolds(tree, from, base = null) {
@@ -306,11 +316,12 @@ function handFolds(tree, from, base = null) {
   return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', '--min-parents=2', '--parents', `${from}..HEAD`], { tolerate: true })
     .map((row) => row.split(' '))
     .filter(([fold, , second]) => base === null || refs.some((ref) => samePatches(tree, ref, second)) || onLanding(tree, second, fold))
-    .map(([fold, ours, theirs]) => ({ fold, files: [...(autoMerge(tree, ours, theirs) || { conflicted: [] }).conflicted].sort() }))
+    .map(([fold, ours, theirs]) => ({ fold, files: decidedByHand(tree, fold, ours, theirs) }))
     .filter(({ files }) => files.length > 0);
 }
 
 module.exports = {
   autoMerge, baseLines, carried, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf,
+  decidedByHand,
   handFolds, ownPart,
 };

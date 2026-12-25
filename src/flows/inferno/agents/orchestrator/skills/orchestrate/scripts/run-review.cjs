@@ -43,7 +43,7 @@ const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
 const { changedSince, goneLine, itemFiles, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
-const { answer, attempted, binds, bound, listedBy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
+const { answer, attempted, binds, bound, decidedWhy, listedBy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
@@ -410,7 +410,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
     }
     if (!answered.commit) return owed(tree, context, 'the item changed since the last review, and its correction round changed nothing', from, paths);
     const unlisted = touched.filter((file) => !listed.includes(file));
-    const other = otherItemCommit(tree, item.id, item.review_commit, touched);
+    const other = otherItemCommit(tree, item.id, item.review_commit, touched) || decidedWhy(tree, context, touched);
     if (other) return owed(tree, context, other, from, paths);
     if (unlisted.length === 0) return settle(tree, context, ledger, current, touched);
     return owed(tree, context, `the correction of the minor findings touches ${unlisted.join(', ')}, which the review does not list`, from, paths);
