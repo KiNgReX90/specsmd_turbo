@@ -2,7 +2,7 @@
 
 Written 2026-11-12. This is the one list of everything open on this branch. Every line has a verdict: BUILD NOW, DONE, MEASURED ON THE HOST or NOT NOW. A NOT NOW names its reason and what unlocks it. Nothing here is a plan for some later day: what says BUILD NOW can start today.
 
-Three rows are left, in section 2, and all three can be built: their handoffs were corrected on 2026-12-25. Version 0.1.85 holds the six items of section 1b, the rows of sections 1c, 1d, 1e, 1g, 1h, 1i and 1j and the nine sections of section 1f, and the release steps ran on the tree that holds them all. A host's next finding arrives as a new row in section 2. The thinner work items are measured on the first host and are no work for the builder (section 4).
+No row is left to build. Version 0.1.85 holds the six items of section 1b, the rows of sections 1c, 1d, 1e, 1g, 1h, 1i, 1j and 1k and the nine sections of section 1f, and the release steps ran on the tree that holds them all. A host's next finding arrives as a new row in section 2. The thinner work items are measured on the first host and are no work for the builder (section 4).
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
@@ -10,7 +10,7 @@ Where the older text went, so that nothing built reads as open:
 
 - `inferno-future-improvements.md` is gone from this branch. Of its eight items six are built or struck (sections 1b and 3). The measurement of the first is section 4, its one standing rule is under section 2, and the one idea left unbuilt is in section 5. Its text is in this branch's history at `d5d82fa1`.
 - The handoff file `inferno-0.1.84-run-defects-handoff.md` holds only the sections still to build, and none is open today. Its sections 1 to 11 are in history at the same commit, 12 to 14 at `120be9b4`, 15 to 23 at `1aa836a2`, and 24 to 26 at `f0f06aaf`.
-- Every other handoff file keeps only its open defects. Once all it holds is built, it leaves the branch, and its row or section here names it with the commit that holds its text. One hundred and fifteen are gone this way, and three stand today, those of the rows in section 2. The hundred and one of sections 1i and 1j are named there, and the fourteen before them are: `inferno-remote-run-wrapped-in-local-seat-handoff.md` (row 0o), `inferno-rename-proof-stale-handoff.md` (section 1f), the five files of rows 0p to 0t (section 1g) and the seven files of rows 0u to 0x and 0ab to 0af (section 1h). The text of the first ten is in history at `f0f06aaf`, that of the next two at `ba8a86c2` and that of the last two at `f1c2c772`, as it last stood, and the first seven each have a first line there that says they are built. Defects 3 and 5 of `inferno-review-record-defects-handoff.md` were cut from it before, and their text is in history at `1aa836a2`.
+- Every other handoff file keeps only its open defects. Once all it holds is built, it leaves the branch, and its row or section here names it with the commit that holds its text. One hundred and nineteen are gone this way, and none stands today beside the one above. The hundred and five of sections 1i, 1j and 1k are named there, and the fourteen before them are: `inferno-remote-run-wrapped-in-local-seat-handoff.md` (row 0o), `inferno-rename-proof-stale-handoff.md` (section 1f), the five files of rows 0p to 0t (section 1g) and the seven files of rows 0u to 0x and 0ab to 0af (section 1h). The text of the first ten is in history at `f0f06aaf`, that of the next two at `ba8a86c2` and that of the last two at `f1c2c772`, as it last stood, and the first seven each have a first line there that says they are built. Defects 3 and 5 of `inferno-review-record-defects-handoff.md` were cut from it before, and their text is in history at `1aa836a2`.
 - `inferno-generalization-plan.md` and `todo.md` are older backlogs that came from main. They ask nothing of whoever builds here, and what they hold is no commitment.
 
 ## 1. DONE: the fourteen findings of the first host, built as 0.1.84
@@ -298,19 +298,31 @@ What a host will see after the install:
 
 What a host may now set: `verification.groups` to run integrate and finalize commands side by side (row 0bv), `verification.item_checks` for checks by path (row 0as), `verification.<lane>.walks` to name the cases a lane does not walk (row 0br), `mutate.sealed` with `reseal: "true"` and `exit: true` on a `mutate.checks` entry (rows 0dj and 0bl), `delivery.landings` for branches it orders into a run (row 0ed), `base_branch` on an intent for a release line (row 0ar) and `review.explain` for findings an owner can read (row 0eg). Its `real_app.prove` command gets `INFERNO_SINCE`, the commit the item's work starts from (row 0bq).
 
-## 2. BUILD NOW: four rows, groups 12 to 14
+## 1k. DONE: four rows, groups 12 to 14
 
-All eleven groups of the list of 2026-12-24 are built, with the four rows that arrived while they were (sections 1i and 1j). Four rows are left, and all four can start.
+Built on this branch on 2026-12-25, after the round of sections 1i and 1j. `CHANGELOG.md` says what each one does. Every handoff has left this branch, and its text is in history at `8685b756`. No Codex text changed.
 
-| Group | What holds when it is done | Items, in order | State |
+| Row | What | Handoff | Built in |
 | --- | --- | --- | --- |
-| 12 | An intent edge holds only the item that reads something | item 1 of 0bk, 0cy, item 2 of 0bk | open |
-| 13 | An item keeps its proof under `--since` and on another machine | the `--since` half of 0bm, the carry of 0bm | open |
-| 14 | A run asks an Opus Oracle only where the run itself hands over the question | 0eh, texts only | open |
+| 0bk | The planner writes an intent edge only where an item of the later intent reads a file, symbol, field or migration that an item of the earlier one creates and the base lacks, the edge names that evidence, and plan-lint refuses an edge without it, so a shared file, a regenerated seal, a shared list or pin and a sweep are folds the second to land resolves and hold no intent back, finds an owned path the base lacks that an item of another open intent creates, and holds only the item that reads it | `inferno-ownership-as-dependency-handoff.md` | `79920c1b`, `df866c29`, `c661eb9a`, `1b16a543`, `d8c467e6` |
+| 0cy | plan-lint prints for each intent edge the piece it waits for and how many items, reviews, gates and ships that wait spans, `select` prints it on the blocked line, and a piece one item creates that reads nothing else of its intent is a finding until the planner makes it a `direct:` block on the base ahead of both or names why the edge stays, so a small piece one intent reads lands on main first and holds no intent back | `inferno-edge-waits-a-whole-intent-for-one-small-piece-handoff.md` | `a1e053b3`, `df866c29` |
+| 0bm | A reviewed or halted item's dispatch records move with its intent to another machine, checked against git and signed again there, and verify-item's `--since` excuses the base's fold, takes the item's grants and gives a later sibling's commit to that sibling, so an item reviewed on one machine, or proven by hand after a sibling's commit, is proven over its own work | `inferno-dispatch-record-stays-on-its-machine-handoff.md` | `5cf379d9`, `a2ca3b42`, `8e2487d2`, `45a99102` |
+| 0eh | The orchestrator decides a judgment call itself and starts an Opus Oracle only on a hand-back that opens with `oracle:`, an `oracle:` block of the planner or a line of `run.cjs` that names it, and the agent's description invites no other session, so no run asks on its own doubt | `inferno-the-orchestrator-asks-on-its-own-doubt-handoff.md` | `937f7cbf` |
 
-The two groups may run side by side, each as an intent of its own. The second to land folds the first in. The handoffs of 0bk and 0cy were read on 2026-12-25 against `2c6ab7cf`, the tip with groups 1 to 11 in it, and their fixes were not run. The handoff of 0bm was read and tried against `dc180384`, before those groups. Its planner reads the code at the tip first and fits the text to it: rows 0dm and 0cq changed the form of a dispatch record, and rows 0cz and 0cv the proof under `--since`.
+What a host will see after the install:
 
-What holds when they are built:
+- `plan-lint` refuses an edge under `depends_on_intents` that no work item explains under `builds_on:`. An open plan with such an edge still builds, and waits as a whole, as it did before (row 0bk).
+- `claim` takes an intent with an edge once one of its items is free, and `select` prints the items it holds. An intent with only held items left is listed as `waiting`, and no session recovers it before the other intent has shipped (row 0bk).
+- `plan-lint` prints one `EDGE` line for each piece an intent waits for, with everything of the other intent that wait spans (row 0cy).
+- `verify-item --since` prints a `GRANTED`, `SIBLING` or `FOLD` line for each path it excuses (row 0bm).
+- An intent that moves to another machine takes the records of its reviewed and halted items along with two calls, `run.cjs carry <intent-id> --out` there and `--in` here. The refusals that need them print them (row 0bm).
+- The orchestrator asks the oracle only where a hand-back or a line of `run.cjs` hands it the question, and a session that runs no intent is no longer invited to ask it (row 0eh).
+
+## 2. BUILD NOW: no row
+
+Every row that arrived up to 2026-12-25 is built: the fourteen groups are sections 1i, 1j and 1k. A host's next finding arrives here as a row.
+
+What holds for a new row:
 
 - **The handoff is the specification.** Its fix points, its red test and what must not change go into the work item. A diff printed in a handoff was tried on a scratch copy unless the file says it was only read, and it may need a refit after the groups before it.
 - **The flow's own suite never ran on these diffs.** Tests a handoff names as turning red were found by reading. A test that turns red and is not named there is a finding, not a pin to loosen.
@@ -334,26 +346,11 @@ Each is a candidate for a row, shown on the merged code and without a handoff of
 - A caught mutant that runs again and gets no verdict, its test file gone for example, refuses the record by its criterion and does not say why.
 - A git repository that a test leaves in a reviewer's own copy of the tree stays there, since that copy is cleared with one `-f`; the tree beside the intent worktree is cleared with two.
 - A step killed between the making of `<worktree>.proof` and its note leaves a folder every later step refuses until teardown clears it.
-
-### Ranked by hours on the first host
-
-A row that is built has left this ranking, so the others keep their number. Since 2026-12-02 its order is that of the first host's harness decisions of 2026-12-01 (`tech-lead/harness-spar/decisions.md`, "Flow handoffs"): a Fable 5.2 session over nine measured reports, read a second time by GPT-6-Astra at max effort, which the owner accepted the same day. They count hours over the 175 items the host had left to build that day, 158 of them before its launch. Each number was checked against the host's records on 2026-12-02 and stands here as it held, and the row's handoff holds the evidence. Rows they do not count keep the order they had, by the hours on record. Host paths are under `~/.local/share/skoft-agents/Skoft_CRA/` on Alpha, and `data/` is `tech-lead/harness-spar/data/` there.
-
-| Rank | Row | Hours on the first host | Counted by |
-| --- | --- | --- | --- |
-| 50 | 0cy | About 40 h on the host's critical chain for one edge, a Fable oracle's expectation of 2026-12-08: the first start's chain about 110 h after Settings ships, against 150 h with the edge. None lost, since the host's lead cut that edge by hand the same day. That hand check wins it meanwhile, so it stands last. | The oracle's decision, `tech-lead/oracle-chain-cut-20261208.md`, in the handoff |
-| 51 | 0eh | None in hours. At most 638 USD at API prices in the seven days to 2026-12-25, 87 runs in 13 sessions: what a session started on its own doubt was not counted apart. | The host's telemetry database on Alpha, 2026-12-25 09:41Z, in the handoff |
-
-### The rows
-
-A host's next finding arrives here as a row, with its section in the handoff file. Where each built row came from stands in its handoff, in history at `dc180384`.
-
-| Row | What | Handoff |
-| --- | --- | --- |
-| 0bk | The planner writes an intent edge only where an item of the later intent reads a file, symbol, field or migration that an item of the earlier one creates and the base lacks, the edge names that evidence, and plan-lint refuses an edge without it, so a shared file, a regenerated seal, a shared list or pin and a sweep are folds the second to land resolves and hold no intent back, finds an owned path the base lacks that an item of another open intent creates, and holds only the item that reads it | `inferno-ownership-as-dependency-handoff.md` |
-| 0bm | A reviewed or halted item's dispatch records move with its intent to another machine, checked against git and signed again there, and verify-item's `--since` excuses the base's fold, takes the item's grants and gives a later sibling's commit to that sibling, so an item reviewed on one machine, or proven by hand after a sibling's commit, is proven over its own work | `inferno-dispatch-record-stays-on-its-machine-handoff.md` |
-| 0cy | plan-lint prints for each intent edge the piece it waits for and how many items, reviews, gates and ships that wait spans, `select` prints it on the blocked line, and a piece one item creates that reads nothing else of its intent is a finding until the planner makes it a `direct:` block on the base ahead of both or names why the edge stays, so a small piece one intent reads lands on main first and holds no intent back | `inferno-edge-waits-a-whole-intent-for-one-small-piece-handoff.md` |
-| 0eh | The orchestrator decides a judgment call itself and starts an Opus Oracle only on a hand-back that opens with `oracle:`, an `oracle:` block of the planner or a `next` line of `run.cjs` that names it, and the agent's description invites no other session, so no run asks on its own doubt | `inferno-the-orchestrator-asks-on-its-own-doubt-handoff.md` |
+- `worktree` looks for a local run branch only, so on a machine that has it only as `origin/...` it cuts a new branch from the base and prints no carry line.
+- `frontier` prints only a review's `next` line and never its `ORACLE` line, so a run resumed from `frontier` alone misses a question the review handed to the oracle.
+- `siblingCommits` (run-sibling.cjs) walks every commit for every path: 120 sibling paths over 100 commits and a 200-path fold took 113 s; limit the walk to the commits that changed the path.
+- A changed path with a non-ASCII name reads as outside under `--since`, because `changedPaths` returns it quoted.
+- With git-lfs, `carry --in` runs the smudge filter over each path of an older baseline, and an object the server no longer has would stop it with a bare git error; read in the code, not run.
 
 One standing rule: a change to one host's planner text is measured on the other host before it is ported, with `evals/planner-ab`. "Read a subsystem per round" cut one host's planning by about a fifth and made the other about half again more expensive.
 
