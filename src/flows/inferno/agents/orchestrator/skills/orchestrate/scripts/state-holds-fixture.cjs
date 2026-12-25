@@ -18,11 +18,11 @@ const CARDS = { intent: 'cards', item: 'card-store', path: 'src/cards.ts', symbo
 const buildsOn = (entries = []) => (entries.length === 0 ? '' : `builds_on:\n${entries
   .map((entry) => Object.entries(entry).map(([key, value], at) => `  ${at === 0 ? '-' : ' '} ${key}: ${value}\n`).join('')).join('')}`);
 
-/** One intent of a ledger, its `items` as `{ <id>: { after, status, builds } }`. */
-const intentEntry = (id, { status = 'pending', after = [], items = {} } = {}) => `  - id: ${id}
+/** One intent of a ledger, on `base` when it names one, its `items` as `{ <id>: { after, status, builds } }`. */
+const intentEntry = (id, { status = 'pending', after = [], items = {}, base = null } = {}) => `  - id: ${id}
     title: "${id}"
     status: ${status}
-    depends_on_intents: [${after.join(', ')}]
+${base ? `    base_branch: ${base}\n` : ''}    depends_on_intents: [${after.join(', ')}]
     work_items:${Object.keys(items).length === 0 ? ' []' : ''}
 ${Object.entries(items).map(([item, { after: before = [], status: at = 'pending', extra = '' }]) => `      - id: ${item}
         title: "${item}"

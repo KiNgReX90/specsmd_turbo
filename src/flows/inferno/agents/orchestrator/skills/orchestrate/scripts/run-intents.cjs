@@ -26,9 +26,9 @@ const { recordOwnership } = require('./run-processes.cjs');
 const { carryFirst } = require('./run-carry.cjs');
 const { sweepRecords } = require('./run-dispatch-cleanup.cjs');
 const { teardownCall } = require('./run-call.cjs');
-const { activity, askedBy, idleMinutes, ownership, processesIn } = require('./run-owner.cjs');
+const { activity, askedBy, idleSinceEnd, ownership, processesIn } = require('./run-owner.cjs');
 const { resolveBudget } = require('./run-budget.cjs');
-const { baseStart, ledgerOnBases, onBase, refuseUnpushed, resolveBase } = require('./run-base.cjs');
+const { baseSides, baseStart, ledgerOnBases, onBase, otherBase, refuseUnpushed, resolveBase } = require('./run-base.cjs');
 const { baseRefs, newestBase } = require('./run-intent-fold.cjs');
 const { dispatchOracle, isOracleDispatch } = require('./run-oracle-route.cjs');
 const { shippedOwed } = require('./run-after-ship.cjs');
@@ -40,8 +40,8 @@ const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-d
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
-const { heldItems, neverWords } = require('./state-holds.cjs');
-const { allWaiting, holdsText, waitingLine } = require('./run-intent-waits.cjs');
+const { heldItems } = require('./state-holds.cjs');
+const { allWaiting, holdsText, toReach, waitingLine } = require('./run-intent-waits.cjs');
 
 /** An in_progress intent counts as abandoned after this long with no process, edit or commit in its worktree. */
 const DEFAULT_IDLE_MINUTES = 60;
@@ -91,7 +91,9 @@ function select(options) {
   const root = lib.primaryRoot(options.cwd);
   const config = lib.readConfig(root, options.config);
   // An intent of another base than the primary stands on is read from that base's ledger, which holds its claim (run-base.cjs).
-  const ledger = ledgerOnBases(root, config);
+  const fetched = new Set();
+  const ledger = ledgerOnBases(root, config, fetched);
+  const sideOf = baseSides(root, config, fetched);
   const idleWindow = Number((config.recovery || {}).idle_minutes) || DEFAULT_IDLE_MINUTES;
   const claimable = [];
   const blocked = [];
@@ -105,8 +107,9 @@ function select(options) {
   for (const intent of ledger.intents) {
     if (intent.status === 'pending') {
       // An id neither the ledger nor the archive knows is a name nobody planned, so it blocks too.
-      const { whole, on: unmet, never, waits: holds } = heldItems(root, ledger, intent);
-      const entry = { id: intent.id, title: intent.title, items: grades(intent) };
+      const side = sideOf(intent);
+      const { whole, on: unmet, never, waits: holds } = heldItems(side.specs, side.ledger, intent);
+      const entry = { id: intent.id, title: intent.title, items: grades(intent), base: side.other };
       if (whole) blocked.push({ ...entry, unmet, never });
       else claimable.push({ ...entry, cases: testerCases(root, intent), holds });
       continue;
@@ -143,12 +146,13 @@ function select(options) {
         continue;
       }
       // Only items that wait on another intent are left, so no session has a step to take here until that one ships.
-      const held = allWaiting(tree.path, ledger, intent.id);
-      if (held && held.never.length === 0) {
-        waiting.push({ id: intent.id, tree: tree.path, holds: held.holds });
+      const side = sideOf(intent);
+      const held = allWaiting(tree.path, side, intent.id);
+      if (held && !held.reason) {
+        waiting.push({ id: intent.id, tree: tree.path, holds: held.holds, base: side.other });
         continue;
       }
-      const shown = activity(processesIn(tree.path, own), idleMinutes(tree.path), idleWindow);
+      const shown = activity(processesIn(tree.path, own), idleSinceEnd(tree.path), idleWindow);
       reason = shown.reason;
       // Busy and nobody on record: a run moved here from another machine, or one no record names.
       // It used to fall through this loop, so a session told to resume it found it nowhere.
@@ -156,8 +160,7 @@ function select(options) {
         busy.push({ id: intent.id, tree: tree.path, reason });
         continue;
       }
-      // One of those will never ship, and only a change of the plan ends the wait.
-      if (held) reason = neverWords(held.never, intent.id);
+      if (held) reason = held.reason;
     }
     recovery.push({ id: intent.id, reason, tree: tree ? tree.path : null, check: checkLine(ledger.file, intent.id) });
   }
@@ -186,10 +189,13 @@ function select(options) {
   for (const entry of owed) out.push(`owed ${entry.id}  after ship: ${entry.where} -> ${entry.evidence}`);
   out.push(claimable.length > 0 ? 'claimable' : 'no claimable intent');
   for (const entry of claimable) {
-    out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}${holdsText(entry.holds)}`);
+    out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}${holdsText(entry.holds, entry.base)}`);
   }
   for (const entry of waiting) out.push(waitingLine(entry));
-  for (const entry of blocked) out.push(`blocked ${entry.id}  ${waitWords(root, ledger, entry.id, entry.unmet, entry.never)}`);
+  for (const entry of blocked) {
+    const { specs, ledger: there } = sideOf(lib.findIntent(ledger, entry.id));
+    out.push(`blocked ${entry.id}  ${waitWords(specs, there, entry.id, entry.unmet, entry.never, toReach(entry.base))}`);
+  }
   for (const entry of parked) {
     out.push(`parked ${entry.id}  ${entry.status}: ${entry.reason || 'no reason recorded'}`);
   }
@@ -245,11 +251,13 @@ function claim(intentId, options) {
   const root = lib.primaryRoot(options.cwd);
   const config = lib.readConfig(root, options.config);
   refuseOverBudget(root, config);
-  const base = resolveBase(config, lib.findIntent(lib.readLedger(root), intentId), root);
+  const intent = lib.findIntent(lib.readLedger(root), intentId);
+  const base = resolveBase(config, intent, root);
   const run = options.run || `inferno-intent/${intentId}-${lib.stamp()}`;
   // The primary checkout usually carries other sessions' edits; the claim stages only the ledger.
   return onLedger(root, base, intentId, (at) => {
-    const result = writer.claimIntent({ file: lib.statePath(at), intent: intentId, run });
+    const other = otherBase(config, intent, root);
+    const result = writer.claimIntent({ file: lib.statePath(at), intent: intentId, run, base: other });
     if (!result.changed) {
       const sha = lib.git(at, ['rev-parse', '--short', 'HEAD']);
       return {
@@ -263,7 +271,7 @@ function claim(intentId, options) {
       exit: 0,
       payload: { claimed: true, intent: intentId, run, base, sha, held: result.held },
       out: [`claimed ${intentId} on ${base} as ${run}`, `commit ${sha}`,
-        ...result.held.map(({ item, on }) => `held ${item} on ${on.map((id) => `intent ${id}`).join(', ')}`)],
+        ...result.held.map(({ item, on }) => `held ${item} on ${on.map((id) => `intent ${id}`).join(', ')}${toReach(other)}`)],
     };
   });
 }

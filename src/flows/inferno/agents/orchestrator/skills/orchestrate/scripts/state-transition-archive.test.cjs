@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
-const { check, archiveIntent, main } = require("./state-transition.cjs");
+const { archiveIntent, check, claimIntent, main } = require("./state-transition.cjs");
 const { multisetDifference, sandbox, NOW } = require("./state-transition-fixture.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -265,6 +265,51 @@ test("archive-intent keeps each edge it frees under shipped_prerequisites, besid
   assert.equal(open.match(/shipped_prerequisites/g).length, 1);
   assert.match(open, /^ {4}depends_on_intents: \[\]$/m);
   assert.equal(open.match(/^ {6}Prerequisite /gm).length, 2);
+});
+
+// It stood directly under status, where a claim writes its two lines, so a claim made on the base between the archive and
+// its ship conflicted with that ship, and the side that kept the freed edge dropped the claim.
+test("a new shipped_prerequisites stands under depends_on_intents, so the claim another run lands meanwhile merges with it", () => {
+  for (const [form, edges] of Object.entries({
+    inline: "depends_on_intents: [foundation, second-shipped]",
+    "inline with a comment": "depends_on_intents: [foundation, second-shipped] # both make tables",
+    block: "depends_on_intents:\n      - foundation\n      - second-shipped",
+    "block at the key's own indent": "depends_on_intents:\n    - foundation\n    - second-shipped",
+  })) {
+    const ledger = ARCHIVABLE.replace("depends_on_intents: [foundation, second-shipped]", edges);
+    const [base, archived, claimed] = [sandbox(ledger), sandbox(ledger), sandbox(ledger)];
+    archiveIntent({ file: archived.file, intent: "foundation", now: NOW });
+    const at = keys(archived.file, "still-open").split("\n").map((line) => line.trim());
+    const freed = at.indexOf("shipped_prerequisites: [foundation]");
+    assert.ok(freed > 0, `${form}: ${at.join("\n")}`);
+    assert.match(at[freed - 1], form.startsWith("block") ? /^- second-shipped$/ : /^depends_on_intents: \[second-shipped\]/, form);
+
+    claimIntent({ file: claimed.file, intent: "still-open", run: "inferno-intent/still-open-20260714T120000Z", now: NOW });
+    const merged = execFileSync("git", ["merge-file", "-p", archived.file, base.file, claimed.file], { encoding: "utf8" });
+    assert.match(merged, /status: in_progress\n {4}claimed_at: .*\n {4}claimed_by: /, form);
+    assert.match(merged, /^ {4}shipped_prerequisites: \[foundation\]$/m, form);
+  }
+});
+
+test("the prose under an entry's edges gets each archive's sentence at its end, below the list of freed ids, wherever that stands", () => {
+  const prose = "    # Source: the planner.\n";
+  for (const [when, old] of [["no list yet", ""], ["a list of an earlier archive under the status", "    shipped_prerequisites: [older]\n"]]) {
+    const ledger = ARCHIVABLE.replace("    status: pending\n    created: 2026-07-03\n", `    status: pending\n${old}    created: 2026-07-03\n`)
+      .replace("[foundation, second-shipped]\n    comment: |\n      Source: the planner. This block is where the freed note lands.\n", `[foundation, second-shipped]\n${prose}`);
+    const { file } = sandbox(ledger);
+    for (const intent of ["foundation", "second-shipped"]) archiveIntent({ file, intent, now: NOW });
+    const said = (id) => `    # Prerequisite ${id} completed; record moved to archive/state.yaml on 2026-07-14.\n`;
+    assert.ok(keys(file, "still-open").includes(`${prose}${said("foundation")}${said("second-shipped")}    work_items:`), `${when}: ${keys(file, "still-open")}`);
+  }
+});
+
+test("a shipped_prerequisites an earlier archive wrote under the status is added to where it stands", () => {
+  const old = ARCHIVABLE.replace("    status: pending\n    created: 2026-07-03\n", "    status: pending\n    shipped_prerequisites: [older] # before 2026\n    created: 2026-07-03\n");
+  const { file } = sandbox(old);
+  archiveIntent({ file, intent: "foundation", now: NOW });
+  const entry = keys(file, "still-open");
+  assert.match(entry, /^ {4}status: pending\n {4}shipped_prerequisites: \[older, foundation\] # before 2026\n {4}created: /m);
+  assert.equal(entry.match(/shipped_prerequisites/g).length, 1);
 });
 
 test("an intent the archive frees of nothing gets no shipped_prerequisites", () => {

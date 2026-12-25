@@ -214,7 +214,7 @@ ${Object.entries(edges).map(([key, ids]) => `    ${key}: [${ids.join(", ")}]\n`)
 `;
 
 /** The provider's intent alpha, any `mid` one, and beta, whose window listens to alpha's event and names `builds` under builds_on. */
-function pair({ alpha = "pending", provider = alpha, provides = EVENT, edges = { depends_on_intents: ["alpha"] }, mid = "", alphaEdges = { depends_on_intents: [] }, builds = [] } = {}) {
+function pair({ alpha = "pending", beta = "pending", provider = alpha, provides = EVENT, edges = { depends_on_intents: ["alpha"] }, mid = "", alphaEdges = { depends_on_intents: [] }, builds = [] } = {}) {
   const tree = fixture({});
   const write = (rel, body) => {
     fs.mkdirSync(path.dirname(path.join(tree.root, rel)), { recursive: true });
@@ -222,7 +222,7 @@ function pair({ alpha = "pending", provider = alpha, provides = EVENT, edges = {
   };
   fs.rmSync(path.join(tree.root, ".specs-inferno/intents"), { recursive: true });
   write(".specs-inferno/state.yaml", `project:\n  name: demo\nintents:\n${entry("alpha", alpha, "p-event", provider, alphaEdges)}${mid}` +
-    entry("beta", "pending", "c-window", "pending", edges));
+    entry("beta", beta, "c-window", "pending", edges));
   write(".specs-inferno/intents/alpha/work-items/p-event.md", item("p-event", provides));
   if (mid) write(".specs-inferno/intents/mid/work-items/m-one.md", item("m-one", "", "mid"));
   write(".specs-inferno/intents/beta/work-items/c-window.md", item("c-window", `${LISTENS}${buildsOn(builds.map((intent) => ({ intent, item: "p-event", path: "src/p-event.ts" })))}`, "beta"));
@@ -264,7 +264,11 @@ function assertEarly(tree, when) {
 
 test("an event an item of a prerequisite intent provides counts for the item that waits on that intent, and for any once it is complete or archived", () => {
   assertHeld(pair({ builds: ["alpha"] }), "alpha", "alpha pending");
-  assertEarly(pair(), "nothing holds the consumer until alpha has shipped");
+  // Outside git there is no commit to be owed and no dispatch on record.
+  const claimed = frontier(pair({ builds: ["alpha"], beta: "in_progress" }), [], "beta");
+  assert.match(claimed.out, /^until then nothing of beta is left to do: end the run here\nwaiting c-window on intent alpha$/m);
+  assertEarly(pair({ beta: "in_progress" }), "nothing holds the consumer of a claimed intent until alpha has shipped");
+  assertWired(pair(), "no item names the edge, as in a plan from before builds_on, so the claim waits for alpha");
   const tree = pair({ alpha: "completed" });
   assertWired(tree, "alpha completed");
   archive(tree, ["--intent", "alpha"]);
@@ -297,7 +301,8 @@ test("a prerequisite's own prerequisite counts, live and by either edge the arch
   const mid = (status) => entry("mid", status, "m-one", status, { depends_on_intents: ["alpha"] });
   const through = { depends_on_intents: ["mid"] };
   assertHeld(pair({ mid: mid("pending"), edges: through, builds: ["mid"] }), "mid", "both live, and mid ships after alpha");
-  assertEarly(pair({ mid: mid("pending"), edges: through }), "both live, and nothing holds the consumer");
+  assertEarly(pair({ beta: "in_progress", mid: mid("pending"), edges: through }), "both live, and nothing holds the consumer");
+  assertWired(pair({ mid: mid("pending"), edges: through }), "both live, and the claim waits for mid");
   assertEarly(pair({ mid: mid("completed"), edges: through }), "mid shipped without the item that waited on alpha");
   const together = pair({ alpha: "completed", mid: mid("completed"), edges: through });
   archive(together, ["--sweep"]);
@@ -316,9 +321,15 @@ test("what an unshipped intent provides counts for the item behind the one that 
   writeFile(state, `${fs.readFileSync(state, "utf8")}${more("d-behind", "c-window")}${more("e-other", "")}`);
   tree.write(`${spec}/d-behind.md`, item("d-behind", LISTENS, "beta"));
   tree.write(`${spec}/e-other.md`, item("e-other", `${LISTENS}${buildsOn([{ intent: "mid", item: "m-one", path: "src/m-one.ts" }])}`, "beta"));
-  const result = frontier(tree, [], "beta");
-  assert.equal(result.code, 2, result.out);
-  assert.deepEqual([...result.out.matchAll(/^INVALID (\S+): consumes event card:changed, which intent alpha provides/gm)].map((hit) => hit[1]), ["e-other"]);
+  const early = () => {
+    const result = frontier(tree, [], "beta");
+    assert.equal(result.code, 2, result.out);
+    return [...result.out.matchAll(/^INVALID (\S+): consumes event card:changed, which intent alpha provides/gm)].map((hit) => hit[1]);
+  };
+  assert.deepEqual(early(), ["e-other"]);
+  // An edge no item names holds the claim until mid shipped, and e-other then waits for nothing.
+  tree.write(`${spec}/e-other.md`, item("e-other", LISTENS, "beta"));
+  assert.deepEqual(early(), ["e-other"], "the claim waits for mid alone");
 });
 
 test("an archive the script cannot read provides nothing, and the frontier still answers", () => {

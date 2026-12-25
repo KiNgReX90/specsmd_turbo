@@ -7,8 +7,10 @@
 
 const lib = require('./run-lib.cjs');
 const { itemIntegrated } = require('./run-frontier.cjs');
-const { startedItems } = require('./run-manifest-paths.cjs');
-const { heldItems } = require('./state-holds.cjs');
+const { dirtyFiles } = require('./run-dirt.cjs');
+const { takenIn } = require('./run-release.cjs');
+const { namePaths } = require('./run-tree-read.cjs');
+const { endlessWords, heldItems, shippedIn } = require('./state-holds.cjs');
 const { reviewRuleSince } = require('./state-review.cjs');
 const { isComplete } = require('./state-transition.cjs');
 
@@ -21,37 +23,47 @@ function perIntent(waits, text) {
   return [...readers].map(([intent, items]) => text(intent, [...items].join(', '))).join('; ');
 }
 
+/** The end of a line on such a wait: `base`, where the other intent has to be, which may have shipped elsewhere, or nothing for the config's own. */
+const toReach = (base) => (base ? `, to reach ${base}` : '');
+
 /** The words behind a claimable intent: the items that read what another intent makes, and how many wait behind those. */
-function holdsText(waits) {
+function holdsText(waits, base) {
   if (waits.length === 0) return '';
   const behind = waits.filter(({ builds }) => builds.length === 0).length;
-  return `  holds ${perIntent(waits, (intent, items) => `${items} for ${intent}`)}` +
+  return `  holds ${perIntent(waits, (intent, items) => `${items} for ${intent}`)}${toReach(base)}` +
     (behind > 0 ? `; ${behind} more item${behind > 1 ? 's wait' : ' waits'} behind` : '');
 }
 
 /** The line of a claimed intent that waits. */
-const waitingLine = ({ id, holds }) => `waiting ${id}  on ${perIntent(holds, (intent, items) => `${intent} for ${items}`)}`;
+const waitingLine = ({ id, holds, base }) => `waiting ${id}  on ${perIntent(holds, (intent, items) => `${intent} for ${items}`)}${toReach(base)}`;
 
 /**
- * The items a claimed intent waits with when its tree owes no step beside them, as `{ holds, never }`, else null: every
- * open item waits on another intent and no builder took it, and every completed one is integrated. The tree's own ledger
- * and `ledger`, the base's, both have to say so: once that intent shipped on the base, a session has to fold it in.
- * `never` holds the intents nobody will build by either of the two: a session has to change the plan for those.
+ * What a claimed intent waits with when no item of its tree owes a step: every open item waits on another intent by the tree's
+ * own ledger with no builder's work taken in, and every completed one is integrated. Null when one does. `holds` are the items that still wait by
+ * `side`, the intent's base (baseSides), and `reason` is null while that is all, else why a session has to take it: a wait
+ * that never ends by either ledger, items the base would let go now, or uncommitted work.
  */
-function allWaiting(tree, ledger, intentId) {
+function allWaiting(tree, side, intentId) {
   try {
     const own = lib.readLedger(tree);
     const intent = lib.findIntent(own, intentId);
     const since = reviewRuleSince(tree);
     if (intent.items.some((item) => isComplete(item.status) && !itemIntegrated(item, since))) return null;
-    const [here, there] = [own, ledger].map((one) => heldItems(tree, one, intent));
-    if ([here, there].some(({ waits, free }) => waits.length === 0 || free.length > 0)) return null;
-    const started = startedItems(tree, intentId, intent.items);
-    if (here.waits.some(({ item }) => started.has(item))) return null;
-    return { holds: here.waits, never: [...new Map([...here.never, ...there.never].map((one) => [one.id, one])).values()] };
+    const [here, there] = [own, side.ledger].map((ledger) => heldItems(tree, ledger, intent));
+    if (here.waits.length === 0 || here.free.length > 0) return null;
+    if (here.waits.some(({ item }) => takenIn(tree, intentId, intent.items.find(({ id }) => id === item)))) return null;
+    const never = [...new Map([...here.never, ...there.never].map((one) => [one.id, one])).values()];
+    const endless = endlessWords({ never, gone: there.gone }, intentId, side.base);
+    if (endless) return { holds: there.waits, reason: endless };
+    if (there.free.length > 0) {
+      const came = `${here.on.filter(shippedIn(side.ledger)).join(' and ')} ${side.other ? `reached ${side.other}` : 'shipped'}`;
+      return { holds: there.waits, reason: `${came}: a fold of the base lets ${there.free.join(', ')} go` };
+    }
+    const dirty = dirtyFiles(tree);
+    return { holds: there.waits, reason: dirty.length > 0 ? `uncommitted work in its tree: ${namePaths(dirty)}` : null };
   } catch (error) {
     return null; // a tree nobody can read is a recovery
   }
 }
 
-module.exports = { allWaiting, holdsText, waitingLine };
+module.exports = { allWaiting, holdsText, toReach, waitingLine };

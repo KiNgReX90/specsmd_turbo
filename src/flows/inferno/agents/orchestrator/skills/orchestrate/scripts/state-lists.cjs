@@ -98,10 +98,11 @@ function removeListValues(lines, entry, key, ids) {
 }
 
 /**
- * Add each id the list does not hold yet, keeping its form and comments, and write the key under
- * the entry's status when it has none. Returns the ids added, so adding one twice changes nothing.
+ * Add each id the list does not hold yet, keeping its form and comments. An entry without the key gets it below its list
+ * `under`, when that is named and stands there, else under its status, where a claim writes too. Returns the ids added,
+ * so adding one twice changes nothing.
  */
-function addListValues(lines, entry, key, ids) {
+function addListValues(lines, entry, key, ids, under = null) {
   const list = readList(lines, entry, key);
   const held = new Set(list.members.map(member => member.value));
   const added = [...new Set(ids)].filter(id => !held.has(id));
@@ -114,7 +115,9 @@ function addListValues(lines, entry, key, ids) {
   const value = `[${[...list.members.map(member => member.source), ...added.map(scalar)].join(', ')}]`;
   const header = list.form === 'inline' ? lines[list.index] : '';
   const comment = header.slice(stripInlineComment(header).length);
-  setField(lines, entry, key, comment ? `${value} ${comment}` : value);
+  const above = list.form === 'absent' && under ? readList(lines, entry, under) : { form: 'absent' };
+  if (above.form === 'absent') setField(lines, entry, key, comment ? `${value} ${comment}` : value);
+  else lines.splice((above.form === 'block' ? above.members.at(-1).line : above.index) + 1, 0, `${' '.repeat(entry.keyIndent)}${key}: ${value}`);
   return added;
 }
 
