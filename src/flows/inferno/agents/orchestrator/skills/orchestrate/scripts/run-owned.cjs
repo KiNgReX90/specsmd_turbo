@@ -25,11 +25,11 @@ function refuse(message) {
 
 const GLOB = /[*?[]/;
 
-/** The entry as a normalized path relative to the tree, its symlinked prefix resolved. */
-function canonical(entry, tree) {
+/** The entry as a normalized path relative to the tree, its symlinked prefix resolved. `real` is the tree's real path when the caller holds it. */
+function canonical(entry, tree, real = null) {
   // A spec's entry is refused earlier, with its item and line (run-item-spec.cjs); this names the value.
   if (typeof entry !== 'string' || !entry.trim()) throw refuse(`Ownership requires a path, not ${JSON.stringify(entry)}`);
-  const root = tree && fs.realpathSync(tree);
+  const root = real || (tree && fs.realpathSync(tree));
   let value = entry.replace(/\\/g, '/').replace(/\/+$/, '');
   if (root && path.isAbsolute(value)) value = path.relative(root, value).replace(/\\/g, '/');
   value = path.posix.normalize(value).replace(/^\.\//, '');
@@ -115,8 +115,8 @@ function patternsOverlap(a, b) {
 }
 
 /** The entry as the glob of every path it owns. */
-function pattern(entry, tree) {
-  const normalized = canonical(entry, tree);
+function pattern(entry, tree, real) {
+  const normalized = canonical(entry, tree, real);
   if (normalized === '.') return '**';
   return GLOB.test(normalized) ? normalized : `${normalized}/**`;
 }
@@ -126,16 +126,41 @@ function overlaps(left, right, tree) {
   return patternsOverlap(pattern(left, tree), pattern(right, tree));
 }
 
-/** Whether `file` falls under one of an item's `ownership.editable` entries. */
-function ownedBy(file, editable, tree) {
-  let target;
-  try {
-    target = canonical(file, tree);
-  } catch (error) {
-    if (error instanceof RunError && /escapes the tree/.test(error.message)) return false;
-    throw error;
-  }
-  return (editable || []).some((entry) => patternsOverlap(target, pattern(entry, tree)));
+/** What only the search can compare: a glob, and a character of two code units, which it reads as no match. */
+const SEARCHED = /[*?[\ud800-\udfff]/;
+
+/** Whether the path `target` matches `glob`, as `patternsOverlap` tells it: under a plain folder by its start, anywhere else by that search. */
+function under(target, glob) {
+  const folder = glob.slice(0, -3);
+  if (!glob.endsWith('/**') || SEARCHED.test(folder) || SEARCHED.test(target)) return patternsOverlap(target, glob);
+  return target === folder || target.startsWith(`${folder}/`);
 }
 
-module.exports = { canonical, overlaps, ownedBy };
+/**
+ * Whether a file falls under one of an item's `ownership.editable` entries, as a function of the file. It reads
+ * each entry from the disk once, at the first file held against it, so it is good for one moment of the tree:
+ * a caller that asks again after something wrote there makes a new one.
+ */
+function owner(editable, tree) {
+  const globs = new Map();
+  let real = null;
+  return (file) => {
+    let target;
+    try {
+      real = real || (tree && fs.realpathSync(tree));
+      target = canonical(file, tree, real);
+    } catch (error) {
+      if (error instanceof RunError && /escapes the tree/.test(error.message)) return false;
+      throw error;
+    }
+    return (editable || []).some((entry) => {
+      if (!globs.has(entry)) globs.set(entry, pattern(entry, tree, real));
+      return under(target, globs.get(entry));
+    });
+  };
+}
+
+/** Whether `file` falls under one of an item's `ownership.editable` entries, read from the disk as it stands. */
+const ownedBy = (file, editable, tree) => owner(editable, tree)(file);
+
+module.exports = { canonical, overlaps, ownedBy, owner };

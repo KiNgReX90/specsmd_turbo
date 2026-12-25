@@ -433,6 +433,7 @@ module.exports = {
   onPath,
   overlaps: owned.overlaps,
   ownedBy: owned.ownedBy,
+  owner: owned.owner,
   parseYaml,
   primaryRoot,
   readConfig,
