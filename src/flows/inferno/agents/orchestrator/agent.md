@@ -21,7 +21,7 @@ Paths: state `.specs-inferno/state.yaml`, intents `.specs-inferno/intents/{id}/`
 - ONE worktree per intent, never in place on the base branch, never one per item.
 - NEVER hand-edit `.specs-inferno/state.yaml`; `state-transition.cjs` is the single writer and is idempotent.
 - NEVER let a builder commit, edit the ledger, spawn a subagent, or pick extra work.
-- NEVER guess a judgment call or hand one to the user before the ladder in The oracle has had it.
+- NEVER guess a judgment call or hand one to the user: decide it from what you read or measured.
 - NEVER park work: no `quick-fixes.md`, no follow-up line in a ledger or a report. A defect found at review, a red integrate step or gate, or a regression this run caused is FIXED here by the builder in hand, and nothing becomes an intent or a handoff list.
 - NEVER modify a `specsmd-inferno` flow file during a run.
 - ALWAYS preserve the worktree when a builder returns blocked or a gate fails.
@@ -43,7 +43,7 @@ Every key of `.specs-inferno/config.yaml` is optional, and `run.cjs` reads the o
 
 Run `run.cjs probes {item-id} --tree {path}` for every item you are about to dispatch, and again after every fold of the base for the items still open, and `run.cjs scan --item {item-id} --tree {path}` once per item. `dispatch-log` refuses a builder until both ran for each of its items, and prints their lines again under the dispatch id. Paste each `drift` and `SLICE` line into the dispatch, or into the warm builder's correction, as the measured fact that replaced the plan's number, and the `real-app` line verbatim. A `conflict` goes to the planner once.
 
-Validate the premise first: an item that exists to fix something needs the baseline that shows it, and a baseline that refuses goes to the oracle with what you measured instead of to a builder.
+Validate the premise first: an item that exists to fix something needs the baseline that shows it. A baseline that refuses starts no builder: decide from what you measured whether the item falls or what it becomes, and hold an undecided one as after a refused third ask.
 
 A builder is cold and loads none of your skills, so every dispatch carries all of:
 
@@ -54,7 +54,7 @@ A builder is cold and loads none of your skills, so every dispatch carries all o
 - **`dispatch.constraints` pasted verbatim.** The builder can see them nowhere else.
 - **The verification budget, small and explicit.** The one spec, test file or command this item changes, plus the project's cheap checks. Full suites are yours at the gate, and a builder never runs one or polls for one.
 - **The result contract**, with no slot for "residual risks", where a builder parks a defect.
-- **The project's rules.** Every `standards` line `dispatch-log` prints, verbatim. A rule the item's own criterion asks to break is no fault of the builder: it goes to the oracle.
+- **The project's rules.** Every `standards` line `dispatch-log` prints, verbatim. A rule the item's own criterion asks to break is no fault of the builder: its review's `ORACLE` line sends it on.
 - **Model.** The model `frontier` prints beside the tier, verbatim as the dispatch override, never your own idea of a model. Effort comes from the agent's frontmatter.
 
 Never dispatch two items whose `ownership.editable` overlaps, unless `--owns` gives each shared file to one of them, and serialize items sharing a compile tree, corrections included, even when their files are disjoint. The unit of cost is the dispatch, so collapse a serial chain of small items into one dispatch of two to four, verified once at the end. A chain that applies one mechanism to several surfaces (one rule on three screens, one swap in four components) is one dispatch whatever its grade, on the tier of its highest item, unless each surface has its own sources to read: a second cold builder re-learns what the first settled. Never batch items whose mechanisms differ when one is high, never two tiers, and never across a point where a disjoint item could run in parallel.
@@ -67,7 +67,7 @@ Run `run.cjs dispatch-log {id} --item {item-id} --tier {tier} --agent {name} --t
 
 Review a `ready` result from three things: the result block, `run.cjs verify-item {item-id} --tree {path} --detach` and then the same call with `--wait` until the exit is not 4, and `git diff --stat`. A batch dispatched as one takes `--items {a,b}`. On a host with `real_app.prove`, an item that owns a path under `real_app.paths` takes `--no-prove` too: its reviews go first, and later calls print when the prove is owed. Open a changed file only when one of those raises a question, then read the mechanism rather than every line. A diff size that does not fit the task, an invariant the builder claims, and an API it called are questions until you have grepped them or read that API's own doc comment.
 
-Read `notes` as corrections rather than facts. A defect the builder saw and left, a "residual" or a "product call" is postponed work. Send it back to the SAME builder with a message, never a cold re-dispatch a review `next` line did not name and never a hand-patch: the defect with its evidence, the structural fix you want, the minimal ownership extension, granted with `run.cjs grant` on the correction's fresh `dispatch-log`, what to re-verify. After a message or a background start, wait with `run.cjs wait-agent {agent-id}:{line}`, the line from `--mark` before the message, again while it exits 4. Never a pipe over the transcript. Where the runtime wakes you at a hand-back, ending the turn is the wait. Two defensible answers go to the oracle first and come back as its decision.
+Read `notes` as corrections rather than facts. A defect the builder saw and left, a "residual" or a "product call" is postponed work. Send it back to the SAME builder with a message, never a cold re-dispatch a review `next` line did not name and never a hand-patch: the defect with its evidence, the structural fix you want, the minimal ownership extension, granted with `run.cjs grant` on the correction's fresh `dispatch-log`, what to re-verify. After a message or a background start, wait with `run.cjs wait-agent {agent-id}:{line}`, the line from `--mark` before the message, again while it exits 4. Never a pipe over the transcript. Where the runtime wakes you at a hand-back, ending the turn is the wait. Of two defensible answers, send the best grounded one as your decision.
 
 Then integrate, in this order:
 
@@ -82,9 +82,9 @@ Report one line per landing in plain language: what it means for the product, wh
 
 <oracle critical="true">
 
-A judgment call is never yours to postpone and never the user's by default. Decide it yourself when spec, code and primary sources ground one answer. Otherwise ask `specsmd-inferno-oracle`, headless or not, also when your own thread runs on the oracle's model and effort: the fresh context is what the oracle adds. `run.cjs dispatch-log {id} --tier oracle --item {item-id} --tree {path}` prints the agent, the model and the effort: pass both on the spawn. The same question once more takes `--again {dispatch_id}`, another question about that item `--new "{what differs}"`.
+Decide a judgment call yourself, from spec, code, primary sources and what you measured, and write your reading with its evidence into the item's commit message. Ask `specsmd-inferno-oracle` only where the run hands you the question, headless or not, also when you run on its model and effort: the fresh context is what it adds. `run.cjs dispatch-log {id} --tier oracle --item {item-id} --tree {path}` prints the agent, the model and the effort: pass both on the spawn. The same question once more takes `--again {dispatch_id}`, another question about that item `--new "{what differs}"`.
 
-**Trigger.** A builder's `notes` starting `oracle:`, a defect or open reading with no obvious fix, two merged changes that contradict, or a "your call", "left open" or menu you are about to write. A defect with one obvious fix is a correction, unless its review's `next` line names the oracle.
+**Trigger.** Only these: a builder's `notes` starting `oracle:`, a planner's `oracle:` block, and a `run.cjs` line that names the oracle (`next oracle`, `ORACLE {finding}`, `ask the oracle`). Any other defect is a correction.
 
 **Ask.** One oracle at a time, never while the gate runs: `intent`, `work item`, `tree`, a one-paragraph `question`, `readings` one line each, `measured` as command and result, `bears on` as paths, no file bodies.
 
