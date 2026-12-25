@@ -29,8 +29,9 @@ const writer = require('./state-transition.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { RECORDED_KEYS, bad, parseItemReview, reviewPath, reviewerId, withoutRunnerKeys } = require('./run-review-file.cjs');
 const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = require('./state-review.cjs');
-const { integrateCall, itemRecordCall, itemReviewCall, realAppCall, recordStartCall, recordWaitCall, verifyItemCall } = require('./run-call.cjs');
+const { itemRecordCall, itemReviewCall, realAppCall, recordStartCall, recordWaitCall, verifyItemCall } = require('./run-call.cjs');
 const { besideReview, besideVerdict } = require('./run-review-beside.cjs');
+const { landLine } = require('./run-release.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
 const { beforeReview, proveLines, recordRefusal, redPast, refuseWalking } = require('./run-prove-owed.cjs');
 const { filesHash, withoutDependents } = require('./run-review-hash.cjs');
@@ -213,7 +214,7 @@ function verdictResult(tree, context, review, head) {
   const { item, config } = context;
   const out = [head];
   if (review.verdict === 'clean') {
-    out.push(...besideVerdict(tree, item.review_commit, 'clean'), `then ${integrateCall(tree, item.id)}`);
+    out.push(...besideVerdict(tree, item.review_commit, 'clean'), landLine(tree, context.intent, item.id));
     return { exit: 0, payload: { ok: true, item: item.id, verdict: 'clean' }, out, closing: 1 };
   }
   for (const finding of review.findings) {
@@ -425,7 +426,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
 
 function settledResult(tree, context, head) {
   const { item } = context;
-  return { exit: 0, payload: { ok: true, item: item.id, verdict: 'settled' }, out: [head, `then ${integrateCall(tree, item.id)}`] };
+  return { exit: 0, payload: { ok: true, item: item.id, verdict: 'settled' }, out: [head, landLine(tree, context.intent, item.id)] };
 }
 
 /**
