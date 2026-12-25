@@ -32,18 +32,11 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { atomicWrite } = require('./state-store.cjs');
+const { real } = require('./run-state-dir.cjs');
 const { bootstrap, worktreeEntries } = require('./run-worktrees.cjs');
 
 /** The note in a copy's git dir: `tree` it is a copy of, `head` once it stood there whole, and `failed`, what its bootstrap left to say. */
 const NOTE = 'inferno-review-copy.json';
-
-const real = (dir) => {
-  try {
-    return fs.realpathSync(dir);
-  } catch (error) {
-    return path.resolve(dir);
-  }
-};
 
 /** Where every copy of `tree` starts its name. */
 const stem = (tree) => `${real(tree)}-review-`;
@@ -173,4 +166,4 @@ function copiedTree(dir) {
   return note ? note.tree : dir;
 }
 
-module.exports = { answerLine, asksAnswer, copiedTree, copyPath, gitDirOf, real, removeCopies, reviewerCopy, worktrees };
+module.exports = { answerLine, asksAnswer, copiedTree, copyPath, gitDirOf, removeCopies, reviewerCopy, worktrees };

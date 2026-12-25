@@ -4,7 +4,7 @@
  * A detached tree beside the intent tree, at a fixed path, in which a step proves a commit while the
  * intent tree goes on: a review's record plants its mutants there and a builder corrects a finding, and
  * neither reaches a check that runs beside it. The early checks of `gate --detach --early` run in
- * `<tree>.lanes` (run-gate-early.cjs).
+ * `<tree>.lanes` (run-gate-early.cjs), and what proves one item's commit in `<tree>.proof` (run-proof-tree.cjs).
  *
  * What it proves counts for the intent tree only when both give a proof the same key: the command, the
  * config's path in the tree and the bytes in scope (run-proofs.cjs). So the step
@@ -29,10 +29,11 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const { atomicWrite } = require('./state-store.cjs');
-const { SIDE_NOTE, stateDir } = require('./run-state-dir.cjs');
+const { SIDE_NOTE, real, stateDir } = require('./run-state-dir.cjs');
 const { bootstrap } = require('./run-worktrees.cjs');
 const { closeLeft } = require('./run-check-session.cjs');
-const { gitDirOf, real, worktrees } = require('./run-review-copy.cjs');
+const busy = require('./run-busy.cjs');
+const { gitDirOf, worktrees } = require('./run-review-copy.cjs');
 const { spelled } = require('./run-lanes-intermittent.cjs');
 
 const { RunError } = lib;
@@ -51,23 +52,26 @@ function refuseSpelled(tree, dir, commands) {
   const stray = commands.find((command) => typeof command === 'string' && forms.some((form) => spelled(form).test(command)));
   if (stray === undefined) return;
   throw new RunError(`this step runs in ${dir}, and "${stray}" names ${tree} by its path, so it would check that tree and file its green for another: ` +
-    'write . in place of that path in the config, then run the step again', 'TREE_PATH');
+    'write . in place of that path where the command stands, then run the step again', 'TREE_PATH');
 }
 
-/** Stand the tree at `dir` on `head`, made now or taken as it is when its note says it is this tree's. */
-function place(tree, dir, head) {
+/** Make the tree at `dir` on `head`, or find the one there whose note says it is this tree's. Returns whether it was made now. */
+function make(tree, dir, head) {
   const there = fs.existsSync(dir);
   const found = worktrees(tree, SIDE_NOTE).find((entry) => entry.dir === dir);
   const own = found && found.own && !found.branch && (!there || gitDirOf(dir) === found.gitDir);
   if ((found || there) && !own) {
     throw new RunError(`${dir} exists, and nothing in it says a step of ${tree} made it: move it away, or remove it when it is nobody's, then run the step again`, 'PATH_TAKEN');
   }
-  if (!there) {
-    // -f takes the path from what git still holds there, and that is this tree's own whose folder is gone.
-    lib.git(tree, ['worktree', 'add', '-q', ...(found ? ['-f'] : []), '--detach', dir, head]);
-    atomicWrite(path.join(gitDirOf(dir), SIDE_NOTE), `${JSON.stringify({ tree: real(tree) })}\n`);
-    return;
-  }
+  if (there) return false;
+  // -f takes the path from what git still holds there, and that is this tree's own whose folder is gone.
+  lib.git(tree, ['worktree', 'add', '-q', ...(found ? ['-f'] : []), '--detach', dir, head]);
+  atomicWrite(path.join(gitDirOf(dir), SIDE_NOTE), `${JSON.stringify({ tree: real(tree) })}\n`);
+  return true;
+}
+
+/** Stand a tree made before at `head`, cleared of what a check left there that git does not ignore. */
+function move(dir, head) {
   const changed = lib.gitLines(dir, ['diff', '--name-only', '--no-renames', 'HEAD']);
   if (changed.length > 0) {
     throw new RunError(`only the runner's own checks write in ${dir}, and one changed ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ` and ${changed.length - 5} more` : ''} there: ` +
@@ -96,13 +100,22 @@ function copyConfig(tree, dir, selected) {
 function sideTree(tree, suffix, selected, commands) {
   const dir = `${real(tree)}.${suffix}`;
   refuseSpelled(tree, dir, commands);
-  place(tree, dir, lib.git(tree, ['rev-parse', 'HEAD']));
+  const head = lib.git(tree, ['rev-parse', 'HEAD']);
+  if (!make(tree, dir, head)) move(dir, head);
   return { dir, selected: copyConfig(tree, dir, selected) };
 }
 
-/** Run what `worktree.bootstrap` owes in a side tree, before anything checks there. */
+/**
+ * Run what `worktree.bootstrap` owes in a side tree, before anything checks there. It may take minutes, so
+ * each command is named before it runs, on stderr: that is the log of a job, whose --wait shows its last line.
+ */
 function bootstrapSide(dir, config) {
-  const done = bootstrap(dir, path.basename(dir), (config.worktree && config.worktree.bootstrap) || [], { root: lib.primaryRoot(dir) });
+  const commands = (config.worktree && config.worktree.bootstrap) || [];
+  const runShell = (command, cwd, log, options) => {
+    process.stderr.write(`worktree.bootstrap runs in ${dir} since ${new Date().toISOString()}: ${command} -> ${log}\n`);
+    return lib.runShell(command, cwd, log, options);
+  };
+  const done = bootstrap(dir, path.basename(dir), commands, { root: lib.primaryRoot(dir), runShell });
   if (done.ok) return;
   throw new RunError(`worktree.bootstrap ${done.log ? `failed in ${dir} -> ${done.log}` : `left ${done.dirty.slice(0, 5).join(', ')} changed in ${dir}`}, so nothing was checked there`, 'BOOTSTRAP_FAILED');
 }
@@ -110,8 +123,7 @@ function bootstrapSide(dir, config) {
 /** Remove every side tree of `tree`, once the jobs that ran there have ended, with its own records. Returns a line for each that would not go. */
 function removeSides(tree) {
   return worktrees(tree, SIDE_NOTE).filter((entry) => entry.own && !entry.branch).flatMap(({ dir }) => {
-    const running = () => jobs.everyJob(tree).some((job) => job.home && jobs.alive(job));
-    for (const deadline = Date.now() + STOPPED_MS; running() && Date.now() < deadline;) jobs.sleepSync(100);
+    for (const deadline = Date.now() + STOPPED_MS; busy.running(dir).length > 0 && Date.now() < deadline;) jobs.sleepSync(100);
     const there = fs.existsSync(dir);
     const out = there ? closeLeft(dir) : [];
     const records = there ? stateDir(dir) : null;
@@ -121,4 +133,4 @@ function removeSides(tree) {
   });
 }
 
-module.exports = { bootstrapSide, removeSides, sideTree };
+module.exports = { bootstrapSide, copyConfig, make, move, refuseSpelled, removeSides, sideTree };

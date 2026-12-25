@@ -32,9 +32,9 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const { otherHead } = require('./run-job-head.cjs');
-const { sameTree } = require('./run-state-dir.cjs');
+const { proofTree, sameTree } = require('./run-state-dir.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
-const { refuseRacing } = require('./run-busy.cjs');
+const { refuseRacing, refuseRacingHere } = require('./run-busy.cjs');
 const { TransitionError } = require('./state-transition.cjs');
 const { integrateStartCall, integrateWaitCall, verifyItemStartCall, verifyItemWaitCall } = require('./run-call.cjs');
 
@@ -96,8 +96,9 @@ async function start(step, ids, options, foreground) {
   const { from, ...carried } = ready.carried || {};
   const flags = given({ ...options, ...carried });
   const items = ids.length > 1 || (ids.length > 0 && step === 'integrate') ? ['--items', ids.join(',')] : ids;
+  const at = step === 'integrate' ? proofTree(tree) : tree;
   const job = jobs.detach(tree, [step, ...items, '--tree', tree, ...flags.flat(), ...(from ? [FROM, from] : []), '--job'], stepPaths(tree, step, ids), {
-    step, items: ids, head: lib.git(tree, ['rev-parse', 'HEAD']), own: flags.filter(([flag]) => !PRINTED.includes(flag)),
+    step, items: ids, head: lib.git(tree, ['rev-parse', 'HEAD']), own: flags.filter(([flag]) => !PRINTED.includes(flag)), ...(at === tree ? {} : { at }),
   });
   return {
     exit: 0,
@@ -110,21 +111,23 @@ async function start(step, ids, options, foreground) {
 const jobResult = (record) => ({ payload: record, out: [JSON.stringify(record)], record: record.refused || record });
 
 /** The job's own run: the step's result or its refusal as one JSON line on its stdout. A crash prints none, and its log says why. */
-async function asJob(options, foreground) {
+async function asJob(step, options, foreground) {
+  // Where HEAD stands as the step ends, beside what it read: another item may be committed meanwhile (run-job-head.cjs).
+  const end = () => lib.git(treeOf(options), ['rev-parse', 'HEAD'], { tolerate: true });
   try {
-    refuseRacing(treeOf(options));
+    (step === 'verify-item' ? refuseRacingHere : refuseRacing)(treeOf(options));
     const { exit, payload, out } = await foreground(options);
-    return jobResult({ exit, payload, out });
+    return jobResult({ exit, payload, out, end: end() });
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof TransitionError)) throw error;
-    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 } });
+    return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 }, end: end() });
   }
 }
 
 /** How a step's job that is no longer running ended: as the step did, or without a result. A result of another commit than HEAD says so first. */
 function ended(tree, job, options) {
   const record = jobs.readJson(job.result);
-  const other = record && otherHead(tree, job, (own) => CALLS[job.step].start(tree, job.items, own), options);
+  const other = record && otherHead(tree, job, (own) => CALLS[job.step].start(tree, job.items, own), options, record.end);
   const first = other ? [other.line] : [];
   if (record && record.refused) throw new RunError([...first, record.refused.message].join('\n'), record.refused.code, record.refused.exit);
   if (record) return { exit: record.exit, payload: other ? { ...record.payload, behind: other.behind } : record.payload, out: [...first, ...record.out] };
@@ -158,7 +161,7 @@ function wait(step, ids, options) {
       return {
         exit: 4,
         payload: { running: true, ...job, elapsed_minutes: elapsed },
-        out: [`${label(step, ids)} still running pid ${job.pid}, ${elapsed} min so far`, `log ${job.log}`, `call ${CALLS[step].wait(tree, ids)} again`],
+        out: [`${label(step, ids)} still running pid ${job.pid}, ${elapsed} min so far`, `log ${job.log}`, ...lib.tail(job.log, 1), `call ${CALLS[step].wait(tree, ids)} again`],
       };
     }
     jobs.sleepSync(Math.min(500, Math.max(1, deadline - Date.now())));
@@ -174,7 +177,7 @@ function wait(step, ids, options) {
 function stepCall(step, args, options, foreground) {
   const ids = [...new Set([...listOf(options.items), ...(step === 'integrate' ? listOf(options.item) : options.items ? [] : args.slice(0, 1))])];
   if (options.detach && options.wait) throw new RunError(`${step} takes --detach or --wait, not both`, 'BAD_ARGS', 1);
-  if (options.job) return asJob(options, foreground);
+  if (options.job) return asJob(step, options, foreground);
   if (options.wait) return wait(step, ids, options);
   refuseRunning(treeOf(options), step, ids);
   if (options.detach) return start(step, ids, options, foreground);

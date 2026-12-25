@@ -19,6 +19,8 @@
  * host's wrapper refused (`verification.refused`, run-check-refused.cjs) ran nothing, so it runs
  * once more as a refused check does, and refused twice it is no verdict: no record, no proof.
  *
+ * The prove of a commit runs there in a tree of its own, beside what is being edited (run-prove-beside.cjs).
+ *
  * verify-item runs the command last, not beside a red its builder clears first (`voidedBy`), and only
  * where a fold of the base would neither conflict with the item nor change it (run-prove-fold.cjs), so
  * no walk goes to a tree that cannot land. Under `--no-prove` it leaves the run out, and the item's first review goes out on that
@@ -86,7 +88,8 @@ function atDoor(tree, config, diff, files, door) {
  * `{ record: null }` when the diff changed no journey, what `atDoor` says of `door` when it does not
  * walk, `{ refused, out }` when the wrapper refused it twice, `refused` naming the run, else
  * `{ record, out }`. `summarize(output)` gives the `counts` and `tail` the item's checks record.
- * `name` names the log and the journeys file.
+ * `name` names the log and the journeys file, and `door.beside` the tree the item's commit is walked in
+ * (run-prove-beside.cjs), this one without it.
  */
 function proveItem(tree, config, label, diff, name, summarize, door) {
   const host = proving(config, label);
@@ -102,8 +105,10 @@ function proveItem(tree, config, label, diff, name, summarize, door) {
   fs.writeFileSync(list, `${journeys.join('\n')}\n`);
   // A second run in the same second writes the same log, and its record reads only its own lines.
   fs.rmSync(`${base}.log`, { force: true });
-  const env = { INFERNO_TREE: path.resolve(tree), INFERNO_JOURNEYS: list, INFERNO_SINCE: diff.from };
-  const walk = () => readRun(config, lib.runShell, host.command, tree, `${base}.log`, { env });
+  if (door.beside) door.beside.ready();
+  const at = door.beside ? door.beside.dir : tree;
+  const env = { INFERNO_TREE: path.resolve(at), INFERNO_JOURNEYS: list, INFERNO_SINCE: diff.from };
+  const walk = () => readRun(config, lib.runShell, host.command, at, `${base}.log`, { env });
   const first = walk();
   const { run, from, line } = first.line ? walk() : first;
   const named = `real_app.prove ${host.command}`;

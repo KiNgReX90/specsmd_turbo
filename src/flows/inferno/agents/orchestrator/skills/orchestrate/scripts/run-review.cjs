@@ -34,10 +34,11 @@ const { besideReview, besideVerdict } = require('./run-review-beside.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
 const { beforeReview, proveLines, recordRefusal, redPast, refuseWalking } = require('./run-prove-owed.cjs');
 const { filesHash } = require('./run-review-hash.cjs');
-const { itemMutants } = require('./run-review-mutants.cjs');
+const { recordMutants } = require('./run-record-tree.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
 const { criteriaLines } = require('./run-criterion-says.cjs');
 const { dirtyFiles } = require('./run-dirt.cjs');
+const { proofTree } = require('./run-state-dir.cjs');
 const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
@@ -258,7 +259,7 @@ async function record(tree, context, ledger) {
       throw bad(file, 'repeat: true marks a kind an earlier round of this item reported, and this is its first review, so drop repeat: true');
     }
   }
-  // The runner runs the review's mutants and writes what they said into the file (run-review-mutants.cjs),
+  // The runner runs the review's mutants and writes what they said into the file (run-record-tree.cjs),
   // beside every file this record signs.
   const signed = [[rel, reviewer], ...(both ? [[qualityRel, qualityReviewer]] : [])];
   refuseWarmItem(tree, context, signed);
@@ -269,7 +270,7 @@ async function record(tree, context, ledger) {
   const refused = clean ? recordRefusal(tree, context, both) : null;
   if (refused) return refused;
   const past = clean ? redPast(tree, context) : [];
-  const ran = await itemMutants(tree, { ...context, signs: signed.map(([file]) => file) });
+  const ran = await recordMutants(tree, { ...context, signs: signed.map(([file]) => file) });
   const review = lens.mergeReviews(parseItemReview(tree, rel, item.id, { recorded: false }),
     quality || lens.readQuality(tree, qualityRel, item.id, { recorded: true }));
   const stamp = stampOf(tree, ranges, review.files);
@@ -352,10 +353,12 @@ function review(options) {
 
   // Only this item's work has to be committed: another builder may be editing beside it, and
   // another item's reviewer may be running a mutant beside it. A dead run's mutant goes back
-  // first, so it never reads as this item's work. A pending review binds every file it lists.
+  // first, so it never reads as this item's work. A pending review binds every file it lists. Where the
+  // item's commit is proven beside this tree, another builder's edit of a listed file is nothing it reads.
   const listed = pending ? pendingFiles(tree, context) : current ? current.files : [];
   const owned = itemFiles(context);
-  const mine = (file) => lib.ownedBy(file, owned) || listed.includes(file);
+  context.reads = (file) => lib.ownedBy(file, owned) || listed.includes(file);
+  const mine = proofTree(tree) !== tree ? (file) => lib.ownedBy(file, owned) : context.reads;
   const restored = recoverInterrupted(tree, { keepLive: (file) => !mine(file) });
   const dirty = dirtyFiles(tree).filter(mine);
   if (dirty.length > 0) {
@@ -449,7 +452,7 @@ function settle(tree, context, ledger, current, touched) {
   }
   const commit = lib.git(tree, ['rev-parse', 'HEAD']);
   writer.reviewItem({
-    file: ledger.file, intent: intent.id, item: item.id, verdict: 'settled', files_hash: filesHash(tree, bound({ review: 'settled' }, current)), tier: builtBy(item), commit,
+    file: ledger.file, intent: intent.id, item: item.id, verdict: 'settled', files_hash: filesHash(tree, bound({ review: 'settled' }, current), 'HEAD'), tier: builtBy(item), commit,
   });
   const state = path.join(lib.SPECS_DIR, 'state.yaml');
   lib.git(tree, ['add', '--', state]);

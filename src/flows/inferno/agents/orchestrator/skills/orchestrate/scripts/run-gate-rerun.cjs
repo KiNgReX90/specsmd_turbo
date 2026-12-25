@@ -111,11 +111,10 @@ const gateStep = (config) => ({ name: 'gate', commands: config.verification.fina
  * (`name`, the `commands` it runs, and an integrate's landing) runs a standing red again, with the
  * cause it records or the line that says it records none. A cause on a step that is no rerun is
  * refused, and so is one the base holds the limit for, since its run would be wasted. The `reading`
- * of the tree rides along, so `settle` asks what stood on this code whatever was written meanwhile.
+ * of the tree the commands run in rides along, so `settle` asks what stood on this code whatever was written meanwhile.
  */
-function rerunOf(tree, config, options, hash, step = gateStep(config)) {
+function rerunOf(tree, config, options, hash, step = gateStep(config), reading = readTree(tree, config)) {
   const { none, again } = STEPS[step.name];
-  const reading = readTree(tree, config);
   const reds = redOn(tree, config, options.config, hash, reading).filter((red) => step.commands.includes(red.command));
   if (reds.length === 0 && options.cause !== undefined) throw new RunError(none(tree, step), 'NO_RERUN');
   if (reds.length === 0) return { step, reading, out: [] };
@@ -150,8 +149,8 @@ function detachRerun(tree, config, options) {
   }
 }
 
-/** Where the rerun record of `command` sits: beside its proof as the tree stands. */
-const recordFile = (tree, config, selected, command) => `${proofs.commandProof(tree, config, selected, command).file}${RECORD}`;
+/** Where the rerun record of `command` sits: beside its proof as `reading` holds the tree, or as it stands. */
+const recordFile = (tree, config, selected, command, reading) => `${proofs.commandProof(tree, config, selected, command, undefined, reading).file}${RECORD}`;
 
 /** The rerun record beside `proof`, a command's as `commandProof` names it, or null: the red its green came after, with the cause given. */
 const rerunOn = (proof) => jobs.readJson(`${proof.file}${RECORD}`);
@@ -162,7 +161,7 @@ const rerunOn = (proof) => jobs.readJson(`${proof.file}${RECORD}`);
  * the records from this tree's folder, where the red each ran again sits; a branch name alone is HEAD
  * in every detached tree.
  */
-function heldReruns(tree, config, selected) {
+function heldReruns(tree, config, selected, reading) {
   const folder = homeDir(tree);
   const greens = path.join(lib.cacheDir(tree), 'green-commands');
   const names = fs.existsSync(greens) ? fs.readdirSync(greens).filter((name) => name.endsWith(RECORD)) : [];
@@ -171,7 +170,7 @@ function heldReruns(tree, config, selected) {
   const place = (record) => (listed.includes(record.command) ? listed.indexOf(record.command) : listed.length);
   return names.map((name) => ({ name, record: jobs.readJson(path.join(greens, name)) }))
     .filter(({ record }) => record && path.dirname(record.dir) === folder)
-    .filter(({ name, record }) => path.basename(recordFile(tree, config, selected, record.command)) === name)
+    .filter(({ name, record }) => path.basename(recordFile(tree, config, selected, record.command, reading)) === name)
     .map(({ record }) => record).sort((a, b) => place(a) - place(b));
 }
 
@@ -196,13 +195,13 @@ function settle(tree, config, selected, again, { hash, dir, failed, green }) {
   if (!green) return { notes: [], payload: {} };
   const branch = lib.currentBranch(homeOf(tree));
   for (const red of again.reds || []) {
-    save(recordFile(tree, config, selected, red.command), {
+    save(recordFile(tree, config, selected, red.command, reading), {
       hash, branch, command: red.command, tests: [commandName(config, red.command, tree)], cause: again.cause, by: again.by, run: path.basename(red.dir), dir: red.dir, log: red.log, stamp: new Date().toISOString(),
     });
   }
   const kept = standing(step.commands);
   save(file, kept.length > 0 ? { hash, reds: kept } : { hash });
-  const held = heldReruns(tree, config, selected);
+  const held = heldReruns(tree, config, selected, reading);
   return {
     notes: held.map((record) => `RERUN ${record.command}: red in ${record.run}, cause by ${record.by}: ${JSON.stringify(record.cause)}`),
     payload: held.length > 0 ? { rerun: held } : {},

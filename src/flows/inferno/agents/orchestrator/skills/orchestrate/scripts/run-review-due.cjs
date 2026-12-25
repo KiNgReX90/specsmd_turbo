@@ -17,6 +17,7 @@ const { reviewPath } = require('./run-review-file.cjs');
 const { owedProposals, placed } = require('./run-mutant-coverage.cjs');
 const { previousEntries } = require('./run-mutant-runs.cjs');
 const { intentPlaces } = require('./run-mutant-strayed.cjs');
+const { proofTree } = require('./run-state-dir.cjs');
 
 /** An entry still to run: a proposal that never ran, or one whose test stayed green. */
 const due = (entry) => Boolean(entry) && entry.find !== undefined && (entry.caught === undefined || entry.caught === 'no');
@@ -30,6 +31,27 @@ function writtenMutants(tree, rel) {
   return doc && Array.isArray(doc.mutants) ? doc.mutants : [];
 }
 
+/** The entries of a review file and the pins beside them, as its reviewer wrote them and as the last record left them. */
+function entriesOf(tree, rel) {
+  const doc = lib.parseYaml(fs.readFileSync(path.join(tree, rel), 'utf8'));
+  const listed = (key) => (doc && Array.isArray(doc[key]) ? doc[key] : []);
+  return [...listed('mutants'), ...listed('pins'), ...previousEntries(tree, rel)].filter((entry) => entry && typeof entry.file === 'string');
+}
+
+/** Where the entries of an item's review stand (run-mutant-coverage.cjs `placed`). */
+const itemPlaces = (tree, intentId, itemId) => placed(tree, intentId, itemId, lib.readItemSpec(tree, intentId, itemId));
+
+/**
+ * Whether an item's record runs anything in the tree its commit is proven in (run-record-tree.cjs): an entry its
+ * reviewer wrote, one still to run, one that strayed, or a check a carried catch rests on (run-mutant-checks.cjs).
+ */
+function runsAny(tree, intentId, itemId) {
+  const rel = reviewPath(intentId, itemId);
+  const last = previousEntries(tree, rel);
+  return writtenMutants(tree, rel).length > 0 || last.some((entry) => due(entry) || (entry.check === 'true' && entry.caught === 'yes')) ||
+    last.some(strayed(itemPlaces(tree, intentId, itemId)));
+}
+
 const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
 
 function mutantsDue(tree, options) {
@@ -38,9 +60,9 @@ function mutantsDue(tree, options) {
       const intent = lib.readLedger(tree).intents.find((entry) => (!options.intent || entry.id === options.intent) && entry.items.some((item) => item.id === options.item));
       const rel = intent && reviewPath(intent.id, options.item);
       if (!rel || !isPending(tree, rel)) return false;
+      if (proofTree(tree) !== tree) return runsAny(tree, intent.id, options.item);
       const last = previousEntries(tree, rel);
-      const where = placed(tree, intent.id, options.item, lib.readItemSpec(tree, intent.id, options.item));
-      return [...writtenMutants(tree, rel), ...last].some(due) || last.some(strayed(where));
+      return [...writtenMutants(tree, rel), ...last].some(due) || last.some(strayed(itemPlaces(tree, intent.id, options.item)));
     }
     // Required here, not at the top: run-intent-owed loads run-intents, which loads run-frontier and run-review.
     const owed = require('./run-intent-owed.cjs');
@@ -58,4 +80,4 @@ function mutantsDue(tree, options) {
   }
 }
 
-module.exports = { mutantsDue };
+module.exports = { entriesOf, mutantsDue, runsAny };

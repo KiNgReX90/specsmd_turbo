@@ -1,0 +1,72 @@
+'use strict';
+
+/**
+ * Where an item's record runs the mutants of its review: in the tree the item's commit is proven in
+ * (run-proof-tree.cjs), and not in the tree the next builder edits. Planted there, a mutant met that
+ * builder's uncommitted file, so none ran and every proposal went to the intent review, and a verify-item
+ * of a sibling had to wait for the batch and for the host's line before it. Here both go on side by side.
+ *
+ * The review's own files stay in the intent tree: the record reads them there, writes them and commits
+ * them. The mutants are placed and run on the item's commit, and the checks a carried catch rests on run
+ * there too. A record with nothing to run reads the intent tree and leaves the other one alone, so it goes
+ * on beside an integrate, unless a file it reads is being edited there.
+ *
+ * The tree goes to HEAD, but for a record that took its turn behind another and got that one's session of
+ * the host (run-record-turn.cjs). The session holds a copy of the commit it was opened on, so a commit of
+ * a third item meanwhile would end it and cost a second wait in the host's line. While the item's files
+ * and its review are at that commit what they are at HEAD, the tree stays there and the session serves.
+ */
+
+const lib = require('./run-lib.cjs');
+const { afterRecovery } = require('./run-mutate.cjs');
+const { dirtyFiles } = require('./run-dirt.cjs');
+const { proofTree } = require('./run-state-dir.cjs');
+const { leftTo } = require('./run-record-turn.cjs');
+const { itemMutants } = require('./run-review-mutants.cjs');
+const { entriesOf, runsAny } = require('./run-review-due.cjs');
+
+/** Whether the record of `context` has something to run, or reads a file somebody edits in the intent tree. */
+function needsTree(tree, { intent, item, rel }) {
+  if (runsAny(tree, intent.id, item.id)) return true;
+  const named = new Set(entriesOf(tree, rel).map((entry) => entry.file));
+  return named.size > 0 && dirtyFiles(tree).some((file) => named.has(file));
+}
+
+/** The commit the mutants run on: HEAD, or the one the session handed to this process copied while it holds what this record reads. */
+function commitFor(tree, { rel, qualityRel, reads }) {
+  const left = leftTo(proofTree(tree));
+  if (left) {
+    const files = new Set([rel, qualityRel, ...entriesOf(tree, rel).map((entry) => entry.file)]);
+    const moved = lib.gitLines(tree, ['-c', 'core.quotePath=off', 'diff', '--name-only', '--no-renames', left.head, 'HEAD'], { tolerate: true });
+    if (!moved.some((file) => files.has(file) || reads(file))) return left.head;
+  }
+  return lib.git(tree, ['rev-parse', 'HEAD']);
+}
+
+/** Every command of `config` a batch runs around a mutant's own test. */
+function hostCommands({ mutate = {} }) {
+  const { open, send, run, close } = mutate.session || {};
+  return [mutate.run, open, send, run, close, ...(mutate.sealed || []).map((entry) => entry.reseal)];
+}
+
+/** Run the mutants of an item's review where its commit is proven, and write what they said into its file. Returns the lines to print. */
+async function recordMutants(tree, context) {
+  // Required here, not at the top: run-proof-tree loads run-worktrees, which loads run-intents and so run-review.
+  const { apart, install, leave, refusePaths, stand } = require('./run-proof-tree.cjs');
+  if (!apart(tree) || !needsTree(tree, context)) return itemMutants(tree, context);
+  let before = [];
+  try {
+    const { dir, selected, out } = stand(tree, 'record', { head: commitFor(tree, context), selected: context.configFile, config: context.config, items: [context.item.id] });
+    before = out;
+    const config = lib.readConfig(dir, selected);
+    refusePaths(tree, dir, config, [...hostCommands(config), ...entriesOf(tree, context.rel).map((entry) => entry.test)]);
+    return [...out, ...await itemMutants(dir, { ...context, home: tree, config, configFile: selected, ready: () => install(dir, config) })];
+  } catch (error) {
+    if (error instanceof lib.RunError) error.message = afterRecovery(before, error.message);
+    throw error;
+  } finally {
+    leave(tree, 'record');
+  }
+}
+
+module.exports = { recordMutants };

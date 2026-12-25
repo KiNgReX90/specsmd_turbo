@@ -30,6 +30,7 @@ const { spawnSync } = require('child_process');
 const lib = require('./run-lib.cjs');
 const { baseScoped } = require('./run-config-gates.cjs');
 const { configuredLanes } = require('./run-lane-config.cjs');
+const { homeOf } = require('./run-state-dir.cjs');
 
 /** The paths one line names before it counts the rest. */
 const NAMED = 10;
@@ -116,8 +117,10 @@ function stampOf(full) {
  * commit than HEAD is `ref`.
  */
 function readsBase(tree, config, ref = 'HEAD') {
-  const base = require('./run-intents.cjs').resolveBase(config, null, tree);
-  const sha = base === lib.currentBranch(tree) ? null : lib.git(tree, ['merge-base', ref, base], { tolerate: true });
+  // A side tree is on no branch: whether it stands on the base is its intent tree's to say, or one key would read green here and rerun there.
+  const home = homeOf(tree);
+  const base = require('./run-intents.cjs').resolveBase(config, null, home);
+  const sha = base === lib.currentBranch(home) ? null : lib.git(tree, ['merge-base', ref, base], { tolerate: true });
   return sha ? { base: sha } : { base: lib.git(tree, ['rev-parse', ref]), rerun: true };
 }
 

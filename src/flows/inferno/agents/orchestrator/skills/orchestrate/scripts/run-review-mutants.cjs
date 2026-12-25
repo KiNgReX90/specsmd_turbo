@@ -197,24 +197,28 @@ function answersOf(tree, rel, doc, previous, named, configFile) {
 /** Take the verdict of a caught entry whose find strayed from the line it ran on, or whose test changed: it is due as one that never ran. */
 const runAgain = (entry) => ['caught', 'why'].forEach((key) => delete entry[key]);
 
-/** The item review's mutants, run and written into its pending file, and its pins checked. Returns the lines to print. */
+/**
+ * The item review's mutants, run and written into its pending file, and its pins checked. Returns the lines to print.
+ * They are placed and run in `tree`; the review's files lie in `home`, which is another tree where the item's commit is
+ * proven beside it, and `ready` then installs what they need there (run-record-tree.cjs).
+ */
 async function itemMutants(tree, context) {
-  const { intent, item, rel, configFile, signs } = context;
-  const doc = readDoc(tree, rel);
+  const { intent, item, rel, configFile, signs, home = tree, ready = () => {} } = context;
+  const doc = readDoc(home, rel);
   const own = ownFindings(doc);
   const out = [];
-  const spec = lib.readItemSpec(tree, intent.id, item.id);
+  const spec = lib.readItemSpec(home, intent.id, item.id);
   const owner = { item: item.id, tests: testPaths(spec) };
   const owes = (entry) => `the intent review owes criterion ${entry.criterion} a caught mutant or a checked pin`;
   const criteria = acceptanceCriteria(fs.readFileSync(spec.file, 'utf8'));
   const named = itemCriterion(item.id, criteria);
   const elsewhere = () => changedSince(tree, rel, spec.manifest.ownership.editable);
   const where = placed(tree, intent.id, item.id, spec);
-  const withdrawn = itemWithdrawn(tree, rel, doc, itemNames(criteria));
+  const withdrawn = itemWithdrawn(home, rel, doc, itemNames(criteria));
   let entries;
   let pins;
   // The last review's entries under the numbers their words open now, before anything reads a number (run-criterion-moved.cjs).
-  const carry = carryItem(doc, item.review ? { mutants: previousEntries(tree, rel), pins: previousPins(tree, rel) } : {}, item.id, criteria);
+  const carry = carryItem(doc, item.review ? { mutants: previousEntries(home, rel), pins: previousPins(home, rel) } : {}, item.id, criteria);
   out.push(...carry.lines);
   // The caught entries that count for nothing on the tree as it is.
   const fallen = [];
@@ -240,6 +244,7 @@ async function itemMutants(tree, context) {
         runAgain(entry);
         return false;
       }).map(({ entry, at }) => ({ entry, gone: at.why }));
+    if (caught.some(({ entry, gone }) => !gone && entry.check === 'true')) ready();
     // Beside a sibling's uncommitted work a check may read that work, so it waits for the intent review's record.
     const red = waits ? () => null : await caughtChecks(tree, context.config, caught.filter(({ gone }) => !gone).map(({ entry }) => entry));
     for (const { entry, gone } of caught) {
@@ -264,6 +269,7 @@ async function itemMutants(tree, context) {
   const survived = entries.filter((entry) => entry.caught === 'no');
   // A proposal that never ran and holds no criterion any more stays as recorded; a survivor runs again whatever it holds.
   const runs = entries.filter((entry) => due(entry) && (entry.caught === 'no' || !carry.homeless.has(entry)));
+  if (runs.length > 0) ready();
   const result = await runEntries(tree, runs, { configFile, rel, signs, elsewhere });
   // A survivor whose rerun never started is still one: owed, it would leave the record and read clean.
   if (result.busy && survived.length > 0) {
@@ -272,7 +278,7 @@ async function itemMutants(tree, context) {
   }
   refuseLost(survived);
   const survivors = entries.filter((entry) => entry.caught === 'no');
-  rewrite(path.join(tree, rel), doc, [...ITEM_KEYS, READ_KEY], {
+  rewrite(path.join(home, rel), doc, [...ITEM_KEYS, READ_KEY], {
     verdict: own.length > 0 || survivors.length > 0 ? 'fix' : 'clean',
     findings: [...own, ...survivors.map((entry) => survivorFinding(entry))],
     mutants: entries.map(keptSaid),
@@ -287,7 +293,7 @@ async function itemMutants(tree, context) {
   }
   const none = [...new Set(entries.filter((entry) => entry.tried && entry.caught === 'none').map((entry) => entry.criterion))]
     .filter((criterion) => entries.every((entry) => entry.criterion !== criterion || entry.caught === 'none'));
-  const ask = none.length === 0 ? [] : [answerLine(tree, rel, none)];
+  const ask = none.length === 0 ? [] : [answerLine(home, rel, none)];
   return [...out, ...ranLines(result, entries, owes, true), ...ask];
 }
 

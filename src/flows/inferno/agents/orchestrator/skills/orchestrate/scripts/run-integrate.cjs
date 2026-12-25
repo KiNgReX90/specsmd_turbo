@@ -13,6 +13,10 @@
  * DossierForge configures none since 2026-09-11: a selection cost as much as the whole suite
  * and the finalize gate ran the whole suite again anyway, because a proof is keyed on the
  * command string. Its browser suite is in `verification.finalize` and runs once per intent.
+ *
+ * The checks of an intent's own worktree run on its commit, in a tree beside it (run-proof-tree.cjs), so
+ * a builder writes on in the worktree meanwhile and neither holds the other back. The primary checkout
+ * has no such tree, and its checks read it as it stands.
  */
 
 const fs = require('fs');
@@ -41,9 +45,13 @@ const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
+const { readTree } = require('./run-tree-read.cjs');
 const busy = require('./run-busy.cjs');
+const proofTree = require('./run-proof-tree.cjs');
+const { refuseEarly } = require('./run-release.cjs');
 
 const { RunError } = lib;
+const MOVED = 'the code changed while integrate ran. Re-run integrate.';
 
 /** The items this call lands: one `--item`, or the explicit chain in `--items a,b`. */
 function itemIds(options) {
@@ -81,12 +89,11 @@ function commitLedger(tree, written, message) {
  * Mark every item of this landing completed, each carrying the sha the checks ran on. The
  * proof is what `state-transition.cjs complete-item` refuses to be marked without. The tree
  * goes along and the host config comes from the caller record, so a refusal the writer raises
- * prints integrate's own calls. A merge another call left open meanwhile is refused before the first write.
+ * prints integrate's own calls.
  */
-function completeItems(tree, ids, options) {
-  refuseOpenFold(tree, integrateAgainCall(tree, ids, options.since), 'nothing was completed, and each check that passed keeps its proof');
+function completeItems(tree, ids, options, proved) {
   const ledger = lib.readLedger(tree);
-  const proof = lib.git(tree, ['rev-parse', '--short', 'HEAD']);
+  const proof = lib.git(tree, ['rev-parse', '--short', proved]);
   const intentIds = new Set();
   const written = [];
   const out = [];
@@ -177,7 +184,8 @@ function checksRead(config, runs = () => true, e2e = Boolean(impact.section(conf
  * uncommitted files it would read or commit: here what the landing owns or commits, after the
  * fold what a check it runs reads. One sibling file anywhere used to hold every landing
  * (2026-11-09). A live mutant holds it only in such a file, or inside any configured check's
- * scope, since the running set is known only after the fold.
+ * scope, since the running set is known only after the fold. Where the checks run on the commit, in the
+ * proof tree, they read no file of this one, so only what the landing owns or commits is held.
  */
 function integrate(options) {
   const tree = gate.treeOf(options);
@@ -195,19 +203,23 @@ function integrate(options) {
 function integrateTree(tree, options) {
   const { initial, landing } = readLanding(tree, options);
   const configured = checksRead(initial);
-  const restored = recoverInterrupted(tree, { keepLive: (file) => !landing(file) && !dirt.reads(configured, file) });
+  const readHere = (file) => !proofTree.apart(tree) && dirt.reads(configured, file);
+  const restored = recoverInterrupted(tree, { keepLive: (file) => !landing(file) && !readHere(file) });
   try {
-    dirt.refuseDirt(dirt.dirtyFiles(tree).filter(landing), 'refusing to integrate over uncommitted files this landing owns or commits',
-      'Commit or discard them, then run integrate again.');
-    const result = checkAndLand(tree, options, initial);
+    refuseLandingDirt(tree, landing);
+    const result = checkAndLand(tree, options, initial, landing);
     return { ...result, out: [...restored, ...result.out] };
   } catch (error) {
     if (error instanceof RunError) error.message = afterRecovery(restored, error.message);
     throw error;
   } finally {
     busy.end(tree, 'integrate');
+    proofTree.leave(tree, 'integrate');
   }
 }
+
+const refuseLandingDirt = (tree, landing) => dirt.refuseDirt(dirt.dirtyFiles(tree).filter(landing),
+  'refusing to integrate over uncommitted files this landing owns or commits', 'Commit or discard them, then run integrate again.');
 
 /**
  * The config and what the landing owns or commits, read before integrate knows what to keep a
@@ -230,15 +242,39 @@ function foldOnce(tree, base, from) {
   return from === lib.git(tree, ['rev-parse', 'HEAD']) ? [] : [`folded ${base} into ${lib.currentBranch(tree)}`];
 }
 
-function checkAndLand(tree, options, initial) {
+/** Where the checks run on `head`: the proof tree, stood there now, or this tree when it has none or the config names no check. */
+function checksAt(tree, options, head, ids) {
+  const config = lib.readConfig(tree, options.config);
+  const { integrate = [] } = config.verification || {};
+  if (!proofTree.apart(tree) || (integrate.length === 0 && !impact.section(config))) return { dir: tree, selected: options.config, out: [], apart: false };
+  return { ...proofTree.stand(tree, 'integrate', { head, selected: options.config, config, items: ids }), apart: true };
+}
+
+/** Every id first, before the fold and before any write: an item lands only over a clean review of its files as they stand, and a batch never lands half. */
+function refuseUnreviewed(tree, ids, options) {
+  const owed = ids.length > 0 ? owedReviews(tree, lib.readLedger(tree), ids, options) : [];
+  if (owed.length > 0) throw new RunError(`item review owed, nothing integrated: ${owed.join('; ')}`, 'ITEM_REVIEW_OWED', 3);
+}
+
+/**
+ * Hold a landing whose checks ran beside this tree to what the tree became meanwhile: `head`, the commit
+ * they proved, still lies under it, and no edit and no commit since took the review or the prove the item
+ * lands on. Returns false when the branch no longer holds that commit.
+ */
+function stillLands(tree, ids, options, config, lands, head) {
+  if (lib.git(tree, ['merge-base', '--is-ancestor', head, 'HEAD'], { tolerate: true }) === null) return false;
+  refuseLandingDirt(tree, lands);
+  if (head === lib.git(tree, ['rev-parse', 'HEAD'])) return true;
+  refuseUnreviewed(tree, ids, options);
+  refuseUnproven(tree, ids, options, config, 'a commit landed beside the checks');
+  return true;
+}
+
+function checkAndLand(tree, options, initial, lands) {
   const base = options.base || resolveBase(initial, options.intent, tree);
   const ids = itemIds(options);
-  // Every id first, before the fold and before any write: an item lands only over a clean
-  // review of the files as they stand, and a batch never lands half.
-  const owed = ids.length > 0 ? owedReviews(tree, lib.readLedger(tree), ids, options) : [];
-  if (owed.length > 0) {
-    throw new RunError(`item review owed, nothing integrated: ${owed.join('; ')}`, 'ITEM_REVIEW_OWED', 3);
-  }
+  refuseUnreviewed(tree, ids, options);
+  refuseEarly(tree, ids, (id) => intentOf(lib.readLedger(tree), id, options));
   const past = refuseUnproven(tree, ids, options, initial);
   // A --since is read before the fold moves HEAD, so `HEAD~1` names the commit before the edit
   // and a typo is refused before anything merges.
@@ -253,8 +289,11 @@ function checkAndLand(tree, options, initial) {
   // is then exactly the unpushed commits. Off the base the merge base stays the anchor.
   const landing = landingSince(tree, base, named);
   const since = landing ? landing.ref : gate.mergeBase(tree, base);
-  const lead = [...past, ...folded, ...(landing ? landing.out : [])];
-  const config = lib.readConfig(tree, options.config);
+  const head = lib.git(tree, ['rev-parse', 'HEAD']);
+  const at = checksAt(tree, options, head, ids);
+  const lead = [...past, ...folded, ...at.out, ...(landing ? landing.out : [])];
+  // The commit's own config where the checks run on the commit: a builder may be changing this tree's.
+  const config = lib.readConfig(at.dir, at.selected);
   // A fold that moved what an item's prove covers leaves that prove of an older tree, so the landing owes a new one.
   if (folded.length > 0) refuseUnproven(tree, ids, options, config, folded[0]);
   const commands = (config.verification && config.verification.integrate) || [];
@@ -274,18 +313,22 @@ function checkAndLand(tree, options, initial) {
   const runs = (command) => !scopes[command] || !changed || changed.some((file) => lib.matchesAny(file, scopes[command]));
   const selection = e2eSelection(tree, config, ids, options, anchor);
   // A check reads the tree it runs in, a sibling's uncommitted bytes included, and a remote run
-  // mirrors them, so such a file is refused before any check runs. The same scopes are what the
-  // landing must not move under: a sibling writing outside them leaves the landing standing.
+  // mirrors them, so such a file is refused before any check runs; the proof tree holds none. The same scopes
+  // are what the landing must not move under: a sibling writing outside them leaves the landing standing.
   const read = checksRead(config, runs, Boolean(selection && selection.command));
   // Marked until integrateTree returns, so no record plants a mutant under these checks (run-busy.cjs), and
   // before the tree is read: one that started during the fold may have a mutant in it now, which is no dirt.
   // A detach asks for the fold and the refusals up to here alone, so it marks nothing and the job begins at the checks.
-  if (!options[PREFLIGHT]) busy.begin(tree, 'integrate', { items: ids, reads: read });
-  dirt.refuseDirt(dirt.dirtyFiles(tree).filter((file) => dirt.reads(read, file)),
+  // The proof tree was marked before it was moved (`stand`), and is let go when either ends.
+  const last = selection ? selection.command : null;
+  if (at.apart) proofTree.refusePaths(tree, at.dir, config, [...commands, last]);
+  else if (!options[PREFLIGHT]) busy.begin(tree, 'integrate', { items: ids, reads: read });
+  dirt.refuseDirt(dirt.dirtyFiles(at.dir).filter((file) => dirt.reads(read, file)),
     'refusing to integrate over uncommitted files a check this landing runs reads',
     'Commit or discard them, or wait until the work that writes them is committed, then run integrate again.');
-  if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0 }, out: folded, carried: { from: before, ...(named ? { since: named } : {}) } };
-  const started = proofs.scopeHash(tree, read);
+  if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0 }, out: [...folded, ...at.out], carried: { from: before, ...(named ? { since: named } : {}) } };
+  const reading = readTree(at.dir, config);
+  const started = proofs.scopeHash(at.dir, read, { reading });
 
   // `moved`, as in the gate's payload: every red of it asks for a run again, so none is a builder's to correct yet.
   const red = (out, moved = false) => ({ exit: 2, payload: { ok: false, tree, branch, items: ids, folded: folded.length > 0, results, ...(moved ? { moved } : {}) }, out });
@@ -301,9 +344,9 @@ function checkAndLand(tree, options, initial) {
   const stale = cases.refusal(tree, config, `${since || gate.mergeBase(tree, base)}..HEAD`, null, base);
   if (stale) return red([...lead, ...stale.out]);
   // An integrate on the code a command it runs was red on runs that red again: with its cause, or the line that says it records none.
-  const codeHash = lib.codeTreeHash(tree);
-  const step = { name: 'integrate', commands: [...commands.filter(runs), ...(selection && selection.command ? [selection.command] : [])], ids, since: options.since };
-  const again = rerun.rerunOf(tree, config, options, codeHash, step);
+  const codeHash = lib.codeTreeHash(at.dir);
+  const step = { name: 'integrate', commands: [...commands.filter(runs), ...(last ? [last] : [])], ids, since: options.since };
+  const again = rerun.rerunOf(tree, config, options, codeHash, step, reading);
   lead.push(...again.out);
   const settle = (verdict) => rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, ...verdict }).notes;
 
@@ -315,7 +358,13 @@ function checkAndLand(tree, options, initial) {
   // closed before anything is reported; the browser step runs only after every command passed.
   // A check the wrapper ran nothing for runs once more in a fresh session (run-check-refused.cjs).
   // The groups of verification.groups run side by side, and every red among them is named too.
-  const checked = runChecks(tree, config, { commands, runs, last: selection ? selection.command : null, selected: options.config, dir, landing: ids });
+  // A landing whose every check is green already needs no install to read them.
+  const green = (command) => {
+    const proof = proofs.commandProof(at.dir, config, at.selected, command, undefined, reading);
+    return !proof.rerun && proofs.readProof(proof);
+  };
+  if (at.apart && !step.commands.every(green)) proofTree.install(at.dir, config);
+  const checked = runChecks(at.dir, config, { commands, runs, last, selected: at.selected, dir, landing: ids });
   results.push(...checked.ran);
   const failures = results.filter((entry) => entry.result === 'fail');
   if (failures.length > 0) {
@@ -346,16 +395,20 @@ function checkAndLand(tree, options, initial) {
   }
   out.push(...checked.notes);
 
-  if (proofs.movedUnder(tree, config, options.config, { scope: read, started }, results) ||
-      JSON.stringify(lib.readConfig(tree, options.config).verification) !== definition) {
-    return red([...out, 'the code changed while integrate ran. Re-run integrate.'], true);
+  if (proofs.movedUnder(at.dir, config, at.selected, { scope: read, started }, results) ||
+      JSON.stringify(lib.readConfig(at.dir, at.selected).verification) !== definition) {
+    return red([...out, MOVED], true);
   }
   out.push(...settle({ green: true }));
 
   if (ids.length === 0) {
     return { exit: 0, payload: { ok: true, tree, branch, items: [], folded: folded.length > 0, results }, out };
   }
-  const completion = completeItems(tree, ids, options);
+  // A merge another call left open meanwhile is refused before the first write, and before anything reads its files as edits to discard.
+  refuseOpenFold(tree, integrateAgainCall(tree, ids, options.since), 'nothing was completed, and each check that passed keeps its proof');
+  // In this tree the scopes stand as they were checked, whatever a sibling committed outside them; beside it the checks proved their commit alone.
+  if (at.apart && !stillLands(tree, ids, options, config, lands, head)) return red([...out, MOVED], true);
+  const completion = completeItems(tree, ids, options, at.apart ? head : 'HEAD');
   return {
     exit: 0,
     payload: { ok: true, tree, branch, items: ids, proof: completion.proof, folded: folded.length > 0, results },

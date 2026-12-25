@@ -156,7 +156,7 @@ wiring:                           # optional: per kind (command, table or event)
 #     paths: ["src/copy/**"]
 
 worktree:
-  bootstrap:                      # optional: commands run inside a fresh intent worktree before the first dispatch
+  bootstrap:                      # optional: commands run inside a fresh intent worktree before the first dispatch. With this list a commit is proven in a tree of its own beside that worktree, `<worktree>.proof`, installed by the same commands, so no builder's edit holds an integrate, a review's mutants or a prove back; `[]` says a fresh worktree needs nothing, and without the key those steps read the worktree itself
     - npm ci
 
 dispatch:

@@ -3,9 +3,9 @@
 /**
  * The frontier and the review ladder held at dispatch-log, before a builder goes out.
  *
- * The first dispatch of an item is refused while an item it depends on is not integrated and not
- * in the same dispatch, the rule `frontier` prints as `waiting`: there is one tree, so the next
- * builder's edits would hold back the review record and the integrate the item before it owes. A
+ * The first dispatch of an item is refused while an item it depends on, and not in the same dispatch,
+ * has not let it go, the rule `frontier` prints as `waiting` (run-release.cjs): the item before it is
+ * neither integrated nor committed as its proof read it, or has a file the new builder would edit. A
  * correction of an item a builder took, and a join of chains already dispatched, wait on nothing.
  *
  * A builder is refused while a review of one of its items is printed and not recorded, since the
@@ -22,26 +22,38 @@ const { itemRecordCall } = require('./run-call.cjs');
 const { itemIntegrated } = require('./run-frontier.cjs');
 const { startedItems } = require('./run-manifest-paths.cjs');
 const { oracleAsks } = require('./run-oracle-route.cjs');
+const { releases } = require('./run-release.cjs');
 const { reviewRuleSince } = require('./state-review.cjs');
+const { apart } = require('./run-state-dir.cjs');
 const { nextActor, nextLine } = require('./run-review-ladder.cjs');
 const { dispatchedLenses, notedRanges } = require('./run-review-quality.cjs');
 
 const { RunError } = lib;
 const WHY = 'pass --why "<the red and its log, the grant, or the user\'s answer>" when this builder goes out all the same';
 
-/** Refuse a dispatch of `items` that would put a new builder ahead of the integrate of an item one of them depends on. */
+/** Why the items of `owed`, holds of `releases`, keep the next one waiting, and what ends that, one text each. */
+function heldWhy(tree, owed) {
+  const plain = owed.filter((hold) => !hold.shares).map((hold) => hold.id);
+  const named = plain.join(', ');
+  const are = plain.length > 1 ? 'are' : 'is';
+  const held = apart(tree) ? `${named}, which ${are} neither integrated nor committed with a verify-item proof of what HEAD holds. Verify and commit ${named}`
+    : `${named}, which ${are} not integrated. Integrate ${named}`;
+  return [...(plain.length > 0 ? [held] : []),
+    ...owed.filter((hold) => hold.shares).map(({ id, shares }) => `${id} (shares ${shares}), whose correction may need that file. Integrate ${id}`)];
+}
+
+/** Refuse a dispatch of `items` that would put a new builder ahead of what an item one of them depends on still owes. */
 function refuseWaiting(tree, intentId, items, options) {
   if (options.no_builder) return;
   const intent = lib.findIntent(lib.readLedger(tree), intentId);
   const since = reviewRuleSince(tree);
   const started = startedItems(tree, intentId, intent.items);
-  const landed = (id) => intent.items.some((item) => item.id === id && itemIntegrated(item, since));
+  const release = releases(tree, intent, { integrated: (item) => itemIntegrated(item, since), config: lib.readConfig(tree, options.config) });
   for (const item of intent.items.filter((entry) => items.includes(entry.id) && !started.has(entry.id))) {
-    const owed = item.depends_on.filter((id) => !items.includes(id) && !landed(id));
+    const { ownership } = lib.readItemSpec(tree, intentId, item.id).manifest || {};
+    const owed = release.holds({ ...item, ownership }).filter(({ id }) => !items.includes(id));
     if (owed.length === 0) continue;
-    const named = owed.join(', ');
-    throw new RunError(`refusing to dispatch ${item.id}: it waits on ${named}, which ${owed.length > 1 ? 'are' : 'is'} not integrated. ` +
-      `Integrate ${named}, then run frontier.`, 'WAITING');
+    throw new RunError(`refusing to dispatch ${item.id}: it waits on ${heldWhy(tree, owed).join('. And it waits on ')}, then run frontier.`, 'WAITING');
   }
 }
 

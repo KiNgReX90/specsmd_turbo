@@ -45,7 +45,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { stateDir } = require('./run-state-dir.cjs');
+const { proofTree, stateDir } = require('./run-state-dir.cjs');
 const { alive, owner } = require('./run-mutate-journal.cjs');
 const { call, ending, exported, reach, validateSessionKey } = require('./run-host-session.cjs');
 const { refusal } = require('./run-check-refused.cjs');
@@ -171,10 +171,16 @@ function checkRounds(tree, config, dir, plan, { group, halted = () => false } = 
 }
 
 /**
- * Close each session a killed integrate, gate or verify-item left open in this tree's branch, from
- * its record, and drop the record. A session whose owner still lives is its own. Returns what happened.
+ * Close each session a killed integrate, gate or verify-item left open in this tree's branch, or in the
+ * tree its commits are proven in (run-proof-tree.cjs), from its record, and drop the record. A session
+ * whose owner still lives is its own. Returns what happened.
  */
 function closeLeft(tree) {
+  return [tree, ...[proofTree(tree)].filter((at) => at !== tree && fs.existsSync(at))].flatMap(closeIn);
+}
+
+/** `closeLeft` for the records of one tree. */
+function closeIn(tree) {
   const dir = recordsOf(tree);
   let names = [];
   try {

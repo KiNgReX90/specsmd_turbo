@@ -84,6 +84,7 @@ const { PREFLIGHT } = require('./run-jobs.cjs');
 const { movedPaths, namePaths, readTree, rewriteLine } = require('./run-tree-read.cjs');
 const { rewritesOf } = require('./run-config-gates.cjs');
 const busy = require('./run-busy.cjs');
+const { leaveProve, proveTree } = require('./run-prove-beside.cjs');
 
 const { RunError } = lib;
 
@@ -345,6 +346,7 @@ function verifyItem(itemId, options) {
     return verified(tree, itemId, options);
   } finally {
     busy.end(tree, 'verify-item');
+    leaveProve(tree);
   }
 }
 
@@ -385,15 +387,19 @@ function verified(tree, itemId, options) {
   const attributed = attribution ? attribution.attributed : [];
   if (attribution) out.push(...attribution.lines);
   let failed = outside.length > 0;
-  if (options[PREFLIGHT]) return { exit: 0, payload: null, out: [] };
   // Every path a dispatch of the items claimed or was granted, the set proofAtHead reads, so a fresh proof is current.
   // A path of another item of their chain is that item's, and its own proof holds it.
   const claimed = new Set(items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id)));
   const files = itemFiles(tree, since, editable, claimed);
+  const owns = (file) => claimed.has(file) || lib.ownedBy(file, editable, tree);
+  // The prove of committed work walks its commit in a tree beside this one, taken before the first check (run-prove-beside.cjs).
+  const beside = proveTree(tree, config, { selected: options.config, items: items.map((entry) => entry.id), files, owns, base, cheap: Boolean(options.no_prove) });
+  if (beside) out.push(...beside.out);
+  if (options[PREFLIGHT]) return { exit: 0, payload: null, out: beside ? beside.out : [] };
   // Each check runs where the host's verification.run sends it, or here without the key (run-item-check.cjs).
   const planned = checksOf(config, items, [...files, ...outside]);
   busy.begin(tree, 'verify-item', {
-    items: items.map((entry) => entry.id), reads: checksRead(config, items, options.no_prove ? [] : files, [...editable, ...claimed], planned),
+    items: items.map((entry) => entry.id), reads: checksRead(config, items, options.no_prove || beside ? [] : files, [...editable, ...claimed], planned),
   });
   const summarize = (output) => ({ counts: parseCounts(output), tail: tailLines(output) });
   const ran = runItemChecks(tree, config, planned);
@@ -433,17 +439,20 @@ function verified(tree, itemId, options) {
   for (const entry of guarded) out.push(`guard: ${entry.file}:${entry.line}: ${entry.text}`);
   // On a host with real_app.prove the journeys the diff changed run here, last, and a red fails the item. A signed proof that is red already over what a builder clears walks none.
   const voided = voidedBy(attributed, outside, checks, switchedOff);
-  const head = lib.git(tree, ['rev-parse', 'HEAD']);
+  const head = beside ? beside.head : lib.git(tree, ['rev-parse', 'HEAD']);
+  // The walk beside reads nothing here, so this tree is read for the last time and let go before it.
+  const checked = beside && readTree(tree);
+  if (beside) busy.end(tree, 'verify-item');
   const realApp = proveItem(tree, config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'), read.diff, items[0].id, summarize, {
-    cheap: Boolean(options.no_prove), voided: attribution && voided, base, head, verify, last: readItemProof(tree, items[0].intent, items[0].id),
+    cheap: Boolean(options.no_prove), voided: attribution && voided, base, head, verify, beside, last: readItemProof(tree, items[0].intent, items[0].id),
   });
   if (realApp) out.push(...realApp.out);
   if (realApp && realApp.refused) return noVerdict([realApp.refused], 1);
   if (realApp && realApp.record && realApp.record.exit !== 0) failed = true;
   const rewrites = [...planned.map((one) => one.check), realApp && realApp.record && realApp.record.command]
     .flatMap((command) => rewritesOf(config, command));
-  const after = readTree(tree);
-  const moved = movedPaths(before, after, (file) => claimed.has(file) || lib.ownedBy(file, editable, tree), rewrites);
+  const after = checked || readTree(tree);
+  const moved = [...new Set([...movedPaths(before, after, owns, rewrites), ...(beside ? beside.written() : [])])];
   if (moved.length > 0) {
     out.push(`no proof: ${namePaths(moved)} written while the checks of ${label} ran, so no run read it for certain. ` +
       `Run it again: ${again}`,

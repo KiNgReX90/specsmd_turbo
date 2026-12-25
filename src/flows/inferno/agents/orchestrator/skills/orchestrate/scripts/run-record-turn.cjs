@@ -47,6 +47,13 @@ function waitTurn(tree) {
 
 const leftFor = (tree, pid) => path.join(recordsOf(tree), `record-${pid}.json`);
 
+/** The session the record before left to this process, `{ head }` the commit its copy is of, or null. */
+function leftTo(tree) {
+  if (!fs.existsSync(tree)) return null;
+  const left = jobs.readJson(leftFor(tree, process.pid));
+  return left && alive(left) ? left : null;
+}
+
 /** The commands of a session key, by which two records know that they mean one session. */
 const commandsOf = ({ open, send, run, close }) => ({ open, send, run, close });
 
@@ -75,14 +82,13 @@ function movedSince(tree, commit) {
  * records it in the batch's journal before its file here goes, so a kill between the two closes it.
  */
 function takeOver(tree, hosted, hold) {
-  const file = leftFor(tree, process.pid);
-  const left = jobs.readJson(file);
-  if (!left || !alive(left)) return null;
+  const left = leftTo(tree);
+  if (!left) return null;
   hold({ close: left.close, dir: left.dir });
-  fs.rmSync(file, { force: true });
+  fs.rmSync(leftFor(tree, process.pid), { force: true });
   const paths = movedSince(tree, left.head);
   const other = Object.entries(commandsOf(hosted)).some(([key, command]) => left.commands[key] !== command);
   return { close: left.close, dir: left.dir, paths, stale: other || paths.some((rel) => !lib.inLedger(rel)) };
 }
 
-module.exports = { handOn, takeOver, waitTurn };
+module.exports = { handOn, leftTo, takeOver, waitTurn };

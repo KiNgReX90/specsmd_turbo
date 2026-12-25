@@ -47,6 +47,9 @@ intents:
         depends_on: [a-one]
 `;
 
+/** The part of a host's config that says a fresh worktree is ready as it is, so its commits are proven in one of their own. */
+const READY = "worktree:\n  bootstrap: []\n";
+
 const CONFIG = `models:
   strong: model-strong
   cheap: model-cheap
@@ -323,7 +326,7 @@ function markReviewed(state, ids, intent = 'alpha') {
 }
 
 module.exports = {
-  CONFIG, INTENT_TREE, LOCK_PATH, STATE, asPrinted, asPrintedByPath, codexStub, git, heldMutate, hostLock, intentReviewed, killedMutate, markReviewed,
+  CONFIG, INTENT_TREE, LOCK_PATH, READY, STATE, asPrinted, asPrintedByPath, codexStub, git, heldMutate, hostLock, intentReviewed, killedMutate, markReviewed,
   nextReviewer,
   printed, repo, reviewBefore, reviewed, run, untilMutant, worktree, write,
 };

@@ -48,9 +48,9 @@ const PROVE = [
   '',
 ].join('\n');
 
-/** Item a, or `items`, on an intent branch whose host config is `config`, with the prove script beside the repository. */
-function setup(t, config, items = ITEMS) {
-  const f = fixture(t, items);
+/** Item a, or `items`, on an intent branch whose host config is `config`, with the prove script beside the repository; `options` as `fixture` takes them. */
+function setup(t, config, items = ITEMS, options = {}) {
+  const f = fixture(t, items, options);
   // proofPath reads the cache from the environment, as the runner's own process does.
   const before = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = f.cache;
