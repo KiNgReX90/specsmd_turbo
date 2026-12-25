@@ -164,6 +164,24 @@ function putBackFiles(tree, entry, journal, done = []) {
 }
 
 /**
+ * Close the host session a killed run left open in `tree`, which is about to go with everything in it: nothing is put
+ * back, and the journal keeps the rest. One whose run still lives is its own. Returns what happened.
+ */
+function closeInterrupted(tree) {
+  const journal = journalPath(tree);
+  let entry = null;
+  try {
+    entry = JSON.parse(fs.readFileSync(journal, 'utf8'));
+  } catch (error) {
+    return [];
+  }
+  if (!entry || !entry.session || (entry.pid !== process.pid && alive(entry))) return [];
+  const out = closeLeft(tree, entry, journal);
+  fs.writeFileSync(journal, `${JSON.stringify(entry)}\n`);
+  return out;
+}
+
+/**
  * Put back a mutant an earlier run left behind when it was killed before its restore. A run
  * that is still alive owns its mutants, so the tree is refused instead of reverted under it,
  * unless `keepLive(file)` says the caller never reads any file it holds. A dead run's leftover
@@ -341,4 +359,4 @@ function openSession(tree) {
   };
 }
 
-module.exports = { afterRecovery, alive, holdSignals, journalPath, openSession, owner, ownerOf, recoverInterrupted, restore, sha };
+module.exports = { afterRecovery, alive, closeInterrupted, holdSignals, journalPath, openSession, owner, ownerOf, recoverInterrupted, restore, sha };

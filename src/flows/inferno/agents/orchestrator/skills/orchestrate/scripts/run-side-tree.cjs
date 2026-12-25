@@ -37,6 +37,7 @@ const { SIDE_NOTE, real, stateDir } = require('./run-state-dir.cjs');
 const { bootstrap } = require('./run-worktrees.cjs');
 const { closeLeft } = require('./run-check-session.cjs');
 const busy = require('./run-busy.cjs');
+const { closeInterrupted } = require('./run-mutate-journal.cjs');
 const { gitDirOf, worktrees } = require('./run-review-copy.cjs');
 const { refuseSpelled } = require('./run-tree-path.cjs');
 
@@ -162,7 +163,7 @@ function removeSides(tree) {
     }
     for (const deadline = Date.now() + STOPPED_MS; busy.running(dir).length > 0 && Date.now() < deadline;) jobs.sleepSync(100);
     const there = fs.existsSync(dir);
-    const out = there ? closeLeft(dir) : [];
+    const out = there ? [...closeInterrupted(dir), ...closeLeft(dir)] : [];
     const records = there ? stateDir(dir) : null;
     // Forced twice: git locks a worktree for as long as it adds it, and a killed git left that lock.
     if (lib.git(tree, ['worktree', 'remove', '-f', '-f', dir], { tolerate: true }) === null) return [...out, `left ${dir}: remove it with git worktree remove --force ${dir}`];
