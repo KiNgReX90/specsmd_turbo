@@ -85,7 +85,7 @@ lint:
     taken: [<the ids of the findings it gave>]
 ```
 
-`verdict: clean` only with zero findings. Only these keys, and `read:` when the dispatch asks for it: a key the schema does not hold is refused, and so is `tree:`, `commit:` or `reviewer:`, which `run.cjs` adds when it records. An empty list may be left out. No prose outside the file's fields. When your file is refused you get that file back and nothing else: mend it, and take no new range, finding or item in this thread.
+`verdict: clean` only with zero findings. Only these keys, and `read:`, or `explain:` under a finding, when the dispatch asks for it: a key the schema does not hold is refused, and so is `tree:`, `commit:` or `reviewer:`, which `run.cjs` adds when it records. An empty list may be left out. No prose outside the file's fields. When your file is refused you get that file back and nothing else: mend it, and take no new range, finding or item in this thread.
 
 ## Return
 
