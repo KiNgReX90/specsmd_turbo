@@ -31,7 +31,7 @@ const { bad, boundFiles, entries, isMap, listOf, parseItemReview, readDoc, recor
 const { deltaProblem, listedIn, previousReview } = require('./run-review-delta.cjs');
 const { itemRecordCall } = require('./run-call.cjs');
 const { standardsFor } = require('./run-standards.cjs');
-const { changedSince, itemFiles } = require('./run-review-span.cjs');
+const { changedSince, heldFrom, itemFiles } = require('./run-review-span.cjs');
 
 const { RunError } = lib;
 
@@ -191,8 +191,9 @@ function dispatchedLenses(tree, intentId, itemId) {
  * The refusal of a record that waits on a lens, or null when every lens the dispatch printed
  * (`context.dispatched`) has written its file since. Nothing reaches the ledger before. The
  * refusal names each missing file and its dispatch again, through `dispatch(lens, span)`, over the
- * range that dispatch read: the fix since the review on record, else the item from `start()`. The
- * range sent again is noted beside the first, since its reviewer may read either.
+ * range that dispatch read: the fix since the review on record, else the item from `start()`, also in
+ * a clone that lacks the commit that review read. The range sent again is noted beside the first,
+ * since its reviewer may read either.
  */
 function lensesWaiting(tree, context, { start, dispatch }) {
   const { item, rel, qualityRel, dispatched } = context;
@@ -202,7 +203,7 @@ function lensesWaiting(tree, context, { start, dispatch }) {
   const recorded = item.review ? [rel, qualityRel].map((file) => previousReview(tree, file)).filter(Boolean) : [];
   let span = { from: start(), paths: itemFiles(context) };
   if (recorded.length > 0) {
-    const from = recorded[0].commit.trim();
+    const from = heldFrom(tree, recorded[0].commit.trim(), start);
     const listed = listedIn(recorded);
     span = { from, paths: [...new Set([...listed, ...changedSince(tree, context, from, listed)])] };
   }

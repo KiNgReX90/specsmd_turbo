@@ -46,6 +46,7 @@ const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
 const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
+const { heldFrom } = require('./run-review-span.cjs');
 
 const { RunError } = lib;
 
@@ -299,7 +300,7 @@ function reviewIntent(options) {
     return { ...result, payload: { ...result.payload, rerun: call }, out: [...result.out, line] };
   }
   if (options.rerun) throw noRerun(`is owed: ${state.owed.join('; ')}`);
-  const from = state.review && state.review.commit ? state.review.commit : gate.mergeBase(tree, base);
+  const from = heldFrom(tree, state.review && state.review.commit, () => gate.mergeBase(tree, base));
   return dispatch(tree, context, state.owed, from, folded, state.review ? rel : null, base, options.base);
 }
 

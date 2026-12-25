@@ -30,6 +30,10 @@ function cloned(h, rewritten) {
   return { clone, at: (...args) => run(h.fixture, [...args, '--tree', clone], clone) };
 }
 
+/** The range of the whole branch of `tree`, as a dispatch prints it, and every range the dispatches in `out` print. */
+const fromFork = (tree) => ['origin/main', 'HEAD'].map((rev) => git(tree, ['rev-parse', '--short', git(tree, ['merge-base', 'HEAD', rev])])).join('..');
+const printedRanges = (out) => [...out.matchAll(/^ {2}range (\S+)/gm)].map((match) => match[1]);
+
 test('a clean review whose commit a fresh clone lacks owes the review, and one it holds goes on as before', () => {
   for (const rewritten of [true, false]) {
     const h = printed();
@@ -43,15 +47,21 @@ test('a clean review whose commit a fresh clone lacks owes the review, and one i
       continue;
     }
     assert.ok(step.out.startsWith(`review owed for a-one: ${LOST(read)}\n`), shown(step));
-    // Its reviewer reads the item whole: no range says less.
+    // Its reviewers read the item whole, from a commit this clone holds: no range says less.
+    const whole = fromFork(clone);
+    assert.deepEqual(printedRanges(step.out), [whole, whole]);
     assert.match(step.out, /^ {2}range \S+ paths src\/a\.ts .*src\/a2\.test\.ts/m);
     const landing = at('integrate', '--item', 'a-one');
     assert.equal(landing.code, 3, shown(landing));
     assert.ok(landing.err.includes(`a-one: ${LOST(read)}, run run.cjs review --item a-one --tree ${clone}`), shown(landing));
 
-    write(clone, REVIEW, CLEAN);
-    write(clone, QUALITY, QCLEAN);
-    const again = at('review', '--item', 'a-one', '--reviewer', 'rev-9', '--quality-reviewer', 'rev-q-9');
+    write(clone, REVIEW, `${CLEAN}read: ${whole}\n`);
+    const record = ['review', '--item', 'a-one', '--reviewer', 'rev-9', '--quality-reviewer', 'rev-q-9'];
+    const waiting = at(...record);
+    assert.equal(waiting.code, 3, shown(waiting));
+    assert.deepEqual(printedRanges(waiting.out), [whole], 'the lens sent again reads the same');
+    write(clone, QUALITY, `${QCLEAN}read: ${whole}\n`);
+    const again = at(...record);
     assert.equal(again.code, 0, shown(again));
     assert.equal(at('review', '--item', 'a-one').code, 0, 'the record names a commit this clone holds');
   }
@@ -87,6 +97,25 @@ test('a settled review and a fix review nobody answered owe it the same way', ()
   }
 });
 
+test('a settled item whose fix review read a commit this clone lacks owes a delta over a range git reads', () => {
+  const h = printed();
+  assert.equal(recorded(h, contractFix('minor')).code, 2);
+  turn(h, { 'src/a.ts': 'export const a = 5;\n' });
+  verify(h);
+  assert.match(h.review().out, /^review a-one settled at /m);
+  write(h.tree, REVIEW, fs.readFileSync(path.join(h.tree, REVIEW), 'utf8').replace(/^commit: .*$/m, `commit: ${'d'.repeat(40)}`));
+  commitAll(h.tree, 'a review file whose commit this clone lacks');
+  turn(h, { 'src/a.ts': 'export const a = 6;\n' });
+  verify(h);
+  const owed = h.review();
+  assert.equal(owed.code, 3, shown(owed));
+  assert.match(owed.out, /^review owed for a-one: a file the settled review lists changed since it settled$/m);
+  const ranges = printedRanges(owed.out);
+  assert.equal(ranges.length, 2);
+  // Both corrections of a line no second review read are in it.
+  for (const range of ranges) assert.match(git(h.tree, ['log', '-p', '--format=', range, '--', 'src/a.ts']), /^\+export const a = 6;[\s\S]*^\+export const a = 5;/m);
+});
+
 /** An intent worktree whose recorded intent review says fix over the brief alone. */
 function briefFinding() {
   const h = caughtTree();
@@ -108,8 +137,10 @@ test('an intent fix review whose commit a fresh clone lacks is owed once the bri
     assert.equal(owed.code, 3, shown(owed));
     const why = rewritten ? LOST(h.read) : `${BRIEF}, which a finding names, changed since the review read it at ${h.read.slice(0, 7)}`;
     assert.ok(owed.out.startsWith(`intent review owed for alpha: ${why}\n`), shown(owed));
+    const [range] = printedRanges(owed.out);
+    assert.equal(range, rewritten ? fromFork(clone) : `${h.read.slice(0, 7)}..${git(clone, ['rev-parse', '--short', 'HEAD'])}`);
 
-    write(clone, INTENT_REVIEW, 'verdict: clean\n');
+    write(clone, INTENT_REVIEW, `verdict: clean\nread: ${range}\n`);
     const again = at('review', '--reviewer', nextReviewer(clone));
     assert.equal(again.code, 0, shown(again));
     assert.match(at('review').out, /^intent review clean for the current tree /m, 'the record names a commit this clone holds');

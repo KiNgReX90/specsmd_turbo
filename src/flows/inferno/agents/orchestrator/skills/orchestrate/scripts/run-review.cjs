@@ -43,7 +43,7 @@ const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
-const { changedSince, goneLine, itemFiles, lostCommit, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
+const { changedSince, goneLine, heldFrom, itemFiles, lostCommit, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
 const { answer, attempted, binds, bound, decidedWhy, listedBy, owedWhy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
@@ -381,7 +381,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
   if (!exists) return owed(tree, context, 'no review yet', startOf(tree, context), itemFiles(context));
   if (pending) return record(tree, context, ledger);
   const lost = lostCommit(tree, item.review_commit);
-  if (lost) return owed(tree, context, lost, item.review_commit, [...new Set([...listedBy(current), ...itemFiles(context)])]);
+  if (lost) return owed(tree, context, lost, startOf(tree, context), [...new Set([...listedBy(current), ...itemFiles(context)])]);
   // A fix review is owed again by any commit on the item's own paths, a granted one too, not only on
   // the files it lists or its findings name: the usual answer to "this criterion has no test" is a new file.
   const listed = listedBy(current);
@@ -393,7 +393,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
     if (holds && !unread) return settledResult(tree, context, `review ${item.id} settled for the current files (settled at ${short(tree, item.review_commit)})`);
     // The delta reads from the commit the settled review read, so the correction nobody re-read is in it.
     const recorded = previousReview(tree, context.rel);
-    const from = recorded ? recorded.commit.trim() : item.review_commit;
+    const from = heldFrom(tree, recorded ? recorded.commit.trim() : item.review_commit, () => startOf(tree, context));
     return owed(tree, context, unread || 'a file the settled review lists changed since it settled', from,
       [...new Set([...bound(item, current), ...since(from), ...late])]);
   }
