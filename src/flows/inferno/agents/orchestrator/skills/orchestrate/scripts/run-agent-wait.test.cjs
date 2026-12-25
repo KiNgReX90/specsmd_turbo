@@ -72,7 +72,8 @@ test('nothing of a transcript is printed but the first 300 characters of the han
   for (const form of [[], ['--json']]) {
     for (const args of [['a1'], ['a1:4', '--minutes', '0'], ['--mark', 'a1']]) {
       const shown = h.call(...args, ...form);
-      assert.ok(!`${shown.out}${shown.err}`.includes('SECRET'), `${args.join(' ')} ${form.join(' ')}\n${shown.out}`);
+      // The printed call carries the script's own path, and a host's folder may hold any word.
+      assert.ok(!`${shown.out}${shown.err}`.replaceAll(__dirname, '').includes('SECRET'), `${args.join(' ')} ${form.join(' ')}\n${shown.out}`);
     }
   }
   const told = JSON.parse(h.call('a1', '--json').out);
