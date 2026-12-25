@@ -188,7 +188,8 @@ function recordFor(tree, entry, options) {
     const signed = logged.find(Boolean);
     if (signed) {
       throw new RunError(`dispatch ${signed} for ${entry.id} was logged, but ${fs.realpathSync(tree)} has no record of it: pass the ` +
-        `--tree its dispatch-log used, or name a baseline with --since if the record left the cache (${lib.cacheDir(tree)})`, 'DISPATCH_PROOF');
+        `--tree its dispatch-log used. ${dispatch.carryOver(tree, entry.intent)}, or name a baseline with --since if the record left the cache ` +
+        `(${lib.cacheDir(tree)})`, 'DISPATCH_PROOF');
     }
     if (logged.length > 0) return null;
     throw error;

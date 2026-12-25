@@ -98,29 +98,40 @@ function keepListing(tree, snapshot) {
     // Whoever reads a record that names it refuses it. This snapshot needs none of it: it starts a chain of its own.
     if (!(error instanceof RunError)) throw error;
   }
-  const chained = on !== null && on.place < FULL_EVERY;
+  const target = path.join(folder, `${snapshot.seq}.json`);
+  // Only a carry writes a number again (run-carry.cjs), one no record here names. The newest listing may stand on it, so it is written whole.
+  const chained = on !== null && on.place < FULL_EVERY && !fs.existsSync(target);
   const was = chained ? wholeOf(on) : { files: {}, hidden: {} };
   // A tracked file that is gone from the disk is listed as null, so a path no longer listed at all is told apart from it.
   const changed = (part) => Object.fromEntries(Object.entries(snapshot[part])
     .filter(([file, entry]) => JSON.stringify(was[part][file]) !== JSON.stringify(entry)));
   const gone = (part) => Object.keys(was[part]).filter((file) => !Object.hasOwn(snapshot[part], file));
-  atomicWrite(path.join(folder, `${snapshot.seq}.json`), JSON.stringify(signedCopy(tree, {
+  atomicWrite(target, JSON.stringify(signedCopy(tree, {
     version: 1, tree: fs.realpathSync(tree), seq: snapshot.seq, after: chained ? before : null,
     files: changed('files'), hidden: changed('hidden'), gone: { files: gone('files'), hidden: gone('hidden') },
   })));
   return { seq: snapshot.seq, head_sha: snapshot.head_sha, digest: snapshot.digest };
 }
 
-/**
- * A snapshot for a record to name, whole: the tree's next sequence number, taken with the snapshot under
- * the lock. The number is past every listing too, so after a lost counter none is written over.
- */
+const counterOf = (tree) => path.join(dispatchDirectory(tree), 'sequence');
+
+/** The last number the tree gave out. It is past every listing too, so after a lost counter none is written over. */
+function lastNumber(tree) {
+  const counter = counterOf(tree);
+  const last = Number.parseInt(fs.existsSync(counter) ? fs.readFileSync(counter, 'utf8') : '0', 10) || 0;
+  return Math.max(last, newest(folderOf(tree)));
+}
+
+/** Have the next snapshot of the tree numbered past `seq`, the newest one a carry brings in. The caller holds the sequence lock. */
+function numberPast(tree, seq) {
+  if (lastNumber(tree) < seq) atomicWrite(counterOf(tree), `${seq}\n`);
+}
+
+/** A snapshot for a record to name, whole: the tree's next sequence number, taken with the snapshot under the lock. */
 function sequencedSnapshot(tree, options = {}) {
   return withSequenceLock(tree, () => {
-    const counter = path.join(dispatchDirectory(tree), 'sequence');
-    const last = Number.parseInt(fs.existsSync(counter) ? fs.readFileSync(counter, 'utf8') : '0', 10) || 0;
-    const seq = Math.max(last, newest(folderOf(tree))) + 1;
-    atomicWrite(counter, `${seq}\n`);
+    const seq = lastNumber(tree) + 1;
+    atomicWrite(counterOf(tree), `${seq}\n`);
     return { ...captureSnapshot(tree), seq };
   }, options);
 }
@@ -135,4 +146,4 @@ function listed(tree, snapshot) {
   return read;
 }
 
-module.exports = { keepListing, listed, sequencedSnapshot };
+module.exports = { keepListing, listed, numberPast, sequencedSnapshot };
