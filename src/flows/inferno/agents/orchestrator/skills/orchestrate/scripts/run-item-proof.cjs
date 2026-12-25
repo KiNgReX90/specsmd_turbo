@@ -43,9 +43,9 @@
  *                    names no commit.
  *   tests_changed    { modified, deleted, switched_off, guarded }: the test files the item
  *                    modified or deleted, the lines it added that switch a test off, each of which
- *                    fails verify-item, and those that guard a new test, which fail nothing
- *                    (run-test-changes.cjs). Null when `diff` is, and with no `guarded` in a proof
- *                    of the runner that failed a guard too.
+ *                    fails verify-item, and those that guard a new test or reword a switch-off of
+ *                    the base, which fail nothing (run-test-changes.cjs). Null when `diff` is, and
+ *                    with no `guarded` in a proof of the runner that failed a guard too.
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,
  *                    whose red fails verify-item, or null when the diff changed none. Absent when
@@ -74,7 +74,7 @@ const { foldRanges, shallowEnd } = require('./run-fold.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
-const { testsChanged } = require('./run-test-changes.cjs');
+const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { owedProof, proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
@@ -156,7 +156,7 @@ const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id)
  * any other state, with `beyond`, those other paths, when its own still hold what it proved, and
  * `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
  * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
- * the proof's, cut to the item's own for a batch, `guarded` its guards on new tests, and `explained` what it excused.
+ * the proof's, cut to the item's own for a batch, `guarded` its guards and reworded switch-offs, and `explained` what it excused.
  * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
  * tree's own config when none is given), why a current proof holds no run of the journeys its diff
  * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs).
@@ -441,7 +441,7 @@ function verified(tree, itemId, options) {
   const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
   if (switchedOff.length > 0) failed = true;
   for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
-  for (const entry of guarded) out.push(`guard: ${entry.file}:${entry.line}: ${entry.text}`);
+  for (const entry of guarded) out.push(guardWords(entry, ':'));
   // On a host with real_app.prove the journeys the diff changed run here, last, and a red fails the item. A signed proof that is red already over what a builder clears walks none.
   const voided = voidedBy(attributed, outside, checks, switchedOff);
   const head = beside ? beside.head : lib.git(tree, ['rev-parse', 'HEAD']);

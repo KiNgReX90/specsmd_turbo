@@ -7,7 +7,9 @@
  *                       modified or deleted, a new one never
  *   switched_off        every line the item added that switches a test off, a new test too, as
  *                       { file, line, text }, `line` 1-based in the new file
- *   guarded             every line it added that guards a new test, in the same shape
+ *   guarded             every line it added that mutes nothing new, in the same shape: a guard of a new
+ *                       test, and a line that rewords a switch-off of the base, that one with `was`, the
+ *                       base's line
  *
  * Lines are read in test files, and in every Rust file, whose own test module may hold an `#[ignore]`.
  * A line a fold of the base added (run-fold.cjs) is the base's, and a switch-off a moved file's source
@@ -22,10 +24,15 @@
  * A guard on a test's own line stands on that test, and on a group on every test in its block. One in a
  * test's body stands on the nearest test around it. One outside any test covers its whole file, and one
  * whose title is no literal may stand on any test, so both are guards only in a file the base did not hold.
+ *
+ * A line rewords a switch-off of the base when one hunk of the file's diff takes that line out and puts this
+ * one in, and it calls one test by a literal title: the title it had, or a new one. Both lines mute their
+ * test by a literal: an `only` runs its test, and so does a guard somewhere. What the diff does not tell from
+ * a live test muted stays switched off (`rewordsIn`).
  */
 
 const { baseLines } = require('./run-fold.cjs');
-const { blanked, bracket, guardsIn, isGuard, isSwitchOff, isTestFile, nextCall, parseAddedLines } = require('./run-test-files.cjs');
+const { SWITCH_OFF_BY_LANGUAGE, blanked, bracket, guardsIn, isGuard, isSwitchOff, isTestFile, nextCall, parseAddedLines, switchOffMarkers } = require('./run-test-files.cjs');
 const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs');
 
 const literal = (file) => `:(literal)${file}`;
@@ -37,6 +44,18 @@ const REACH = 40;
 const TITLED = /(?:\b[xf]?(?:it|test|describe|context|suite)\w*(?:\.\w+)*|[)`])\s*\(\s*(?=(['"`]))/g;
 /** A call of a test, by its name or by a conditional callee. */
 const TEST = /(?<![\w$])(?:it|test|xit|fit|xtest)(?:\.(?:only|skip|fixme|fails?|concurrent|sequential|serial|todo))*(\.(?:each|for|skipIf|runIf))?\s*\(|\?\s*(?:it|test)(?:\.\w+)*\s*:\s*(?:it|test)(?:\.\w+)*\s*\)\s*\(/g;
+
+/** What a callee may carry after its first name and still call a test or a group. */
+const HOW = '(?:\\.(?:only|skip|fixme|fails?|concurrent|sequential|serial|parallel|todo|describe|each|for|skipIf|runIf))*';
+/**
+ * Every call of a test or a group: by its name, a subtest's `t.test` too, and with a literal title by any name that
+ * starts like one and by what a table or a condition gave.
+ */
+const CALL = new RegExp(`(?<![\\w$]|(?<!\\bt)\\.)[xf]?(?:it|test|describe|context|suite)${HOW}\\s*\\(|` +
+  `(?<![\\w$])[xf]?(?:it|test|describe|context|suite)\\w*${HOW}\\s*\\((?=\\s*['"\`])|[)\`]\\s*\\((?=\\s*['"\`])`, 'g');
+/** A marker under which the test itself runs, or may: a skip in its body can stand behind a return. */
+const RUNS = /\bonly\b|\.fails\b|\bf(?:it|describe)\b|\bt\.(?:skip|todo|fixme)\b/;
+const COMMENT = /^\s*(?:\/\/|\/\*|\*)/;
 
 /** A test file's text: its lines, all of them as one text, that text blanked line by line, and where each line starts in both. */
 function view(content) {
@@ -133,6 +152,84 @@ function sortGuards(file, now, off, base) {
 }
 
 /**
+ * The calls of tests and groups in `read`, the view of the test file `file`, in order: `line`, 1-based, and `own`, its
+ * text, `title`, null when that is no whole literal, `mutes`, whether the line switches off that one test by a literal,
+ * and `holds`, null for a test that holds no other, else all that stands after its title, spaces and the reason of its
+ * skip left out.
+ */
+function callsOf(read, file) {
+  const { lines, starts, raw, text } = read;
+  let line = 1;
+  const calls = [...text.matchAll(CALL)].map((match) => {
+    while (starts[line] <= match.index) line += 1;
+    const open = match.index + match[0].length - 1;
+    const { title } = named(read, open);
+    return { line, open, group: /describe|context|suite/.test(match[0]), title: title !== null && title.includes('${') ? null : title };
+  }).filter((call) => !COMMENT.test(lines[call.line - 1]));
+  return calls.map(({ line: at, open, group, title }, index) => {
+    const own = lines[at - 1].trim();
+    const alone = [calls[index - 1], calls[index + 1]].every((other) => !other || other.line !== at);
+    const { parts: [first = [open, open]], end } = bracket(text, open);
+    const stop = end === null ? raw.length : end;
+    const parent = group || calls.some((other) => other.open > open && other.open < stop);
+    const after = () => raw.slice(first[1], stop).replace(/\s+/g, '').replace(/\b(skip|todo):(['"`])(?:[^\\]|\\.)*?\2/, '$1');
+    return { line: at, own, title, mutes: alone && title !== null && isSwitchOff(own, file) && !isGuard(own, file) && !RUNS.test(blanked(own) ?? own), holds: parent ? after() : null };
+  });
+}
+
+/** How often `text` holds the literal `title`. */
+const quoted = (text, title) => ['\'', '"', '`'].reduce((count, quote) => count + text.replace(/\\(['"`])/g, '$1').split(`${quote}${title}${quote}`).length - 1, 0);
+
+/**
+ * The added lines of the test file `file`, its text `now`, that reword a line of `base`, its text in one state of the
+ * base, by their number, each with that line. `patch` is the diff between the two without context, and `elsewhere`
+ * every text that state has of the test files the item changed.
+ *
+ * Each line of the base answers for one, first for the one that kept its title. That title must stand in the file as
+ * often as it did, or another test of it went. A new title must stand in no text of `elsewhere`, and the hunk must take
+ * out no test that ran: no line tells then which of the two was renamed. Nor does one where a test that ran went from
+ * the file with none in its place, since git may pair the lines of two tests alike the other way round. A group, or a
+ * test that holds others, must hold what it held.
+ */
+function rewordsIn(file, now, base, patch, elsewhere) {
+  const [old, calls] = [base, now].map((text) => callsOf(view(text), file));
+  const within = (from, count = 1) => ({ line }) => line >= Number(from) && line < Number(from) + Number(count);
+  const hunks = [...patch.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)]
+    .map(([, from, removed, to, added]) => ({ gone: old.filter(within(from, removed)), came: calls.filter(within(to, added)) }));
+  const ranOnlyIn = (some, other) => some.filter((call) => !call.mutes && (call.title === null || other.every(({ title }) => title !== call.title)));
+  const lost = hunks.some(({ gone, came }) => ranOnlyIn(gone, calls).length > ranOnlyIn(came, old).length);
+  const found = new Map();
+  for (const { gone, came } of hunks) {
+    const was = gone.filter(({ mutes }) => mutes);
+    const renames = !lost && was.length === gone.length;
+    const pair = (fits) => {
+      for (const call of came.filter(({ mutes }) => mutes)) {
+        const at = was.findIndex((one) => (call.holds === null || call.holds === one.holds) && fits(call.title, one.title));
+        if (at !== -1) found.set(call.line, was.splice(at, 1)[0].own);
+      }
+    };
+    pair((title, before) => title === before && quoted(now, title) >= quoted(base, title));
+    pair((title) => renames && !elsewhere().some((text) => quoted(text, title) > 0));
+  }
+  return found;
+}
+
+/**
+ * What `rewordsIn` gives for `file` in every state of the base the item's tree holds: `from`, and the tip of each fold
+ * in `ranges` that changed the file since. A line counts when it rewords one in each. `changed` are the test files
+ * the item changed.
+ */
+function reworded(git, diff, from, file, now, ranges, changed) {
+  if (!switchOffMarkers(file).includes(SWITCH_OFF_BY_LANGUAGE.js[0])) return new Map();
+  const folds = ranges.filter(({ held, tip }) => blobAt(git, held, file) !== blobAt(git, tip, file));
+  const [first, ...since] = [from, ...folds.map(({ tip }) => tip)].map((state) => rewordsIn(
+    file, now, blobAt(git, state, file), git([...diff, '-U0', '--inter-hunk-context=0', state, '--', literal(file)]),
+    () => changed.map((path) => blobAt(git, state, path)),
+  ));
+  return new Map([...first].filter(([line]) => since.every((lines) => lines.has(line))));
+}
+
+/**
  * The tests the item changed over its `files` from `from`, read through `git`, its scratch index, by `diff`, the
  * arguments of its diff (run-item-proof.cjs), with the fold `ranges` since.
  */
@@ -155,24 +252,33 @@ function testsChanged(git, diff, from, files, ranges) {
     const off = moved(file, added.filter((entry) => !base.has(entry.line)));
     if (off.length === 0) continue;
     const paths = [file, sources.get(file)].filter(Boolean);
-    const { guarded, held } = sortGuards(file, git(['cat-file', 'blob', `:0:${file}`]), off, {
+    const now = git(['cat-file', 'blob', `:0:${file}`]);
+    const { guarded, held } = sortGuards(file, now, off, {
       at: paths.map((path) => blobAt(git, from, path)),
       folds: ranges.flatMap((range) => paths.map((path) => [blobAt(git, range.tip, path), blobAt(git, range.held, path)])),
     });
+    const before = reworded(git, diff, from, file, now, ranges, [...status.keys()]);
     for (const entry of off.filter((one) => !held.includes(one))) {
-      changed[guarded.includes(entry) ? 'guarded' : 'switched_off'].push({ file, line: entry.line, text: entry.text.trim() });
+      const was = before.has(entry.line) ? { was: before.get(entry.line) } : null;
+      changed[guarded.includes(entry) || was ? 'guarded' : 'switched_off'].push({ file, line: entry.line, text: entry.text.trim(), ...was });
     }
   }
   return changed;
 }
 
+/** What one of `guarded` is, in words, `mark` after its name: a guard, or a test the base had switched off, with its line of then. */
+function guardWords({ file, line, text, was }, mark = '') {
+  return was === undefined ? `guard${mark} ${file}:${line}: ${text}` : `already off${mark} ${file}:${line}: ${text}, before the item: ${was}`;
+}
+
 /**
- * The lines that show the reviewer of an item each guard its current proof holds, `proof` as proofAtHead reads it:
- * a guard fails no check, so whether the item may skip that test where it does is the reviewer's to weigh.
+ * The lines that show the reviewer of an item each of the `guarded` its current proof holds, `proof` as proofAtHead reads
+ * it: a guard fails no check, so whether the item may skip that test where it does is the reviewer's to weigh, and so is
+ * whether a line that rewords a switched-off test still names the same one.
  */
 function guardLines(proof) {
   if (proof.state !== 'current') return [];
-  return proof.guarded.filter(({ file }) => proof.paths.includes(file)).map(({ file, line, text }) => `  guard ${file}:${line}: ${text}`);
+  return proof.guarded.filter(({ file }) => proof.paths.includes(file)).map((entry) => `  ${guardWords(entry)}`);
 }
 
-module.exports = { guardLines, testsChanged };
+module.exports = { guardLines, guardWords, testsChanged };
