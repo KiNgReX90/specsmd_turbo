@@ -53,14 +53,23 @@ function successors(members) {
   return next;
 }
 
+/** Whether an attempt's frozen ownership covers a path, each attempt's entries read from the disk once: made anew for each reading of the records. */
+function covering(tree) {
+  const owners = new Map();
+  return (member, file) => {
+    if (!owners.has(member)) owners.set(member, lib.owner(member.assignment.ownership.editable, tree));
+    return owners.get(member)(file);
+  };
+}
+
 /**
  * Whether `file` is owned by the attempt `member` or by one after it in its lineage. A claim is read
  * against the attempt that made it, since a later one may be narrowed (run-grant.cjs), and a grant on
  * a later one moves in a path an earlier one took.
  */
-function answersFor(tree, member, next, file) {
+function answersFor(covers, member, next, file) {
   for (let entry = member; entry; entry = next.get(entry.dispatchId)) {
-    if (lib.ownedBy(file, entry.assignment.ownership.editable, tree)) return true;
+    if (covers(entry, file)) return true;
   }
   return false;
 }
@@ -68,7 +77,8 @@ function answersFor(tree, member, next, file) {
 /** The paths `own`'s accepted attempts claim or carry and that none of `answersFor` covers. */
 function claimedBeyond(tree, own) {
   const next = successors(own.members);
-  return own.claimed.filter((file) => own.members.some((member) => claimsOf([member]).has(file) && !answersFor(tree, member, next, file)));
+  const covers = covering(tree);
+  return own.claimed.filter((file) => own.members.some((member) => claimsOf([member]).has(file) && !answersFor(covers, member, next, file)));
 }
 
 /**
@@ -95,9 +105,8 @@ function ranBeside(run, own) {
  * `ranBeside` at one path. An attempt narrowed to other files than `file` holds it against nobody, so
  * a run beside such attempts alone, and after each that held the path, ran after the item there.
  */
-function ranBesideAt(tree, run, own, file) {
-  const leaves = ({ member }) => member.assignment.ownership.withheld && !claimsOf([member]).has(file) &&
-    !lib.ownedBy(file, member.assignment.ownership.editable, tree);
+function ranBesideAt(covers, run, own, file) {
+  const leaves = ({ member }) => member.assignment.ownership.withheld && !claimsOf([member]).has(file) && !covers(member, file);
   const holding = own.filter((attempt) => !leaves(attempt));
   if (holding.length === own.length) return ranBeside(run, own);
   const shares = (attempt) => run.end >= attempt.start && attempt.end >= run.start;
@@ -114,6 +123,7 @@ function ranBesideAt(tree, run, own, file) {
  * ownership covers. Such a claim is `frozen`: it yields to a path the reviewed item claims.
  */
 function windows(tree, peer, open = false) {
+  const covers = covering(tree);
   const members = dispatch.lineage(tree, peer);
   const byId = new Map(members.map((member) => [member.dispatchId, member]));
   const next = successors(members);
@@ -139,7 +149,7 @@ function windows(tree, peer, open = false) {
       queue.push(...(prior.previous || []));
     }
   }
-  const frozen = { frozen: true, has: (file) => lib.ownedBy(file, peer.assignment.ownership.editable, tree) };
+  const frozen = { frozen: true, has: (file) => covers(peer, file) };
   const unaccepted = open ? [members[0]] : [];
   while (unaccepted.length > 0) {
     const member = unaccepted.shift();
@@ -147,7 +157,7 @@ function windows(tree, peer, open = false) {
     claims.set(member, frozen);
     unaccepted.push(...(member.previous || []).map((id) => byId.get(id)));
   }
-  return members.map((member) => ({ peer, ...span(member, next), claims: claims.get(member), owned: (file) => answersFor(tree, member, next, file) }));
+  return members.map((member) => ({ peer, ...span(member, next), claims: claims.get(member), owned: (file) => answersFor(covers, member, next, file) }));
 }
 
 /** The paths the accepted attempts among `members` changed or carried. */
@@ -171,20 +181,19 @@ function segment(byId, head) {
 
 /**
  * The histories a dispatch over several completed items joins, kept apart at every join. The
- * trunk is the record's segment: every path it claims and every path the items own are its own.
+ * trunk is the record's segment: every path it claims and every path the items own (`owned`) are its own.
  * Each record a join superseded heads a branch, its segment, which holds what its attempts claim
  * and what its items own, and runs across its own attempts and every attempt after it up to the
  * record, since a batch's attempt counts for every item it covers. A branch that ends in a join
  * is split there the same way. A peer overlaps at a path only beside the attempts of a history
  * that holds it. Null for one history, which is read whole as before.
  */
-function histories(tree, own, editable) {
+function histories(own, owned, covers) {
   const byId = new Map(own.members.map((member) => [member.dispatchId, member]));
   const next = successors(own.members);
   const trunk = segment(byId, own.record);
   const split = trunk[trunk.length - 1];
   if (!split || (split.previous || []).length < 2) return null;
-  const owned = (file) => lib.ownedBy(file, editable, tree);
   const along = trunk.map((member) => span(member, next));
   const claimed = claimsOf(trunk);
   const lines = [{ attempts: along, holds: (file) => claimed.has(file) || owned(file) }];
@@ -194,7 +203,7 @@ function histories(tree, own, editable) {
     for (const id of join.previous) {
       const branch = segment(byId, byId.get(id));
       const claims = claimsOf(branch);
-      const ownedHere = (file) => owned(file) && branch.some((member) => lib.ownedBy(file, member.assignment.ownership.editable, tree));
+      const ownedHere = (file) => owned(file) && branch.some((member) => covers(member, file));
       const attempts = [...after, ...branch.map((member) => span(member, next))];
       lines.push({ attempts, holds: (file) => claims.has(file) || ownedHere(file) });
       const end = branch[branch.length - 1];
@@ -227,10 +236,11 @@ function layout(tree, own, peers, open, now, editable = []) {
   const root = seqOf(first);
   const next = successors(own.members);
   const attempts = own.members.map((member) => span(member, next));
-  const lines = histories(tree, own, editable);
+  const [owned, covers] = [lib.owner(editable, tree), covering(tree)];
+  const lines = histories(own, owned, covers);
   const overlapping = (run) => (lines
-    ? (file) => lines.some((line) => line.holds(file) && ranBesideAt(tree, run, line.attempts, file))
-    : (file) => (own.claimed.includes(file) || lib.ownedBy(file, editable, tree)) && ranBesideAt(tree, run, attempts, file));
+    ? (file) => lines.some((line) => line.holds(file) && ranBesideAt(covers, run, line.attempts, file))
+    : (file) => (own.claimed.includes(file) || owned(file)) && ranBesideAt(covers, run, attempts, file));
   const runs = [];
   for (const [records, accepted] of [[peers, true], [open, false]]) {
     for (const peer of records) {
@@ -291,6 +301,7 @@ function betweenAttempts(attempts, before, after) {
  */
 function unexplainedChanges(tree, own, editable, peers, now, folded, open, excused) {
   const { runs, attempts, timeline } = layout(tree, own, peers, open, now, editable);
+  const owned = lib.owner(editable, tree);
   const [flagged, between] = [new Map(), new Set()];
   const strays = [];
   const stretches = new Map();
@@ -320,7 +331,7 @@ function unexplainedChanges(tree, own, editable, peers, now, folded, open, excus
       }
       const [found, left] = [before, after].map((snapshot) => dispatch.identity(snapshot, file));
       const stretch = stretches.get(file) || { found, parts: [] };
-      const apart = betweenAttempts(attempts, before, after) && !lib.ownedBy(file, editable, tree);
+      const apart = betweenAttempts(attempts, before, after) && !owned(file);
       const last = stretch.parts[stretch.parts.length - 1];
       const part = last && last.apart === apart ? last : { apart, found, changes: [] };
       if (part !== last) stretch.parts.push(part);

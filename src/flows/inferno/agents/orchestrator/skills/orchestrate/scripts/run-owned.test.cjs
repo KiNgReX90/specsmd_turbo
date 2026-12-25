@@ -37,6 +37,60 @@ test('a changed path that leaves the tree is owned by nobody rather than a crash
   assert.equal(lib.ownedBy('../x.js', ['src/'], tree), false);
 });
 
+/** Runs `fn` with every path `fs.realpathSync` resolves meanwhile counted by its name. */
+function resolved(fn) {
+  const { realpathSync } = fs;
+  const counts = {};
+  fs.realpathSync = (file, ...rest) => {
+    counts[file] = (counts[file] || 0) + 1;
+    return realpathSync(file, ...rest);
+  };
+  try {
+    fn();
+  } finally {
+    fs.realpathSync = realpathSync;
+  }
+  return counts;
+}
+
+test('one owner asked about forty files resolves its entry and its tree once, and each file once', (t) => {
+  const tree = fs.realpathSync(fixture(t));
+  fs.mkdirSync(path.join(tree, 'src/app'), { recursive: true });
+  fs.mkdirSync(path.join(tree, 'lib'));
+  const files = Array.from({ length: 40 }, (_, n) => `lib/f${n}.ts`);
+  for (const file of files) fs.symlinkSync('../src/app', path.join(tree, file));
+  const counts = resolved(() => {
+    const owns = lib.owner(['src/app/', 'src/app/'], tree);
+    for (const file of files) assert.equal(owns(file), true, file);
+  });
+  assert.deepEqual(counts, Object.fromEntries([tree, 'src/app', ...files].map((name) => [path.join(tree, name === tree ? '' : name), 1])));
+});
+
+test('an owner reads the disk at its first question, and a new one sees what was written since', (t) => {
+  const tree = fixture(t);
+  fs.mkdirSync(path.join(tree, 'src'));
+  const early = lib.owner(['alias/app'], tree);
+  assert.deepEqual(resolved(() => lib.owner(['alias/app'], tree)), {});
+  assert.equal(early('src/app/page.ts'), false);
+  fs.symlinkSync('src', path.join(tree, 'alias'));
+  assert.equal(early('src/app/page.ts'), false);
+  assert.equal(lib.owner(['alias/app'], tree)('src/app/page.ts'), true);
+  assert.equal(lib.ownedBy('src/app/page.ts', ['alias/app'], tree), true);
+});
+
+test('a plain folder owns itself and what is below it, never a neighbour whose name it starts, and a bracket in a file is read as before', (t) => {
+  const tree = fixture(t);
+  const owns = lib.owner(['src/app', './docs/', 'one.ts', 'gifts/**'], tree);
+  const asked = ['src/app', 'src/app/page.ts', 'src/application.ts', 'src', 'docs/a/b.md', 'docs.md', 'one.ts', 'one.tsx', 'gifts', 'gifts/a.ts', 'giftshop/a.ts',
+    'src/app/[id].ts', '.'];
+  assert.deepEqual(asked.filter(owns), ['src/app', 'src/app/page.ts', 'docs/a/b.md', 'one.ts', 'gifts', 'gifts/a.ts', 'src/app/[id].ts']);
+  for (const [entry, file] of [['src/app', 'src/app/a.ts'], ['src/\u{1f381}', 'src/\u{1f381}/a.ts'], ['src', 'src/\u{1f381}.ts'], ['src/app', 'src/ap/a.ts'], ['src/a', 'src/[ab]/a.ts']]) {
+    assert.equal(lib.owner([entry], tree)(file), lib.overlaps(entry, file, tree), `${file} under ${entry} as the scheduler reads it`);
+  }
+  assert.equal(lib.owner(undefined, tree)('src/app'), false);
+  assert.equal(lib.owner(['.'], tree)('src/app'), true);
+});
+
 test('character-class owners cannot dispatch overlapping writers', () => {
   assert.equal(lib.overlaps('src/[ab]/**', 'src/a/file.ts'), true);
   assert.equal(lib.ownedBy('src/b/file.ts', ['src/[a-c]/**']), true);

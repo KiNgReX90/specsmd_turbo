@@ -172,13 +172,13 @@ function proofAtHead(tree, intent, item, config = null) {
   if (!lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true })) return stale;
   const known = new Map();
   const files = (id) => known.get(id) || known.set(id, itemOwns(tree, intent, id)).get(id);
-  const owned = items.flatMap(files);
+  const owns = lib.owner(items.flatMap(files), tree);
   const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
-    .filter((entry) => !inLedger(entry) && lib.ownedBy(entry, owned, tree));
+    .filter((entry) => !inLedger(entry) && owns(entry));
   if (headDiffHash(tree, from, paths) !== proof.diff.sha256) return stale;
   const beyond = changed.filter((entry) => !paths.includes(entry));
   if (beyond.length > 0) return { ...stale, beyond };
-  const own = items.length > 1 ? paths.filter((entry) => lib.ownedBy(entry, files(item), tree)) : paths;
+  const own = items.length > 1 ? paths.filter(lib.owner(files(item), tree)) : paths;
   return { state: 'current', file, items, from, paths: own, explained: proof.explained, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
 }
 
@@ -307,9 +307,10 @@ function readDiff(tree, from, files, ranges = []) {
  * claimed by or granted to their dispatches, never the ledger's.
  */
 function itemFiles(tree, since, editable, claimed) {
+  const owns = lib.owner(editable, tree);
   return changedPaths(tree, since)
     .filter((file) => !inLedger(file))
-    .filter((file) => claimed.has(file) || lib.ownedBy(file, editable, tree))
+    .filter((file) => claimed.has(file) || owns(file))
     .sort();
 }
 
@@ -333,9 +334,8 @@ function reviewed(ledger, itemId, options) {
 
 /** Every path changed since `since` that the union of the reviewed items does not own. */
 function sinceOutside(tree, since, editable) {
-  return changedPaths(tree, since).filter(
-    (file) => !inLedger(file) && !lib.ownedBy(file, editable, tree)
-  );
+  const owns = lib.owner(editable, tree);
+  return changedPaths(tree, since).filter((file) => !inLedger(file) && !owns(file));
 }
 
 /**
@@ -396,6 +396,7 @@ function verified(tree, itemId, options) {
   // A path of another item of their chain is that item's, and its own proof holds it.
   const claimed = new Set(items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id)));
   const files = itemFiles(tree, since, editable, claimed);
+  // Asked before the checks and after them, and a check may write here: each ask reads the entries as they stand.
   const owns = (file) => claimed.has(file) || lib.ownedBy(file, editable, tree);
   // The prove of committed work walks its commit in a tree beside this one, taken before the first check (run-prove-beside.cjs).
   const beside = proveTree(tree, config, { selected: options.config, items: items.map((entry) => entry.id), files, owns, base, cheap: Boolean(options.no_prove) });
