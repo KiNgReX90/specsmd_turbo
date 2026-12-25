@@ -298,14 +298,15 @@ What a host will see after the install:
 
 What a host may now set: `verification.groups` to run integrate and finalize commands side by side (row 0bv), `verification.item_checks` for checks by path (row 0as), `verification.<lane>.walks` to name the cases a lane does not walk (row 0br), `mutate.sealed` with `reseal: "true"` and `exit: true` on a `mutate.checks` entry (rows 0dj and 0bl), `delivery.landings` for branches it orders into a run (row 0ed), `base_branch` on an intent for a release line (row 0ar) and `review.explain` for findings an owner can read (row 0eg). Its `real_app.prove` command gets `INFERNO_SINCE`, the commit the item's work starts from (row 0bq).
 
-## 2. BUILD NOW: three rows, groups 12 and 13
+## 2. BUILD NOW: four rows, groups 12 to 14
 
-All eleven groups of the list of 2026-12-24 are built, with the four rows that arrived while they were (sections 1i and 1j). Three rows are left, and all three can start.
+All eleven groups of the list of 2026-12-24 are built, with the four rows that arrived while they were (sections 1i and 1j). Four rows are left, and all four can start.
 
 | Group | What holds when it is done | Items, in order | State |
 | --- | --- | --- | --- |
 | 12 | An intent edge holds only the item that reads something | item 1 of 0bk, 0cy, item 2 of 0bk | open |
 | 13 | An item keeps its proof under `--since` and on another machine | the `--since` half of 0bm, the carry of 0bm | open |
+| 14 | A run asks an Opus Oracle only where the run itself hands over the question | 0eh, texts only | open |
 
 The two groups may run side by side, each as an intent of its own. The second to land folds the first in. The handoffs of 0bk and 0cy were read on 2026-12-25 against `2c6ab7cf`, the tip with groups 1 to 11 in it, and their fixes were not run. The handoff of 0bm was read and tried against `dc180384`, before those groups. Its planner reads the code at the tip first and fits the text to it: rows 0dm and 0cq changed the form of a dispatch record, and rows 0cz and 0cv the proof under `--since`.
 
@@ -341,6 +342,7 @@ A row that is built has left this ranking, so the others keep their number. Sinc
 | Rank | Row | Hours on the first host | Counted by |
 | --- | --- | --- | --- |
 | 50 | 0cy | About 40 h on the host's critical chain for one edge, a Fable oracle's expectation of 2026-12-08: the first start's chain about 110 h after Settings ships, against 150 h with the edge. None lost, since the host's lead cut that edge by hand the same day. That hand check wins it meanwhile, so it stands last. | The oracle's decision, `tech-lead/oracle-chain-cut-20261208.md`, in the handoff |
+| 51 | 0eh | None in hours. At most 638 USD at API prices in the seven days to 2026-12-25, 87 runs in 13 sessions: what a session started on its own doubt was not counted apart. | The host's telemetry database on Alpha, 2026-12-25 09:41Z, in the handoff |
 
 ### The rows
 
@@ -351,6 +353,7 @@ A host's next finding arrives here as a row, with its section in the handoff fil
 | 0bk | The planner writes an intent edge only where an item of the later intent reads a file, symbol, field or migration that an item of the earlier one creates and the base lacks, the edge names that evidence, and plan-lint refuses an edge without it, so a shared file, a regenerated seal, a shared list or pin and a sweep are folds the second to land resolves and hold no intent back, finds an owned path the base lacks that an item of another open intent creates, and holds only the item that reads it | `inferno-ownership-as-dependency-handoff.md` |
 | 0bm | A reviewed or halted item's dispatch records move with its intent to another machine, checked against git and signed again there, and verify-item's `--since` excuses the base's fold, takes the item's grants and gives a later sibling's commit to that sibling, so an item reviewed on one machine, or proven by hand after a sibling's commit, is proven over its own work | `inferno-dispatch-record-stays-on-its-machine-handoff.md` |
 | 0cy | plan-lint prints for each intent edge the piece it waits for and how many items, reviews, gates and ships that wait spans, `select` prints it on the blocked line, and a piece one item creates that reads nothing else of its intent is a finding until the planner makes it a `direct:` block on the base ahead of both or names why the edge stays, so a small piece one intent reads lands on main first and holds no intent back | `inferno-edge-waits-a-whole-intent-for-one-small-piece-handoff.md` |
+| 0eh | The orchestrator decides a judgment call itself and starts an Opus Oracle only on a hand-back that opens with `oracle:`, an `oracle:` block of the planner or a `next` line of `run.cjs` that names it, and the agent's description invites no other session, so no run asks on its own doubt | `inferno-the-orchestrator-asks-on-its-own-doubt-handoff.md` |
 
 One standing rule: a change to one host's planner text is measured on the other host before it is ported, with `evals/planner-ab`. "Read a subsystem per round" cut one host's planning by about a fifth and made the other about half again more expensive.
 
