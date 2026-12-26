@@ -2,10 +2,11 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 
 const { archiveIntent, check, claimIntent, main } = require("./state-transition.cjs");
 const { multisetDifference, sandbox, NOW } = require("./state-transition-fixture.cjs");
+const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
 
 // --- archive-intent ------------------------------------------------------
@@ -355,6 +356,110 @@ test("a second archive call that only finishes the move names those lines too, t
   }
   const said = execFileSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", "--intent", "foundation", "--file", file], { encoding: "utf8" });
   assert.match(said, /^ {2}still named by \S+still-open\/brief\.md:1$/m);
+});
+
+// --- the sweep beside standing branches --------------------------------------
+// The sweep leaves an intent whose branch stands to the session that ships it. That session itself has
+// to name its own. The two stamps are the ones a run branch carries, today's and the older one.
+const FOUNDATION = "inferno-intent/foundation-20260701-100000";
+const SECOND = "inferno-intent/second-shipped-20260702T100000Z";
+
+/** A repository on main holding `ledger`, with the branches of `stand`; `sweep(args, tree)` archives in one of its trees as a session does. */
+function shippingRepo(stand, ledger = ARCHIVABLE) {
+  const root = tempDir("inferno-shipping-");
+  fs.mkdirSync(path.join(root, ".specs-inferno"));
+  writeFile(path.join(root, ".specs-inferno", "state.yaml"), ledger, "utf8");
+  const git = (...args) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  for (const branch of stand) git("branch", branch);
+  const sweep = (args, tree = root) => spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", ...args], { cwd: tree, encoding: "utf8" });
+  const treeOf = (branch) => {
+    const tree = path.join(tempDir("inferno-shipping-tree-"), "tree");
+    git("worktree", "add", "-q", tree, branch);
+    return tree;
+  };
+  return { root, git, sweep, treeOf };
+}
+
+/** A bare sweep in `tree` is refused over `own`, moves nothing, and prints the call that names it, as its arguments. */
+function assertRefusesOwn(repo, tree, own) {
+  const ledger = path.join(tree, ".specs-inferno", "state.yaml");
+  const before = fs.readFileSync(ledger, "utf8");
+  const bare = repo.sweep(["--sweep"], tree);
+  assert.equal(bare.status, 2, bare.stdout + bare.stderr);
+  assert.match(bare.stderr, /^ERROR \[OWN_INTENT\] /);
+  assert.equal(fs.readFileSync(ledger, "utf8"), before);
+  assert.deepEqual(fs.readdirSync(path.dirname(ledger)), ["state.yaml"]);
+  const call = /state-transition\.cjs archive-intent (.+)$/m.exec(bare.stderr);
+  assert.ok(call, bare.stderr);
+  assert.equal(call[1], `--sweep --intent ${own}`);
+  return { bare, call: call[1].split(" ") };
+}
+
+/** A sweep that goes on: exit 0, what it archived, and what it says it left alone. */
+function assertSwept(result, archived, left) {
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const took = /^archived \d+ intent\(s\) to \S+: (.+)$/m.exec(result.stdout);
+  if (!took) assert.match(result.stdout, /^nothing to archive - no change$/m);
+  assert.deepEqual(took ? took[1].split(", ").sort() : [], archived);
+  const alone = /^ {2}left alone \(still shipping\): (.+)$/m.exec(result.stdout);
+  assert.deepEqual(alone ? alone[1].split(", ") : [], left);
+}
+
+test("archive-intent names each intent the sweep leaves to another session, also when it takes none", () => {
+  const repo = shippingRepo([SECOND]);
+  assertSwept(repo.sweep(["--sweep"]), ["foundation"], ["second-shipped"]);
+  assertSwept(repo.sweep(["--sweep"]), [], ["second-shipped"]);
+});
+
+test("archive-intent refuses a bare sweep in the tree of a closed intent, moves nothing, and its printed call archives", () => {
+  const repo = shippingRepo([SECOND]);
+  repo.git("checkout", "-q", SECOND);
+  const { bare, call } = assertRefusesOwn(repo, repo.root, "second-shipped");
+  const json = repo.sweep(["--sweep", "--json"]);
+  assert.deepEqual([json.status, json.stdout, json.stderr], [2, "", bare.stderr]);
+  assertSwept(repo.sweep(call), ["foundation", "second-shipped"], []);
+  // Archived, its branch still standing until the ship: nothing of it is left to name.
+  assertSwept(repo.sweep(["--sweep"]), [], []);
+});
+
+test("archive-intent refuses each tree its own intent alone, whatever colours and columns git lists branches in", () => {
+  const repo = shippingRepo([FOUNDATION, SECOND]);
+  for (const key of ["color.ui", "column.ui"]) repo.git("config", key, "always");
+  const [first, second] = [FOUNDATION, SECOND].map(repo.treeOf);
+  assertRefusesOwn(repo, second, "second-shipped");
+  const { call } = assertRefusesOwn(repo, first, "foundation");
+  assertSwept(repo.sweep(call, first), ["foundation"], ["second-shipped"]);
+  // The primary checkout stands on no intent's branch, so it passes by both.
+  assertSwept(repo.sweep(["--sweep"]), [], ["foundation", "second-shipped"]);
+});
+
+test("archive-intent goes on where the sweep is not bare, the tree's own intent is open, or the tree stands on no branch", () => {
+  const named = shippingRepo([SECOND]);
+  assertSwept(named.sweep(["--intent", "foundation", "--sweep"], named.treeOf(SECOND)), ["foundation"], ["second-shipped"]);
+  const open = shippingRepo(["inferno-intent/still-open-20260703T100000Z"]);
+  assertSwept(open.sweep(["--sweep"], open.treeOf("inferno-intent/still-open-20260703T100000Z")), ["foundation", "second-shipped"], []);
+  const detached = shippingRepo([SECOND]);
+  detached.git("checkout", "-q", "--detach", SECOND);
+  assertSwept(detached.sweep(["--sweep"]), ["foundation"], ["second-shipped"]);
+});
+
+test("archive-intent --json lists what the sweep left alone, whether or not it took one", () => {
+  const repo = shippingRepo([SECOND]);
+  for (const archived of [["foundation"], []]) {
+    const result = JSON.parse(repo.sweep(["--sweep", "--json"]).stdout);
+    assert.deepEqual([result.archived, result.skipped], [archived, ["second-shipped"]]);
+  }
+});
+
+test("archive-intent reads an intent id that ends in a date whole, beside one that is its first part", () => {
+  const dated = "foundation-20260101";
+  const branch = `inferno-intent/${dated}-20260702T100000Z`;
+  const repo = shippingRepo([branch], ARCHIVABLE.replaceAll("second-shipped", dated));
+  assertRefusesOwn(repo, repo.treeOf(branch), dated);
+  assertSwept(repo.sweep(["--sweep"]), ["foundation"], [dated]);
 });
 
 // --- check after archive ---------------------------------------------------

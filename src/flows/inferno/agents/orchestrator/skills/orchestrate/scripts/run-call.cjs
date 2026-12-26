@@ -260,6 +260,9 @@ const slotCall = (tree, verb, holder) => nodeCall('slot', tree, null, verb ? [`-
 /** Close an intent whose items are all completed. */
 const closeIntentCall = (intent) => writerCall('close-intent', intent);
 
+/** Archive the completed intent whose tree the caller stands in, and sweep the others along. */
+const archiveOwnCall = (intent) => writerCall('archive-intent', intent, ['--sweep']);
+
 /** Check an intent, which takes its halt notes out of the tree `tree`, the one the site names and not the caller's. */
 const haltNotesCall = (tree, intent) => `${WRITER_SCRIPT} check --intent ${intent}${flag('tree', tree)}${flag('config', called.config)}`;
 
@@ -279,6 +282,7 @@ module.exports = {
   verifyItemCall,
   verifyItemCheapCall,
   acceptDispatchCall,
+  archiveOwnCall,
   gateCauseCall,
   gateEarlyCall,
   gateEarlyCauseCall,

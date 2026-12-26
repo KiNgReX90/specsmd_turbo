@@ -9,7 +9,7 @@ const {
 } = require('./state-ledger.cjs');
 const { addListValues, readList, removeListValues } = require('./state-lists.cjs');
 const { atomicWrite } = require('./state-store.cjs');
-const { closeIntentCall } = require('./run-call.cjs');
+const { archiveOwnCall, closeIntentCall } = require('./run-call.cjs');
 const DEFAULT_STATE_PATH = '.specs-inferno/state.yaml';
 
 const ARCHIVE_HEADER =
@@ -44,13 +44,16 @@ function archivedIds(archiveFile) {
  * or a worktree named for one. The sweep leaves those alone, because archiving an intent
  * mid-ship rewrites the ledger under the session that owns it. A repo where git cannot
  * answer has no such branches to protect, so an empty set is the honest answer there.
+ * `own` is the one whose branch the ledger's own tree stands on, the only branch `%(HEAD)` marks. An id
+ * may end in a date itself, so the stamp is the last one.
  */
 function shippingIds(stateFile) {
   const repo = path.dirname(path.dirname(path.resolve(stateFile)));
   const ids = new Set();
+  let own = null;
   let out = '';
   try {
-    out += execFileSync('git', ['-C', repo, 'branch', '--list', 'inferno-intent/*'], {
+    out += execFileSync('git', ['-C', repo, 'branch', '--list', 'inferno-intent/*', '--format=%(HEAD) %(refname)'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     });
@@ -59,10 +62,13 @@ function shippingIds(stateFile) {
       stdio: ['ignore', 'pipe', 'ignore'],
     });
   } catch (error) {
-    return ids;
+    return { ids, own };
   }
-  for (const match of out.matchAll(/inferno-intent\/(.+?)-\d{8}/g)) ids.add(match[1]);
-  return ids;
+  for (const [, mark, id] of out.matchAll(/(^\* refs\/heads\/)?inferno-intent\/([^\s/]+)-\d{8}/gm)) {
+    ids.add(id);
+    if (mark) own = id;
+  }
+  return { ids, own };
 }
 
 /**
@@ -207,7 +213,9 @@ function appendToArchive(archiveFile, blocks) {
  *
  * `--intent <id>` archives the caller's own intent with no live-branch guard: the caller is
  * standing on that branch, so the guard would refuse the one case that is always safe.
- * `--sweep` adds every other completed intent EXCEPT the ones another session is shipping.
+ * `--sweep` adds every other completed intent EXCEPT the ones another session is shipping. On its own
+ * it is refused in the tree of a completed intent: the caller there has just closed that one, and the
+ * guard would leave it behind as if another session had it.
  */
 function archiveIntent(options) {
   const file = options.file || DEFAULT_STATE_PATH;
@@ -244,10 +252,17 @@ function archiveIntent(options) {
   }
 
   if (options.sweep) {
-    const shipping = shippingIds(file);
+    const { ids: shipping, own } = shippingIds(file);
     for (const entry of entries) {
       if (targets.includes(entry)) continue;
       if (!isComplete(statusOf(lines, entry))) continue;
+      if (entry.id === own && !options.intent) {
+        throw new TransitionError(
+          `this tree is ${own}'s own, and a bare sweep leaves an intent whose branch stands to the session that ships it. ` +
+            `Nothing was archived. Name it: ${archiveOwnCall(own)}`,
+          'OWN_INTENT'
+        );
+      }
       if (shipping.has(entry.id)) {
         skipped.push(entry.id);
         continue;
