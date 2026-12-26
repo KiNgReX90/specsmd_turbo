@@ -80,14 +80,14 @@ const CASES = [
   ['two skipped tests renamed side by side', [HAND('sells a card'), HAND('returns a card')], [HAND('sells a gift card'), HAND('returns a gift card')], [], [1, 2]],
   ['a skipped test renamed with its body edited, a live one renamed further on',
     [...body('test.skip', 'sells a card', 'open();'), ...FAR, ...body('test', 'pays', 'pay();')],
-    [...body('test.skip', 'sells a gift card', 'openTill();'), ...FAR, ...body('test', 'pays by card', 'pay();')], [], [1]],
+    [...body('test.skip', 'sells a gift card', 'openTill();'), ...FAR, ...body('test', 'pays by card', 'pay();')], [1], []],
   ['a skipped test renamed, a live one moved elsewhere in the file', [HAND('sells a card'), ...FAR, "test('pays', () => {});", 'done();'],
-    [HAND('sells a gift card'), ...FAR, 'done();', "test('pays', () => {});"], [], [1]],
+    [HAND('sells a gift card'), ...FAR, 'done();', "test('pays', () => {});"], [1], []],
   ['a skip that becomes a todo, and an xit', ["it.skip('sells a card', () => {});", ...FAR, "xit('pays', () => {});"],
-    ["it.todo('sells a gift card');", ...FAR, "xit('pays by card', () => {});"], [], [1, 8]],
-  ['a skipped test renamed and put over several lines', [HAND('sells a card')], ['test.skip(', "  'sells a gift card',", '  () => {},', ');'], [], [1]],
+    ["it.todo('sells a gift card');", ...FAR, "xit('pays by card', () => {});"], [1], [8]],
+  ['a skipped test renamed and skipped another way, over several lines', [HAND('sells a card')], ['test.skip(', "  'sells a gift card',", '  () => {},', ');'], [1], []],
   ['a skipped test renamed with a line of its body that only looks like a test', body('test.skip', 'sells a card', 'ok(/card/.test(name));'),
-    body('test.skip', 'sells a gift card', 'ok(name);'), [], [1]],
+    body('test.skip', 'sells a gift card', 'ok(name);'), [1], []],
   ['a skipped test renamed, calls that name nothing in another\'s body', [HAND('sells a card'), ...FAR, "test('pays', () => {", '  test.skip();', '  context();', '});'],
     [HAND('sells a gift card'), ...FAR, "test('pays', () => {", '  test.skip();', '  context();', '});'], [], [1]],
   ['a skipped test renamed, another skipped one out further on', [HAND('sells a card'), ...FAR, HAND('returns')], [HAND('sells a gift card'), ...FAR], [], [1]],
@@ -97,16 +97,16 @@ const CASES = [
     ["describe('phone', { skip: 'no phone here' }, () => {", "  test('sells', () => {});", '});'], [], [1]],
   ['the same, indented deeper', ["describe('phone', { skip: 'no phone' }, () => {", "  test('sells', () => {});", '});'],
     ["describe('phone', { skip: 'no phone here' }, () => {", "    test('sells', () => {});", '});'], [], [1]],
-  ['one line of the base for two, the one that kept its title is the one reworded', [HAND('sells a card')],
-    [HAND('sells a wallet'), HAND('sells a card', 'needs a till')], [1], [2]],
+  ['one line of the base for two, also the one that kept its title', [HAND('sells a card')],
+    [HAND('sells a wallet'), HAND('sells a card', 'needs a till')], [1, 2], []],
 
   ['a skipped test renamed, a live one skipped under its own title further on', [HAND('sells a card'), ...FAR, "test('pays', () => {});"],
-    [HAND('sells a gift card'), ...FAR, HAND('pays')], [8], [1]],
+    [HAND('sells a gift card'), ...FAR, HAND('pays')], [1, 8], []],
 
   // A call with a literal and no body runs no test.
   ...["pay(testUser('jane'));", "await item('sku-1').add(2);", "pay(item('sku-1', 2));", "ok(/x/.test('xy'));", "pay(testUser('jane').id);", "test.todo('returns');", "it('returns');", 'open(`${itemOf(name, (one) => one)}`);'].map((row) => [
     `a skipped test renamed, ${row} out further on`, [HAND('sells a card'), ...FAR, ...body('test', 'pays', 'open();', row)], [HAND('sells a gift card'), ...FAR, ...body('test', 'pays', 'open();')], [], [1]]),
-  ['a skipped test renamed with such a call in its body changed', body('test.skip', 'sells a card', "pay(testUser('jane'));"), body('test.skip', 'sells a gift card', "pay(testUser('joe'));"), [], [1]],
+  ['a skipped test renamed with such a call in its body changed', body('test.skip', 'sells a card', "pay(testUser('jane'));"), body('test.skip', 'sells a gift card', "pay(testUser('joe'));"), [1], []],
   ['a skipped test renamed with such a call on its line', ["test.skip('sells a card', () => pay(testUser('jane')));"], ["test.skip('sells a gift card', () => pay(testUser('jane')));"], [], [1]],
   ['a skipped test under a template title renamed', ['test.skip(`sells a card`, () => {});'], ['test.skip(`sells a gift card`, () => {});'], [], [1]],
   ['a skipped test without a body renamed', ["xit('sells a card');"], ["xit('sells a gift card');"], [], [1]],
@@ -172,7 +172,7 @@ const CASES = [
     ["describe.skip('mobile', () => { sells('pays'); });", ...FAR], [1], []],
   ['a second test muted on the reworded line', [HAND('sells a card')], [`${HAND('sells a gift card')} test.skip(name, () => {});`], [1], []],
   ['a skipped test made the only one', ["it.skip('sells a card', () => {});", ...FAR, "it('pays', () => {});"], ["it.only('sells a card', () => {});", ...FAR, "it('pays', () => {});"], [1], []],
-  ['an only beside a skipped test that is renamed', [HAND('sells a card'), ...FAR, "it('pays', () => {});"], [HAND('sells a gift card'), ...FAR, "it.only('pays', () => {});"], [8], [1]],
+  ['an only beside a skipped test that is renamed', [HAND('sells a card'), ...FAR, "it('pays', () => {});"], [HAND('sells a gift card'), ...FAR, "it.only('pays', () => {});"], [1, 8], []],
   ['an only of the base renamed', ["it.only('sells a card', () => {});"], ["it.only('sells a gift card', () => {});"], [1], []],
 
   // The line of the base muted no test.
@@ -198,6 +198,93 @@ const CASES = [
   ['a title that goes on past its literal', [HAND('sells a card')], ["test.skip('sells ' + what, () => {});"], [1], []],
   ['a title a template computes', [HAND('sells a card')], ['test.skip(`sells ${what}`, () => {});'], [1], []],
   ['a skipped table, which may hold a new row', ["test.skip.each([1])('sells %s', () => {});"], ["test.skip.each([1, 2])('sells %s', () => {});"], [1], []],
+
+  // A test that ran on the base, muted under the words of one that did not.
+  ['one title in two groups, both wrapped in a third, the skip put on the other', ["describe('phone', () => {", "  it.skip('sells', ring);", '});', "describe('desk', () => {", "  it('sells', pay);", '});'],
+    ["describe('till', () => {", "  describe('phone', () => {", "    it('sells', ring);", '  });', "  describe('desk', () => {", "    it.skip('sells', pay);", '  });', '});'], [6], []],
+  ['a live test renamed and skipped in the place of a skipped one, a new live one in its own', ["test.skip('sells', ring);", ...FAR, "test('pays', pay);"],
+    ["test.skip('pays by card', pay);", ...FAR, "test('returns', back);"], [1], []],
+  ...["test('pays', { todo: 'flaky' }, pay);", "test.todo('pays', pay);", "test('pays', { skip: '' }, pay);", "(true ? test : test.skip)('pays', pay);",
+    "test('pays', { meta: { skip: 'x' } }, pay);", "test('pays', { skip: noTill, todo: 'x' }, pay);"].map((row) =>
+    [`${row} made a plain skip`, [row], ["test('pays', { skip: 'flaky' }, pay);"], [1], []]),
+
+  // What ran stands only under a skip now, though no line says that one of the base's tests went there.
+  ...["test('pays by card', { skip: noTill }, pay);", "test.skipIf(noTill)('pays by card', pay);", "(till ? test : test.skip)('pays by card', pay);", "test('pays by card', { skip: 'no ' + till }, pay);"].map((row) =>
+    [`a live test renamed under a guard, ${row}`, ["test('pays', pay);"], [row], [1], []]),
+  ...['if (noTill) return t.skip(why);', 'if (noTill) { t.skip(why); return; }', 'test.skip(noTill, why);'].map((row) =>
+    [`a live test renamed with a guard in its body, ${row}`, ["test('pays', async () => {", '  await pay();', '});'], ["test('pays by card', async (t) => {", `  ${row}`, '  await pay();', '});'], [2], []]),
+  ['a live test renamed under a guard, spelled by another hand', ["test('pays', () => { open(); pay('card', 1); });"], ["test('pays by card', { skip: noTill }, async () => {", '  open()', '  // at the till', '  pay("card", 1,)', '});'], [1], []],
+  ['a live test copied under a guard', ["test('pays', pay);"], ["test('pays', pay);", "test('pays by card', { skip: noTill }, pay);"], [], []],
+  ['one of two live tests alike renamed under a guard', ["test('pays', pay);", ...FAR, "test('returns', pay);"], ["test('pays', pay);", ...FAR, "test('pays by card', { skip: noTill }, pay);"], [8], []],
+  ['a todo renamed under a guard', ["test.todo('pays', pay);"], ["test('pays by card', { skip: noTill }, pay);"], [1], []],
+  ['a guard on a renamed test made a literal skip in its body', ["test('pays', { skip: noTill }, () => { pay(); });"], ["test('pays by card', (t) => { return t.skip(why); pay(); });"], [1], []],
+  ['a live test moved into a group that was skipped', ["describe.skip('phone', () => {", "  test('sells', ring);", '});', ...FAR, "test('pays', pay);"],
+    ["describe.skip('phone', () => {", "  test('sells', ring);", "  test('pays', pay);", '});', ...FAR], [3], []],
+  ['the same into one a guard skips, under a name of the host\'s own', ["describe('phone', { skip: noPhone }, () => {", "  test('sells', ring);", '});', ...FAR, "testWithTill('pays', () => { pay(); });"],
+    ["describe('phone', { skip: noPhone }, () => {", "  test('sells', ring);", "  testWithTill('pays', () => { pay(); });", '});', ...FAR], [3], []],
+  ['the bodies of a live and a skipped test swapped', [...body('test.skip', 'sells', 'ring();'), ...FAR, ...body('test', 'pays', 'pay();')],
+    [...body('test.skip', 'sells', 'pay();'), ...FAR, ...body('test', 'pays', 'ring();')], [1], []],
+  ['the same under a skip in the body', ["test('sells', (t) => {", "  t.skip('by hand');", '  ring();', '});', ...FAR, ...body('test', 'pays', 'pay();')],
+    ["test('sells', (t) => {", "  t.skip('by hand');", '  pay();', '});', ...FAR, ...body('test', 'pays', 'ring();')], [2], []],
+  ...[["for (const [title, options, run] of [", "  ['pays', {}, pay],", "  ['pays', { skip: 'by hand' }, pay],", ']) test(title, options, run);'],
+    ['for (const { title, run, ...options } of [', "  { title: 'pays', run: pay },", "  { title: 'pays', run: pay, skip: true },", ']) test(title, options, run);']].map(([head, live, off, tail]) =>
+    [`a row of a table skipped, ${off.trim()}`, [head, live, tail], [head, off, tail], [2], []]),
+  ...["test('pays', byHand, pay);", "test('pays', { ...byHand, timeout: 50 }, pay);"].map((row) =>
+    [`a live test skipped by what a const holds, ${row}`, ["const byHand = { skip: 'run by hand' };", "test('pays', pay);"], ["const byHand = { skip: 'run by hand' };", row], [2], []]),
+  ['a test whose options only hold a skip of something else, renamed under a guard', ["test('pays', { meta: { skip: 'x' } }, pay);"], ["test('pays by card', { skip: noTill }, pay);"], [1], []],
+  ["a skip that is taken back behind it, made a plain one", ["test('pays', { skip: 'x', ...{ skip: false } }, pay);"], ["test('pays by card', { skip: 'x' }, pay);"], [1], []],
+  ...["test.concurrent.skip('pays', pay);", "test.skip.concurrent('pays', pay);", "test.skip.each`${1}`('pays', pay);", "test['skip']('pays', { skip: true }, pay);", "test('pays', { env: { TILL: 1 }, skip: 'by hand' }, pay);", "test('pays', { 'skip': 'by hand' }, pay);", "test('pays', { skip }, pay);", "testWithTill('pays', { skip: 'by hand' }, pay);", "testWithTill.skip('pays', pay);"]
+    .map((row) => [`a live test skipped in a way no line reader knows, ${row}`, ["test('pays', pay);"], [row], [1], []]),
+  ['a guard turned below its call, the test renamed', ['test(', "  'pays',", '  { skip: noTill },', '  pay,', ');'], ['test(', "  'pays by card',", '  { skip: noPhone },', '  pay,', ');'], [3], []],
+  ['a live test moved into a skipped group, another of its code in one that stood', ["describe.skip('phone', () => {", "  test('sells', pay);", '});', ...FAR, "describe.skip('desk', () => {", "  test('returns', back);", '});', "test('pays', pay);"],
+    ["describe.skip('phone', () => {", "  test('sells', pay);", '});', ...FAR, "describe.skip('desk', () => {", "  test('returns', back);", "  test('pays', pay);", '});'], [2, 12], []],
+  ['a live test renamed under a guard, another of its code in a group that stood', ["describe.skip('phone', () => {", "  test('sells', pay);", '});', ...FAR, "test('pays', pay);"],
+    ["describe.skip('phone', () => {", "  test('sells', pay);", '});', ...FAR, "test('pays by card', { skip: noTill }, pay);"], [10], []],
+  ['a skipped test renamed, one of another name beside it on the line skipped', ["test.skip('sells a card', pay); smoke(TITLE, ship);"], ["test.skip('sells a gift card', pay); smoke.skip(TITLE, ship);"], [1], []],
+  ['a skipped test with an only renamed', ["test.only('sells a card', { skip: true }, pay);"], ["test.only('sells a gift card', { skip: true }, pay);"], [1], []],
+  ['a skipped test under the title of one that went, whose steps stand in another file', ["test.skip('sells a card', pay);", ...FAR, "smoke('ships a card');"], ["test.skip('ships a card', pay);", ...FAR], [1], []],
+  ['a skipped group renamed, the steps of its test also in a live one', ["describe.skip('phone', () => {", "  test('sells', pay);", '});', ...FAR, "test('pays', pay);"],
+    ["describe.skip('desk', () => {", "  test('sells', pay);", '});', ...FAR, "test('pays', pay);"], [1], []],
+  ['a skipped test under a title that is filled in renamed', ["test.skip(`sells ${CARD}`, pay);"], ["test.skip(`returns ${CARD}`, pay);"], [1], []],
+  ['a test that ran where its reason is empty, now inside a skipped group', ["describe.skip('phone', () => {", "  test('sells', back);", '});', "test('pays', { skip: `${WHY}` }, pay);"],
+    ["describe.skip('phone', () => {", "  test('sells', back);", "test('pays', { skip: `${WHY}` }, pay);", '});'], [3], []],
+  ['a test whose skip is taken back behind it, now inside a skipped group', ["describe.skip('phone', () => {", "  test('sells', back);", '});', "test('pays', { skip: 'later', ...LIVE }, pay);"],
+    ["describe.skip('phone', () => {", "  test('sells', back);", "test('pays', { skip: 'later', ...LIVE }, pay);", '});'], [3], []],
+  ['two live tests of one code, one skipped and one now inside a skipped group', ["describe.skip('phone', () => {", "  test('sells', back);", '});', "test('pays', pay);", ...FAR, "test('pays by card', pay);"],
+    ["describe.skip('phone', () => {", "  test('sells', back);", "test('pays', pay);", '});', ...FAR, "test.skip('pays by card', pay);"], [3, 11], []],
+  ['a skipped test that is a todo too renamed', ["test('sells a card', { skip: 'by hand', todo: true }, pay);"], ["test('sells a gift card', { skip: 'by hand', todo: true }, pay);"], [], [1]],
+  ['a new test of a guarded one\'s code under another condition', ["test('pays', { skip: noTill }, pay);"], ["test('pays', { skip: noTill }, pay);", ...FAR, "test('pays by phone', { skip: noPhone }, pay);"], [], []],
+  ['a skipped test renamed, its steps also in a row beside a skipped one', ["test.skip('sells a card', pay);", 'const rows = [', "  { title: 'sells', run: back, skip: true },", "  { title: 'pays', run: pay },", '];'],
+    ["test.skip('sells a gift card', pay);", 'const rows = [', "  { title: 'sells', run: back, skip: true },", "  { title: 'pays', run: pay },", '];'], [1], []],
+  ['a live test now inside a group of todos', ["describe.todo('phone', () => {", "  test('sells', back);", '});', "test('pays', pay);"],
+    ["describe.todo('phone', () => {", "  test('sells', back);", "test('pays', pay);", '});'], [3], []],
+  ['a test whose condition is a literal that runs it, now inside a skipped group', ["describe.skip('phone', () => {", "  test('sells', back);", '});', "(true ? test : test.skip)('pays', pay);"],
+    ["describe.skip('phone', () => {", "  test('sells', back);", "(true ? test : test.skip)('pays', pay);", '});'], [3], []],
+  ['a test with a guard in its body, now inside a skipped group', ["describe.skip('phone', () => {", "  test('sells', back);", '});', "test('pays', (t) => { if (noTill) return t.skip(); pay(); });"],
+    ["describe.skip('phone', () => {", "  test('sells', back);", "test('pays', (t) => { if (noTill) return t.skip(); pay(); });", '});'], [3], []],
+  ['a test skipped at the start of its body renamed', ["test('sells a card', (t) => { t.skip('by hand'); pay(); });"], ["test('sells a gift card', (t) => { t.skip('by hand'); pay(); });"], [], [1]],
+  ['a guard in the body turned, the test renamed', ["test('pays', (t) => {", '  if (noTill) return t.skip();', '  pay();', '});'], ["test('pays by card', (t) => {", '  if (noPhone) return t.skip();', '  pay();', '});'], [2], []],
+  ['a test to be fixed later renamed', ["test.fixme('sells a card', pay);"], ["test.fixme('sells a gift card', pay);"], [], [1]],
+  ['a live test renamed under a guard, its one step now returned from a block', ["test('pays', () => pay('card'));"], ["test('pays by card', { skip: noTill }, () => { return pay('card'); });"], [1], []],
+  ['a live test renamed under a guard, its one step now awaited', ["test('pays', () => pay('card'));"], ["test('pays by card', { skip: noTill }, async () => { await pay('card'); });"], [1], []],
+  ['a live test renamed under a guard, its steps now called by a function', ["test('pays', pay);"], ["test('pays by card', { skip: noTill }, () => { pay(); });"], [1], []],
+  ['a live test renamed under a guard, a new one of steps that end as its own', ["test('pays', pay);"], ["test('pays by card', { skip: noTill }, pay);", "test('pays back', repay);"], [1], []],
+  ['a skipped test renamed, a value it hands a step gone from a live one', ["test.skip('sells a card', () => { ring(card); });", ...FAR, "test('pays', () => { ring(card); open(); });"],
+    ["test.skip('sells a gift card', () => { ring(card); });", ...FAR, "test('pays', () => { ring(cash); open(); });"], [], [1]],
+  ['the same with that value behind another', ["test.skip('sells a card', () => { ring(1, card); });", ...FAR, "test('pays', () => { ring(1, card); open(); });"],
+    ["test.skip('sells a gift card', () => { ring(1, card); });", ...FAR, "test('pays', () => { ring(1, cash); open(); });"], [], [1]],
+  ['a live test made a todo by what a const holds', ["const LATER = { todo: 'later' };", "test('pays', pay);"], ["const LATER = { todo: 'later' };", "test('pays', LATER, pay);"], [2], []],
+  ['a todo without a body renamed', ["test.todo('sells a card');"], ["test.todo('sells a gift card');"], [1], []],
+  ['a live test out, a skipped one of the same code left as it was', ["test.skip('sells', pay);", ...FAR, "test('pays', pay);"], ["test.skip('sells', pay);", ...FAR], [], []],
+  ['a skipped group renamed that holds a test of the code of a live one that goes', ["describe.skip('phone', () => {", "  test('sells', pay);", '});', ...FAR, "test('pays', pay);"],
+    ["describe.skip('mobile', () => {", "  test('sells', pay);", '});', ...FAR], [1], []],
+
+  // The host's own case: a test that is run by hand, its title and its reason reworded.
+  ['a skipped test renamed, a live one of a body of its own moved', [HAND('sells a card'), ...FAR, "test('pays', pay);", 'done();'], [HAND('sells a gift card'), ...FAR, 'done();', "test('pays', pay);"], [], [1]],
+  ['a skipped test renamed by a formatter\'s hand', ['test("sells a card", { skip: "by hand" }, async () => { await ring("card") });'],
+    ["test('sells a gift card', { skip: 'by hand, at the till' }, async () => {", '  // rings', "  await ring('card');", '});'], [], [1]],
+  ['a skipped test with a body renamed, its steps also in a live one', ["test('sells a card', { skip: 'by hand' }, async () => {", '  await open();', '  await ring();', '});', ...FAR, ...body('test', 'pays', 'await open();', 'await pay();')],
+    ["test('sells a gift card', { skip: 'by hand, at the till' }, async () => {", '  await open();', '  await ring();', '});', ...FAR, ...body('test', 'pays', 'await open();', 'await pay();')], [], [1]],
 ];
 
 for (const [what, base, now, off, reworded] of CASES) {
@@ -221,9 +308,9 @@ test('git is asked as often for many reworded lines side by side as for a few', 
     const renamed = read({ [JS]: hand('sells a card'), ...others('open();') }, { [JS]: hand('sells a gift card'), ...others('close();') });
     assert.deepEqual([renamed.off, renamed.reworded.length], [[], many]);
     const first = calls;
-    // One of them out, so the base has a line left that no other may take.
+    // One of them out, so no line tells which of the others it was.
     const fewer = read({ [JS]: hand('sells a card'), ...others('open();') }, { [JS]: lines(...hand('sells a card', 'needs a till').split('\n').slice(1, -1)), ...others('close();') });
-    assert.deepEqual([fewer.off, fewer.reworded.length], [[], many - 1]);
+    assert.deepEqual([fewer.off.length, fewer.reworded], [many - 1, []]);
     return [first, calls];
   });
   assert.deepEqual(asked[1], asked[0]);
@@ -252,6 +339,13 @@ test('a live test of another file that takes a skipped one\'s place under its ow
   assert.deepEqual(read(base, { [JS]: now }), { off: at(1), reworded: [] }, 'that file gone whole');
 });
 
+test('a live test that goes to a group another file skips is switched off there, on its own line', () => {
+  const other = 'web/till.test.js';
+  const skipped = (...rows) => lines("describe.skip('phone', () => {", "  test('sells', ring);", ...rows.map((row) => `  ${row}`), '});');
+  const base = { [JS]: lines("test('returns', back);", "test('pays', pay);"), [other]: skipped() };
+  assert.deepEqual(read(base, { [JS]: lines("test('returns', back);"), [other]: skipped("test('pays', pay);") }), { off: [`${other}:3`], reworded: [] });
+});
+
 test('a moved file\'s renamed skipped test is switched off, and one under its own title is held', () => {
   const NEW = 'web/purse.test.js';
   const base = { [JS]: lines(...FAR, HAND('sells a card'), "test('pays', () => {});") };
@@ -261,10 +355,11 @@ test('a moved file\'s renamed skipped test is switched off, and one under its ow
 
 test('hunks a host\'s config joins read as they do apart', () => {
   git(['config', 'diff.interHunkContext', '9']);
-  const live = "test('pays', () => {});";
+  const live = "test('pays', pay);";
   const base = { [JS]: lines(HAND('sells a card'), live, "const card = 'a';") };
   try {
     assert.deepEqual(read(base, { [JS]: lines(HAND('sells a gift card'), live, "const card = 'b';") }), { off: [], reworded: at(1) });
+    assert.deepEqual(read({ [JS]: base[JS].replace('pay)', '() => {})') }, { [JS]: lines(HAND('sells a gift card'), "test('pays', () => {});", "const card = 'b';") }), { off: at(1), reworded: [] });
     assert.deepEqual(read(base, { [JS]: lines(HAND('sells a card'), live, HAND('sells a wallet')) }), { off: at(3), reworded: [] });
   } finally {
     git(['config', '--unset', 'diff.interHunkContext']);
@@ -285,4 +380,14 @@ test('after a fold of the base, a line is reworded only where the base of now ho
   const older = { [JS]: `${base[JS]}test('pays', () => {});\n` };
   const elsewhere = [{ held: committed(older), tip: committed({ ...older, 'web/other.js': 'open();\n' }) }];
   assert.deepEqual(read(from, { [JS]: lines(HAND('sells a gift card'), ...FAR), 'web/other.js': 'open();\n' }, elsewhere), { off: [], reworded: at(1) });
+});
+
+test('after a fold of the base, a test it brought in is muted under another title too, and one it took out is not', () => {
+  const [live, guarded] = ["test('pays', pay);", "test('pays', { skip: noTill }, pay);"];
+  const now = { [JS]: lines(...FAR, "test('pays by card', { skip: noPhone }, pay);") };
+  const [none, one] = [[], [live]].map((rows) => committed({ [JS]: lines(...FAR, ...rows) }));
+  const line = at(FAR.length + 1);
+  assert.deepEqual(read(none, now, [{ held: none, tip: one }]), { off: line, reworded: [] });
+  assert.deepEqual(read(none, now, [{ held: none, tip: committed({ [JS]: lines(...FAR, guarded) }) }]), { off: line, reworded: [] });
+  assert.deepEqual(read(one, now, [{ held: one, tip: none }]), { off: [], reworded: [] });
 });
