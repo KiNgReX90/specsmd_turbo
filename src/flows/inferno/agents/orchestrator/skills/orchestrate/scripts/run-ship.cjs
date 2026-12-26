@@ -46,6 +46,7 @@ const { baseStart, fetchBase, ledgerOnBases, onBase, onTheirBases, recordedBase,
 const { baseRefs } = require('./run-intent-fold.cjs');
 const { intentOf, worktreeEntries } = require('./run-worktrees.cjs');
 const { answerFold, beforeFold } = require('./run-ship-runs.cjs');
+const { OPEN_ALREADY, forgetUnwritten, heldIndex, holdsNothing, mergeAside, openMerge } = require('./run-dirt.cjs');
 const { intermittentHeld } = require('./run-lanes.cjs');
 const { shipExceptions } = require('./run-lanes-intermittent.cjs');
 const { shipReruns } = require('./run-gate-rerun.cjs');
@@ -87,13 +88,19 @@ function closedInTree(tree, intentId) {
   );
 }
 
-/** Merge `ref` into the tree: null once it is in, else the files in conflict and what git said, whole, since the files it names follow its first line. */
+/**
+ * Merge `ref` into the tree: null once it is in, else the files in conflict, what git said, whole, since the files it
+ * names follow its first line, and the way out where git's own words lose what `ref` brings (run-dirt.cjs).
+ */
 function foldInto(tree, ref) {
+  const open = openMerge(tree);
   // Git prints every file it merged, or could not, before it closes the merge: cut off there, it leaves a finished merge open.
   const run = spawnSync('git', ['merge', '--no-edit', ref], { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (run.status === 0) return null;
   const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
-  return { ref, conflicts, said: (run.stderr || run.stdout || String(run.error || '')).trim().split('\n') };
+  if (conflicts.length === 0) forgetUnwritten(tree, open);
+  const notes = [open.merge && holdsNothing(tree) ? OPEN_ALREADY : '', heldIndex(tree)].filter(Boolean);
+  return { ref, conflicts, notes, said: (run.stderr || run.stdout || String(run.error || '')).trim().split('\n') };
 }
 
 function ship(intentId, options) {
@@ -121,15 +128,15 @@ function ship(intentId, options) {
   if (remote && !start) {
     lib.git(primary, ['fetch', '--quiet', 'origin', base], { tolerate: true });
     const behind = lib.git(primary, ['rev-list', '--count', `${base}..origin/${base}`], { tolerate: true });
-    if (behind && Number(behind) > 0) lib.git(primary, ['merge', '--no-edit', '--autostash', `origin/${base}`]);
+    if (behind && Number(behind) > 0) mergeAside(primary, ['--no-edit', `origin/${base}`]);
   }
   const before = beforeFold(tree, options.config);
   let failed = null;
   for (const ref of start ? baseRefs(primary, base) : [base]) failed = failed || foldInto(tree, ref);
   if (failed) {
-    const { ref, conflicts, said } = failed;
+    const { ref, conflicts, notes, said } = failed;
     if (conflicts.length > 0) out.push(`conflict folding ${base} into ${branch}:`, ...conflicts.slice(0, 10));
-    else out.push(`merging ${ref} into ${branch} failed with no conflicted file, and git said:`, ...said.slice(0, 10));
+    else out.push(`merging ${ref} into ${branch} failed with no conflicted file, and git said:`, ...said.slice(0, 10), ...notes);
     out.push(`${conflicts.length > 0 ? 'resolve them in the worktree, commit' : 'put that right in the worktree'}, then run ship again. Nothing else was done.`);
     return { exit: 2, payload: { ok: false, step: 'fold', conflicts }, out };
   }
@@ -158,7 +165,7 @@ function ship(intentId, options) {
   // (3) Merge, from the primary checkout, or on origin's base, where the push is part of it: one that is refused merged nothing.
   const tip = lib.git(tree, ['rev-parse', 'HEAD']);
   const sha = onBase(primary, base, start, (at) => {
-    lib.git(at, ['merge', '--no-ff', '--autostash', '-m', `Merge branch '${branch}'`, ...exceptions.flatMap((line) => ['-m', line]), branch]);
+    mergeAside(at, ['--no-ff', '-m', `Merge branch '${branch}'`, ...exceptions.flatMap((line) => ['-m', line]), branch]);
     return lib.git(at, ['rev-parse', '--short', 'HEAD']);
   });
   // The merge commit carries each rerun's line now, so its record is spent: no later branch of the same name ships it twice.

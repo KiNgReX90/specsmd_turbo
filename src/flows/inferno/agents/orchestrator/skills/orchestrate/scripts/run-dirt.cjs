@@ -15,10 +15,16 @@
  * every path outside the ledger (lib.inLedger), exactly what `proofs.scopeHash` hashes for it: both
  * ask `takes` (run-tree-read.cjs), so a config a check names is refused uncommitted too.
  *
+ * Beside them, what a merge git could not write leaves in a tree. Over an index another git process holds,
+ * git 2.43 leaves the merge open beside an index that equals HEAD and says to commit it: that commit records
+ * the other side as merged and none of its content, and no later merge brings it back (`forgetUnwritten`).
+ *
  * Requires `run-lib.cjs` and `run-tree-read.cjs` only, so `run-gate.cjs` and `run-review.cjs` load it
  * without a cycle.
  */
 
+const fs = require('fs');
+const path = require('path');
 const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
@@ -79,4 +85,64 @@ function refuseDirt(files, lead, advice) {
   throw new RunError(`${lead}: ${named}. ${advice}`, 'DIRTY');
 }
 
-module.exports = { dirtyFiles, foldBlockers, reads, refuseDirt, scopeOf };
+const commitAt = (tree, ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true });
+
+/** What stands in `tree` of a merge that did not end, read before one too: the commit it brings in, the edits `--autostash` put aside for it, and the newest stash entry, each null without one. */
+const openMerge = (tree) => ({ merge: commitAt(tree, 'MERGE_HEAD'), aside: commitAt(tree, 'MERGE_AUTOSTASH'), stash: commitAt(tree, 'refs/stash') });
+
+/** Whether the index equals HEAD: a commit of a merge open there records the other side as merged and none of its content. */
+const holdsNothing = (tree) => lib.git(tree, ['diff', '--cached', '--quiet', 'HEAD'], { tolerate: true }) !== null;
+
+/** What to do about an open merge that `holdsNothing`, the way out first: one somebody resolved to their own side in every file looks the same. */
+const HOLDS_NOTHING = 'nothing of it stands in the index, and a commit records it as merged all the same. ' +
+  'Run git merge --quit and fold again, or, where you chose your own side of every change, commit it';
+
+/** The same, for a step that met one it did not open. */
+const OPEN_ALREADY = `A merge stood open there already: ${HOLDS_NOTHING}`;
+
+/**
+ * Forget a merge the caller's own `git merge` could not write, where `before` is the `openMerge` it read first. One
+ * somebody else left open stays, and so does one whose content is staged, as after a commit hook that refused.
+ * `git merge --quit` works while the index is held; `--abort` there loses the edits `--autostash` put aside. Those go
+ * back into the tree, or stay in the stash, and then this returns the sentence that says where.
+ */
+function forgetUnwritten(tree, before) {
+  const { merge, aside } = openMerge(tree);
+  if (before.merge || (merge && !holdsNothing(tree))) return '';
+  const own = aside === before.aside ? null : aside;
+  // Once they are back git may forget them; what it still knows of when it quits it keeps as a stash entry.
+  if (own && lib.git(tree, ['stash', 'apply', '--quiet', own], { tolerate: true }) !== null) {
+    lib.git(tree, ['update-ref', '-d', 'MERGE_AUTOSTASH'], { tolerate: true });
+  }
+  if (merge || own) lib.git(tree, ['merge', '--quit'], { tolerate: true });
+  // A fast forward git could not write stashes them itself. Every worktree shares the stash: this merge's own entry is new, an autostash, and made on this HEAD.
+  const stash = commitAt(tree, 'refs/stash');
+  if (!stash || stash === before.stash) return '';
+  const [parents, subject] = lib.git(tree, ['log', '-1', '--format=%P%n%s', stash]).split('\n');
+  if (!subject.endsWith(': autostash') || parents.split(' ')[0] !== commitAt(tree, 'HEAD')) return '';
+  return `The uncommitted edits git put aside for it are in the stash: git -C ${tree} stash apply ${stash} brings them back`;
+}
+
+/** Who holds the index of `tree` now and what to do about it, or nothing. */
+function heldIndex(tree) {
+  const lock = path.resolve(tree, lib.git(tree, ['rev-parse', '--git-path', 'index.lock']));
+  return fs.existsSync(lock) ? `another git process holds ${lock}, or was killed over it: wait until it is gone, or remove it once no git runs there` : '';
+}
+
+/** `git merge --autostash` in a checkout other sessions edit. A refusal that left no merge open says so, with the way out. */
+function mergeAside(tree, args) {
+  const before = openMerge(tree);
+  try {
+    lib.git(tree, ['merge', '--autostash', ...args]);
+  } catch (error) {
+    const aside = forgetUnwritten(tree, before);
+    const open = openMerge(tree).merge;
+    if (open && !holdsNothing(tree)) throw error;
+    throw new RunError(`${error.message}. ${open ? OPEN_ALREADY : `Nothing was merged there: ${heldIndex(tree) || 'put that right'}`}, ` +
+      `then run ship again${aside ? `. ${aside}` : ''}`, error.code);
+  }
+}
+
+module.exports = {
+  HOLDS_NOTHING, OPEN_ALREADY, dirtyFiles, foldBlockers, forgetUnwritten, heldIndex, holdsNothing, mergeAside, openMerge, reads, refuseDirt, scopeOf,
+};

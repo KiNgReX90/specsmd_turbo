@@ -116,7 +116,9 @@ test("a merge left open beside an integrate completes nothing, and the printed c
 
     assert.equal(refused.code, 2, refused.out + refused.err);
     assert.match(refused.err, new RegExp(`^ERROR \\[TREE_BUSY\\] the fold of ${git(root, ["rev-parse", "--short", "side"])} is open in this tree${unmerged ? ", unmerged in docs/b\\.md" : ""}, ` +
-      "so nothing was completed, and each check that passed keeps its proof: resolve it so both sides' goals survive, commit it, then run\\.cjs integrate --item a-one --detach --tree "));
+      `so nothing was completed, and each check that passed keeps its proof: ${unmerged ? "resolve it so both sides' goals survive, commit it"
+        : "nothing of it stands in the index, and a commit records it as merged all the same\\. Run git merge --quit and fold again, or, where you chose your own side of every change, commit it"}` +
+      ", then run\\.cjs integrate --item a-one --detach --tree "));
     assert.equal(git(root, ["rev-parse", "HEAD"]), head);
     assert.equal(fs.readFileSync(path.join(root, ".specs-inferno/state.yaml"), "utf8"), ledger);
     assert.equal(fs.readFileSync(path.join(root, ".specs-inferno/intents/alpha/work-items/a-one.md"), "utf8"), spec);
