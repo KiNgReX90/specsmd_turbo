@@ -31,7 +31,7 @@ const { sentAway } = require('./run-item-check.cjs');
 const { itemChecks } = require('./run-config-gates.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
 const { journeysOf, proving } = require('./run-real-app-prove.cjs');
-const { dispatchClaims } = require('./run-review-span.cjs');
+const { dispatchClaims, ownedOrNamed } = require('./run-review-span.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
 const { verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
 
@@ -39,13 +39,13 @@ const { verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
 const AHEAD = 'checked ahead, exit ';
 
 /**
- * Whether the correction of `entry`'s minor fix review changed a file an item of `others` owns: its settle
- * rests on a proof of both, which this very call was printed to write (run-settle-proof.cjs).
+ * Whether the correction of `entry`'s minor fix review changed a file an item of `others` owns, by its spec or a grant that
+ * names it: its settle rests on a proof of both, which this very call was printed to write (run-settle-proof.cjs).
  */
 function correctedIn(tree, ledger, entry, others) {
   const item = lib.findIntent(ledger, entry.intent).items.find((one) => one.id === entry.id);
   if (item.review_weight !== 'minor' || !item.review_commit) return false;
-  const theirs = others.flatMap((other) => (other.spec.manifest.ownership && other.spec.manifest.ownership.editable) || []);
+  const theirs = others.flatMap((other) => ownedOrNamed(tree, other.intent, other.id));
   const files = lib.gitLines(tree, ['-c', 'core.quotePath=off', 'diff', '--name-only', '--no-renames', `${item.review_commit}..HEAD`], { tolerate: true })
     .filter((file) => lib.ownedBy(file, theirs, tree));
   // Required here, not at the top: it loads the review steps, which load run-item-proof and so this file.

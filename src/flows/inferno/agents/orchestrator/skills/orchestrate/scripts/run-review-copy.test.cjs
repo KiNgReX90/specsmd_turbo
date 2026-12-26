@@ -95,6 +95,30 @@ test('a copy that cannot be made, or whose bootstrap fails, stops no review: its
   assert.equal(fs.readFileSync(path.join(taken.copies[0], 'mine.txt'), 'utf8'), 'a folder of somebody else\n');
 });
 
+test('a host whose git recurses into submodules gets its copies, checked out or not, and at the next HEAD again', () => {
+  for (const init of [false, true]) {
+    const { f, tree, review, copies } = host();
+    const lib = path.join(path.dirname(f.root), 'lib');
+    fs.mkdirSync(lib);
+    git(lib, ['init', '-q', '-b', 'main']);
+    write(lib, 'l.txt', 'l\n');
+    git(lib, ['add', '-A']);
+    git(lib, ['-c', 'user.name=X', '-c', 'user.email=x@example.com', 'commit', '-qm', 'lib']);
+    git(tree, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', lib, 'vendor/lib']);
+    git(tree, ['commit', '-qm', 'vendored']);
+    if (!init) git(tree, ['submodule', 'deinit', '-q', '-f', 'vendor/lib']);
+    git(f.root, ['config', 'submodule.recurse', 'true']);
+    for (const round of ['first', 'second']) {
+      const sent = review();
+      assert.equal(sent.code, 3, shown(sent));
+      assert.ok(!sent.out.includes('copy none'), `${round}, checked out ${init}: ${sent.out}`);
+      for (const copy of copies) assert.equal(git(copy, ['rev-parse', 'HEAD']), git(tree, ['rev-parse', 'HEAD']));
+      write(tree, 'src/a.ts', `export const a = '${round}';\n`);
+      git(tree, ['commit', '-qm', round, 'src/a.ts']);
+    }
+  }
+});
+
 test('the intent review gets a copy too, its record removes it, and teardown removes every copy the tree still has', () => {
   const { f, tree, review } = host();
   write(tree, '.specs-inferno/intents/alpha/scan.yaml', 'lines: []\n');

@@ -23,7 +23,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { grantsOf } = require('./run-grant.cjs');
+const { grantedFor, grantsOf } = require('./run-grant.cjs');
 const { planFile } = require('./run-review-delta.cjs');
 const { namePaths } = require('./run-tree-read.cjs');
 
@@ -40,6 +40,12 @@ function specOwned(tree, intentId, id) {
     if (error instanceof RunError) return [];
     throw error;
   }
+}
+
+/** What the item `id` owns: the paths of its spec, and each one a standing dispatch of it was granted for it by name (`grant --item`). */
+function ownedOrNamed(tree, intentId, id) {
+  const records = dispatch.currentRecords(tree).filter((record) => record.assignment.intent === intentId && dispatch.itemsOf(record).includes(id));
+  return [...specOwned(tree, intentId, id), ...grantedFor(records, id)];
 }
 
 /** A record and the attempts behind it; a lineage the cache no longer holds whole is the record alone. */
@@ -250,4 +256,5 @@ module.exports = {
   heldFrom,
   lostCommit,
   specOwned,
+  ownedOrNamed,
 };

@@ -14,10 +14,8 @@
  */
 
 const lib = require('./run-lib.cjs');
-const { currentRecords, itemsOf } = require('./run-dispatch.cjs');
-const { grantedFor } = require('./run-grant.cjs');
 const { ownChange } = require('./run-review-answer.cjs');
-const { specOwned } = require('./run-review-span.cjs');
+const { ownedOrNamed } = require('./run-review-span.cjs');
 
 const isAncestor = (tree, older, newer) => lib.git(tree, ['merge-base', '--is-ancestor', older, newer], { tolerate: true }) !== null;
 
@@ -49,10 +47,8 @@ function proofProblem(tree, { intent, item, config }, touched) {
   const missing = unheld(tree, item, proof, touched);
   if (missing.length > 0) {
     const own = itemOwns(tree, intent.id, item.id);
-    const records = currentRecords(tree).filter((record) => record.assignment.intent === intent.id);
-    const ownedBy = (id) => [...specOwned(tree, intent.id, id), ...grantedFor(records.filter((record) => itemsOf(record).includes(id)), id)];
     const others = intent.items.map((entry) => entry.id).filter((id) => id !== item.id &&
-      missing.some((file) => !lib.ownedBy(file, own, tree) && lib.ownedBy(file, ownedBy(id), tree)));
+      missing.some((file) => !lib.ownedBy(file, own, tree) && lib.ownedBy(file, ownedOrNamed(tree, intent.id, id), tree)));
     return because(`its verify-item proof does not hold ${missing.join(', ')}, which the correction changed`, [item.id, ...others]);
   }
   return at.prove ? because(at.prove) : null;
