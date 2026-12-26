@@ -1,12 +1,20 @@
 # INFERNO: what to build next
 
-Nothing is open here. The last rows, 0ei to 0eu, are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 130b5b65:inferno-build-next.md`.
+One row is open, 0ev. 0ei to 0eu are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 130b5b65:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0ev.
+A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0ew.
 
 The list as it stood before it was emptied is in history: `git show 5af9a2a1:inferno-build-next.md`. It names the commit of every built row, what a host sees after the install (sections 1i to 1k), the candidates that were seen and not built (section 2), what is measured on the first host (section 4) and what was put off, with the reason (section 5).
+
+## BUILD NOW: the rows from 0ev on
+
+Seven of the eight were met by sessions of the first host on 2026-12-26, on version `12ef5060`, and each was read again at `fc6d91b7`: none is cured there. 0fc is older. **0ev comes first:** it is the only one that stops a landing with no way round. 0fb stands on the diff of 0ey. The others touch different files, so they can be built side by side. 0ev to 0ez and 0fc hold a diff that was tried, 0fa and 0fb were only read.
+
+| Row | What | Handoff | Hours on the first host | Counted by |
+| --- | --- | --- | --- | --- |
+| 0ev | A skip that the base itself holds on a test is no switch-off when an item puts that test back after a sibling took it out, where now it is void after a fold and the item has no clean record and no landing | `inferno-skip-the-base-holds-reads-as-switched-off-handoff.md` | Not counted. One item of an intent with 37 cannot land until it is built, and the only way round is another title. | real-app-tests, mail 132, 2026-12-26T09:37Z; replayed on its commits |
 
 ## Seen while building, not built
 
