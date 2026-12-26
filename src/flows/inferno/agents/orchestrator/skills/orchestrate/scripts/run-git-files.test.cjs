@@ -12,6 +12,7 @@ const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
 const lib = require("./run-lib.cjs");
 const { gitFiles } = require("./run-git-files.cjs");
+const { resolveBase } = require("./run-base.cjs");
 const { SIDE_NOTE, homeOf, proofTree } = require("./run-state-dir.cjs");
 
 const ask = (cwd, ...args) => {
@@ -109,6 +110,10 @@ test("the intent tree of a side tree and the tree a commit is proven in are read
   const read = () => [homeOf(f.detached), proofTree(f.linked), proofTree(f.detached), proofTree(f.root)];
   assert.deepEqual(withEnv("PATH", EMPTY, read), [f.linked, `${f.linked}.proof`, f.detached, f.root]);
   assert.deepEqual(read(), [f.linked, `${f.linked}.proof`, f.detached, f.root]);
+  // A side tree is on no branch, so the intent whose base it answers for is the one its intent tree runs.
+  fs.mkdirSync(path.join(f.detached, lib.SPECS_DIR));
+  writeFile(lib.statePath(f.detached), "intents:\n  - id: alpha\n    status: in_progress\n    base_branch: release\n");
+  assert.equal(withEnv("PATH", EMPTY, () => resolveBase({ delivery: { base_branch: "main" } }, null, f.detached)), "release");
 });
 
 test("a linked worktree is found by a relative path, over a symlink, after a move and with CRLF in git's files", () => {
