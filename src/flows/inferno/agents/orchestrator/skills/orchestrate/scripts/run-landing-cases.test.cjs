@@ -7,6 +7,7 @@
  */
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
@@ -206,6 +207,36 @@ test('a git that ends a merge as a conflict and writes no tree gave no answer', 
   const f = opened(t);
   shim(t, '[ "$1" = merge-tree ] && exit 1');
   assert.equal(withRange(f.tree, 'HEAD', { held: 'HEAD~1', tip: 'main' }), null);
+});
+
+test('a script of the host that names no base gets the answer integrate gets', (t) => {
+  const f = opened(t);
+  const byHost = (...rest) => cases.refusal(f.tree, lib.readConfig(f.tree), `${git(f.tree, 'merge-base', 'HEAD', 'main')}..HEAD`, ...rest);
+  ride(f, 'direct/x', 'main', { [CARD]: block('TC-1', '30') }, 'TC-1');
+  assert.deepEqual([refused(f), byHost(), byHost(null, null)], [null, null, null]);
+  change(f, { [SHOP]: block('TC-2', '35') });
+  assert.deepEqual(byHost().out, refused(f).out);
+  assert.match(byHost().out.join('\n'), /unanswered TC-2/);
+});
+
+test('a script that names no base gets the one the intent records before the config\'s, as integrate does', (t) => {
+  const f = opened(t);
+  write(f.tree, '.specs-inferno/state.yaml', 'intents:\n  - id: demo\n    status: in_progress\n    base_branch: main\n');
+  ride(f, 'direct/x', 'main', { [CARD]: block('TC-1', '30') }, 'TC-1');
+  const { delivery, ...config } = lib.readConfig(f.tree);
+  const range = `${git(f.tree, 'merge-base', 'HEAD', 'main')}..HEAD`;
+  for (const base of [{}, { base_branch: BRANCH }]) {
+    assert.equal(cases.refusal(f.tree, { ...config, delivery: { landings: delivery.landings, ...base } }, range), null, JSON.stringify(base));
+  }
+  assert.equal(cases.refusal(f.tree, config, range), null, 'no delivery at all');
+  // The run's own change, which only the landing answers: the config's base alone would read that answer as the run's.
+  change(f, { [SHOP]: block('TC-2', '35') });
+  ride(f, 'direct/y', 'main', { 'docs/y.md': 'y\n' }, 'TC-2');
+  const own = { ...config, delivery: { landings: delivery.landings, base_branch: BRANCH } };
+  assert.match(cases.refusal(f.tree, own, range).out.join('\n'), /unanswered TC-2/);
+  fs.rmSync(path.join(f.tree, '.specs-inferno/state.yaml'));
+  assert.equal(cases.refusal(f.tree, own, range), null);
+  assert.match(cases.refusal(f.tree, own, range, null, 'main').out.join('\n'), /unanswered TC-2/, 'the base a caller names comes first');
 });
 
 test('a merged branch the key does not name answers for the run as the run\'s own commits do', (t) => {
