@@ -38,7 +38,7 @@ function commitFor(tree, { rel, qualityRel, reads }) {
   const left = leftTo(proofTree(tree));
   if (left) {
     const files = new Set([rel, qualityRel, ...entriesOf(tree, rel).map((entry) => entry.file)]);
-    const moved = lib.gitLines(tree, ['-c', 'core.quotePath=off', 'diff', '--name-only', '--no-renames', left.head, 'HEAD'], { tolerate: true });
+    const moved = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', left.head, 'HEAD'], { tolerate: true });
     if (!moved.some((file) => files.has(file) || reads(file))) return left.head;
   }
   return lib.git(tree, ['rev-parse', 'HEAD']);

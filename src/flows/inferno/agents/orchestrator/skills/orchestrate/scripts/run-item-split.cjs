@@ -46,7 +46,7 @@ function correctedIn(tree, ledger, entry, others) {
   const item = lib.findIntent(ledger, entry.intent).items.find((one) => one.id === entry.id);
   if (item.review_weight !== 'minor' || !item.review_commit) return false;
   const theirs = others.flatMap((other) => ownedOrNamed(tree, other.intent, other.id));
-  const files = lib.gitLines(tree, ['-c', 'core.quotePath=off', 'diff', '--name-only', '--no-renames', `${item.review_commit}..HEAD`], { tolerate: true })
+  const files = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', `${item.review_commit}..HEAD`], { tolerate: true })
     .filter((file) => lib.ownedBy(file, theirs, tree));
   // Required here, not at the top: it loads the review steps, which load run-item-proof and so this file.
   return require('./run-review-answer.cjs').ownChange(tree, entry.id, item.review_commit, 'HEAD', files);

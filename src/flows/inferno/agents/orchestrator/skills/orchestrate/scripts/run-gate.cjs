@@ -98,7 +98,7 @@ function foldBase(tree, base, { beside = false } = {}) {
     const open = openMerge(tree);
     const run = runMerge(tree, ['--no-edit', ref]);
     if (run.status !== 0) {
-      const conflicts = lib.gitLines(tree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=U'], { tolerate: true });
+      const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
       if (conflicts.length === 0) {
         const { forgot, aside } = forgetUnwritten(tree, open, run);
         // Before the uncommitted files: committing those would close a merge that holds nothing.

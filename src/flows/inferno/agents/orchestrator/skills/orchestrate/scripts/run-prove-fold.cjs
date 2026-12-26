@@ -28,7 +28,7 @@ const commitOf = (tree, ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet
  */
 function refuseOpenFold(tree, again, so = 'no commit holds what a check would read') {
   const merging = commitOf(tree, 'MERGE_HEAD');
-  const unmerged = [...new Set(lib.gitLines(tree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=U']))];
+  const unmerged = [...new Set(lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U']))];
   if (!merging && unmerged.length === 0) return;
   const state = mergeState(tree);
   throw new lib.RunError(`${merging ? `the fold of ${lib.git(tree, ['rev-parse', '--short', merging])}` : 'a merge'} is ${state === 'ending' ? 'still finishing' : 'open'} in this tree` +
@@ -47,7 +47,7 @@ function foldAhead(tree, base, paths) {
     const merge = autoMerge(tree, 'HEAD', ref);
     if (!merge) continue;
     if (merge.conflicted.size > 0) return { ref, conflicts: true, what: `conflicts in ${shown([...merge.conflicted])}` };
-    const moved = lib.gitLines(tree, ['--literal-pathspecs', '-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', 'HEAD', merge.merged, '--', ...paths]);
+    const moved = lib.gitLines(tree, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', 'HEAD', merge.merged, '--', ...paths]);
     if (moved.length > 0) return { ref, conflicts: false, what: `changes ${shown(moved)} of the item` };
   }
   return null;

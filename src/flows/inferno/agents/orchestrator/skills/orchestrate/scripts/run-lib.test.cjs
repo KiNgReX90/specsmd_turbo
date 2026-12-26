@@ -362,6 +362,20 @@ test("a read past the cap throws and names ENOBUFS, also where git's own failure
   assert.deepEqual(inPlainNode(root, 'lib.git(tree, ["rev-parse", "HEAD:absent"], { tolerate: true })'), { value: null });
 });
 
+test("a listing names a file with a letter git quotes as the tree has it", () => {
+  const root = tempdir("inferno-lib-quoted-");
+  const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", ...args], { cwd: root, stdio: "ignore" });
+  git("init", "-q");
+  // The user's own setting is no reason to read other names.
+  git("config", "core.quotePath", "true");
+  writeFile(path.join(root, "prijs-é.txt"), "one\n");
+  assert.deepEqual(lib.statusPaths(root), ["prijs-é.txt"]);
+  git("add", "-A");
+  git("commit", "-qm", "one");
+  assert.deepEqual(lib.gitLines(root, ["ls-tree", "-r", "--name-only", "HEAD"]), ["prijs-é.txt"]);
+  assert.throws(() => lib.gitLines(root, ["ls-tree", "none"]), { message: /^git ls-tree none failed in / });
+});
+
 test("a failed git is named by its own first line, and by the signal that ended it where it printed none", () => {
   const root = tempdir("inferno-lib-signal-");
   assert.match(inPlainNode(root, 'lib.git(tree, ["rev-parse", "HEAD"])', { LC_ALL: "C" }).message, /^git rev-parse HEAD failed in \S+: fatal: .+$/);
