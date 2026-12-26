@@ -1,12 +1,18 @@
 # INFERNO: what to build next
 
-Nothing is open here. The last rows, 0ei to 0et, are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 8cecacb5:inferno-build-next.md`.
+One row is open, 0eu. 0ei to 0et are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 8cecacb5:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0eu.
+A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0ev.
 
 The list as it stood before it was emptied is in history: `git show 5af9a2a1:inferno-build-next.md`. It names the commit of every built row, what a host sees after the install (sections 1i to 1k), the candidates that were seen and not built (section 2), what is measured on the first host (section 4) and what was put off, with the reason (section 5).
+
+## BUILD NOW: row 0eu
+
+| Row | What | Handoff | Hours on the first host | Counted by |
+| --- | --- | --- | --- | --- |
+| 0eu | A mutate batch opens a host session only from the number of breaks the host names, where now one break opens one and waits behind every long run | `inferno-one-break-opens-a-whole-session-handoff.md` | 1.1 h for one record, and the same for every small record until the host found a way round. | what-the-maker-types, mail 8, 2026-12-26 |
 
 ## Seen while building, not built
 
