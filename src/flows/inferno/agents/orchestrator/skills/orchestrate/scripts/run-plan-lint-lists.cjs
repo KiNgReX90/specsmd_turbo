@@ -10,13 +10,16 @@
  *   - the command prints the names of files: a `grep -l` or `-c`, `git grep` or not, that is the last
  *     of its pipe. A count that prints a number alone, a quiet or negated grep, one whose output another
  *     command reads, one in another folder and one over a named commit list no file of the tree;
- *   - the criterion claims the path as printed: it stands in a code span of its own as the object of a
- *     verb of printing that is the command's, or in the list that verb opens (`claimsPrint`). A list goes
- *     on over the words that stand between its paths and over no others, and it counts only when what
- *     stands behind its last path ends it: "and `src/b.ts` reads it" is a sentence about src/b.ts. A count
- *     of 0 and the test a criterion names as `<path>` :: <case> are no printed files.
- * So both halves know the words of a list, never those of a clause, and a claim in other words is let
- * through: a missed one costs an amend at the intent review, a false one stops a run.
+ *   - the criterion claims the path as printed. The command is the subject of its own clause (`ISSUES`), and
+ *     that clause is a plain claim: the path stands in a code span of its own as the object of the command's
+ *     verb of printing, or in the list that verb opens (`claimsPrint`). A list goes on over the words that
+ *     stand between its paths and over no others, and it counts only when what stands behind its last path
+ *     ends it: "and `src/b.ts` reads it" is a sentence about src/b.ts. A count of 0 and the test a criterion
+ *     names as `<path>` :: <case> are no printed files;
+ *   - nothing in its sentence takes that back: no condition, time or other tree in front of the command, none
+ *     of those and no denial behind the path, and no word of the later item itself.
+ * So each part lists the few words that count and no clause of any other form, and a claim in other words is
+ * let through: a missed one costs an amend at the intent review, a false one stops a run.
  */
 
 const fs = require('fs');
@@ -80,40 +83,65 @@ function listsFiles(span) {
   return parts.some(({ text, sign }) => sign !== '|' && !/^\s*!/.test(text) && printsNames((commandsOf(text) || []).pop() || []));
 }
 
-/** A verb of printing whose subject is the command: at the start, behind a comma, an `and` or a `must`, or behind where it ran. */
-const PRINTS = '(?:^\\s*(?:(?:in|on|over|at|from|after|under)\\b(?:(?!\\band\\b)[^,;:])*\\s)?|[,)]\\s*|\\b(?:and|must|should|will|to|still|now|then|only|both|also|it|which)\\s+)' +
-  '(?:(?:print|list|show|name|find|return|give|report|yield)s?|outputs)\\b';
-/** Any word of absence or denial, but for the 0 a command exits with, and of a condition, another time or another tree. */
-const DENIES = /\b(?:no|not|never|nothing|none|neither|without|except|but|instead|rather|unlike|outside|empty|zero|exits [1-9]|if|unless|when|used|base)\b|n't\b|(?<!\bexits? )\b0\b/i;
-/** The words that close a list, "and no other", or open it with an exception, "nothing but": they deny none of its paths. */
-const CLOSES = /\b(?:no|nothing|none)(?:\s+\w+)?\s+(?:others?|else|but|except)\b/gi;
-/** What ends a sentence, and the words that go on with its list in the next one. */
-const BREAKS = /\.(?:\s|$)|;\s+(?!(?:and|or)\b)\w/;
-const GOES_ON = /\.(?=\s+(?:they|these)\s+are\b)/gi;
-
-/**
- * The words that may stand around the paths of a list. All else says something of a path, or of another
- * thing: a word that is not here ends the list, so a new one is added only when no clause can open with it.
- */
+/** A code span whose text is blanked, `_` for a path or a name and `x` for a command, and any of the two. */
 const SPAN = '`_+`';
+const CODE = '`(?:_+|x+)`';
 const REMARK = '\\([^()]*\\)';
 const ASIDE = ',\\s*as\\b[^,;:.()]*(?=,)';
-const COUNT = '(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)';
+const COUNT = '(?:[1-9]\\d*|one|two|three|four|five|six|seven|eight|nine|ten)';
 const NOUN = '(?:files?|paths?|names?|pages?|tests?)';
-/** What stands between a verb of printing and the path it has as its object, with nothing else named between them. */
+
+/** Where a command runs: in the tree the criterion is read on, over a path, or after another command. */
+const PLACE = `(?:run\\s+)?(?:(?:in|on)\\s+(?:the|this)\\s+(?:item's\\s+)?tree|over\\s+${CODE}(?:\\s+and\\s+${CODE})*|after\\s+\`x+\`)`;
+/**
+ * What may stand right in front of a command that is the subject of its clause, the place it runs in aside: the start of
+ * the sentence, one more command, or, as the group, what joins it to a clause that says something plain of a subject of its own.
+ */
+const ISSUES = new RegExp(`(?:^[^\\w\`]*(?:SC-\\d+:\\s+)?|^\\s*${CODE}\\s+and\\s+|([;:(]\\s*|\\band\\s+|,\\s+by\\s+))(?:(?:the\\s+command|running|${PLACE},?)\\s+)?$`, 'i');
+const CLAUSE = new RegExp(`^\\s*(?:${CODE}|(?:the|a|an|each|every|one|two|both|all|only|exactly)\\b)[^]*` +
+  '\\b(?:is|are|has|have|stays?|stands?|holds?|shows?|reads?|formats?|imports?|prints?|lists?|exits\\s+0)\\b', 'i');
+
+/** The command's own verb of printing, right behind it but for the place it ran in, its exit and a word like "must". */
+const MUST = '(?:(?:must|should|will|both|still|now|then|also|only)\\s+)*';
+const RAN = `\\s*(?:,?\\s*${PLACE},?\\s+)?(?:${MUST}(?:exits?\\s+0|runs?)(?:\\s*,|\\s*,?\\s+and)\\s+)?`;
+const PRINTS = `^${RAN}${MUST}(?:(?:print|list|show|name|find|return|give|report|yield)s?|outputs)\\b`;
+/** What stands between that verb and the path it has as its object, with nothing else named between them. */
 const DIRECT = new RegExp(`${PRINTS}(?:\\s|\\bonly\\b|\\b(?:it|${COUNT})\\s+(?:in|for)\\b)*$`, 'i');
 /** What stands between them where a list may begin, and the ways to open one without such a verb: "is", ":", "its output is". */
-const OPENS = new RegExp(`${PRINTS}(?:(?:[\\s,:(]|${SPAN}|${REMARK}|\\b(?:only|exactly|the|these|both|than|and|that\\s+\\w+\\s+it|${COUNT}|${NOUN})\\b)*` +
-  '|[^,;:.]*\\b(?:they|these)\\s+are\\W*)$|^\\W*(?:is\\b|:)\\W*$|\\bits\\s+(?:list|output)\\s+(?:is|are)\\W*$', 'i');
-/** What goes on behind the object of a verb and says nothing of it that could deny it: not a second path, nor how or where the first is found. */
-const OBJECT = new RegExp(`^(?:\\s|${REMARK})*(?:[,:]|and\\b(?!\\s+\`)|once\\b)`, 'i');
-/** One more path of a list, with what stands before it. */
+const OPENS = new RegExp(`${PRINTS}(?:[\\s,:(]|${SPAN}|${REMARK}|\\b(?:only|exactly|the|these|both|than|and|that\\s+\\w+\\s+it|${COUNT}|${NOUN})\\b)*` +
+  `(?:\\b(?:they|these)\\s+are\\W*)?$|^\\W*(?:is\\b|:)\\W*$|^${RAN}(?:the\\s+files\\s+of\\s+)?its\\s+(?:list|output)\\s+(?:is|are)\\W*$`, 'i');
+/** The words that go on with a list in the next sentence, and those that open it with an exception, "nothing but": they deny none of its paths. */
+const GOES_ON = /\.(?=\s+(?:they|these)\s+are\b)/gi;
+const BUT = /\b(?:no|nothing|none)(?:\s+\w+)?\s+(?:others?|else|but|except)\b/gi;
+
+/** The words that close a list, "and no other", "alone": each is read as one `!`. The item's own landing is no other time. */
+const CLOSES = new RegExp(`,?\\s*(?:\\b(?:and|but)\\s+)?\\b(?:(?:no|nothing|none)(?:\\s+\\w+)?\\s+(?:others?|else)\\b|no\\s+${NOUN}\\b(?:\\s+(?:in|of|under|below)\\s+${CODE})?|(?:alone|only)\\b)`, 'gi');
+const LANDS = /\bonce\s+(?:the|this)\s+item\s+(?:has\s+landed|lands)\b/gi;
+/** One more path of a list, with what stands before it: a word that is not here ends the list, so a new one is added only when no clause can open with it. */
 const NEXT = `(?:[\\s,;]|${REMARK}|${ASIDE}|\\b(?:and|or|then|the|its|${NOUN})\\b)*${SPAN}`;
-/** How a list ends for certain behind its last path. */
-const ENDS = `(?:\\s|${REMARK})*(?:(?:alone|only)\\b(?:\\s|${REMARK})*)?` +
-  '(?:$|[;)]|\\.(?:\\s|$)|,\\s*so\\b|,?\\s*(?:and|but)\\s+(?:exits|nothing|no)\\b|,?\\s*(?:no|nothing)(?:\\s+\\w+)?\\s+(?:others?|else)\\b)';
-const LIST = new RegExp(`^(?:${NEXT})*(?=${ENDS})`, 'i');
+/** How a list ends for certain behind its last path, and how its sentence goes on behind a closed one, or the one path that is a verb's object. */
+const STOPS = '$|[;)]|\\.(?:\\s|$)|,\\s*so\\b|,?\\s*(?:and|but)\\s+exits\\s+0\\b';
+const MORE = ':|,\\s*(?:and|which)\\b(?!\\s*,)|and\\b(?!\\s*[,`])';
+const LIST = new RegExp(`^(?:${NEXT})*(?=(?:\\s|${REMARK})*(?:${STOPS}|!(?:\\s|${REMARK})*(?:${STOPS}|${MORE})))`, 'i');
+const OBJECT = new RegExp(`^(?:\\s|${REMARK})*(?:${MORE})`, 'i');
 const ASIDES = new RegExp(`${REMARK}|${ASIDE}`, 'gi');
+
+/** Another time or tree than the one the criterion is read on, or a condition: with one in its sentence, a list is no plain claim. */
+const TIMES = 'if|unless|when(?:ever)?|while|until|till|once|before|after(?!\\s+`)|later|next|yet|today|then(?!\\s+`)|for\\s+now|so\\s+far|base|ships?|shipped|final|exits\\s+[1-9]\\d*|fails?|red';
+const DENIES = 'no|not|never|nothing|none|neither|without|except|but|instead';
+const HEDGED = new RegExp(`\\b(?:${TIMES}|where|that|which|whether|back|breaks?|broken)\\b`, 'i');
+const DENIED = new RegExp(`\\b(?:${DENIES})\\b|n't\\b`, 'i');
+const TAKEN = new RegExp(`\\b(?:${TIMES}|items?|commit|${DENIES})\\b|n't\\b`, 'i');
+/** Where a sentence ends, "e.g." aside, and where the text behind a path stops speaking of its list. */
+const SENTENCE = /(?<!\.\w)\.[*_)]*\s+/;
+const LEAVES = /(?<!\.\w)\.\s+(?!(?:once|after|until|when|later|from|on|in|at|it|this|that)\b)/i;
+
+/** Whether the command behind `front`, the text of its criterion so far, is the subject of its own clause, and the clause no condition or denial. */
+function issues(front) {
+  const sentence = front.split(SENTENCE).pop();
+  const found = ISSUES.exec(sentence);
+  return Boolean(found) && (found[1] === undefined || CLAUSE.test(sentence)) && !HEDGED.test(sentence) && !DENIED.test(sentence.split(/;|,?\s+and\s/).pop());
+}
 
 /** Where the paths of the list that a first path opens begin in `behind`, the text behind it; null when the sentence goes on as no list. */
 function listed(behind) {
@@ -129,14 +157,14 @@ function listed(behind) {
  * the first is not. `between` stands between the command and that path, `behind` stands behind it.
  */
 function claimsPrint(between, behind) {
-  const said = between.replace(GOES_ON, '').replace(CLOSES, '');
+  const said = between.replace(GOES_ON, '').replace(BUT, '');
   const direct = DIRECT.test(said);
-  if (DENIES.test(said) || BREAKS.test(said) || (!direct && !OPENS.test(said))) return null;
-  return listed(behind) || (direct && OBJECT.test(behind) ? new Set() : null);
+  if (!direct && !OPENS.test(said)) return null;
+  const rest = behind.replace(LANDS, (text) => ' '.repeat(text.length)).replace(CLOSES, (text) => '!'.padStart(text.length));
+  if (TAKEN.test(rest.split(LEAVES)[0])) return null;
+  return listed(rest) || (direct && OBJECT.test(rest) ? new Set() : null);
 }
 
-/** A code span that is a command of its own: an everyday program opens it, or it holds an option. */
-const COMMAND = /^(?:git|grep|npm|npx|node|test)\s|\s--?\w/;
 const PATH = /^[\w@.()[\]$+-]+(?:\/[\w@.()[\]$+-]+)+\.\w+$/;
 
 /** The file a code span names, or null: a path with a type, or any file the tree holds. One with a count of 0 names none. */
@@ -148,19 +176,17 @@ function fileOf(tree, span) {
   return PATH.test(file) || (fs.existsSync(at) && fs.statSync(at).isFile()) ? file : null;
 }
 
-/** What joins a command to the sentence before it as one with a subject of its own. */
-const JOINS = /(?:,|\b(?:and|then|while)\b)\s*$/;
+const SPANS = /(`+)(.+?)\1/g;
 
 /** The files a criterion names as what its commands print, each once. */
 function printedFiles(tree, criterion) {
-  const spans = [...criterion.matchAll(/(`+)(.+?)\1/g)].map((match) => ({ text: match[2].trim(), from: match.index, to: match.index + match[0].length }));
+  const spans = [...criterion.matchAll(SPANS)].map((match) => ({ text: match[2].trim(), from: match.index, to: match.index + match[0].length }));
   // Each span as a blank of its own length, so a word in one is no word of the sentence.
-  const said = criterion.replace(/(`+)(.+?)\1/g, (span) => `\`${'_'.repeat(span.length - 2)}\``);
+  const said = criterion.replace(SPANS, (span, ticks, text) => `\`${(/\s/.test(text.trim()) ? 'x' : '_').repeat(span.length - 2)}\``);
   const printed = new Set();
   spans.forEach((command, at) => {
-    if (!listsFiles(command.text)) return;
+    if (!listsFiles(command.text) || !issues(said.slice(0, command.from))) return;
     for (const span of spans.slice(at + 1)) {
-      if (COMMAND.test(span.text) && JOINS.test(said.slice(0, span.from))) return;
       const file = fileOf(tree, span.text);
       const list = file && claimsPrint(said.slice(command.to, span.from), said.slice(span.to));
       if (!list) continue;
@@ -171,6 +197,9 @@ function printedFiles(tree, criterion) {
   });
   return [...printed];
 }
+
+/** Whether the words of a criterion name an item, in backticks or not: what it says of the list then holds until that item. */
+const names = (criterion, id) => criterion.replace(SPANS, (span, ticks, text) => (text.trim() === id ? ` ${id} ` : ' ')).split(/[^\w-]+/).includes(id);
 
 /**
  * The findings on the criteria of `marked`, the open items no builder took as `{ id, criteria }`, one per
@@ -183,7 +212,7 @@ function listFindings(tree, items, marked, editable) {
       const printed = printedFiles(tree, criterion);
       return later.flatMap(([other, owned]) => {
         const files = printed.filter((file) => lib.ownedBy(file, owned, tree));
-        return files.length === 0 ? [] : [`${id}: acceptance criterion ${index + 1} says its command prints ${files.join(', ')}, which ${other} may edit once ${id} has landed, ` +
+        return files.length === 0 || names(criterion, other) ? [] : [`${id}: acceptance criterion ${index + 1} says its command prints ${files.join(', ')}, which ${other} may edit once ${id} has landed, ` +
           'so the list can be false on the tree that ships: claim what still holds then, such as the same command over paths no later item edits, ' +
           'or move the criterion to the last item that changes the list'];
       });

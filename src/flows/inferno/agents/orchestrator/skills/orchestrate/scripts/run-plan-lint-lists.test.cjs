@@ -178,6 +178,78 @@ test("the first path of a list is the command's only where the words before it, 
   ]);
 });
 
+// What a planner writes of a list and of a file of show-balance, src/cards.ts or its test, that is true on the tree that ships too.
+const COUNTS = "`git grep -c 'formatMoney' -- src`";
+
+test("a verb of printing with a subject of its own says nothing of what the command prints", () => {
+  cleanEach([
+    ...claims("exits 0, and the overview in `docs/README.md` must name", "exits 0, and the page now lists", "prints one file, which names", "exits 0, and the overview (docs) lists", "exits 0, and the docs page then lists",
+      "exits 0 and the message of a failed run names", "prints `src/store.ts`; the page in"),
+    `${LISTS} prints one file, which names \`src/cards.ts\` in its header`,
+    `${LISTS} exits 0 and names every file that reads a balance; the card page (\`src/cards.ts\`) is not one of them yet`,
+    `${LISTS} exits 0, and \`node scripts/pages.mjs\` lists \`src/cards.ts\``, `${LISTS} exits 0; \`test/cards.test.ts\` reads that list and prints \`src/cards.ts\` when a page is missing`,
+    `The new check reads what ${LISTS} prints and reports \`src/cards.ts\` as a page without a store`, `The report names each file ${LISTS} finds, and its example names \`src/cards.ts\``,
+    `The test in \`test/cards.test.ts\` runs ${LISTS} and expects \`src/store.ts\``, `Every file ${LISTS} prints is covered by \`test/cards.test.ts\``, `Each path that ${LISTS} prints has a test, and \`test/cards.test.ts\` covers the card page`,
+    `The list of ${LISTS} is what the page prints: \`src/cards.ts\` shows it in a table`, `A page that is not in the output of ${LISTS}, such as \`src/cards.ts\`, shows no balance`,
+    `${LISTS} prints two files, and \`npm run cards\`: \`src/cards.ts\``,
+  ]);
+});
+
+test("a condition, a denial, another tree or a hope in front of the command claims no printed file", () => {
+  cleanEach([
+    ...["`npm run check` exits 1 when", "`npm run check` is green when the page is gone, and", "The check stops with exit 1 if", "No line of", "On the base", "In the released package", "On main", "With the store emptied,", "Until the page has moved,",
+      "While the page holds its own total,", "If the store is taken out again,", "It is an error that", "The planner checked that", "Neither `npm run cards` nor", "Without the store the page is red, and", "The check fails with the page put back, and",
+      "No second home:", "The page is gone, or", "The base holds two homes;",
+      // A clause of its own stands in front, and it is one of another state, or none.
+      "The following is never true:", "A page with its own total:", "Without the store the page is blank, and", "After `page-item`,", "The page is checked when it opens, e.g.", "The page stands where the store was, and", "The overview shows that the page changed, and",
+      "The page shows which card is open, and", "The page shows whether a card is open, and", "The old line is back, and", "The page shows a total and breaks, and", "The page is broken, and"].map((front) => `${front} ${LISTS} prints \`src/cards.ts\``),
+    `On the base ${LISTS} prints \`src/cards.ts\`; here it prints \`src/store.ts\``, `Before this item ${LISTS} printed \`src/cards.ts\`; now it prints \`src/store.ts\` alone`,
+    `The check stops with exit 1 if ${LISTS} prints \`src/cards.ts\` or \`src/store.ts\``, `\`test/cards.test.ts\` fails when ${LISTS} prints a file the store does not know`,
+    ...claims("may still print", "can print", ", run on the base, prints", "in the old tree prints", "prints at most two files, and neither is", "finds nothing outside the store: not in", "lists the store and its helper, never"),
+  ]);
+});
+
+test("a time, an exception or the later item's own name behind a path takes the claim back", () => {
+  const holds = ["if the store is empty", "unless the page has moved", "when the page is old", "whenever the page is old", "while the page is old", "until the page has moved", "till the page has moved", "once the page has moved", "before the move", "after the move",
+    "and loses it later", "of the next page", "as yet", "today", "and then the total", "for now", "so far", "of the base", "as it ships", "in the tree to be shipped", "in the final tree", "and exits 1", "and fails", "in red", ", e.g. the page until it has moved",
+    "and no total", "and not the total", "and never the total", "and nothing of the total", "and none of the total", "in neither form", "without a total", "except on one line", "but one line", "instead of the total", "and isn't read", "for the page item", "for the last items", "in this commit"];
+  cleanEach(holds.map((rest) => `${LISTS} prints \`src/cards.ts\`, which holds the balance ${rest}`));
+  cleanEach([". Once", ". After", ". Until", ". When", ". Later", ". From", ". On", ". In", ". At", ". It", ". This", ". That"].map((opens) => `${LISTS} prints \`src/cards.ts\`${opens} the page has moved, nothing`));
+  cleanEach([
+    ...[", until show-balance takes the balance out of it", " and, once show-balance has landed, nothing", ", until the page has moved", " and, once the page has moved, nothing", " as long as the page keeps its own total", " for now; the item behind this one moves it",
+      " on this commit, and nothing once the page reads the store", ". Once the page reads the store, it prints nothing", ". It prints nothing once the page reads the store", " and `src/store.ts` here, and only `src/store.ts` in the tree that ships",
+      " today and `src/store.ts` after the move", " unless the page has moved to the store", " and no other in the commit of this item", " and no other, until the page has moved", ", which holds the balance until the page has moved", ", and nothing after the move",
+      " and no other, but not on the tree that ships", "; show-balance empties that list", ", which `show-balance` takes the balance out of", ". The item show-balance takes it out", " (until the page has moved)", ", so the page holds it for now",
+      ", and, in the tree behind it, the store", " and, for one more page, the store", " and no other below the page",
+    ].map((rest) => `${LISTS} prints \`src/cards.ts\`${rest}`),
+    `${LISTS} prints \`src/store.ts\`, \`src/cards.ts\` and no other until the page has moved`,
+  ]);
+});
+
+test("what stands beside a list of other files names no printed file", () => {
+  cleanEach([
+    ...[" and no other file: `src/cards.ts` asks the store for the balance", ". The next item adds the balance to `src/cards.ts`", "; the page in `src/cards.ts` keeps its text", ", and the type in `src/cards.ts` names it"].map((rest) => `${LISTS} prints \`src/store.ts\`${rest}`),
+    `${LISTS} prints no page: \`src/cards.ts\` gets the balance through the store`, `${LISTS} prints the files of the store. \`src/cards.ts\` and its test stay as they are`,
+    `The balance is read in one place (${LISTS} prints \`src/store.ts\`), and \`src/cards.ts\` imports it from there`,
+    `${COUNTS} prints one line for each page that shows money, so \`src/cards.ts\` needs no second formatter`, `${COUNTS} prints a count of 2 or more, and \`src/cards.ts\` is where the second one goes`,
+  ]);
+});
+
+test("the command is the subject behind a plain clause, a colon, a bracket or the place it runs in, and what ends its list may go on", () => {
+  findsEach([
+    ...["The balance is read in one file:", "The page shows 25, and", "`npm run check` exits 0 and", "`npm test` is green;", "The command", "Running", "In this tree", "After `npm run build`,", "The page shows 25 when a card is saved.", "**One home.**", "SC-2:",
+      "A card shows 25, and", "An empty card shows 0, and", "Each card has a total, and", "Every card stays open, and", "One line stands in the store;", "Two pages are open, and", "Both pages have a total, and", "All pages import the store, and",
+      "Only the page formats money:", "Exactly one file holds it:", "The page reads the store, and", "The page lists two cards, and",
+      "The page has no total of its own, and", "The page has no total of its own;"].map((front) => `${front} ${LISTS} prints \`src/cards.ts\``),
+  ]);
+  findsEach([
+    `The balance is read in one file (${LISTS} prints \`src/cards.ts\`)`,
+    ...[", `src/store.ts` and no other, and the page shows 25", " alone, and the page shows 25", " and no test", " and no file under `test`", ". The page shows 25 when a card is saved", ". It holds the balance", " once this item lands", " only, and the page shows 25", " and no other (the page holds it)"].map((rest) => `${LISTS} prints \`src/cards.ts\`${rest}`),
+    ...claims("should now print", "exits 0, prints", "will both exit 0 and print", "over `src` prints", "runs and lists", ", run over `src` and `test`, prints", "exits 0 and then prints", "also prints", "only prints", "still prints"),
+    "`git grep -l 'show-balance' -- src` prints `src/cards.ts`",
+  ]);
+});
+
 test("a list is read behind whatever span it follows, each file once, with its count or the dot of the folder it was asked in", () => {
   findsEach([
     `\`balance\` stands in one file, by ${LISTS}: \`src/cards.ts\`, and \`src/cards.ts\` alone`,
