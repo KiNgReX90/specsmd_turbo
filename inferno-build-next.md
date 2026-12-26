@@ -15,6 +15,7 @@ They have no handoff yet, so they are not to be built.
 - An `ownership.editable` entry whose own name holds a character of two code units, such as an emoji, covers nothing, in the scheduler as in `verify-item`.
 - An item review recorded without a noted print, whose `read:` line names an end this clone does not hold at all, as in a fresh clone of a rewritten branch, still records at HEAD.
 - A wrapper of a host's own around a test, whose title is no literal and whose body is passed by name, as in `smoke(TITLE, ship)`, is read as no test, so a skip on a line of its own there goes unseen.
+- A row of a table that stands in a file of cases, as `web/phone-cases.js` or a JSON file, and a test that a function in another file runs, are not seen to go: one that goes there and comes back muted, beside a new `skipIf` const or as a new skipped row, passes. For a new skipped row out of `web/phone-cases.js` it was run: `12ef5060` stops it, `fc6d91b7` does not.
 - A file whose own name holds a double quote, a backslash or a tab is still left out of an item's diff by `verify-item`, so a test switched off in it goes unseen.
 - A fast forward of the primary checkout whose git is killed in its post-merge hook leaves no `MERGE_HEAD`: ship puts the edits back and still says that nothing was merged there. Read, not run.
 - A live test that becomes a skipped row of a table goes unseen where the loop hands the test its options by a spread, as in `({ name, input, ...rest }) => test(name, rest, ...)`. `12ef5060` and `fc6d91b7` say nothing of it either.
