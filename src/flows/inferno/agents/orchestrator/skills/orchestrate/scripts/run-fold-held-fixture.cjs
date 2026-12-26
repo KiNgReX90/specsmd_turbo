@@ -31,20 +31,26 @@ function script(dir, file, body) {
  * The environment with a git of our own first on the PATH. `old` answers a merge over a held index as git 2.43 does,
  * and holds the index itself once `--autostash` put edits aside; `gone` lets the index go before the merge returns,
  * and then stages the file `adds`, as the `git add` that held it does. `late` is a file edited right before the merge.
+ * With `theirs` it is a merge of another session that put the edits aside and holds the index, so no line of ours says so.
  */
-function gitThat(fixture, { old = false, gone = false, adds = "", late = "" }) {
-  const bin = path.join(fixture.dir, `bin-${[old, gone, adds, late].join("-").replaceAll("/", "-")}`);
+function gitThat(fixture, { old = false, gone = false, adds = "", late = "", theirs = false }) {
+  const bin = path.join(fixture.dir, `bin-${[old, gone, adds, late, theirs].join("-").replaceAll("/", "-")}`);
   script(bin, "git", `git='${REAL}'
 { [ "$1" = merge ] && [ "$2" != --quit ]; } || exec "$git" "$@"
 for ref in "$@"; do :; done
 lock=$("$git" rev-parse --path-format=absolute --git-path index.lock)
 if [ -n "${late}" ]; then echo "a late edit" > "${late}"; fi
-if ${old}; then
+if ${old || theirs}; then
   case " $* $("$git" config merge.autoStash && echo --autostash) " in *"--autostash "*) [ -e "$lock" ] || aside=$("$git" stash create autostash);; esac
-  if [ -n "$aside" ]; then "$git" reset -q --hard; "$git" update-ref MERGE_AUTOSTASH "$aside"; : > "$lock"; fi
+  if [ -n "$aside" ]; then
+    "$git" reset -q --hard; "$git" update-ref MERGE_AUTOSTASH "$aside"; : > "$lock"
+    ${theirs} || echo "Created autostash: $("$git" rev-parse --short "$aside")"
+  fi
 fi
 if ${old} && [ -e "$lock" ] && ! "$git" rev-parse --verify --quiet MERGE_HEAD > /dev/null; then
   "$git" rev-parse "$ref^0" > "$("$git" rev-parse --git-path MERGE_HEAD)"
+  echo "a merge" > "$("$git" rev-parse --git-path MERGE_MSG)"
+  echo no-ff > "$("$git" rev-parse --git-path MERGE_MODE)"
   echo "error: Unable to write index." >&2
   echo "Automatic merge failed; fix conflicts and then commit the result."
   code=1
@@ -62,6 +68,9 @@ exit $code
 /** Another git process takes the primary's index right after a merge there put its edits aside. */
 const heldOnceAside = (root) => script(path.join(root, ".git"), "hooks/post-index-change",
   '[ -f .git/MERGE_AUTOSTASH ] && [ "$(cat docs/b.md)" = docs ] && : > .git/index.lock && rm -f "$0"\nexit 0\n');
+
+/** The host's post-merge hook of `root`, over which git is killed once: HEAD then holds the merge, and MERGE_HEAD stands. */
+const killedOnce = (root) => script(path.join(root, ".git"), "hooks/post-merge", 'rm -f "$0"\nkill -9 $PPID\n');
 
 /** The file a refusal says is held, once it is let go the way the refusal says. */
 function letGo(refused, tree) {
@@ -107,9 +116,12 @@ function putAside(tree, file, message) {
   return stash(tree)[0];
 }
 
+/** A `git merge` that failed and says it put the edits of the commit `aside` aside. */
+const named = (aside) => ({ status: 1, stdout: `Created autostash: ${aside.slice(0, 7)}\n` });
+
 const SHIP = ["ship", "alpha"];
 const STEPS = [SHIP, ["gate"]];
 
 module.exports = {
-  SHIP, STEPS, gated, gitPath, gitThat, heldOnceAside, hold, leaveOpen, letGo, moved, open, originMoves, putAside, script, shown, stash, text,
+  SHIP, STEPS, gated, gitPath, gitThat, heldOnceAside, hold, killedOnce, leaveOpen, letGo, moved, named, open, originMoves, putAside, script, shown, stash, text,
 };

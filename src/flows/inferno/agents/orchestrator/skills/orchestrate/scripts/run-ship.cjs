@@ -38,7 +38,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { branchDir } = require('./run-state-dir.cjs');
@@ -46,7 +45,7 @@ const { baseStart, fetchBase, ledgerOnBases, onBase, onTheirBases, recordedBase,
 const { baseRefs } = require('./run-intent-fold.cjs');
 const { intentOf, worktreeEntries } = require('./run-worktrees.cjs');
 const { answerFold, beforeFold } = require('./run-ship-runs.cjs');
-const { MET, forgetUnwritten, heldIndex, mergeAside, mergeState, openMerge } = require('./run-dirt.cjs');
+const { forgetUnwritten, heldIndex, mergeAside, metMerge, openMerge, runMerge } = require('./run-dirt.cjs');
 const { intermittentHeld } = require('./run-lanes.cjs');
 const { shipExceptions } = require('./run-lanes-intermittent.cjs');
 const { shipReruns } = require('./run-gate-rerun.cjs');
@@ -94,12 +93,11 @@ function closedInTree(tree, intentId) {
  */
 function foldInto(tree, ref) {
   const open = openMerge(tree);
-  // Git prints every file it merged, or could not, before it closes the merge: cut off there, it leaves a finished merge open.
-  const run = spawnSync('git', ['merge', '--no-edit', ref], { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const run = runMerge(tree, ['--no-edit', ref]);
   if (run.status === 0) return null;
   const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
-  const { aside } = conflicts.length === 0 ? forgetUnwritten(tree, open) : {};
-  const notes = conflicts.length === 0 ? [MET[mergeState(tree)], heldIndex(tree), aside].filter(Boolean) : [];
+  const { aside } = conflicts.length === 0 ? forgetUnwritten(tree, open, run) : {};
+  const notes = conflicts.length === 0 ? [metMerge(tree), heldIndex(tree), aside].filter(Boolean) : [];
   return { ref, conflicts, notes, said: (run.stderr || run.stdout || String(run.error || '')).trim().split('\n') };
 }
 

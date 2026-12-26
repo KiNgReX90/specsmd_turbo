@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { closed, git, repo, run, write } = require("./run-fixture.cjs");
 const {
-  SHIP, STEPS, gated, gitPath, gitThat, heldOnceAside, hold, leaveOpen, letGo, moved, open, originMoves, putAside, script, shown, stash, text,
+  SHIP, STEPS, gated, gitPath, gitThat, heldOnceAside, hold, leaveOpen, letGo, moved, named, open, originMoves, putAside, script, shown, stash, text,
 } = require("./run-fold-held-fixture.cjs");
 const { forgetUnwritten, openMerge } = require("./run-dirt.cjs");
 const { foldBase } = require("./run-gate.cjs");
@@ -93,12 +93,14 @@ test("a stash entry another session makes meanwhile is never named as the merge'
   git(fixture.root, ["worktree", "add", "-q", "-b", "other", other]);
   const before = openMerge(fixture.root);
   putAside(other, "docs/b.md", "my own work");
-  assert.equal(forgetUnwritten(fixture.root, before).aside, "", "a stash of its own on the same commit");
+  const quiet = { status: 1, stdout: "" };
+  assert.equal(forgetUnwritten(fixture.root, before, quiet).aside, "", "a stash of its own on the same commit");
   git(other, ["commit", "-q", "--allow-empty", "-m", "its own commit"]);
   putAside(other, "docs/b.md", "autostash");
-  assert.equal(forgetUnwritten(fixture.root, before).aside, "", "an autostash of another commit");
+  assert.equal(forgetUnwritten(fixture.root, before, quiet).aside, "", "an autostash of another commit");
   const entry = putAside(fixture.root, "docs/b.md", "autostash");
-  assert.match(forgetUnwritten(fixture.root, before).aside, new RegExp(` stash apply ${entry} brings them back$`));
+  assert.equal(forgetUnwritten(fixture.root, before, quiet).aside, "", "an autostash of another merge here");
+  assert.match(forgetUnwritten(fixture.root, before, named(entry)).aside, new RegExp(` stash apply ${entry} brings them back$`));
 });
 
 test("edits an earlier merge put aside and never gave back stay where they are when a merge of our own is forgotten", () => {
@@ -107,7 +109,9 @@ test("edits an earlier merge put aside and never gave back stay where they are w
   git(root, ["stash", "drop", "-q"]);
   git(root, ["update-ref", "MERGE_AUTOSTASH", earlier]);
   const before = openMerge(root);
-  forgetUnwritten(root, before);
+  leaveOpen(root, git(root, ["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "side"]).trim());
+  forgetUnwritten(root, before, { status: 1, stdout: "" });
+  assert.equal(open(root), false);
   assert.equal(git(root, ["rev-parse", "MERGE_AUTOSTASH"]).trim(), earlier);
   assert.equal(text(root, "docs/b.md"), "docs\n");
 });

@@ -19,7 +19,7 @@ const slot = require('./run-slot.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { lanesSince, startLanesOnly, startOneLane } = require('./run-lanes-only.cjs');
 const supersede = require('./run-supersede.cjs');
-const { foldBlockers, forgetUnwritten, heldIndex, mergeState, openMerge, refuseDirt, scopeOf } = require('./run-dirt.cjs');
+const { foldBlockers, forgetUnwritten, heldIndex, mergeState, openMerge, refuseDirt, runMerge, scopeOf } = require('./run-dirt.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { withMarks } = require('./run-gate-marks.cjs');
 const { nameDirt } = require('./state-halt-notes.cjs');
@@ -96,10 +96,11 @@ function foldBase(tree, base, { beside = false } = {}) {
   if (!beside && refs.some(moves)) busy.refuseFold(tree, base);
   for (const ref of refs) {
     const open = openMerge(tree);
-    if (lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) === null) {
+    const run = runMerge(tree, ['--no-edit', ref]);
+    if (run.status !== 0) {
       const conflicts = lib.gitLines(tree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=U'], { tolerate: true });
       if (conflicts.length === 0) {
-        const { forgot, aside } = forgetUnwritten(tree, open);
+        const { forgot, aside } = forgetUnwritten(tree, open, run);
         // Before the uncommitted files: committing those would close a merge that holds nothing.
         if (['empty', 'ending'].includes(mergeState(tree))) refuseOpenFold(tree, 'run the step again', 'git folds nothing over it');
         // A merge just forgotten failed on the index, whatever file a sibling staged meanwhile.
