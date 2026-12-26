@@ -124,7 +124,7 @@ function heldRanges(tree, context, files) {
   const { intent, item, rel } = context;
   const ranges = notedRanges(tree, intent.id, item.id);
   const read = files.map((file) => {
-    const print = holdRead(tree, file, ranges.filter((one) => one.lens === (file === rel ? 'contract' : 'quality')));
+    const print = holdRead(tree, file, printsOf(context, file, ranges));
     if (file !== rel) holdStandards(tree, file, print);
     return print;
   });
@@ -134,6 +134,18 @@ function heldRanges(tree, context, files) {
 }
 
 const endOf = ({ range }) => range.split('..')[1];
+
+/** The prints of `ranges` that asked for the review file `file`: those of its lens. */
+const printsOf = ({ rel }, file, ranges) => ranges.filter((one) => one.lens === (file === rel ? 'contract' : 'quality'));
+
+/**
+ * Every commit the review file `file` may have been read at: the end of each range its lens's dispatches printed since
+ * the last record, and the one its `read` line names. All of them, since a reader sent out once more may write the older
+ * of two prints over its file. None when nobody noted a print and the file names no commit this clone holds. A line the
+ * record refuses is refused later (`holdRead`), so this refuses nothing.
+ */
+const readEnds = (tree, context, file) =>
+  [...new Set([...printsOf(context, file, notedRanges(tree, context.intent.id, context.item.id)).map(endOf), ...namedEnds(tree, [file])])];
 
 /** The newest commit every one of `revs` holds, or null when there are none, they share none, or git reads one of them as no commit. */
 const heldByAll = (tree, revs) => lib.git(tree, ['merge-base', '--octopus', ...revs], { tolerate: true });
@@ -193,4 +205,4 @@ function afterRecord(tree, context, stamp, review, { closing, ...result }) {
   };
 }
 
-module.exports = { afterRecord, heldRanges, holdRead, itemStart, readLine, stampOf };
+module.exports = { afterRecord, heldRanges, holdRead, itemStart, readEnds, readLine, stampOf };

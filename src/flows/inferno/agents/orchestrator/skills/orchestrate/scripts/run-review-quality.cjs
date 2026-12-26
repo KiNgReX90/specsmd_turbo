@@ -105,6 +105,9 @@ function qualityOwed(tree, context, start) {
     fs.existsSync(path.join(tree, context.qualityRel));
 }
 
+/** The lenses a review of the item, whose work starts at `start`, goes out to. */
+const lensesOwed = (tree, context, start) => ['contract', ...(qualityOwed(tree, context, start) ? ['quality'] : [])];
+
 // --- what the dispatch carries ---------------------------------------------------------------
 
 /** The lint and analysis commands of the host config, `verification.lint`, one dispatch line each. */
@@ -360,5 +363,6 @@ module.exports = {
   lensesWaiting, lintCommands, mergeReviews, noteDispatched, parseQualityReview, qualityBody, qualityLens, qualityOwed, qualityPath,
   qualityReviewerId, qualityStands, readItemReview, readQuality,
   fullRange,
+  lensesOwed,
   notedRanges,
 };

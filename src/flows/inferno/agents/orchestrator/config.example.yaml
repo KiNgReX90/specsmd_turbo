@@ -159,6 +159,7 @@ wiring:                           # optional: per kind (command, table or event)
 worktree:
   bootstrap:                      # optional: commands run inside a fresh intent worktree before the first dispatch. With this list a commit is proven in a tree of its own beside that worktree, `<worktree>.proof`, installed by the same commands, so no builder's edit holds an integrate, a review's mutants or a prove back; `[]` says a fresh worktree needs nothing, and without the key those steps read the worktree itself
     - npm ci
+  # review_without: ["media/**"]  # optional: globs of tracked folders the copies reviewers read in are checked out without, such as films or mockups no review of code opens; the copy line of a dispatch names them and how to read a file of one, a glob that reaches a file the dispatch reads is left aside for that copy, and .specs-inferno/ always stands; the tree a commit is proven in holds every file; a --config file inherits it with its section
 
 dispatch:
   constraints:                    # optional: lines pasted VERBATIM into every builder and tester dispatch (machine limits, wrappers, what may not run in parallel)
