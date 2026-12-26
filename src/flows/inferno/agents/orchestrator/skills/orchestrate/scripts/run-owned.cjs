@@ -163,4 +163,21 @@ function owner(editable, tree) {
 /** Whether `file` falls under one of an item's `ownership.editable` entries, read from the disk as it stands. */
 const ownedBy = (file, editable, tree) => owner(editable, tree)(file);
 
-module.exports = { canonical, overlaps, ownedBy, owner };
+/**
+ * Why no file can be held against `entry`, or null when one can: the refusal a file meets that reaches the part at
+ * fault. An entry that leaves the tree can be read, and is refused with its own words where a file is held against it.
+ */
+function unreadable(entry, tree) {
+  try {
+    canonical(entry, tree).split('/').forEach(segmentTokens);
+    return null;
+  } catch (error) {
+    return /escapes the tree/.test(error.message) ? null : error.message;
+  }
+}
+
+/** One error per entry of `editable` that cannot be read, naming its item: said when the plan is checked, before a file meets it. */
+const editableErrors = (id, editable, tree) => (Array.isArray(editable) ? editable : []).map((entry) => [entry, unreadable(entry, tree)]).filter(([, why]) => why)
+  .map(([entry, why]) => `${id}: ownership.editable lists ${entry}, which cannot be read: ${why}; write it as a path or a glob, each [ with its ]`);
+
+module.exports = { canonical, editableErrors, overlaps, ownedBy, owner, unreadable };

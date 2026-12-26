@@ -27,6 +27,7 @@ const { waitFloorRefusal } = require('./run-codex-wait.cjs');
 const { RunError } = require('./run-error.cjs');
 const { frontierFindings } = require('./run-plan-lint.cjs');
 const { pathCheck } = require('./run-manifest-paths.cjs');
+const { editableErrors } = require('./run-owned.cjs');
 const { formErrors } = require('./run-plan-edges.cjs');
 const { stages } = require('./run-frontier-stage.cjs');
 const { deltas, dispatchOf, releases } = require('./run-release.cjs');
@@ -138,7 +139,9 @@ function completedManifests(tree, intent) {
  * (run-manifest-paths.cjs).
  */
 function contractErrors(tree, intent, items, built) {
-  const errors = [];
+  // No file is held against an entry before each can be read. plan-lint says it first of a plan in the new form.
+  const errors = items.flatMap((item) => editableErrors(item.id, item.ownership.editable, tree));
+  if (errors.length > 0) return errors;
   const pathErrors = pathCheck(tree, intent, built);
   for (const item of items) {
     errors.push(...scheduler.validateWorkItem(item).errors);

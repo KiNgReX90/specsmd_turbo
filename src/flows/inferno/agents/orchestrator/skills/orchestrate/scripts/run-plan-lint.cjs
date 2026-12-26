@@ -19,6 +19,8 @@
  *   - every open item has the nine sections in order, Edge Cases, Out of Scope and Reuse hold
  *     their content or exactly `None.`, every fixed line holds its form, and no line holds a
  *     TBD or a TODO;
+ *   - every entry of an open item's `ownership.editable` can be read (run-owned.cjs). One that cannot is
+ *     said with the findings on the brief alone, since what is left holds files against it;
  *   - every breaking test of the Test Plan is in the item's `ownership.editable`;
  *   - every `context.required` and `reads` path exists, or an open item the item depends on owns
  *     it, or its `builds_on` names it in an open intent (run-manifest-paths.cjs), the check the
@@ -63,6 +65,7 @@ const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs'
 const { edgeFindings, edgeLines, holdLines } = require('./run-plan-edges.cjs');
 const { checkFindings } = require('./run-plan-lint-check.cjs');
 const { provesFindings } = require('./run-cases.cjs');
+const { editableErrors } = require('./run-owned.cjs');
 
 const ITEM_SECTIONS = [
   'Description', 'Acceptance Criteria', 'Edge Cases', 'Out of Scope', 'Test Plan', 'Reuse',
@@ -173,6 +176,7 @@ function readSpec(tree, intentId, itemId) {
 }
 
 const list = (value) => (Array.isArray(value) ? value.map(String) : []);
+const editableOf = (spec) => list(((spec.manifest || {}).ownership || {}).editable);
 
 function sectionFindings(parsed, add) {
   const present = parsed.map((entry) => entry.heading);
@@ -291,7 +295,7 @@ function itemFindings(tree, item, spec, criteria, findings, configOf, taken) {
     if (!/^- \S/.test(line)) add(`Out of Scope line ${index + 1} is not a - <line> bullet`);
   });
   const manifest = spec.manifest || {};
-  const editable = list(manifest.ownership && manifest.ownership.editable);
+  const editable = editableOf(spec);
   testPlanFindings(item.id, { ...item, kind: item.kind || String(spec.frontmatter.kind || '') }, editable, parsed, tree, add);
   tableFindings(parsed, 'Reuse', REUSE_HEADER, add, (row, label) => {
     if (!['reuse', 'create'].includes(row[1])) add(`${label} decides ${row[1]}, a decision is reuse or create`);
@@ -356,7 +360,7 @@ function overlaps(tree, intent, editable) {
  * The lint of one intent from the ledger. `form` is `old` for a plan written before the lint,
  * which then carries no finding. `configOf` reads the config the step runs with, only for a line
  * that needs it, such as a criterion that carries a gate mark. `manifests` holds the manifest of
- * each open item by its id, for the edges plan-lint judges.
+ * each open item by its id, for the edges plan-lint judges; a plan with an entry nobody can read has none.
  */
 function lintPlan(tree, intent, configOf) {
   const findings = [];
@@ -365,6 +369,11 @@ function lintPlan(tree, intent, configOf) {
   // The Tester proves line names case ids alone (run-cases-proves.cjs).
   findings.push(...provesFindings(fs.readFileSync(briefFile(tree, intent.id), 'utf8'), configOf));
 
+  const specs = new Map(intent.items.map((item) => [item.id, readSpec(tree, intent.id, item.id)]));
+  const unread = intent.items.filter((item) => specs.get(item.id) && !isComplete(item.status) && !isDeferred(item.status))
+    .flatMap((item) => editableErrors(item.id, editableOf(specs.get(item.id)), tree));
+  if (unread.length > 0) return { form: 'new', findings: [...findings, ...unread], overlaps: [] };
+
   const delivered = new Map();
   const editable = new Map();
   const manifests = new Map();
@@ -372,7 +381,7 @@ function lintPlan(tree, intent, configOf) {
   const open = new Set();
   const started = startedItems(tree, intent.id, intent.items);
   for (const item of intent.items) {
-    const spec = readSpec(tree, intent.id, item.id);
+    const spec = specs.get(item.id);
     if (isComplete(item.status) || isDeferred(item.status)) {
       // Read for what it delivers, never linted.
       delivered.set(item.id, spec ? list(spec.frontmatter.delivers) : undefined);
@@ -387,7 +396,7 @@ function lintPlan(tree, intent, configOf) {
     delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, configOf, started.has(item.id)));
     if (!started.has(item.id)) marked.push({ id: item.id, criteria: acceptanceCriteria(spec.content) });
     const manifest = spec.manifest || {};
-    editable.set(item.id, list(manifest.ownership && manifest.ownership.editable));
+    editable.set(item.id, editableOf(spec));
     manifests.set(item.id, manifest);
   }
   findings.push(...walkFindings(tree, marked, configOf));
@@ -426,9 +435,9 @@ function planLint(intentId, options) {
   const ledger = lib.readLedger(tree);
   const intent = lib.findIntent(ledger, intentId);
   const result = lintPlan(tree, intent, () => lib.readConfig(tree, options.config));
-  const findings = result.form === 'old' ? [] : [...result.findings, ...edgeFindings(tree, ledger, intent, result.manifests)];
-  const edges = result.form === 'old' ? [] : edgeLines(ledger, intent, result.manifests);
-  const holds = result.form === 'old' ? [] : holdLines(tree, ledger, intent, result.manifests);
+  const findings = result.manifests ? [...result.findings, ...edgeFindings(tree, ledger, intent, result.manifests)] : result.findings;
+  const edges = result.manifests ? edgeLines(ledger, intent, result.manifests) : [];
+  const holds = result.manifests ? holdLines(tree, ledger, intent, result.manifests) : [];
   const payload = { ok: findings.length === 0, form: result.form, findings, overlaps: result.overlaps, edges, holds };
   if (result.form === 'old') {
     return { exit: 0, payload, out: [`plan of ${intent.id} was written before the plan lint, so it is not linted`] };
