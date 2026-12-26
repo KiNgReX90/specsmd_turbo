@@ -80,6 +80,7 @@ const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
+const { withoutCargo } = require('./run-mutate-verdict.cjs');
 const { verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
@@ -210,7 +211,7 @@ function parseCounts(output) {
   // node --test: "ℹ pass 13" and "ℹ fail 1", or "# pass 13" under TAP
   if ((line = lastLine(lines, /^(?:ℹ|#) pass \d+/))) return counts(num(line, /pass (\d+)/), num(lastLine(lines, /^(?:ℹ|#) fail \d+/), /fail (\d+)/));
   // cargo: "test result: ok. 4 passed; 0 failed; ..." per test binary, summed
-  const cargo = lines.filter((entry) => /^test result: \w+\. \d+ passed; \d+ failed;/.test(entry));
+  const cargo = withoutCargo(lines.join('\n')).split('\n').filter((entry) => /^test result: \w+\. \d+ passed; \d+ failed;/.test(entry));
   if (cargo.length > 0) return counts(sum(cargo, /(\d+) passed/), sum(cargo, /(\d+) failed/));
   // dotnet: "Passed!  - Failed:     0, Passed:    14, ..." per project, summed
   const dotnet = lines.filter((entry) => /(Passed|Failed)!\s+-\s+Failed:\s+\d+,\s+Passed:\s+\d+/.test(entry));
