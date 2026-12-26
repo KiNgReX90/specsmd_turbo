@@ -89,6 +89,7 @@ const { rewritesOf } = require('./run-config-gates.cjs');
 const busy = require('./run-busy.cjs');
 const { outsideSince } = require('./run-since-outside.cjs');
 const { leaveProve, proveTree } = require('./run-prove-beside.cjs');
+const { inParts, partsOf } = require('./run-item-split.cjs');
 
 const { RunError } = lib;
 
@@ -359,7 +360,7 @@ function verifyItem(itemId, options) {
 function verified(tree, itemId, options) {
   const ledger = lib.readLedger(tree);
   const named = reviewed(ledger, itemId, options);
-  for (const { intent } of named) {
+  for (const intent of new Set(named.map((entry) => entry.intent))) {
     refuseOtherTree(tree, intent, `verify-item ${named.map((entry) => entry.id).join(', ')}`, `a proof taken in ${tree} leaves the grants out and reads stale there`);
   }
   const items = named.map((entry) => ({
@@ -370,6 +371,9 @@ function verified(tree, itemId, options) {
   const verify = verifyItemCall(tree, items.map((entry) => entry.id));
   const again = options.no_prove ? verifyItemCheapCall(tree, items.map((entry) => entry.id)) : verify;
   refuseOpenFold(tree, again);
+  // Items whose checks wait for no machine are proven before those that queue there, each part by a call of its own.
+  const parts = partsOf(tree, ledger, items, options);
+  if (parts) return inParts(tree, items, parts, options, verifyItem);
   const editable = [
     ...new Set(
       items.flatMap((entry) => (entry.spec.manifest.ownership && entry.spec.manifest.ownership.editable) || [])

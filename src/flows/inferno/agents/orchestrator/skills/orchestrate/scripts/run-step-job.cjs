@@ -10,7 +10,8 @@
  * runner (run-jobs.cjs), and `--wait` blocks on it under the cap: 4 while it runs, then the exit code,
  * the lines and the payload the step called in the foreground would have given, a refusal on stderr as
  * the call itself prints it. The step runs exactly the checks it runs in the foreground, whose form is
- * untouched, and its proofs are its own.
+ * untouched, and its proofs are its own. A verify-item that proved some of its items ahead of a machine's
+ * queue (run-item-split.cjs) says so to one wait at once, with 4, and the waits after it block as ever.
  *
  * What the step refuses before its first command it refuses at the detach, so a usage error or an owed
  * review never waits for a `--wait`. An integrate folds the base there too: a conflict is told at once,
@@ -35,6 +36,8 @@ const { otherHead } = require('./run-job-head.cjs');
 const { proofTree, sameTree } = require('./run-state-dir.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { refuseRacing, refuseRacingHere } = require('./run-busy.cjs');
+const { aheadIn, unproven } = require('./run-item-split.cjs');
+const { atomicWrite } = require('./state-store.cjs');
 const { TransitionError } = require('./state-transition.cjs');
 const { integrateStartCall, integrateWaitCall, verifyItemStartCall, verifyItemWaitCall } = require('./run-call.cjs');
 
@@ -116,8 +119,8 @@ async function asJob(step, options, foreground) {
   const end = () => lib.git(treeOf(options), ['rev-parse', 'HEAD'], { tolerate: true });
   try {
     (step === 'verify-item' ? refuseRacingHere : refuseRacing)(treeOf(options));
-    const { exit, payload, out } = await foreground(options);
-    return jobResult({ exit, payload, out, end: end() });
+    const { exit, payload, out, whole } = await foreground(options);
+    return jobResult({ exit, payload, out, whole, end: end() });
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof TransitionError)) throw error;
     return jobResult({ refused: { code: error.code, message: error.message, exit: error.exit || 2 }, end: end() });
@@ -130,12 +133,14 @@ function ended(tree, job, options) {
   const other = record && otherHead(tree, job, (own) => CALLS[job.step].start(tree, job.items, own), options, record);
   const first = other ? [other.line] : [];
   if (record && record.refused) throw new RunError([...first, record.refused.message].join('\n'), record.refused.code, record.refused.exit);
-  if (record) return { exit: record.exit, payload: other ? { ...record.payload, behind: other.behind } : record.payload, out: [...first, ...record.out] };
+  if (record) return { exit: record.exit, payload: other ? { ...record.payload, behind: other.behind } : record.payload, out: [...first, ...record.out], whole: record.whole };
+  const left = job.step === 'verify-item' ? unproven(tree, job, options) : job.items;
+  const written = job.items.filter((id) => !left.includes(id));
   return {
     exit: NO_VERDICT,
     payload: { ok: false, step: job.step, items: job.items, died: true },
     out: [`${label(job.step, job.items)} ended without a result, so it reached no verdict: pid ${job.pid} -> ${job.log}`, ...lib.tail(job.log, 5),
-      `start it again with: ${CALLS[job.step].start(tree, job.items, job.own)}`],
+      `${written.length > 0 ? `the proof of ${written.join(', ')} was written before that; start the rest` : 'start it again'} with: ${CALLS[job.step].start(tree, left, job.own)}`],
   };
 }
 
@@ -156,12 +161,16 @@ function wait(step, ids, options) {
   }
   const deadline = Date.now() + minutes * 60000;
   while (jobs.alive(job)) {
-    if (Date.now() >= deadline) {
+    // What a verify-item proved ahead of a machine's queue goes to its caller at once, and once.
+    const ahead = step === 'verify-item' && !job.told ? aheadIn(job.log) : [];
+    if (ahead.length > 0) atomicWrite(stepPaths(tree, step, ids).job, `${JSON.stringify({ ...job, told: true })}\n`);
+    if (ahead.length > 0 || Date.now() >= deadline) {
       const elapsed = Math.round((Date.now() - Date.parse(job.started)) / 60000);
       return {
         exit: 4,
         payload: { running: true, ...job, elapsed_minutes: elapsed },
-        out: [`${label(step, ids)} still running pid ${job.pid}, ${elapsed} min so far`, `log ${job.log}`, ...lib.tail(job.log, 1), `call ${CALLS[step].wait(tree, ids)} again`],
+        out: [`${label(step, ids)} still running pid ${job.pid}, ${elapsed} min so far`, `log ${job.log}`, ...(ahead.length > 0 ? ahead : lib.tail(job.log, 1)), `call ${CALLS[step].wait(tree, ids)} again`],
+        whole: ahead.length > 0,
       };
     }
     jobs.sleepSync(Math.min(500, Math.max(1, deadline - Date.now())));

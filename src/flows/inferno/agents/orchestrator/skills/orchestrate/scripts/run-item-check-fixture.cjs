@@ -5,8 +5,9 @@
 // tree it was given, and `open`, `run` and `close` are its session modes, `run` on INFERNO_TEST.
 // Every call logs one line to wrap.log beside it. Each `refuse-<n>` file beside it makes one run
 // whose test holds the file's text refuse with the line REFUSED reads, as a wrapper with no machine
-// free does, and a `close-fails` file makes the session's close fail. A session call logs its
-// INFERNO_SESSION.
+// free does, and a `close-fails` file makes the session's close fail. A `hold` file is the machine's
+// queue: a session's open, and a direct run whose test holds the file's text, waits until it is gone.
+// A session call logs its INFERNO_SESSION.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -20,6 +21,10 @@ const [mode, tree, test] = process.argv.slice(2);
 const direct = mode === 'auto';
 const call = { mode, tree: direct ? tree : process.env.INFERNO_TREE, test: direct ? test : process.env.INFERNO_TEST || null, session: process.env.INFERNO_SESSION || null };
 fs.appendFileSync(path.join(__dirname, 'wrap.log'), JSON.stringify(call) + '\n');
+const queue = path.join(__dirname, 'hold');
+const end = Date.now() + 120000;
+const queued = fs.existsSync(queue) && (mode === 'open' || (direct && test.includes(fs.readFileSync(queue, 'utf8'))));
+while (queued && fs.existsSync(queue) && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
 if (mode === 'close' && fs.existsSync(path.join(__dirname, 'close-fails'))) process.exit(1);
 if (!direct && mode !== 'run') process.exit(0);
 const refusal = fs.readdirSync(__dirname).find((name) => name.startsWith('refuse-') && call.test.includes(fs.readFileSync(path.join(__dirname, name), 'utf8')));
@@ -52,15 +57,25 @@ function refuse(f, count, only = '') {
   for (let i = 1; i <= count; i += 1) writeFile(path.join(path.dirname(f.root), `refuse-${i}`), only);
 }
 
+/** Put a queue before the machine, for a session's open and a direct run of a check that holds `text`; returns what lets it go. */
+function queueUp(f, text = 'no direct run') {
+  const file = path.join(path.dirname(f.root), 'hold');
+  writeFile(file, text);
+  return () => fs.rmSync(file, { force: true });
+}
+
+/** The session's `match` as a host writes it whose wrapper runs a `git grep` here and every other check on the machine. */
+const MACHINE = String.raw`^node \.\./wrap\.cjs auto \S+ (?!\W?git grep )`;
+
 /**
  * A config with `verification.run` unless `run` is false, `wrapped` and `refused` when set, and
- * the wrapper's session block when `session` is true.
+ * the wrapper's session block when `session` is true, or the regex of its `match`.
  */
 function configOf({ run = true, wrapped = null, refused = null, session = false } = {}) {
   const verification = (run ? `  run: "${WRAPPER} auto {tree} {test}"\n` : '') +
     (wrapped ? `  wrapped: '${wrapped}'\n` : '') +
     (refused ? `  refused: '${refused}'\n` : '') +
-    (session ? `  session:\n    match: '^node \\.\\./wrap\\.cjs auto '\n${['open', 'run', 'close'].map((key) => `    ${key}: "${WRAPPER} ${key}"\n`).join('')}` : '');
+    (session ? `  session:\n    match: '${session === true ? '^node \\.\\./wrap\\.cjs auto ' : session}'\n${['open', 'run', 'close'].map((key) => `    ${key}: "${WRAPPER} ${key}"\n`).join('')}` : '');
   return `delivery:\n  base_branch: main\n${verification ? `verification:\n${verification}` : ''}`;
 }
 
@@ -79,4 +94,4 @@ function leftSession(f, owner, dir) {
 /** The command a bare `check` runs as in `tree` through the wrapper. */
 const placed = (tree, check) => `${WRAPPER} auto '${tree}' '${check}'`;
 
-module.exports = { CHECK, REFUSED, WRAPPER, configOf, hostOf, leftSession, placed, refuse, wrapCalls };
+module.exports = { CHECK, MACHINE, REFUSED, WRAPPER, configOf, hostOf, leftSession, placed, queueUp, refuse, wrapCalls };
