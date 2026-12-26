@@ -14,7 +14,7 @@ const { MAY_RUN, bareAt } = require('./run-test-calls.cjs');
 const { FUNCTION, before, rowParts } = require('./run-test-rows.cjs');
 
 /** A const that holds a value of the file's own and so no function. */
-const VALUED = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]*)?=\s*(?=[{[\d'"`]|-\d|(?:true|false|null)\b)/g;
+const VALUED = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]*)?=\s*(?=[{[\d'"`]|-\d|(?:true|false|null)\b)/g;
 
 /** What the function `[from, to]` of a file runs, its block or its expression, as [from, to]: all of it when it is none. */
 function bodyOf({ text, close }, [from, to]) {

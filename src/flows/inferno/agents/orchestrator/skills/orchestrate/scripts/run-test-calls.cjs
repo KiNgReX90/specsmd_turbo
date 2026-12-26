@@ -26,7 +26,7 @@
 
 const { codeOf } = require('./run-test-code.cjs');
 const { blanked } = require('./run-test-files.cjs');
-const { NAMED, PLAIN, WORDS, before, partsOf, rowsRun, testsIn } = require('./run-test-rows.cjs');
+const { NAMED, PLAIN, WORDS, before, partsOf, rowsRun, tableRows, testsIn } = require('./run-test-rows.cjs');
 
 const RUNS = 0;
 const TODO = 1;
@@ -45,7 +45,7 @@ const COMPARED = /[!<>]|==|&&|\|\|/;
 /** The const a value is given to, up to that value. */
 const CONST = /(?:const|let|var)\s+([\w$]+)\s*(?::[^=]*)?=\s*$/;
 /** A const that holds a test, by its name or by one of two on a condition: its name, that condition, and the one or both. */
-const GIVEN = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]*)?=\s*(?:((?:(?!\b(?:const|let|var)\b)[^;])*?)\?(?![.?])\s*([\w$]+(?:\s*\.\s*\w+)*)\s*:)?\s*([\w$]+(?:\s*\.\s*\w+)*)[^\S\n]*(?=[;\n]|$)/g;
+const GIVEN = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]*)?=\s*(?:((?:(?!\b(?:const|let|var)\b)[^;])*?)\?(?![.?])\s*([\w$]+(?:\s*\.\s*\w+)*)\s*:)?\s*([\w$]+(?:\s*\.\s*\w+)*)[^\S\n]*(?=[;\n]|$)/g;
 
 /** A test file's text: its lines, all of them as one text, that text blanked line by line, and where each line starts in both. */
 function view(content) {
@@ -89,7 +89,13 @@ function onlyIf(read, word, value = null) {
   return value === null ? { state: MAY_RUN, value, when: how[0] === '' ? 'runs' : 'skips' } : chosen(read, value, ...how);
 }
 
-/** The names a file gives a test by a const, each with `names`, those the test has itself, and `skip`, how the const skips it, or null. */
+/** When `skip`, as `chosen` gives it, skips a test, in words that are the same however it is spelled, or '' where it is null. */
+const whenOf = ({ raw }, skip) => (skip === null ? '' : skip.state === OFF ? 'always' : `${skip.when} ${skip.value === null ? '' : raw.slice(...skip.value).replace(/\s+/g, '')}`);
+
+/**
+ * The names a file gives a test by a const, each with `names`, those the test has itself, `skip`, how the const skips it, or
+ * null, `on`, when it does in words, and `lines`, the first and the last it stands on.
+ */
 function givenIn(read) {
   const given = new Map();
   for (const { 0: said, 1: name, 2: condition, 3: yes, 4: no, index } of read.text.matchAll(GIVEN)) {
@@ -98,7 +104,8 @@ function givenIn(read) {
     const from = condition === undefined ? 0 : index + said.indexOf(condition, said.indexOf('=') + 1);
     // On a condition it is called by the one that runs, and the skip is told beside it.
     const path = condition === undefined ? no : own.find((one) => !SKIPS.test(one)) || own[0].split('.')[0].replace(/^x/, '');
-    given.set(name, { names: path.match(/[\w$]+/g), skip: condition === undefined ? null : chosen(read, [from, from + condition.trimEnd().length], yes, no) });
+    const skip = condition === undefined ? null : chosen(read, [from, from + condition.trimEnd().length], yes, no);
+    given.set(name, { names: path.match(/[\w$]+/g), skip, on: SKIPS.test(path) ? 'always' : whenOf(read, skip), lines: [index, index + said.length].map(read.lineOf) });
   }
   return given;
 }
@@ -106,12 +113,20 @@ function givenIn(read) {
 /**
  * The calls of a file, by where their bracket opens: `start` and `end`, `names`, the callee's, none for a call on what stood
  * before it, `skip`, how the const that holds its callee skips it, or null, and `parts`. With them `makers`, the lines
- * that only make such a const by skipIf or runIf, for the tests of this file to be called by.
+ * that make such a const, each with its `name`, `on`, when it skips, and `alone`, whether the skipIf or runIf there is for the
+ * tests of this file alone, and `known`, each name a test may be called by here, with when that skips it.
  */
 function callsIn(read) {
   const { text, close } = read;
-  const [calls, makers] = [new Map(), new Set()];
+  const [calls, makers, known] = [new Map(), new Map(), new Map()];
   const given = givenIn(read);
+  const made = (name, { on, lines: [first, last] }, alone) => {
+    for (let line = first; line <= last; line += 1) makers.set(line, { name, on, alone: alone && line === first });
+  };
+  for (const [name, one] of given) {
+    known.set(name, one.on);
+    made(name, one, false);
+  }
   for (const { 0: callee, index } of text.matchAll(CALL)) {
     if (KEYWORD.test(callee)) continue;
     const open = index + callee.length - 1;
@@ -119,13 +134,17 @@ function callsIn(read) {
     const held = given.get(names[0]);
     const call = { start: index, open, end: close.get(open) ?? text.length, names: held ? [...held.names, ...names.slice(1)] : names, skip: held ? held.skip : null, parts: partsOf(read, open) };
     calls.set(open, call);
-    if (held && held.line) makers.add(held.line);
+    if (!known.has(names[0])) known.set(names[0], '');
+    if (held && held.own) made(names[0], held, true);
     // `const tillTest = test.skipIf(noTill);`
     const last = names[names.length - 1];
     const name = /^(?:skipIf|runIf)$/.test(last) && CONST.exec(text.slice(Math.max(0, index - 200), index));
-    if (name) given.set(name[1], { names: call.names.slice(0, -1), skip: onlyIf(read, last, call.parts[0]), line: /\bexport\s+$/.test(text.slice(0, index - name[0].length)) ? null : read.lineOf(index) });
+    if (!name) continue;
+    const skip = onlyIf(read, last, call.parts[0]);
+    given.set(name[1], { names: call.names.slice(0, -1), skip, on: whenOf(read, skip), lines: [index, call.end].map(read.lineOf), own: !/\bexport\s+$/.test(text.slice(0, index - name[0].length)) });
+    known.set(name[1], whenOf(read, skip));
   }
-  return { calls, makers };
+  return { calls, makers, known };
 }
 
 /**
@@ -165,10 +184,13 @@ function optionSkips(read, reach) {
     if (!mixed.has(open)) mixed.set(open, text[open] === '[' && partsOf(read, open).some(([from]) => text[from] !== '{'));
     return mixed.get(open);
   };
-  const over = (open, state, mark, value) => {
+  const over = (open, state, mark, value, rows = null) => {
     // Only the call of a test takes a skip as its option: `list({ skip: 20 })` leaves out the first page.
-    if (tests.has(open)) found.push({ from: calls.get(open).start, to: reach(open), state, mark, value, when: 'skips', call: tests.get(open).own ? open : undefined });
-    else if (isRow(open)) found.push({ from: open, to: close.get(open), state, mark, value, when: 'skips' });
+    if (tests.has(open)) {
+      // What the loop itself holds runs for each row without a skip, and what a row holds by the skip of that row.
+      found.push({ from: calls.get(open).start, to: reach(open), state: rows ? RUNS : state, mark, value, when: 'skips', call: tests.get(open).own ? open : undefined, rows });
+      for (const { at: [from, to], skip } of rows || []) if (skip) found.push({ from, to, state: MAY_RUN, mark: skip[0], value: skip, when: 'skips' });
+    } else if (isRow(open)) found.push({ from: open, to: close.get(open), state, mark, value, when: 'skips' });
     else return false;
     return true;
   };
@@ -180,7 +202,7 @@ function optionSkips(read, reach) {
     const name = CONST.exec(text.slice(Math.max(0, open - 200), open));
     if (!name) {
       const holder = inside[open];
-      if (over(holder, state, mark, value)) continue;
+      if (over(holder, state, mark, value, state === MAY_RUN && tests.has(holder) ? tableRows(read, calls.get(holder).start, value) : null)) continue;
       if (text[holder] === '[') found.push({ from: open, to: end, state, mark, value, when: 'skips' });
       // `{ title: 'pays', options: { skip: true }, run: pay }`
       const key = text[holder] === '{' && /([\w$]+)\s*:\s*$/.exec(text.slice(Math.max(0, open - 80), open));
@@ -359,17 +381,20 @@ function readTests(content) {
 
 /**
  * The lines of a file on which a test by its own name is switched off, also where no line says so by itself, since its
- * call goes on over several: each with `first`, the line that call begins on, and `guards`, its skips when all that stands
- * there is computed, else null.
+ * call goes on over several: each with `first`, the line that call begins on, `guards`, its skips when all that stands
+ * there is computed, else null, and `tables`, for each skip of a call there the rows that tell it, if a table does.
  */
 function markedLines({ text, skips, lineOf }) {
   const found = new Map();
   for (const skip of skips) {
     const line = lineOf(skip.mark);
-    const held = found.get(line) || { first: line, guards: [], own: false };
-    if (skip.call !== undefined) [held.first, held.own] = [Math.min(held.first, lineOf(skip.from)), true];
+    const held = found.get(line) || { first: line, guards: [], tables: [], own: false };
+    if (skip.call !== undefined) {
+      [held.first, held.own] = [Math.min(held.first, lineOf(skip.from)), true];
+      held.tables.push(skip.rows);
+    }
     // A literal that something behind it may take back is no guard, nor is a template that is filled in.
-    const guards = skip.state === MAY_RUN && skip.call !== undefined && skip.value !== null && !PLAIN.test(text.slice(...skip.value));
+    const guards = (skip.state === MAY_RUN || skip.rows) && skip.call !== undefined && skip.value !== null && !PLAIN.test(text.slice(...skip.value));
     held.guards = held.guards !== null && guards ? [...held.guards, skip] : null;
     found.set(line, held);
   }
