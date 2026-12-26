@@ -247,6 +247,10 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "a-one"], `run.cjs review --item a-one --tree /w${tail}`],
       [["/w", "a-one", "beta"], `run.cjs review --item a-one --tree /w --intent beta --config ${CODEX}`],
     ],
+    itemsReviewCall: [
+      [["/w", ["a-one", "a-two"]], `run.cjs review --items a-one,a-two --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], "beta"], `run.cjs review --items a-one,a-two --tree /w --intent beta --config ${CODEX}`],
+    ],
     integrateCall: [
       [["/w", "a-one"], `run.cjs integrate --item a-one --detach --tree /w${tail}, then ${path} integrate --item a-one --wait --tree /w${tail}`],
       [["/w", "a-one", "beta"], `run.cjs integrate --item a-one --detach --tree /w --intent beta --config ${CODEX}, ` +

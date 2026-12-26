@@ -69,7 +69,9 @@ test('the early step folds the base, runs the commands and then the lanes beside
   assert.match(ended.out, /^GREEN lane windows \d+s$/m);
   assert.match(ended.out, /^early checks green [0-9a-f]+: the gate after the intent review runs again only what changed since$/m);
   assert.doesNotMatch(ended.out, /^green /m, 'an early green is not the gate\'s');
-  assert.deepEqual(ranIn(f.lanes), ['whole', 'smoke', 'windows']);
+  // The two lanes run side by side, so either may be the first to say so.
+  const [first, ...beside] = ranIn(f.lanes);
+  assert.deepEqual([first, ...beside.sort()], ['whole', 'smoke', 'windows']);
   assert.deepEqual(ranIn(f.tree), []);
   assert.equal(git(f.lanes, 'rev-parse', 'HEAD'), git(f.tree, 'rev-parse', 'HEAD'));
   assert.ok(fs.existsSync(path.join(f.lanes, 'docs/base.txt')));
