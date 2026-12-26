@@ -236,6 +236,30 @@ for (const [what, base, now, off] of MUTED) {
   });
 }
 
+test('a const that skipIf made is switched off on its own line where a test that ran is gone, by its title and its steps', () => {
+  const [T, SHIPS, NEW] = ['const tillTest = test.skipIf(noTill);', "test('ships', () => { ships(2); });", "tillTest('ships by card', () => { settle(); ships(2); });"];
+  const [far, loop] = ['web/till.test.js', "for (const name of names) test(name, () => { ships(name); });"];
+  const off = (base, now, ...more) => told(base, now, ...more).off;
+  const of = (...rows) => ({ [JS]: lines(...rows) });
+  assert.deepEqual(off(of(SHIPS, ...PAYS), of(T, NEW, ...PAYS)), [`${JS}:1`]);
+  assert.deepEqual(off({ ...of(...PAYS), [far]: lines(SHIPS) }, of(T, NEW, ...PAYS)), [`${JS}:1`], 'in another file, which goes');
+  assert.deepEqual(off(of(loop, ...PAYS), of(T, NEW, ...PAYS)), [`${JS}:1`], 'one without a literal title');
+  assert.deepEqual(off(of(loop, ...PAYS), of(T, loop.replace('test(', 'tillTest(').replace('{ ', '{ settle(); '), ...PAYS)), [`${JS}:1`, `${JS}:2`], 'under the name it had');
+  assert.deepEqual(off(of(SHIPS, ...PAYS), of(T, SHIPS.replace('{ ', '{ settle(); '), NEW, ...PAYS)), [], 'it runs on with another step');
+  assert.deepEqual(off(of(loop, ...PAYS), of(T, loop.replace('{ ', '{ settle(); '), NEW, ...PAYS)), [], 'so does one without a literal title');
+  assert.deepEqual(off(of(SHIPS, ...PAYS), of(T, SHIPS.replace('ships\'', 'sells\''), NEW, ...PAYS)), [], 'under a new title');
+  assert.deepEqual(off(of(SHIPS, ...PAYS), { ...of(T, NEW, ...PAYS), [far]: lines(SHIPS) }), [], 'in another file');
+  const [held, tip] = [[SHIPS, ...PAYS], PAYS].map((rows) => committed(of(...rows)));
+  assert.deepEqual(off(held, of(T, NEW, ...PAYS), [{ held, tip }]), [], 'a fold took it out');
+  assert.deepEqual(off(tip, of(T, NEW, ...PAYS), [{ held: tip, tip: held }]), [`${JS}:1`], 'a fold brought it in');
+  const [one, two] = [[loop, ...PAYS], PAYS].map((rows) => committed(of(...rows)));
+  assert.deepEqual(off(one, of(T, NEW, ...PAYS), [{ held: one, tip: two }]), [], 'a fold took out one without a literal title');
+  assert.deepEqual(off(two, of(T, NEW, ...PAYS), [{ held: two, tip: one }]), [`${JS}:1`], 'a fold brought one in');
+  const [mended, later] = [loop.replace('{ ', '{ settle(); '), committed(of(loop, ...PAYS, 'later();'))];
+  assert.deepEqual(off(one, of(T, mended, NEW, ...PAYS, 'later();'), [{ held: one, tip: later }]), [], 'a fold left it as it was');
+  assert.deepEqual(off(of(loop, ...PAYS), of(T, loop.replaceAll('name', 'title').replace('ships', 'sells'), NEW, ...PAYS)), [`${JS}:1`], 'beside a new one by other words');
+});
+
 test('a const that holds a test which always runs mutes nothing', () => {
   for (const given of ['test', 'true ? test : test.skip', 'false ? test.skip : test', 'test.skipIf(false)', 'test.runIf(true)', 'test.concurrent']) {
     assert.deepEqual(told({ [JS]: lines(...LIVE()) }, { [JS]: lines('const card = paid ? visa : cash;', `const tillTest = ${given};`, ...LIVE('tillTest')) }).off, [], given);

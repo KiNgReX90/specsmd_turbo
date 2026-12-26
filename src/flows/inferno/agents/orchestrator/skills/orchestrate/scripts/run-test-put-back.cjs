@@ -183,6 +183,19 @@ function goneIn(item) {
 }
 
 /**
+ * Whether a test that ran, at the item's start or since a fold brought it in, is gone from its test files, by its steps and
+ * its title, or by the words for one that is no literal: it may stand anywhere under a new name. `item` is one as `broughtBack`
+ * takes it.
+ */
+function liveGone(item) {
+  const { at, from, every, ranges } = item;
+  const runs = (state, path) => every.flatMap((file) => namedIn(at(state, file)).all)
+    .filter((one) => one.path === path && one.read.state[one.call.open] === 0).length;
+  return goneIn(item).some(({ title, path }) => (title !== null ? ranBefore(item, title, { from: -1, to: -1 })
+    : runs('', path) < ranges.reduce((sum, { held, tip }) => sum + runs(tip, path) - runs(held, path), runs(from, path))));
+}
+
+/**
  * Whether each base in `tips` runs the test `one` as well, as often as its `state` did, by its title or, where that is no
  * literal, by its steps.
  */
@@ -226,7 +239,7 @@ function putBack(item, now, skip, tips, gone) {
 
 /**
  * The lines among `lines` of a test file on which the item puts back a skip the base has, by their number, each with the
- * base's words for it. `item` holds `git` and what `codeOver` gives (run-test-changes.cjs), the `file`, `was`, where it stood at `from`,
+ * base's words for it. `item` holds `at` of `codeOver` (run-test-changes.cjs), the `file`, `was`, where it stood at `from`,
  * the item's start, `every` file of tests the item changed, the fold `ranges` since, and `tips`, as `baseTips` gives them.
  */
 function broughtBack(item, lines) {
@@ -247,4 +260,4 @@ function broughtBack(item, lines) {
   return found;
 }
 
-module.exports = { baseTips, broughtBack };
+module.exports = { baseTips, broughtBack, liveGone };
