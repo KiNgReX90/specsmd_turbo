@@ -178,7 +178,7 @@ function loopsOf(read, open) {
     if (head === undefined || !(over ? over.test(text.slice(head, close.get(head))) : head < open && open < close.get(head))) continue;
     const run = parts.find((part) => FUNCTION.test(text.slice(...part)));
     const line = run ? text.indexOf('\n', run[0]) : -1;
-    loops.push([head - /(?:\bfor\s*)?$/.exec(text.slice(Math.max(0, head - 80), head))[0].length, line < 0 ? end + 1 : Math.min(end + 1, line)]);
+    loops.push([head - /(?:\bfor\s*(?:await\s*)?)?$/.exec(text.slice(Math.max(0, head - 80), head))[0].length, line < 0 ? end + 1 : Math.min(end + 1, line)]);
   }
   return { list: [given ? back + given.index : open, close.get(open) + 1], loops };
 }
