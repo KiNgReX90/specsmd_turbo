@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-Six rows are open, 0ev to 0fa. 0ei to 0eu are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 130b5b65:inferno-build-next.md`.
+Seven rows are open, 0ev to 0fb. 0ei to 0eu are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 130b5b65:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0fb.
+A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0fc.
 
 The list as it stood before it was emptied is in history: `git show 5af9a2a1:inferno-build-next.md`. It names the commit of every built row, what a host sees after the install (sections 1i to 1k), the candidates that were seen and not built (section 2), what is measured on the first host (section 4) and what was put off, with the reason (section 5).
 
@@ -20,6 +20,7 @@ Seven of the eight were met by sessions of the first host on 2026-12-26, on vers
 | 0ey | One fresh reviewer may sign the small deltas of several items it was sent out over at once, where now its second record is refused as warm | `inferno-one-reader-over-several-deltas-is-refused-handoff.md` | About 28 reviewers for one round of small corrections, where a few would do. | a-scan-finds-what-ships, mail 49, and the journal of 2026-12-26T05:15:47Z |
 | 0ez | A path granted for one item of a joined dispatch counts for that item, where now one line of a journey makes every item of the dispatch owe the real-app prove | `inferno-grant-on-a-joined-dispatch-owes-every-item-a-prove-handoff.md` | Not counted. 13 items owed a walk of the real app for one line of one of them. | a-scan-finds-what-ships, mail 50, dispatch `8a455367` |
 | 0fa | A joint `verify-item` proves the items whose checks run here first, where now they wait in the machine's queue for the few that need it | `inferno-verify-item-holds-ready-proofs-behind-the-queue-handoff.md` | 13 minutes, stopped by hand at place 11 of the queue. Left alone it is the whole queue, for nine items that need no machine. | a-scan-finds-what-ships, mail 50, 2026-12-26 |
+| 0fb | One printed call and one copy serve a round of small deltas over many items, where now each item makes two copies of the whole tree. Stands on 0ey | `inferno-each-review-makes-two-whole-copies-handoff.md` | No hours. 30 copies and about 29 GB for one round, on a disk with 45 GB free and seven sessions. | a-scan-finds-what-ships, mail 48; a copy measured on Delta, 2026-12-26T10:20Z |
 
 ## Seen while building, not built
 
