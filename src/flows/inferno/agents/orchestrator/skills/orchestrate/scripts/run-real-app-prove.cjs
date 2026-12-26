@@ -128,7 +128,7 @@ const sameList = (left, right) => left.length === right.length && left.every((en
 
 /** Whether `owned`, ownership entries, hold a journey HEAD has. */
 function ownsJourney(tree, host, owned) {
-  return lib.gitLines(tree, ['-c', 'core.quotePath=false', 'ls-tree', '-r', '--name-only', 'HEAD'])
+  return lib.gitLines(tree, ['ls-tree', '-r', '--name-only', 'HEAD'])
     .some((entry) => lib.matchesAny(entry, host.globs) && lib.ownedBy(entry, owned, tree));
 }
 

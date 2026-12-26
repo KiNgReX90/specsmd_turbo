@@ -154,7 +154,7 @@ function holding(tree, file, find) {
 }
 
 /** The files changed from `commit` to HEAD that one of `owners`, each the editable paths of an item, owns, never the ledger's. */
-const changedFrom = (tree, commit, owners) => lib.gitLines(tree, ['-c', 'core.quotePath=off', 'diff', '--name-only', commit, 'HEAD'])
+const changedFrom = (tree, commit, owners) => lib.gitLines(tree, ['diff', '--name-only', commit, 'HEAD'])
   .filter((file) => !lib.inLedger(file) && owners.some((editable) => lib.ownedBy(file, editable, tree)));
 
 /**

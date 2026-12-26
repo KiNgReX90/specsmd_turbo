@@ -112,6 +112,24 @@ test('a line that switches a test off fails verify-item and is named with its fi
   ]);
 });
 
+test('a line that switches a test off is named in a file with a letter git quotes, committed or not', (t) => {
+  for (const landed of [false, true]) {
+    const f = fixture(t, { a: { editable: ['spec/'], check: 'node -e "0"' } });
+    inCache(t, f);
+    f.write('spec/prijs-é.test.cjs', "test('one', () => { one(); });\n");
+    f.land('spec/prijs-é.test.cjs');
+    const dispatch = f.start('--item', 'a');
+    f.write('spec/prijs-é.test.cjs', "test.skip('one', () => { one(); });\n");
+    f.accepted(dispatch, ['spec/prijs-é.test.cjs']);
+    if (landed) f.land('spec/prijs-é.test.cjs');
+    const result = f.verify('a');
+    assert.equal(result.code, 2, result.out);
+    const proof = readItemProof(f.root, 'alpha', 'a');
+    assert.deepEqual(proof.diff.paths, ['spec/prijs-é.test.cjs']);
+    assert.deepEqual(proof.tests_changed.switched_off, [{ file: 'spec/prijs-é.test.cjs', line: 1, text: "test.skip('one', () => { one(); });" }]);
+  }
+});
+
 test('a modified and a deleted existing test file are in tests_changed, and a new test file is not', (t) => {
   const f = fixture(t, { a: { editable: ['a.cjs', 'kept.test.cjs', 'old.test.cjs', 'spec/'], check: 'node -e "0"' } });
   inCache(t, f);

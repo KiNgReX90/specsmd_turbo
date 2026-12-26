@@ -38,7 +38,7 @@ const leftOut = (config, read) => reviewWithout(config).map((glob) => glob.trim(
  * under one of them, or every changed one without paths, and the host's writing rules (run-review-explain.cjs).
  */
 function readBy(tree, config, from, paths = null) {
-  const changed = lib.gitLines(tree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true });
+  const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true });
   const { rules } = reviewExplain(config) || {};
   return [
     ...(paths ? [...paths, ...changed.filter((file) => lib.ownedBy(file, paths))] : changed),

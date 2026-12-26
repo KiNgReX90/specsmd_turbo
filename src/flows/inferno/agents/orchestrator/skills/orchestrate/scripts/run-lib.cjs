@@ -34,9 +34,11 @@ const { validateWiring } = require('./run-wiring.cjs');
 
 /** Node cuts a read at 1 MiB unless told otherwise, and a listing of a whole tree grows past that. */
 const GIT_OUTPUT_CAP = 256 * 1024 * 1024;
+/** A listing names a file as the tree has it: by default git writes an é as `\303\251`, between quotes, which no ownership entry covers. */
+const AS_NAMED = ['-c', 'core.quotePath=false'];
 
 function git(cwd, args, options = {}) {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: options.maxBuffer || GIT_OUTPUT_CAP });
+  const result = spawnSync('git', options.names ? [...AS_NAMED, ...args] : args, { cwd, encoding: 'utf8', maxBuffer: options.maxBuffer || GIT_OUTPUT_CAP });
   // A read past the cap is never git's answer, even where git itself exited 0, so no caller may tolerate it.
   const cut = result.error && result.error.code === 'ENOBUFS' ? 'ENOBUFS' : '';
   if (cut || result.status !== 0) {
@@ -48,7 +50,7 @@ function git(cwd, args, options = {}) {
 }
 
 function gitLines(cwd, args, options = {}) {
-  const out = git(cwd, args, options);
+  const out = git(cwd, args, { ...options, names: true });
   return out ? out.split('\n').filter((line) => line.length > 0) : [];
 }
 
@@ -86,7 +88,7 @@ function currentBranch(root) {
  * first path.
  */
 function statusPaths(root) {
-  const result = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8', maxBuffer: GIT_OUTPUT_CAP });
+  const result = spawnSync('git', [...AS_NAMED, 'status', '--porcelain'], { cwd: root, encoding: 'utf8', maxBuffer: GIT_OUTPUT_CAP });
   if (result.status !== 0) throw new RunError(`git status failed in ${root}`, 'GIT');
   return (result.stdout || '').split('\n').filter((line) => line.length > 3).map((line) => {
     const body = line.slice(3);
