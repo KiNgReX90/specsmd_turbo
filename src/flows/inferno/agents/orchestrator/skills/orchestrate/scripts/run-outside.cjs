@@ -15,11 +15,11 @@
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { commitHolding } = require('./run-fold.cjs');
-const { exactPath } = require('./run-grant.cjs');
-const { besideAt, ownershipOverlaps } = require('./run-peers.cjs');
+const { exactPath, grantCalls } = require('./run-grant.cjs');
+const { besideAt, claimsOf, ownershipOverlaps } = require('./run-peers.cjs');
 const { joinCall } = require('./run-peer-refusals.cjs');
 const { integratedBefore } = require('./run-sibling.cjs');
-const { acceptDispatchCall, chainDispatchCall, grantCall, shellPath, verifyItemCall } = require('./run-call.cjs');
+const { acceptDispatchCall, chainDispatchCall, shellPath, verifyItemCall } = require('./run-call.cjs');
 
 const ID = '<dispatch_id>';
 
@@ -45,7 +45,9 @@ function claimedLine(tree, own, files) {
   const mine = dispatch.itemsOf(own.record);
   const barred = files.filter((file) => !exactPath(file));
   const planned = barred.length > 0 ? `A grant takes no ${barred.join(', ')}: the planner adds it to the item's ownership.editable first. ` : '';
-  const calls = [chainDispatchCall(tree, own.record.assignment.intent, mine, false), ...files.filter(exactPath).map((file) => grantCall(tree, ID, file)),
+  const takers = (file) => own.members.filter((member) => claimsOf([member]).has(file));
+  const calls = [chainDispatchCall(tree, own.record.assignment.intent, mine, false),
+    ...files.filter(exactPath).flatMap((file) => grantCalls(tree, ID, own.record, file, takers(file))),
     acceptDispatchCall(tree, ID, '[]'), verifyItemCall(tree, mine)];
   return `outside ${files.join(', ')}: a dispatch of ${mine.join(', ')} claims ${them(files)} outside its ownership. ${planned}` +
     `A dispatch no builder takes moves ${them(files)} into that ownership: run ${calls.join('; then ')}`;
@@ -74,7 +76,7 @@ function escapeLine(tree, own, owner, files, view) {
   const chain = [joinCall(tree, intent, mine, own.before.seq, owner, false), ...taken].join('; then ');
   const granted = files.every((file) => grantFree(tree, own, file, view))
     ? `; or, since ${theirs} landed ${it}, with a grant that joins nothing: run ` +
-      [chainDispatchCall(tree, intent, mine, false), ...files.map((file) => grantCall(tree, ID, file)), ...taken].join('; then ')
+      [chainDispatchCall(tree, intent, mine, false), ...files.flatMap((file) => grantCalls(tree, ID, own.record, file)), ...taken].join('; then ')
     : '';
   return `outside ${files.join(', ')}: changed while ${ids} ran and no dispatch claims the change, and ${theirs} owns ${it}. ` +
     `If the builder of ${ids} made it, take it back. An edit made before the first dispatch-log of ${ids} and put back since stays in ` +

@@ -107,7 +107,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--accept-outside] [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
   node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] [--again <dispatch-id> | --new "<what differs>"] [--tree <dir>] log an oracle ask, print its agent, model, effort and dispatch id
   node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--tree <dir>] freeze the result it reported
-  node run.cjs grant <dispatch-id> --path <file> [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator
+  node run.cjs grant <dispatch-id> --path <file> [--item <id>] [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator; on a dispatch of several items --item names the one it is for, and without it the file counts for each
   node run.cjs carry <intent-id> --out <file> [--tree <dir>] the intent's dispatch records in one file outside the repository, for the machine its run branch goes on at, and that file's digest
   node run.cjs carry <intent-id> --in <file> --digest <sha256> [--tree <dir>] take them in there before the first dispatch-log, by the digest the other call printed: checked whole, then signed again; 2 refused, nothing written
   node run.cjs wait-agent <agent-id>[:<line>] ... [--minutes <n>] block on background or resumed subagents of a Claude host until the first hands back, read from that line of its transcript: 0 its message, 3 no transcript within 5 min, 4 none yet (default 9 min, at most 55)

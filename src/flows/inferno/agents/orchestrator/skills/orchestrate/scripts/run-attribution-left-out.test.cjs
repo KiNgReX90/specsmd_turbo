@@ -126,5 +126,5 @@ test('a path a dispatch of the item claimed outside its ownership and no grant t
   const { out } = f.human('verify-item', 'h', '--tree', f.root);
   const line = out.split('\n').find((entry) => entry.startsWith('outside new.cjs, pages/[id].cjs: '));
   assert.ok(line.includes("A grant takes no pages/[id].cjs: the planner adds it to the item's ownership.editable first. "), line);
-  assert.deepEqual(printedCalls(line).filter((call) => call.startsWith('grant ')), [`grant <dispatch_id> --path new.cjs --tree ${f.root}`]);
+  assert.deepEqual(printedCalls(line).filter((call) => call.startsWith('grant ')), [`grant <dispatch_id> --path new.cjs --item h --tree ${f.root}`]);
 });

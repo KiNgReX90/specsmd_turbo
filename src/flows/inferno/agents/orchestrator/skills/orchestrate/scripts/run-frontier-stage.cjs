@@ -21,6 +21,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { currentRecords, itemsOf } = require('./run-dispatch.cjs');
 const { dirtyFiles } = require('./run-dirt.cjs');
+const { grantedToOthers } = require('./run-grant.cjs');
 const { owedReviews, nextLines } = require('./run-review.cjs');
 const { notedRanges, qualityPath } = require('./run-review-quality.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
@@ -74,7 +75,8 @@ function wayOut(tree, intentId, record, last, waiting) {
   const { editable, withheld } = record.assignment.ownership;
   const [held, free] = [true, false].map((waits) => itemsOf(record).filter((id) => waiting.has(id) === waits));
   const [theirs, ours] = [held, free].map((ids) => ids.flatMap((id) => specOwned(tree, intentId, id)));
-  const owns = editable.filter((entry) => !lib.ownedBy(entry, theirs, tree) || lib.ownedBy(entry, ours, tree));
+  const others = [...theirs, ...grantedToOthers(record, free)];
+  const owns = editable.filter((entry) => !lib.ownedBy(entry, others, tree) || lib.ownedBy(entry, ours, tree));
   return sendAgain(tree, intentId, free, last, withheld ? owns : []);
 }
 

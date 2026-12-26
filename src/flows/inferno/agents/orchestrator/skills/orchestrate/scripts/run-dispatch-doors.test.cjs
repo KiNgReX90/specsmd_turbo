@@ -215,8 +215,8 @@ test('an accept that reports a path outside the ownership is refused with its gr
   assert.match(out, /new file\.cjs, other\.cjs lie outside this dispatch's ownership\. /);
   const calls = printedCalls(out);
   assert.deepEqual(calls, [
-    `grant ${one} --path 'new file.cjs' --tree ${f.root}`,
-    `grant ${one} --path other.cjs --tree ${f.root}`,
+    `grant ${one} --path 'new file.cjs' --item a --tree ${f.root}`,
+    `grant ${one} --path other.cjs --item a --tree ${f.root}`,
     `accept-dispatch ${one} --changed-paths '${JSON.stringify([amended, 'a.cjs', 'new file.cjs', 'other.cjs'])}' --tree ${f.root}`,
   ]);
   for (const call of calls) assert.equal(f.asPrinted(call).code, 0, call);

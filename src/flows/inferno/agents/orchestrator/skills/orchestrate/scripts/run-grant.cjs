@@ -10,6 +10,11 @@
  * granted path from one the dispatch started with. The item spec is never edited: the item
  * commit holds only code, and its review binds only code.
  *
+ * On a dispatch of several items `--item <id>` says which of them the path is for, and the entry keeps it. The path
+ * is then that item's as if its spec held it (`dispatchClaims` in run-review-span.cjs): the others owe nothing over it,
+ * no real-app prove either, and a later dispatch without that item does not own it. An entry that names no item is for
+ * each. Several entries of one path add up, so a grant never takes a path from an item that has it.
+ *
  * An attempt whose builder edits less than its items own is signed with that alone (`narrowed`), and
  * a grant widens it like any other.
  *
@@ -25,12 +30,13 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { grantCall } = require('./run-call.cjs');
 const { refuseOtherRecord } = require('./run-worktrees.cjs');
 
 const { RunError } = lib;
 
 const SIGNER = 'orchestrator';
-const USAGE = 'grant <dispatch-id> --path <file> --tree <dir>';
+const USAGE = 'grant <dispatch-id> --path <file> [--item <id>] --tree <dir>';
 
 /** The grant entries a dispatch record carries, oldest first. */
 function grantsOf(record) {
@@ -38,34 +44,72 @@ function grantsOf(record) {
   return (ownership && ownership.granted) || [];
 }
 
-const grantedPaths = (record) => grantsOf(record).map((entry) => entry.path);
+const grantedPaths = (record) => [...new Set(grantsOf(record).map((entry) => entry.path))];
 
-/** The ownership a dispatch was signed with at dispatch-log, its grants left out. */
+/** Whether two grant entries say the same: one path, for the same item or both for each. */
+const sameGrant = (one, other) => one.path === other.path && one.item === other.item;
+
+/** The ownership a dispatch was signed with at dispatch-log, its grants left out. An `owned` entry added no path to it. */
 function startedWith(record) {
-  const granted = new Set(grantedPaths(record));
+  const granted = new Set(grantsOf(record).filter((entry) => !entry.owned).map((entry) => entry.path));
   return record.assignment.ownership.editable.filter((entry) => !granted.has(entry));
 }
 
 /** Every path a dispatch owned at its dispatch-log, the grants it inherited included and those made on it since left out. */
 function ownedAtStart(record) {
-  const since = new Set(grantsOf(record).filter((entry) => entry.dispatch === record.dispatchId).map((entry) => entry.path));
+  const own = (entry) => entry.dispatch === record.dispatchId;
+  const before = new Set(grantsOf(record).filter((entry) => entry.owned || !own(entry)).map((entry) => entry.path));
+  const since = new Set(grantsOf(record).filter((entry) => own(entry) && !before.has(entry.path)).map((entry) => entry.path));
   return record.assignment.ownership.editable.filter((entry) => !since.has(entry));
 }
 
-/** `ownership` with each grant entry appended to its editable list and to its grants. Without one it is returned as is. */
+/**
+ * `ownership` with each grant entry appended to its editable list and to its grants. Without one it is returned as is.
+ * A path the list held before any grant is no grant's: an entry for each item adds nothing and is left out, and one for
+ * a single item is kept, `owned`, since it says whose the path is as well.
+ */
 function withGrants(ownership, entries) {
   const editable = [...ownership.editable];
   const granted = [...(ownership.granted || [])];
-  for (const entry of entries) {
-    if (editable.includes(entry.path)) continue;
-    editable.push(entry.path);
-    granted.push(entry);
+  for (const { owned, ...entry } of entries) {
+    if (granted.some((one) => sameGrant(one, entry))) continue;
+    const held = editable.includes(entry.path) && !granted.some((one) => one.path === entry.path && !one.owned);
+    if (held && !entry.item) continue;
+    if (!editable.includes(entry.path)) editable.push(entry.path);
+    granted.push(held ? { ...entry, owned: true } : entry);
   }
   return granted.length > 0 ? { ...ownership, editable, granted } : ownership;
 }
 
-/** The grants of the attempts a new dispatch-log supersedes, those a narrowed one held back included, which the new record carries. */
-const inherited = (previous) => previous.flatMap((record) => [...grantsOf(record), ...(record.assignment.ownership.withheld || [])]);
+/**
+ * The grants the records `previous` hold for a dispatch of `items`, those a narrowed one held back included: what a new
+ * dispatch-log carries of the attempts it supersedes. A path granted for another item alone is not among them, and
+ * without `items` every grant is.
+ */
+const inherited = (previous, items = null) => previous.flatMap((record) => [...grantsOf(record), ...(record.assignment.ownership.withheld || [])])
+  .filter((entry) => !items || !entry.item || items.includes(entry.item));
+
+/** The paths of `record` that a dispatch of `items` does not own by a grant, each granted for other items alone. */
+function grantedToOthers(record, items) {
+  const kept = inherited([record], items).map((entry) => entry.path);
+  return inherited([record]).map((entry) => entry.path).filter((file) => !kept.includes(file));
+}
+
+/** The paths granted for the item `id` by name on `records`. */
+const grantedFor = (records, id) => inherited(records).filter((entry) => entry.item === id).map((entry) => entry.path);
+
+/**
+ * The calls that grant `file` on dispatch `id`, a dispatch of the items `record` covers, one per item the path is known
+ * to be for: those a grant of it held back names, else the one item every one of `takers`, the attempts that took it,
+ * covers. When neither says so, one call that names no item.
+ */
+function grantCalls(tree, id, record, file, takers = [record]) {
+  const covered = record.assignment.items;
+  const named = inherited([record]).filter((entry) => entry.path === file).map((entry) => entry.item);
+  const known = [...new Set(named.length > 0 ? named : takers.flatMap((entry) => entry.assignment.items))];
+  const sure = known.every((item) => covered.includes(item)) && (named.length > 0 || known.length === 1);
+  return (sure ? known : [null]).map((item) => grantCall(tree, id, file, item));
+}
 
 /** Whether `file` holds no character of a pattern: a grant takes one exact path. */
 const exactPath = (file) => !/[*?[\]{}]/.test(file);
@@ -153,9 +197,31 @@ function checkBeside(dispatch, tree, record, file) {
     `until ${theirs.join(', ')} is integrated and dispatch ${mine.join(', ')} again`);
 }
 
-/** The step itself: append one path to a running dispatch's signed ownership. A path it already owns is no change. */
+/**
+ * Whether a grant of `file`, which the dispatch `record` owns already, still says something new: for `item`, that the
+ * path is that item's too, and for each item, that it is no longer for the ones its grants name alone.
+ */
+function widens(tree, record, file, item) {
+  const { specOwned } = require('./run-review-span.cjs');
+  const entries = grantsOf(record).filter((entry) => entry.path === file);
+  if (!item) return entries.length > 0 && entries.every((entry) => entry.item) && !lib.ownedBy(file, startedWith(record), tree);
+  return !entries.some((entry) => entry.item === item || (!entry.item && entry.dispatch === record.dispatchId)) &&
+    !lib.ownedBy(file, specOwned(tree, record.assignment.intent, item), tree);
+}
+
+/** Which items of a dispatch of several the granted `file` counts for, as their reviews and their proves read it, or nothing for one item. */
+function countsFor(tree, record, file, item) {
+  const { dispatchClaims, specOwned } = require('./run-review-span.cjs');
+  const { intent, items } = record.assignment;
+  if (items.length === 1) return '';
+  const theirs = items.filter((id) => lib.ownedBy(file, specOwned(tree, intent, id), tree) || dispatchClaims(tree, intent, id).includes(file));
+  if (theirs.length < items.length) return `, for ${theirs.join(', ')} alone`;
+  return `, for each of its items${item ? '' : ': a path for one of them takes --item <id>'}`;
+}
+
+/** The step itself: append one path to a running dispatch's signed ownership. A path it already owns, for the items named, is no change. */
 function grant(id, options) {
-  if (!id || !options.path) throw new RunError(`usage: node run.cjs ${USAGE}`, 'BAD_ARGS', 1);
+  if (!id || !options.path || options.items !== undefined) throw new RunError(`usage: node run.cjs ${USAGE}`, 'BAD_ARGS', 1);
   // Loaded here: run-dispatch.cjs loads this file for the grants a new dispatch-log carries.
   const dispatch = require('./run-dispatch.cjs');
   const tree = options.tree || lib.repoRoot(options.cwd);
@@ -166,11 +232,16 @@ function grant(id, options) {
       'with the --tree it used');
   }
   // Under the lock of every step that writes a record: an accept or a carry beside it would save the record without this grant.
+  const { item } = options;
   const { saved, named, owned } = dispatch.withSequenceLock(tree, () => {
     const { record, named: dispatched } = grantable(dispatch, tree, id);
-    const already = lib.ownedBy(file, record.assignment.ownership.editable, tree);
-    if (!already) checkBeside(dispatch, tree, record, file);
-    const entry = { path: file, signer: SIGNER, dispatch: id, granted_at: new Date().toISOString() };
+    if (item !== undefined && !dispatch.itemsOf(record).includes(item)) {
+      throw dispatch.refuse(`grant ${file} --item ${item}: ${dispatched} does not cover it, so name one of its items`);
+    }
+    const held = lib.ownedBy(file, record.assignment.ownership.editable, tree);
+    const already = held && !widens(tree, record, file, item);
+    if (!held) checkBeside(dispatch, tree, record, file);
+    const entry = { path: file, ...(item ? { item } : {}), signer: SIGNER, dispatch: id, granted_at: new Date().toISOString() };
     return { named: dispatched, owned: already, saved: already ? record : dispatch.saveDispatch(tree, {
       ...record,
       assignment: { ...record.assignment, ownership: withGrants(record.assignment.ownership, [entry]) },
@@ -179,8 +250,14 @@ function grant(id, options) {
   return {
     exit: 0,
     payload: { dispatch_id: id, path: file, granted: grantsOf(saved), started: startedWith(saved), tree },
-    out: [owned ? `${named} already owns ${file}` : `granted ${file} to ${named}`],
+    out: [`${owned ? `${named} already owns ${file}` : `granted ${file} to ${named}`}${countsFor(tree, saved, file, item)}`],
   };
 }
 
-module.exports = { exactPath, grant, grantedPaths, grantsOf, inherited, narrowed, ownedAtStart, startedWith, withGrants };
+module.exports = {
+  exactPath, grant, grantedPaths, grantsOf, inherited, narrowed, ownedAtStart, startedWith, withGrants,
+  grantCalls,
+  grantedFor,
+  grantedToOthers,
+  sameGrant,
+};

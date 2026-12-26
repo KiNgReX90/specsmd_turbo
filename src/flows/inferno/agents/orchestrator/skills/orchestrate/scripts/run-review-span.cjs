@@ -53,19 +53,29 @@ function attempts(tree, record) {
 }
 
 /**
- * The paths one attempt claims: every grant signed on it, and once accepted, what it reported. A later
- * record carries that grant and claims nothing with it, so a join gives no item what another was granted.
- * A grant whose own attempt is not among those `known` is claimed where it is carried: no attempt left claims it.
+ * The paths one attempt claims by a grant: every one signed on it. A later record carries that grant and claims
+ * nothing with it, so a join gives no item what another was granted. A grant whose own attempt is not
+ * among those `known` is claimed where it is carried: no attempt left claims it.
  */
-function claimsOf(record, known) {
+const claimedGrants = (record, known) => grantsOf(record).filter((entry) => entry.dispatch === record.dispatchId || !known.has(entry.dispatch))
+  .map((entry) => entry.path);
+
+/**
+ * Every grant one attempt held, as its `path`, the `items` it is for and whether it `names` one: without a name it is
+ * for each item of the attempt it was signed on, one of `known` or, when that left the cache, the one that carries it.
+ */
+const grantsAt = (record, known) => grantsOf(record).map(({ path: file, item, dispatch: signed }) => (
+  { path: file, items: item ? [item] : dispatch.itemsOf(known.get(signed) || record), names: Boolean(item) }));
+
+/** What an attempt reported once it was accepted, else nothing. */
+function reportedBy(record) {
   const completion = record.phase === 'accepted' && record.completion ? record.completion : {};
-  const granted = grantsOf(record).filter((entry) => entry.dispatch === record.dispatchId || !known.has(entry.dispatch)).map((entry) => entry.path);
-  return [...granted, ...(completion.filesModified || []), ...(completion.carried || [])].filter((file) => typeof file === 'string');
+  return [...(completion.filesModified || []), ...(completion.carried || [])].filter((file) => typeof file === 'string');
 }
 
 /**
- * What a record and each attempt behind it claim, with the items that attempt covered, its phase, its
- * tier and `head`, the commit it started from, walked once in a process: a signature covers a record's
+ * What a record and each attempt behind it claim, `files`, those of them it `reported`, and the `grants` it held, with the
+ * items that attempt covered, its phase, its tier and `head`, the commit it started from, walked once in a process: a signature covers a record's
  * grants, its report and the ids it superseded, so a record that changed is another key. Those few
  * values are kept and never the records, whose snapshots are megabytes each.
  */
@@ -75,10 +85,14 @@ function attemptsBehind(tree, record) {
   const id = `${record.dispatchId} ${record.signature}`;
   if (!walked.has(id)) {
     const members = attempts(tree, record);
-    const known = new Set(members.map((entry) => entry.dispatchId));
-    walked.set(id, members.map((entry) => ({
-      items: dispatch.itemsOf(entry), files: claimsOf(entry, known), phase: entry.phase, tier: entry.tier, head: (entry.beforeSnapshot || {}).head_sha,
-    })));
+    const known = new Map(members.map((entry) => [entry.dispatchId, entry]));
+    walked.set(id, members.map((entry) => {
+      const reported = reportedBy(entry);
+      return {
+        items: dispatch.itemsOf(entry), files: [...claimedGrants(entry, known), ...reported], reported, grants: grantsAt(entry, known),
+        phase: entry.phase, tier: entry.tier, head: (entry.beforeSnapshot || {}).head_sha,
+      };
+    }));
   }
   return walked.get(id);
 }
@@ -86,9 +100,10 @@ function attemptsBehind(tree, record) {
 /**
  * The paths any dispatch of the item claimed, grants included, outside the ledger. A dispatch of a
  * chain claims for every item it built, so a path another item of the chain owns by its spec, and
- * this one does not, is that item's. An attempt before the join that made the chain claims for the
- * items it covered and no other. A tree with no dispatch record, as one the released flow built,
- * claims nothing.
+ * this one does not, is that item's. So is a path granted by name (`grant --item`) for others and not
+ * granted for this one as well, by its name or for each. An attempt is read by the grants it held, so a later one
+ * takes nothing from it, and one before the join that made the chain claims for the items it covered and
+ * no other. A tree with no dispatch record, as one the released flow built, claims nothing.
  */
 function dispatchClaims(tree, intentId, itemId) {
   const specs = new Map();
@@ -96,12 +111,15 @@ function dispatchClaims(tree, intentId, itemId) {
   const records = dispatch.currentRecords(tree)
     .filter((record) => record.assignment && record.assignment.intent === intentId && dispatch.itemsOf(record).includes(itemId));
   const claimed = new Set();
-  for (const { items, files } of records.flatMap((record) => attemptsBehind(tree, record)).filter((attempt) => attempt.items.includes(itemId))) {
+  for (const { items, files, grants } of records.flatMap((record) => attemptsBehind(tree, record)).filter((attempt) => attempt.items.includes(itemId))) {
     const others = items.filter((id) => id !== itemId).flatMap(owns);
     for (const file of files) {
       if (inLedger(file)) continue;
-      if (!lib.ownedBy(file, owns(itemId)) && lib.ownedBy(file, others)) continue;
-      claimed.add(file);
+      const held = grants.filter((entry) => entry.path === file);
+      const mine = held.filter((entry) => entry.items.includes(itemId));
+      const owned = mine.some((entry) => entry.names) || lib.ownedBy(file, owns(itemId));
+      const anothers = lib.ownedBy(file, others) || (mine.length === 0 && held.some((entry) => entry.names));
+      if (owned || !anothers) claimed.add(file);
     }
   }
   return [...claimed].sort();

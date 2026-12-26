@@ -118,6 +118,28 @@ test('a minor correction of the item in a sibling\'s file settles on a proof of 
   assert.equal(f.human('review', '--item', 'b', '--tree', f.root).code, 0);
 });
 
+test('a minor correction in a file granted for a sibling by name settles on a proof of both items as well', (t) => {
+  const f = pair(t);
+  const id = f.start('--items', 'a,b');
+  assert.equal(f.call('grant', id, '--path', 'walk.cjs', '--item', 'a', '--tree', f.root).code, 0);
+  commit(f, { 'b.cjs': 'the work of b\n' }, 'b');
+  commit(f, { 'walk.cjs': 'the work of a\n' }, 'a');
+  f.accepted(id, ['b.cjs', 'walk.cjs']);
+  assert.equal(f.verify('--items', 'a,b').code, 0);
+  assert.deepEqual(sent(f, 'b').paths, ['b.cjs']);
+  const reviews = '.specs-inferno/intents/alpha/reviews';
+  f.write(`${reviews}/b.yaml`, 'item: b\nverdict: fix\nfiles: [b.cjs, walk.cjs]\nfindings:\n  - criterion: AC1 the card is sold\n    file: walk.cjs\n    line: 1\n' +
+    '    evidence: walk.cjs names no card\n    fix: name the card\n    severity: minor\n');
+  f.write(`${reviews}/quality/b.yaml`, 'item: b\nverdict: clean\nfiles: [b.cjs]\n');
+  assert.equal(f.call('review', '--item', 'b', '--reviewer', 'rev-1', '--quality-reviewer', 'rev-2', '--tree', f.root).code, 2);
+  batch(f, ['walk.cjs'], () => commit(f, { 'walk.cjs': 'the correction of b\n' }, 'b'));
+  assert.equal(f.verify('b').code, 0);
+  const owed = f.human('review', '--item', 'b', '--tree', f.root);
+  assert.match(owed.out, /^run run\.cjs verify-item --items b,a --detach /m, owed.out);
+  assert.equal(f.verify('--items', 'b,a').code, 0);
+  assert.equal(f.human('review', '--item', 'b', '--tree', f.root).code, 0);
+});
+
 test('a late commit of the item in a sibling\'s file owes the delta at the review step and at the landing alike', (t) => {
   const f = pair(t);
   batch(f, ['b.cjs'], () => commit(f, { 'b.cjs': 'the work of b\n' }, 'b'));

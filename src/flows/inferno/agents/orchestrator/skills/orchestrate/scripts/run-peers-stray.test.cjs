@@ -84,7 +84,7 @@ test('a path a sibling landed outside its ownership is refused with the calls th
     'review that item first, its verify-item names the file. A dispatch no builder takes moves it into that ownership. Run '), out);
   assert.deepEqual(printedCalls(out), [
     `dispatch-log alpha --items b --no-builder --tree ${f.root}`,
-    `grant <dispatch_id> --path x.patch --tree ${f.root}`,
+    `grant <dispatch_id> --path x.patch --item b --tree ${f.root}`,
     `accept-dispatch <dispatch_id> --changed-paths '[]' --tree ${f.root}`,
     `verify-item a --detach --tree ${f.root}`,
     `verify-item a --wait --tree ${f.root}`,
@@ -136,7 +136,7 @@ test('every path of every sibling is named at once with the attempt that took it
   const calls = printedCalls(out);
   assert.deepEqual(calls.map((call) => call.split(' ')[0]),
     ['dispatch-log', 'grant', 'grant', 'grant', 'accept-dispatch', 'dispatch-log', 'grant', 'accept-dispatch', 'verify-item', 'verify-item']);
-  assert.equal(calls[3], `grant <dispatch_id> --path 'z file.patch' --tree ${f.root}`);
+  assert.equal(calls[3], `grant <dispatch_id> --path 'z file.patch' --item b --tree ${f.root}`);
   assert.deepEqual(runPrinted(f, out).data.outside, []);
 });
 
