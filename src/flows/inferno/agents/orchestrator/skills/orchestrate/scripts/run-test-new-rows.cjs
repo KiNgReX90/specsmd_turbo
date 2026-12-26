@@ -14,7 +14,7 @@
 const { bareAt } = require('./run-test-calls.cjs');
 const { holdsTests } = require('./run-test-files.cjs');
 const { hunksOf } = require('./run-test-moves.cjs');
-const { loopsOf, partsOf } = require('./run-test-rows.cjs');
+const { FUNCTION, loopsOf, partsOf } = require('./run-test-rows.cjs');
 
 /** A statement that brings names in from another file, up to where it ends. One without a name runs that file, which may hold tests. */
 const BRINGS = /^[ \t]*(?:import\s+(?:type\s+)?([\w$*{][^;'"`()=]*?)\s*\bfrom\s*|(?:const|let|var)\s+([\w$]+|\{[^{}()]*\})\s*=\s*(?:require|await\s+import)\s*\(\s*)(['"])\s*\3\s*\)?[ \t]*;?/gm;
@@ -55,11 +55,15 @@ function broughtInto({ raw, text }) {
 
 /**
  * The statements of the file `read` that bring names in and took no test with them when they changed, each as [from, to]: in
- * `now`, that file since, each name is what it was or stands nowhere. By another one a table may have other rows.
+ * `now`, that file since, each name is what it was or stands in the steps of tests alone. By another one a table may have other
+ * rows, and a test another condition.
  */
 function broughtStill(read, now) {
-  const since = new Map(broughtInto(now).flatMap(({ by }) => [...by]));
-  const used = (name) => new RegExp(`(?<![\\w$.])${name.replaceAll('$', '\\$')}(?![\\w$])`).test(now.text);
+  const brings = broughtInto(now);
+  const since = new Map(brings.flatMap(({ by }) => [...by]));
+  const inSteps = (place) => (now.calls.get((now.stepsAt(place) || [])[0])?.parts || []).some(([from, to]) => place < to && FUNCTION.test(now.text.slice(from, place)));
+  const used = (name) => [...now.text.matchAll(new RegExp(`(?<![\\w$.])${name.replaceAll('$', '\\$')}(?![\\w$])`, 'g'))]
+    .some(({ index }) => !brings.some(({ at: [from, to] }) => from <= index && index < to) && !inSteps(index));
   return broughtInto(read).filter(({ by }) => [...by].every(([name, from]) => since.get(name) === from || !used(name))).map(({ at }) => at);
 }
 

@@ -200,6 +200,7 @@ const [TWO, THREE] = [CASES('pay', false, CARD, CALL), CASES('pay', true, CARD, 
 
 for (const [what, was, now] of [
   ['one more name', [FROM('./pay.js', 'pay')], [FROM('./pay.js', 'noTill', 'pay')]],
+  ['what the steps call comes from another file', [FROM('./pay.js', 'pay')], [FROM('../lib/pay.js', 'noTill', 'pay'), 'use(payment, till.pay, repay);']],
   ['a default no more', ["import till, { pay } from './pay.js';"], [FROM('./pay.js', 'noTill', 'pay')]],
   ['a type of another file', ["import type { Row } from './a.js';", "import { type Shop, pay } from './pay.js';"], ["import { Shop, pay } from './pay.js';", 'type Till = Shop;']],
   ['a require by another name that becomes an import', ["const { settle: pay } = require('./pay.js');"], [FROM('./pay.js', 'noTill', 'settle as pay')]],
@@ -218,6 +219,10 @@ for (const [what, was, now] of [
   ['the rows of another table are others of that file', [FROM('./cases.js', 'more'), 'for (const one of more) test(one.name, () => { pay(one.input); });'], [FROM('./cases.js', 'fewer as more'), 'for (const one of more) test(one.name, () => { pay(one.input); });']],
   ['they are all of a file and come from another', ["import more from './cases.js';", 'for (const one of more) test(one.name, () => { pay(one.input); });'], ["import more from './fewer.js';", 'for (const one of more) test(one.name, () => { pay(one.input); });']],
   ['they are all of a file that were one name of it', ["import { more } from './cases.js';", 'for (const one of more) test(one.name, () => { pay(one.input); });'], ["import more from './cases.js';", 'for (const one of more) test(one.name, () => { pay(one.input); });']],
+  ['a condition comes from another file', [FROM('./shop.js', 'noShop'), "test('shops', { skip: noShop }, () => { shop(); });"], [FROM('./till.js', 'noShop'), "test('shops', { skip: noShop }, () => { shop(); });"]],
+  ['a condition behind the steps comes from another file', [FROM('./shop.js', 'noShop'), "test('shops', () => { shop(); }, { skip: noShop });"], [FROM('./till.js', 'noShop'), "test('shops', () => { shop(); }, { skip: noShop });"]],
+  ['what calls a test comes from another file', [FROM('./shop.js', 'it'), "it('shops', () => { shop(); });"], [FROM('./till.js', 'it'), "it('shops', () => { shop(); });"]],
+  ['what a test runs comes from another file', [FROM('./shop.js', 'shop'), "test('shops', shop);"], [FROM('./till.js', 'shop'), "test('shops', shop);"]],
   ['a file of tests is brought in no more', ["import './phone.test.js';"], []],
   ['a file of tests is asked for no more', ["require('./phone.test.js');"], []],
   ['a line beside it goes', [FROM('./pay.js', 'pay'), "suite('phone');"], [FROM('./pay.js', 'noTill', 'pay')]],
