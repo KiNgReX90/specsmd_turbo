@@ -20,6 +20,8 @@ const DIFF = ['diff', '--cached', '--no-renames', '--no-color', '--no-ext-diff',
 const root = tempDir('inferno-reworded-');
 const git = (args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', ...args], { cwd: root, encoding: 'utf8' });
 git(['init', '-q', '-b', 'main']);
+// A commit starts git's own maintenance in the background, which packs the objects a case reads.
+git(['config', 'maintenance.auto', 'false']);
 
 /** The tree holds `files`, a path to its text, and nothing else, all of it staged. */
 function hold(files) {
@@ -278,6 +280,26 @@ const CASES = [
   ['a live test out, a skipped one of the same code left as it was', ["test.skip('sells', pay);", ...FAR, "test('pays', pay);"], ["test.skip('sells', pay);", ...FAR], [], []],
   ['a skipped group renamed that holds a test of the code of a live one that goes', ["describe.skip('phone', () => {", "  test('sells', pay);", '});', ...FAR, "test('pays', pay);"],
     ["describe.skip('mobile', () => {", "  test('sells', pay);", '});', ...FAR], [1], []],
+
+  // A call that goes on over several lines says what the same call says on one.
+  ['a live test muted by an option below its call', ["test('pays', pay);"], ['test(', "  'pays',", "  { skip: 'later' },", '  pay,', ');'], [3], []],
+  ['a skipped test renamed and its options put below its call', [HAND('sells a card')], ['test(', "  'sells a gift card',", "  { skip: 'run by hand' },", '  () => {},', ');'], [], [3]],
+  ...[["  { skip: true },"], ["  { only: true },"], ["  { todo: 'later' },"], ['  {', '    skip: true,', '  },'], ['  {', '    skip:', "      'run by hand, since it needs a till with a drawer',", '  },'], ['  {', "    'skip': true,", '  },'], ['  { env: { TILL: 1 }, skip: true },']].flatMap((options) => [
+    [`a new test with ${options.map((row) => row.trim()).join(' ')} below its call`, [PAYS], [PAYS, 'test(', "  'sells',", ...options, '  () => {},', ');'], [4 + options.findIndex((row) => /skip|only|todo/.test(row) && !/^ {2}\{$/.test(row))], []],
+    [`the same on a group`, [PAYS], [PAYS, 'describe(', "  'phone',", ...options, '  () => {', "    test('sells', () => {});", '  },', ');'], [4 + options.findIndex((row) => /skip|only|todo/.test(row))], []]]),
+  ...[['test', '  .skip('], ['test', '  .only('], ['test', '  .concurrent', '  .skip('], ['test', '  .skipIf(true)('], ['(true', '  ? test.skip', '  : test)('], ['test.concurrent', '  .fails(']].map((callee) =>
+    [`a new test by ${callee.map((row) => row.trim()).join(' ')} over several lines`, [PAYS], [PAYS, ...callee, "  'sells',", '  () => {},', ');'], [2 + callee.findIndex((row) => /skip|only|fails/.test(row))], []]),
+  ['the reason alone reworded on its own line', ['test(', "  'sells a card',", '  {', '    skip: true,', '    timeout: 50,', '  },', '  () => {},', ');'], ['test(', "  'sells a card',", '  {', '    skip: true,', '    timeout: 90,', '  },', '  () => {},', ');'], [], []],
+  ['a skipped test below its call renamed and its reason reworded', ['test(', "  'sells a card',", "  { skip: 'by hand' },", '  ring,', ');'], ['test(', "  'sells a gift card',", "  { skip: 'by hand, at the till' },", '  ring,', ');'], [], [3]],
+  ['a skipped test put over several lines by a formatter', ["test('sells a card', { skip: true, timeout: 50 }, () => { ring(); });"], ['test(', "  'sells a card',", '  {', '    skip: true,', '    timeout: 50,', '  },', '  () => {', '    ring();', '  },', ');'], [], [4]],
+  ['a new test under a condition that says nothing, on a line below its name', ['open();'], ['open();', 'test', "  .skipIf()('pays', pay);"], [3], []],
+  ['a new test under a reason that is filled in, on a line of its own', ['open();'], ['open();', 'test(', "  'pays',", '  { skip: `no ${WHY}` },', '  pay,', ');'], [4], []],
+  ['a live test put under the options of a skipped one', ['test(', "  'sells',", "  { skip: 'by hand' },", '  ring,', ');', "test('pays', pay);"], ['test(', "  'pays',", "  { skip: 'by hand' },", '  pay,', ');'], [3], []],
+  ['a skip switched on below its call', ['test(', "  'pays',", '  { skip: false },', '  () => {},', ');'], ['test(', "  'pays',", '  { skip: true },', '  () => {},', ');'], [3], []],
+  ['options that skip nothing, and a call that is no test', [PAYS], [PAYS, 'test(', "  'sells',", '  { skip: false },', '  () => {},', ');', 'load(', "  'cards',", '  { skip: true },', ');', 'deepEqual(plan, {', '  skip: 2,', '});'], [], []],
+  ['a new test whose only is false, below its call', [PAYS], [PAYS, 'test(', "  'sells',", '  { only: false },', '  () => {},', ');'], [], []],
+  ['a test of the base put into a new group that is guarded below its call', ["testTill('pays');"], ['describe(', "  'desk',", '  { skip: noTill },', '  () => {', "    testTill('pays');", '  },', ');'], [3], []],
+  ["a new test skipped by what a const holds", ["const byHand = { skip: 'run by hand' };", PAYS], ["const byHand = { skip: 'run by hand' };", PAYS, "test('sells', byHand, () => {});"], [3], []],
 
   // The host's own case: a test that is run by hand, its title and its reason reworded.
   ['a skipped test renamed, a live one of a body of its own moved', [HAND('sells a card'), ...FAR, "test('pays', pay);", 'done();'], [HAND('sells a gift card'), ...FAR, 'done();', "test('pays', pay);"], [], [1]],

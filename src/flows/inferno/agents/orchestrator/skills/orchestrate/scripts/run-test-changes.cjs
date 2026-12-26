@@ -11,6 +11,9 @@
  *                       test, and a line that rewords a switch-off of the base, that one with `was`, the
  *                       base's line
  *
+ * A JS or TS test's call may go on over several lines: one that holds its skip and does not say so by itself, an option
+ * on a line of its own or a name behind a line break, is read with that call (`markedLines` in run-test-calls.cjs).
+ *
  * Lines are read in test files, and in every Rust file, whose own test module may hold an `#[ignore]`.
  * A line a fold of the base added (run-fold.cjs) is the base's, and a switch-off a moved file's source
  * already held on the same test is no new one (run-test-moves.cjs).
@@ -34,7 +37,7 @@
  */
 
 const { baseLines } = require('./run-fold.cjs');
-const { NAMED, OFF, WORDS, bareAt, before, bodiesIn, conditionsOf, count, partsOf, readTests, view } = require('./run-test-calls.cjs');
+const { NAMED, OFF, WORDS, bareAt, before, bodiesIn, conditionsOf, count, markedLines, partsOf, readTests, view } = require('./run-test-calls.cjs');
 const { unquoted } = require('./run-test-code.cjs');
 const { SWITCH_OFF_BY_LANGUAGE, bracket, guardsIn, isGuard, isSwitchOff, isTestFile, nextCall, parseAddedLines, switchOffMarkers } = require('./run-test-files.cjs');
 const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs');
@@ -51,8 +54,8 @@ const TEST = /(?<![\w$])(?:it|test|xit|fit|xtest)(?:\.(?:only|skip|fixme|fails?|
 
 /** A call that mutes every other test, by its name or by its options. */
 const ONLY = /^\w+(?:\.\w+)*\.only\b|^f(?:it|describe)\b|\bonly:/;
-/** A file that may hold a skip, a guard or a todo. */
-const MAY_SKIP = /skip|fixme|todo|runIf|\bx(?:it|test|describe|context|suite|specify)\b/;
+/** A file that may hold a skip, a guard, a todo or an only. */
+const MAY_SKIP = /skip|fixme|todo|only|fails|runIf|\bx(?:it|test|describe|context|suite|specify)\b/;
 
 /** The titles a file calls its tests and groups by from offset `from` to `to`. */
 function titlesIn({ raw, text }, from = 0, to = text.length) {
@@ -106,11 +109,26 @@ function guardsAt(file, at) {
   });
 }
 
-/** Adds to `counts` how often `content`, read as the test file `file`, holds each guard, times `sign`. */
-function countGuards(counts, content, file, sign = 1) {
-  const read = view(content);
-  read.lines.forEach((line, at) => {
-    if (isGuard(line, file)) for (const { key } of guardsAt(read, at)) counts.set(key, (counts.get(key) || 0) + sign);
+/** The guards of a call that goes on over several lines, `skips` as markedLines gives them, each as `guardsAt` gives one. */
+function guardsOver(read, skips) {
+  return skips.map(({ mark, to, value, when, call }) => {
+    const { title, name } = named(read, call);
+    const condition = read.raw.slice(...value).replace(/\s+/g, '');
+    return { key: JSON.stringify([title, title === null ? name : '', when, condition]), titles: title === null ? null : [title, ...titlesIn(read, mark, to)] };
+  });
+}
+
+/** The guards that stand on `line` of a test file, by the line alone or by its call, or null where one that is none stands there. */
+function guardsOn({ read, seen, marked }, line, file) {
+  if (isGuard(seen.lines[line - 1], file)) return guardsAt(seen, line - 1);
+  const over = marked.get(line);
+  return over && over.guards !== null && (over.first < line || !isSwitchOff(seen.lines[line - 1], file)) ? guardsOver(read, over.guards) : null;
+}
+
+/** Adds to `counts` how often `text`, one of the test file `file`, holds each guard, times `sign`. */
+function countGuards(counts, text, file, sign = 1) {
+  text.seen.lines.forEach((_, at) => {
+    for (const { key } of guardsOn(text, at + 1, file) || []) counts.set(key, (counts.get(key) || 0) + sign);
   });
   return counts;
 }
@@ -118,20 +136,19 @@ function countGuards(counts, content, file, sign = 1) {
 /**
  * The guards among `off`, the switch-off lines the item added to `file`, whose text is `now`: `guarded`, those on
  * a test the base did not hold, and `held`, those the base held on the same test. `base` holds what the base has of
- * the file, `at` its start and, per fold since, `[tip, held]`, each text '' where there is none.
+ * the file, `at` its start and, per fold since, `[tip, held]`. Each text is one `textOf` gives, of '' where there is none.
  */
 function sortGuards(file, now, off, base) {
-  const guards = off.filter((entry) => isGuard(entry.text, file));
+  const guards = off.filter((entry) => guardsOn(now, entry.line, file) !== null);
   if (guards.length === 0) return { guarded: [], held: [] };
-  const texts = [...base.at, ...base.folds.map(([tip]) => tip)].filter((text) => text !== '');
-  const titles = new Set(texts.flatMap((text) => titlesIn(view(text))));
+  const texts = [...base.at, ...base.folds.map(([tip]) => tip)].filter(({ seen }) => seen.raw !== '');
+  const titles = new Set(texts.flatMap(({ seen }) => titlesIn(seen)));
   const over = countGuards(new Map(), now, file);
   for (const text of base.at) countGuards(over, text, file, -1);
   for (const [tip, held] of base.folds) { countGuards(over, tip, file, -1); countGuards(over, held, file); }
-  const read = view(now);
   const sorted = { guarded: [], held: [] };
   for (const entry of guards) {
-    const muting = guardsAt(read, entry.line - 1).filter((guard) => texts.length > 0 && (guard.titles === null || guard.titles.some((title) => titles.has(title))));
+    const muting = guardsOn(now, entry.line, file).filter((guard) => texts.length > 0 && (guard.titles === null || guard.titles.some((title) => titles.has(title))));
     // Where the file holds more of one than the base did, no line tells which is the item's, so each counts.
     if (!muting.some(({ key }) => over.get(key) > 0)) sorted[muting.length === 0 ? 'guarded' : 'held'].push(entry);
   }
@@ -280,19 +297,31 @@ function addMuted(held, tally, strange) {
 }
 
 /**
- * How the test files `scripts` of the item hold a piece of code, over the base and the item's tree: `at` reads one of
- * them in a state, `tally` gives how often both hold a piece, each as `count` does, and `strange` how often it went from
- * one condition to another. The base is what `from` holds and what each fold in `ranges` brought in since. `status` tells
- * how the item changed each file.
+ * How the test files `scripts` of the item hold a piece of code, over the base and the item's tree: `blob` and `at` give
+ * one of them in a state, as text and as code, `textOf` reads a text both ways, `tally` gives how often the base and the
+ * item's tree hold a piece, each as `count` does, and `strange` how often it went from one condition to another.
+ *
+ * The base is what `from` holds and what each fold in `ranges` brought in since. `status` tells how the item changed each
+ * file.
  */
 function codeOver(git, from, ranges, scripts, status) {
-  const reads = new Map();
-  /** The file `path` as `state` of the base has it, or the item's tree for the state '', read as code. */
-  const at = (state, path) => {
-    const key = `${state}:${path}`;
-    if (!reads.has(key)) reads.set(key, readTests(state === '' && (status.get(path) || 'D') === 'D' ? '' : blobAt(git, state === '' ? ':0' : state, path)));
-    return reads.get(key);
+  const texts = new Map();
+  /** `content` read line by line, `seen`, and for a JS or TS test file as code, `read`, with the lines a test is switched off on, `marked`. */
+  const textOf = (content) => {
+    if (!texts.has(content)) {
+      const read = readTests(content);
+      texts.set(content, { seen: view(content), read, marked: markedLines(read) });
+    }
+    return texts.get(content);
   };
+  const blobs = new Map();
+  /** The text of `path` as `state` of the base has it, or as the item's tree has it for the state ''. */
+  const blob = (state, path) => {
+    const key = `${state}:${path}`;
+    if (!blobs.has(key)) blobs.set(key, state === '' && (status.get(path) || 'D') === 'D' ? '' : blobAt(git, state === '' ? ':0' : state, path));
+    return blobs.get(key);
+  };
+  const at = (state, path) => textOf(blob(state, path)).read;
   const tallies = new Map();
   const tally = (code) => {
     const over = (state) => scripts.map((path) => count(at(state, path), code)).reduce((all, one) => all.map((times, index) => times + one[index]), [0, 0, 0, 0]);
@@ -310,7 +339,7 @@ function codeOver(git, from, ranges, scripts, status) {
     const [more, fewer] = [1, -1].map((sign) => sum([...under.values()].map((times) => Math.max(0, sign * times))));
     return Math.min(more, fewer);
   };
-  return { at, tally, strange };
+  return { at, blob, textOf, tally, strange };
 }
 
 /**
@@ -327,24 +356,24 @@ function testsChanged(git, diff, from, files, ranges) {
   const fields = git([...diff, '--name-status', '-z', from, '--', ...read.map(literal)]).split('\0').filter(Boolean);
   for (let i = 0; i + 1 < fields.length; i += 2) status.set(fields[i + 1], fields[i][0]);
   const scripts = [...new Set([...status.keys(), ...sources.values()])].filter((file) => switchOffMarkers(file).includes(SWITCH_OFF_BY_LANGUAGE.js[0]));
-  const { at, tally, strange } = codeOver(git, from, ranges, scripts, status);
+  const { at, blob, textOf, tally, strange } = codeOver(git, from, ranges, scripts, status);
   const held = [];
   for (const file of read) {
     const letter = status.get(file);
     if (isTestFile(file) && (letter === 'M' || letter === 'T')) changed.modified.push(file);
     if (isTestFile(file) && letter === 'D') changed.deleted.push(file);
     if (!letter || letter === 'D') continue;
-    const added = parseAddedLines(git([...diff, '-U0', from, '--', literal(file)])).filter((entry) => isSwitchOff(entry.text, file));
+    const script = scripts.includes(file);
+    const marked = script && MAY_SKIP.test(blob('', file)) ? textOf(blob('', file)).marked : new Map();
+    const added = parseAddedLines(git([...diff, '-U0', from, '--', literal(file)])).filter((entry) => isSwitchOff(entry.text, file) || marked.has(entry.line));
     const base = added.length > 0 && ranges.length > 0 ? baseLines(git, ranges, file) : new Set();
     const off = moved(file, added.filter((entry) => !base.has(entry.line)));
-    const script = scripts.includes(file);
-    const now = off.length > 0 || script ? git(['cat-file', 'blob', `:0:${file}`]) : '';
-    if (off.length === 0 && !(script && MAY_SKIP.test(now))) continue;
+    if (off.length === 0 && !(script && MAY_SKIP.test(blob('', file)))) continue;
     const paths = [file, sources.get(file)].filter(Boolean);
-    const { guarded, held: same } = sortGuards(file, now, off, {
-      at: paths.map((path) => blobAt(git, from, path)),
-      folds: ranges.flatMap((range) => paths.map((path) => [blobAt(git, range.tip, path), blobAt(git, range.held, path)])),
-    });
+    const { guarded, held: same } = script ? sortGuards(file, textOf(blob('', file)), off, {
+      at: paths.map((path) => textOf(blob(from, path))),
+      folds: ranges.flatMap((range) => paths.map((path) => [textOf(blob(range.tip, path)), textOf(blob(range.held, path))])),
+    }) : { guarded: [], held: [] };
     const words = script && off.length > 0 ? reworded(git, diff, from, file, at('', file), ranges, scripts, at) : new Map();
     const red = new Set(off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line)).map(({ line }) => line));
     held.push({ file, now: script ? at('', file) : null, off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red });

@@ -114,26 +114,29 @@ function callsIn(read) {
 }
 
 /**
- * What the options object at `open` says of its test: `state`, `mark`, where it says so, `value`, what it says there, and
- * `keyed`, whether it names a skip. The last word holds, and what is spread behind it may take it back.
+ * What the options object at `open` says of its test: `state`, `mark`, where it says so, `value`, what it says there,
+ * `keyed`, whether it names a skip, and `only`, where it mutes every other test. The last word holds, and what is spread
+ * behind it may take it back.
  */
 function optionOf(read, open) {
   const { raw, text } = read;
-  let [state, mark, keyed, value] = [RUNS, open, false, null];
+  let [state, mark, keyed, value, only] = [RUNS, open, false, null, null];
   for (const part of partsOf(read, open)) {
     const [, name, said] = /^['"]?(\w+)['"]?\s*(?::\s*([^]*))?$/.exec(raw.slice(...part)) || [];
     if (/^\.\.\./.test(text.slice(...part))) state = state === OFF ? MAY_RUN : state;
-    if (name !== 'skip' && (name !== 'todo' || state > TODO)) continue;
     const at = [said === undefined ? part[0] : part[1] - said.length, part[1]];
     const on = said === undefined ? null : literally(read, at);
+    if (name === 'only' && on !== false) [only] = part;
+    if (name !== 'skip' && (name !== 'todo' || state > TODO)) continue;
     [state, mark, keyed, value] = [on === false ? RUNS : name === 'todo' ? TODO : on === true ? OFF : MAY_RUN, part[0], true, at];
   }
-  return { state, mark, keyed, value };
+  return { state, mark, keyed, value, only };
 }
 
 /**
- * The skips the objects of a file hold, each as { from, to, state, mark, value, when }: what it stands over, how, where it
- * stands, its condition, and that it skips where that holds.
+ * The skips the objects of a file hold, each as { from, to, state, mark, value, when, call }: what it stands over, how,
+ * where it stands, its condition, that it skips where that holds, and, for one of a test by its own name, where the call
+ * opens that holds its title. An `only` skips no test of its own, so its `state` is RUNS.
  *
  * An option stands over its call, over its row of a table, or over its own object where that is the row, and one a const
  * holds over each of those the name of that const stands in.
@@ -142,7 +145,8 @@ function optionSkips(read, reach) {
   const { text, close, inside, calls } = read;
   const found = [];
   const over = (open, state, mark, value) => {
-    if (calls.has(open)) found.push({ from: calls.get(open).start, to: reach(open), state, mark, value, when: 'skips' });
+    const call = calls.get(open);
+    if (call) found.push({ from: call.start, to: reach(open), state, mark, value, when: 'skips', call: call.names.some((name) => NAMED.test(name)) ? open : undefined });
     // A row holds its options beside its title and its body, a table of objects holds a test in each.
     else if (text[open] === '[' && partsOf(read, open).some(([from]) => text[from] !== '{')) found.push({ from: open, to: close.get(open), state, mark, value, when: 'skips' });
     else return false;
@@ -150,7 +154,8 @@ function optionSkips(read, reach) {
   };
   for (const [open, end] of close) {
     if (text[open] !== '{') continue;
-    const { state, mark, value } = optionOf(read, open);
+    const { state, mark, value, only } = optionOf(read, open);
+    if (only !== null && calls.has(inside[open])) over(inside[open], RUNS, only, null);
     if (state === RUNS) continue;
     const name = CONST.exec(text.slice(Math.max(0, open - 200), open));
     if (!name) {
@@ -225,17 +230,24 @@ function skipsOf(read) {
   };
   const found = [...optionSkips(read, reach), ...bodySkips(read)];
   const inBody = new Set(found.map(({ cut, mark }) => (cut ? mark : -1)));
-  const add = (from, open, state, word, value = null, when = 'skips') => {
-    found.push({ from, to: reach(open), state, mark: from + Math.max(0, text.slice(from, open).search(word)), value, when });
+  const last = (open) => {
+    let at = open;
+    while (next.has(close.get(at))) at = next.get(close.get(at)).open;
+    return at;
+  };
+  const add = (from, open, state, word, { value = null, when = 'skips', own = true } = {}) => {
+    found.push({ from, to: reach(open), state, mark: from + Math.max(0, text.slice(from, open).search(word)), value, when, call: own ? last(open) : undefined });
   };
   for (const { start, open, names: [name, ...how], parts } of calls.values()) {
-    const last = how[how.length - 1];
-    if (inBody.has(start) || !([name, ...how].some((word) => NAMED.test(word)) || (parts.length > 1 && WORDS.test(text.slice(...parts[0]))))) continue;
-    if (last === 'skipIf' || last === 'runIf') {
+    const end = how[how.length - 1];
+    const own = [name, ...how].some((word) => NAMED.test(word));
+    if (inBody.has(start) || !(own || (parts.length > 1 && WORDS.test(text.slice(...parts[0]))))) continue;
+    if (end === 'skipIf' || end === 'runIf') {
       const on = parts.length > 0 ? literally(read, parts[0]) : null;
-      if (on !== (last === 'runIf')) add(start, open, on === null ? MAY_RUN : OFF, /\b(?:skipIf|runIf)\s*$/, parts[0] || null, last === 'skipIf' ? 'skips' : 'runs');
-    } else if (CROSSED.test(name) || how.some((word) => word === 'skip' || word === 'fixme')) add(start, open, OFF, /\b(?:skip|fixme)\b/);
-    else if (how.includes('todo')) add(start, open, TODO, /\btodo\b/);
+      if (on !== (end === 'runIf')) add(start, open, on === null ? MAY_RUN : OFF, /\b(?:skipIf|runIf)\s*$/, { value: parts[0] || null, when: end === 'skipIf' ? 'skips' : 'runs', own });
+    } else if (CROSSED.test(name) || how.some((word) => word === 'skip' || word === 'fixme')) add(start, open, OFF, /\b(?:skip|fixme)\b/, { own });
+    else if (how.includes('todo')) add(start, open, TODO, /\btodo\b/, { own });
+    if (own && how.some((word) => word === 'only' || word === 'fails')) add(start, open, RUNS, /\b(?:only|fails)\b/);
   }
   for (const match of text.matchAll(CONDITIONAL)) {
     const end = match.index + match[0].length - 1;
@@ -243,7 +255,7 @@ function skipsOf(read) {
     if (!next.has(end) || !(yes || no)) continue;
     const from = opens.get(end) ?? match.index;
     const on = yes && no ? true : literally(read, [from + 1, match.index]);
-    if (on === null || (on ? yes : no)) add(from, next.get(end).open, on === null ? MAY_RUN : OFF, /\.\s*(?:skip|fixme)\b/, [from + 1, match.index], yes ? 'skips' : 'runs');
+    if (on === null || (on ? yes : no)) add(from, next.get(end).open, on === null ? MAY_RUN : OFF, /\.\s*(?:skip|fixme)\b/, { value: [from + 1, match.index], when: yes ? 'skips' : 'runs' });
   }
   // A table written as a template: test.skip.each`...`('title', body).
   for (const match of text.matchAll(/\.\s*(?:skip|fixme)\b(?:\s*\.\s*\w+)*\s*`[^`]*`/g)) {
@@ -300,6 +312,25 @@ function bodyOf({ text, close }, [from, to]) {
     at = at < to ? at + 2 + text.slice(at + 2).search(/\S/) : from;
   }
   return at < from || at >= to ? [from, to] : [at, to];
+}
+
+/**
+ * The lines of a file on which a test by its own name is switched off, also where no line says so by itself, since its
+ * call goes on over several: each with `first`, the line that call begins on, and `guards`, its skips when all that stands
+ * there is computed, else null.
+ */
+function markedLines({ text, skips, lineOf }) {
+  const found = new Map();
+  for (const skip of skips) {
+    const line = lineOf(skip.mark);
+    const held = found.get(line) || { first: line, guards: [], own: false };
+    if (skip.call !== undefined) [held.first, held.own] = [Math.min(held.first, lineOf(skip.from)), true];
+    // A literal that something behind it may take back is no guard, nor is a template that is filled in.
+    const guards = skip.state === MAY_RUN && skip.call !== undefined && skip.value !== null && !PLAIN.test(text.slice(...skip.value));
+    held.guards = held.guards !== null && guards ? [...held.guards, skip] : null;
+    found.set(line, held);
+  }
+  return new Map([...found].filter(([, { own }]) => own));
 }
 
 /** The code of `[from, to]` of a file, bare of what a formatter changes. */
@@ -366,4 +397,4 @@ function conditionsOf(read, code) {
     .map(({ value, when }) => `${when} ${value === null ? '' : read.raw.slice(...value).replace(/\s+/g, '')}`).sort().join('; '));
 }
 
-module.exports = { NAMED, OFF, WORDS, bareAt, before, bodiesIn, conditionsOf, count, partsOf, readTests, view };
+module.exports = { NAMED, OFF, WORDS, bareAt, before, bodiesIn, conditionsOf, count, markedLines, partsOf, readTests, view };
