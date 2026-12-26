@@ -1,19 +1,22 @@
 # INFERNO: what to build next
 
-Eight rows are open, 0ev to 0fc. 0ei to 0eu are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 130b5b65:inferno-build-next.md`.
+Nine rows are open, 0ev to 0fd. 0ei to 0eu are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 130b5b65:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0fd.
+A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0fe.
 
 The list as it stood before it was emptied is in history: `git show 5af9a2a1:inferno-build-next.md`. It names the commit of every built row, what a host sees after the install (sections 1i to 1k), the candidates that were seen and not built (section 2), what is measured on the first host (section 4) and what was put off, with the reason (section 5).
 
 ## BUILD NOW: the rows from 0ev on
 
-Seven of the eight were met by sessions of the first host on 2026-12-26, on version `12ef5060`, and each was read again at `fc6d91b7`: none is cured there. 0fc is older. **0ev comes first:** it is the only one that stops a landing with no way round. 0fb stands on the diff of 0ey. The others touch different files, so they can be built side by side. 0ev to 0ez and 0fc hold a diff that was tried, 0fa and 0fb were only read.
+**No host installs `fc6d91b7` before 0fd is built:** it lets a running test be muted where `12ef5060` stops it. A cold review found it, and no host has met it.
+
+0ev to 0fb were met by sessions of the first host on 2026-12-26, on version `12ef5060`, and each was read again at `fc6d91b7`: none is cured there. 0fc is older. **0fd and 0ev come first:** the one holds back every install, and the other is the only one that stops a landing with no way round. 0fb stands on the diff of 0ey. The others touch different files, so they can be built side by side. 0fd, 0ev to 0ez and 0fc hold a diff that was tried, 0fa and 0fb were only read.
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
+| 0fd | A const by `skipIf` that the file hands on, or gives in a second group, is a switch-off on its own line, where now it mutes a running test and nothing stops it | `inferno-handed-on-const-mutes-a-running-test-handoff.md` | None yet. The whole version waits for it. | Cold review of `12ef5060..fc6d91b7`, 2026-12-26 |
 | 0ev | A skip that the base itself holds on a test is no switch-off when an item puts that test back after a sibling took it out, where now it is void after a fold and the item has no clean record and no landing | `inferno-skip-the-base-holds-reads-as-switched-off-handoff.md` | Not counted. One finished item of an intent with 37 waits for it since 2026-12-26 and cannot land, and there is no way round. | real-app-tests, mail 132, 2026-12-26T09:37Z; replayed on its commits |
 | 0ew | A caught Rust mutant is caught, also when cargo's own error line lands inside the test summary, where now it is recorded without a verdict and has to be proposed again | `inferno-caught-rust-mutant-reads-no-verdict-handoff.md` | Not counted. One mutant is left to the intent review to propose again. | 1 of 435 failed cargo logs on Delta, 0 of 70 on Omega, 2026-12-26T10:12Z |
 | 0ex | The case gate reads the base from the config when a host's script names none, where now it refuses every landing that answered its cases | `inferno-case-gate-without-a-base-refuses-an-answered-landing-handoff.md` | Not counted. One landing window stopped on 23 answered cases, and the host built a change of its own. | The window of 2026-12-26, `fca3dcbb6` on the host |
@@ -34,7 +37,7 @@ They have no handoff yet, so they are not to be built.
 
 ## Found by a cold review of `12ef5060..fc6d91b7`, not met by a host
 
-Read on 2026-12-26, each run twice on both versions. The first three let through what `12ef5060` stops, in shapes no host has. They have no handoff, so they are not to be built until a host meets one.
+Row 0fd came out of this review too. The rest was read on 2026-12-26, each run twice on both versions. The first three let through what `12ef5060` stops, in shapes no host has. They have no handoff, so they are not to be built until a host meets one.
 
 - `run-test-changes.cjs`, the rewording of a skipped test: it takes the title or the body of a live test that goes, spelled so that the reader does not see they are one, such as an escaped letter, a title joined with `+`, a body that stood in a helper const, or a live test in a `.svelte` or `.vue` file. It is listed as `already off` with both lines, and stops nothing.
 - `run-test-changes.cjs:126-160`: `fit(` or `cond && t.skip()` on the line on which a guarded call that began above ends is a `guard`.
