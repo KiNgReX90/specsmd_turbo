@@ -46,7 +46,7 @@ const { baseStart, fetchBase, ledgerOnBases, onBase, onTheirBases, recordedBase,
 const { baseRefs } = require('./run-intent-fold.cjs');
 const { intentOf, worktreeEntries } = require('./run-worktrees.cjs');
 const { answerFold, beforeFold } = require('./run-ship-runs.cjs');
-const { OPEN_ALREADY, forgetUnwritten, heldIndex, holdsNothing, mergeAside, openMerge } = require('./run-dirt.cjs');
+const { MET, forgetUnwritten, heldIndex, mergeAside, mergeState, openMerge } = require('./run-dirt.cjs');
 const { intermittentHeld } = require('./run-lanes.cjs');
 const { shipExceptions } = require('./run-lanes-intermittent.cjs');
 const { shipReruns } = require('./run-gate-rerun.cjs');
@@ -98,8 +98,8 @@ function foldInto(tree, ref) {
   const run = spawnSync('git', ['merge', '--no-edit', ref], { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (run.status === 0) return null;
   const conflicts = lib.gitLines(tree, ['diff', '--name-only', '--diff-filter=U'], { tolerate: true });
-  if (conflicts.length === 0) forgetUnwritten(tree, open);
-  const notes = [open.merge && holdsNothing(tree) ? OPEN_ALREADY : '', heldIndex(tree)].filter(Boolean);
+  const { aside } = conflicts.length === 0 ? forgetUnwritten(tree, open) : {};
+  const notes = conflicts.length === 0 ? [MET[mergeState(tree)], heldIndex(tree), aside].filter(Boolean) : [];
   return { ref, conflicts, notes, said: (run.stderr || run.stdout || String(run.error || '')).trim().split('\n') };
 }
 

@@ -19,7 +19,7 @@ const slot = require('./run-slot.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { lanesSince, startLanesOnly, startOneLane } = require('./run-lanes-only.cjs');
 const supersede = require('./run-supersede.cjs');
-const { foldBlockers, forgetUnwritten, heldIndex, holdsNothing, openMerge, refuseDirt, scopeOf } = require('./run-dirt.cjs');
+const { foldBlockers, forgetUnwritten, heldIndex, mergeState, openMerge, refuseDirt, scopeOf } = require('./run-dirt.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { withMarks } = require('./run-gate-marks.cjs');
 const { nameDirt } = require('./state-halt-notes.cjs');
@@ -99,10 +99,11 @@ function foldBase(tree, base, { beside = false } = {}) {
     if (lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) === null) {
       const conflicts = lib.gitLines(tree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=U'], { tolerate: true });
       if (conflicts.length === 0) {
-        const aside = forgetUnwritten(tree, open);
+        const { forgot, aside } = forgetUnwritten(tree, open);
         // Before the uncommitted files: committing those would close a merge that holds nothing.
-        if (holdsNothing(tree)) refuseOpenFold(tree, 'run the step again', 'git folds nothing over it');
-        refuseDirt(foldBlockers(tree, ref), `refusing to fold ${ref} into ${branch} over uncommitted files git will not merge across (one its commits change, or a staged one)`,
+        if (['empty', 'ending'].includes(mergeState(tree))) refuseOpenFold(tree, 'run the step again', 'git folds nothing over it');
+        // A merge just forgotten failed on the index, whatever file a sibling staged meanwhile.
+        if (!forgot) refuseDirt(foldBlockers(tree, ref), `refusing to fold ${ref} into ${branch} over uncommitted files git will not merge across (one its commits change, or a staged one)`,
           'Commit or discard them, or wait until the work that writes them is committed, then run the step again.');
         // Over a held index the merge by hand would leave open what was just forgotten.
         throw new RunError(`merging ${ref} into ${branch} failed with no conflicted file; ` +
