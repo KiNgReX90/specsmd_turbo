@@ -37,18 +37,22 @@
  */
 
 const { baseLines } = require('./run-fold.cjs');
-const { NAMED, OFF, WORDS, bareAt, before, bodiesIn, conditionsOf, count, markedLines, partsOf, readTests, view } = require('./run-test-calls.cjs');
+const { bodiesIn, conditionsOf, count } = require('./run-test-bodies.cjs');
+const { OFF, bareAt, markedLines, readTests, view } = require('./run-test-calls.cjs');
 const { unquoted } = require('./run-test-code.cjs');
-const { SWITCH_OFF_BY_LANGUAGE, bracket, guardsIn, isGuard, isSwitchOff, isTestFile, nextCall, parseAddedLines, switchOffMarkers } = require('./run-test-files.cjs');
+const { bracket, guardsIn, isGuard, isScript, isSwitchOff, isTestFile, nextCall, parseAddedLines } = require('./run-test-files.cjs');
 const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs');
+const { NAMED, WORDS, before, partsOf } = require('./run-test-rows.cjs');
 
+/** What a file that is read by its lines alone holds as code, in the shape `textOf` gives (codeOver). */
+const NO_CODE = { marked: new Map(), read: { makers: new Set() } };
 const literal = (file) => `:(literal)${file}`;
 const depth = (text) => /^\s*/.exec(text)[0].length;
 
 /** How many lines a guard's condition and the title after it may take. */
 const REACH = 40;
-/** Any call that may name a test or a group, up to the literal it opens with: wide, since a title it misses would pass a mute. */
-const TITLED = /(?:\b[xf]?(?:it|test|describe|context|suite)\w*(?:\.\w+)*|[)`])\s*\(\s*(?=(['"`]))/g;
+/** Any call that may name a test or a group, up to the literal it opens with: wide, since a title it misses would pass a mute. `test.step(` names none. */
+const TITLED = /(?:\b[xf]?(?:it|test|describe|context|suite)\w*(?:\.(?!step\b)\w+)*|[)`])\s*\(\s*(?=(['"`]))/g;
 /** A call of a test, by its name or by a conditional callee. */
 const TEST = /(?<![\w$])(?:it|test|xit|fit|xtest)(?:\.(?:only|skip|fixme|fails?|concurrent|sequential|serial|todo))*(\.(?:each|for|skipIf|runIf))?\s*\(|\?\s*(?:it|test)(?:\.\w+)*\s*:\s*(?:it|test)(?:\.\w+)*\s*\)\s*\(/g;
 
@@ -100,7 +104,8 @@ function around(file, at, before) {
 function guardsAt(file, at) {
   const { lines, starts, raw, text } = file;
   const start = starts[at];
-  const after = lines.findIndex((line, i) => i > at && /\S/.test(line) && depth(line) <= depth(lines[at]));
+  let after = at + 1;
+  while (after < lines.length && !(/\S/.test(lines[after]) && depth(lines[after]) <= depth(lines[at]))) after += 1;
   return guardsIn(text.slice(start, starts[at + REACH])).filter((guard) => guard.cut[0] < lines[at].length).map(({ cut, value, when, call }) => {
     const { title, name } = call === null ? around(file, at, cut[0]) : named(file, call < 0 ? call : start + call);
     const block = call === null ? [] : titlesIn(file, start + cut[0], starts[after]);
@@ -283,7 +288,7 @@ function addMuted(held, tally, strange) {
     if (less <= 0) continue;
     const came = turned > 0 || fewer.some((times, index) => times > 0 && sum(is.slice(index + 1)) > sum(was.slice(index + 1)));
     const found = places.map(({ now, added, red, open }) => {
-      const over = now.skips.filter(({ from, to, state }) => state !== 0 && from <= open && open <= to);
+      const over = now.skipsOver(open).filter(({ state }) => state !== 0);
       const marks = over.map(({ mark }) => now.lineOf(mark));
       const start = now.calls.has(open) ? now.calls.get(open).start : open;
       const own = over.find(({ from }) => from === start);
@@ -306,7 +311,7 @@ function addMuted(held, tally, strange) {
  */
 function codeOver(git, from, ranges, scripts, status) {
   const texts = new Map();
-  /** `content` read line by line, `seen`, and for a JS or TS test file as code, `read`, with the lines a test is switched off on, `marked`. */
+  /** `content` read line by line, `seen`, and as code, `read`, with the lines a test is switched off on, `marked`. */
   const textOf = (content) => {
     if (!texts.has(content)) {
       const read = readTests(content);
@@ -353,9 +358,13 @@ function testsChanged(git, diff, from, files, ranges) {
   const sources = moveSources(git, from, files);
   const moved = movedSwitchOffs(git, from, sources, ranges);
   const status = new Map();
+  // A file that is what it was at `from` though a fold changed it: the item undid that, and no line of the diff says so.
+  for (const { held: old, tip } of ranges) {
+    for (const file of git(['diff', '--name-only', '--no-renames', '-z', old, tip, '--', ...read.map(literal)]).split('\0').filter(Boolean)) status.set(file, '=');
+  }
   const fields = git([...diff, '--name-status', '-z', from, '--', ...read.map(literal)]).split('\0').filter(Boolean);
   for (let i = 0; i + 1 < fields.length; i += 2) status.set(fields[i + 1], fields[i][0]);
-  const scripts = [...new Set([...status.keys(), ...sources.values()])].filter((file) => switchOffMarkers(file).includes(SWITCH_OFF_BY_LANGUAGE.js[0]));
+  const scripts = [...new Set([...status.keys(), ...sources.values()])].filter(isScript);
   const { at, blob, textOf, tally, strange } = codeOver(git, from, ranges, scripts, status);
   const held = [];
   for (const file of read) {
@@ -363,22 +372,23 @@ function testsChanged(git, diff, from, files, ranges) {
     if (isTestFile(file) && (letter === 'M' || letter === 'T')) changed.modified.push(file);
     if (isTestFile(file) && letter === 'D') changed.deleted.push(file);
     if (!letter || letter === 'D') continue;
-    const script = scripts.includes(file);
-    const marked = script && MAY_SKIP.test(blob('', file)) ? textOf(blob('', file)).marked : new Map();
-    const added = parseAddedLines(git([...diff, '-U0', from, '--', literal(file)])).filter((entry) => isSwitchOff(entry.text, file) || marked.has(entry.line));
+    // Any other file is read by its lines, and as code only for a line that switches a test off.
+    const script = isScript(file);
+    const { marked, read: { makers } } = script && MAY_SKIP.test(blob('', file)) ? textOf(blob('', file)) : NO_CODE;
+    const added = parseAddedLines(git([...diff, '-U0', from, '--', literal(file)])).filter(({ line, text }) => !makers.has(line) && (isSwitchOff(text, file) || marked.has(line)));
     const base = added.length > 0 && ranges.length > 0 ? baseLines(git, ranges, file) : new Set();
     const off = moved(file, added.filter((entry) => !base.has(entry.line)));
     if (off.length === 0 && !(script && MAY_SKIP.test(blob('', file)))) continue;
     const paths = [file, sources.get(file)].filter(Boolean);
-    const { guarded, held: same } = script ? sortGuards(file, textOf(blob('', file)), off, {
+    const { guarded, held: same } = sortGuards(file, textOf(blob('', file)), off, {
       at: paths.map((path) => textOf(blob(from, path))),
       folds: ranges.flatMap((range) => paths.map((path) => [textOf(blob(range.tip, path)), textOf(blob(range.held, path))])),
-    }) : { guarded: [], held: [] };
-    const words = script && off.length > 0 ? reworded(git, diff, from, file, at('', file), ranges, scripts, at) : new Map();
+    });
+    const words = off.length > 0 ? reworded(git, diff, from, file, at('', file), ranges, [...new Set([...scripts, file])], at) : new Map();
     const red = new Set(off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line)).map(({ line }) => line));
-    held.push({ file, now: script ? at('', file) : null, off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red });
+    held.push({ file, now: at('', file), off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red });
   }
-  addMuted(held.filter(({ now }) => now !== null), tally, strange);
+  addMuted(held, tally, strange);
   for (const { file, off, words, red } of held) {
     const rows = red.size > 0 ? git(['cat-file', 'blob', `:0:${file}`]).split(/\r?\n/) : [];
     for (const line of [...red].sort((a, b) => a - b)) changed.switched_off.push({ file, line, text: rows[line - 1].trim() });

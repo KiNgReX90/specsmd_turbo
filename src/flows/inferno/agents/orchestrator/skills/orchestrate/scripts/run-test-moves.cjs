@@ -25,7 +25,7 @@
  */
 
 const { markedLines, readTests } = require('./run-test-calls.cjs');
-const { isSwitchOff } = require('./run-test-files.cjs');
+const { isScript, isSwitchOff } = require('./run-test-files.cjs');
 
 // Every rename from `from` to the item's tree, never a copy, at git's default similarity and its default limit for a diff.
 const MOVES = ['diff', '--cached', '--name-status', '-z', '--find-renames', '-l1000', '--diff-filter=R'];
@@ -34,9 +34,9 @@ const COMMENT = /^\s*(?:\/\/|\/\*|#)/;
 const literal = (file) => `:(literal)${file}`;
 const depth = (text) => /^\s*/.exec(text)[0].length;
 
-/** The first line of each call in `content` that switches a test off, by the line that says so, both 1-based. */
-function callLines(content) {
-  return new Map([...markedLines(readTests(content))].map(([line, { first }]) => [line, first]));
+/** The first line of each call in `content` that switches a test off, by the line that says so, both 1-based: none for a `file` that is not read as code. */
+function callLines(content, file) {
+  return isScript(file) ? new Map([...markedLines(readTests(content))].map(([line, { first }]) => [line, first])) : new Map();
 }
 
 /** What names the test the switch-off at `lines[at]` mutes, as one string: that line, or its call up to there from the line `first`, 1-based. */
@@ -59,7 +59,7 @@ function testOf(lines, at, first = at + 1) {
 /** How many times `content`, read as the test file `file`, switches each of its tests off. */
 function switchOffCounts(content, file) {
   const lines = content.split('\n');
-  const calls = callLines(content);
+  const calls = callLines(content, file);
   const counts = new Map();
   lines.forEach((text, at) => {
     if (!isSwitchOff(text, file) && !calls.has(at + 1)) return;
@@ -70,9 +70,9 @@ function switchOffCounts(content, file) {
 }
 
 /** The entries of `off`, switch-off lines of `content` as { line, text }, that the counts in `carried` leave new. Spends `carried`. */
-function uncarried(off, content, carried) {
+function uncarried(off, content, carried, file) {
   const lines = content.split('\n');
-  const calls = callLines(content);
+  const calls = callLines(content, file);
   return off.filter((entry) => {
     const name = testOf(lines, entry.line - 1, calls.get(entry.line));
     carried.set(name, (carried.get(name) || 0) - 1);
@@ -118,7 +118,7 @@ function movedSwitchOffs(git, from, sources, ranges) {
       add(carried, switchOffCounts(blobAt(git, tip, source), file));
       add(carried, switchOffCounts(blobAt(git, held, source), file), -1);
     }
-    return uncarried(off, git(['cat-file', 'blob', `:0:${file}`]), carried);
+    return uncarried(off, git(['cat-file', 'blob', `:0:${file}`]), carried, file);
   };
 }
 

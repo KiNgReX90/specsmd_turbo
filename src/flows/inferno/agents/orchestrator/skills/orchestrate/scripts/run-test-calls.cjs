@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * A JS or TS test file read as code (run-test-changes.cjs): its calls, which of its code stands under a skip, and
- * how often it holds a piece of code there and elsewhere.
+ * A JS or TS test file read as code (run-test-changes.cjs): its calls, those that run a test (run-test-rows.cjs), and
+ * which of its code stands under a skip. How often it holds a piece of code there and elsewhere: run-test-bodies.cjs.
  *
  * A test is its code, and its title a name for it. So what a file runs is told by the code of its functions, however
  * the call around them is spelled: a wrapper of the host's own, a row of a table or a loop holds it as `test` does.
@@ -14,16 +14,19 @@
  *   OFF      a skip that is a literal
  *
  * A skip stands over the whole call of its test or group: `test.skip(`, `xit(`, a `skip` option, also one a const of
- * the file or a row of a table holds, `skipIf(`, a conditional callee, and `t.skip()` in the body.
+ * the file or a row of a table holds, `skipIf(`, a conditional callee, a const that holds one of those, and `t.skip()` in
+ * the body. A `skip` handed to any other call is a word of the host's own.
  *
- * Code is compared bare of spaces, comments, semicolons, the kind of its quotes and its last commas, so a formatter
- * changes nothing. A text that does not read as code to its end (run-test-code.cjs) is read line by line, with `whole` false.
+ * Code is compared bare of spaces, comments, semicolons, the kind of its quotes, its last commas and the brackets around
+ * the one name an arrow takes, so a formatter changes nothing. A text that does not read as code to its end
+ * (run-test-code.cjs) is read line by line, with `whole` false.
  *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
 const { codeOf } = require('./run-test-code.cjs');
 const { blanked } = require('./run-test-files.cjs');
+const { NAMED, PLAIN, WORDS, before, partsOf, rowsRun, testsIn } = require('./run-test-rows.cjs');
 
 const RUNS = 0;
 const TODO = 1;
@@ -33,18 +36,16 @@ const OFF = 3;
 /** A call by a name and its chain, or on what another call, a table or a bracket gave, up to its bracket. */
 const CALL = /(?:(?<![\w$])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[\w$]+)*(?:<[^()]*>)?|[)\]`])\s*(?:\?\.\s*)?\(/g;
 const KEYWORD = /^(?:if|for|while|switch|catch|function|return|await|typeof|with|super|import)\b/;
-/** A name a test or a group is called by, and one that skips it. */
-const NAMED = /^[xf]?(?:it|test|describe|context|suite|specify)$/;
+/** A name that skips the test it calls. */
 const CROSSED = /^x(?:it|test|describe|context|suite|specify)$/;
-const WORDS = /^\s*(['"`])\s*\1\s*$/;
-const PLAIN = /^\s*(?:(['"`])\s*\1|-?\d[\w.]*|true|false|null|undefined)?\s*$/;
 const FALSY = /^\s*(?:false|0|null|undefined|''|""|``)\s*$/;
-const FUNCTION = /=>|\bfunction\b/;
 const CONDITIONAL = /\?\s*([\w$]+(?:\s*\.\s*\w+)*)\s*:\s*([\w$]+(?:\s*\.\s*\w+)*)\s*\)/g;
-const SKIPS = /\.\s*(?:skip|fixme)$/;
+const SKIPS = /\.\s*(?:skip|fixme)$|^x(?:it|test|describe|context|suite|specify)$/;
 const COMPARED = /[!<>]|==|&&|\|\|/;
-/** The const an object is given to, up to that object. */
+/** The const a value is given to, up to that value. */
 const CONST = /(?:const|let|var)\s+([\w$]+)\s*(?::[^=]*)?=\s*$/;
+/** A const that holds a test, by its name or by one of two on a condition: its name, that condition, and the one or both. */
+const GIVEN = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]*)?=\s*(?:((?:(?!\b(?:const|let|var)\b)[^;])*?)\?(?![.?])\s*([\w$]+(?:\s*\.\s*\w+)*)\s*:)?\s*([\w$]+(?:\s*\.\s*\w+)*)[^\S\n]*(?=[;\n]|$)/g;
 
 /** A test file's text: its lines, all of them as one text, that text blanked line by line, and where each line starts in both. */
 function view(content) {
@@ -52,17 +53,6 @@ function view(content) {
   const starts = [];
   lines.reduce((at, line) => { starts.push(at); return at + line.length + 1; }, 0);
   return { lines, starts, raw: lines.join('\n'), text: lines.map((line) => blanked(line) ?? line).join('\n') };
-}
-
-/** How many of the ascending `list` are less than `value`. */
-function before(list, value) {
-  let [low, high] = [0, list.length];
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if (list[mid] < value) low = mid + 1;
-    else high = mid;
-  }
-  return low;
 }
 
 /** The brackets of a blanked `text`: `close` and `open`, each one's other half, and `inside`, the opening bracket around each character, or -1. */
@@ -79,38 +69,63 @@ function bracketsOf(text) {
   return { close, open, inside };
 }
 
-/** The parts the bracket at `open` holds between its own commas, blank ones left out, each as [from, to] without the spaces around it. */
-function partsOf({ text, close }, open) {
-  const end = close.get(open) ?? text.length;
-  const parts = [];
-  for (let from = open + 1, at = open + 1; at <= end; at += 1) {
-    if (at < end && close.has(at)) at = close.get(at);
-    else if (at === end || text[at] === ',') {
-      const said = text.slice(from, at);
-      if (said.trim() !== '') parts.push([from + said.search(/\S/), from + said.trimEnd().length]);
-      from = at + 1;
-    }
-  }
-  return parts;
-}
-
 /** Which way the literal `[from, to]` of a file goes, or null for a value that is computed, a template that is filled in too. */
 function literally({ raw, text }, [from, to]) {
   const value = text.slice(from, to);
   return PLAIN.test(value) && !raw.slice(from, to).includes('${') ? !FALSY.test(value) : null;
 }
 
-/** The calls of a file, by where their bracket opens: `start` and `end`, `names`, the callee's, none for a call on what stood before it, and `parts`. */
+/** How `value ? yes : no` skips the test it calls, `value` as [from, to], or null where it does not. */
+function chosen(read, value, yes, no) {
+  const [over, under] = [yes, no].map((name) => SKIPS.test(name));
+  const on = over && under ? true : literally(read, value);
+  if (!(over || under) || (on !== null && !(on ? over : under))) return null;
+  return { state: on === null ? MAY_RUN : OFF, value, when: over ? 'skips' : 'runs' };
+}
+
+/** How vitest's `word`, skipIf or runIf, skips the test it is called for on the condition `value`, or null where it does not. */
+function onlyIf(read, word, value = null) {
+  const how = word === 'skipIf' ? ['.skip', ''] : ['', '.skip'];
+  return value === null ? { state: MAY_RUN, value, when: how[0] === '' ? 'runs' : 'skips' } : chosen(read, value, ...how);
+}
+
+/** The names a file gives a test by a const, each with `names`, those the test has itself, and `skip`, how the const skips it, or null. */
+function givenIn(read) {
+  const given = new Map();
+  for (const { 0: said, 1: name, 2: condition, 3: yes, 4: no, index } of read.text.matchAll(GIVEN)) {
+    const own = [yes, no].filter((path) => path !== undefined && NAMED.test(path.split('.')[0].trim()));
+    if (own.length === 0) continue;
+    const from = condition === undefined ? 0 : index + said.indexOf(condition, said.indexOf('=') + 1);
+    // On a condition it is called by the one that runs, and the skip is told beside it.
+    const path = condition === undefined ? no : own.find((one) => !SKIPS.test(one)) || own[0].split('.')[0].replace(/^x/, '');
+    given.set(name, { names: path.match(/[\w$]+/g), skip: condition === undefined ? null : chosen(read, [from, from + condition.trimEnd().length], yes, no) });
+  }
+  return given;
+}
+
+/**
+ * The calls of a file, by where their bracket opens: `start` and `end`, `names`, the callee's, none for a call on what stood
+ * before it, `skip`, how the const that holds its callee skips it, or null, and `parts`. With them `makers`, the lines
+ * that only make such a const by skipIf or runIf, for the tests of this file to be called by.
+ */
 function callsIn(read) {
   const { text, close } = read;
-  const calls = new Map();
+  const [calls, makers] = [new Map(), new Set()];
+  const given = givenIn(read);
   for (const { 0: callee, index } of text.matchAll(CALL)) {
     if (KEYWORD.test(callee)) continue;
     const open = index + callee.length - 1;
     const names = /^\w|^\$/.test(callee) ? callee.replace(/<[^]*>/, '').match(/[\w$]+/g) : [];
-    calls.set(open, { start: index, open, end: close.get(open) ?? text.length, names, parts: partsOf(read, open) });
+    const held = given.get(names[0]);
+    const call = { start: index, open, end: close.get(open) ?? text.length, names: held ? [...held.names, ...names.slice(1)] : names, skip: held ? held.skip : null, parts: partsOf(read, open) };
+    calls.set(open, call);
+    if (held && held.line) makers.add(held.line);
+    // `const tillTest = test.skipIf(noTill);`
+    const last = names[names.length - 1];
+    const name = /^(?:skipIf|runIf)$/.test(last) && CONST.exec(text.slice(Math.max(0, index - 200), index));
+    if (name) given.set(name[1], { names: call.names.slice(0, -1), skip: onlyIf(read, last, call.parts[0]), line: /\bexport\s+$/.test(text.slice(0, index - name[0].length)) ? null : read.lineOf(index) });
   }
-  return calls;
+  return { calls, makers };
 }
 
 /**
@@ -138,28 +153,38 @@ function optionOf(read, open) {
  * where it stands, its condition, that it skips where that holds, and, for one of a test by its own name, where the call
  * opens that holds its title. An `only` skips no test of its own, so its `state` is RUNS.
  *
- * An option stands over its call, over its row of a table, or over its own object where that is the row, and one a const
- * holds over each of those the name of that const stands in.
+ * An option stands over the call of its test, over its row of a table, or over its own object where that is the row, and one
+ * a const holds over each of those the name of that const stands in.
  */
 function optionSkips(read, reach) {
-  const { text, close, inside, calls } = read;
+  const { text, close, inside, calls, tests, runs } = read;
   const found = [];
+  const mixed = new Map();
+  /** Whether the list at `open` is a row, its options beside its title and its body: a table of objects holds a test in each. */
+  const isRow = (open) => {
+    if (!mixed.has(open)) mixed.set(open, text[open] === '[' && partsOf(read, open).some(([from]) => text[from] !== '{'));
+    return mixed.get(open);
+  };
   const over = (open, state, mark, value) => {
-    const call = calls.get(open);
-    if (call) found.push({ from: call.start, to: reach(open), state, mark, value, when: 'skips', call: call.names.some((name) => NAMED.test(name)) ? open : undefined });
-    // A row holds its options beside its title and its body, a table of objects holds a test in each.
-    else if (text[open] === '[' && partsOf(read, open).some(([from]) => text[from] !== '{')) found.push({ from: open, to: close.get(open), state, mark, value, when: 'skips' });
+    // Only the call of a test takes a skip as its option: `list({ skip: 20 })` leaves out the first page.
+    if (tests.has(open)) found.push({ from: calls.get(open).start, to: reach(open), state, mark, value, when: 'skips', call: tests.get(open).own ? open : undefined });
+    else if (isRow(open)) found.push({ from: open, to: close.get(open), state, mark, value, when: 'skips' });
     else return false;
     return true;
   };
   for (const [open, end] of close) {
     if (text[open] !== '{') continue;
     const { state, mark, value, only } = optionOf(read, open);
-    if (only !== null && calls.has(inside[open])) over(inside[open], RUNS, only, null);
+    if (only !== null) over(inside[open], RUNS, only, null);
     if (state === RUNS) continue;
     const name = CONST.exec(text.slice(Math.max(0, open - 200), open));
     if (!name) {
-      if (!over(inside[open], state, mark, value) && text[inside[open]] === '[') found.push({ from: open, to: end, state, mark, value, when: 'skips' });
+      const holder = inside[open];
+      if (over(holder, state, mark, value)) continue;
+      if (text[holder] === '[') found.push({ from: open, to: end, state, mark, value, when: 'skips' });
+      // `{ title: 'pays', options: { skip: true }, run: pay }`
+      const key = text[holder] === '{' && /([\w$]+)\s*:\s*$/.exec(text.slice(Math.max(0, open - 80), open));
+      if (key && runs.keys.has(key[1])) found.push({ from: holder, to: close.get(holder), state, mark, value, when: 'skips' });
       continue;
     }
     const said = name[1].replaceAll('$', '\\$');
@@ -197,8 +222,9 @@ function statementOf({ text, close, open: opens, inside }, start, end) {
  * Outside any test it stands over the whole file. One behind a condition or another statement may not come to run.
  */
 function bodySkips(read) {
-  const { text, inside, calls } = read;
+  const { text, inside, calls, tests } = read;
   const found = [];
+  const around = (open) => (open < 0 || tests.has(open) ? calls.get(open) : around(inside[open]));
   for (const { start, end, names, parts } of calls.values()) {
     const said = parts.map((part) => text.slice(...part));
     const own = NAMED.test(names[0]);
@@ -206,7 +232,7 @@ function bodySkips(read) {
     // By a test's own name it is a test: with a title alone one without a body, and with a name and a body one that is called by both.
     if (said.some((part) => /=>|\bfunction\b|\{/.test(part)) || (own && (WORDS.test(said[0]) || (said.length === 2 && !WORDS.test(said[1]) && !COMPARED.test(said[0]))))) continue;
     const statement = statementOf(read, start, end);
-    const holder = [...calls.values()].filter((call) => call.start < start && call.end > end && (call.names.some((name) => NAMED.test(name)) || (call.parts.length > 1 && WORDS.test(text.slice(...call.parts[0]))))).pop();
+    const holder = around(inside[start]);
     if (!statement || (!holder && inside[start] !== -1)) continue;
     const literal = !own || said.length === 0 || literally(read, parts[0]) !== null;
     found.push({
@@ -219,7 +245,7 @@ function bodySkips(read) {
 
 /** Every skip of a file, as `optionSkips` and `bodySkips` give them. */
 function skipsOf(read) {
-  const { text, close, open: opens, calls } = read;
+  const { text, close, open: opens, calls, tests } = read;
   // A call on what stood before it begins at the bracket or quote that closed that.
   const next = new Map([...calls.values()].filter(({ names }) => names.length === 0).map((call) => [call.start, call]));
   /** Where the calls end that are made on what the call opening at `open` gave. */
@@ -238,24 +264,23 @@ function skipsOf(read) {
   const add = (from, open, state, word, { value = null, when = 'skips', own = true } = {}) => {
     found.push({ from, to: reach(open), state, mark: from + Math.max(0, text.slice(from, open).search(word)), value, when, call: own ? last(open) : undefined });
   };
-  for (const { start, open, names: [name, ...how], parts } of calls.values()) {
+  for (const { start, open, names: [name, ...how], parts, skip } of calls.values()) {
     const end = how[how.length - 1];
     const own = [name, ...how].some((word) => NAMED.test(word));
-    if (inBody.has(start) || !(own || (parts.length > 1 && WORDS.test(text.slice(...parts[0]))))) continue;
+    if (inBody.has(start) || !(own || tests.has(open))) continue;
+    if (skip) add(start, open, skip.state, /^/, skip);
     if (end === 'skipIf' || end === 'runIf') {
-      const on = parts.length > 0 ? literally(read, parts[0]) : null;
-      if (on !== (end === 'runIf')) add(start, open, on === null ? MAY_RUN : OFF, /\b(?:skipIf|runIf)\s*$/, { value: parts[0] || null, when: end === 'skipIf' ? 'skips' : 'runs', own });
+      const when = onlyIf(read, end, parts[0]);
+      if (when) add(start, open, when.state, /\b(?:skipIf|runIf)\s*$/, { ...when, own });
     } else if (CROSSED.test(name) || how.some((word) => word === 'skip' || word === 'fixme')) add(start, open, OFF, /\b(?:skip|fixme)\b/, { own });
     else if (how.includes('todo')) add(start, open, TODO, /\btodo\b/, { own });
     if (own && how.some((word) => word === 'only' || word === 'fails')) add(start, open, RUNS, /\b(?:only|fails)\b/);
   }
   for (const match of text.matchAll(CONDITIONAL)) {
     const end = match.index + match[0].length - 1;
-    const [yes, no] = [match[1], match[2]].map((name) => SKIPS.test(name));
-    if (!next.has(end) || !(yes || no)) continue;
     const from = opens.get(end) ?? match.index;
-    const on = yes && no ? true : literally(read, [from + 1, match.index]);
-    if (on === null || (on ? yes : no)) add(from, next.get(end).open, on === null ? MAY_RUN : OFF, /\.\s*(?:skip|fixme)\b/, { value: [from + 1, match.index], when: yes ? 'skips' : 'runs' });
+    const skip = next.has(end) ? chosen(read, [from + 1, match.index], match[1], match[2]) : null;
+    if (skip) add(from, next.get(end).open, skip.state, /\.\s*(?:skip|fixme)\b/, skip);
   }
   // A table written as a template: test.skip.each`...`('title', body).
   for (const match of text.matchAll(/\.\s*(?:skip|fixme)\b(?:\s*\.\s*\w+)*\s*`[^`]*`/g)) {
@@ -263,6 +288,23 @@ function skipsOf(read) {
     if (next.has(end)) add(match.index, next.get(end).open, OFF, /\b(?:skip|fixme)\b/);
   }
   return found;
+}
+
+/** Gives the skips that stand over a place of a file, out of its `skips`, the inner ones first, without a look at each. */
+function overOf(skips) {
+  const sorted = [...skips].sort((one, two) => one.from - two.from || two.to - one.to);
+  const starts = sorted.map(({ from }) => from);
+  const [around, open] = [[], []];
+  sorted.forEach(({ from }, index) => {
+    while (open.length > 0 && sorted[open[open.length - 1]].to < from) open.pop();
+    around.push(open.length > 0 ? open[open.length - 1] : -1);
+    open.push(index);
+  });
+  return (place) => {
+    const found = [];
+    for (let index = before(starts, place + 1) - 1; index >= 0; index = around[index]) if (place <= sorted[index].to) found.push(sorted[index]);
+    return found;
+  };
 }
 
 /**
@@ -281,6 +323,12 @@ function bare({ raw, text }, cuts) {
     const last = said[said.length - 1];
     if ('\'"`'.includes(held) && last === '\\') { said.pop(); at.pop(); }
     if (quote === '' && last === ',' && ')]}'.includes(held)) { said.pop(); at.pop(); }
+    // `(card) => ...` and `card => ...` are one.
+    if (held === '>' && quote === '' && last === '=' && said[said.length - 2] === ')') {
+      let from = said.length - 3;
+      while (from > 0 && /[\w$]/.test(said[from])) from -= 1;
+      if (said[from] === '(' && from < said.length - 3) for (const list of [said, at]) { list.splice(-2, 1); list.splice(from, 1); }
+    }
     said.push('\'"`'.includes(held) ? '\'' : held);
     at.push(i);
   }
@@ -288,30 +336,25 @@ function bare({ raw, text }, cuts) {
 }
 
 /**
- * A test file's text `content` as code: what `view` gives of it, `whole`, the brackets, `calls`, `skips`, `state`, how each
- * of its characters stands, `said` and `at`, and `lineOf`, the line of a character, 1-based.
+ * A test file's text `content` as code: what `view` gives of it, `whole`, the brackets, `calls` and `makers`, `tests` and `steps`,
+ * `stepsAt`, those a character stands in, `runs`, what is run of a row, `skips` and `skipsOver` a place, `state`, how each of its characters
+ * stands, `said` and `at`, and `lineOf`, the line of a character, 1-based.
  */
 function readTests(content) {
   const seen = view(content);
   const code = codeOf(seen.raw);
   const read = { ...seen, whole: code !== null, text: code === null ? seen.text : code.text, lineOf: (offset) => before(seen.starts, offset + 1) };
   Object.assign(read, bracketsOf(read.text));
-  read.calls = callsIn(read);
+  Object.assign(read, callsIn(read));
+  Object.assign(read, testsIn(read));
+  const ends = read.steps.map(([, to]) => to);
+  read.stepsAt = (offset) => [read.steps[before(ends, offset)]].find((held) => held && held[0] < offset);
+  read.runs = rowsRun(read);
   read.skips = skipsOf(read);
+  read.skipsOver = overOf(read.skips);
   read.state = new Uint8Array(read.text.length + 1);
   for (const { from, to, state } of read.skips) for (let at = from; at <= to; at += 1) if (read.state[at] < state) read.state[at] = state;
   return Object.assign(read, bare(read, read.skips.flatMap(({ cut }) => (cut ? [cut] : []))));
-}
-
-/** What the function `[from, to]` of a file runs, its block or its expression, as [from, to]: all of it when it is none. */
-function bodyOf({ text, close }, [from, to]) {
-  let at = from;
-  if (/^(?:async\s+)?function\b/.test(text.slice(from, to))) at = text.indexOf('{', close.get(text.indexOf('(', from)));
-  else {
-    while (at < to && !text.startsWith('=>', at)) at = close.has(at) ? close.get(at) + 1 : at + 1;
-    at = at < to ? at + 2 + text.slice(at + 2).search(/\S/) : from;
-  }
-  return at < from || at >= to ? [from, to] : [at, to];
 }
 
 /**
@@ -336,65 +379,4 @@ function markedLines({ text, skips, lineOf }) {
 /** The code of `[from, to]` of a file, bare of what a formatter changes. */
 const bareAt = (read, [from, to]) => read.said.slice(before(read.at, from), before(read.at, to));
 
-/**
- * The code of `[from, to]` of a file as `placesOf` looks for it, '' for an empty body. The same steps stand in a block,
- * behind an arrow and under a name of their own: `{ return pay(); }`, `pay()` and `pay` are one.
- */
-function codeAt(read, part) {
-  const said = bareAt(read, part);
-  return (said.startsWith('{') ? said.slice(1, -1) : said).replace(/^(?:return|await)+/, '').replace(/^([\w$.]+)\((?:t|ctx)?\)$/, '$1');
-}
-
-/**
- * What the brackets of a file hold that may run as a test, each as { open, own, code }: `open`, where its bracket
- * opens, `own`, whether that is a call by the name of a test, and `code`, that of the body of a function, or the name or
- * the call that gives one, by `open`. It stands in a call behind a title, in a row of a table, or in an object.
- */
-function bodiesIn(read) {
-  if (read.bodies) return read.bodies;
-  const { text, close, calls } = read;
-  const found = [];
-  for (const open of close.keys()) {
-    const call = calls.get(open);
-    const own = call !== undefined && call.names.some((name) => NAMED.test(name));
-    const parts = call ? call.parts : partsOf(read, open);
-    const runs = parts.map(([from, to], index) => {
-      const said = text.slice(from, to);
-      const key = text[open] === '{' ? /^[\w$]+\s*:\s*/.exec(said) : null;
-      if (text[open] === '{' && !key) return null;
-      const at = from + (key ? key[0].length : 0);
-      if (!key && index === 0 && !(own && (parts.length === 1 || FUNCTION.test(said)))) return null;
-      return /^[A-Za-z_$(]/.test(text.slice(at, to)) && !PLAIN.test(text.slice(at, to)) ? [at, to] : null;
-    }).filter(Boolean);
-    // Any call takes a name behind another value: only a title or a function tells one that may be a test's.
-    if (call && !own && !WORDS.test(text.slice(...(parts[0] || [0, 0]))) && !runs.some((part) => FUNCTION.test(text.slice(...part)))) continue;
-    for (const part of runs) found.push({ open, own, code: codeAt(read, bodyOf(read, part)) });
-  }
-  read.bodies = found.sort((one, two) => one.open - two.open);
-  return found;
-}
-
-/** Where the file `read` holds `code` as a whole body, argument or value, as offsets of its text. */
-function placesOf({ said, at }, code) {
-  const found = [];
-  for (let i = said.indexOf(code); i !== -1; i = said.indexOf(code, i + 1)) {
-    if (/[(,[:>{](?:return|await)*$/.test(said.slice(Math.max(0, i - 12), i)) && /^(?:\((?:t|ctx)?\))?[),\]}]/.test(said.slice(i + code.length, i + code.length + 6))) found.push(at[i]);
-  }
-  return found;
-}
-
-/** How often the file `read` holds `code` under RUNS, TODO, MAY_RUN and OFF. */
-function count(read, code) {
-  const found = [0, 0, 0, 0];
-  for (const place of placesOf(read, code)) found[read.state[place]] += 1;
-  return found;
-}
-
-/** The conditions each `code` of the file `read` stands under that may run, one text for each. */
-function conditionsOf(read, code) {
-  return placesOf(read, code).filter((place) => read.state[place] === MAY_RUN).map((place) => read.skips
-    .filter(({ from, to, state }) => state === MAY_RUN && from <= place && place <= to)
-    .map(({ value, when }) => `${when} ${value === null ? '' : read.raw.slice(...value).replace(/\s+/g, '')}`).sort().join('; '));
-}
-
-module.exports = { NAMED, OFF, WORDS, bareAt, before, bodiesIn, conditionsOf, count, markedLines, partsOf, readTests, view };
+module.exports = { MAY_RUN, OFF, bareAt, markedLines, readTests, view };
