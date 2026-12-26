@@ -301,6 +301,7 @@ You can also view this changelog at [specs.md/changelog](https://specs.md/change
 - AI-DLC Turbo: the test of a push that races another commit passes on a machine without a git identity
 - INFERNO: a const by `skipIf` or `runIf` that a test file hands on or gives twice, or that comes in while a test that ran is gone, is a switch-off on its own line again. It read as a guard, so a live test could be muted by it unseen
 - INFERNO: a test or a row of a table that ran and comes back as a new skipped row of that table is a switch-off again, and no longer a guard. A skipped row counts as a new test only when the item took nothing else out of its test files
+- INFERNO: a file with a letter such as é in its name is read by that name in every step. `run.cjs verify-item` left such a file out of the item's diff, so a test switched off in it passed unseen
 
 ## [0.1.49] - 2026-02-22
 
