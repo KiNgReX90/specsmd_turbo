@@ -9,7 +9,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { git, lines, opened, repo, run, write } = require("./run-fixture.cjs");
 const {
-  SHIP, gated, gitPath, gitThat, hold, leaveOpen, moved, open, putAside, script, shown, stash, text,
+  SHIP, STEPS, gated, gitPath, gitThat, hold, killedOnce, leaveOpen, moved, named, open, originMoves, putAside, script, shown, stash, text,
 } = require("./run-fold-held-fixture.cjs");
 const { forgetUnwritten, mergeAside, openMerge } = require("./run-dirt.cjs");
 const { foldBase } = require("./run-gate.cjs");
@@ -103,12 +103,12 @@ test("an open merge is called empty whatever a sibling staged beside it, and nev
     leaveOpen(root, "main");
     stage(root, "src/new.ts", "a sibling's\n");
     assert.match(told(root), empty, `a sibling's new file, ${clean ? "clean" : "in conflict"}`);
-    forgetUnwritten(root, { head: null, merge: null, aside: null, stash: null });
+    forgetUnwritten(root, { merge: null, aside: null }, { status: 1, stdout: "" });
     assert.equal(open(root), false, "and a merge of our own is forgotten");
     leaveOpen(root, "main");
     stage(root, "src/b.ts", "main moved\n");
     assert.match(told(root), real, "one file as main has it, the other as it was");
-    forgetUnwritten(root, { head: null, merge: null, aside: null, stash: null });
+    forgetUnwritten(root, { merge: null, aside: null }, { status: 1, stdout: "" });
     assert.ok(open(root), "a merge that brought something in stays");
     stage(root, "src/b.ts", "main moved, and ours\n");
     assert.match(told(root), real, "resolved by hand to neither side");
@@ -117,7 +117,7 @@ test("an open merge is called empty whatever a sibling staged beside it, and nev
     assert.match(told(root), empty, "every file as it was");
     if (clean) continue;
     stage(root, "docs/b.md", "both\n");
-    forgetUnwritten(root, { head: null, merge: null, aside: null, stash: null });
+    forgetUnwritten(root, { merge: null, aside: null }, { status: 1, stdout: "" });
     assert.ok(open(root), "git itself resolves a conflict it met before, as with rerere.autoUpdate");
   }
 });
@@ -176,15 +176,15 @@ test("a merge that went into a file the intent moved is not called empty", () =>
   assert.match(told(root), /resolve it so both sides' goals survive/);
 });
 
-test("a merge HEAD holds already is still finishing, and no step says to quit it", () => {
+test("a merge HEAD holds already is still finishing, and each step says to wait before it says how to close one that was killed", () => {
   const { fixture, tree } = moved();
-  const finishing = /HEAD holds it already, and git or a hook of the merge still runs\. Wait until that has ended, then run /;
+  const finishing = /HEAD holds it already, and git or a hook of the merge still runs there, or was killed\. Wait until that has ended, or, once neither runs there, run git -C \S+ merge --quit, then run /;
   // Git removes MERGE_HEAD last, after its post-merge hook.
   git(tree, ["merge", "-q", "--no-edit", "main"]);
   const ended = openMerge(tree);
   leaveOpen(tree, "main");
   assert.match(told(tree), new RegExp(`is still finishing in this tree, so .*: ${finishing.source}it again$`));
-  forgetUnwritten(tree, ended);
+  forgetUnwritten(tree, ended, { status: 1, stdout: "" });
   assert.ok(open(tree), "it is not forgotten either");
   const calls = [run(fixture, [...SHIP, "--tree", tree])];
   assert.throws(() => foldBase(tree, "main"), (error) => {
@@ -202,8 +202,99 @@ test("a merge HEAD holds already is still finishing, and no step says to quit it
     assert.equal(refused.code, 2, shown(refused));
     assert.match(shown(refused).replace(/\nput that right in the worktree/, ""), finishing);
     assert.match(shown(refused), /still finishing/);
-    assert.doesNotMatch(shown(refused), /--quit|Nothing was merged/);
+    assert.doesNotMatch(shown(refused), /Nothing was merged|stash apply/, "nothing was put aside");
   }
+});
+
+/** Run the way out of a merge whose git was killed as `refused` prints it; it brings back `body` in src/b.ts. */
+function closeKilled(refused, root, body) {
+  const said = shown(refused).match(/, or, once neither runs there, run (git -C .+ merge --quit), which keeps the uncommitted edits it put aside in the stash, and (git -C .+ stash apply [0-9a-f]{40}), which brings them back(?:, then run |$)/m);
+  assert.ok(said, shown(refused));
+  assert.ok(open(root), "it is not the step's to close: a hook of it may still run");
+  assert.equal(text(root, "src/b.ts"), "export const b = 2;\n");
+  for (const call of said.slice(1)) execFileSync("sh", ["-c", call], { stdio: "pipe" });
+  assert.equal(open(root), false);
+  assert.equal(text(root, "src/b.ts"), body);
+}
+
+for (const step of STEPS) {
+  test(`a fold of ${step[0]} whose git was killed over the host's post-merge hook is closed the way it prints, and the next one goes on`, () => {
+    const { fixture, tree } = moved();
+    git(fixture.root, ["config", "merge.autoStash", "true"]);
+    killedOnce(fixture.root);
+    const refused = run(fixture, [...step, "--tree", tree], gitThat(fixture, { late: "src/b.ts" }));
+    assert.equal(refused.code, 2, shown(refused));
+    assert.equal(git(tree, ["show", "HEAD:docs/b.md"]), "main moved\n");
+    const again = run(fixture, [...SHIP, "--tree", tree]);
+    assert.equal(again.code, 2, shown(again));
+    assert.match(shown(refused), /, or was killed\. Wait until that has ended, or, once neither runs there, run /);
+    closeKilled(again, tree, "a late edit\n");
+    git(tree, ["commit", "-qam", "the other session's"]);
+    const gate = run(fixture, ["gate", "--tree", tree]);
+    assert.equal(gate.code, 0, shown(gate));
+    const shipped = run(fixture, [...SHIP, "--tree", tree]);
+    assert.equal(shipped.code, 0, shown(shipped));
+    assert.equal(git(fixture.root, ["show", "main:src/b.ts"]), "a late edit\n");
+  });
+}
+
+test("a merge of a ship killed in the primary is closed the way every later ship prints, and the edits of another session are found again", () => {
+  const { fixture, tree } = gated();
+  originMoves(fixture);
+  git(fixture.root, ["commit", "-q", "--allow-empty", "-m", "not pushed yet"]);
+  write(fixture.root, "src/b.ts", "edited by another session\n");
+  killedOnce(fixture.root);
+  const ship = () => run(fixture, [...SHIP, "--tree", tree]);
+  const killed = ship();
+  assert.equal(killed.code, 2, shown(killed));
+  assert.match(killed.err, /SIGKILL\. A merge there is still finishing: /);
+  // The intent folds what the primary now holds, and is gated again before the ship comes back to the primary.
+  assert.equal(ship().code, 3);
+  assert.equal(run(fixture, ["gate", "--tree", tree]).code, 0);
+  const refused = ship();
+  assert.equal(refused.code, 2, shown(refused));
+  assert.equal(refused.err.split(" still finishing: ")[1], killed.err.split(" still finishing: ")[1]);
+  closeKilled(refused, fixture.root, "edited by another session\n");
+  const shipped = ship();
+  assert.equal(shipped.code, 0, shown(shipped));
+  assert.equal(git(fixture.root, ["show", "origin/main:src/a.ts"]), "export const a = 7;\n");
+  assert.equal(git(fixture.root, ["show", "origin/main:docs/origin.md"]), "origin moved\n");
+  assert.equal(text(fixture.root, "src/b.ts"), "edited by another session\n");
+});
+
+for (const old of [false, true]) {
+  test(`a ship leaves the edits another session's merge put aside to that merge, on ${old ? "a git that leaves the merge open" : "this git"}`, () => {
+    const { fixture, tree } = gated();
+    write(fixture.root, "docs/b.md", "edited by another session\n");
+    const refused = run(fixture, [...SHIP, "--tree", tree], gitThat(fixture, { old, theirs: true }));
+    assert.equal(refused.code, 2, shown(refused));
+    assert.match(refused.err, /\. Nothing was merged there: another git process holds .*, then run ship again$/m);
+    assert.equal(git(fixture.root, ["show", "MERGE_AUTOSTASH:docs/b.md"]), "edited by another session\n");
+    assert.deepEqual(stash(fixture.root), [], "that merge ends without them");
+    for (const left of ["MERGE_HEAD", "MERGE_MSG", "MERGE_MODE"]) assert.equal(fs.existsSync(gitPath(fixture.root, left)), false, left);
+  });
+}
+
+test("edits put aside are a merge's own by the commit its git names in any language, or where it was killed before it could", () => {
+  const { root } = repo();
+  const before = openMerge(root);
+  write(root, "docs/b.md", "of another session\n");
+  const aside = git(root, ["stash", "create", "autostash"]).trim();
+  const after = (run, standing = before) => {
+    git(root, ["reset", "-q", "--hard"]);
+    git(root, ["update-ref", "MERGE_AUTOSTASH", aside]);
+    forgetUnwritten(root, standing, run);
+    return [text(root, "docs/b.md"), fs.existsSync(gitPath(root, "MERGE_AUTOSTASH"))];
+  };
+  const [given, left] = [["of another session\n", false], ["docs\n", true]];
+  const short = git(root, ["rev-parse", "--short", aside]).trim();
+  assert.deepEqual(after({ status: 1, stdout: `Automatischen Stash erzeugt: ${short}\n` }), given);
+  assert.deepEqual(after({ status: 1, stdout: `创建了自动储藏：${aside}\n` }), given, "core.abbrev=no");
+  assert.deepEqual(after({ status: null, signal: "SIGKILL", stdout: "" }), given);
+  assert.deepEqual(after({ status: 1, stdout: "" }), left);
+  assert.deepEqual(after({ status: 1, stdout: `Auto-merging ${aside.slice(0, 3)}\n` }), left, "too short for a commit");
+  assert.deepEqual(after({ status: 1, stdout: `Created autostash: ${short.replace(/./g, (c) => (c === "0" ? "1" : "0"))}\n` }), left);
+  assert.deepEqual(after({ status: null, signal: "SIGKILL", stdout: "" }, { ...before, aside }), left, "they stood there before");
 });
 
 test("the printed call that brings edits back runs as it stands in a checkout whose path holds a space", () => {
@@ -211,8 +302,8 @@ test("the printed call that brings edits back runs as it stands in a checkout wh
   const root = path.join(fixture.dir, "my app");
   fs.renameSync(fixture.root, root);
   const before = openMerge(root);
-  putAside(root, "docs/b.md", "autostash");
-  const call = forgetUnwritten(root, before).aside.match(/: (git -C .* stash apply [0-9a-f]{40}) brings them back$/)[1];
+  const entry = putAside(root, "docs/b.md", "autostash");
+  const call = forgetUnwritten(root, before, named(entry)).aside.match(/: (git -C .* stash apply [0-9a-f]{40}) brings them back$/)[1];
   execFileSync("sh", ["-c", call], { stdio: "pipe" });
   assert.equal(text(root, "docs/b.md"), "of another session\n");
 });
@@ -252,7 +343,7 @@ for (const how of ["a commit", "a held index"]) {
     } else {
       hold(root);
     }
-    assert.match(forgetUnwritten(root, before).aside, new RegExp(` stash apply ${aside} brings them back$`));
+    assert.match(forgetUnwritten(root, before, named(aside)).aside, new RegExp(` stash apply ${aside} brings them back$`));
     assert.deepEqual(stash(root), [aside]);
   });
 }

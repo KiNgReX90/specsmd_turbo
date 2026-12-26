@@ -14,7 +14,7 @@
 
 const lib = require('./run-lib.cjs');
 const { autoMerge } = require('./run-fold.cjs');
-const { WAY_OUT, mergeState } = require('./run-dirt.cjs');
+const { mergeState, wayOut } = require('./run-dirt.cjs');
 
 /** The paths a line names before it counts the rest. */
 const SHOWN = 10;
@@ -32,7 +32,7 @@ function refuseOpenFold(tree, again, so = 'no commit holds what a check would re
   if (!merging && unmerged.length === 0) return;
   const state = mergeState(tree);
   throw new lib.RunError(`${merging ? `the fold of ${lib.git(tree, ['rev-parse', '--short', merging])}` : 'a merge'} is ${state === 'ending' ? 'still finishing' : 'open'} in this tree` +
-    `${unmerged.length > 0 ? `, unmerged in ${shown(unmerged)}` : ''}, so ${so}: ${WAY_OUT[state] || 'resolve it so both sides\' goals survive, commit it'}, then ${again}`, 'TREE_BUSY');
+    `${unmerged.length > 0 ? `, unmerged in ${shown(unmerged)}` : ''}, so ${so}: ${wayOut(tree, state) || 'resolve it so both sides\' goals survive, commit it'}, then ${again}`, 'TREE_BUSY');
 }
 
 /**

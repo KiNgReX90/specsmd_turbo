@@ -436,6 +436,20 @@ test("archive-intent refuses each tree its own intent alone, whatever colours an
   assertSwept(repo.sweep(["--sweep"]), [], ["foundation", "second-shipped"]);
 });
 
+test("archive-intent says in which tree to run the call where --file names the ledger from another folder", () => {
+  const repo = shippingRepo([SECOND]);
+  const tree = repo.treeOf(SECOND);
+  const refused = repo.sweep(["--sweep", "--file", path.join(tree, ".specs-inferno", "state.yaml")]);
+  const [, dir, call] = /Name it, run in (\S+): state-transition\.cjs archive-intent (.+)$/m.exec(refused.stderr) || assert.fail(refused.stderr);
+  assert.equal(dir, tree);
+  assertSwept(repo.sweep(call.split(" "), dir), ["foundation", "second-shipped"], []);
+  // Named from the tree itself, by its full path too, the call runs where the caller stands.
+  const again = shippingRepo([SECOND]);
+  const own = again.treeOf(SECOND);
+  const here = again.sweep(["--sweep", "--file", path.join(own, ".specs-inferno", "state.yaml")], own);
+  assert.match(here.stderr, /Nothing was archived\. Name it: state-transition\.cjs /);
+});
+
 test("archive-intent goes on where the sweep is not bare, the tree's own intent is open, or the tree stands on no branch", () => {
   const named = shippingRepo([SECOND]);
   assertSwept(named.sweep(["--intent", "foundation", "--sweep"], named.treeOf(SECOND)), ["foundation"], ["second-shipped"]);
