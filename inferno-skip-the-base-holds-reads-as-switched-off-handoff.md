@@ -8,12 +8,13 @@ Row 0ev, at the tip `fc6d91b7` and in every version since groups 1 to 14. `S/` i
 
 Without a fold the same line passes as a guard of a new test. A literal skip (`test.skip`, `{ skip: 'run by hand' }`) is red with and without a fold.
 
-No session can work around it soundly: another word in the title clears it, and that is the respelling a host forbids.
+There is no way round. Another word in the title clears the line, and so would the block put back by another branch, but both only hide the test from the check. The host's own permission check refused the second one as undermining a check, and the item waits.
 
 ## Evidence
 
 - Delta, `real-app-tests-wait-on-one-readiness-contract-and-live-on-the-cheapest-layer`, mail 132, 2026-12-26T09:37:00Z: `integration/checklist.test.mjs:593`, `{ skip: DUTCH_OFF }`. The base holds the same title and guard at line 584. The item's start `1869e5acf` does not, since a sibling had taken the test out, and the item put it back in `3de6b0889`.
 - Replayed on those commits, start `1869e5acf`, tip `605316320`, base `4b5d43899`: `fc6d91b7` lists line 593 as switched off, the diff below lists nothing. Alpha, node 24.14.1, git 2.43.0, 2026-12-26T10:06Z.
+- The same shape through the whole runner, in the fixture of `run-attribution-fixture.cjs`: the base holds the test with its skip, item `sibling` takes it out and lands, item `answering` starts, the base moves and is folded in, and `answering` puts the test back as the base has it. `verify-item answering` exits 2 with the line under `switched_off` at `12ef5060` and at `fc6d91b7`, and 0 with the diff below. Without a fold since the start it exits 0 in all three. Alpha, 2026-12-26T10:36Z.
 - A toy repository with five spellings of the skip, each with and without a fold: eight of the ten put-backs are red at `fc6d91b7` and at `12ef5060`.
 
 ## How to fix
