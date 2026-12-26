@@ -24,6 +24,7 @@ const lib = require('./run-lib.cjs');
 const { bodiesIn, count } = require('./run-test-bodies.cjs');
 const { MAY_RUN, OFF, bareAt } = require('./run-test-calls.cjs');
 const { unquoted } = require('./run-test-code.cjs');
+const { hunksOf } = require('./run-test-moves.cjs');
 const { NAMED, WORDS, before } = require('./run-test-rows.cjs');
 
 /** A call that mutes every other test. */
@@ -223,12 +224,7 @@ function broughtBack(item, lines) {
   if (![now, at(from, was), ...held.flat()].every(({ whole }) => whole)) return new Map();
   let read = null;
   const since = () => {
-    if (read === null) {
-      const patch = at(from, was).raw === '' ? '' : git(['diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-ext-diff', '--no-textconv', `${from}:${was}`, `:0:${file}`]);
-      const hunks = [...patch.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(([, ...said]) => said.map((many) => Number(many ?? 1)))
-        .map(([old, removed, to, added]) => ({ from: old, removed, to, added }));
-      read = { gone: goneIn(item), hunks };
-    }
+    read ??= { gone: goneIn(item), hunks: at(from, was).raw === '' ? [] : hunksOf(git, `${from}:${was}`, `:0:${file}`) };
     return read;
   };
   const on = new Map(lines.map((line) => [line, []]));

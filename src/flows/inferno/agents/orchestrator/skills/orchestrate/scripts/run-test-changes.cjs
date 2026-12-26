@@ -43,6 +43,7 @@ const { OFF, bareAt, markedLines, readTests, view } = require('./run-test-calls.
 const { unquoted } = require('./run-test-code.cjs');
 const { bracket, guardsIn, isGuard, isScript, isSwitchOff, isTestFile, nextCall, parseAddedLines } = require('./run-test-files.cjs');
 const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs');
+const { onlyNewRows, rowsKept } = require('./run-test-new-rows.cjs');
 const { broughtBack } = require('./run-test-put-back.cjs');
 const { NAMED, WORDS, before, partsOf } = require('./run-test-rows.cjs');
 
@@ -160,18 +161,6 @@ function sortGuards(file, now, off, base) {
     if (!muting.some(({ key }) => over.get(key) > 0)) sorted[muting.length === 0 ? 'guarded' : 'held'].push(entry);
   }
   return sorted;
-}
-
-/**
- * Whether each row that the files `reads` of the base hold of the table `rows` of `now` (tableRows) runs there as it did, and
- * no row of another list came in with a skip.
- */
-function rowsKept(now, rows, reads) {
-  const codeOf = ({ at: [from, to], parts }) => now.text[from] + parts.map((part) => bareAt(now, part)).join(',') + now.text[to - 1];
-  const [ran, muted] = [true, false].map((runs) => new Set(rows.filter(({ skip }) => (skip === null) === runs).map(codeOf)));
-  const lists = reads.flatMap((read) => [...read.close.keys()].filter((open) => read.text[open] === '[').map((open) => partsOf(read, open).map((part) => bareAt(read, part))));
-  const held = lists.filter((codes) => codes.some((code) => ran.has(code)));
-  return held.length > 0 && held.flat().every((code) => ran.has(code)) && !lists.flat().some((code) => muted.has(code));
 }
 
 const sum = (counts) => counts.reduce((all, one) => all + one, 0);
@@ -381,6 +370,7 @@ function testsChanged(git, diff, from, files, ranges, tips = []) {
   const every = [...new Set([...status.keys(), ...sources.values()])];
   const scripts = every.filter(isScript);
   const { at, blob, textOf, tally, strange } = codeOver(git, from, ranges, scripts, status);
+  const nothingWent = onlyNewRows({ git, at, blob, textOf, from, ranges, sources, paths: every.filter(isTestFile) });
   const held = [];
   for (const file of read) {
     const letter = status.get(file);
@@ -407,7 +397,7 @@ function testsChanged(git, diff, from, files, ranges, tips = []) {
     });
     const words = off.length > 0 ? reworded(git, diff, from, file, at('', file), ranges, [...new Set([...scripts, file])], at) : new Map();
     /** Whether the skips on `line` are told by the rows of a table, and only new ones have one. */
-    const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()));
+    const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()) && nothingWent());
     const left = off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line) && !kept(entry.line)).map(({ line }) => line);
     const back = left.length > 0 ? broughtBack({ git, at, from, file, was: sources.get(file) || file, every, ranges, tips, tally }, left) : new Map();
     for (const [line, said] of back) words.set(line, said);
