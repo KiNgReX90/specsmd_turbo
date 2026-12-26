@@ -10,7 +10,7 @@ A new finding from a host gets one handoff file of its own and one row in this f
 
 Read at main `80fe3051`. Its `src` is that of `9410da96`, and the rows call it the tip. None of the six holds an install back: a host on `12ef5060` gains by the tip, which stops a running test that is muted through an options const, where `12ef5060` says nothing.
 
-**0ff and 0fg come first.** Each stops a finished item on work that is right. 0ff has a way round that cost a host 24 reviews, 0fg has none. 0fh is the only one that lets something through. All six hold a diff that was tried, and the six were laid over each other on one tree without a conflict. 0ff and 0fg both change `run-test-changes.cjs`, in different functions, and 0fg and 0fi both change `run-item-proof.cjs`.
+**0ff and 0fg come first.** Each stops a finished item on work that is right. 0ff has a way round that cost a host 24 reviews, 0fg has none. 0fh is the only one that lets something through. All six hold a diff that was tried. With the six laid over each other on one tree, 20 test files of the flow are green, the nine that reach 0fg once more after its last change, and both real items of 0ff and 0fg are let through with their line shown. 0ff and 0fg both change `run-test-changes.cjs`, in different functions, and 0fg and 0fi both change `run-item-proof.cjs`.
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ Read at main `80fe3051`. Its `src` is that of `9410da96`, and the rows call it t
 They have no handoff, so they are not to be built until a host meets one.
 
 - A running row of a table whose loop reads the row's own skip already, `{ skip: row.skip }`, gets `skip: true`, or a new row comes in with it. The test then never runs, and neither the tip nor `12ef5060` says so. The first host has no such table.
+- An item puts a guard, `{ skip: noTill }`, on a live test that a sibling brought since the item's start. It is a guard for the reviewer and no switch-off, since the base and the item's start never held that test. `12ef5060` and the tip answer the same.
 - One reader may sign the contract file of one item and the quality file of another. No print makes such a reader.
 - `verify-item --items` stops at the first item whose accepted bytes changed and names that item's files alone (`DISPATCH_PROOF`). A host with eleven such files under nine items took them in with three dispatches, minutes each.
 

@@ -23,6 +23,8 @@ Of a landing only what it brought in counts as the base's in `sortGuards`: the t
 
 What must not change: a test a landing did bring in ran as it came, so a guard an item puts on it is a switch-off. The new test pins both.
 
+It stops one thing less, which is red today by accident. A sibling brings a live test after the item's start, and the item puts a guard on it. Without a landing that is a guard for the reviewer, in every version read here. With a landing cut from the run it is a switch-off, since the landing's tip holds that test too. With the diff it is a guard in both, exit 0 with the line shown (run on 2026-12-26 with and without the landing). Whether a guard on a sibling's running test should stop the item is a question of its own, and `inferno-build-next.md` names it under what was seen.
+
 Tried with the diff below. The new test in `run-landing.test.cjs` is red at the tip, exit 2 where 0 is expected, and green with it. Green too with it: `run-landing` 19, `-review` 10, `-cases` 13, `run-test-changes` 47, `-put-back` 156, `-reworded` 206, `-rows` 132, `-sound` 162, `run-test-moves` 19, `run-item-proof` 8. The rest of the suite did not run with it.
 
 ```diff

@@ -30,14 +30,21 @@ One finished item waits for this and cannot land. There is no way round: rewordi
 ## How to fix
 
 1. A call behind `new` runs no test (`VALUE`, `S/run-test-rows.cjs`).
-2. A test that is gone by its title runs on where one test that surely runs now, in the same file and under a title that file did not have, holds more than half of its lines, and the put-back test holds no line that only the gone test had.
-3. A test that is gone is another item's loss where the last commit since the item's start that took its title out of the file names other items alone in its `Item:` trailers. A commit without such a trailer, or one that names this item too, leaves the loss here.
+2. A test that is gone by its title runs on where one test that surely runs now, in the same file and under a title that file did not have, holds more than half of its steps. A step of it that no running test holds any more then stands nowhere in that file, nor in the file of the put-back test: not on a line with another step, and not in a helper that test may call. A step is a piece of a body that calls, sets, awaits, returns or throws something.
+3. A test that is gone is another item's loss where HEAD no longer has its title, the last commit since the item's start that took the title out of that file names other items alone in its `Item:` trailers, and no step of it came back in the file of the put-back test. A commit without such a trailer, or one that names this item too, leaves the loss here.
 
-What must not change: a live test that comes back under a skip in other words stays a switch-off. Four new cases pin the edge of point 2: a renamed test of which half runs on, one that runs on in a test that ran before, one of which a line stands in the put-back test, and one that runs on under a skip itself. All four are switch-offs at the tip and stay so.
+What must not change: a live test that comes back under a skip in other words stays a switch-off, also in part. Eight new cases pin the edge, all of them switch-offs at the tip too:
 
-A wider rule was tried and dropped: a gone test counts only when the put-back test holds something of it. It let TC-264 through and turned 21 of the 156 cases of `run-test-changes-put-back.test.cjs` red.
+- point 2: a renamed test of which half runs on, one that runs on in a test that ran before, one that runs on under a skip itself, and one of which a step comes back in the put-back test on a line of its own, on a line with another step, or in a helper that test calls;
+- point 3: a sibling's loss of which a step comes back, and a title the sibling only names in a comment while this item takes the test out.
 
-Tried with the diff below. TC-264 on the host's own commits: nothing switched off, and line 593 listed as `already off`. `run-test-changes-put-back.test.cjs`: 163 of 163, with seven new cases, of which three are red at the tip, one per point. Green too with it: `run-test-changes` 47, `-reworded` 206, `-rows` 132, `-sound` 162, `run-test-moves` 19, `run-item-proof` 8, `run-sibling` 28, `run-landing` 18. The rest of the suite did not run with it, and no random edits were read with it, as was done for 0fd and 0fe. Do that before it ships: point 2 is a new way for a gone test to count as kept.
+Two simpler forms were tried and dropped. A gone test that counts only when the put-back test holds something of it lets TC-264 through and turns 21 of the 156 cases of `run-test-changes-put-back.test.cjs` red. Point 2 by whole lines passes all 156, and random cases then found a step that came back on a line with another.
+
+Tried with the diff below. TC-264 on the host's own commits: nothing switched off, and line 593 listed as `already off`. `run-test-changes-put-back.test.cjs`: 165 of 165, with nine new tests, of which three are red at the tip, one per point. Green too with it, and with the diffs of the other five rows under it: `run-test-changes` 47, `-reworded` 206, `-rows` 132, `-sound` 162, `run-test-moves` 19, `run-item-proof` 8, `run-sibling` 28, `run-landing` 19. The rest of the suite did not run with it.
+
+Random cases were read with it too: a test put back under the base's skip with steps of its own, beside live tests that are renamed, edited, merged, moved, skipped or dropped, or taken out by a sibling's commit. Every step has a name, so what ran at the start and what stands now only under a skip is told without the reader. Of 1,807 cases it lets 246 through that the tip stops, none of them with a step of a gone test under a skip unsaid, and it stops none that the tip lets through. The same generator finds such a step within 300 cases in the form by whole lines, and in 8 of 246 without the step rule of point 3.
+
+A step that an item takes out of a test which keeps its title, and puts into the test under the skip, is told by neither version. Nor is a step that is taken out and put nowhere. That is as it was.
 
 ```diff
 --- a/S/run-item-proof.cjs
@@ -67,6 +74,14 @@ Tried with the diff below. TC-264 on the host's own commits: nothing switched of
      : { diff: null, tests_changed: null };
    const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
    if (switchedOff.length > 0) failed = true;
+--- a/S/run-test-bodies.cjs
++++ b/S/run-test-bodies.cjs
+@@ -141,4 +141,4 @@
+     .map(({ value, when }) => `${when} ${value === null ? '' : read.raw.slice(...value).replace(/\s+/g, '')}`).sort().join('; '));
+ }
+ 
+-module.exports = { bodiesIn, conditionsOf, count };
++module.exports = { bodiesIn, bodyOf, conditionsOf, count };
 --- a/S/run-test-changes-put-back.test.cjs
 +++ b/S/run-test-changes-put-back.test.cjs
 @@ -8,6 +8,7 @@
@@ -89,7 +104,7 @@ Tried with the diff below. TC-264 on the host's own commits: nothing switched of
  const FORMS = {
    'a computed option': ["test('the Dutch list', { skip: OFF }, () => { read(); });"],
    'a literal option': ["test('the Dutch list', { skip: 'run by hand' }, () => { read(); });"],
-@@ -127,10 +133,17 @@
+@@ -127,10 +133,19 @@
    ['a guarded group with a new test by a name of the host\'s own', folded({ main: [OFF, PLAIN, ...GUARDED()], start: [OFF, PLAIN], now: [OFF, PLAIN, ...GUARDED("smoke('writes', () => { write(); });")] }), [3]],
    ['a title with a quote in it', { main: [PLAIN, "test.skip('the shop\\'s list', read);"], start: [PLAIN], now: [PLAIN, 'test.skip("the shop\'s list", read);'] }, [2]],
    ['a test in a file with a fit', { main: ["fit('ships', ships);", PLAIN, HAND], start: ["fit('ships', ships);", PLAIN], now: ["fit('ships', ships);", PLAIN, HAND] }, [3]],
@@ -103,17 +118,21 @@ Tried with the diff below. TC-264 on the host's own commits: nothing switched of
 +  ['a test with other steps beside a live one of which half runs on', renamed(['opens(shop);', 'counts(all);', 'closes(shop);']), [7]],
 +  ['one of which all runs on in a test that ran before', { ...renamed([]), now: [...over("test('sells', ()", 'opens(shop);', 'sells(one);', 'waits(1);', 'counts(all);'), PLAIN, OTHER], start: [...over("test('sells', ()", 'opens(shop);'), ...over("test('sells one', ()", 'opens(shop);', 'sells(one);', 'waits(1);'), PLAIN] }, [8]],
 +  ['one of which a line stands in the test put back', { ...renamed([]), now: [...over("test('sells two', ()", 'opens(shop);', 'sells(one);'), PLAIN, HAND.replace('read()', 'waits(1)').replace('{ waits', '{\n  waits').replace(' });', '\n});')] }, [6]],
++  ['one of which a step stands in the test put back, on a line with another', { ...renamed([]), now: [...over("test('sells two', ()", 'opens(shop);', 'sells(one);'), PLAIN, HAND.replace('read()', 'waits(1); read()')] }, [6]],
++  ['one of which a step stands in a helper the test put back calls', { ...renamed([]), now: [...over("test('sells two', ()", 'opens(shop);', 'sells(one);'), PLAIN, HAND.replace('read()', 'dutch(); read()'), 'function dutch() { waits(1); }'] }, [6]],
 +  ['one that runs on under a skip', { ...renamed([]), now: [...over("test.skip('sells two', ()", 'opens(shop);', 'sells(one);', 'waits(1);'), PLAIN, OTHER] }, [1, 7]],
    ['a live test skipped on the line of one put back', { main: [PLAIN, HAND], start: [PLAIN], now: [`${HAND} ${PLAIN.replace('test(', 'test.skip(').replace('plain()', 'settle(); plain()')}`] }, [1]],
    ['a fit on that line', { main: [PLAIN, HAND], start: [PLAIN], now: [PLAIN, `${HAND} fit('ships', ships);`] }, [2]],
    ['a live test that goes into a group put back', { main: [PLAIN, ...DUTCH()], start: [PLAIN], now: DUTCH(PLAIN) }, [1]],
-@@ -273,6 +286,25 @@
+@@ -273,6 +288,27 @@
    assert.ok(out.includes(`\nalready off: ${JS}:2: ${HAND}, before the item: ${HAND}\n`), out);
  });
  
-+test('a live test another item took out since is no other name for one put back, and one this item took out is', (t) => {
++test('a live test another item took out since is no other name for one put back, and one this item took out is, or one of which a step comes back', (t) => {
 +  const SHIPS = "test('ships', () => { ships(); });";
-+  for (const [trailers, off, words] of [[['Item: b'], [], [2]], [['Item: a', 'Item: b'], [2], []], [[], [2], []]]) {
++  const [OUT, NAMED] = [lines(PLAIN), lines(PLAIN, SHIPS, "// 'ships' goes next")];
++  for (const [trailers, off, words, steps = 'settle(); read()', left = OUT] of [[['Item: b'], [], [2]], [['Item: a', 'Item: b'], [2], []], [[], [2], []],
++    [['Item: b'], [2], [], 'ships(); read()'], [['Item: b'], [2], [], 'settle(); read()', NAMED]]) {
 +    const f = fixture(t, { a: { editable: ['web/'], check: 'node -e "0"' }, b: { editable: ['web/'], check: 'node -e "0"' } });
 +    f.moveBase(JS, lines(PLAIN, HAND));
 +    f.git('merge', '-q', '--no-edit', 'main');
@@ -121,9 +140,9 @@ Tried with the diff below. TC-264 on the host's own commits: nothing switched of
 +    f.land(JS);
 +    build(f, 'a', { 'web/a.test.js': lines(LATER) });
 +    commit(f, ['web/a.test.js'], 'Item: a');
-+    build(f, 'b', { [JS]: lines(PLAIN) });
++    build(f, 'b', { [JS]: left });
 +    commit(f, [JS], ...trailers);
-+    build(f, 'a', { [JS]: lines(PLAIN, HAND.replace('read()', 'settle(); read()')) });
++    build(f, 'a', { [JS]: lines(PLAIN, HAND.replace('read()', steps)) });
 +    const { data, out } = f.verify('a');
 +    assert.ok(data && data.tests_changed, out);
 +    assert.deepEqual([data.tests_changed.switched_off, data.tests_changed.guarded].map((entries) => entries.map(({ line }) => line)), [off, words], `${trailers}\n${out}`);
@@ -174,45 +193,63 @@ Tried with the diff below. TC-264 on the host's own commits: nothing switched of
   */
  
  const lib = require('./run-lib.cjs');
-+const { bodiesIn } = require('./run-test-bodies.cjs');
++const { bodiesIn, bodyOf } = require('./run-test-bodies.cjs');
  const { MAY_RUN, OFF, bareAt } = require('./run-test-calls.cjs');
  const { namedIn, stepsOf } = require('./run-test-gone.cjs');
  const { before } = require('./run-test-rows.cjs');
-@@ -98,15 +99,52 @@
+@@ -98,15 +99,71 @@
    return tips.every((tip) => runs(tip).every((times, index) => times >= runs(one.state)[index]));
  }
  
-+/** The lines a test says in its own bodies, each once and bare of what a formatter changes, none where a body stands elsewhere. */
-+function linesOf({ read, call }) {
++/** What makes a piece of code a step, and no name or value by itself: it calls, sets, awaits, returns or throws something. */
++const STEP = /[\w$\])]\(|[\w$\])]=(?![=>])|^(?:await|return|throw)/;
++
++/**
++ * The steps a test says in its own bodies, each up to a `;`, a brace or the end of its line, bare of what a formatter
++ * changes. None where a body stands elsewhere.
++ */
++function saidIn({ read, call }) {
 +  read.saidBy ??= new Map();
 +  if (!read.saidBy.has(call.open)) {
 +    const own = bodiesIn(read).filter(({ open }) => open === call.open);
-+    const said = own.some(({ made }) => made) ? [] : own.flatMap(({ from, to }) => read.starts
-+      .map((start, index) => [Math.max(from, start), Math.min(to, read.starts[index + 1] ?? read.raw.length)])
-+      .filter(([first, last]) => first < last).map((part) => bareAt(read, part)).filter((line) => /\w/.test(line)));
++    const said = own.some(({ made }) => made) ? [] : own.map(({ from, to }) => bodyOf(read, [from, to])).flatMap(([from, to]) => [...read.text.slice(from, to).matchAll(/[^;{}\n]+/g)]
++      .map(({ 0: step, index }) => bareAt(read, [from + index, from + index + step.length])).filter((step) => STEP.test(step)));
 +    read.saidBy.set(call.open, new Set(said));
 +  }
 +  return read.saidBy.get(call.open);
 +}
 +
++/** The tests of a file that surely run. */
++const liveIn = (read) => namedIn(read).all.filter((other) => !other.group && read.state[other.call.open] === 0);
++
 +/**
-+ * Whether the test `one`, which is gone by its title, runs on in its file under a name that file did not have: more than half of
-+ * its lines stand in one test that surely runs now. `own`, what is put back, then holds no line that `one` alone had.
++ * Whether a step of the test `one`, which is gone, that none of the tests `live` holds still stands in one of the files `reads`,
++ * in a test under a skip or in a helper it may call. A test whose steps stand elsewhere counts as one that left some.
 + */
-+function runsOn({ at }, one, own) {
-+  const [was, now, lines] = [one.read, at('', one.file), [...linesOf(one)]];
-+  const alone = lines.filter((line) => !namedIn(was).all.some((other) => other.call !== one.call && !other.group && linesOf(other).has(line)));
-+  if (lines.length === 0 || alone.some((line) => linesOf(own).has(line))) return false;
-+  return namedIn(now).all.some((other) => !other.group && other.title !== null && !namedIn(was).by.has(other.title) && now.state[other.call.open] === 0
-+    && lines.filter((line) => linesOf(other).has(line)).length * 2 > lines.length);
++function leftIn(one, live, reads) {
++  const steps = [...saidIn(one)];
++  return steps.length === 0 || steps.some((step) => !live.some((other) => saidIn(other).has(step)) && reads.some(({ said }) => said.includes(step)));
 +}
 +
 +/**
-+ * Whether another item took the test `one` out since the item's start: the last commit that did names, in its `Item:` trailers,
-+ * others alone than the `items` this proof is of. That loss is told where that item is proven.
++ * Whether the test `one`, which is gone by its title, runs on in its file under a name that file did not have: more than half of
++ * its steps stand in one test that surely runs now, and it left none in that file or in the one of `own`, what is put back.
 + */
-+function takenByOther({ git, from, items }, one) {
-+  if (one.title === null) return false;
++function runsOn({ at }, one, own) {
++  const [now, steps] = [at('', one.file), [...saidIn(one)]];
++  const live = liveIn(now);
++  return live.some((other) => other.title !== null && !namedIn(one.read).by.has(other.title) && steps.filter((step) => saidIn(other).has(step)).length * 2 > steps.length)
++    && !leftIn(one, live, [now, own.read]);
++}
++
++/**
++ * Whether another item took the test `one` out since the item's start, and `own`, what is put back, stands in a file that has no
++ * step of it: the last commit that did names, in its `Item:` trailers, others alone than the `items` this proof is of. That loss
++ * is told where that item is proven.
++ */
++function takenByOther({ at, git, from, items }, one, own) {
++  // What HEAD still has, this item took out itself, whoever named the title last.
++  if (one.title === null || at('HEAD', one.file).raw.includes(one.title) || leftIn(one, liveIn(own.read), [own.read])) return false;
 +  const [last = ''] = git(['log', '--no-merges', '--format=.%(trailers:key=Item,valueonly,separator=%x20)', `-S${one.title}`, `${from}..HEAD`, '--', `:(literal)${one.file}`]).split('\n');
 +  const named = last.slice(1).split(/\s+/).filter(Boolean);
 +  return named.length > 0 && !named.some((id) => items.includes(id));
@@ -223,18 +260,19 @@ Tried with the diff below. TC-264 on the host's own commits: nothing switched of
 - * and with the steps a sibling gave it. No line tells so, so any test or row that is gone may be it, but one the base runs
 - * beside `own`, where that has the steps of one of `theirs`, what the base has for it.
 + * and with the steps a sibling gave it. No line tells so, so any test or row that is gone may be it, but one that runs on under
-+ * another name (`runsOn`), one another item took out, and one the base runs beside `own`, where that has the steps of one of `theirs`, what the base has for it.
++ * another name (`runsOn`), one another item took out (`takenByOther`), and one the base runs beside `own`, where that has the
++ * steps of one of `theirs`, what the base has for it.
   */
  function overLive(item, now, skip, under, own, theirs) {
    const asHeld = theirs.some((each) => stepsOf(each).join() === stepsOf(own).join());
    const titles = under.map(({ title }) => title).filter((title) => title !== null);
 -  return item.ran.gone({ file: item.file, from: skip.from, to: skip.to, titles }).some((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)));
 +  return item.ran.gone({ file: item.file, from: skip.from, to: skip.to, titles })
-+    .some((one) => !(one.call && (mutedAs(one, skip, now) || runsOn(item, one, own) || takenByOther(item, one))) && !(asHeld && baseRuns(item, one, skip, now)));
++    .some((one) => !(one.call && (mutedAs(one, skip, now) || runsOn(item, one, own) || takenByOther(item, one, own))) && !(asHeld && baseRuns(item, one, skip, now)));
  }
  
  /** The base's words for the skip of its test `one`: from where that call begins to where it says so. */
-@@ -133,7 +171,8 @@
+@@ -133,7 +190,8 @@
  /**
   * The lines among `lines` of a test file on which the item puts back a skip the base has, by their number, each with the
   * base's words for it. `item` holds `at` of `codeOver` (run-test-changes.cjs), the `file`, `was`, where it stood at `from`,
