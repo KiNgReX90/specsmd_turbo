@@ -257,9 +257,11 @@ function archiveIntent(options) {
       if (targets.includes(entry)) continue;
       if (!isComplete(statusOf(lines, entry))) continue;
       if (entry.id === own && !options.intent) {
+        // The printed call reads the ledger of the tree it runs in, not one named by --file from another folder.
+        const at = path.resolve(file) === path.resolve(DEFAULT_STATE_PATH) ? '' : `, run in ${path.dirname(paths.specsDir)}`;
         throw new TransitionError(
           `this tree is ${own}'s own, and a bare sweep leaves an intent whose branch stands to the session that ships it. ` +
-            `Nothing was archived. Name it: ${archiveOwnCall(own)}`,
+            `Nothing was archived. Name it${at}: ${archiveOwnCall(own)}`,
           'OWN_INTENT'
         );
       }
