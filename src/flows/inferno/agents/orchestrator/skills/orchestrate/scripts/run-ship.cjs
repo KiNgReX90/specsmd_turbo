@@ -112,7 +112,7 @@ function ship(intentId, options) {
   const config = lib.readConfig(options.config ? tree : primary, options.config);
   const closed = closedInTree(tree, intentId);
   const base = options.base || resolveBase(config, closed, primary);
-  const branch = lib.git(tree, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const branch = lib.currentBranch(tree);
   const out = [];
 
   // Null when the primary checkout stands on the base; else the commit of origin's base the merge is made on.
@@ -165,7 +165,7 @@ function ship(intentId, options) {
   // (3) Merge, from the primary checkout, or on origin's base, where the push is part of it: one that is refused merged nothing.
   const tip = lib.git(tree, ['rev-parse', 'HEAD']);
   const sha = onBase(primary, base, start, (at) => {
-    mergeAside(at, ['--no-ff', '-m', `Merge branch '${branch}'`, ...exceptions.flatMap((line) => ['-m', line]), branch]);
+    mergeAside(at, ['--no-ff', '-m', `Merge branch '${branch}'`, ...exceptions.flatMap((line) => ['-m', line]), `refs/heads/${branch}`]);
     return lib.git(at, ['rev-parse', '--short', 'HEAD']);
   });
   // The merge commit carries each rerun's line now, so its record is spent: no later branch of the same name ships it twice.
