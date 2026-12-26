@@ -87,6 +87,9 @@ function worktrees(tree, name = NOTE) {
 
 const gitDirOf = (dir) => lib.git(dir, ['rev-parse', '--absolute-git-dir'], { tolerate: true });
 
+/** A copy takes no submodule along, as a plain `worktree add` takes none, whatever the host's git is set to: that is its bootstrap's. */
+const ALONE = ['-c', 'submodule.recurse=false'];
+
 /**
  * A detached worktree at `dir` on `head`, noted as `note` and without the globs it names: a new one, the copy of
  * this tree there put back as committed, or that copy as it is when it already stood at `head`. Returns its note's
@@ -103,7 +106,7 @@ function place(tree, dir, head, note) {
     if (found.note.head === head) return { file, standing: found.note };
     const past = found.note.without || [];
     save(file, { ...note, ...(past.length > 0 ? { without: [...new Set([...past, ...(note.without || [])])] } : {}) });
-    const flags = sparseFlags(tree, dir, note.without || [], past);
+    const flags = [...ALONE, ...sparseFlags(tree, dir, note.without || [], past)];
     // What its last reviewer broke or left goes; what git ignores, as an install, stays.
     lib.git(dir, [...flags, 'reset', '-q', '--hard']);
     lib.git(dir, ['clean', '-fdq']);
@@ -115,7 +118,7 @@ function place(tree, dir, head, note) {
   const file = path.join(gitDirOf(dir), NOTE);
   save(file, note);
   try {
-    lib.git(dir, [...sparseFlags(tree, dir, note.without || []), 'checkout', '-qf', '--detach', head]);
+    lib.git(dir, [...ALONE, ...sparseFlags(tree, dir, note.without || []), 'checkout', '-qf', '--detach', head]);
   } catch (error) {
     // Half a copy, as on a full disk, serves nobody and holds what the next one needs.
     lib.git(tree, ['worktree', 'remove', '--force', dir], { tolerate: true });
@@ -174,14 +177,17 @@ function removeOne(tree, { dir, branch }) {
 const jointCopies = (tree) => worktrees(tree).filter(({ own, note }) => own && Array.isArray(note.for));
 const noteOf = ({ gitDir }) => path.join(gitDir, NOTE);
 
-/** The items of a joint copy's `note` that still owe the round it was printed for: live, and with no record of it since. What git cannot tell is owed still. */
-function owing(tree, ledger, { intent, for: ids, at, since = {} }) {
+/**
+ * The items of a joint copy's `note` that still owe the round it was printed for: live, or `landed` before that print, and with
+ * no record of it since. What git cannot tell is owed still.
+ */
+function owing(tree, ledger, { intent, for: ids, at, since = {}, landed = [] }) {
   const { items = [] } = ledger.intents.find((entry) => entry.id === intent) || {};
   const recorded = (id) => {
     const [read, now] = [since[id] || at, 'HEAD'].map((rev) => lib.git(tree, ['rev-parse', '--verify', '--quiet', `${rev}:${reviewPath(intent, id)}`], { tolerate: true }));
     return Boolean(read && now) && read !== now;
   };
-  return ids.filter((id) => items.some((item) => item.id === id && !isDeferred(item.status) && !isComplete(item.status)) && !recorded(id));
+  return ids.filter((id) => items.some((item) => item.id === id && !isDeferred(item.status) && (landed.includes(id) || !isComplete(item.status))) && !recorded(id));
 }
 
 /** Strike from every joint copy the items that owe its round no more, and remove each that serves none. Returns the lines of those that would not go. */
@@ -222,7 +228,9 @@ function itemCopy(tree, { intent, item, config, waits }, lens, from, paths) {
 function jointCopy(tree, config, intent, ids, lens, read) {
   const name = `items-${crypto.createHash('sha256').update([intent, ...ids].join('\n')).digest('hex').slice(0, 8)}-${lens}`;
   printedAnew(tree, intent, ids, lens, copyPath(tree, name));
-  return reviewerCopy(tree, config, name, { read, joint: { intent, lens, for: ids, at: lib.git(tree, ['rev-parse', 'HEAD']), since: {} } });
+  const { items = [] } = lib.readLedger(tree).intents.find((entry) => entry.id === intent) || {};
+  const landed = items.filter((item) => ids.includes(item.id) && isComplete(item.status)).map((item) => item.id);
+  return reviewerCopy(tree, config, name, { read, joint: { intent, lens, landed, for: ids, at: lib.git(tree, ['rev-parse', 'HEAD']), since: {} } });
 }
 
 /**

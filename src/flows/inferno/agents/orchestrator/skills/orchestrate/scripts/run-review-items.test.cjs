@@ -198,6 +198,29 @@ test('an item recorded by a call that was killed, one that was deferred and one 
   assert.ok(!fs.existsSync(copies[0]));
 });
 
+test('items that landed before the print keep both joint copies until their records, whatever is reviewed beside them', () => {
+  const h = deltas();
+  const state = path.join(h.tree, '.specs-inferno/state.yaml');
+  const landed = THREE.reduce((text, id) => {
+    const at = text.indexOf(`- id: ${id}`);
+    return text.slice(0, at) + text.slice(at).replace('status: pending', 'status: completed');
+  }, fs.readFileSync(state, 'utf8'));
+  writeFile(state, landed);
+  const printed = h.call('--items', 'a-one,a-two');
+  assert.equal(printed.code, 3, shown(printed));
+  const copies = dispatches(printed.out).flatMap(copyOf);
+  assert.equal(copies.length, 2);
+  assert.deepEqual(detached(h.tree), [...copies].sort());
+  assert.equal(h.call('--item', 'a-five').code, 3);
+  assert.ok(copies.every((copy) => fs.existsSync(copy)), 'the review of another item takes neither');
+  recordedOnly(h, 'a-one', 'rev-killed');
+  removeCopies(h.tree, ['intent']);
+  assert.deepEqual(copies.map((copy) => noteOf(copy).for), [['a-two'], ['a-two']]);
+  recordedOnly(h, 'a-two', 'rev-killed');
+  removeCopies(h.tree, ['intent']);
+  assert.ok(copies.every((copy) => !fs.existsSync(copy)));
+});
+
 test('a reader asked for an answer keeps the joint copy until its record, whatever is recorded beside it', () => {
   const h = deltas({ reviewed: ['a-one', 'a-two'] });
   const [contract, quality] = ['contract', 'quality'].map((lens) => jointCopy(h.tree, {}, 'alpha', ['a-one', 'a-two'], lens, []).dir);

@@ -375,14 +375,20 @@ test('a switched-off test one item moved to a file of an item on the other side 
 
 test('the settle of a minor correction in a file of an item on the other side gets the proof of both it asks for', (t) => {
   const reviews = '.specs-inferno/intents/alpha/reviews';
-  /** The host where `by` committed a change of `file` after the review of b weighed `severity`. */
-  const corrected = (severity, file = 'a.cjs', by = 'b') => {
+  /** The host where `by` committed a change of `file` after the review of b weighed `severity`; with `named` the file was granted for that item before the review. */
+  const corrected = (severity, file = 'a.cjs', by = 'b', named = null) => {
     const f = host(t, { a: undefined, b: CHECK }, configOf());
     const commit = (id) => { f.git('add', '-A'); f.git('commit', '-qm', `feat: ${id}\n\nItem: ${id}`); };
+    if (named) {
+      const granted = f.start('--items', 'a,b');
+      assert.equal(f.human('grant', granted, '--path', file, '--item', named, '--tree', f.root).code, 0);
+      f.write(file, 'as built\n');
+      f.accepted(granted, [file]);
+    }
     commit('b');
     assert.equal(joint(f, 'a,b').code, 0);
     assert.equal(f.human('review', '--item', 'b', '--tree', f.root).code, 3);
-    f.write(`${reviews}/b.yaml`, 'item: b\nverdict: fix\nfiles: [a.cjs, b.cjs]\nfindings:\n  - criterion: AC1 the card is sold\n    file: a.cjs\n    line: 1\n' +
+    f.write(`${reviews}/b.yaml`, `item: b\nverdict: fix\nfiles: [a.cjs, b.cjs${named ? `, ${file}` : ''}]\n` + 'findings:\n  - criterion: AC1 the card is sold\n    file: a.cjs\n    line: 1\n' +
       `    evidence: a.cjs names no card\n    fix: name the card\n    severity: ${severity}\n`);
     f.write(`${reviews}/quality/b.yaml`, 'item: b\nverdict: clean\nfiles: [b.cjs]\n');
     const recorded = f.call('review', '--item', 'b', '--reviewer', 'rev-1', '--quality-reviewer', 'rev-2', '--tree', f.root);
@@ -393,15 +399,17 @@ test('the settle of a minor correction in a file of an item on the other side ge
     commit(by);
     return f;
   };
-  const f = corrected('minor');
-  assert.equal(f.verify('b').code, 0);
-  const owed = f.human('review', '--item', 'b', '--tree', f.root);
-  assert.equal(owed.code, 3, owed.out);
-  assert.match(owed.out, /^run run\.cjs verify-item --items b,a --detach /m);
-  assert.equal(joint(f, 'b,a').code, 0);
-  assert.deepEqual(units(f, 'b'), [['b', 'a']]);
-  const settled = f.human('review', '--item', 'b', '--tree', f.root);
-  assert.equal(settled.code, 0, settled.out);
+  // The file is a's by its spec, or by a grant that names a.
+  for (const f of [corrected('minor'), corrected('minor', 'shared.cjs', 'b', 'a')]) {
+    assert.equal(f.verify('b').code, 0);
+    const owed = f.human('review', '--item', 'b', '--tree', f.root);
+    assert.equal(owed.code, 3, owed.out);
+    assert.match(owed.out, /^run run\.cjs verify-item --items b,a --detach /m);
+    assert.equal(joint(f, 'b,a').code, 0);
+    assert.deepEqual(units(f, 'b'), [['b', 'a']]);
+    const settled = f.human('review', '--item', 'b', '--tree', f.root);
+    assert.equal(settled.code, 0, settled.out);
+  }
 
   // A correction a reviewer reads again settles on no proof, one in the item's own file on its own proof, and what a itself changed is none.
   for (const g of [corrected('major'), corrected('minor', 'b.cjs'), corrected('minor', 'a.cjs', 'a')]) {
