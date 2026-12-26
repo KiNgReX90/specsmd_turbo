@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-Eight rows are open, 0em to 0et. 0ei to 0el are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 754d1127:inferno-build-next.md`.
+Nine rows are open, 0em to 0eu. 0ei to 0el are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show 754d1127:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0eu.
+A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0ev.
 
 The list as it stood before it was emptied is in history: `git show 5af9a2a1:inferno-build-next.md`. It names the commit of every built row, what a host sees after the install (sections 1i to 1k), the candidates that were seen and not built (section 2), what is measured on the first host (section 4) and what was put off, with the reason (section 5).
 
@@ -24,6 +24,7 @@ The first host met 0em to 0eq on 2026-12-25, most of them in the first run of th
 | 0er | An added skip is a rewording only when the whole call is the same code but for its title and its reason, where now a skip that mutes a test which ran passes `verify-item` when its words fit a skip of the base | `inferno-reworded-skip-mutes-a-running-test-handoff.md` | None: the host left the version that holds 0ek out. It keeps 0ei to 0el waiting there. | Three toy repositories, exit 2 at `12ef5060` and exit 0 at `c5b8a649`, 2026-12-26 |
 | 0es | plan-lint ends a list at the first words that are no list, where a file named later in a sound criterion now stops the plan, and it names the item whose `editable` path it cannot read | `inferno-list-reading-stops-a-sound-plan-handoff.md` | None, as for 0er. | `plan-lint` and `frontier` on the flow's plan fixture, 2026-12-26 |
 | 0et | A test muted by an option on a line below its call is switched off, where no version sees it | `inferno-skip-on-its-own-line-is-unseen-handoff.md` | None: the host has no test muted this way. | `node --test` 1 before and 0 after, with an empty `switched_off`, 2026-12-26 |
+| 0eu | A mutate batch opens a host session only from the number of breaks the host names, where now one break opens one and waits behind every long run | `inferno-one-break-opens-a-whole-session-handoff.md` | 1.1 h for one record, and the same for every small record until the host found a way round. | what-the-maker-types, mail 8, 2026-12-26 |
 
 ## Seen while building, not built
 
