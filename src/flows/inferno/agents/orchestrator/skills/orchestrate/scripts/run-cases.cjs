@@ -36,6 +36,7 @@ const realApp = require('./run-real-app.cjs');
 const { blockAt, caseBlocks, labelPattern, namesId, pair, quotesLabel, testBlocks, trailers } = require('./run-cases-blocks.cjs');
 const { idShape, otherTokens, testerProves, tokens } = require('./run-cases-proves.cjs');
 const { ownPart } = require('./run-fold.cjs');
+const { resolveBase } = require('./run-base.cjs');
 
 const { RunError } = lib;
 
@@ -317,7 +318,8 @@ function cases(options, config) {
  * The check a landing runs over `range`, with the ids the brief's `Tester proves:` line names when
  * an intent gate passes its brief: null when it holds, else the result whose lines refuse. A landing
  * that rides in the branch (`ownPart` in run-fold.cjs, read against `base`) answers for its own change
- * alone, so the branch's own part is asked without it once the whole range holds.
+ * alone, so the branch's own part is asked without it once the whole range holds. A script of the host
+ * calls this too, and one that names no base gets the base a step of this runner reads for `tree`.
  */
 function refusal(tree, config, range, brief, base) {
   if (!config.cases) return null;
@@ -325,7 +327,7 @@ function refusal(tree, config, range, brief, base) {
   const proves = brief && fs.existsSync(brief) ? testerProves(fs.readFileSync(brief, 'utf8'), shape) : [];
   const whole = cases({ tree, range, proves }, config);
   if (whole.exit !== 0) return whole;
-  const own = ownPart(tree, base, ...range.split('..'));
+  const own = ownPart(tree, base || resolveBase(config, null, tree), ...range.split('..'));
   const part = own ? cases({ tree, range, proves, own }, config) : whole;
   if (part.exit === 0) return null;
   const names = own.tips.map((tip) => lib.git(tree, ['rev-parse', '--short', tip])).join(', ');

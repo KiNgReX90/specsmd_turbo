@@ -15,7 +15,8 @@ const { refusal } = require('./run-check-refused.cjs');
  *
  * The summaries read are node --test's `ℹ fail N` (node 24) or `# fail N` (TAP, older node), cargo's
  * `test result: FAILED`, vitest's `Tests  N failed` or `Test Files  N failed`, Playwright's
- * `N failed` and Jest's `Tests: N failed`, each with N at least 1.
+ * `N failed` and Jest's `Tests: N failed`, each with N at least 1. Cargo's is read past what cargo
+ * says itself (`withoutCargo`), which may stand in the middle of it.
  *
  * Cargo marks a failed build with `error: could not compile` or a rustc `error[E....]`, and a test
  * binary something killed with `(signal: 9, SIGKILL`. A compiler a signal ended fails the build the
@@ -75,10 +76,21 @@ const KILL_SIGNALS = new Set(['SIGINT', 'SIGKILL', 'SIGTERM']);
 const SIGNAL_NAMES = { 2: 'SIGINT', 9: 'SIGKILL', 15: 'SIGTERM' };
 const ANSI = /\x1b\[[0-9;]*m/g;
 
-// A summary line that reports at least one failure, per runner, on the ANSI-stripped log.
+/**
+ * What cargo itself prints once a test binary failed: its line, in quotes of its version, and under --no-fail-fast the
+ * list of every target that failed. It goes to stderr while the binary's last lines are still on their way through
+ * stdout, so in a log that holds both it may stand in the middle of any of them, the summary's too. A summary that
+ * starts a line behind it still does, whatever a wrapper put in front of cargo's.
+ */
+const CARGO_SAID = /error: (?:(?:test|doctest) failed, to rerun pass (?:`[^`\n]*`|'[^'\n]*')|\d+ targets? failed:(?:\r?\n {4}`[^`\n]*`)+)(?:\r?\n(?!test result: ))?/g;
+
+/** An ANSI-stripped log as the test binaries wrote it, for a reader of cargo's `test result:` lines alone: any other line may quote cargo's. */
+const withoutCargo = (text) => text.replace(CARGO_SAID, '');
+
+const CARGO_SUMMARY = /^test result: FAILED\b/m;
+// A summary line that reports at least one failure, per other runner, on the ANSI-stripped log.
 const FAILED_SUMMARY = [
   /^(?:#|ℹ) fail [1-9]\d*\b/m,
-  /^test result: FAILED\b/m,
   /^[ \t]*(?:Test Files|Tests)[ \t]+[1-9]\d* failed\b/m,
   /^[ \t]*[1-9]\d* failed\b/m,
   /^Tests:[ \t]+[1-9]\d* failed\b/m,
@@ -306,7 +318,7 @@ function verdictOf(run, text, abs, { rel = null, files = abs ? [abs] : [], test 
   const missing = commandMissing(run, clean);
   const check = test === null ? null : checks.find((entry) => entry.finding && entry.match.test(test));
   if (check && check.finding.test(clean)) return { caught: true };
-  if (!FAILED_SUMMARY.some((summary) => summary.test(clean))) {
+  if (!CARGO_SUMMARY.test(withoutCargo(clean)) && !FAILED_SUMMARY.some((summary) => summary.test(clean))) {
     if (missing) return missing;
     const why = `no test summary reports a failure (exit ${run.code})`;
     if (test === null || check || NAMED_RUNNER.test(test)) return { caught: null, why };
@@ -324,4 +336,4 @@ function readLog(file) {
   }
 }
 
-module.exports = { KILLED, LINE_MAX, LISTS_SCRIPT, NO_TEST, TAIL, commandMissing, readLog, rustBuildFailed, runsScript, selectsNone, startsRunner, verdictOf };
+module.exports = { KILLED, LINE_MAX, LISTS_SCRIPT, NO_TEST, TAIL, commandMissing, readLog, rustBuildFailed, runsScript, selectsNone, startsRunner, verdictOf, withoutCargo };

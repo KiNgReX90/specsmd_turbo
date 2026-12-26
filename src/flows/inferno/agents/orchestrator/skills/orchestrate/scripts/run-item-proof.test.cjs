@@ -173,6 +173,10 @@ test('the counts of each runner the proof reads, and null where none shows', () 
     ['node --test tap', '# tests 3\n# pass 3\n# fail 0', 3, 0],
     ['cargo', 'test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s\n' +
       'test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s', 6, 1],
+    ['cargo, whose own line cuts a summary', 'test result: ok. 4 passed; 0 failed; 0 ignored\n' +
+      'test result: FAILEDerror: test failed, to rerun pass `--test card`\nerror: 1 target failed:\n    `--test card`\n. 2 passed; 1 failed; 0 ignored\n', 6, 1],
+    ['cargo, whose own line a wrapper marked', 'stderr: error: test failed, to rerun pass `--lib`\ntest result: FAILED. 2 passed; 1 failed; 0 ignored\n', 2, 1],
+    ['node --test tap over a quoted line of cargo', '# error: test failed, to rerun pass `--lib`\n# pass 3\n# fail 1', 3, 1],
     ['playwright', 'Running 9 tests using 2 workers\n  1 failed\n    [chromium] login.spec.ts:3:1 logs in\n  8 passed (4.2s)', 8, 1],
     ['mocha', '  14 passing (20ms)\n  2 failing', 14, 2],
     ['pytest', '===== 13 passed, 1 failed, 2 warnings in 0.52s =====', 13, 1],
