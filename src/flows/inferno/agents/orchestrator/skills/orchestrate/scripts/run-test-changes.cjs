@@ -8,8 +8,8 @@
  *   switched_off        every line the item added that switches a test off, a new test too, as
  *                       { file, line, text }, `line` 1-based in the new file
  *   guarded             every line it added that mutes nothing new, in the same shape: a guard of a new
- *                       test, and a line that rewords a switch-off of the base, that one with `was`, the
- *                       base's line
+ *                       test, and a line that rewords a switch-off of the base or puts one back, that
+ *                       one with `was`, the base's line
  *
  * A JS or TS test's call may go on over several lines: one that holds its skip and does not say so by itself, an option
  * on a line of its own or a name behind a line break, is read with that call (`markedLines` in run-test-calls.cjs).
@@ -30,7 +30,8 @@
  *
  * A line rewords a switch-off of the base when the call it stands on is the one the base had in its place, the
  * same code but for the words of its title and of the reason for its skip, and nothing it runs ran on the base
- * (`rewordsIn`). What the diff does not prove to be one stays switched off.
+ * (`rewordsIn`). What the diff does not prove to be one stays switched off, but where the item puts a test back that a
+ * sibling took out, skipped as the base has it (run-test-put-back.cjs).
  *
  * Whatever the words say, code that ran on the base and now stands only under a skip is switched off (`addMuted`):
  * a live test renamed and guarded, or moved into a group that was skipped before, where the item added no skip.
@@ -42,6 +43,7 @@ const { OFF, bareAt, markedLines, readTests, view } = require('./run-test-calls.
 const { unquoted } = require('./run-test-code.cjs');
 const { bracket, guardsIn, isGuard, isScript, isSwitchOff, isTestFile, nextCall, parseAddedLines } = require('./run-test-files.cjs');
 const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs');
+const { broughtBack } = require('./run-test-put-back.cjs');
 const { NAMED, WORDS, before, partsOf } = require('./run-test-rows.cjs');
 
 /** What a file that is read by its lines alone holds as code, in the shape `textOf` gives (codeOver). */
@@ -361,9 +363,9 @@ function codeOver(git, from, ranges, scripts, status) {
 
 /**
  * The tests the item changed over its `files` from `from`, read through `git`, its scratch index, by `diff`, the
- * arguments of its diff (run-item-proof.cjs), with the fold `ranges` since.
+ * arguments of its diff (run-item-proof.cjs), with the fold `ranges` since and the `tips` of the base the tree holds.
  */
-function testsChanged(git, diff, from, files, ranges) {
+function testsChanged(git, diff, from, files, ranges, tips = []) {
   const changed = { modified: [], deleted: [], switched_off: [], guarded: [] };
   const read = files.filter((file) => isTestFile(file) || /\.rs$/i.test(file));
   if (read.length === 0) return changed;
@@ -376,7 +378,8 @@ function testsChanged(git, diff, from, files, ranges) {
   }
   const fields = git([...diff, '--name-status', '-z', from, '--', ...read.map(literal)]).split('\0').filter(Boolean);
   for (let i = 0; i + 1 < fields.length; i += 2) status.set(fields[i + 1], fields[i][0]);
-  const scripts = [...new Set([...status.keys(), ...sources.values()])].filter(isScript);
+  const every = [...new Set([...status.keys(), ...sources.values()])];
+  const scripts = every.filter(isScript);
   const { at, blob, textOf, tally, strange } = codeOver(git, from, ranges, scripts, status);
   const held = [];
   for (const file of read) {
@@ -405,7 +408,10 @@ function testsChanged(git, diff, from, files, ranges) {
     const words = off.length > 0 ? reworded(git, diff, from, file, at('', file), ranges, [...new Set([...scripts, file])], at) : new Map();
     /** Whether the skips on `line` are told by the rows of a table, and only new ones have one. */
     const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()));
-    const red = new Set(off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line) && !kept(entry.line)).map(({ line }) => line));
+    const left = off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line) && !kept(entry.line)).map(({ line }) => line);
+    const back = left.length > 0 ? broughtBack({ git, at, from, file, was: sources.get(file) || file, every, ranges, tips, tally }, left) : new Map();
+    for (const [line, said] of back) words.set(line, said);
+    const red = new Set(left.filter((line) => !back.has(line)));
     held.push({ file, now: at('', file), off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red });
   }
   addMuted(held, tally, strange);

@@ -75,7 +75,7 @@ function calleeOf({ text, open: opens }, end) {
 
 /**
  * The calls of a file that run a test or a group, `tests`, by where their bracket opens, each with whether it does so by
- * the `own` name of one and over a `table`, and `steps`, the stretches that hold the steps of one test or of a hook, in order and apart.
+ * the `own` name of one, over a `table` and as a `group` of them, and `steps`, the stretches that hold the steps of one test or of a hook, in order and apart.
  *
  * A call by a name of the host's own runs one when it stands by itself outside any test, a title, a function or a skip in it.
  * Among steps only a test's own name does: what a step is handed is no test, whatever it is called.
@@ -97,12 +97,12 @@ function testsIn(read) {
     if (!one && !(names.length > 0 && GIVES.test(last))) {
       if (word !== undefined) {
         const table = callee.includes('each') || callee.includes('for');
-        if (parts.length > 1 || parts.some(whole)) tests.set(open, { own: true, table });
+        if (parts.length > 1 || parts.some(whole)) tests.set(open, { own: true, table, group: !SINGLE.test(word) });
         one = SINGLE.test(word);
       } else if (!among && parts.length > 1 && (WORDS.test(text.slice(...parts[0])) || parts.slice(1).some((part) => whole(part) || SKIPPING.test(text.slice(...part)))) && !callee.some((name) => MOCK.test(name))
         && !VALUE.test(text.slice(Math.max(0, start - 120), start))) {
-        tests.set(open, { own: false, table: false });
         one = before(starts, start) === before(starts, to);
+        tests.set(open, { own: false, table: false, group: !one });
       }
     }
     if (one && !among) steps.push([open, to]);

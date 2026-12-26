@@ -40,16 +40,16 @@ let calls = 0;
 const counted = (args) => { calls += 1; return git(args); };
 
 /**
- * What the item reads as that finds `base`, its files or their commit, and leaves `now`, with the fold `ranges` since: the
- * lines `off`, those `reworded` and the `guards`, each as `<file>:<line>`.
+ * What the item reads as that finds `base`, its files or their commit, and leaves `now`, with the fold `ranges` since and the
+ * `tips` of the base its tree holds: the lines `off`, those `reworded` and the `guards`, each as `<file>:<line>`.
  */
-function told(base, now, ranges = []) {
+function told(base, now, ranges = [], tips = []) {
   const from = typeof base === 'string' ? base : committed(base);
   hold(now);
   // The files the item changed, since its start or since a fold.
   const files = [...new Set([from, ...ranges.map(({ tip }) => tip)].flatMap((state) => git(['diff', '--cached', '--name-only', '--no-renames', state]).split('\n').filter(Boolean)))];
   calls = 0;
-  const { switched_off: off, guarded } = testsChanged(counted, DIFF, from, files, ranges);
+  const { switched_off: off, guarded } = testsChanged(counted, DIFF, from, files, ranges, tips);
   const at = (entries) => entries.map(({ file, line }) => `${file}:${line}`);
   return { off: at(off), reworded: at(guarded.filter(({ was }) => was !== undefined)), guards: at(guarded.filter(({ was }) => was === undefined)) };
 }
