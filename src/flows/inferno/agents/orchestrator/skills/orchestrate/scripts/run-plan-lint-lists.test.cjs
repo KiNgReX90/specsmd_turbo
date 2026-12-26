@@ -137,6 +137,47 @@ test("a path behind the end of the list, or the test that proves it, is no print
   findsEach(behind(", `src/cards.ts`", "; `src/cards.ts`", " (the store) and `src/cards.ts`", "; and `src/cards.ts`", ", as `the store` says, and `src/cards.ts`"));
 });
 
+test("a path the sentence goes on with after the list, to say something of it, is no printed file", () => {
+  const after = (...rest) => rest.map((text) => `${LISTS} prints only \`src/store.ts\`${text}`);
+  cleanEach(after(
+    ", so `src/cards.ts` takes the balance from there", " while `src/cards.ts` takes the balance from there", ". Then `src/cards.ts` shows the balance",
+    // The words between are a list's own: what stands behind the path says that it is none.
+    ", and `src/cards.ts` takes the balance from there", ", and then `src/cards.ts` changes", ", or `src/cards.ts` when the page holds it", " and the file `src/cards.ts` imports", ", `src/cards.ts` imports it",
+    "; (2) `src/cards.ts` imports it", ", as before, and `src/cards.ts` imports it", " and `src/cards.ts`'s test", ", and `src/cards.ts`: it takes the balance from there", ", and `src/cards.ts` no longer",
+    ", and `src/cards.ts`, once changed, shows the balance", ", and `src/cards.ts` (the page) imports it", ", and `src/cards.ts` alone imports it",
+    ", and `src/cards.ts` and `test/cards.test.ts` import it", ", and `src/cards.ts` and the page import it", ", and `src/cards.ts` and `CardPage` import it",
+  ));
+  cleanEach([
+    ...after(" (`src/cards.ts` imports it)", " (which `src/cards.ts` imports) and no other", ", as `src/cards.ts` expects, and no other",
+      " (read by `src/cards.ts`) and `test/store.test.ts`", ", as `src/cards.ts` expects, and `test/store.test.ts`", ", and `npm run cards` prints `src/cards.ts`"),
+    // The next command has a subject of its own.
+    ...[", and `npm run cards` then prints", ", then `npm run cards` must print", " while `npm run cards` must print", ", `npm run cards` must print"].map((next) => `${LISTS} exits 0${next} \`src/cards.ts\``),
+  ]);
+  findsEach(after(
+    ", `src/cards.ts` and no other", " and `src/cards.ts`, so the balance has two homes", " and `src/cards.ts`. The page reads both", " and `src/cards.ts`; the page reads both", " and `src/cards.ts` and exits 0", " and `src/cards.ts` alone.", " and `src/cards.ts` only",
+    " and `src/cards.ts`, nothing else", " and `src/cards.ts` and nothing else", " and `src/cards.ts`, but no other",
+    ", its test `test/store.test.ts` and `src/cards.ts`", " or `src/cards.ts`", " and the page `src/cards.ts`", " (read by `test/store.test.ts`) and `src/cards.ts`", ", then `src/cards.ts` (the page)", ", `src/cards.ts` and `test/store.test.ts`", ", `src/cards.ts`, so `test/store.test.ts` reads both",
+  ));
+});
+
+test("the first path of a list is the command's only where the words before it, and those behind it, leave no other reading", () => {
+  cleanEach([
+    ...claims("prints one file, so", "prints the two files that import", "prints the callers of", "prints the same names as", "prints one file that two pages import:", "prints one file, which two pages import. They are", "prints one file, read by:", "exits 0, and the one caller is", "is red when it prints", "is red if it prints", "exits 0 unless it lists",
+      "used to print", "on the base prints"),
+    ...["takes the balance from the store", "and `test/cards.test.ts` import it"].map((rest) => `${LISTS} exits 0: \`src/cards.ts\` ${rest}`),
+    ...["one file, and `src/cards.ts` imports it", "one file, and `src/cards.ts`, once changed, imports it", "the file `src/cards.ts` imports", "`src/cards.ts` before the change and nothing after it", "`src/cards.ts` on the base and no file here"].map((rest) => `${LISTS} prints ${rest}`),
+    `${LISTS} finds \`src/cards.ts\` clean`, `${LISTS} shows \`src/cards.ts\` and \`src/store.ts\` unchanged`,
+    `The balance stands once (${LISTS}, \`src/cards.ts\`)`,
+  ]);
+  findsEach([
+    ...claims("prints the two files that hold it, `src/store.ts` and", "prints exactly one path,", "prints only the page", "prints (1) `src/store.ts`, (2)", "finds it in", "exits 0 and its output is",
+      "prints both `src/store.ts` and", "prints two files. These are `src/store.ts` and", "prints these two names:", "prints one test and one page:"),
+    ...[", and `src/store.ts` imports it", ", which holds the balance", " once the item has landed", " and the page shows 25", " (the page) alone", " (the page), which holds the balance", ": the page holds it"].map((rest) => `${LISTS} prints \`src/cards.ts\`${rest}`),
+    `${LISTS} prints two files (\`src/store.ts\` and \`src/cards.ts\`) and exits 0`, `${LISTS} prints only \`src/cards.ts\`, which holds the balance`,
+    "`git grep -c balance` shows 3 for `src/cards.ts`", "`git grep -c balance` prints `src/store.ts:0`, `src/cards.ts:2`",
+  ]);
+});
+
 test("a list is read behind whatever span it follows, each file once, with its count or the dot of the folder it was asked in", () => {
   findsEach([
     `\`balance\` stands in one file, by ${LISTS}: \`src/cards.ts\`, and \`src/cards.ts\` alone`,

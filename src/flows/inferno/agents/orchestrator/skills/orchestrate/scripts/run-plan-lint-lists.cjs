@@ -10,12 +10,13 @@
  *   - the command prints the names of files: a `grep -l` or `-c`, `git grep` or not, that is the last
  *     of its pipe. A count that prints a number alone, a quiet or negated grep, one whose output another
  *     command reads, one in another folder and one over a named commit list no file of the tree;
- *   - the criterion claims the path as printed: it stands in a code span of its own behind a verb of
- *     printing that is the command's (`claimsPrint`), up to the end of the list: a new sentence, the next
- *     command, or a word that denies the path or sets it apart. A count of 0, the test a criterion names
- *     as `<path>` :: <case>, and a path the sentence says something else of, are no printed files.
- * A claim it does not know is let through: a missed one costs an amend at the intent review, a false one
- * stops a run. A path in the list's own sentence that is named for another reason reads as printed.
+ *   - the criterion claims the path as printed: it stands in a code span of its own as the object of a
+ *     verb of printing that is the command's, or in the list that verb opens (`claimsPrint`). A list goes
+ *     on over the words that stand between its paths and over no others, and it counts only when what
+ *     stands behind its last path ends it: "and `src/b.ts` reads it" is a sentence about src/b.ts. A count
+ *     of 0 and the test a criterion names as `<path>` :: <case> are no printed files.
+ * So both halves know the words of a list, never those of a clause, and a claim in other words is let
+ * through: a missed one costs an amend at the intent review, a false one stops a run.
  */
 
 const fs = require('fs');
@@ -80,23 +81,58 @@ function listsFiles(span) {
 }
 
 /** A verb of printing whose subject is the command: at the start, behind a comma, an `and` or a `must`, or behind where it ran. */
-const PRINTS = new RegExp('(?:^\\s*(?:(?:in|on|over|at|from|after|under)\\b(?:(?!\\band\\b)[^,;:])*\\s)?|[,)]\\s*|\\b(?:and|must|should|will|to|still|now|then|only|both|also|it|which)\\s+)' +
-  '(?:(?:print|list|show|name|find|return|give|report|yield)s?|outputs)\\b|(?:\\b(?:is|are)\\b|:)\\W*$', 'i');
-/** Any word of absence or denial, but for the 0 a command exits with. */
-const DENIES = /\b(?:no|not|never|nothing|none|neither|without|except|but|instead|rather|unlike|outside|empty|zero|exits [1-9])\b|n't\b|(?<!\bexits? )\b0\b/i;
+const PRINTS = '(?:^\\s*(?:(?:in|on|over|at|from|after|under)\\b(?:(?!\\band\\b)[^,;:])*\\s)?|[,)]\\s*|\\b(?:and|must|should|will|to|still|now|then|only|both|also|it|which)\\s+)' +
+  '(?:(?:print|list|show|name|find|return|give|report|yield)s?|outputs)\\b';
+/** Any word of absence or denial, but for the 0 a command exits with, and of a condition, another time or another tree. */
+const DENIES = /\b(?:no|not|never|nothing|none|neither|without|except|but|instead|rather|unlike|outside|empty|zero|exits [1-9]|if|unless|when|used|base)\b|n't\b|(?<!\bexits? )\b0\b/i;
 /** The words that close a list, "and no other", or open it with an exception, "nothing but": they deny none of its paths. */
 const CLOSES = /\b(?:no|nothing|none)(?:\s+\w+)?\s+(?:others?|else|but|except)\b/gi;
 /** What ends a sentence, and the words that go on with its list in the next one. */
 const BREAKS = /\.(?:\s|$)|;\s+(?!(?:and|or)\b)\w/;
 const GOES_ON = /\.(?=\s+(?:they|these)\s+are\b)/gi;
-const EXAMPLE = /\b(?:such as|for example|for instance|like)\b/i;
-/** What stands behind a path that is a test's, or of which the sentence says something of its own. */
-const OTHERWISE = /^\s*::|^\s+(?:is|has|holds|reads|stays|does|no|not|never)\b/;
 
-/** Whether the text between a command and a path says for certain that the command prints the path. */
-function claimsPrint(between) {
-  const said = between.replace(/(`+)(.+?)\1/g, '``').replace(GOES_ON, '').replace(CLOSES, '');
-  return PRINTS.test(said) && !DENIES.test(said) && !BREAKS.test(said);
+/**
+ * The words that may stand around the paths of a list. All else says something of a path, or of another
+ * thing: a word that is not here ends the list, so a new one is added only when no clause can open with it.
+ */
+const SPAN = '`_+`';
+const REMARK = '\\([^()]*\\)';
+const ASIDE = ',\\s*as\\b[^,;:.()]*(?=,)';
+const COUNT = '(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)';
+const NOUN = '(?:files?|paths?|names?|pages?|tests?)';
+/** What stands between a verb of printing and the path it has as its object, with nothing else named between them. */
+const DIRECT = new RegExp(`${PRINTS}(?:\\s|\\bonly\\b|\\b(?:it|${COUNT})\\s+(?:in|for)\\b)*$`, 'i');
+/** What stands between them where a list may begin, and the ways to open one without such a verb: "is", ":", "its output is". */
+const OPENS = new RegExp(`${PRINTS}(?:(?:[\\s,:(]|${SPAN}|${REMARK}|\\b(?:only|exactly|the|these|both|than|and|that\\s+\\w+\\s+it|${COUNT}|${NOUN})\\b)*` +
+  '|[^,;:.]*\\b(?:they|these)\\s+are\\W*)$|^\\W*(?:is\\b|:)\\W*$|\\bits\\s+(?:list|output)\\s+(?:is|are)\\W*$', 'i');
+/** What goes on behind the object of a verb and says nothing of it that could deny it: not a second path, nor how or where the first is found. */
+const OBJECT = new RegExp(`^(?:\\s|${REMARK})*(?:[,:]|and\\b(?!\\s+\`)|once\\b)`, 'i');
+/** One more path of a list, with what stands before it. */
+const NEXT = `(?:[\\s,;]|${REMARK}|${ASIDE}|\\b(?:and|or|then|the|its|${NOUN})\\b)*${SPAN}`;
+/** How a list ends for certain behind its last path. */
+const ENDS = `(?:\\s|${REMARK})*(?:(?:alone|only)\\b(?:\\s|${REMARK})*)?` +
+  '(?:$|[;)]|\\.(?:\\s|$)|,\\s*so\\b|,?\\s*(?:and|but)\\s+(?:exits|nothing|no)\\b|,?\\s*(?:no|nothing)(?:\\s+\\w+)?\\s+(?:others?|else)\\b)';
+const LIST = new RegExp(`^(?:${NEXT})*(?=${ENDS})`, 'i');
+const ASIDES = new RegExp(`${REMARK}|${ASIDE}`, 'gi');
+
+/** Where the paths of the list that a first path opens begin in `behind`, the text behind it; null when the sentence goes on as no list. */
+function listed(behind) {
+  const found = LIST.exec(behind);
+  if (!found) return null;
+  // A path in a remark or an aside is none of the list.
+  const own = found[0].replace(ASIDES, (text) => ' '.repeat(text.length));
+  return new Set([...own.matchAll(new RegExp(SPAN, 'g'))].map((match) => match.index));
+}
+
+/**
+ * The paths a command is said for certain to print, by where each begins in the text behind the first, or null when
+ * the first is not. `between` stands between the command and that path, `behind` stands behind it.
+ */
+function claimsPrint(between, behind) {
+  const said = between.replace(GOES_ON, '').replace(CLOSES, '');
+  const direct = DIRECT.test(said);
+  if (DENIES.test(said) || BREAKS.test(said) || (!direct && !OPENS.test(said))) return null;
+  return listed(behind) || (direct && OBJECT.test(behind) ? new Set() : null);
 }
 
 /** A code span that is a command of its own: an everyday program opens it, or it holds an option. */
@@ -112,21 +148,25 @@ function fileOf(tree, span) {
   return PATH.test(file) || (fs.existsSync(at) && fs.statSync(at).isFile()) ? file : null;
 }
 
+/** What joins a command to the sentence before it as one with a subject of its own. */
+const JOINS = /(?:,|\b(?:and|then|while)\b)\s*$/;
+
 /** The files a criterion names as what its commands print, each once. */
 function printedFiles(tree, criterion) {
   const spans = [...criterion.matchAll(/(`+)(.+?)\1/g)].map((match) => ({ text: match[2].trim(), from: match.index, to: match.index + match[0].length }));
+  // Each span as a blank of its own length, so a word in one is no word of the sentence.
+  const said = criterion.replace(/(`+)(.+?)\1/g, (span) => `\`${'_'.repeat(span.length - 2)}\``);
   const printed = new Set();
   spans.forEach((command, at) => {
     if (!listsFiles(command.text)) return;
-    let begun = false;
-    for (let i = at + 1; i < spans.length; i += 1) {
-      const span = spans[i];
-      const gap = criterion.slice(spans[i - 1].to, span.from);
-      if (begun && (COMMAND.test(span.text) || BREAKS.test(gap) || DENIES.test(gap) || EXAMPLE.test(gap))) return;
-      const file = OTHERWISE.test(criterion.slice(span.to)) ? null : fileOf(tree, span.text);
-      if (file === null || (!begun && !claimsPrint(criterion.slice(command.to, span.from)))) continue;
-      begun = true;
-      printed.add(file);
+    for (const span of spans.slice(at + 1)) {
+      if (COMMAND.test(span.text) && JOINS.test(said.slice(0, span.from))) return;
+      const file = fileOf(tree, span.text);
+      const list = file && claimsPrint(said.slice(command.to, span.from), said.slice(span.to));
+      if (!list) continue;
+      const others = spans.filter((other) => list.has(other.from - span.to)).map((other) => fileOf(tree, other.text));
+      for (const one of [file, ...others]) if (one) printed.add(one);
+      return;
     }
   });
   return [...printed];
