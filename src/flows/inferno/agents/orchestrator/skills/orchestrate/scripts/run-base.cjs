@@ -46,7 +46,7 @@ function recordedBase(root, id) {
  * branch `root` stands on, or the tree a side tree stands beside (run-side-tree.cjs), which is on none.
  */
 function resolveBase(config, intent, root) {
-  const id = intent || intentOf(lib.git(homeOf(root), ['rev-parse', '--abbrev-ref', 'HEAD'], { tolerate: true }));
+  const id = intent || intentOf(standsOn(homeOf(root)));
   const own = id && typeof id === 'object' ? id.base_branch : id && recordedBase(root, id);
   if (own) return own;
   const configured = config.delivery && config.delivery.base_branch;
@@ -78,7 +78,14 @@ function entryOn(root, base, id) {
 }
 
 /** The branch the checkout `root` stands on, or null outside git and before the first commit, where no other branch can be read. */
-const standsOn = (root) => lib.git(root, ['rev-parse', '--abbrev-ref', 'HEAD'], { tolerate: true });
+function standsOn(root) {
+  try {
+    return lib.currentBranch(root);
+  } catch (error) {
+    if (error instanceof RunError) return null;
+    throw error;
+  }
+}
 
 /** Fetch `base` once for all who share `fetched`, the bases of one call. */
 function fetchOnce(root, base, fetched) {
