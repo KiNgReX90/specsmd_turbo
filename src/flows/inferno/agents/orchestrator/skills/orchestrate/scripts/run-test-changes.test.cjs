@@ -9,6 +9,8 @@
 // How a line is told apart by itself: run-test-files.test.cjs.
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 
 const { fixture } = require('./run-attribution-fixture.cjs');
@@ -112,6 +114,42 @@ test('a title on a line of its own under a guard is read', (t) => {
   refused(built(host(t, { [JS]: held }), { [JS]: "test('held, isn\\'t it', { skip: isMobile }, async () => {});\n" }), [`${JS}:1`]);
 });
 
+for (const [how, rows, at] of [
+  ['an option', ['test(', "  'held',", '  { skip: !till },', '  async () => {},', ');'], 3],
+  ['an option among others', ['test(', "  'held',", '  {', '    timeout: 50,', '    skip: !till,', '  },', '  async () => {},', ');'], 5],
+  ['its condition', ['test(', "  'held',", '  {', '    skip:', "      !till && 'no till here',", '  },', '  async () => {},', ');'], 4],
+  ['a chained callee', ['test', '  .skipIf(!till)(', "    'held',", '    async () => {},', '  );'], 2],
+  ['a conditional callee', ['(till', '  ? test', "  : test.skip)('held', async () => {});"], 3],
+  ['a name that is its condition', ["test('held', { skip }, async () => {});"], 1],
+]) {
+  test(`${how} on a line below its call mutes a test the base held, guards a new one, and is held where the base had it`, (t) => {
+    const f = host(t, { [JS]: HELD });
+    const named = (title) => rows.map((row) => row.replace('held', title));
+    refused(built(f, { [JS]: lines(...rows) }), [`${JS}:${at}`]);
+    passes(built(f, { [JS]: HELD + lines(...named('new')) }), [`${JS}:${at + 1}`]);
+    // Its own condition, on the line it had or on one, is no new mute.
+    const own = host(t, { [JS]: lines(...rows) });
+    passes(built(own, { [JS]: lines(...rows.map((row) => row.replace(/till\b|skip(?= \})/, '$& '))) }));
+    if (at > 1 && /skip: /.test(rows.join(' '))) passes(built(own, { [JS]: lines(rows.map((row) => row.trim()).join(' ').replace(', )', ')')) }));
+  });
+}
+
+test('a test skipped below its call keeps that in a file the item moves, and another one there is new', (t) => {
+  const NEW = 'web/purse.test.js';
+  const over = (title) => ['test(', `  '${title}',`, "  { skip: 'by hand' },", '  async () => {},', ');'];
+  const rest = Array.from({ length: 8 }, (_, n) => `test('keeps card ${n}', () => {});`);
+  const f = host(t, { [JS]: lines(...rest, ...over('sells')) });
+  const move = (text) => {
+    const dispatch = f.start('--item', 'a');
+    if (fs.existsSync(path.join(f.root, JS))) f.git('mv', JS, NEW);
+    f.write(NEW, text);
+    f.accepted(dispatch, [JS, NEW]);
+    return f.verify('a');
+  };
+  passes(move(lines(...rest, 'open();', ...over('sells'))));
+  refused(move(lines(...rest, 'open();', ...over('sells'), ...over('returns'))), [`${NEW}:17`]);
+});
+
 test('a marker in a fixture\'s string fails nothing and is not listed', (t) => {
   passes(built(host(t, { [JS]: HELD }), { [JS]: `${HELD}const planted = "test.todo('later');";\n` }));
 });
@@ -209,7 +247,9 @@ for (const [what, base, now, off, reworded] of [
   ['a skipped test out, the live one beside it renamed and skipped', [HAND('sells a card'), LIVE], [HAND('pays by card')], [1], []],
   ['a skipped test out, the live one beside it skipped under its own title', [HAND('sells a card'), LIVE], [HAND('pays')], [1], []],
   ['a computed skip made a literal one', ["test('sells a card', { skip: noTill }, () => {});"], [HAND('sells a card')], [1], []],
-  ['one skipped test becomes two', [HAND('sells a card')], [HAND('sells a gift card'), HAND('sells a wallet')], [2], [1]],
+  ['one skipped test becomes two', [HAND('sells a card')], [HAND('sells a gift card'), HAND('sells a wallet')], [1, 2], []],
+  ['a skipped test under a long title renamed, its reason reworded, and put over several lines', [HAND('sells a card at the till of the shop on the corner', 'run by hand, since it needs a till')],
+    ['test(', "  'sells a gift card at the till of the shop on the corner',", "  { skip: 'run by hand, since it needs a till with a drawer' },", '  () => {},', ');'], [], [3]],
   ['a new skipped test elsewhere', [HAND('sells a card'), LIVE], [HAND('sells a card'), LIVE, HAND('sells a wallet')], [3], []],
 ]) {
   test(`${what}: ${off.length > 0 ? 'the item fails' : 'the item passes, and its line is listed'}`, (t) => {
@@ -221,15 +261,30 @@ for (const [what, base, now, off, reworded] of [
 }
 
 test('a reworded skip is printed as one the base had, with its words of then, and as no guard', (t) => {
-  const f = host(t, { [JS]: lines(HAND('sells a card')) });
-  const { data } = built(f, { [JS]: lines(HAND('sells a gift card'), GUARD) });
+  const f = host(t, { [JS]: lines(HAND('sells a card'), 'open();') });
+  const { data } = built(f, { [JS]: lines(HAND('sells a gift card'), 'open();', GUARD) });
   assert.deepEqual(data.tests_changed.guarded, [
     { file: JS, line: 1, text: HAND('sells a gift card'), was: HAND('sells a card') },
-    { file: JS, line: 2, text: GUARD },
+    { file: JS, line: 3, text: GUARD },
   ]);
   const { out } = f.human('verify-item', 'a', '--tree', f.root);
-  assert.ok(out.includes(`\nalready off: ${JS}:1: ${HAND('sells a gift card')}, before the item: ${HAND('sells a card')}\nguard: ${JS}:2: ${GUARD}\n`), out);
+  assert.ok(out.includes(`\nalready off: ${JS}:1: ${HAND('sells a gift card')}, before the item: ${HAND('sells a card')}\nguard: ${JS}:3: ${GUARD}\n`), out);
   assert.doesNotMatch(out, /switched off/);
+});
+
+test('twice as many reworded skips in a file cost at most twice the function calls', (t) => {
+  const many = (count, words) => lines(...Array.from({ length: count }, (_, n) => [`test('${words} ${n}', { skip: 'by hand' }, async () => {`, `  await sell(${n});`, '});', `test('pays ${n}', () => pay(${n}));`]).flat());
+  const [some, twice] = [100, 200].map((count) => {
+    const f = host(t, { [JS]: many(count, 'sells a card') });
+    const dispatch = f.start('--item', 'a');
+    f.write(JS, many(count, 'sells a gift card'));
+    f.accepted(dispatch, [JS]);
+    const result = f.verifyCounted('a');
+    assert.equal(result.data.tests_changed.guarded.length, count, result.out);
+    return result.calls;
+  });
+  assert.ok(some > 0, 'verify-item left no call count');
+  assert.ok(twice <= 2 * some, `verify-item made ${some} function calls over 100 reworded skips and ${twice} over 200`);
 });
 
 const RUST = (mark) => lines('pub fn one() -> u8 { 1 }', '#[cfg(test)]', 'mod tests {', '    #[test]', ...(mark ? ['    #[ignore]'] : []), '    fn held() {}', '}');
