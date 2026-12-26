@@ -27,7 +27,7 @@ Such a table is a guard only where nothing else went: the item took no line out 
 
 One sound change stops with this where the tip lets it pass, and it stops at `12ef5060` too: a table that gets a skip for a new row in an item that also rewrites a live test beside it.
 
-Tried with the diff below, and laid beside the diffs of rows 0ev and 0fd. Where it meets 0ev's, in one hunk of `run-test-changes.cjs`, both changes stand. `run-test-changes-sound.test.cjs`: 134 tests, 6 of them red at `fc6d91b7` (four new, two that expected less), all green with it. Green too: `run-test-changes` 47, `-reworded` 206, `run-test-moves` 19, `-keys` 15, `run-test-files` 13. Random edits, 1,242 cases read with the diffs of all three rows and run with the condition on and off: nothing that `12ef5060` stops and that mutes a running test passes. The rest of the suite did not run with it.
+Tried with the diff below, and laid beside the diffs of rows 0ev and 0fd. Where it meets 0ev's, in one hunk of `run-test-changes.cjs`, both changes stand. `run-test-changes-sound.test.cjs`: 134 tests, 6 of them red at `fc6d91b7` (four new, two that expected less), all green with it. Green too: `run-test-changes` 47, `-reworded` 206, `run-test-moves` 19, `-keys` 15, `run-test-files` 13. Random edits, 1,242 cases read with the diffs of all three rows and run with the condition on and off: nothing that `12ef5060` stops and that mutes a running test passes. On the 180 commits of the first host in which either version sees a skip, the diffs of rows 0ev, 0fd and 0fe together stop what `fc6d91b7` stops and no more, and on the 195 commits of its running branches they answer as `12ef5060` does. The rest of the suite did not run with it.
 
 ```diff
 --- a/S/run-test-changes-sound.test.cjs
