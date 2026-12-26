@@ -45,7 +45,7 @@ const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs')
 const { NAMED, WORDS, before, partsOf } = require('./run-test-rows.cjs');
 
 /** What a file that is read by its lines alone holds as code, in the shape `textOf` gives (codeOver). */
-const NO_CODE = { marked: new Map(), read: { makers: new Set() } };
+const NO_CODE = { marked: new Map(), read: { makers: new Map() } };
 const literal = (file) => `:(literal)${file}`;
 const depth = (text) => /^\s*/.exec(text)[0].length;
 
@@ -158,6 +158,18 @@ function sortGuards(file, now, off, base) {
     if (!muting.some(({ key }) => over.get(key) > 0)) sorted[muting.length === 0 ? 'guarded' : 'held'].push(entry);
   }
   return sorted;
+}
+
+/**
+ * Whether each row that the files `reads` of the base hold of the table `rows` of `now` (tableRows) runs there as it did, and
+ * no row of another list came in with a skip.
+ */
+function rowsKept(now, rows, reads) {
+  const codeOf = ({ at: [from, to], parts }) => now.text[from] + parts.map((part) => bareAt(now, part)).join(',') + now.text[to - 1];
+  const [ran, muted] = [true, false].map((runs) => new Set(rows.filter(({ skip }) => (skip === null) === runs).map(codeOf)));
+  const lists = reads.flatMap((read) => [...read.close.keys()].filter((open) => read.text[open] === '[').map((open) => partsOf(read, open).map((part) => bareAt(read, part))));
+  const held = lists.filter((codes) => codes.some((code) => ran.has(code)));
+  return held.length > 0 && held.flat().every((code) => ran.has(code)) && !lists.flat().some((code) => muted.has(code));
 }
 
 const sum = (counts) => counts.reduce((all, one) => all + one, 0);
@@ -375,17 +387,25 @@ function testsChanged(git, diff, from, files, ranges) {
     // Any other file is read by its lines, and as code only for a line that switches a test off.
     const script = isScript(file);
     const { marked, read: { makers } } = script && MAY_SKIP.test(blob('', file)) ? textOf(blob('', file)) : NO_CODE;
-    const added = parseAddedLines(git([...diff, '-U0', from, '--', literal(file)])).filter(({ line, text }) => !makers.has(line) && (isSwitchOff(text, file) || marked.has(line)));
+    const paths = [file, sources.get(file)].filter(Boolean);
+    const bases = () => paths.flatMap((path) => [from, ...ranges.map(({ tip }) => tip)].map((state) => at(state, path)));
+    const added = parseAddedLines(git([...diff, '-U0', from, '--', literal(file)])).filter(({ line, text }) => {
+      const { name, on, alone } = makers.get(line) || {};
+      // A const the base had may mute each test by it, and no line of those says so. By a new one each stands on a line of its own.
+      if (on && bases().some(({ known }) => known.has(name)) && !bases().some(({ known }) => known.get(name) === on)) return true;
+      return !alone && (isSwitchOff(text, file) || marked.has(line));
+    });
     const base = added.length > 0 && ranges.length > 0 ? baseLines(git, ranges, file) : new Set();
     const off = moved(file, added.filter((entry) => !base.has(entry.line)));
     if (off.length === 0 && !(script && MAY_SKIP.test(blob('', file)))) continue;
-    const paths = [file, sources.get(file)].filter(Boolean);
     const { guarded, held: same } = sortGuards(file, textOf(blob('', file)), off, {
       at: paths.map((path) => textOf(blob(from, path))),
       folds: ranges.flatMap((range) => paths.map((path) => [textOf(blob(range.tip, path)), textOf(blob(range.held, path))])),
     });
     const words = off.length > 0 ? reworded(git, diff, from, file, at('', file), ranges, [...new Set([...scripts, file])], at) : new Map();
-    const red = new Set(off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line)).map(({ line }) => line));
+    /** Whether the skips on `line` are told by the rows of a table, and only new ones have one. */
+    const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()));
+    const red = new Set(off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line) && !kept(entry.line)).map(({ line }) => line));
     held.push({ file, now: at('', file), off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red });
   }
   addMuted(held, tally, strange);

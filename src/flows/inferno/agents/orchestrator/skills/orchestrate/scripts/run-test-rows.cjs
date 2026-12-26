@@ -154,4 +154,43 @@ function rowParts(read, open) {
   });
 }
 
-module.exports = { FUNCTION, NAMED, PLAIN, WORDS, before, partsOf, rowParts, rowsRun, testsIn };
+/**
+ * The rows of the table a loop reads, where the call of a test at `start` stands in that loop itself and `value`, its skip, is
+ * what the loop reads of a row, by its place or by the name `skip`: each with `at`, `skip`, where the row says so, or null for
+ * nothing, undefined or false, and `parts`, all else it holds. Null where the file does not show all of that, or where no row runs.
+ */
+function tableRows(read, start, value) {
+  const { text, open: opens, close, inside } = read;
+  /** The last character before `at` that says something. */
+  const last = (at) => at - /\s*(?:\bawait\s*)?$/.exec(text.slice(Math.max(0, at - 80), Math.max(0, at)))[0].length - 1;
+  const head = opens.get(last(start)) ?? opens.get(last(inside[start]));
+  if (head === undefined) return null;
+  const end = close.get(head);
+  const [lead, said = '', name] = /^\s*(?:const|let|var)\s+(\{[^{}]*\}|\[[^[\]]*\]|[\w$]+)\s+of\b\s*(?:([\w$]+)\s*$)?/.exec(text.slice(head + 1, end)) || [];
+  const [, one, field] = /^(?:([\w$]+)\.)?([\w$]+)$/.exec(text.slice(...value)) || [];
+  const place = said.slice(1, -1).split(',').findIndex((each) => each.trim() === field);
+  const placed = said.startsWith('[');
+  if ((one ? said !== one : place < 0) || (!placed && field !== 'skip')) return null;
+  let list = head + 1 + lead.length;
+  if (name) {
+    // A table by a name is read where it is given its list, when nothing but the loop uses that name.
+    const word = `(?<![\\w$.])${name.replaceAll('$', '\\$')}(?![\\w$])`;
+    const given = new RegExp(`${word}\\s*(?::[^=;\\n]*)?=\\s*(?=\\[)`).exec(text);
+    if (!given || text.match(new RegExp(word, 'g')).length !== 2) return null;
+    list = given.index + given[0].length;
+  }
+  // What is called on the list may give other rows.
+  if (name ? /^\s*[.[(]/.test(text.slice(close.get(list) + 1, close.get(list) + 80)) : close.get(list) !== last(end)) return null;
+  const rows = [];
+  for (const at of partsOf(read, list)) {
+    if (close.get(at[0]) !== at[1] - 1) return null;
+    const held = partsOf(read, at[0]);
+    if (held.some(([from]) => text[from] === '.')) return null;
+    const part = placed ? held[place] : held.find((each) => /^skip\s*(?::|$)/.test(text.slice(...each)));
+    const skip = part && [part[0] + (placed ? 0 : /^(?:skip\s*:\s*)?/.exec(text.slice(...part))[0].length), part[1]];
+    rows.push({ at, skip: skip && !/^(?:false|undefined)$/.test(text.slice(...skip)) ? skip : null, parts: held.filter((each) => each !== part) });
+  }
+  return rows.some(({ skip }) => skip === null) ? rows : null;
+}
+
+module.exports = { FUNCTION, NAMED, PLAIN, WORDS, before, partsOf, rowParts, rowsRun, tableRows, testsIn };
