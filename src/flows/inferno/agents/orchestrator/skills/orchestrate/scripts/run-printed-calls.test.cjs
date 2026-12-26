@@ -340,6 +340,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
     grantCall: [
       [["/w", "d-1", "src/a.ts"], `run.cjs grant d-1 --path src/a.ts --tree /w${tail}`],
       [["/w", "d-1", "src/it's $a.ts"], `run.cjs grant d-1 --path 'src/it'\\''s $a.ts' --tree /w${tail}`],
+      [["/w", "d-1", "src/a.ts", "b-one"], `run.cjs grant d-1 --path src/a.ts --item b-one --tree /w${tail}`],
     ],
     carryOutCall: [[["beta"], `run.cjs carry beta --out <file> --tree <its tree> --config ${CODEX}`]],
     carryInCall: [

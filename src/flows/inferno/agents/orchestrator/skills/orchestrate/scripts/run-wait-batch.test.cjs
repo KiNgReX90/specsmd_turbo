@@ -299,6 +299,34 @@ test('what the first builder left of the item that waits stops neither the free 
   h.ok('verify-item', 'frame');
 });
 
+test('a path granted for the item that waits goes with that item, and once a builder brought it that item is built', () => {
+  const h = batch(ITEMS, { flags: ['--owns', 'src/frame.ts,src/balance.ts'] });
+  h.ok('grant', h.first, '--path', 'src/ledger.ts', '--item', 'balance');
+  h.ok('grant', h.first, '--path', 'src/frame.ts', '--item', 'balance');
+  h.ok('grant', h.first, '--path', 'src/menu.ts', '--item', 'frame');
+  h.plan();
+  assert.deepEqual(printed(h.line('frame')), h.send('frame', '--owns', 'src/frame.ts,src/menu.ts'));
+  const own = h.sent('frame');
+  assert.deepEqual(recordOf(h, own).assignment.ownership.editable, ['src/frame.ts', 'src/menu.ts']);
+  h.wrote('frame');
+  assert.equal(h.accept(own, 'src/frame.ts').code, 0);
+  h.ok('verify-item', 'frame');
+  h.commit('frame');
+  h.fold();
+  const later = recordOf(h, h.sent('balance')).assignment.ownership;
+  // Its dispatch takes the free item in again, and each file is still the one's it was granted for.
+  assert.deepEqual(later.granted.map(({ path: file, item }) => `${file} ${item}`).sort(), ['src/frame.ts balance', 'src/ledger.ts balance', 'src/menu.ts frame']);
+
+  for (const [files, state] of [[['src/frame.ts'], /^waiting balance on /], [['src/frame.ts', 'src/ledger.ts'], /^built balance owes its verify-item and commit$/]]) {
+    const taken = batch();
+    taken.ok('grant', taken.first, '--path', 'src/ledger.ts', '--item', 'balance');
+    for (const file of files) write(taken.tree, file, 'export const one = 1;\n');
+    assert.equal(taken.accept(taken.first, ...files).code, 0);
+    taken.plan();
+    assert.match(taken.line('balance'), state);
+  }
+});
+
 test('a file of neither item, or of an item that was never left out, stays outside the free one', () => {
   const h = batch();
   h.plan();

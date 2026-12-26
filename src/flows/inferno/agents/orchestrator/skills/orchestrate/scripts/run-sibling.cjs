@@ -60,7 +60,7 @@ function isSibling(tree, record, id, file) {
   const items = lib.findIntent(lib.readLedger(tree), intent).items;
   if (dispatch.itemsOf(record).includes(id) || !items.some((item) => item.id === id)) return false;
   const granted = inherited(dispatch.currentRecords(tree)
-    .filter((entry) => entry.assignment.intent === intent && dispatch.itemsOf(entry).includes(id))).map((entry) => entry.path);
+    .filter((entry) => entry.assignment.intent === intent && dispatch.itemsOf(entry).includes(id)), [id]).map((entry) => entry.path);
   return lib.ownedBy(file, (lib.readItemSpec(tree, intent, id).manifest.ownership || {}).editable, tree) || lib.ownedBy(file, granted, tree);
 }
 

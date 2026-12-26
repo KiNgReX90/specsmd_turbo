@@ -19,6 +19,7 @@ const { carriedOut, first, folderOf, landItem, on, second, stateOf } = require('
 const { turnOld } = require('./run-dispatch-forms-fixture.cjs');
 const lib = require('./run-lib.cjs');
 const { keepListing, nextSnapshot } = require('./run-listings.cjs');
+const { dispatchClaims } = require('./run-review-span.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 const two = (value) => `module.exports = ${value};\n`;
@@ -188,6 +189,26 @@ test('an accept or a grant this tree holds and the file lacks is never written o
   const damaged = stateOf(n);
   refusedWith(n.take(more.file, more.digest), /the current file of an item was changed/);
   assert.deepEqual(stateOf(n), damaged);
+});
+
+test('a grant for one item of a dispatch is that item\'s on the second machine, and a file that lacks whose it is changes nothing', (t) => {
+  const f = first(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  const id = f.start('--items', 'a,b');
+  const grant = (m, item) => assert.equal(m.call('grant', id, '--path', path.join(m.root, 'g.cjs'), '--item', item, '--tree', m.root).code, 0);
+  grant(f, 'b');
+  const early = carriedOut(f);
+  const m = second(t, f);
+  assert.equal(m.take(early.file, early.digest).code, 0);
+  const claim = (item) => on(m, () => dispatchClaims(m.root, 'alpha', item));
+  assert.deepEqual([claim('a'), claim('b')], [[], ['g.cjs']]);
+  // The same path for the other item too, granted there: the first file does not say so, and a later one brings it back.
+  grant(m, 'a');
+  const held = stateOf(m);
+  refusedWith(m.take(early.file, early.digest), new RegExp(`dispatch ${id} for a, b is granted g\\.cjs for a here and not in the file`));
+  assert.deepEqual(stateOf(m), held);
+  const back = carriedOut(m, 'back.json');
+  assert.deepEqual(f.take(back.file, back.digest).data.dispatches, [id]);
+  assert.deepEqual(on(f, () => dispatchClaims(f.root, 'alpha', 'a')), ['g.cjs']);
 });
 
 test('an intent worked on at the second machine comes back to the first, which holds a part of it already', (t) => {

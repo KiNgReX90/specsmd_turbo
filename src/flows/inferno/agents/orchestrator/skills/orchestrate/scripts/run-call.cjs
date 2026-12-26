@@ -239,8 +239,8 @@ const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
 const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>') => runCall('accept-dispatch', tree, null,
   [id, '--changed-paths', shellWord(changed)]);
 
-/** Add `file` to the ownership of the running dispatch `id`. */
-const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', shellPath(file)]);
+/** Add `file` to the ownership of the running dispatch `id`, for its item `item` alone where the site knows whose the path is (`grantCalls` in run-grant.cjs). */
+const grantCall = (tree, id, file, item = null) => runCall('grant', tree, null, [id, '--path', shellPath(file), ...(item ? ['--item', item] : [])]);
 
 /**
  * Carry the dispatch records of `intent` out of the tree that dispatched them, and into `tree`, another machine's, by the
