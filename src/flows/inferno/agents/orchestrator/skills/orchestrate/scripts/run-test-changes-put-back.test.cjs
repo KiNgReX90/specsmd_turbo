@@ -114,8 +114,12 @@ const SOUND = [
   ['a test in a group that runs one with its steps', { main: over('describe(land, ()', HAND.replace('read()', 'plain()'), PLAIN), start: over('describe(land, ()', PLAIN), now: over('describe(land, ()', HAND.replace('read()', 'plain()'), PLAIN) }, [2]],
   ['a test with the steps of a live one the item moves to another file', { main: { [JS]: [PLAIN, HAND.replace('read()', 'ships(2)')] }, start: { [JS]: ['test(ship, () => { ships(1); });', PLAIN] },
     now: { [JS]: [PLAIN, HAND.replace('read()', 'ships(2)')], 'web/till.test.js': ['test(ship, () => { ships(1); });'] } }, [2]],
-  ['a test with the steps of a live one the item takes out of another file', { main: { [JS]: ['test(ship, () => { ships(1); });', PLAIN, HAND.replace('read()', 'ships(2)')] }, start: { [JS]: ['test(ship, () => { ships(1); });', PLAIN], 'web/till.test.js': ['test(ship, () => { ships(1); });', LATER] },
-    now: { [JS]: ['test(ship, () => { ships(1); });', PLAIN, HAND.replace('read()', 'ships(2)')], 'web/till.test.js': [LATER] } }, [3]],
+  ['a test beside a live one the item takes out, which the base runs under a guard', folded({ main: [OFF, "test('ships', { skip: OFF }, () => { ships(); });", PLAIN, HAND], start: [OFF, "test('ships', () => { ships(); });", PLAIN], now: [OFF, PLAIN, HAND] }), [3]],
+  ['a test with another step, where a sibling took out a live one without a literal title before', { main: ['test(ship, () => { ships(1); });', PLAIN, HAND], main2: ['test(ship, () => { ships(1); });', PLAIN, HAND, LATER], start: [PLAIN],
+    now: [PLAIN, HAND.replace('read()', 'settle(); read()'), LATER] }, [2]],
+  ['a test beside an empty live one of a sibling', { main: [PLAIN, HAND], start: ["test('ships', () => {});", PLAIN], now: [PLAIN, HAND] }, [2]],
+  ['a test with another step beside a live one the item gives one', { main: [PLAIN, HAND], start: [PLAIN], now: [PLAIN.replace('plain()', 'settle(); plain()'), HAND.replace('read()', 'settle(); read()')] }, [2]],
+  ['a test with another step for a guard the sibling gave another name', folded({ main: [OFF, PLAIN, GUARD], start: [OFF, PLAIN, GUARD.replace('the Dutch list', 'the list in Dutch').replace('read()', 'opens(shop)')], now: [OFF, PLAIN, GUARD.replace('read()', 'settle(); read()')] }), [3]],
   ['a guard the sibling gave another name and other steps', folded({ main: [OFF, PLAIN, GUARD], start: [OFF, PLAIN, GUARD.replace('the Dutch list', 'the list in Dutch').replace('read()', 'settle(); read()')], now: [OFF, PLAIN, GUARD] }), [3]],
   ['a test below a live one the item gives another step', { main: [PLAIN, HAND], start: [PLAIN], now: [PLAIN.replace('plain()', 'settle(); plain()'), HAND] }, [2]],
   ['a test above one the item gives another name and other steps', { main: [HAND, PLAIN, "test('ships', () => { ships(); });"], start: [PLAIN, "test('ships', () => { ships(); });"], now: [HAND, PLAIN, "test('sells', () => { sells(); });"] }, [1]],
@@ -174,6 +178,32 @@ const MUTED = [
   ['a todo of the start, which the item puts under a guard as well', folded({ main: [OFF, PLAIN, HAND], start: [OFF, "test('the Dutch list', { todo: true }, () => { opens(shop); waits(1); });", PLAIN], now: [OFF, GUARD.replace('read()', 'opens(shop); waits(2)'), PLAIN, HAND] }), [2, 4]],
   ['the test a sibling let run, written with async and await', { main: [PLAIN, ...over("test.skip('the Dutch list', async ()", 'await opens(shop);', 'await waits(till);')], start: ["test('in Dutch', () => { opens(shop); reads(desk); });", PLAIN],
     now: [PLAIN, ...over("test.skip('the Dutch list', async ()", 'await opens(shop);', 'await waits(till);')] }, [2]],
+  ['the same under a guard in its body', folded({ main: [OFF, PLAIN, ...over("test('the Dutch list', (t)", "if (OFF) return t.skip('no Dutch list here');", 'reads(desk);', 'opens(shop);')], start: ["test('in Dutch', () => { settle(); reads(desk); });", OFF, PLAIN],
+    now: [OFF, PLAIN, ...over("test('the Dutch list', (t)", "if (OFF) return t.skip('no Dutch list here');", 'reads(desk);', 'opens(shop);')] }), [4]],
+  ['the test a sibling let run, beside a new one that takes its title', { main: [PLAIN, HAND], start: [LIVE, PLAIN], now: ["test('the Dutch list', () => { opens(shop); waits(1); });", PLAIN, HAND.replace('read()', 'read(); settle()')] }, [3]],
+  ['one of two live tests without a literal title that goes from another file', { main: { [JS]: ['test(ship, () => { ships(1); });', PLAIN, HAND.replace('read()', 'ships(2)')] }, start: { [JS]: ['test(ship, () => { ships(1); });', PLAIN], 'web/till.test.js': ['test(ship, () => { ships(1); });', LATER] },
+    now: { [JS]: ['test(ship, () => { ships(1); });', PLAIN, HAND.replace('read()', 'ships(2)')], 'web/till.test.js': [LATER] } }, [3]],
+  ['a live test the base has not, whatever it runs', { main: [PLAIN, HAND], start: ["test('in Dutch', () => { opens(shop); waits(1); });", PLAIN], now: [PLAIN, LATER, HAND] }, [3]],
+  ['the same in another file', { main: { [JS]: [PLAIN, HAND] }, start: { [JS]: [PLAIN], 'web/till.test.js': [LATER, "test('in Dutch', () => { opens(shop); waits(1); });"] }, now: { [JS]: [PLAIN, HAND], 'web/till.test.js': [LATER] } }, [2]],
+  ['the same in a file that is no script', { main: { [JS]: [PLAIN, HAND] }, start: { [JS]: [PLAIN], 'web/page.test.svelte': ['<script>', "test('in Dutch', () => { opens(shop); waits(1); });", '</script>'] }, now: { [JS]: [PLAIN, HAND], 'web/page.test.svelte': ['<script>', '</script>'] } }, [2]],
+  ['a live test of the base that goes, beside one put back with other steps', { main: ["test('ships', () => { ships(); });", PLAIN, HAND], start: ["test('ships', () => { ships(); });", PLAIN], now: [PLAIN, HAND.replace('read()', 'read(); ships()')] }, [2]],
+  ['one a fold brought in', { main: [PLAIN, HAND], main2: ["test('ships', () => { ships(); });", PLAIN, HAND], start: [PLAIN], now: [PLAIN, HAND.replace('read()', 'settle(); ships()')] }, [2]],
+  ['one of two live tests of a title the base has once', { main: ["test('ships', () => { ships(); });", PLAIN, HAND], start: ["test('ships', () => { ships(); });", "test('ships', () => { opens(shop); });", PLAIN], now: ["test('ships', () => { ships(); });", PLAIN, HAND] }, [3]],
+  ['one of two live tests with the steps of one the base has once', { main: ['test(ship, () => { ships(1); });', PLAIN, HAND], start: ['test(ship, () => { ships(1); });', 'test(land, () => { ships(1); });', PLAIN], now: ['test(ship, () => { ships(1); });', PLAIN, HAND] }, [3]],
+  ['a live test the base skips that goes', { main: ["test.skip('ships', () => { ships(); });", PLAIN, HAND], start: ["test('ships', () => { ships(); });", PLAIN], now: [PLAIN, HAND] }, [2]],
+  ['a test of a group put back that ran, beside a new one that takes its title', { main: [PLAIN, ...DUTCH()], start: ["it('reads', () => { opens(shop); waits(1); });", PLAIN], now: ["it('reads', () => { ships(); });", PLAIN, ...DUTCH()] }, [3]],
+  ['a new test without a literal title in a group put back', { main: [PLAIN, ...DUTCH()], start: [PLAIN], now: [PLAIN, ...DUTCH('it(title, () => { settle(); });')] }, [2]],
+  // Its steps run on under a name of their own, and its title does not.
+  ['a test the start runs whose steps go to a new one', { main: [PLAIN, HAND], start: [LIVE.replace('read()', 'opens(shop)'), PLAIN], now: ["test('ships', () => { opens(shop); });", PLAIN, HAND] }, [3]],
+  ['the same in a group put back', { main: [PLAIN, ...DUTCH()], start: ["it('reads', () => { opens(shop); });", PLAIN], now: ["it('ships', () => { opens(shop); });", PLAIN, ...DUTCH()] }, [3]],
+  ['the same on another condition', folded({ main: [OFF, PLAIN, GUARD], start: [OFF, GUARD.replace('OFF', 'noTill').replace('read()', 'opens(shop)'), PLAIN], now: [OFF, "test('ships', () => { opens(shop); });", PLAIN, GUARD] }), [4]],
+  ['the same beside one of its title under a guard', folded({ main: [OFF, PLAIN, HAND], start: [OFF, LIVE.replace('read()', 'opens(shop)'), PLAIN],
+    now: [OFF, "test('ships', () => { opens(shop); });", ...over("describe('till', ()", GUARD.replace('read()', 'settle()')), PLAIN, HAND] }), [4, 7]],
+  ['a todo of the start beside one of its title under a guard', folded({ main: [OFF, PLAIN, HAND], start: [OFF, "test('the Dutch list', { todo: true }, () => { opens(shop); });", PLAIN],
+    now: [OFF, "test('ships', { todo: true }, () => { opens(shop); });", ...over("describe('till', ()", GUARD.replace('read()', 'settle()')), PLAIN, HAND] }), [2, 4, 7]],
+  ['two tests put back, one of them with the steps of a live one that goes', { main: [PLAIN, HAND, "test.skip('ships', () => { ships(); });"], start: ["test('in Dutch', () => { ships(); });", PLAIN], now: [PLAIN, HAND, "test.skip('ships', () => { ships(); });"] }, [2, 3]],
+  ['a live test of a sibling, one of whose steps runs on', { main: [PLAIN, HAND], start: ["test('in Dutch', () => { opens(shop); }, () => { ends(); });", "test('ships', () => { ships(); }, () => { ends(); });", PLAIN],
+    now: ["test('ships', () => { ships(); }, () => { ends(); });", PLAIN, HAND] }, [3]],
   ['the same over lines that stay', { main: [PLAIN, ...FORMS['a skip on a line of its own'].map((row) => row.replace('OFF', 'true'))], start: [PLAIN, 'test(', "  'in Dutch',", '  () => { opens(shop); waits(1); },', ');'], now: [PLAIN, ...FORMS['a skip on a line of its own'].map((row) => row.replace('OFF', 'true'))] }, [5]],
   ['a group put back whose test ran at the start', { main: [PLAIN, ...DUTCH()], start: ["it('reads', () => { opens(shop); waits(1); });", PLAIN], now: [PLAIN, ...DUTCH()] }, [2]],
   ['a hook that skips every test', { main: [PLAIN, 'beforeEach((t) => { t.skip(); });'], start: [PLAIN], now: [PLAIN, 'beforeEach((t) => { t.skip(); });'] }, [2]],
@@ -189,6 +219,13 @@ test('a test put back that one of two bases runs is switched off', () => {
   const [skips, runs, from] = [[PLAIN, HAND], [PLAIN, LIVE], [PLAIN]].map((rows) => committed({ [JS]: lines(...rows) }));
   assert.deepEqual(told(from, { [JS]: lines(PLAIN, HAND) }, [], [skips]).off, []);
   for (const tips of [[skips, runs], [runs, skips]]) assert.deepEqual(told(from, { [JS]: lines(PLAIN, HAND) }, [], tips).off, [`${JS}:2`]);
+});
+
+test('a live test that goes is no other name for one put back only where each base runs it', () => {
+  const SHIPS = "test('ships', () => { ships(); });";
+  const [has, lacks, from] = [[SHIPS, PLAIN, HAND], [PLAIN, HAND], [SHIPS, PLAIN]].map((rows) => committed({ [JS]: lines(...rows) }));
+  assert.deepEqual(told(from, { [JS]: lines(PLAIN, HAND) }, [], [has]).off, []);
+  for (const tips of [[has, lacks], [lacks, has]]) assert.deepEqual(told(from, { [JS]: lines(PLAIN, HAND) }, [], tips).off, [`${JS}:2`]);
 });
 
 test('the base is not read for an item that puts no skip in', () => {
