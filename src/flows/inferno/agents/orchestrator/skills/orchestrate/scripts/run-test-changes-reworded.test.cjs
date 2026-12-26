@@ -6,55 +6,16 @@
 // The rows a host meets, through verify-item: run-test-changes.test.cjs.
 
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
 
-const { testsChanged } = require('./run-test-changes.cjs');
-const { tempDir } = require('./test-temp.cjs');
-const { writeFile } = require('./test-write.cjs');
+const { JS, asked, committed, git, lines, told } = require('./run-test-changes-fixture.cjs');
 
-const JS = 'web/cart.test.js';
-const DIFF = ['diff', '--cached', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv'];
-const root = tempDir('inferno-reworded-');
-const git = (args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', ...args], { cwd: root, encoding: 'utf8' });
-git(['init', '-q', '-b', 'main']);
-// A commit starts git's own maintenance in the background, which packs the objects a case reads.
-git(['config', 'maintenance.auto', 'false']);
-
-/** The tree holds `files`, a path to its text, and nothing else, all of it staged. */
-function hold(files) {
-  for (const name of fs.readdirSync(root)) if (name !== '.git') fs.rmSync(path.join(root, name), { recursive: true });
-  for (const [file, text] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    writeFile(path.join(root, file), text);
-  }
-  git(['add', '-A']);
+/** What `told` gives, without its guards. */
+function read(...args) {
+  const { off, reworded } = told(...args);
+  return { off, reworded };
 }
 
-/** The commit of `files`. */
-function committed(files) {
-  hold(files);
-  git(['commit', '-q', '--allow-empty', '-m', 'the base']);
-  return git(['rev-parse', 'HEAD']).trim();
-}
-
-let calls = 0;
-const counted = (args) => { calls += 1; return git(args); };
-
-/** What the item reads as that finds `base` and leaves `now`, with the fold `ranges` since: the lines `off` and those `reworded`. */
-function read(base, now, ranges = []) {
-  const from = typeof base === 'string' ? base : committed(base);
-  hold(now);
-  const files = git(['diff', '--cached', '--name-only', '--no-renames', from]).split('\n').filter(Boolean);
-  calls = 0;
-  const { switched_off: off, guarded } = testsChanged(counted, DIFF, from, files, ranges);
-  const at = (entries) => entries.map(({ file, line }) => `${file}:${line}`);
-  return { off: at(off), reworded: at(guarded.filter(({ was }) => was !== undefined)) };
-}
-
-const lines = (...rows) => `${rows.join('\n')}\n`;
 const at = (...numbers) => numbers.map((line) => `${JS}:${line}`);
 const HAND = (title, reason = 'run by hand') => `test('${title}', { skip: '${reason}' }, () => {});`;
 const body = (call, title, ...rows) => [`${call}('${title}', async () => {`, ...rows.map((row) => `  ${row}`), '});'];
@@ -325,17 +286,17 @@ for (const [what, rows] of HELD) {
 
 test('git is asked as often for many reworded lines side by side as for a few', () => {
   const others = (row) => Object.fromEntries([1, 2, 3].map((n) => [`web/other${n}.test.js`, `test('other ${n}', () => { ${row} });\n`]));
-  const asked = [4, 40].map((many) => {
+  const often = [4, 40].map((many) => {
     const hand = (title, reason) => lines(...Array.from({ length: many }, (_, n) => HAND(`${title} ${n}`, reason)));
     const renamed = read({ [JS]: hand('sells a card'), ...others('open();') }, { [JS]: hand('sells a gift card'), ...others('close();') });
     assert.deepEqual([renamed.off, renamed.reworded.length], [[], many]);
-    const first = calls;
+    const first = asked();
     // One of them out, so no line tells which of the others it was.
     const fewer = read({ [JS]: hand('sells a card'), ...others('open();') }, { [JS]: lines(...hand('sells a card', 'needs a till').split('\n').slice(1, -1)), ...others('close();') });
     assert.deepEqual([fewer.off.length, fewer.reworded], [many - 1, []]);
-    return [first, calls];
+    return [first, asked()];
   });
-  assert.deepEqual(asked[1], asked[0]);
+  assert.deepEqual(often[1], often[0]);
 });
 
 // The test follows its marker here, so no line of the marker's says which one it mutes.

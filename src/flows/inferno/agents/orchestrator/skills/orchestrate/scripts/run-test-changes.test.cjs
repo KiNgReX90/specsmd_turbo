@@ -287,6 +287,30 @@ test('twice as many reworded skips in a file cost at most twice the function cal
   assert.ok(twice <= 2 * some, `verify-item made ${some} function calls over 100 reworded skips and ${twice} over 200`);
 });
 
+// A list of data among the tests, a table whose rows a test runs, and tests that skip in their body, each of `count` rows.
+for (const [what, file, many] of [
+  ['rows of a list with a todo each', 'test/todos.js', (count, done) => lines('module.exports = [', ...Array.from({ length: count }, (_, n) => `  { id: ${n}, todo: 'milk ${n}', done: ${done} },`), '];')],
+  ['rows of a JSON list with a todo each', 'test/todos.json', (count, done) => lines(JSON.stringify(Array.from({ length: count }, (_, n) => ({ id: n, todo: `milk ${n}`, skip: true, done })), null, 1))],
+  ['rows of a table with a skip each', JS, (count, done) => lines('for (const { title, skip, run } of [', ...Array.from({ length: count }, (_, n) => `  { title: 'pays ${n}', skip: ${n % 2 === 0}, run: () => pays(${n}, ${n % 2 === 0 ? done : 1}) },`), ']) test(title, { skip }, run);')],
+  ['tests that skip in their body', JS, (count, done) => lines(...Array.from({ length: count }, (_, n) => `test('pays ${n}', (t) => { if (noTill) return t.skip(); pays(${n}); });`), `const paid = ${done};`)],
+]) {
+  test(`twice as many ${what} cost at most twice the function calls`, (t) => {
+    const [some, twice] = [300, 600].map((count) => {
+      const f = fixture(t, { a: { editable: ['web/', 'test/'], check: 'node -e "0"' } });
+      f.write(file, many(count, false));
+      f.land(file);
+      const dispatch = f.start('--item', 'a');
+      f.write(file, many(count, true));
+      f.accepted(dispatch, [file]);
+      const result = f.verifyCounted('a');
+      assert.deepEqual(result.data.tests_changed.switched_off, [], result.out);
+      return result.calls;
+    });
+    assert.ok(some > 0, 'verify-item left no call count');
+    assert.ok(twice <= 2 * some, `verify-item made ${some} function calls over 300 ${what} and ${twice} over 600`);
+  });
+}
+
 const RUST = (mark) => lines('pub fn one() -> u8 { 1 }', '#[cfg(test)]', 'mod tests {', '    #[test]', ...(mark ? ['    #[ignore]'] : []), '    fn held() {}', '}');
 
 test('an #[ignore] is read in every Rust file, and a source file that holds tests is listed neither modified nor deleted', (t) => {
