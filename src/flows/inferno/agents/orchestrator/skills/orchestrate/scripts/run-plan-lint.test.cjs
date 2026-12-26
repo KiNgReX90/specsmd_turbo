@@ -269,7 +269,6 @@ test("an editable path that cannot be read is a finding that names the item and 
   for (const [entry, why] of [
     ["src/routes/[id", "Unclosed ownership character class: [id"],
     ["src/**/[id/**", "Unclosed ownership character class: [id"],
-    ["src/[z-a].ts", "Invalid regular expression: /^[z-a]$/: Range out of order in character class"],
   ]) {
     const tree = plan({ items: owning(entry) });
     for (const command of ["plan-lint", "frontier"]) {
@@ -277,10 +276,13 @@ test("an editable path that cannot be read is a finding that names the item and 
       assert.deepEqual([result.code, result.out, result.err], [2, `FINDING ${unread(entry, why)}\n`, ""], `${command} ${entry}`);
     }
   }
-  // The second is src/cards.ts once its folders are resolved, as a file is held against it.
-  for (const entry of ["src/routes/[id].ts", "src/[id/../cards.ts"]) {
-    const read = lint(plan({ items: owning(entry) }));
-    assert.equal(read.code, 0, read.out + read.err);
+  // The second is src/cards.ts once its folders are resolved, as a file is held against it; the last two are folders a web framework names so.
+  for (const entry of ["src/routes/[id].ts", "src/[id/../cards.ts", "src/routes/[user-id]/page.ts", "src/routes/[...product-id]/page.ts"]) {
+    const tree = plan({ items: owning(entry) });
+    for (const command of ["plan-lint", "frontier"]) {
+      const read = run(tree, [command, "gift-cards"]);
+      assert.equal(read.code, 0, `${command} ${entry}: ${read.out}${read.err}`);
+    }
   }
 });
 

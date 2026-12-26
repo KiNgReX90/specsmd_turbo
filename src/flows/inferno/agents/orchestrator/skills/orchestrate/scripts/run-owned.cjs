@@ -49,6 +49,15 @@ function canonical(entry, tree, real = null) {
   return value;
 }
 
+/** The characters a `[...]` class takes, or null when a range in it runs backwards: `[user-id]` is no class but the name of a route's folder. */
+function classOf(text) {
+  try {
+    return new RegExp(`^[${text.slice(1, -1).replace(/^!/, '^')}]$`);
+  } catch {
+    return null;
+  }
+}
+
 /** One path segment as tokens: a literal, `?`, `*` or a `[...]` class. */
 function segmentTokens(value) {
   const tokens = [];
@@ -57,8 +66,10 @@ function segmentTokens(value) {
     if (char === '[') {
       const end = value.indexOf(']', i + 1);
       if (end === -1) throw refuse(`Unclosed ownership character class: ${value}`);
-      const regex = new RegExp(`^[${value.slice(i + 1, end).replace(/^!/, '^')}]$`);
-      tokens.push({ accepts: (letter) => regex.test(letter) });
+      const text = value.slice(i, end + 1);
+      const regex = classOf(text);
+      if (regex) tokens.push({ accepts: (letter) => regex.test(letter) });
+      else tokens.push(...text.split('').map((char) => ({ accepts: (letter) => letter === char })));
       i = end;
     } else {
       tokens.push({ star: char === '*', accepts: (letter) => char === '*' || char === '?' || char === letter });
