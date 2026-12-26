@@ -99,6 +99,20 @@ test('character-class owners cannot dispatch overlapping writers', () => {
   assert.equal(lib.overlaps('src/[ab]/**', 'src/[xy]/**'), false);
 });
 
+test('a bracket whose range runs backwards is the name it spells, as the folder of a route, and a sound class stays a class', (t) => {
+  const tree = fixture(t);
+  const files = ['[user-id]', '[id]', '[...user-id]', '[[user-id]]', 'user-id', 'u', 'i', '-', 'users'].map((name) => `src/${name}/page.ts`);
+  const owned = (entry) => files.filter(lib.owner([entry], tree)).map((file) => file.split('/')[1]);
+  for (const name of ['[user-id]', '[...user-id]', '[[user-id]]']) assert.deepEqual(owned(`src/${name}/page.ts`), [name], name);
+  assert.deepEqual(owned('src/[id]/page.ts'), ['[id]', 'i']);
+  assert.deepEqual(owned('src/[a-z]/page.ts'), ['[id]', 'u', 'i']);
+  for (const wide of ['src/*/page.ts', 'src/**', 'src']) assert.equal(owned(wide).length, files.length, wide);
+  assert.deepEqual(owned('src/[user-id]*/page.ts'), ['[user-id]']);
+  assert.equal(lib.overlaps('src/[user-id]/page.ts', 'src/[user-id]/page.ts', tree), true);
+  assert.equal(lib.overlaps('src/[user-id]/page.ts', 'src/[product-id]/page.ts', tree), false);
+  assert.throws(() => lib.ownedBy('src/a.ts', ['src/[user-id'], tree), { code: 'OWNERSHIP' });
+});
+
 test('the scheduler holds a directory owner and its descendant apart, in either order', (t) => {
   const tree = fixture(t);
   fs.mkdirSync(path.join(tree, 'src/app'), { recursive: true });
