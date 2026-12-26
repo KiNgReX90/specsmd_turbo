@@ -17,7 +17,7 @@
  * names a session of its test wrapper (run-mutate-session.cjs), every entry whose test goes through
  * that wrapper runs in one session of it for the whole batch instead: the control and the switched
  * runs of the shared build, each entry on a build of its own in its turn, then the other entries,
- * after every entry that runs in place.
+ * after every entry that runs in place. A batch of fewer such entries than the host's `from` opens none.
  * Every test runs through the host's `mutate.run` wrapper when it names one, and a red run of a
  * check the host lists reads caught when it printed its finding line (run-mutate-host.cjs). An
  * entry that says `check: true` runs as written, in place, after its check ran once on the tree as
@@ -56,7 +56,7 @@ const { runHere } = require('./run-mutate-oom.cjs');
 const { reseal, sealOf, unseal } = require('./run-mutate-seal.cjs');
 const {
   askAsIs, hostVerdict,
-  closeOnce, hostSession, inSession, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
+  closeOnce, hostSession, inSession, joinLeft, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
 } = require('./run-mutate-session.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
@@ -297,7 +297,8 @@ async function runAll(session, sealed, entries, plans, groups) {
   let out = {};
   let whole = false;
   try {
-    const first = await baselines(session, entries, signalled, (e, label) => (e.exit ? askAsIs(hs, e, label) : { run: runOf(hs, e, '', label) }));
+    const joined = joinLeft(hs, plans);
+    const first = joined.stopped ? joined : await baselines(session, entries, signalled, (e, label) => (e.exit ? askAsIs(hs, e, label) : { run: runOf(hs, e, '', label) }));
     hs.base = first.base;
     out = first.stopped ? first : await runSwitched(hs, entries, plans, state);
     if (!out.stopped) out = await runOwn(hs, entries, plans, state);

@@ -37,6 +37,7 @@ const { ledgerAt } = require('./run-base.cjs');
 const { integrateCall } = require('./run-call.cjs');
 const { coveredItems, currentRecords, itemsOf, lastRecord } = require('./run-dispatch.cjs');
 const { dirtyFiles } = require('./run-dirt.cjs');
+const { grantedFor } = require('./run-grant.cjs');
 const { dependencies, startedItems } = require('./run-manifest-paths.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { attemptsBehind, specOwned } = require('./run-review-span.cjs');
@@ -64,13 +65,19 @@ const dispatchOf = (tree, intentId, id) => currentRecords(tree).find((record) =>
 
 /**
  * Whether what a builder made of an item was taken in: a dispatch of it was accepted with a file, one of several items with a file this
- * one owns, or it has a review, recorded or only written.
+ * one owns, by its spec or as one it reported and this item was granted by name, or it has a review, recorded or only written.
  */
 function takenIn(tree, intentId, item) {
   if (item.review || fs.existsSync(path.join(tree, reviewPath(intentId, item.id)))) return true;
   const record = dispatchOf(tree, intentId, item.id);
-  return Boolean(record) && attemptsBehind(tree, record).some((attempt) => attempt.phase === 'accepted' && attempt.items.includes(item.id) &&
-    attempt.files.some((file) => attempt.items.length === 1 || lib.ownedBy(file, specOwned(tree, intentId, item.id), tree)));
+  if (!record) return false;
+  const mine = [...specOwned(tree, intentId, item.id), ...grantedFor([record], item.id)];
+  return attemptsBehind(tree, record).some((attempt) => {
+    if (attempt.phase !== 'accepted' || !attempt.items.includes(item.id)) return false;
+    // A grant by name is no work until the file comes back.
+    const idle = (file) => !attempt.reported.includes(file) && attempt.grants.some((entry) => entry.names && entry.path === file);
+    return attempt.files.some((file) => attempt.items.length === 1 || (!idle(file) && lib.ownedBy(file, mine, tree)));
+  });
 }
 
 /** What `make` gives, made on the first question. */

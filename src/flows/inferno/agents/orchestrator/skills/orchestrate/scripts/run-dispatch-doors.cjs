@@ -28,12 +28,12 @@ const dispatch = require('./run-dispatch.cjs');
 const { broken } = require('./run-dispatch-sign.cjs');
 const { loggedDispatches } = require('./run-attribute.cjs');
 const { foldReader } = require('./run-fold.cjs');
-const { exactPath } = require('./run-grant.cjs');
+const { exactPath, grantCalls } = require('./run-grant.cjs');
 const { putBack } = require('./run-outside.cjs');
 const { ranDuring } = require('./run-peers.cjs');
 const { commitsSince } = require('./run-review-commits.cjs');
 const { namePaths } = require('./run-tree-read.cjs');
-const { acceptDispatchCall, chainDispatchCall, grantCall } = require('./run-call.cjs');
+const { acceptDispatchCall, chainDispatchCall } = require('./run-call.cjs');
 
 /**
  * Refuse a dispatch-log of an item that no current record among `previous` covers and whose logged dispatch still
@@ -118,7 +118,7 @@ function grantTakes(tree, file) {
 function beyondLine(tree, record, files) {
   const [taken, barred] = [files.filter((file) => grantTakes(tree, file)), files.filter((file) => !grantTakes(tree, file))];
   const granted = taken.length > 0 ? `. A grant that is refused names the item in its way: run the chain it prints, or take the edit back and ` +
-    `leave the path out. Run ${taken.map((file) => grantCall(tree, record.dispatchId, file)).join('; then ')}` : '';
+    `leave the path out. Run ${taken.flatMap((file) => grantCalls(tree, record.dispatchId, record, file)).join('; then ')}` : '';
   const planned = barred.length > 0 ? `${taken.length > 0 ? '; and a' : '. A'} grant takes no ${barred.join(', ')}: the planner adds it to the item's ` +
     `ownership.editable, and the same builder's result goes on a new dispatch, so run ${chainDispatchCall(tree, record.assignment.intent, dispatch.itemsOf(record))}` : '';
   return `${files.join(', ')} ${files.length > 1 ? 'lie' : 'lies'} outside this dispatch's ownership${granted}${planned}`;

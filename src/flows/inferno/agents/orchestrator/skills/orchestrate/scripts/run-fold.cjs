@@ -16,7 +16,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createHash } = require('crypto');
+const { createHash, randomUUID } = require('crypto');
 const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
@@ -27,6 +27,9 @@ const { parseAddedLines } = require('./run-test-files.cjs');
 const DIFF_FLAGS = ['--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '-U0'];
 const literal = (file) => `:(literal)${file}`;
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/** The most output one batch of blobs is held in memory for. A larger blob is read by itself. */
+const BATCH_BYTES = 64 * 1024 * 1024;
 
 /**
  * The fold ranges `{ held, tip }` since the baseline at `head`, each a part of the base `at` holds
@@ -138,6 +141,44 @@ function bytesOf(tree, id, how = ['blob']) {
   return result.status === 0 ? result.stdout : null;
 }
 
+/** The digest of a blob as git stores it, or with a `file` as a checkout writes it there. Null when git cannot tell. */
+function digestOf(tree, id, file = '') {
+  const bytes = bytesOf(tree, id, file ? ['--filters', `--path=${file}`] : ['blob']);
+  return bytes === null ? null : sha256(bytes);
+}
+
+/**
+ * The digests of many blobs from as few git processes as hold them, by the key each is asked under: `<id> ` for the
+ * bytes git stores and, `filtered`, `<id> <path>` for those a checkout writes there. A batch that breaks off, past
+ * `limit` or at a filter that fails, goes on after what it told. What it leaves out is `digestOf`'s: an object git
+ * lacks, and a path git reads otherwise from a line, as one that starts with a blank. No path may hold a line break, and
+ * no `filtered` key an object git lacks. Git names the stored size of a filtered blob, so a mark no blob can hold
+ * parts one from the next.
+ */
+function digestsOf(tree, keys, filtered = false, limit = BATCH_BYTES) {
+  const read = new Map();
+  let left = keys;
+  while (left.length > 0) {
+    const mark = randomUUID();
+    const { status, stdout } = spawnSync('git', ['cat-file', '--buffer', ...(filtered ? ['--filters'] : []), `--batch=${mark}%(objectsize) %(objectname) %(rest)`],
+      { cwd: tree, input: `${left.join('\n')}\n`, maxBuffer: limit, stdio: ['pipe', 'pipe', 'ignore'] });
+    const out = stdout || Buffer.alloc(0);
+    const starts = [];
+    for (let at = out.indexOf(mark); at !== -1; at = out.indexOf(mark, at + mark.length)) starts.push(at);
+    // The last one is whole only when git ended by itself.
+    if (status === 0) starts.push(out.length);
+    for (let index = 0; index + 1 < starts.length; index += 1) {
+      const body = out.indexOf('\n', starts[index]) + 1;
+      const [size, id, ...file] = out.toString('utf8', starts[index] + mark.length, body - 1).split(' ');
+      read.set(`${id} ${file.join(' ')}`, sha256(out.subarray(body, filtered ? starts[index + 1] - 1 : body + Number(size))));
+    }
+    if (status === 0) break;
+    const open = left.filter((key) => !read.has(key));
+    left = open.length < left.length ? open : left.slice(1);
+  }
+  return read;
+}
+
 /** The newest commit of HEAD's own line since `since`, `since` included, whose `file` hashes to `hash`. */
 function commitHolding(tree, since, file, hash) {
   const commits = [...lib.gitLines(tree, ['rev-list', '--first-parent', `${since}..HEAD`], { tolerate: true }), since];
@@ -203,17 +244,24 @@ function foldedAlone(tree, base, accepted, now, file) {
   return sha256(merged) === after.hash;
 }
 
+/** The digest in `named`, or null where it names another kind of entry than git's `mode` or another executable bit: no bytes make those the same. */
+function digestIn(named, mode) {
+  const [kind, digest, bit] = named.split(' ');
+  return kind === (mode === '120000' ? 'symlink' : 'file') && bit === (mode === '100755' ? 'x' : '-') ? digest : null;
+}
+
 /**
  * Whether a snapshot that names `file` as `named` (`identity` in run-snapshot.cjs) holds there what
  * git holds under `mode` and `id`: a file's bytes as git stores them or as a checkout writes them,
  * and a submodule by its commit, or with no checkout of its own, as a fold that adds one leaves it.
+ * `digest` reads a blob as `digestOf` does.
  */
-function holds(tree, [mode, id], file, named) {
+function holds(tree, [mode, id], file, named, digest = digestOf) {
   if (!mode || /^0+$/.test(mode)) return named === 'none';
   if (mode === '160000') return [`commit ${id} -`, 'commit null -'].includes(named);
-  const is = (kind, bytes) => bytes !== null && named === `${kind} ${sha256(bytes)} ${mode === '100755' ? 'x' : '-'}`;
-  if (mode === '120000') return is('symlink', bytesOf(tree, id));
-  return is('file', bytesOf(tree, id)) || is('file', bytesOf(tree, id, ['--filters', `--path=${file}`]));
+  const held = digestIn(named, mode);
+  if (held === null) return false;
+  return digest(tree, id) === held || (mode !== '120000' && digest(tree, id, file) === held);
 }
 
 /** Whether a snapshot that names `file` as `named` holds there what `commit` holds. */
@@ -266,6 +314,19 @@ function mergeOf(tree, ours, tip) {
 }
 
 /**
+ * The blobs the question whether a fold changed `file` between two snapshots holds them against, as `{ mode, id, file, sha }`
+ * with the digest the snapshot names there: both sides of the first of its `changes`, and at the end what the last one left.
+ */
+function heldAgainst(changes, before, after, file) {
+  const [found, left] = [identity(before, file), identity(after, file)];
+  if (found === left || changes.length === 0) return [];
+  const [first, last] = [changes[0], changes[changes.length - 1]];
+  return [[first.is, found], [first.was, found], [last.is, left]]
+    .filter(([[mode]]) => /^1[02]0/.test(mode))
+    .map(([[mode, id], named]) => ({ mode, id, file, sha: digestIn(named, mode) }));
+}
+
+/**
  * Whether a fold of `base` made the change of a path between two snapshots, as a function of the
  * two and the path. What the earlier one holds moves along the first-parent line between their
  * heads only at a commit that takes the base or a landing in (`foldRanges` up to that commit, merged or
@@ -273,35 +334,62 @@ function mergeOf(tree, ours, tip) {
  * change into, a file the intent moved. That commit's bytes are read as they stand, so a
  * conflict resolved by hand is the fold's. An edit a fold makes to any other path, any other
  * commit's change, and a change after the last fold are not the fold's.
+ *
+ * It asks git once: for the ranges of a step, and for a blob, whose digest it keeps by the key of `digestsOf`.
+ * The paths of a step are asked one after the other, so a first ask reads ahead what the next ones are held against.
  */
 function foldReader(tree, base) {
   const known = new Map();
+  const digests = new Map();
   const steps = (from, to) => {
     if (foldRanges(tree, from, base, to).length === 0) return [];
     return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', `${from}..${to}`])
-      .map((commit) => ({ commit, changes: changesOf(tree, `${commit}^`, commit), taken: null, merges: null }));
+      .map((commit) => ({ commit, changes: changesOf(tree, `${commit}^`, commit), ranges: null, taken: null, merges: null, ahead: new Set() }));
   };
   // Read at the first path that asks: a commit whose paths nobody asks for costs one diff.
   const takes = (step, file) => {
-    const ranges = step.taken && step.merges ? [] : foldRanges(tree, `${step.commit}^`, base, step.commit);
-    step.taken = step.taken || new Set(ranges.flatMap(({ held, tip }) => [...changesOf(tree, held, tip).keys()]));
+    step.ranges = step.ranges || foldRanges(tree, `${step.commit}^`, base, step.commit);
+    step.taken = step.taken || new Set(step.ranges.flatMap(({ held, tip }) => [...changesOf(tree, held, tip).keys()]));
     if (step.taken.has(file)) return true;
-    step.merges = step.merges || ranges.map(({ tip }) => mergeOf(tree, `${step.commit}^`, tip));
+    step.merges = step.merges || step.ranges.map(({ tip }) => mergeOf(tree, `${step.commit}^`, tip));
     return step.merges.some((left) => left(file, step.changes.get(file).is));
+  };
+  const read = (keys, filtered) => {
+    for (const [key, digest] of digestsOf(tree, [...new Set(keys)].filter((key) => !digests.has(key)), filtered)) digests.set(key, digest);
+  };
+  // Eight paths of the step from `file` on, and at each next turn eight times what was read before, so one path never costs a whole fold.
+  const readAhead = (line, step, before, after, file) => {
+    const paths = [...step.changes.keys()];
+    const from = paths.indexOf(file);
+    const next = paths.slice(from, from + 8 * Math.max(1, step.ahead.size));
+    for (const entry of next) step.ahead.add(entry);
+    const held = next.flatMap((entry) => heldAgainst(line.flatMap(({ changes }) => changes.get(entry) || []), before, after, entry));
+    read(held.map(({ id }) => `${id} `), false);
+    // What a checkout writes is asked for only where the bytes git stores were read and are others than the snapshot names.
+    const others = held.filter(({ mode, id, sha }) => mode !== '120000' && sha !== null && ![undefined, null, sha].includes(digests.get(`${id} `)));
+    read(others.filter((entry) => !entry.file.includes('\n')).map((entry) => `${entry.id} ${entry.file}`), true);
   };
   return (before, after, file) => {
     const [from, to] = [before.head_sha, after.head_sha];
     const key = `${from} ${to}`;
     if (!known.has(key)) known.set(key, steps(from, to));
+    const line = known.get(key);
+    const mine = line.filter(({ changes }) => changes.has(file));
+    const digest = (root, id, written = '') => {
+      const asked = `${id} ${written}`;
+      if (!digests.has(asked) && !mine[0].ahead.has(file)) readAhead(line, mine[0], before, after, file);
+      if (!digests.has(asked)) digests.set(asked, digestOf(root, id, written));
+      return digests.get(asked);
+    };
     let state = null;
-    const stands = (entry) => (state ? String(state) === String(entry) : holds(tree, entry, file, identity(before, file)));
-    for (const step of known.get(key).filter(({ changes }) => changes.has(file))) {
+    const stands = (entry) => (state ? String(state) === String(entry) : holds(tree, entry, file, identity(before, file), digest));
+    for (const step of mine) {
       const { was, is } = step.changes.get(file);
       if (stands(is)) continue;
       if (!takes(step, file) || !stands(was)) return false;
       state = is;
     }
-    return state !== null && holds(tree, state, file, identity(after, file));
+    return state !== null && holds(tree, state, file, identity(after, file), digest);
   };
 }
 
@@ -336,6 +424,7 @@ function handFolds(tree, from, base = null, read = decidedByHand) {
 module.exports = {
   autoMerge, baseLines, carried, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf,
   decidedByHand,
+  digestsOf,
   handFolds, ownPart,
   resolvedIn,
   shallowEnd,

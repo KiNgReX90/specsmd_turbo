@@ -247,6 +247,10 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "a-one"], `run.cjs review --item a-one --tree /w${tail}`],
       [["/w", "a-one", "beta"], `run.cjs review --item a-one --tree /w --intent beta --config ${CODEX}`],
     ],
+    itemsReviewCall: [
+      [["/w", ["a-one", "a-two"]], `run.cjs review --items a-one,a-two --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], "beta"], `run.cjs review --items a-one,a-two --tree /w --intent beta --config ${CODEX}`],
+    ],
     integrateCall: [
       [["/w", "a-one"], `run.cjs integrate --item a-one --detach --tree /w${tail}, then ${path} integrate --item a-one --wait --tree /w${tail}`],
       [["/w", "a-one", "beta"], `run.cjs integrate --item a-one --detach --tree /w --intent beta --config ${CODEX}, ` +
@@ -340,6 +344,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
     grantCall: [
       [["/w", "d-1", "src/a.ts"], `run.cjs grant d-1 --path src/a.ts --tree /w${tail}`],
       [["/w", "d-1", "src/it's $a.ts"], `run.cjs grant d-1 --path 'src/it'\\''s $a.ts' --tree /w${tail}`],
+      [["/w", "d-1", "src/a.ts", "b-one"], `run.cjs grant d-1 --path src/a.ts --item b-one --tree /w${tail}`],
     ],
     carryOutCall: [[["beta"], `run.cjs carry beta --out <file> --tree <its tree> --config ${CODEX}`]],
     carryInCall: [
@@ -362,6 +367,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
       `node ${calls.RUNNER_PATH} smoke --accept-intermittent --test 'cart.test.mjs "adds a card"' --test 'it'\\''s $5' --reason "<why>" --by <who> --tree /w${tail}`,
     ]],
     closeIntentCall: [[["beta"], `state-transition.cjs close-intent --intent beta --tree /t --config ${CODEX}`]],
+    archiveOwnCall: [[["beta"], `state-transition.cjs archive-intent --sweep --intent beta --tree /t --config ${CODEX}`]],
     haltNotesCall: [[["/other", "beta"], `state-transition.cjs check --intent beta --tree /other --config ${CODEX}`]],
     blockIntentCall: [[["beta"], `state-transition.cjs block-intent --reason "<why it cannot be built yet>" --intent beta --tree /t --config ${CODEX}`]],
     unclaimIntentCall: [[["beta"], `state-transition.cjs unclaim-intent --intent beta --tree /t --config ${CODEX}`]],

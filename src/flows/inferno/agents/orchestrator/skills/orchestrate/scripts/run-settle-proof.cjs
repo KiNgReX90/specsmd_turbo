@@ -15,7 +15,7 @@
 
 const lib = require('./run-lib.cjs');
 const { ownChange } = require('./run-review-answer.cjs');
-const { specOwned } = require('./run-review-span.cjs');
+const { ownedOrNamed } = require('./run-review-span.cjs');
 
 const isAncestor = (tree, older, newer) => lib.git(tree, ['merge-base', '--is-ancestor', older, newer], { tolerate: true }) !== null;
 
@@ -31,7 +31,7 @@ function unheld(tree, item, proof, touched) {
 /**
  * Why the proof on record does not prove the correction that changed `touched`, `{ problem, items }` with
  * `items` the unit the verify-item call that writes one names, or null when it does. A path only a
- * sibling's spec owns, which a batch's correction may change, is held by a proof of both items alone.
+ * sibling owns, by its spec or a grant that names it, which a batch's correction may change, is held by a proof of both items alone.
  */
 function proofProblem(tree, { intent, item, config }, touched) {
   // Required here, not at the top: run-item-proof loads run-intents, which loads run-frontier, which loads run-review and so this file.
@@ -48,7 +48,7 @@ function proofProblem(tree, { intent, item, config }, touched) {
   if (missing.length > 0) {
     const own = itemOwns(tree, intent.id, item.id);
     const others = intent.items.map((entry) => entry.id).filter((id) => id !== item.id &&
-      missing.some((file) => !lib.ownedBy(file, own, tree) && lib.ownedBy(file, specOwned(tree, intent.id, id), tree)));
+      missing.some((file) => !lib.ownedBy(file, own, tree) && lib.ownedBy(file, ownedOrNamed(tree, intent.id, id), tree)));
     return because(`its verify-item proof does not hold ${missing.join(', ')}, which the correction changed`, [item.id, ...others]);
   }
   return at.prove ? because(at.prove) : null;

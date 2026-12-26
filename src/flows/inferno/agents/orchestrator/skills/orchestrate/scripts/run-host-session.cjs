@@ -7,7 +7,8 @@
  * of one batch (run-mutate-session.cjs) and `verification.session` for the checks of one
  * integrate or one gate run (run-check-session.cjs).
  *
- * Both keys are maps of non-empty strings. `match` is a regex that marks a command as going
+ * Both keys are maps of non-empty strings, and `mutate.session` alone may add `from`, a number its own
+ * module reads. `match` is a regex that marks a command as going
  * through the wrapper when it matches at the command's start; the rest of the command is what the
  * session runs. Every session command runs in the tree under bash, with its variables exported
  * first, and its output in its own log.

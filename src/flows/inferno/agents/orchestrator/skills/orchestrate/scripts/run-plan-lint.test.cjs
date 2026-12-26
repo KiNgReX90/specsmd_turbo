@@ -258,3 +258,67 @@ test("a plan written before the lint keeps its Tester proves line, and a host wi
   assert.match(result.out, /written before the plan lint/);
   assert.equal(lint(plan({ brief: proves("x.md:42") })).code, 0);
 });
+
+// Every check that holds a file against `ownership.editable` reads each entry, and one that cannot be read stopped the
+// command at the first file held against it, in words that named neither the item nor the entry.
+const owning = (entry) => withItem("show-balance", "    - src/cards.ts\n    - test", `    - src/cards.ts\n    - ${entry}\n    - test`);
+const unread = (entry, why) => `show-balance: ownership.editable lists ${entry}, which cannot be read: ${why}; write it as a path or a glob, each [ with its ]`;
+const OPEN = unread("src/routes/[id", "Unclosed ownership character class: [id");
+
+test("an editable path that cannot be read is a finding that names the item and the path, at plan-lint and at frontier", () => {
+  for (const [entry, why] of [
+    ["src/routes/[id", "Unclosed ownership character class: [id"],
+    ["src/**/[id/**", "Unclosed ownership character class: [id"],
+  ]) {
+    const tree = plan({ items: owning(entry) });
+    for (const command of ["plan-lint", "frontier"]) {
+      const result = run(tree, [command, "gift-cards"]);
+      assert.deepEqual([result.code, result.out, result.err], [2, `FINDING ${unread(entry, why)}\n`, ""], `${command} ${entry}`);
+    }
+  }
+  // The second is src/cards.ts once its folders are resolved, as a file is held against it; the last two are folders a web framework names so.
+  for (const entry of ["src/routes/[id].ts", "src/[id/../cards.ts", "src/routes/[user-id]/page.ts", "src/routes/[...product-id]/page.ts"]) {
+    const tree = plan({ items: owning(entry) });
+    for (const command of ["plan-lint", "frontier"]) {
+      const read = run(tree, [command, "gift-cards"]);
+      assert.equal(read.code, 0, `${command} ${entry}: ${read.out}${read.err}`);
+    }
+  }
+});
+
+test("a path that cannot be read stands beside the findings on the brief, and no file of the plan is held against it", () => {
+  // The list of card-store prints a file beside it, and show-balance breaks a test there.
+  const items = { ...owning("src/routes/[id"), "card-store": ITEMS["card-store"].replace(MARK, `${MARK}\n- [ ] \`git grep -l balance\` prints \`src/routes/new.ts\``) };
+  items["show-balance"] = items["show-balance"].replace("- Breaks: none", "- Breaks: `src/routes/new.test.ts` :: reads 25");
+  const result = lint(plan({ items, brief: BRIEF.replace("| SC-2 | show-balance |\n", "") }));
+  assert.deepEqual([result.code, result.out, result.err], [2, `FINDING brief: SC-2 has no row in the Item Map\nFINDING ${OPEN}\n`, ""]);
+});
+
+test("an item that is completed, deferred or without a spec is not read for it", () => {
+  const completed = { status: "completed", extra: "\n        integrated_sha: abc1234\n        review: clean\n        completed_at: 2026-11-10T08:00:00Z" };
+  for (const closed of [completed, { status: "deferred", extra: "\n        deferred_reason: later" }]) {
+    const result = lint(plan({ items: owning("src/routes/[id"), state: { ...DEPENDS, "show-balance": { depends: ["card-store"], ...closed } } }));
+    assert.equal(result.code, 0, result.out + result.err);
+  }
+  const gone = lint(plan({ items: { "card-store": ITEMS["card-store"] } }));
+  assert.match(gone.out, /^FINDING show-balance: no work-item spec on disk for this ledger item$/m, gone.err);
+});
+
+test("frontier says it of a plan written before the lint, before it holds a path against the entry", () => {
+  const items = { "card-store": ITEMS["card-store"].replace("    - src/store.ts\n    - test", "    - src/store.ts\n    - src/routes/[id\n    - test"),
+    "show-balance": ITEMS["show-balance"].replace("  required:\n", "  required:\n    - path: src/routes/new.ts\n      reason: what card-store creates\n") };
+  const old = plan({ items, brief: null });
+  assert.equal(lint(old).code, 0);
+  const stopped = run(old, ["frontier", "gift-cards"]);
+  assert.deepEqual([stopped.code, stopped.out, stopped.err], [2, `INVALID ${OPEN.replace("show-balance", "card-store")}\n`, ""]);
+
+  const text = ITEMS["show-balance"].replace(/editable:\n(?: {4}- .*\n)+/, "editable: src/cards.ts\n");
+  const listless = run(plan({ items: { ...ITEMS, "show-balance": text }, brief: null }), ["frontier", "gift-cards"]);
+  assert.match(listless.out, /^INVALID show-balance: ownership\.editable must contain at least one path$/m, listless.err);
+});
+
+test("an editable path of another intent that cannot be read is that intent's own finding, and stops this plan nowhere", () => {
+  const wrap = item({ id: "gift-wrap", intent: "gift-boxes", delivers: ["SC-1"], owns: "src/box.ts", adds: "`test/box.test.ts` :: wraps it", edits: ["src/routes/[id", "src/routes/new.ts"] });
+  const others = { "gift-boxes": { items: { "gift-wrap": {} }, specs: { "gift-wrap": wrap } } };
+  assertOneFinding(plan({ items: owning("src/routes/new.ts"), others }), /^FINDING show-balance: owns src\/routes\/new\.ts, which the base lacks and gift-boxes\/gift-wrap creates; /);
+});

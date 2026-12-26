@@ -34,7 +34,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { buildsOn, dependencies, editableReader, holdsSymbol, meets, startedItems } = require('./run-manifest-paths.cjs');
-const { canonical } = require('./run-owned.cjs');
+const { canonical, unreadable } = require('./run-owned.cjs');
 const { intentStanding, neverWords, wayBetween } = require('./state-holds.cjs');
 const { PARKED_VALUES } = require('./state-ledger.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
@@ -129,7 +129,7 @@ function creatorReader(tree) {
   const known = new Map();
   const real = (entry) => {
     try {
-      return canonical(entry, tree);
+      return unreadable(entry, tree) ? null : canonical(entry, tree);
     } catch (error) {
       return null; // it leaves the tree, so it is nobody's file here
     }

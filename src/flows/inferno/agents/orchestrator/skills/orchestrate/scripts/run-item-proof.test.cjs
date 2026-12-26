@@ -112,6 +112,24 @@ test('a line that switches a test off fails verify-item and is named with its fi
   ]);
 });
 
+test('a line that switches a test off is named in a file with a letter git quotes, committed or not', (t) => {
+  for (const landed of [false, true]) {
+    const f = fixture(t, { a: { editable: ['spec/'], check: 'node -e "0"' } });
+    inCache(t, f);
+    f.write('spec/prijs-é.test.cjs', "test('one', () => { one(); });\n");
+    f.land('spec/prijs-é.test.cjs');
+    const dispatch = f.start('--item', 'a');
+    f.write('spec/prijs-é.test.cjs', "test.skip('one', () => { one(); });\n");
+    f.accepted(dispatch, ['spec/prijs-é.test.cjs']);
+    if (landed) f.land('spec/prijs-é.test.cjs');
+    const result = f.verify('a');
+    assert.equal(result.code, 2, result.out);
+    const proof = readItemProof(f.root, 'alpha', 'a');
+    assert.deepEqual(proof.diff.paths, ['spec/prijs-é.test.cjs']);
+    assert.deepEqual(proof.tests_changed.switched_off, [{ file: 'spec/prijs-é.test.cjs', line: 1, text: "test.skip('one', () => { one(); });" }]);
+  }
+});
+
 test('a modified and a deleted existing test file are in tests_changed, and a new test file is not', (t) => {
   const f = fixture(t, { a: { editable: ['a.cjs', 'kept.test.cjs', 'old.test.cjs', 'spec/'], check: 'node -e "0"' } });
   inCache(t, f);
@@ -173,6 +191,10 @@ test('the counts of each runner the proof reads, and null where none shows', () 
     ['node --test tap', '# tests 3\n# pass 3\n# fail 0', 3, 0],
     ['cargo', 'test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s\n' +
       'test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s', 6, 1],
+    ['cargo, whose own line cuts a summary', 'test result: ok. 4 passed; 0 failed; 0 ignored\n' +
+      'test result: FAILEDerror: test failed, to rerun pass `--test card`\nerror: 1 target failed:\n    `--test card`\n. 2 passed; 1 failed; 0 ignored\n', 6, 1],
+    ['cargo, whose own line a wrapper marked', 'stderr: error: test failed, to rerun pass `--lib`\ntest result: FAILED. 2 passed; 1 failed; 0 ignored\n', 2, 1],
+    ['node --test tap over a quoted line of cargo', '# error: test failed, to rerun pass `--lib`\n# pass 3\n# fail 1', 3, 1],
     ['playwright', 'Running 9 tests using 2 workers\n  1 failed\n    [chromium] login.spec.ts:3:1 logs in\n  8 passed (4.2s)', 8, 1],
     ['mocha', '  14 passing (20ms)\n  2 failing', 14, 2],
     ['pytest', '===== 13 passed, 1 failed, 2 warnings in 0.52s =====', 13, 1],

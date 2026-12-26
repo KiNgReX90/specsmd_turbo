@@ -49,6 +49,20 @@ test("ship deletes a merged run branch whose upstream lags its tip, and exits 0"
   assert.equal(listed(fixture, branch), "");
 });
 
+test("a tag with the run branch's name neither ships in its place nor keeps the branch", () => {
+  const fixture = repo();
+  const { tree, branch } = closed(fixture);
+  gated(fixture, tree);
+  git(tree, ["tag", branch, "HEAD~1"]);
+  const tip = git(tree, ["rev-parse", "HEAD"]).trim();
+
+  const result = run(fixture, ["ship", "alpha", "--tree", tree]);
+
+  assert.equal(result.code, 0, shown(result));
+  assert.equal(git(fixture.root, ["rev-parse", "main^2"]).trim(), tip, "the branch is what was merged");
+  assert.equal(listed(fixture, branch), "");
+});
+
 test("teardown deletes a branch merged into a base the primary checkout is not on", () => {
   const fixture = repo();
   const { tree, branch } = onRelease(fixture);

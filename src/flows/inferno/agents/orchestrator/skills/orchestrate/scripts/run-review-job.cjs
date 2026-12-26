@@ -37,6 +37,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const { review } = require('./run-review.cjs');
+const { reviewItems } = require('./run-review-items.cjs');
 const { rerunCall, reviewIntent } = require('./run-intent-review.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { recoverInterrupted } = require('./run-mutate.cjs');
@@ -191,6 +192,8 @@ function wait(options) {
 
 /** `run.cjs review`: misuse refused first, then the job's own run, the wait, the start, or the call as it always ran. */
 function reviewCall(options) {
+  // One reader over several deltas is a print alone: each item is recorded by its own call.
+  if (options.items !== undefined) return reviewItems(options);
   // A reviewer's read, which runs beside a live record: answered before anything puts a mutant back or notes a print (run-green.cjs).
   if (options.green) return greenNow(options);
   if (options.detach && options.wait) throw new RunError('review takes --detach or --wait, not both', 'BAD_ARGS', 1);

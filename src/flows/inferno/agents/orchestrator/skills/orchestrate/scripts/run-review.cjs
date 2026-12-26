@@ -50,7 +50,7 @@ const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
-const { asksAnswer, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { asksAnswer, itemCopy, recordedCopies } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
@@ -114,11 +114,12 @@ function realAppLine(tree, config, range, id = null) {
  * both to go out in one message, and the lenses printed are noted so the record waits for each.
  */
 function owed(tree, context, reason, from, paths) {
+  if (context.gather) return { out: [], delta: { context, reason, from, paths, start: startOf(tree, context) } };
   const { intent, item } = context;
   const proof = itemProof(tree, context);
   const { verify, refused } = beforeReview(tree, context, proof);
   if (refused) return refused;
-  const lenses = ['contract', ...(lens.qualityOwed(tree, context, startOf(tree, context)) ? ['quality'] : [])];
+  const lenses = lens.lensesOwed(tree, context, startOf(tree, context));
   const [contract, quality] = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
   lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range, [contract, quality][at].payload.standards]));
   const named = contract.payload.proof;
@@ -147,16 +148,13 @@ function itemProof(tree, context) {
   return proofAtHead(tree, context.intent.id, context.item.id, context.config);
 }
 
-/** The name of the copy the reviewer of one lens of an item gets. */
-const copyName = (id, which) => `${id}-${which}`;
-
 /**
  * The dispatch of one lens and its payload. A lens with a file on record reads `span`, the fix,
  * and names that file as its previous one. A first review reads the proof's own diff when one is
  * current, else `span`; the quality lens reading an item for the first time beside a contract
  * delta, as after a review the released flow recorded, reads the whole item from where it starts.
- * Each lens gets a copy of the tree at the range's end to read, break and run in, and the intent
- * tree stands in its `write` line alone (run-review-copy.cjs).
+ * Each lens gets a copy of the tree at the range's end to read, break and run in, or the one `copyOf`
+ * gives, and the intent tree stands in its `write` line alone (run-review-copy.cjs).
  */
 function lensDispatch(tree, context, which, span, proof) {
   const { intent, item, config } = context;
@@ -182,7 +180,7 @@ function lensDispatch(tree, context, which, span, proof) {
     ...goneLine(gone),
     ...resolvedLines(tree, start, resolveBase(config, intent, tree), [...paths, ...itemFiles(context)]),
   ];
-  const copy = reviewerCopy(tree, config, copyName(item.id, which));
+  const copy = context.copyOf ? context.copyOf(which) : itemCopy(tree, context, which, start, paths);
   const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
   const proven = greenLines(tree, config, start, copy.dir, item.id);
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
@@ -246,7 +244,7 @@ async function record(tree, context, ledger) {
   const lenses = context.dispatched;
   const waiting = lens.lensesWaiting(tree, context, {
     start: () => startOf(tree, context),
-    dispatch: (which, span) => lensDispatch(tree, context, which, span, itemProof(tree, context)),
+    dispatch: (which, span) => lensDispatch(tree, { ...context, waits: true }, which, span, itemProof(tree, context)),
   });
   if (waiting) return waiting;
   const both = lenses.includes('quality');
@@ -294,8 +292,7 @@ async function record(tree, context, ledger) {
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent.id}): review ${item.id} ${review.verdict}`, '--', ...paths]);
   lens.noteDispatched(tree, intent.id, item.id, null, [], true);
-  // A contract reviewer asked for an answer now breaks and runs in its copy once more, so that one stays until the answer's record.
-  ran.push(...removeCopies(tree, (asksAnswer(ran) ? ['quality'] : ['contract', 'quality']).map((which) => copyName(item.id, which))));
+  ran.push(...recordedCopies(tree, intent.id, item.id, asksAnswer(ran)));
   const updated = itemOf(lib.readLedger(tree), item.id, { intent: intent.id }).item;
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
     `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})`;
@@ -319,7 +316,8 @@ function pendingFiles(tree, context) {
   }))];
 }
 
-/** The step itself. Every call first puts back a killed mutate's leftover and refuses this item's uncommitted work. */
+// The step itself. Every call first puts back a killed mutate's leftover and refuses this item's uncommitted work.
+// With `gather` (run-review-items.cjs) it says what the item owes, and prints and writes none of it.
 function review(options) {
   if (!options.item) {
     throw new RunError('usage: node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] ' +
@@ -344,7 +342,7 @@ function review(options) {
     intent, item, config, rel, qualityRel, editable, isPending, dispatched,
     // A file the item's own commits changed is read too, also where the signed claims give it to a sibling.
     ...reviewClaims(tree, { intent, item, config }),
-    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config,
+    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config, gather: options.gather,
   };
   if (lens.qualityStands(tree, context)) context.dispatched = ['contract'];
 
@@ -380,7 +378,7 @@ function review(options) {
 function step(tree, context, { ledger, exists, pending, current }) {
   const { intent, item, config } = context;
   if (!exists) return owed(tree, context, 'no review yet', startOf(tree, context), itemFiles(context));
-  if (pending) return record(tree, context, ledger);
+  if (pending) return context.gather ? { out: [], pending: { both: context.dispatched.includes('quality') } } : record(tree, context, ledger);
   const lost = lostCommit(tree, item.review_commit);
   if (lost) return owed(tree, context, lost, startOf(tree, context), [...new Set([...listedBy(current), ...itemFiles(context)])]);
   // A fix review is owed again by any commit on the item's own paths, a granted one too, not only on
@@ -435,6 +433,7 @@ function settledResult(tree, context, head) {
  * records `settled` at HEAD under the hash of those files, and the intent review is told the range.
  */
 function settle(tree, context, ledger, current, touched) {
+  if (context.gather) return { out: [], settles: true };
   const { intent, item } = context;
   // Its commit is by path, which git refuses in an open merge, and the ledger would be written by then.
   refuseOpenFold(tree, itemReviewCall(tree, item.id));
@@ -497,4 +496,4 @@ function owedReviews(tree, ledger, ids, options) {
   return lines;
 }
 
-module.exports = { ...ladder, owedReviews, realAppLine, review, reviewerLines };
+module.exports = { ...ladder, itemOf, itemProof, lensDispatch, owedReviews, realAppLine, review, reviewerLines };

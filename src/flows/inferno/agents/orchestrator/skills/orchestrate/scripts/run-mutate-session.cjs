@@ -20,6 +20,12 @@
  * queues the test on the machine it runs on, and a seat here for the call that carries it there
  * made the test wait behind its own caller where both are one machine.
  *
+ * A session waits in the machine's line and says nothing of its length, so a break or two waited there
+ * behind every long run. The optional `from` is the least number of entries the wrapper serves for which
+ * a session is worth opening. A batch of fewer opens none: each goes through the wrapper by itself, as on
+ * a host without a session, and Rust entries keep their one shared build. A session the record before
+ * left open serves such a batch too, since it waits for nobody any more (`joinLeft`).
+ *
  * An entry whose test command `match` does not reach runs in place as before. `match` reads the
  * command as `mutate.run` wrapped it (run-mutate-host.cjs), and a session of a test the key wrapped
  * runs the test as written. The session opens, on a whole tree, at the first entry it serves and
@@ -57,13 +63,17 @@ const UNSEALED = 'the batch stopped, since a seal could not be put back';
 
 /** Refuse a `mutate.session` this runner cannot use, naming the file. */
 function validateSession(mutate, file) {
-  validateSessionKey(mutate.session, 'mutate.session', KEYS, file);
+  const { from, ...strings } = Object(mutate.session);
+  validateSessionKey(from === undefined ? mutate.session : strings, 'mutate.session', KEYS, file);
+  if (from !== undefined && !(typeof from === 'string' && /^[1-9]\d*$/.test(from))) {
+    throw new lib.RunError(`mutate.session.from in ${file} must be a whole number of 1 or more.`, 'BAD_CONFIG');
+  }
 }
 
-/** The session a config names, with its regex compiled, or null. */
+/** The session a config names, with its regex compiled and `from` a number, 1 without the key, or null. */
 function sessionOf(config) {
   const session = config.mutate && config.mutate.session;
-  return session ? { ...session, match: new RegExp(session.match) } : null;
+  return session ? { ...session, match: new RegExp(session.match), from: Number(session.from || 1) } : null;
 }
 
 /**
@@ -108,6 +118,8 @@ const stopOn = (what, signal) => ({ stopped: `the ${what} ended on ${signal}, so
  */
 function takeLeft(hs) {
   const { session } = hs;
+  // The commit whose copy the session holds: read before the open copies the tree and waits.
+  hs.head = lib.git(session.tree, ['rev-parse', 'HEAD']);
   const left = hs.turn.takeOver(session.tree, hs.hosted, session.hold);
   if (!left) return {};
   Object.assign(hs, { env: { INFERNO_TREE: session.tree, INFERNO_SESSION: left.dir }, shut: left.close, started: true, sessions: 1 });
@@ -123,8 +135,6 @@ function openOnce(hs) {
   if (hs.started) return {};
   const { session } = hs;
   if (unseal(session).length > 0) return { stopped: UNSEALED };
-  // The commit whose copy the session holds: read before the open copies the tree and waits.
-  hs.head = lib.git(session.tree, ['rev-parse', 'HEAD']);
   const taken = takeLeft(hs);
   if (taken.stopped || hs.started) return taken;
   const dir = session.log('host-session').replace(/\.log$/, '');
@@ -138,6 +148,19 @@ function openOnce(hs) {
   if (opened.signal) return stopOn("session's open", opened.signal);
   if (opened.code !== 0) hs.lost = { why: `the session did not open (exit ${opened.code} -> ${opened.log})`, code: opened.code, log: opened.log };
   return {};
+}
+
+/**
+ * Before anything runs: a batch of fewer entries than `from` takes over the session the record before left open, and
+ * where none serves it, no entry has one, so none of them opens it. `{stopped}` when the batch must stop, `{}` otherwise.
+ */
+function joinLeft(hs, plans) {
+  if (hs.tests.size === 0 || hs.tests.size >= hs.hosted.from) return {};
+  const taken = takeLeft(hs);
+  if (hs.started) return taken;
+  for (const k of hs.tests.keys()) if (plans.get(k).form === 'session') plans.set(k, { form: 'classic' });
+  hs.tests = new Map();
+  return taken;
 }
 
 /** Whether the session's copy is the tree again and its host ran every entry, so another record may go on in it. */
@@ -302,6 +325,6 @@ function closeLeft(tree, entry, journal) {
 
 module.exports = {
   askAsIs, hostVerdict,
-  closeLeft, closeOnce, hostSession, inSession, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild,
+  closeLeft, closeOnce, hostSession, inSession, joinLeft, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild,
   unsealedVerdict, validateSession,
 };

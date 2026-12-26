@@ -141,8 +141,9 @@ test('the sessions the groups of a killed step had open are closed by the next o
   const next = run(f, 'integrate', '--tree', f.tree);
   assert.equal(next.code, 0, next.out + next.err);
   assert.equal(next.out.match(/^closed the host session an interrupted check run left open$/gm).length, 2);
-  const closes = calls(f).filter((entry) => entry.mode === 'close').slice(0, 2);
-  const named = (entries) => entries.map((entry) => `${entry.group} ${entry.session}`).sort();
+  const closes = calls(f).filter(({ mode, session }) => mode === 'close' && open.some((entry) => entry.session === session));
+  // A group the kill reached while it closed its own session has said so once already.
+  const named = (entries) => [...new Set(entries.map((entry) => `${entry.group} ${entry.session}`))].sort();
   assert.deepEqual(named(closes), named(open));
 });
 

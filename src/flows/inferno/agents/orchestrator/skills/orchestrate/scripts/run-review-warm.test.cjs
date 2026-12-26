@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
-const { recordedRounds } = require("./run-review-warm.cjs");
+const { itemOf, recordedRounds } = require("./run-review-warm.cjs");
+const { noteDispatched } = require("./run-review-quality.cjs");
 const quality = require("./run-review-quality-fixture.cjs");
 
 // Every review is a fresh dispatch, a delta review too: a resumed reviewer carries every round's
@@ -214,6 +215,99 @@ test("a second item is refused under the first item's reviewer", () => {
   const record = (id) => run(fixture, ["review", "--item", "a-two", "--tree", tree, "--reviewer", id]);
   warm(tree, record("rev-item"), `${file} under rev-item, whose id record `, ` of ${ITEM_REVIEW} carries`);
   assert.equal(record("rev-two").code, 0);
+});
+
+const TWO_REVIEW = ITEM_REVIEW.replace("a-one", "a-two");
+const TWO_CLEAN = CLEAN.replace("a-one", "a-two").replace("src/a.ts", "docs/b.md");
+const recordItem = (at, item, id) => run(at.fixture, ["review", "--item", item, "--tree", at.tree, "--reviewer", id]);
+
+/** Both items corrected and committed, over a-one's review by `rev-other`; `read` is the range a reader of that commit names. */
+function bothCorrected() {
+  const at = intentStarted("rev-other");
+  write(at.tree, "src/a.ts", "export const a = 5;\n");
+  write(at.tree, "docs/b.md", "b, once more\n");
+  git(at.tree, ["commit", "-qam", "both corrected"]);
+  return { ...at, read: `read: ${git(at.tree, ["rev-parse", "HEAD~1"])}..${git(at.tree, ["rev-parse", "HEAD"])}\n` };
+}
+
+test("one reviewer sent out over two items at once signs both, and one resumed after its first record signs no more", () => {
+  const at = bothCorrected();
+  const { tree } = at;
+  // Read at one commit by one reader, and recorded one after the other.
+  write(tree, ITEM_REVIEW, `# read again\n${CLEAN}${at.read}`);
+  write(tree, TWO_REVIEW, `${TWO_CLEAN}${at.read}`);
+  for (const item of ["a-one", "a-two"]) {
+    const recorded = recordItem(at, item, "rev-both");
+    assert.equal(recorded.code, 0, shown(recorded));
+  }
+  // The same item again, and another one read after a record of its own.
+  write(tree, "docs/b.md", "b, a last time\n");
+  git(tree, ["commit", "-qam", "b corrected"]);
+  const again = run(at.fixture, ["review", "--item", "a-two", "--tree", tree]);
+  assert.equal(again.code, 3, shown(again));
+  write(tree, TWO_REVIEW, `# read again\n${TWO_CLEAN}read: ${/^ {2}read (\S+): /m.exec(again.out)[1]}\n`);
+  warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  warm(tree, recordItem(at, "a-two", "rev-other"), `${TWO_REVIEW} under rev-other, whose id record `, ` of ${ITEM_REVIEW} carries`);
+  assert.equal(recordItem(at, "a-two", "rev-last").code, 0);
+});
+
+test("a reader resumed after its first record gets no item past the rule with an older read line, once the runner noted a newer print", () => {
+  const at = bothCorrected();
+  const { tree } = at;
+  const print = () => {
+    const printed = run(at.fixture, ["review", "--item", "a-two", "--tree", tree]);
+    assert.equal(printed.code, 3, shown(printed));
+    return git(tree, ["rev-parse", "HEAD"]);
+  };
+  const first = print();
+  write(tree, ITEM_REVIEW, `# read again\n${CLEAN}${at.read}`);
+  assert.equal(recordItem(at, "a-one", "rev-both").code, 0);
+  const second = print();
+  assert.notEqual(first, second);
+  const base = git(tree, ["merge-base", "HEAD", "main"]);
+  // Both ends were printed, so the read line itself holds.
+  write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${base}..${first}\n`);
+  warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  // A range nobody printed is refused as the warm one it is, before its line is held to the print.
+  write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${base}..${base}\n`);
+  warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  // The intent's reviewer is nobody's reader of one item, however old the commit it names.
+  write(tree, INTENT_REVIEW, "verdict: clean\nreviewer: rev-int\n");
+  git(tree, ["add", "-A", "--", INTENT_REVIEW]);
+  git(tree, ["commit", "-qm", "an intent review", "--", INTENT_REVIEW]);
+  warm(tree, recordItem(at, "a-two", "rev-int"), `${TWO_REVIEW} under rev-int, whose id record `, ` of ${INTENT_REVIEW} carries`);
+  const strange = recordItem(at, "a-two", "rev-two");
+  assert.match(strange.err, /BAD_REVIEW/);
+  write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${base}..${second}\n`);
+  assert.equal(recordItem(at, "a-two", "rev-two").code, 0);
+});
+
+test("a rewritten history keeps a warm reader warm, a commit nobody holds tells nothing, and an intent called reviews keeps its own review apart", () => {
+  const at = bothCorrected();
+  const { tree } = at;
+  write(tree, ITEM_REVIEW, `# read again\n${CLEAN}${at.read}`);
+  assert.equal(recordItem(at, "a-one", "rev-both").code, 0);
+  const after = git(tree, ["rev-parse", "HEAD"]);
+  // The record is amended, so the commit this reader read at stands beside it and no longer under it.
+  git(tree, ["commit", "-q", "--amend", "-m", "the record, amended"]);
+  write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${after.slice(0, 9)}..${after.slice(0, 9)}\n`);
+  warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${"a".repeat(40)}..${"b".repeat(40)}\n`);
+  warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  // A print whose end this clone lost tells nothing either.
+  process.env.XDG_CACHE_HOME = at.fixture.cache;
+  noteDispatched(tree, "alpha", "a-two", ["contract"], [["contract", `${"a".repeat(40)}..${"b".repeat(40)}`]]);
+  write(tree, TWO_REVIEW, `${TWO_CLEAN}${at.read}`);
+  warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  noteDispatched(tree, "alpha", "a-two", ["contract"], [], true);
+  assert.equal(recordItem(at, "a-two", "rev-both").code, 0);
+  // Its own item again stays refused, whatever commit its file says it was read at.
+  write(tree, TWO_REVIEW, `# read again\n${TWO_CLEAN}${at.read}`);
+  noteDispatched(tree, "alpha", "a-two", ["contract"], [["contract", at.read.slice(6).trim()]]);
+  warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  assert.equal(itemOf("reviews", ".specs-inferno/intents/reviews/review.yaml"), null);
+  assert.equal(itemOf("reviews", ".specs-inferno/archive/intents/reviews/reviews/quality/a-one.yaml"), "a-one");
+  assert.equal(itemOf("alpha", TWO_REVIEW), "a-two");
 });
 
 test("neither lens takes the other's earlier reviewer, and one refusal names both files", () => {

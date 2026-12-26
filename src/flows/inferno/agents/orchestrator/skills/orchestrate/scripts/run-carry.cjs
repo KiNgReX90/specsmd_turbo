@@ -30,7 +30,7 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { hiddenFor, readGit } = require('./run-carry-files.cjs');
 const { bareLines, mergeLines, readLines } = require('./run-dispatch-log.cjs');
-const { grantedPaths } = require('./run-grant.cjs');
+const { grantsOf, sameGrant } = require('./run-grant.cjs');
 const { keepListing, numberPast } = require('./run-listings.cjs');
 const { carryInCall, carryOutCall, shellPath } = require('./run-call.cjs');
 const { namePaths } = require('./run-tree-read.cjs');
@@ -161,7 +161,7 @@ function refuseMissing(tree, { head_sha: head, records }) {
 const acceptOf = (record) => (record.phase === 'accepted'
   ? dispatch.hash([record.completion, record.acceptedSnapshot.seq, record.acceptedSnapshot.head_sha]) : null);
 const startOf = ({ assignment, previous, beforeSnapshot }) => dispatch.hash([assignment.intent, assignment.items, previous || [], beforeSnapshot.seq, beforeSnapshot.head_sha]);
-const grantsBeyond = (record, other) => grantedPaths(record).filter((file) => !grantedPaths(other).includes(file));
+const grantsBeyond = (record, other) => grantsOf(record).filter((entry) => !grantsOf(other).some((one) => sameGrant(one, entry)));
 
 /**
  * The way on for an intent whose records this checkout cannot put in order: a tree of its own, at the `head` the file was
@@ -205,7 +205,7 @@ function heldHere(tree, intent, records, from) {
     if (!other || startOf(record) !== startOf(other)) throw lacks('was recorded here and the file does not hold it');
     if (acceptOf(record) && acceptOf(record) !== acceptOf(other)) throw lacks('is accepted here and not so in the file');
     const [granted] = grantsBeyond(record, other);
-    if (granted) throw lacks(`is granted ${granted} here and not in the file`);
+    if (granted) throw lacks(`is granted ${granted.path}${granted.item ? ` for ${granted.item}` : ''} here and not in the file`);
     held.set(record.dispatchId, record);
   }
   const brought = records.flatMap((record) => {

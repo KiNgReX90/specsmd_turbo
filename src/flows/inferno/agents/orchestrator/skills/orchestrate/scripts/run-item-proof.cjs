@@ -43,9 +43,9 @@
  *                    names no commit.
  *   tests_changed    { modified, deleted, switched_off, guarded }: the test files the item
  *                    modified or deleted, the lines it added that switch a test off, each of which
- *                    fails verify-item, and those that guard a new test, which fail nothing
- *                    (run-test-changes.cjs). Null when `diff` is, and with no `guarded` in a proof
- *                    of the runner that failed a guard too.
+ *                    fails verify-item, and those that guard a new test or reword a switch-off of
+ *                    the base, which fail nothing (run-test-changes.cjs). Null when `diff` is, and
+ *                    with no `guarded` in a proof of the runner that failed a guard too.
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,
  *                    whose red fails verify-item, or null when the diff changed none. Absent when
@@ -74,12 +74,14 @@ const { foldRanges, shallowEnd } = require('./run-fold.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
-const { testsChanged } = require('./run-test-changes.cjs');
+const { guardWords, testsChanged } = require('./run-test-changes.cjs');
+const { baseTips } = require('./run-test-put-back.cjs');
 const { owedProof, proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
+const { withoutCargo } = require('./run-mutate-verdict.cjs');
 const { verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
@@ -88,6 +90,7 @@ const { rewritesOf } = require('./run-config-gates.cjs');
 const busy = require('./run-busy.cjs');
 const { outsideSince } = require('./run-since-outside.cjs');
 const { leaveProve, proveTree } = require('./run-prove-beside.cjs');
+const { inParts, partsOf } = require('./run-item-split.cjs');
 
 const { RunError } = lib;
 
@@ -156,7 +159,7 @@ const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id)
  * any other state, with `beyond`, those other paths, when its own still hold what it proved, and
  * `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
  * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
- * the proof's, cut to the item's own for a batch, `guarded` its guards on new tests, and `explained` what it excused.
+ * the proof's, cut to the item's own for a batch, `guarded` its guards and reworded switch-offs, and `explained` what it excused.
  * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
  * tree's own config when none is given), why a current proof holds no run of the journeys its diff
  * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs).
@@ -172,13 +175,13 @@ function proofAtHead(tree, intent, item, config = null) {
   if (!lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true })) return stale;
   const known = new Map();
   const files = (id) => known.get(id) || known.set(id, itemOwns(tree, intent, id)).get(id);
-  const owned = items.flatMap(files);
+  const owns = lib.owner(items.flatMap(files), tree);
   const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
-    .filter((entry) => !inLedger(entry) && lib.ownedBy(entry, owned, tree));
+    .filter((entry) => !inLedger(entry) && owns(entry));
   if (headDiffHash(tree, from, paths) !== proof.diff.sha256) return stale;
   const beyond = changed.filter((entry) => !paths.includes(entry));
   if (beyond.length > 0) return { ...stale, beyond };
-  const own = items.length > 1 ? paths.filter((entry) => lib.ownedBy(entry, files(item), tree)) : paths;
+  const own = items.length > 1 ? paths.filter(lib.owner(files(item), tree)) : paths;
   return { state: 'current', file, items, from, paths: own, explained: proof.explained, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
 }
 
@@ -210,7 +213,7 @@ function parseCounts(output) {
   // node --test: "ℹ pass 13" and "ℹ fail 1", or "# pass 13" under TAP
   if ((line = lastLine(lines, /^(?:ℹ|#) pass \d+/))) return counts(num(line, /pass (\d+)/), num(lastLine(lines, /^(?:ℹ|#) fail \d+/), /fail (\d+)/));
   // cargo: "test result: ok. 4 passed; 0 failed; ..." per test binary, summed
-  const cargo = lines.filter((entry) => /^test result: \w+\. \d+ passed; \d+ failed;/.test(entry));
+  const cargo = withoutCargo(lines.join('\n')).split('\n').filter((entry) => /^test result: \w+\. \d+ passed; \d+ failed;/.test(entry));
   if (cargo.length > 0) return counts(sum(cargo, /(\d+) passed/), sum(cargo, /(\d+) failed/));
   // dotnet: "Passed!  - Failed:     0, Passed:    14, ..." per project, summed
   const dotnet = lines.filter((entry) => /(Passed|Failed)!\s+-\s+Failed:\s+\d+,\s+Passed:\s+\d+/.test(entry));
@@ -294,11 +297,12 @@ function diffHash(tree, from, files) {
   return withScratchIndex(tree, files, (git) => hashOf(git, from, files));
 }
 
-/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the lines of the fold `ranges` left out of the second. */
-function readDiff(tree, from, files, ranges = []) {
+/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the second beside what the base `base` holds and what folds of it brought. */
+function readDiff(tree, from, files, base) {
+  const ranges = foldRanges(tree, from, base);
   return withScratchIndex(tree, files, (git) => ({
     diff: { from, paths: files, sha256: hashOf(git, from, files) },
-    tests_changed: testsChanged(git, DIFF, from, files, ranges),
+    tests_changed: testsChanged(git, DIFF, from, files, ranges, baseTips(tree, base, ranges)),
   }));
 }
 
@@ -307,9 +311,10 @@ function readDiff(tree, from, files, ranges = []) {
  * claimed by or granted to their dispatches, never the ledger's.
  */
 function itemFiles(tree, since, editable, claimed) {
+  const owns = lib.owner(editable, tree);
   return changedPaths(tree, since)
     .filter((file) => !inLedger(file))
-    .filter((file) => claimed.has(file) || lib.ownedBy(file, editable, tree))
+    .filter((file) => claimed.has(file) || owns(file))
     .sort();
 }
 
@@ -333,9 +338,8 @@ function reviewed(ledger, itemId, options) {
 
 /** Every path changed since `since` that the union of the reviewed items does not own. */
 function sinceOutside(tree, since, editable) {
-  return changedPaths(tree, since).filter(
-    (file) => !inLedger(file) && !lib.ownedBy(file, editable, tree)
-  );
+  const owns = lib.owner(editable, tree);
+  return changedPaths(tree, since).filter((file) => !inLedger(file) && !owns(file));
 }
 
 /**
@@ -358,7 +362,7 @@ function verifyItem(itemId, options) {
 function verified(tree, itemId, options) {
   const ledger = lib.readLedger(tree);
   const named = reviewed(ledger, itemId, options);
-  for (const { intent } of named) {
+  for (const intent of new Set(named.map((entry) => entry.intent))) {
     refuseOtherTree(tree, intent, `verify-item ${named.map((entry) => entry.id).join(', ')}`, `a proof taken in ${tree} leaves the grants out and reads stale there`);
   }
   const items = named.map((entry) => ({
@@ -369,6 +373,9 @@ function verified(tree, itemId, options) {
   const verify = verifyItemCall(tree, items.map((entry) => entry.id));
   const again = options.no_prove ? verifyItemCheapCall(tree, items.map((entry) => entry.id)) : verify;
   refuseOpenFold(tree, again);
+  // Items whose checks wait for no machine are proven before those that queue there, each part by a call of its own.
+  const parts = partsOf(tree, ledger, items, options);
+  if (parts) return inParts(tree, items, parts, options, verifyItem);
   const editable = [
     ...new Set(
       items.flatMap((entry) => (entry.spec.manifest.ownership && entry.spec.manifest.ownership.editable) || [])
@@ -396,6 +403,7 @@ function verified(tree, itemId, options) {
   // A path of another item of their chain is that item's, and its own proof holds it.
   const claimed = new Set(items.flatMap((entry) => dispatchClaims(tree, entry.intent, entry.id)));
   const files = itemFiles(tree, since, editable, claimed);
+  // Asked before the checks and after them, and a check may write here: each ask reads the entries as they stand.
   const owns = (file) => claimed.has(file) || lib.ownedBy(file, editable, tree);
   // The prove of committed work walks its commit in a tree beside this one, taken before the first check (run-prove-beside.cjs).
   const beside = proveTree(tree, config, { selected: options.config, items: items.map((entry) => entry.id), files, owns, base, cheap: Boolean(options.no_prove) });
@@ -436,12 +444,12 @@ function verified(tree, itemId, options) {
 
   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
-  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), foldRanges(tree, from, base))
+  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base)
     : { diff: null, tests_changed: null };
   const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
   if (switchedOff.length > 0) failed = true;
   for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
-  for (const entry of guarded) out.push(`guard: ${entry.file}:${entry.line}: ${entry.text}`);
+  for (const entry of guarded) out.push(guardWords(entry, ':'));
   // On a host with real_app.prove the journeys the diff changed run here, last, and a red fails the item. A signed proof that is red already over what a builder clears walks none.
   const voided = voidedBy(attributed, outside, checks, switchedOff);
   const head = beside ? beside.head : lib.git(tree, ['rev-parse', 'HEAD']);

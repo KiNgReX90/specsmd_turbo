@@ -10,10 +10,17 @@ const path = require("node:path");
 // A fake wrapper (run-mutate-session-fixture.cjs) logs every call and keeps a remote copy, so a
 // test counts the opens and sees which copy each run was judged on.
 
+const { spawnSync } = require("node:child_process");
+
 const {
-  LINES, calls, checks, journalOf, mutated, outsideConfig, readIn, sessionBatch, sessionBlock, sessionTree, wrapped,
+  LINES, calls, checks, journalOf, mutated, outsideConfig, readIn, sessionBatch, sessionBlock, sessionEnv, sessionTree, wrapped,
 } = require("./run-mutate-session-fixture.cjs");
-const { fakeTest, git } = require("./run-mutate-fixture.cjs");
+const { builds, fakeTest, git, runs } = require("./run-mutate-fixture.cjs");
+const { recordsOf } = require("./run-check-session.cjs");
+const { readConfig } = require("./run-lib.cjs");
+const { batch } = require("./run-mutate-batch.cjs");
+const { owner } = require("./run-mutate-journal.cjs");
+const turn = require("./run-record-turn.cjs");
 const { writeFile } = require("./test-write.cjs");
 
 const CONFIG = `mutate:\n${sessionBlock()}`;
@@ -237,4 +244,175 @@ test("a Rust entry whose test reaches cargo through the wrapper is switched, and
   assert.equal(held[2], lib.replace("{ 2 }", "{ 8 }"), "the source reader reads its own mutant alone");
   assert.equal(readIn(f, "src/lib.rs"), lib);
   assert.equal(git(f.tree, "status", "--porcelain"), "");
+});
+
+// A session waits in the machine's line for its slot and says nothing of its length, so one break waited there behind
+// every long run. Under `mutate.session.from` entries a batch opens none, and each goes through the wrapper by itself.
+const FROM = `${CONFIG}    from: 4\n`;
+
+test("a batch of fewer entries than mutate.session.from opens no session and reads as without the key, and one of as many opens one", (t) => {
+  const f = sessionTree(t);
+  const config = outsideConfig(f, FROM);
+  const few = sessionBatch(f, THREE, { config });
+  assert.equal(few.code, 0, few.out + few.err);
+  assert.deepEqual([count(f, "open"), count(f, "run"), count(f, "direct"), count(f, "close")], [0, 0, 3, 0]);
+  assert.deepEqual(calls(f, "direct").map((run) => run.held["src/m.txt"]), HELD, "each run holds its own mutant alone");
+  assert.deepEqual(calls(f, "direct", true).map((run) => run.held["src/m.txt"]), [LINES], "and the test they share once on the tree as it is");
+  assert.equal(few.out, sessionBatch(f, THREE).out, "byte for byte what a host without a session reads");
+  // An entry the match does not reach is none the wrapper serves.
+  const bare = { criterion: "AC4", file: "src/m.txt", line: 1, find: "1", replace: "5", test: checks("alpha = 1") };
+  assert.equal(sessionBatch(f, [...THREE, bare], { config }).code, 0);
+  assert.equal(count(f, "open"), 0);
+  const enough = sessionBatch(f, [...THREE, { ...bare, test: SHARED }], { config, json: true });
+  assert.equal(enough.code, 0, enough.out + enough.err);
+  assert.deepEqual(enough.payload.entries.map((e) => [e.form, e.caught]), [["session", true], ["session", false], ["session", true], ["session", true]]);
+  assert.deepEqual([count(f, "open"), count(f, "run"), count(f, "close")], [1, 4, 1]);
+  assertWhole(f);
+});
+
+test("without mutate.session.from a batch of one opens a session, as it always did", (t) => {
+  const f = sessionTree(t);
+  const result = sessionBatch(f, THREE.slice(0, 1), { config: outsideConfig(f, CONFIG), json: true });
+  assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["session", true]]);
+  assert.deepEqual([count(f, "open"), count(f, "run"), count(f, "direct"), count(f, "close")], [1, 1, 0, 1]);
+});
+
+/** A host whose tests go through `mutate.run`, with a session from `from` entries, and `more` lines under `mutate`. */
+const through = (from, more = "") => 'mutate:\n  run: "node remote.cjs direct env TREE={tree} bash -c {test}"\n' +
+  `${more}${sessionBlock({ match: "^node remote\\.cjs direct env \\S+ bash -c " })}    from: ${from}\n`;
+
+test("a check the host sends through its wrapper is counted, and under mutate.session.from its run on the tree as it is opens no session either", (t) => {
+  const f = sessionTree(t);
+  const check = { criterion: "AC1", file: "src/m.txt", line: 1, find: "1", replace: "7", test: "grep -q 'alpha = 1' src/m.txt", check: true };
+  const named = "  checks:\n    - match: '^grep '\n      exit: true\n";
+  for (const [from, form, opens, direct] of [[2, "classic", 0, [1, 1]], [1, "session", 1, [0, 0]]]) {
+    fs.rmSync(f.calls, { force: true });
+    const result = sessionBatch(f, [check], { config: outsideConfig(f, through(from, named)), json: true });
+    assert.equal(result.code, 0, result.out + result.err);
+    assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [[form, true]]);
+    assert.deepEqual([count(f, "open"), [calls(f, "direct", true).length, count(f, "direct")]], [opens, direct]);
+  }
+  assertWhole(f);
+});
+
+test("under mutate.session.from the shared Rust build stays one build, its control and its switched runs each through the wrapper", (t) => {
+  const lib = "pub fn alpha() -> usize { ONE + TEN }\npub fn beta() -> usize { 2 }\n";
+  for (const [body, place] of [[FROM, wrapped], [through(4), (inner) => inner]]) {
+    const f = sessionTree(t, { "src/lib.rs": lib });
+    const result = sessionBatch(f, [
+      { criterion: "AC1", file: "src/lib.rs", line: 1, find: "ONE", replace: "TWO", test: place(fakeTest(f, "alpha", "ONE + TEN")) },
+      { criterion: "AC2", file: "src/lib.rs", line: 2, find: "2", replace: "8", test: place(fakeTest(f, "beta", "usize")) },
+      { criterion: "AC3", file: "src/m.txt", line: 1, find: "1", replace: "7", test: place(checks("alpha = 1")) },
+    ], { config: outsideConfig(f, body), json: true });
+    assert.equal(result.code, 0, result.out + result.err);
+    assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["switch", true], ["switch", false], ["classic", true]]);
+    assert.deepEqual([builds(f), result.payload.builds, count(f, "open"), count(f, "run"), count(f, "send")], [1, 1, 0, 0, 0]);
+    assert.deepEqual(runs(f).map((run) => [run.name, run.on]), [["alpha", null], ["beta", null], ["alpha", "1"], ["beta", "2"]]);
+    assert.equal(readIn(f, "src/lib.rs"), lib);
+    assertWhole(f);
+  }
+});
+
+/**
+ * Run a batch of one entry under `from: 4` in this process, as the record that waited behind another in the tree: that
+ * one left it the session `left`, opened on the tree as it stood before `moved` changed it. `act` counts from there.
+ */
+async function behind(t, f, { moved = () => {}, act = "" } = {}) {
+  const before = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env, before);
+  });
+  Object.assign(process.env, sessionEnv(f, { FAKE_ACT: act }));
+  const left = path.join(f.dir, "left");
+  fs.mkdirSync(left);
+  const config = outsideConfig(f, FROM);
+  const { session } = readConfig(f.tree, config).mutate;
+  assert.equal(spawnSync("bash", ["-c", session.open], { cwd: f.tree, env: { ...process.env, INFERNO_TREE: f.tree, INFERNO_SESSION: left } }).status, 0);
+  const head = git(f.tree, "rev-parse", "HEAD");
+  fs.mkdirSync(recordsOf(f.tree), { recursive: true });
+  const commands = { open: session.open, send: session.send, run: session.run, close: session.close };
+  writeFile(path.join(recordsOf(f.tree), `record-${process.pid}.json`), JSON.stringify({ ...owner(), dir: left, head, commands, close: session.close }));
+  moved();
+  const file = path.join(f.dir, "one.json");
+  writeFile(file, JSON.stringify(THREE.slice(0, 1)));
+  const result = await batch({ tree: f.tree, batch: file, config });
+  assert.deepEqual(fs.readdirSync(recordsOf(f.tree)), [], "the session waits for nobody any more");
+  return { left, head, result };
+}
+
+/** Commit `rel` to the tree, as a record before this one or another item does. */
+const lands = (f, rel) => () => {
+  fs.mkdirSync(path.dirname(path.join(f.tree, rel)), { recursive: true });
+  writeFile(path.join(f.tree, rel), "landed\n");
+  git(f.tree, "add", "-A");
+  git(f.tree, "commit", "-qm", "landed");
+};
+
+test("a session the record before left open serves a batch under mutate.session.from too, and is closed after it", async (t) => {
+  const f = sessionTree(t);
+  const { left, result } = await behind(t, f);
+  assert.equal(result.exit, 0, result.out.join("\n"));
+  assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["session", true]]);
+  assert.equal(result.payload.sessions, 1);
+  assert.deepEqual([count(f, "open"), count(f, "run"), count(f, "direct"), count(f, "close")], [1, 1, 0, 1], "the one open is the record's before");
+  assert.deepEqual(["run", "close"].map((mode) => calls(f, mode).map((call) => call.session)), [[left], [left]]);
+  assertWhole(f);
+});
+
+test("a session taken over under mutate.session.from goes on to the next record that waits, with the commit its copy is of", async (t) => {
+  const f = sessionTree(t);
+  const handed = [];
+  t.mock.method(turn, "handOn", (...args) => handed.push(args) > 0);
+  const { left, head, result } = await behind(t, f);
+  assert.equal(result.exit, 0, result.out.join("\n"));
+  assert.deepEqual(handed.map(([tree, , session]) => [tree, session]), [[f.tree, { dir: left, head }]]);
+  assert.equal(count(f, "close"), 0);
+});
+
+for (const [why, act, rel] of [
+  ["whose copy is not the tree", "", "src/other.txt"],
+  ["that refuses the ledger's paths", "send@1=fail", ".specs-inferno/note.md"],
+]) {
+  test(`a session left open ${why} is closed, and a batch under mutate.session.from opens none of its own`, async (t) => {
+    const f = sessionTree(t);
+    const { left, result } = await behind(t, f, { moved: lands(f, rel), act });
+    assert.equal(result.exit, 0, result.out.join("\n"));
+    assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["classic", true]]);
+    assert.equal(result.payload.sessions, undefined);
+    assert.deepEqual([count(f, "open"), count(f, "run"), count(f, "direct"), count(f, "close")], [1, 0, 1, 1]);
+    assert.equal(calls(f, "close")[0].session, left);
+    assert.deepEqual(calls(f).map((call) => call.call).slice(-2), ["close", "direct"], "it gives its slot up before a run waits for one");
+    assertWhole(f);
+  });
+}
+
+test("a signal that ends the send into a session left open stops a batch under mutate.session.from before any run", async (t) => {
+  const f = sessionTree(t);
+  const { result } = await behind(t, f, { moved: lands(f, ".specs-inferno/note.md"), act: "send@1=exit143" });
+  assert.equal(result.exit, 2, result.out.join("\n"));
+  assert.equal(result.payload.stopped, "the send of .specs-inferno/note.md ended on SIGTERM, so the batch stopped");
+  assert.deepEqual([calls(f, "direct", null).length, calls(f, "run", null).length, count(f, "close")], [0, 0, 1]);
+  assertWhole(f);
+});
+
+test("mutate.session.from is a whole number of 1 or more, refused by name otherwise, and a --config file inherits it", (t) => {
+  const f = sessionTree(t);
+  const own = path.join(f.tree, ".specs-inferno", "config.yaml");
+  fs.mkdirSync(path.dirname(own), { recursive: true });
+  const selected = outsideConfig(f, "worker:\n  model: x\n", "selected.yaml");
+  const reads = (body) => {
+    writeFile(own, body);
+    return readConfig(f.tree, selected);
+  };
+  // The reader hands on a quoted number as a bare one, for this key as for every other.
+  for (const value of ["1", "4", '"4"', "12"]) assert.equal(reads(`${CONFIG}    from: ${value}\n`).mutate.session.from, value.replace(/"/g, ""));
+  for (const value of ["0", "1.5", "-1", "04", "four", '""', "", "[4]"]) {
+    assert.throws(() => reads(`${CONFIG}    from: ${value}\n`), { code: "BAD_CONFIG", message: `mutate.session.from in ${own} must be a whole number of 1 or more.` }, value);
+  }
+  // Beside it the other keys are held to what they were, and the checks' own session has no such key.
+  assert.throws(() => reads(`${FROM}    wait: on\n`), { code: "BAD_CONFIG", message: /^mutate\.session in \S+ must be a map of match, open, send, run, close only, not wait\.$/ });
+  assert.throws(() => reads(FROM.replace(/ {4}close: .*\n/, "")), { code: "BAD_CONFIG", message: /^mutate\.session\.close in \S+ must be a non-empty string\.$/ });
+  assert.throws(() => reads(FROM.replace("mutate:", "verification:").replace(/ {4}send: .*\n/, "")),
+    { code: "BAD_CONFIG", message: /^verification\.session in \S+ must be a map of match, open, run, close only, not from\.$/ });
 });

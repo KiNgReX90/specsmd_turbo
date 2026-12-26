@@ -55,7 +55,7 @@ function commitsNaming(tree, id, from) {
 function committedFiles(tree, id, from) {
   const files = new Set(commitsNaming(tree, id, from).filter(({ items }) => items.every((one) => one === id)).flatMap((commit) => commit.files));
   if (files.size === 0) return [];
-  return lib.gitLines(tree, ['-c', 'core.quotePath=off', 'diff', '--name-only', '--no-renames', `${from}..HEAD`], { tolerate: true })
+  return lib.gitLines(tree, ['diff', '--name-only', '--no-renames', `${from}..HEAD`], { tolerate: true })
     .filter((file) => files.has(file) && !lib.inLedger(file));
 }
 

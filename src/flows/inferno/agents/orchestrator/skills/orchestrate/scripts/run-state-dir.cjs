@@ -34,6 +34,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { gitFiles } = require('./run-git-files.cjs');
 
 const DETACHED = '.detached';
 const PLANS = '.plans';
@@ -104,11 +105,19 @@ const planDir = (tree, intent) => path.join(lib.cacheDir(tree), PLANS, intent, '
 /** The merge slot holder a tree takes, renews and releases by default: its branch, or its detached folder's name. */
 const holderOf = (tree) => place(tree).holder;
 
+/** The git folder of a tree as `own` and the one its worktrees share as `common`, neither outside git. */
+function gitDirs(tree) {
+  const files = gitFiles(tree);
+  if (files) return files;
+  const [own, common] = lib.gitLines(tree, ['rev-parse', '--git-dir', '--git-common-dir'], { tolerate: true }).map((dir) => path.resolve(tree, dir));
+  return { own, common };
+}
+
 /** The intent tree a side tree stands beside, by its note, and any other tree itself. */
 function homeOf(tree) {
   try {
     if (lib.currentBranch(tree) !== 'HEAD') return tree;
-    const note = JSON.parse(fs.readFileSync(path.resolve(tree, lib.git(tree, ['rev-parse', '--git-path', SIDE_NOTE])), 'utf8'));
+    const note = JSON.parse(fs.readFileSync(path.join(gitDirs(tree).own, SIDE_NOTE), 'utf8'));
     return typeof note.tree === 'string' && fs.existsSync(note.tree) ? note.tree : tree;
   } catch (error) {
     return tree;
@@ -135,7 +144,7 @@ function namesBootstrap(tree) {
  * the primary checkout, in a side tree and outside git.
  */
 function proofTree(tree) {
-  const [own, common] = lib.gitLines(tree, ['rev-parse', '--git-dir', '--git-common-dir'], { tolerate: true }).map((dir) => path.resolve(tree, dir));
+  const { own, common } = gitDirs(tree);
   return !common || own === common || homeOf(tree) !== tree || !namesBootstrap(tree) ? tree : `${realTree(tree)}.proof`;
 }
 

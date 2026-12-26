@@ -20,6 +20,7 @@ const writer = require('./state-transition.cjs');
 const { listValues } = require('./state-lists.cjs');
 
 const { RunError } = require('./run-error.cjs');
+const files = require('./run-git-files.cjs');
 const owned = require('./run-owned.cjs');
 const lanes = require('./run-lane-config.cjs');
 const gates = require('./run-config-gates.cjs');
@@ -33,9 +34,11 @@ const { validateWiring } = require('./run-wiring.cjs');
 
 /** Node cuts a read at 1 MiB unless told otherwise, and a listing of a whole tree grows past that. */
 const GIT_OUTPUT_CAP = 256 * 1024 * 1024;
+/** A listing names a file as the tree has it: by default git writes an é as `\303\251`, between quotes, which no ownership entry covers. */
+const AS_NAMED = ['-c', 'core.quotePath=false'];
 
 function git(cwd, args, options = {}) {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: options.maxBuffer || GIT_OUTPUT_CAP });
+  const result = spawnSync('git', options.names ? [...AS_NAMED, ...args] : args, { cwd, encoding: 'utf8', maxBuffer: options.maxBuffer || GIT_OUTPUT_CAP });
   // A read past the cap is never git's answer, even where git itself exited 0, so no caller may tolerate it.
   const cut = result.error && result.error.code === 'ENOBUFS' ? 'ENOBUFS' : '';
   if (cut || result.status !== 0) {
@@ -47,7 +50,7 @@ function git(cwd, args, options = {}) {
 }
 
 function gitLines(cwd, args, options = {}) {
-  const out = git(cwd, args, options);
+  const out = git(cwd, args, { ...options, names: true });
   return out ? out.split('\n').filter((line) => line.length > 0) : [];
 }
 
@@ -59,13 +62,22 @@ function repoRoot(cwd) {
 
 /** The primary checkout, from anywhere: a linked worktree shares its common git dir. */
 function primaryRoot(cwd) {
+  const primary = files.primaryOf(cwd);
+  if (primary) return primary;
   const common = git(cwd, ['rev-parse', '--git-common-dir'], { tolerate: true });
   if (!common) return repoRoot(cwd);
   return path.dirname(path.resolve(cwd, common));
 }
 
+/**
+ * The branch a tree stands on, by its own name, or `HEAD` where it stands on none. git's short name for it changes
+ * with a tag or a remote of the same name, and the tree's records would move with it.
+ */
 function currentBranch(root) {
-  return git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const branch = files.branchOf(root);
+  if (branch) return branch;
+  const [full, short] = gitLines(root, ['rev-parse', '--symbolic-full-name', 'HEAD', '--abbrev-ref', 'HEAD']);
+  return full.startsWith('refs/heads/') ? full.slice('refs/heads/'.length) : short;
 }
 
 /**
@@ -76,7 +88,7 @@ function currentBranch(root) {
  * first path.
  */
 function statusPaths(root) {
-  const result = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8', maxBuffer: GIT_OUTPUT_CAP });
+  const result = spawnSync('git', [...AS_NAMED, 'status', '--porcelain'], { cwd: root, encoding: 'utf8', maxBuffer: GIT_OUTPUT_CAP });
   if (result.status !== 0) throw new RunError(`git status failed in ${root}`, 'GIT');
   return (result.stdout || '').split('\n').filter((line) => line.length > 3).map((line) => {
     const body = line.slice(3);
@@ -217,6 +229,7 @@ function readConfig(root, selected) {
   validateRoles(config, file);
   validateVerification(config, file);
   gates.validateGates(config, file);
+  gates.validateReviewWithout(config, from.worktree || file);
   validateWiring(config, from.wiring || file);
   require('./run-mutate-seal.cjs').validateSealed(config, from.mutate || file);
   return config;
@@ -433,6 +446,7 @@ module.exports = {
   onPath,
   overlaps: owned.overlaps,
   ownedBy: owned.ownedBy,
+  owner: owned.owner,
   parseYaml,
   primaryRoot,
   readConfig,

@@ -40,10 +40,22 @@ const lib = require('./run-lib.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const { checkRounds, closeLeft } = require('./run-check-session.cjs');
 const { readRun } = require('./run-check-refused.cjs');
-const { commandOf, wrapperOf } = require('./run-mutate-host.cjs');
+const { reach } = require('./run-host-session.cjs');
+const { commandOf, startsWrapped, wrapperOf } = require('./run-mutate-host.cjs');
 const { proving } = require('./run-real-app-prove.cjs');
 const { itemChecks } = require('./run-config-gates.cjs');
 const { lostPaths } = require('./run-check-form.cjs');
+
+/**
+ * Whether verify-item sends `check` to a machine, on a host with `verification.run`: the wrapper takes it,
+ * and where the host has a session, its `match` reaches the placed check or the check itself names the
+ * wrapper. A placed one that `match` leaves out runs here, as the key says of every command it does not reach.
+ */
+function sentAway(tree, config, check) {
+  const wrapper = wrapperOf(config.verification);
+  const { session } = config.verification;
+  return !session || startsWrapped(wrapper, String(check)) || reach(new RegExp(session.match), commandOf({ run: wrapper }, tree, String(check))) !== null;
+}
 
 /** What `log` holds from byte `from` on: every run, here or in a session, writes its log. */
 const readFrom = (log, from) => fs.readFileSync(log).subarray(from).toString('utf8');
@@ -159,4 +171,4 @@ function checksRead(config, items, files, own, checks = []) {
     ...checks.filter((one) => one.paths).flatMap((one) => scopes[one.check] || one.paths)])];
 }
 
-module.exports = { checksOf, checksRead, reportChecks, runItemChecks };
+module.exports = { checksOf, checksRead, reportChecks, runItemChecks, sentAway };

@@ -250,7 +250,7 @@ cat >/dev/null
 touch "$GIT_DIR/raced"
 unset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 tree=$(git hash-object -w -t tree /dev/null)
-c=$(git commit-tree -p refs/heads/main -m race "$tree")
+c=$(git -c user.name=Race -c user.email=race@example.com commit-tree -p refs/heads/main -m race "$tree")
 git update-ref refs/heads/main "$c"
 `;
 

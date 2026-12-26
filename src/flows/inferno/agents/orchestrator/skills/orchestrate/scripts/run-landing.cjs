@@ -70,11 +70,26 @@ function landingsSince(tree, from, to = 'HEAD') {
 /** Every commit those landings brought, by sha: none of them is an item's, whatever its trailers say. */
 const landedCommits = (tree, from, to) => new Set(landingsSince(tree, from, to).flatMap(({ commits }) => commits));
 
+/** Who wrote the commit of `asCommit`, and when: always the same, so one tree has one commit. */
+const WRITER = 'inferno <inferno@localhost> 0 +0000';
+
+/**
+ * `object` as a commit, since an older git (2.43) merges no bare tree: a tree an earlier merge wrote gets one that
+ * holds it and stands on no branch. Its bytes are given whole, so no name, clock, signing or encoding of the host
+ * reaches them.
+ */
+function asCommit(tree, object) {
+  if (lib.git(tree, ['cat-file', '-t', object]) !== 'tree') return object;
+  const input = `tree ${object}\nauthor ${WRITER}\ncommitter ${WRITER}\n\na merged tree\n`;
+  return spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: tree, encoding: 'utf8', input }).stdout.trim();
+}
+
 /** The tree git's merge of `ours` and `theirs` writes, a conflict with its markers in it, from the ancestor they share or from `base`; null with a git too old to answer. */
 function mergedTree(tree, ours, theirs, base = null) {
-  const result = spawnSync('git', ['merge-tree', '--write-tree', '--no-messages', ...(base ? [`--merge-base=${base}`] : []), ours, theirs],
+  const result = spawnSync('git', ['merge-tree', '--write-tree', '--no-messages', ...(base ? [`--merge-base=${asCommit(tree, base)}`] : []), asCommit(tree, ours), theirs],
     { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  return result.status === 0 || result.status === 1 ? result.stdout.split('\n')[0] : null;
+  // Exit 1 is a conflict, whose tree git writes all the same, or an object an older git cannot merge, with no tree.
+  return ((result.status === 0 || result.status === 1) && result.stdout.split('\n')[0]) || null;
 }
 
 /**

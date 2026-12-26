@@ -4,8 +4,9 @@
 // no dispatch claims. The prove walks beside such a red, and the clean record and `integrate --item` let
 // the item on and name it. A failed check, a test switched off, a path a dispatch claimed outside the
 // ownership and a red prove stop the item at both doors. The proof keeps which of the two it is in
-// `void`. A guard, a computed skip on a new test, is no red: the item passes, settles and lands. What
-// stops the walk itself: run-real-app-prove.test.cjs.
+// `void`. A guard, a computed skip on a new test, is no red: the item passes, settles and lands, and so
+// does one that rewords a test the base had switched off. What stops the walk itself:
+// run-real-app-prove.test.cjs.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -131,6 +132,29 @@ test('an item that guards a new test passes, settles its minor finding and lands
   assert.equal(landed.code, 0, landed.out);
   assert.match(ledger(f), /status: completed/);
   assert.doesNotMatch(`${settled.out}${landed.out}`, /red in the proof/);
+});
+
+test('an item that renames a test the base had switched off walks its prove, records clean and lands, and its dispatch shows both names', (t) => {
+  const hand = (title) => `test('${title}', { skip: 'run by hand' }, async () => {});`;
+  const f = host(t);
+  f.write('integration/a.test.mjs', `${hand('sells a card')}\n`);
+  f.land('integration/a.test.mjs');
+  work(f, { ...JOURNEY, 'integration/a.test.mjs': `${hand('sells a gift card')}\n` });
+  const walked = verify(f);
+  assert.equal(walked.code, 0, walked.out);
+  assert.match(walked.out, /^PASS \d+s real_app\.prove /m);
+  const proof = proofOf(f);
+  assert.deepEqual([proof.passed, proof.void, proof.tests_changed.switched_off, proof.real_app.exit], [true, null, [], 0]);
+  const sent = review(f).out;
+  assert.ok(sent.includes(`\n  already off integration/a.test.mjs:1: ${hand('sells a gift card')}, before the item: ${hand('sells a card')}\n`), sent);
+  assert.doesNotMatch(sent, /^ {2}guard |red in the proof/m);
+  judged(f);
+  const done = record(f);
+  assert.equal(done.code, 0, done.out);
+  assert.match(ledger(f), /review: clean/);
+  const landed = integrate(f);
+  assert.equal(landed.code, 0, landed.out);
+  assert.match(ledger(f), /status: completed/);
 });
 
 test('a test switched off stops the prove, the clean record and the landing until a builder clears it', (t) => {
