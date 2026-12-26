@@ -73,6 +73,27 @@ test('one review step reads what a joined lineage claims and whether a builder o
   assert.equal(walks, 1);
 });
 
+test('a path granted for one item of a joined dispatch is claimed by that item alone, and one granted for none by each', (t) => {
+  const f = pair(t);
+  const id = f.start('--items', 'a,b');
+  const granted = f.call('grant', id, '--path', `${f.root}/walk.test.cjs`, '--item', 'b', '--tree', f.root);
+  assert.equal(granted.code, 0, granted.out);
+  assert.equal(f.call('grant', id, '--path', `${f.root}/both.cjs`, '--tree', f.root).code, 0);
+  for (const file of ['a.cjs', 'b.cjs', 'walk.test.cjs', 'both.cjs']) f.write(file, 'once\n');
+  f.accepted(id, ['a.cjs', 'b.cjs', 'walk.test.cjs', 'both.cjs']);
+  assert.deepEqual(dispatchClaims(f.root, 'alpha', 'a'), ['a.cjs', 'both.cjs']);
+  assert.deepEqual(dispatchClaims(f.root, 'alpha', 'b'), ['b.cjs', 'both.cjs', 'walk.test.cjs']);
+  // A correction carries the grant and the item it is for.
+  const next = f.start('--items', 'a,b');
+  f.write('walk.test.cjs', 'twice\n');
+  f.accepted(next, ['walk.test.cjs']);
+  assert.deepEqual(dispatchClaims(f.root, 'alpha', 'a'), ['a.cjs', 'both.cjs']);
+  assert.deepEqual(dispatchClaims(f.root, 'alpha', 'b'), ['b.cjs', 'both.cjs', 'walk.test.cjs']);
+  const refused = f.call('grant', f.start('--items', 'a,b'), '--path', `${f.root}/late.cjs`, '--item', 'c', '--tree', f.root);
+  assert.equal(refused.code, 2, refused.out);
+  assert.match(refused.out, /--item c: dispatch \S+ for a, b does not cover it/);
+});
+
 test('a grant whose own attempt left the cache is claimed where a later record carries it', (t) => {
   const f = pair(t);
   const first = f.start('--item', 'a');

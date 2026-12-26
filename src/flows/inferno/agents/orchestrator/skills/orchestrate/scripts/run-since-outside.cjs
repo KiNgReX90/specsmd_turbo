@@ -64,7 +64,7 @@ function snapshotAt(tree, commit, file) {
 /** What the signed records of the tree grant: `to`, every path granted to an item, and `inDiff`, those of the reviewed `items` that their proof holds. */
 function grantReader(tree, items) {
   const standing = dispatch.currentRecords(tree).filter((record) => stands(tree, record));
-  const to = (intent, id) => inherited(standing.filter((record) => record.assignment.intent === intent && dispatch.itemsOf(record).includes(id)))
+  const to = (intent, id) => inherited(standing.filter((record) => record.assignment.intent === intent && dispatch.itemsOf(record).includes(id)), [id])
     .map((entry) => entry.path);
   const inDiff = new Set(items.flatMap(({ intent, id }) => {
     const claimed = dispatchClaims(tree, intent, id);

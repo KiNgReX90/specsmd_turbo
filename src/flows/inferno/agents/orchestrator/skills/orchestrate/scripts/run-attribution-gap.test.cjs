@@ -165,7 +165,7 @@ test('once the owner landed its change under its trailer, verify-item prints the
   const calls = printedCalls(line);
   assert.deepEqual(calls.slice(4), [
     `dispatch-log alpha --items p --no-builder --tree ${f.root}`,
-    `grant <dispatch_id> --path shared.cjs --tree ${f.root}`,
+    `grant <dispatch_id> --path shared.cjs --item p --tree ${f.root}`,
     `accept-dispatch <dispatch_id> --changed-paths '["shared.cjs"]' --tree ${f.root}`,
     `verify-item p --detach --tree ${f.root}`,
     `verify-item p --wait --tree ${f.root}`,

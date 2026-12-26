@@ -43,6 +43,7 @@ const { strayedNames } = require('./run-mutant-strayed.cjs');
 const { dispatchHolds, dropIntentDispatch, holdIntentRead, newRound, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { readBy } = require('./run-review-sparse.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
 const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
@@ -107,7 +108,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   noteIntentDispatch(tree, context, range, readDispatch(tree, intent), {
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
-  const copy = reviewerCopy(tree, config, 'intent');
+  const copy = reviewerCopy(tree, config, 'intent', { read: readBy(tree, config, from) });
   const describe = readerHandle(tree, intent, null, agent);
   const proven = greenLines(tree, config, from, copy.dir);
   return {

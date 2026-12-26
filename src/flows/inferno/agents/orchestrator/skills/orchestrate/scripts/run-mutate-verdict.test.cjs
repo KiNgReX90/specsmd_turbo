@@ -14,6 +14,11 @@ const run = (code, extra = {}) => ({ code, signal: null, ...extra });
 
 const CARGO_FAILED = "error[E0308]: mismatched types\n --> src/lib.rs:3:5\n\nerror: could not compile `fixture` (lib test) due to 1 previous error\n";
 const CARGO_RED = "running 1 test\ntest tests::add ... FAILED\n\nfailures:\n\ntest result: FAILED. 0 passed; 1 failed\nerror: test failed, to rerun pass `--lib`\n";
+// Cargo's own line on stderr, in the middle of the summary its test binary still writes on stdout.
+const CARGO_CUT = CARGO_RED.replace("FAILED. 0 passed; 1 failed\nerror: test failed, to rerun pass `--lib`\n", "FAILEDerror: test failed, to rerun pass `--lib`\n. 0 passed; 1 failed\n");
+const CARGO_CUT_EARLIER = CARGO_CUT.replace("result: FAILEDerror: test failed, to rerun pass `--lib`\n", "result: error: test failed, to rerun pass `--lib`\nFAILED");
+// What --no-fail-fast adds: the list of what failed, right behind the line of the last binary.
+const CARGO_CUT_LIST = CARGO_CUT_EARLIER.replace("`--lib`\n", "`--lib`\nerror: 2 targets failed:\n    `--lib`\n    `-p shop --test card`\n");
 const CARGO_KILLED = "running 1 test\nerror: test failed, to rerun pass `--lib`\n\nCaused by:\n  process didn't exit successfully: `/t/deps/fixture-1` (signal: 9, SIGKILL: kill)\n";
 
 const NODE_CJS = `  /w/app/src/s.ts:1\n  module.exports = (if 1 { 2 });\n                    ^^\n  \n  SyntaxError: Unexpected token 'if'\n      at wrapSafe (node:internal/modules/cjs/loader:1743:18)\n`;
@@ -42,6 +47,13 @@ const ANSI_NODE_FAILED = "\x1b[34m\u2139 fail 1\x1b[39m\n";
 for (const [name, result, text, expected] of [
   ["a green run", run(0), "test result: ok", { caught: false }],
   ["a red cargo test", run(101), CARGO_RED, { caught: true }],
+  ["a red cargo test whose summary cargo's own line cuts", run(101), CARGO_CUT, { caught: true }],
+  ["one it cuts a word earlier", run(101), CARGO_CUT_EARLIER, { caught: true }],
+  ["one the list of failed targets cuts too", run(101), CARGO_CUT_LIST, { caught: true }],
+  ["one a colored line cuts", run(101), CARGO_CUT_EARLIER.replace("error: ", "\x1b[1m\x1b[91merror\x1b[0m: "), { caught: true }],
+  ["one the line of a doctest cuts", run(101), CARGO_CUT_EARLIER.replace("test failed, to rerun pass `--lib`", "doctest failed, to rerun pass `--doc`"), { caught: true }],
+  ["one the line of an older cargo cuts", run(101), CARGO_CUT_EARLIER.replace("`--lib`", "'--lib'"), { caught: true }],
+  ["one a line with a carriage return cuts", run(101), CARGO_CUT_LIST.replace(/`\n/g, "`\r\n"), { caught: true }],
   ["a cargo build that failed", run(101), CARGO_FAILED, { caught: null, why: "did not build" }],
   ["a test binary the cap killed", run(101), CARGO_KILLED, { caught: null, why: /killed/ }],
   ["a run killed with exit 137", run(137), "", { caught: null, why: /killed \(exit 137\)/ }],
@@ -67,6 +79,13 @@ for (const [name, result, text, expected] of [
   ["a red run whose Playwright summary reports a failure", run(1), PLAYWRIGHT_FAILED, { caught: true }],
   ["a red run whose Jest summary reports a failure", run(1), JEST_FAILED, { caught: true }],
   ["a cargo build that failed under a failing summary", run(101), CARGO_FAILED + "test result: FAILED. 0 passed; 1 failed\n", { caught: null, why: "did not build" }],
+  ["a cut summary beside a build that failed", run(101), CARGO_CUT + CARGO_FAILED, { caught: null, why: "did not build" }],
+  ["a cut summary beside a test binary the cap killed", run(101), CARGO_CUT + CARGO_KILLED, { caught: null, why: /killed/ }],
+  ["a cut summary that reports no failure", run(101), CARGO_CUT.replace("FAILEDerror", "okerror"), { caught: null, why: /^no test summary/ }],
+  ["cargo's own line and no summary", run(101), "running 1 test\nerror: test failed, to rerun pass `--test card`\n", { caught: null, why: /^no test summary/ }],
+  ["a number and a word that only cargo's own line keeps apart", run(101), "gift card 7\n3error: test failed, to rerun pass `--lib`\n failed to open the shop\n", { caught: null, why: /^no test summary/ }],
+  ["a summary behind a line of cargo that a wrapper marked", run(101), "stderr: error: test failed, to rerun pass `--lib`\ntest result: FAILED. 0 passed; 1 failed\n", { caught: true }],
+  ["a summary behind a quoted line of cargo", run(1), "# error: test failed, to rerun pass `--lib`\n# fail 1\n", { caught: true }],
   ["node failing to parse the file under a failing summary", run(1), NODE_CJS + NODE_FAILED, { caught: null, why: "did not parse" }],
 ]) {
   test(`${name} reads ${expected.caught === null ? "no verdict" : `caught ${expected.caught ? "yes" : "no"}`}`, () => {

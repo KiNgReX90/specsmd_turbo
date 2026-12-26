@@ -81,6 +81,7 @@ const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
+const { withoutCargo } = require('./run-mutate-verdict.cjs');
 const { verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
@@ -89,6 +90,7 @@ const { rewritesOf } = require('./run-config-gates.cjs');
 const busy = require('./run-busy.cjs');
 const { outsideSince } = require('./run-since-outside.cjs');
 const { leaveProve, proveTree } = require('./run-prove-beside.cjs');
+const { inParts, partsOf } = require('./run-item-split.cjs');
 
 const { RunError } = lib;
 
@@ -211,7 +213,7 @@ function parseCounts(output) {
   // node --test: "ℹ pass 13" and "ℹ fail 1", or "# pass 13" under TAP
   if ((line = lastLine(lines, /^(?:ℹ|#) pass \d+/))) return counts(num(line, /pass (\d+)/), num(lastLine(lines, /^(?:ℹ|#) fail \d+/), /fail (\d+)/));
   // cargo: "test result: ok. 4 passed; 0 failed; ..." per test binary, summed
-  const cargo = lines.filter((entry) => /^test result: \w+\. \d+ passed; \d+ failed;/.test(entry));
+  const cargo = withoutCargo(lines.join('\n')).split('\n').filter((entry) => /^test result: \w+\. \d+ passed; \d+ failed;/.test(entry));
   if (cargo.length > 0) return counts(sum(cargo, /(\d+) passed/), sum(cargo, /(\d+) failed/));
   // dotnet: "Passed!  - Failed:     0, Passed:    14, ..." per project, summed
   const dotnet = lines.filter((entry) => /(Passed|Failed)!\s+-\s+Failed:\s+\d+,\s+Passed:\s+\d+/.test(entry));
@@ -360,7 +362,7 @@ function verifyItem(itemId, options) {
 function verified(tree, itemId, options) {
   const ledger = lib.readLedger(tree);
   const named = reviewed(ledger, itemId, options);
-  for (const { intent } of named) {
+  for (const intent of new Set(named.map((entry) => entry.intent))) {
     refuseOtherTree(tree, intent, `verify-item ${named.map((entry) => entry.id).join(', ')}`, `a proof taken in ${tree} leaves the grants out and reads stale there`);
   }
   const items = named.map((entry) => ({
@@ -371,6 +373,9 @@ function verified(tree, itemId, options) {
   const verify = verifyItemCall(tree, items.map((entry) => entry.id));
   const again = options.no_prove ? verifyItemCheapCall(tree, items.map((entry) => entry.id)) : verify;
   refuseOpenFold(tree, again);
+  // Items whose checks wait for no machine are proven before those that queue there, each part by a call of its own.
+  const parts = partsOf(tree, ledger, items, options);
+  if (parts) return inParts(tree, items, parts, options, verifyItem);
   const editable = [
     ...new Set(
       items.flatMap((entry) => (entry.spec.manifest.ownership && entry.spec.manifest.ownership.editable) || [])

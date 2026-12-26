@@ -66,6 +66,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs verify-item <item-id> | --items <a,b> --detach [--tree <dir>] start that check and its real-app prove as its own process: 2 while it already runs
   node run.cjs verify-item <item-id> | --items <a,b> --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again
   node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
+  node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the deltas these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes a first review or none
   node run.cjs scan [--tree <dir>] [--intent <id>]      the four scanner briefs before the intent review: 3 spawn the printed lines
   node run.cjs scan --collect [--tree <dir>]            record and commit scan.yaml: 0 recorded, 3 a result missing, 2 a line without its proof
   node run.cjs scan [--collect] --item <id> [--tree <dir>] the slice check of one item before its dispatch, once and only after a predecessor: 3 spawn, then 0 the lines for the dispatch, 2 a conflict for the planner
@@ -107,7 +108,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--accept-outside] [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
   node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] [--again <dispatch-id> | --new "<what differs>"] [--tree <dir>] log an oracle ask, print its agent, model, effort and dispatch id
   node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--tree <dir>] freeze the result it reported
-  node run.cjs grant <dispatch-id> --path <file> [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator
+  node run.cjs grant <dispatch-id> --path <file> [--item <id>] [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator; on a dispatch of several items --item names the one it is for, and without it the file counts for each
   node run.cjs carry <intent-id> --out <file> [--tree <dir>] the intent's dispatch records in one file outside the repository, for the machine its run branch goes on at, and that file's digest
   node run.cjs carry <intent-id> --in <file> --digest <sha256> [--tree <dir>] take them in there before the first dispatch-log, by the digest the other call printed: checked whole, then signed again; 2 refused, nothing written
   node run.cjs wait-agent <agent-id>[:<line>] ... [--minutes <n>] block on background or resumed subagents of a Claude host until the first hands back, read from that line of its transcript: 0 its message, 3 no transcript within 5 min, 4 none yet (default 9 min, at most 55)
@@ -138,7 +139,8 @@ Options
   --item <id>       integrate: the item this landing completes once the checks are green; review: the item reviewed;
                     real-app: the item whose own paths the removals are read from; scan: the item its slice check reads
   --range <a..b>    real-app: the diff whose removed test ids, labels and routes it looks for; cases: the landing it checks
-  --items <a,b>     integrate, verify-item and dispatch-log: the batched chain, treated as one unit
+  --items <a,b>     integrate, verify-item and dispatch-log: the batched chain, treated as one unit;
+                    review: the items whose deltas one reader per lens takes, each recorded on its own
   --why <why>       dispatch-log: send a builder out over an open review round or past the ladder's next actor: the red and its log,
                     the grant, or the user's answer, kept in the log line
   --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max

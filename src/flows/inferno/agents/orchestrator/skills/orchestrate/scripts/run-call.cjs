@@ -52,7 +52,7 @@ const NODE_RUNNER = `node ${shellPath(RUNNER_PATH)}`;
 
 /** The steps that fold or read the `--base` a call names, so the next call of one names it too; an item's review reads its own base. */
 const FOLDS = new Set(['gate', 'integrate', 'review', 'scan']);
-const baseFlag = (step, flags) => (FOLDS.has(step) && !(step === 'review' && flags.includes('--item')) ? flag('base', called.base) : '');
+const baseFlag = (step, flags) => (FOLDS.has(step) && !(step === 'review' && ['--item', '--items'].some((name) => flags.includes(name))) ? flag('base', called.base) : '');
 
 /**
  * A runner call: the step, its own flags, the tree it names, then the intent and the host
@@ -100,6 +100,9 @@ const gateWaitCall = (tree) => nodeCall('gate', tree, null, ['--wait']);
 
 /** The cold review of one item, of `intent` when it is not the caller's. */
 const itemReviewCall = (tree, id, intent = null) => runCall('review', tree, intent, ['--item', id]);
+
+/** One reader per lens for the deltas the items `ids` each owe, of `intent` when it is not the caller's. */
+const itemsReviewCall = (tree, ids, intent = null) => runCall('review', tree, intent, ['--items', ids.join(',')]);
 
 /**
  * Record the item review its reviewer wrote, under that reviewer's agent id, which only the
@@ -239,8 +242,8 @@ const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
 const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>') => runCall('accept-dispatch', tree, null,
   [id, '--changed-paths', shellWord(changed)]);
 
-/** Add `file` to the ownership of the running dispatch `id`. */
-const grantCall = (tree, id, file) => runCall('grant', tree, null, [id, '--path', shellPath(file)]);
+/** Add `file` to the ownership of the running dispatch `id`, for its item `item` alone where the site knows whose the path is (`grantCalls` in run-grant.cjs). */
+const grantCall = (tree, id, file, item = null) => runCall('grant', tree, null, [id, '--path', shellPath(file), ...(item ? ['--item', item] : [])]);
 
 /**
  * Carry the dispatch records of `intent` out of the tree that dispatched them, and into `tree`, another machine's, by the
@@ -303,4 +306,5 @@ module.exports = {
   greenCall,
   carryInCall,
   carryOutCall,
+  itemsReviewCall,
 };

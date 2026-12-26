@@ -13,8 +13,8 @@
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { acceptDispatchCall, chainDispatchCall, grantCall, verifyItemCall } = require('./run-call.cjs');
-const { exactPath } = require('./run-grant.cjs');
+const { acceptDispatchCall, chainDispatchCall, verifyItemCall } = require('./run-call.cjs');
+const { exactPath, grantCalls } = require('./run-grant.cjs');
 
 /**
  * The one dispatch-log that builds the items `mine` of a dispatch, whose first baseline is `first`
@@ -72,7 +72,8 @@ function strayRefusal(tree, own, strays) {
     const owed = reviewOwed(tree, peer) ? `review that item first, its verify-item names ${files.length > 1 ? 'each file' : 'the file'}. ` : '';
     const barred = files.filter((file) => !exactPath(file));
     const planned = barred.length > 0 ? `A grant takes no ${barred.join(', ')}: the planner adds it to the item's ownership.editable first. ` : '';
-    const calls = [...files.filter(exactPath).map((file) => grantCall(tree, '<dispatch_id>', file)), acceptDispatchCall(tree, '<dispatch_id>', '[]')];
+    const takers = (file) => [...attempts.values()].filter((taken) => taken.files.has(file)).map((taken) => taken.run.member);
+    const calls = [...files.filter(exactPath).flatMap((file) => grantCalls(tree, '<dispatch_id>', peer, file, takers(file))), acceptDispatchCall(tree, '<dispatch_id>', '[]')];
     return `${claims.join('; ')}: ${owed}${planned}A dispatch no builder takes moves ${files.length > 1 ? 'them' : 'it'} into that ownership. ` +
       `Run ${chainDispatchCall(tree, peer.assignment.intent, ids, false)}; then, with the dispatch_id it prints, ${calls.join('; then ')}`;
   });

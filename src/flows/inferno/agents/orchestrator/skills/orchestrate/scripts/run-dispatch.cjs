@@ -179,8 +179,8 @@ function effective(tree, record) {
 
 /**
  * What a new dispatch of `items` of `intent` is signed with: the current records it supersedes, by id, and its
- * frozen ownership, the spec's `editable` with every grant of those records, or the part of it `owns`
- * names.
+ * frozen ownership, the spec's `editable` with every grant of those records but one for another item alone, or the part
+ * of it `owns` names.
  */
 function planned(tree, intent, items, editable, owns = null) {
   const previous = new Map();
@@ -188,7 +188,7 @@ function planned(tree, intent, items, editable, owns = null) {
     const current = recordAt(tree, currentFile(tree, intent, item));
     if (current) previous.set(validateSigned(tree, current).dispatchId, current);
   }
-  const whole = grants.withGrants({ editable }, grants.inherited([...previous.values()]));
+  const whole = grants.withGrants({ editable }, grants.inherited([...previous.values()], items));
   return { intent, previous, ownership: owns ? grants.narrowed(whole, owns, tree) : whole };
 }
 

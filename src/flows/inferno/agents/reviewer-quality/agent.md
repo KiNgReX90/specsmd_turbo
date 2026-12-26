@@ -59,6 +59,8 @@ Finding ids run `Q1`, `Q2` and on, in the order you write them.
 
 With an earlier review, the dispatch names it under `previous`, and the range, from the commit it recorded, is the fix. Read only that range. Each earlier finding is resolved, and leaves the file, or still open, and stays with its id and its text. A new finding exists only on a line the range changed and only as a `blocker` or a `major`: never a new `minor`, and never a second look at the rest of the change. A new finding takes the next id after the highest the earlier review held. Run a `lint` command again only to re-check a finding taken from it. A finding of a kind an earlier round of this item already reported carries `repeat: true`. Write the whole file again; `run.cjs` replaces the old one.
 
+When the dispatch names `items`, review each item under its own `item` line as a delta of its own, and write one review file per item, at that item's `write` line.
+
 ## Review file
 
 The file at `write`, `.specs-inferno/intents/<intent>/reviews/quality/<item>.yaml` in the intent tree, holds:

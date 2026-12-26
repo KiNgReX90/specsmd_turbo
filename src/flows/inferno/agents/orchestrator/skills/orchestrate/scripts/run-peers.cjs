@@ -374,4 +374,7 @@ function besideAt(tree, own, file, peers, open, now, excused) {
   return null;
 }
 
-module.exports = { besideAt, claimedBeyond, firstShared, ownershipOverlaps, ranDuring, unexplainedChanges };
+module.exports = {
+  besideAt, claimedBeyond, firstShared, ownershipOverlaps, ranDuring, unexplainedChanges,
+  claimsOf,
+};
