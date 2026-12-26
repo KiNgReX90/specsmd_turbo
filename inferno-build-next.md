@@ -1,0 +1,42 @@
+# INFERNO: what to build next
+
+Six rows are open, 0ff to 0fk. The rows before them, up to 0fe, are built, and `CHANGELOG.md` says what each change does. The list as it stood when they were built is in history: `git show 9410da96:inferno-build-next.md`.
+
+`S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
+
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fl.
+
+## BUILD NOW: the rows from 0ff on
+
+Read at main `80fe3051`. Its `src` is that of `9410da96`, and the rows call it the tip. None of the six holds an install back: a host on `12ef5060` gains by the tip, which stops a running test that is muted through an options const, where `12ef5060` says nothing.
+
+**0ff and 0fg come first.** Each stops a finished item on work that is right. 0ff has a way round that cost a host 24 reviews, 0fg has none. 0fh is the only one that lets something through. All six hold a diff that was tried, and the six were laid over each other on one tree without a conflict. 0ff and 0fg both change `run-test-changes.cjs`, in different functions, and 0fg and 0fi both change `run-item-proof.cjs`.
+
+| Row | What | Handoff | Hours on the first host | Counted by |
+| --- | --- | --- | --- | --- |
+| 0ff | A landing cut from a run's own commits brings in only what it added, where now the run's own new guarded test counts as one of the base's and is void | `inferno-landing-cut-from-the-run-makes-a-new-guard-a-switch-off-handoff.md` | 37 minutes on the last step of an intent, three dispatches and 24 reviews. | a-scan-finds-what-ships, 2026-12-26T19:26Z to 20:03Z; read again on its commits by both versions |
+| 0fg | A test put back with new steps lands when no live test is gone for it, where now a renamed test, a sibling's loss or a pattern in a helper keeps it switched off | `inferno-test-put-back-with-new-steps-stops-on-losses-of-others-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z, and there is no way round. | real-app-tests, item `rtc-the-answering-cases-are-repaired`; read again on its commits by both versions |
+| 0fh | The record holds each first review to a reader of its own, as the print does, where now two printed apart and read by one reader are both recorded | `inferno-two-first-reviews-under-one-reader-are-recorded-handoff.md` | None. A rule of the host stands in for it. | The host's reading of the tip before its install, 2026-12-26 |
+| 0fi | A landing asks a joint proof once for all its items and tells the stale ones first, where now it asks it anew per item and says so last | `inferno-landing-asks-a-joint-proof-again-per-item-handoff.md` | About 35 s per start over 21 items, at least two a landing. | a-scan-finds-what-ships, 2026-12-26T18:30Z |
+| 0fj | Teardown stops a detached job with the command it runs, where now that command goes on in a tree that is gone | `inferno-teardown-leaves-the-running-command-handoff.md` | None counted. Three processes left on two test machines. | Runs of the flow's own suite, 2026-12-26 |
+| 0fk | A record leaves its open session only to one that has a run for it, where now the machine stands idle until that record ends | `inferno-session-handed-to-a-record-without-a-run-for-it-handoff.md` | 0.18 hours of one day, of 0.55 the hand-overs cost. | Journals and lock log of Delta, 2026-12-26 |
+
+## Seen while judging the tip, not built
+
+They have no handoff, so they are not to be built until a host meets one.
+
+- A running row of a table whose loop reads the row's own skip already, `{ skip: row.skip }`, gets `skip: true`, or a new row comes in with it. The test then never runs, and neither the tip nor `12ef5060` says so. The first host has no such table.
+- One reader may sign the contract file of one item and the quality file of another. No print makes such a reader.
+- `verify-item --items` stops at the first item whose accepted bytes changed and names that item's files alone (`DISPATCH_PROOF`). A host with eleven such files under nine items took them in with three dispatches, minutes each.
+
+What was seen before them and not built stands in `git show 9410da96:inferno-build-next.md`, under "Seen while building, not built" and "Found by a cold review".
+
+## What holds for a new row
+
+- **The handoff is the specification.** Its fix points, its red test and what must not change go into the work item. A diff printed in a handoff was tried on a scratch copy unless the file says it was only read, and it may need a refit after the groups before it.
+- **The flow's own suite never ran on these diffs.** Tests a handoff names as turning red were found by reading. A test that turns red and is not named there is a finding, not a pin to loosen.
+- **A path of another repository is evidence.** Files under `integration/`, `docs/` or `scripts/integration-*` belong to the first host. Nothing is built there and nothing is looked for here.
+- **An "Open choice" is no question to the owner.** Build what the file advises. What was decided stands under "Decided" in the file.
+- **No fix may make a check catch less than its handoff says.** The rows that do take something away name what still catches it, and the item's test proves that.
+- **The word ceilings are full.** A text that grows gives up as many words elsewhere, and only what cannot be cut raises a ceiling.
+- **No Codex.** The owner uses that host no longer. No row changes a Codex text, adds a Codex test or measures on it, and a new handoff has no Codex half. The Codex files that stand here stay as they are, and a test that already reads them stays green.
