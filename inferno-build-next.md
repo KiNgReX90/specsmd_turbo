@@ -1,12 +1,21 @@
 # INFERNO: what to build next
 
-Nothing is open here. The last rows, 0ei to 0eo, are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show cc209aab:inferno-build-next.md`.
+Two rows are open, 0ep and 0eq. 0ei to 0eo are built, and `CHANGELOG.md` says what each change does. Their handoffs and their table are in history: `git show cc209aab:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0ep.
+A new finding from a host gets one handoff file of its own and one row in this file, on the branch `inferno-improvement`. The next free row is 0er.
 
 The list as it stood before it was emptied is in history: `git show 5af9a2a1:inferno-build-next.md`. It names the commit of every built row, what a host sees after the install (sections 1i to 1k), the candidates that were seen and not built (section 2), what is measured on the first host (section 4) and what was put off, with the reason (section 5).
+
+## BUILD NOW: the rows from 0ep on
+
+The first host met them on 2026-12-25. They touch different files, so they can be built side by side. A host's next finding arrives here as a row.
+
+| Row | What | Handoff | Hours on the first host | Counted by |
+| --- | --- | --- | --- | --- |
+| 0ep | A bare `archive-intent --sweep` names the intents it leaves alone, and in the tree of a closed intent it is refused with the call that names that intent, where it now says "nothing to archive" and exits 0 | `inferno-bare-sweep-leaves-its-own-intent-unsaid-handoff.md` | Two minutes and one commit whose title is false, on the branch a ship waited for. | first-sale, mail 33, 2026-12-25T23:25:08Z |
+| 0eq | The scripts read a tree's branch and its common git folder from the tree's own files, where each path question now starts a git process for both, more than half of all git a call starts | `inferno-each-path-question-starts-two-git-processes-handoff.md` | 30 minutes of the red whole run, cut at the host's cap, and about 40 to 60 minutes of one machine for each version it installs, since the suite only fits as four commands there. | Omega, 2026-12-25 22:33Z; git counted on Alpha, 23:50Z |
 
 ## Seen while building, not built
 
