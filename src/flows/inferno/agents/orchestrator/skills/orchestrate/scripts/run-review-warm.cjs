@@ -59,7 +59,7 @@ function itemOf(intentId, file) {
 /** Whether one reader read `file` beside every round it signed under `id`, `rounds`: each is another item's, and none stood yet at any of `ends`. */
 function beside(tree, intentId, { file, id }, rounds, ends) {
   const item = itemOf(intentId, file);
-  if (item === null || rounds.some((round) => [null, item].includes(itemOf(intentId, round.file)))) return false;
+  if (rounds.some((round) => [null, item].includes(itemOf(intentId, round.file)))) return false;
   const holds = (end) => lib.git(tree, ['cat-file', '-e', `${end}^{commit}`], { tolerate: true }) === null || roundsOf(tree, intentId, end).has(id);
   return ends.length > 0 && !ends.some(holds);
 }

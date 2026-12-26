@@ -116,6 +116,22 @@ function validateExternal(value, file) {
   }
 }
 
+/**
+ * `worktree.review_without` is a list of globs, the tracked folders a review's copy is checked out without
+ * (run-review-sparse.cjs). The section is inherited whole, so `file` is the config that holds it.
+ */
+function validateReviewWithout(config, file) {
+  const value = isMap(config.worktree) ? config.worktree.review_without : undefined;
+  if (value === undefined || globList(value)) return;
+  throw new RunError(
+    `worktree.review_without in ${file} must be a list of path globs, each one not empty: "review_without: [\\"media/**\\"]" under worktree:.`,
+    'BAD_CONFIG'
+  );
+}
+
+/** The globs a review's copy is checked out without, or none. */
+const reviewWithout = (config) => (isMap(config.worktree) && config.worktree.review_without) || [];
+
 /** A --config file inherits each verification key here, review.outside, review.external and review.explain from the project config when it sets none. */
 function inheritGates(config, defaults) {
   const keys = [['verification', 'merge_slot'], ['verification', 'ship_cleanup'], ['verification', 'session'], ['verification', 'refused'],
@@ -315,4 +331,6 @@ module.exports = {
   groupsOf, itemChecks,
   reviewExplain,
   landings,
+  reviewWithout,
+  validateReviewWithout,
 };

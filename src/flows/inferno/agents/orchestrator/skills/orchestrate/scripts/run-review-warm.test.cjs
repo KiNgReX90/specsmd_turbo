@@ -5,6 +5,7 @@ const path = require("node:path");
 
 const { INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
 const { itemOf, recordedRounds } = require("./run-review-warm.cjs");
+const { noteDispatched } = require("./run-review-quality.cjs");
 const quality = require("./run-review-quality-fixture.cjs");
 
 // Every review is a fresh dispatch, a delta review too: a resumed reviewer carries every round's
@@ -270,6 +271,11 @@ test("a reader resumed after its first record gets no item past the rule with an
   // A range nobody printed is refused as the warm one it is, before its line is held to the print.
   write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${base}..${base}\n`);
   warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  // The intent's reviewer is nobody's reader of one item, however old the commit it names.
+  write(tree, INTENT_REVIEW, "verdict: clean\nreviewer: rev-int\n");
+  git(tree, ["add", "-A", "--", INTENT_REVIEW]);
+  git(tree, ["commit", "-qm", "an intent review", "--", INTENT_REVIEW]);
+  warm(tree, recordItem(at, "a-two", "rev-int"), `${TWO_REVIEW} under rev-int, whose id record `, ` of ${INTENT_REVIEW} carries`);
   const strange = recordItem(at, "a-two", "rev-two");
   assert.match(strange.err, /BAD_REVIEW/);
   write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${base}..${second}\n`);
@@ -288,8 +294,17 @@ test("a rewritten history keeps a warm reader warm, a commit nobody holds tells 
   warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
   write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${"a".repeat(40)}..${"b".repeat(40)}\n`);
   warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  // A print whose end this clone lost tells nothing either.
+  process.env.XDG_CACHE_HOME = at.fixture.cache;
+  noteDispatched(tree, "alpha", "a-two", ["contract"], [["contract", `${"a".repeat(40)}..${"b".repeat(40)}`]]);
   write(tree, TWO_REVIEW, `${TWO_CLEAN}${at.read}`);
+  warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
+  noteDispatched(tree, "alpha", "a-two", ["contract"], [], true);
   assert.equal(recordItem(at, "a-two", "rev-both").code, 0);
+  // Its own item again stays refused, whatever commit its file says it was read at.
+  write(tree, TWO_REVIEW, `# read again\n${TWO_CLEAN}${at.read}`);
+  noteDispatched(tree, "alpha", "a-two", ["contract"], [["contract", at.read.slice(6).trim()]]);
+  warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);
   assert.equal(itemOf("reviews", ".specs-inferno/intents/reviews/review.yaml"), null);
   assert.equal(itemOf("reviews", ".specs-inferno/archive/intents/reviews/reviews/quality/a-one.yaml"), "a-one");
   assert.equal(itemOf("alpha", TWO_REVIEW), "a-two");

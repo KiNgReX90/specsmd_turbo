@@ -227,6 +227,7 @@ function readConfig(root, selected) {
   validateRoles(config, file);
   validateVerification(config, file);
   gates.validateGates(config, file);
+  gates.validateReviewWithout(config, from.worktree || file);
   validateWiring(config, from.wiring || file);
   require('./run-mutate-seal.cjs').validateSealed(config, from.mutate || file);
   return config;

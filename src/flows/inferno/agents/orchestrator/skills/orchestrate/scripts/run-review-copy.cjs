@@ -25,8 +25,15 @@
  * reviewer for an answer (`answerLine`): that one goes with the answer's record. Ship and teardown
  * remove every one the tree still has. A copy that could not be made, or whose bootstrap failed,
  * stops no review: its line says so.
+ *
+ * One reader over the deltas of several items (run-review-items.cjs) reads them all in one joint copy, whose note
+ * names them under `for`. An item leaves that list when it no longer owes that round: its review was recorded, it
+ * was deferred or landed, or its delta was printed for another reader. Each record and each dispatch asks this of
+ * every joint copy of the tree, by what the ledger and HEAD hold, so one cut off before it struck its item is made
+ * good by the next. A copy whose list ran empty goes, and one that still serves an item stays.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -34,8 +41,15 @@ const lib = require('./run-lib.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 const { real } = require('./run-state-dir.cjs');
 const { bootstrap, worktreeEntries } = require('./run-worktrees.cjs');
+const { reviewPath } = require('./run-review-file.cjs');
+const { leftOut, readBy, sparseFlags, withoutWords } = require('./run-review-sparse.cjs');
+const { isComplete, isDeferred } = require('./state-transition.cjs');
 
-/** The note in a copy's git dir: `tree` it is a copy of, `head` once it stood there whole, and `failed`, what its bootstrap left to say. */
+/**
+ * The note in a copy's git dir: `tree` it is a copy of, `head` once it stood there whole, `failed`, what its bootstrap
+ * left to say, and `without`, the globs it was checked out without. A joint copy's holds `intent`, `lens`, `for`, the
+ * items it serves, `at`, the commit they are read at, and under `since` the commit that recorded an item whose reader may still answer.
+ */
 const NOTE = 'inferno-review-copy.json';
 
 /** Where every copy of `tree` starts its name. */
@@ -74,11 +88,11 @@ function worktrees(tree, name = NOTE) {
 const gitDirOf = (dir) => lib.git(dir, ['rev-parse', '--absolute-git-dir'], { tolerate: true });
 
 /**
- * A detached worktree at `dir` on `head`: a new one, the copy of this tree there put back as
- * committed, or that copy as it is when it already stood at `head`. Returns its note's file, and
- * the note of a copy left as it is.
+ * A detached worktree at `dir` on `head`, noted as `note` and without the globs it names: a new one, the copy of
+ * this tree there put back as committed, or that copy as it is when it already stood at `head`. Returns its note's
+ * file, and the note of a copy left as it is. The note stands before a file does, so one cut off is known as this tree's.
  */
-function place(tree, dir, head) {
+function place(tree, dir, head, note) {
   const there = fs.existsSync(dir);
   const found = worktrees(tree).find((entry) => entry.dir === dir);
   // A folder somebody put where a copy was is no worktree, and git would work in the repository around it.
@@ -87,16 +101,26 @@ function place(tree, dir, head) {
   if (there) {
     const file = path.join(found.gitDir, NOTE);
     if (found.note.head === head) return { file, standing: found.note };
+    const past = found.note.without || [];
+    save(file, { ...note, ...(past.length > 0 ? { without: [...new Set([...past, ...(note.without || [])])] } : {}) });
+    const flags = sparseFlags(tree, dir, note.without || [], past);
     // What its last reviewer broke or left goes; what git ignores, as an install, stays.
-    lib.git(dir, ['reset', '-q', '--hard']);
+    lib.git(dir, [...flags, 'reset', '-q', '--hard']);
     lib.git(dir, ['clean', '-fdq']);
-    lib.git(dir, ['checkout', '-q', '--detach', head]);
+    lib.git(dir, [...flags, 'checkout', '-q', '--detach', head]);
     return { file, standing: null };
   }
   // -f takes the path from what git still holds there, and that is this tree's own copy whose folder is gone.
-  lib.git(tree, ['worktree', 'add', '-q', ...(found ? ['-f'] : []), '--detach', dir, head]);
+  lib.git(tree, ['worktree', 'add', '-q', '--no-checkout', ...(found ? ['-f'] : []), '--detach', dir, head]);
   const file = path.join(gitDirOf(dir), NOTE);
-  save(file, { tree: real(tree) });
+  save(file, note);
+  try {
+    lib.git(dir, [...sparseFlags(tree, dir, note.without || []), 'checkout', '-qf', '--detach', head]);
+  } catch (error) {
+    // Half a copy, as on a full disk, serves nobody and holds what the next one needs.
+    lib.git(tree, ['worktree', 'remove', '--force', dir], { tolerate: true });
+    throw error;
+  }
   return { file, standing: null };
 }
 
@@ -105,49 +129,130 @@ const save = (file, note) => atomicWrite(file, `${JSON.stringify(note)}\n`);
 /**
  * The copy for `name`, made, put back or left to its reviewer, and its bootstrap: `{ dir, line }`,
  * `line` the dispatch's. `dir` is null when there is none, and the line then says how to make one.
+ * `read` holds the paths its reviewer reads, which no copy goes without, and `joint` what the note of a joint one adds.
  */
-function reviewerCopy(tree, config, name) {
+function reviewerCopy(tree, config, name, { read: paths = [], joint = {} } = {}) {
   const dir = copyPath(tree, name);
   const head = lib.git(tree, ['rev-parse', 'HEAD']);
+  const without = leftOut(config, paths);
+  const note = { tree: real(tree), ...joint, ...(without.length > 0 ? { without } : {}) };
   let placed;
   try {
-    placed = place(tree, dir, head);
+    placed = place(tree, dir, head, note);
   } catch (error) {
     if (!(error instanceof lib.RunError)) throw error;
     return { dir: null, line: `  copy none: ${error.message}. Read here, and break and run nothing in this tree: make a detached worktree beside it for that` };
   }
   const { file, standing } = placed;
+  // A copy left as it is goes without what it was made without.
+  const kept = standing ? { ...standing, ...joint } : note;
   let failed = '';
   if (!standing || standing.failed) {
     const commands = (config.worktree && config.worktree.bootstrap) || [];
     const done = bootstrap(dir, `review-${name}`, commands, { root: lib.primaryRoot(tree) });
     failed = done.ok ? '' : `, though its worktree.bootstrap ${done.log ? `failed -> ${done.log}` : `left ${done.dirty.slice(0, 5).join(', ')} changed`}`;
-    save(file, { tree: real(tree), head, failed });
-  }
+    save(file, { ...kept, head, failed });
+  } else if (joint.for) save(file, kept);
+  const files = joint.for && joint.for.length > 1 ? 'review files' : 'review file';
   // One text for every print, since a dispatch sent again is the one that went out, and it may go to a new reviewer.
   return {
     dir,
-    line: `  copy ${dir}: read, break and run in this folder alone${failed}; the tree in the write line takes your review file and nothing else; ` +
+    line: `  copy ${dir}: read, break and run in this folder alone${failed}${withoutWords(kept.without || [])}; the tree in the write line takes your ${files} and nothing else; ` +
       `to clear what a reviewer before you left there, run git checkout -qf --detach ${head} && git clean -fdq`,
   };
 }
 
+const byHand = (dir) => `When it is nobody's, remove it with git worktree remove ${dir}`;
+
+/** Remove one copy of the tree, or the line that says why it stays. */
+function removeOne(tree, { dir, branch }) {
+  if (branch) return [`left the reviewer's copy ${dir}: it stands on branch ${branch}. ${byHand(dir)}`];
+  return lib.git(tree, ['worktree', 'remove', '--force', dir], { tolerate: true }) === null
+    ? [`left the reviewer's copy ${dir}: remove it with git worktree remove --force ${dir}`] : [];
+}
+
+const jointCopies = (tree) => worktrees(tree).filter(({ own, note }) => own && Array.isArray(note.for));
+const noteOf = ({ gitDir }) => path.join(gitDir, NOTE);
+
+/** The items of a joint copy's `note` that still owe the round it was printed for: live, and with no record of it since. What git cannot tell is owed still. */
+function owing(tree, ledger, { intent, for: ids, at, since = {} }) {
+  const { items = [] } = ledger.intents.find((entry) => entry.id === intent) || {};
+  const recorded = (id) => {
+    const [read, now] = [since[id] || at, 'HEAD'].map((rev) => lib.git(tree, ['rev-parse', '--verify', '--quiet', `${rev}:${reviewPath(intent, id)}`], { tolerate: true }));
+    return Boolean(read && now) && read !== now;
+  };
+  return ids.filter((id) => items.some((item) => item.id === id && !isDeferred(item.status) && !isComplete(item.status)) && !recorded(id));
+}
+
+/** Strike from every joint copy the items that owe its round no more, and remove each that serves none. Returns the lines of those that would not go. */
+function sweepJoint(tree) {
+  const joint = jointCopies(tree);
+  if (joint.length === 0) return [];
+  const ledger = lib.readLedger(tree);
+  return joint.flatMap((copy) => {
+    const left = owing(tree, ledger, copy.note);
+    if (left.length === 0) return removeOne(tree, copy);
+    if (left.length < copy.note.for.length) save(noteOf(copy), { ...copy.note, for: left });
+    return [];
+  });
+}
+
+/** The delta of `ids` goes out to another reader of `lens`: strike them from every joint copy but the one at `kept`, which is theirs. */
+function printedAnew(tree, intent, ids, lens, kept = null) {
+  for (const copy of jointCopies(tree)) {
+    if (copy.dir === kept || copy.note.intent !== intent || copy.note.lens !== lens) continue;
+    save(noteOf(copy), { ...copy.note, for: copy.note.for.filter((id) => !ids.includes(id)) });
+  }
+  sweepJoint(tree);
+}
+
+/** The name of the copy the reviewer of one lens of an item gets. */
+const copyName = (id, lens) => `${id}-${lens}`;
+
+/**
+ * The copy for the reader of one lens of one item alone, over its `paths` from the commit `from`. A record that `waits`
+ * on that lens prints it again while the first reader may be at work, so that one keeps its joint copy.
+ */
+function itemCopy(tree, { intent, item, config, waits }, lens, from, paths) {
+  if (!waits) printedAnew(tree, intent.id, [item.id], lens);
+  return reviewerCopy(tree, config, copyName(item.id, lens), { read: readBy(tree, config, from, paths) });
+}
+
+/** The one copy for the reader of one lens over the deltas of `ids`, at a path of its own per set of them. */
+function jointCopy(tree, config, intent, ids, lens, read) {
+  const name = `items-${crypto.createHash('sha256').update([intent, ...ids].join('\n')).digest('hex').slice(0, 8)}-${lens}`;
+  printedAnew(tree, intent, ids, lens, copyPath(tree, name));
+  return reviewerCopy(tree, config, name, { read, joint: { intent, lens, for: ids, at: lib.git(tree, ['rev-parse', 'HEAD']), since: {} } });
+}
+
+/**
+ * Remove what the record of item `id` leaves behind: the copies of its readers, and the item from each joint one. When
+ * it `asked` its contract reviewer for an answer, that one breaks and runs in its copy once more, so it stays until the
+ * answer's record.
+ */
+function recordedCopies(tree, intent, id, asked) {
+  for (const copy of asked ? jointCopies(tree) : []) {
+    if (copy.note.intent !== intent || copy.note.lens !== 'contract' || !copy.note.for.includes(id)) continue;
+    save(noteOf(copy), { ...copy.note, since: { ...copy.note.since, [id]: lib.git(tree, ['rev-parse', 'HEAD']) } });
+  }
+  return removeCopies(tree, (asked ? ['quality'] : ['contract', 'quality']).map((lens) => copyName(id, lens)));
+}
+
 /**
  * Remove the copies of `tree` for `names`, or every one without them. Returns a line for each that
- * would not go, and for each worktree under such a name that nothing says is a copy of this tree.
+ * would not go, and for each worktree under such a name that nothing says is a copy of this tree. With
+ * `names` the joint copies that serve no item any more go too.
  */
 function removeCopies(tree, names = null) {
   const wanted = names && names.map((name) => copyPath(tree, name));
-  return worktrees(tree).flatMap(({ dir, branch, note, own }) => {
+  const swept = names ? sweepJoint(tree) : [];
+  return [...swept, ...worktrees(tree).flatMap(({ dir, branch, note, own }) => {
     if (wanted ? !wanted.includes(dir) : !own && !dir.startsWith(stem(tree))) return [];
     // The copy of another tree, and a tree on its own branch, are known to be somebody's.
     if (!own && (note || branch)) return [];
-    const byHand = `When it is nobody's, remove it with git worktree remove ${dir}`;
-    if (!own) return [`left ${dir}: a detached worktree under the name of a reviewer's copy, and nothing in it says it is one of ${real(tree)}. ${byHand}`];
-    if (branch) return [`left the reviewer's copy ${dir}: it stands on branch ${branch}. ${byHand}`];
-    return lib.git(tree, ['worktree', 'remove', '--force', dir], { tolerate: true }) === null
-      ? [`left the reviewer's copy ${dir}: remove it with git worktree remove --force ${dir}`] : [];
-  });
+    if (!own) return [`left ${dir}: a detached worktree under the name of a reviewer's copy, and nothing in it says it is one of ${real(tree)}. ${byHand(dir)}`];
+    return removeOne(tree, { dir, branch });
+  })];
 }
 
 const ANSWER = 'the reviewer that wrote this file may answer criterion ';
@@ -166,4 +271,4 @@ function copiedTree(dir) {
   return note ? note.tree : dir;
 }
 
-module.exports = { answerLine, asksAnswer, copiedTree, copyPath, gitDirOf, removeCopies, reviewerCopy, worktrees };
+module.exports = { answerLine, asksAnswer, copiedTree, copyPath, gitDirOf, itemCopy, jointCopy, recordedCopies, removeCopies, reviewerCopy, worktrees };
