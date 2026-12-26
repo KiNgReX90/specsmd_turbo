@@ -44,6 +44,8 @@ const SKIPS = /\.\s*(?:skip|fixme)$|^x(?:it|test|describe|context|suite|specify)
 const COMPARED = /[!<>]|==|&&|\|\|/;
 /** The const a value is given to, up to that value. */
 const CONST = /(?:const|let|var)\s+([\w$]+)\s*(?::[^=]*)?=\s*$/;
+/** How a const that is a test is called behind its name, up to the bracket that opens: on its own, side by side, or over a `table`. */
+const BY_NAME = /^(?:\s*\.\s*(?:concurrent|sequential|only|skip|todo|fails|fixme))*(?<table>\s*\.\s*(?:each|for))?\s*(?:<[^()]*>\s*)?\(/;
 /** A const that holds a test, by its name or by one of two on a condition: its name, that condition, and the one or both. */
 const GIVEN = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]*)?=\s*(?:((?:(?!\b(?:const|let|var)\b)[^;])*?)\?(?![.?])\s*([\w$]+(?:\s*\.\s*\w+)*)\s*:)?\s*([\w$]+(?:\s*\.\s*\w+)*)[^\S\n]*(?=[;\n]|$)/g;
 
@@ -111,10 +113,35 @@ function givenIn(read) {
 }
 
 /**
+ * Whether the statement at `from`, whose call at `start` ends at `end`, shares the line of that call with nothing: what
+ * stands before it may hand it out, and what stands behind it may skip.
+ */
+function ownLine({ text }, from, start, end) {
+  const [line] = text.slice(start).split('\n', 1);
+  return text.slice(text.lastIndexOf('\n', from - 1) + 1, from).trim() === '' && /^\s*;?\s*$/.test(line.slice(end + 1 - start));
+}
+
+/**
+ * Whether a file gives the const `name` once and calls tests by it, and does nothing else with it: handed on by another
+ * name, in a list, as an argument or out of the file, or given in two places, it may mute a test on whose line it does not stand.
+ */
+function onlyCalled({ text, close }, name) {
+  let others = 0;
+  for (const { index } of text.matchAll(new RegExp(`(?<![\\w$.])${name.replaceAll('$', '\\$')}(?![\\w$])`, 'g'))) {
+    const at = index + name.length;
+    const said = BY_NAME.exec(text.slice(at, at + 200));
+    // A table is no test before it is called with one.
+    const called = said && (!said.groups.table || /^\s*\(/.test(text.slice(close.get(at + said[0].length - 1) + 1)));
+    if (!called) others += 1;
+  }
+  return others === 1;
+}
+
+/**
  * The calls of a file, by where their bracket opens: `start` and `end`, `names`, the callee's, none for a call on what stood
  * before it, `skip`, how the const that holds its callee skips it, or null, and `parts`. With them `makers`, the lines
  * that make such a const, each with its `name`, `on`, when it skips, and `alone`, whether the skipIf or runIf there is for the
- * tests of this file alone, and `known`, each name a test may be called by here, with when that skips it.
+ * tests of this file that are called by its name alone (`onlyCalled`), and `known`, each name a test may be called by here, with when that skips it.
  */
 function callsIn(read) {
   const { text, close } = read;
@@ -141,7 +168,7 @@ function callsIn(read) {
     const name = /^(?:skipIf|runIf)$/.test(last) && CONST.exec(text.slice(Math.max(0, index - 200), index));
     if (!name) continue;
     const skip = onlyIf(read, last, call.parts[0]);
-    given.set(name[1], { names: call.names.slice(0, -1), skip, on: whenOf(read, skip), lines: [index, call.end].map(read.lineOf), own: !/\bexport\s+$/.test(text.slice(0, index - name[0].length)) });
+    given.set(name[1], { names: call.names.slice(0, -1), skip, on: whenOf(read, skip), lines: [index, call.end].map(read.lineOf), own: ownLine(read, index - name[0].length, index, call.end) && onlyCalled(read, name[1]) });
     known.set(name[1], whenOf(read, skip));
   }
   return { calls, makers, known };

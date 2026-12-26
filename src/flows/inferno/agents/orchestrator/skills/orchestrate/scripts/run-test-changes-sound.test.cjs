@@ -103,6 +103,8 @@ const SOUND = [
   ['a table by a name that stands in others, for a new row', NAMED(DATA('{ name, input }', "{ name: 'pays', input: 1 }")), NAMED(DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'sells', input: 2, skip: noTill }")), [6]],
   ['a new test by a name that is declared without a value above a skip', ['let checks: Check', 'later = test.skip'], ['let checks: Check', 'later = test.skip', "checks('pays', pays);"], []],
   ['a new test on a const that skipIf made', PAYS, ['const tillTest = test.skipIf(noTill);', ...PAYS, "tillTest('sells there', () => { sell(1); });"], [6]],
+  ['a new test on such a const beside names that are like it', PAYS, ['const $till = test.skipIf(noTill);', ...PAYS, "$till('sells', sells);", 'use(shop.$till, $tills, a$till);'], [6]],
+  ['new tests on such a const, over a table, side by side and by a type', PAYS, ['const tillTest = test.skipIf(noTill); // needs a till', ...PAYS, "tillTest.each([1, 2])('sells %s', sells);", "tillTest.concurrent('ships', ships);", "tillTest<Till>('returns', returns);"], [6, 7, 8]],
 ];
 for (const [what, base, now, guards] of SOUND) {
   test(`stops nothing: ${what}`, () => {
@@ -149,6 +151,18 @@ const MUTED = [
   ['a skip behind such a const', ['const cardTest = test.concurrent;', "cardTest('pays', pays);"], ['const cardTest = test.concurrent;', "cardTest.skipIf(noTill)('pays by card', pays);"], [2]],
   ['a const made by skipIf', LIVE(), ['const tillTest = test.skipIf(noTill);', ...LIVE('tillTest')], [2]],
   ['a const made by runIf', LIVE(), ['const tillTest = test.runIf(till);', ...LIVE('tillTest')], [2]],
+  ['a const by skipIf in each of two groups, one new', ["describe('desk', () => {", '  const live = test.skipIf(noTill);', "  live('sells', () => { sell(1); });", '});', "describe('phone', () => {", '  const live = test;', "  live('pays', () => { pay(1); });", '});'],
+    ["describe('desk', () => {", '  const live = test.skipIf(noTill);', "  live('sells', () => { sell(1); });", '});', "describe('phone', () => {", '  const live = test.skipIf(noTill);', "  live('pays', () => { pay(1); });", '});'], [6]],
+  ['a const by skipIf that goes into a list of runners', ["for (const [on, name] of [[test, 'node'], [test, 'bun']]) on(`pays on ${name}`, () => { pay(name); });"],
+    ['const bunTest = test.skipIf(noBun);', "for (const [on, name] of [[test, 'node'], [bunTest, 'bun']]) on(`pays on ${name}`, () => { pay(name); });", "bunTest('sells', sells);"], [1]],
+  ['a const by skipIf that is an argument', ['shared(test);', ...body('function shared(on) { on(\'pays\', ()', 'pay(1);').map((row) => row.replace('});', '}); }'))],
+    ['const tillTest = test.skipIf(noTill);', 'shared(tillTest);', ...body('function shared(on) { on(\'pays\', ()', 'pay(1);').map((row) => row.replace('});', '}); }')), "tillTest('sells', sells);"], [1]],
+  ['a const by skipIf beside one that the file hands out', LIVE(), ['const tillTest = test.skipIf(noTill); const deskTest = test.skipIf(noDesk);', ...LIVE(), "tillTest('sells', sells);", 'module.exports = { deskTest };'], [1]],
+  ['a const by skipIf that gets a second name', LIVE(), ['const tillTest = test.skipIf(noTill);', 'const paid = full ? tillTest : test;', ...LIVE('paid'), "tillTest('sells', sells);"], [1]],
+  ['a const by skipIf that the file hands out behind its last line', LIVE(), ['const tillTest = test.skipIf(noTill);', ...LIVE(), "tillTest('sells', sells);", 'export { tillTest };'], [1]],
+  ['a const by skipIf that makes another one', ['const deskTest = test.skipIf(noDesk);', ...LIVE('deskTest')], ['const tillTest = test.skipIf(noTill);', 'const deskTest = tillTest.skipIf(noDesk);', ...LIVE('deskTest'), "tillTest('sells', sells);"], [1]],
+  ['a const by skipIf whose table gets a name', ['const paid = test.each([1]);', ...LIVE('paid')], ['const tillTest = test.skipIf(noTill);', 'const paid = tillTest.each([1]);', ...LIVE('paid'), "tillTest('sells', sells);"], [1, 2]],
+  ['a const by skipIf that a function gives', ['const on = () => test;', ...LIVE('on()')], ['const tillTest = test.skipIf(noTill);', 'const on = () => tillTest;', ...LIVE('on()'), "tillTest('sells', sells);"], [1]],
   ['a const the base had that gets a skip by skipIf, its test another body', ['const tillTest = test;', ...LIVE('tillTest')], ['const tillTest = test.skipIf(noTill);', ...LIVE('tillTest', 2)], [1]],
   ['a const the base had that holds a skip now, its test another body', ['const tillTest = test;', ...LIVE('tillTest')], ['const tillTest = test.skip;', ...LIVE('tillTest', 2)], [1]],
   ['a const the base had that may hold one now, its test another body', ['const tillTest = test;', ...LIVE('tillTest')], ['const tillTest = till ? test : test.skip;', ...LIVE('tillTest', 2)], [1]],
