@@ -19,8 +19,7 @@
  * git 2.43 leaves the merge open beside an index that equals HEAD and says to commit it: that commit records
  * the other side as merged and none of its content, and no later merge brings it back (`forgetUnwritten`).
  *
- * Requires `run-lib.cjs` and `run-tree-read.cjs` only, so `run-gate.cjs` and `run-review.cjs` load it
- * without a cycle.
+ * What it requires loads none of `run-gate.cjs` and `run-review.cjs`, so both load it without a cycle.
  */
 
 const fs = require('fs');
@@ -28,6 +27,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
+const { shellPath } = require('./run-call.cjs');
+const { autoMerge } = require('./run-fold.cjs');
 const { ledgerGlobs, takes } = require('./run-tree-read.cjs');
 
 const { RunError } = lib;
@@ -87,40 +88,76 @@ function refuseDirt(files, lead, advice) {
 
 const commitAt = (tree, ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true });
 
-/** What stands in `tree` of a merge that did not end, read before one too: the commit it brings in, the edits `--autostash` put aside for it, and the newest stash entry, each null without one. */
-const openMerge = (tree) => ({ merge: commitAt(tree, 'MERGE_HEAD'), aside: commitAt(tree, 'MERGE_AUTOSTASH'), stash: commitAt(tree, 'refs/stash') });
-
-/** Whether the index equals HEAD: a commit of a merge open there records the other side as merged and none of its content. */
-const holdsNothing = (tree) => lib.git(tree, ['diff', '--cached', '--quiet', 'HEAD'], { tolerate: true }) !== null;
-
-/** What to do about an open merge that `holdsNothing`, the way out first: one somebody resolved to their own side in every file looks the same. */
-const HOLDS_NOTHING = 'nothing of it stands in the index, and a commit records it as merged all the same. ' +
-  'Run git merge --quit and fold again, or, where you chose your own side of every change, commit it';
-
-/** The same, for a step that met one it did not open. */
-const OPEN_ALREADY = `A merge stood open there already: ${HOLDS_NOTHING}`;
+/** What stands in `tree` of a merge that did not end, read before one too: HEAD, the commit it brings in, the edits `--autostash` put aside for it, and the newest stash entry, each null without one. */
+const openMerge = (tree) => ({
+  head: commitAt(tree, 'HEAD'), merge: commitAt(tree, 'MERGE_HEAD'), aside: commitAt(tree, 'MERGE_AUTOSTASH'), stash: commitAt(tree, 'refs/stash'),
+});
 
 /**
- * Forget a merge the caller's own `git merge` could not write, where `before` is the `openMerge` it read first. One
- * somebody else left open stays, and so does one whose content is staged, as after a commit hook that refused.
- * `git merge --quit` works while the index is held; `--abort` there loses the edits `--autostash` put aside. Those go
- * back into the tree, or stay in the stash, and then this returns the sentence that says where.
+ * Whether the index of `tree` holds nothing of what a merge of `theirs` brings into HEAD: a commit then records that side
+ * as merged and none of its content. What a sibling staged meanwhile is no part of it. In a merge of the caller's `own`,
+ * just made, nobody resolved a file yet, so one the merge brings and the index has otherwise is a sibling's too; in any
+ * other, or one git cannot do alone, somebody may have.
+ */
+function holdsNothing(tree, theirs, own = false) {
+  const changed = (...range) => gitFiles(tree, ['diff', '--name-only', '--no-renames', '-z', ...range], { tolerate: true });
+  const staged = changed('--cached', 'HEAD');
+  if (!staged || staged.length === 0) return Boolean(staged);
+  const merge = autoMerge(tree, 'HEAD', theirs);
+  if (own && merge && merge.conflicted.size === 0) {
+    const otherwise = new Set(changed('--cached', merge.merged));
+    return staged.every((file) => otherwise.has(file));
+  }
+  const brought = merge ? changed('HEAD', merge.merged) : changed(`HEAD...${theirs}`);
+  const files = new Set([...(brought || []), ...(merge ? merge.conflicted : [])]);
+  return Boolean(brought) && !staged.some((file) => files.has(file));
+}
+
+/** What the merge open in `tree` is: '' without one, 'ending' once HEAD holds it and git has only its hooks and clean-up left, 'empty' when it `holdsNothing`, else 'open'. */
+function mergeState(tree, own = false) {
+  const merge = commitAt(tree, 'MERGE_HEAD');
+  if (!merge) return '';
+  if (lib.git(tree, ['merge-base', '--is-ancestor', merge, 'HEAD'], { tolerate: true }) !== null) return 'ending';
+  return holdsNothing(tree, merge, own) ? 'empty' : 'open';
+}
+
+/**
+ * What to do about an open merge by its `mergeState`. An empty one has the way out first: one somebody resolved to their
+ * own side in every file looks the same. One that is ending is never to be quit: git then keeps the edits it put aside.
+ */
+const WAY_OUT = {
+  empty: 'nothing of it stands in the index, and a commit records it as merged all the same. ' +
+    'Run git merge --quit and fold again, or, where you chose your own side of every change, commit it',
+  ending: 'HEAD holds it already, and git or a hook of the merge still runs. Wait until that has ended',
+};
+
+/** The same, for a step that met one it did not open. */
+const MET = { empty: `A merge stood open there already: ${WAY_OUT.empty}`, ending: `A merge there is still finishing: ${WAY_OUT.ending}` };
+
+/**
+ * Forget a merge the caller's own `git merge` could not write, where `before` is the `openMerge` it read first; `forgot`
+ * says whether there was one. One somebody else left open stays, and so does one whose content is staged, as after a
+ * commit hook that refused. `git merge --quit` works while the index is held; `--abort` there loses the edits
+ * `--autostash` put aside. Those go back into the tree, or stay in the stash, and then `aside` is the sentence that says where.
  */
 function forgetUnwritten(tree, before) {
   const { merge, aside } = openMerge(tree);
-  if (before.merge || (merge && !holdsNothing(tree))) return '';
+  if (merge && (merge === before.merge || mergeState(tree, true) !== 'empty')) return { forgot: false, aside: '' };
   const own = aside === before.aside ? null : aside;
+  const back = own && lib.git(tree, ['stash', 'apply', '--quiet', own], { tolerate: true }) !== null;
   // Once they are back git may forget them; what it still knows of when it quits it keeps as a stash entry.
-  if (own && lib.git(tree, ['stash', 'apply', '--quiet', own], { tolerate: true }) !== null) {
-    lib.git(tree, ['update-ref', '-d', 'MERGE_AUTOSTASH'], { tolerate: true });
-  }
+  if (back) lib.git(tree, ['update-ref', '-d', 'MERGE_AUTOSTASH'], { tolerate: true });
   if (merge || own) lib.git(tree, ['merge', '--quit'], { tolerate: true });
-  // A fast forward git could not write stashes them itself. Every worktree shares the stash: this merge's own entry is new, an autostash, and made on this HEAD.
-  const stash = commitAt(tree, 'refs/stash');
-  if (!stash || stash === before.stash) return '';
-  const [parents, subject] = lib.git(tree, ['log', '-1', '--format=%P%n%s', stash]).split('\n');
-  if (!subject.endsWith(': autostash') || parents.split(' ')[0] !== commitAt(tree, 'HEAD')) return '';
-  return `The uncommitted edits git put aside for it are in the stash: git -C ${tree} stash apply ${stash} brings them back`;
+  // A fast forward git could not write stashes them itself, and so does another session's commit they conflict with.
+  // Every worktree shares the stash: this merge's own entry is new, an autostash, and made on the HEAD the merge met.
+  const entry = commitAt(tree, 'refs/stash');
+  const stashed = entry && entry !== before.stash && commitAt(tree, `${entry}^1`) === before.head &&
+    lib.git(tree, ['log', '-1', '--format=%s', entry]).endsWith(': autostash');
+  const kept = own ? !back && own : stashed && entry;
+  return {
+    forgot: Boolean(merge),
+    aside: kept ? `The uncommitted edits git put aside for it are in the stash: git -C ${shellPath(tree)} stash apply ${kept} brings them back` : '',
+  };
 }
 
 /** Who holds the index of `tree` now and what to do about it, or nothing. */
@@ -135,14 +172,16 @@ function mergeAside(tree, args) {
   try {
     lib.git(tree, ['merge', '--autostash', ...args]);
   } catch (error) {
-    const aside = forgetUnwritten(tree, before);
-    const open = openMerge(tree).merge;
-    if (open && !holdsNothing(tree)) throw error;
-    throw new RunError(`${error.message}. ${open ? OPEN_ALREADY : `Nothing was merged there: ${heldIndex(tree) || 'put that right'}`}, ` +
+    const { aside } = forgetUnwritten(tree, before);
+    const state = mergeState(tree);
+    if (state === 'open') throw error;
+    // A fast forward that could not move the branch has written its files all the same.
+    const nothing = holdsNothing(tree, args[args.length - 1], true) ? '. Nothing was merged there' : '';
+    throw new RunError(`${error.message.replace(/\.$/, '')}${state ? `. ${MET[state]}` : `${nothing}: ${heldIndex(tree) || 'put that right'}`}, ` +
       `then run ship again${aside ? `. ${aside}` : ''}`, error.code);
   }
 }
 
 module.exports = {
-  HOLDS_NOTHING, OPEN_ALREADY, dirtyFiles, foldBlockers, forgetUnwritten, heldIndex, holdsNothing, mergeAside, openMerge, reads, refuseDirt, scopeOf,
+  MET, WAY_OUT, dirtyFiles, foldBlockers, forgetUnwritten, heldIndex, mergeAside, mergeState, openMerge, reads, refuseDirt, scopeOf,
 };
