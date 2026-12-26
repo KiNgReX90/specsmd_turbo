@@ -10,7 +10,8 @@ const test = require('node:test');
 
 const { count } = require('./run-test-bodies.cjs');
 const { readTests } = require('./run-test-calls.cjs');
-const { JS, committed, lines, told } = require('./run-test-changes-fixture.cjs');
+const { JS, committed, git, lines, told } = require('./run-test-changes-fixture.cjs');
+const { onlyNewRows } = require('./run-test-new-rows.cjs');
 const { tableRows } = require('./run-test-rows.cjs');
 
 const at = (...numbers) => numbers.map((line) => `${JS}:${line}`);
@@ -96,6 +97,8 @@ const SOUND = [
   ['a table that gets a skip by its place, for a new row', ROWS(NAMED_ROW, "['pays', pays]", "['ships', ships]"), ROWS(PLACED_SKIP, "['pays', pays]", "['ships', ships, undefined]", "['sells', sells, noTill]"), [6]],
   ['a table that gets a skip by its name, for a new row', ROWS('{ name, run }', "{ name: 'pays', run: pays }", "{ name: 'ships', run: ships }"), ROWS(KEYED_SKIP, "{ name: 'pays', run: pays }", "{ name: 'ships', run: ships, skip: false }", "{ name: 'sells', run: sells, skip: noTill }"), [6]],
   ['a table of data that gets a skip, for a new row', DATA('{ name, input }', "{ name: 'pays', input: 1 }"), DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'sells', input: 2, skip: noTill }"), [6]],
+  ['the same in a loop that waits for its rows', DATA('{ name, input }', "{ name: 'pays', input: 1 }").map((row) => row.replace('for (', 'for await (')),
+    DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'sells', input: 2, skip: noTill }").map((row) => row.replace('for (', 'for await (')), [6]],
   ['a list in its loop that gets a skip, for a new row', ["for (const { name, run } of [{ name: 'pays', run: pays }]) test(name, run);"], ["for (const { name, run, skip } of [{ name: 'pays', run: pays }, { name: 'sells', run: sells, skip: noTill }]) test(name, { skip }, run);"], [1]],
   ['a table read by the name of its row that gets a skip, for a new row', ['for (const one of [', "  { name: 'pays', input: 1 },", ']) test(one.name, () => pay(one.input));'], ['for (const one of [', "  { name: 'pays', input: 1 },", "  { name: 'sells', input: 2, skip: noTill },", ']) test(one.name, { skip: one.skip }, () => pay(one.input));'], [4]],
   ['a table of subtests that gets a skip, for a new row', IN('for (const [name, run] of [', "  ['pays', pays],", ']) await t.test(name, run);'),
@@ -103,6 +106,8 @@ const SOUND = [
   ['a table by a name that stands in others, for a new row', NAMED(DATA('{ name, input }', "{ name: 'pays', input: 1 }")), NAMED(DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'sells', input: 2, skip: noTill }")), [6]],
   ['a new test by a name that is declared without a value above a skip', ['let checks: Check', 'later = test.skip'], ['let checks: Check', 'later = test.skip', "checks('pays', pays);"], []],
   ['a new test on a const that skipIf made', PAYS, ['const tillTest = test.skipIf(noTill);', ...PAYS, "tillTest('sells there', () => { sell(1); });"], [6]],
+  ['a new test on such a const beside names that are like it', PAYS, ['const $till = test.skipIf(noTill);', ...PAYS, "$till('sells', sells);", 'use(shop.$till, $tills, a$till);'], [6]],
+  ['new tests on such a const, over a table, side by side and by a type', PAYS, ['const tillTest = test.skipIf(noTill); // needs a till', ...PAYS, "tillTest.each([1, 2])('sells %s', sells);", "tillTest.concurrent('ships', ships);", "tillTest<Till>('returns', returns);"], [6, 7, 8]],
 ];
 for (const [what, base, now, guards] of SOUND) {
   test(`stops nothing: ${what}`, () => {
@@ -149,6 +154,18 @@ const MUTED = [
   ['a skip behind such a const', ['const cardTest = test.concurrent;', "cardTest('pays', pays);"], ['const cardTest = test.concurrent;', "cardTest.skipIf(noTill)('pays by card', pays);"], [2]],
   ['a const made by skipIf', LIVE(), ['const tillTest = test.skipIf(noTill);', ...LIVE('tillTest')], [2]],
   ['a const made by runIf', LIVE(), ['const tillTest = test.runIf(till);', ...LIVE('tillTest')], [2]],
+  ['a const by skipIf in each of two groups, one new', ["describe('desk', () => {", '  const live = test.skipIf(noTill);', "  live('sells', () => { sell(1); });", '});', "describe('phone', () => {", '  const live = test;', "  live('pays', () => { pay(1); });", '});'],
+    ["describe('desk', () => {", '  const live = test.skipIf(noTill);', "  live('sells', () => { sell(1); });", '});', "describe('phone', () => {", '  const live = test.skipIf(noTill);', "  live('pays', () => { pay(1); });", '});'], [6]],
+  ['a const by skipIf that goes into a list of runners', ["for (const [on, name] of [[test, 'node'], [test, 'bun']]) on(`pays on ${name}`, () => { pay(name); });"],
+    ['const bunTest = test.skipIf(noBun);', "for (const [on, name] of [[test, 'node'], [bunTest, 'bun']]) on(`pays on ${name}`, () => { pay(name); });", "bunTest('sells', sells);"], [1]],
+  ['a const by skipIf that is an argument', ['shared(test);', ...body('function shared(on) { on(\'pays\', ()', 'pay(1);').map((row) => row.replace('});', '}); }'))],
+    ['const tillTest = test.skipIf(noTill);', 'shared(tillTest);', ...body('function shared(on) { on(\'pays\', ()', 'pay(1);').map((row) => row.replace('});', '}); }')), "tillTest('sells', sells);"], [1]],
+  ['a const by skipIf beside one that the file hands out', LIVE(), ['const tillTest = test.skipIf(noTill); const deskTest = test.skipIf(noDesk);', ...LIVE(), "tillTest('sells', sells);", 'module.exports = { deskTest };'], [1]],
+  ['a const by skipIf that gets a second name', LIVE(), ['const tillTest = test.skipIf(noTill);', 'const paid = full ? tillTest : test;', ...LIVE('paid'), "tillTest('sells', sells);"], [1]],
+  ['a const by skipIf that the file hands out behind its last line', LIVE(), ['const tillTest = test.skipIf(noTill);', ...LIVE(), "tillTest('sells', sells);", 'export { tillTest };'], [1]],
+  ['a const by skipIf that makes another one', ['const deskTest = test.skipIf(noDesk);', ...LIVE('deskTest')], ['const tillTest = test.skipIf(noTill);', 'const deskTest = tillTest.skipIf(noDesk);', ...LIVE('deskTest'), "tillTest('sells', sells);"], [1]],
+  ['a const by skipIf whose table gets a name', ['const paid = test.each([1]);', ...LIVE('paid')], ['const tillTest = test.skipIf(noTill);', 'const paid = tillTest.each([1]);', ...LIVE('paid'), "tillTest('sells', sells);"], [1, 2]],
+  ['a const by skipIf that a function gives', ['const on = () => test;', ...LIVE('on()')], ['const tillTest = test.skipIf(noTill);', 'const on = () => tillTest;', ...LIVE('on()'), "tillTest('sells', sells);"], [1]],
   ['a const the base had that gets a skip by skipIf, its test another body', ['const tillTest = test;', ...LIVE('tillTest')], ['const tillTest = test.skipIf(noTill);', ...LIVE('tillTest', 2)], [1]],
   ['a const the base had that holds a skip now, its test another body', ['const tillTest = test;', ...LIVE('tillTest')], ['const tillTest = test.skip;', ...LIVE('tillTest', 2)], [1]],
   ['a const the base had that may hold one now, its test another body', ['const tillTest = test;', ...LIVE('tillTest')], ['const tillTest = till ? test : test.skip;', ...LIVE('tillTest', 2)], [1]],
@@ -181,7 +198,30 @@ const MUTED = [
   ['a row by a name that takes a test of the base in', ["const ships = { name: 'ships', input: 2, skip: true };", 'test(ships.name, () => pay(ships.input));', "for (const { name, input } of [{ name: 'pays', input: 1 }]) test(name, () => pay(input));"],
     ["const ships = { name: 'ships', input: 2, skip: true };", "for (const { name, input, skip } of [{ name: 'pays', input: 1 }, ships]) test(name, { skip }, () => pay(input));"], [2]],
   ['a new table with a skip in a file the base held', LIVE(), [...LIVE(), ...ROWS(KEYED_SKIP, "{ name: 'ships', run: ships }", "{ name: 'sells', run: sells, skip: noTill }")], [8]],
-  ['a live test that goes into a table, with a skip by its place', [...ROWS(NAMED_ROW, "['pays', pays]"), "test('sells', sells);"], ROWS(PLACED_SKIP, "['pays', pays]", "['sells', sells, noTill]"), [3]],
+  ['a live test that goes into a table, with a skip by its place', [...ROWS(NAMED_ROW, "['pays', pays]"), "test('sells', sells);"], ROWS(PLACED_SKIP, "['pays', pays]", "['sells', sells, noTill]"), [3, 5]],
+  ['a live test that becomes a row of data, with a skip by its name', [...DATA('{ name, input }', "{ name: 'pays', input: 1 }"), "test('sells', () => { pay(2); });"], DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'sells', input: 2, skip: true }"), [6]],
+  ['a live test that becomes such a row beside a new live one', [...DATA('{ name, input }', "{ name: 'pays', input: 1 }"), "test('sells', () => { pay(2); });"], [...DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'sells', input: 2, skip: true }"), "test('ships', () => { pay(3); });"], [6]],
+  ['a live test on the line of a loop that becomes a row of it', ["test('ships', () => { pay(2); }); for (const { name, input } of [{ name: 'pays', input: 1 }]) test(name, () => pay(input));"],
+    ["for (const { name, input, skip } of [{ name: 'pays', input: 1 }, { name: 'ships', input: 2, skip: true }]) test(name, { skip }, () => pay(input));"], [1]],
+  ['a live test on the line of a list that becomes a row of it', ["test('ships', () => { pay(2); }); const cases = [{ name: 'pays', input: 1 }];", 'for (const { name, input } of cases) test(name, () => pay(input));'],
+    ["const cases = [{ name: 'pays', input: 1 }, { name: 'ships', input: 2, skip: true }];", 'for (const { name, input, skip } of cases) test(name, { skip }, () => pay(input));'], [2]],
+  ['a live test that becomes a row of the second of two tables', [...DATA('{ name, input }', "{ name: 'pays', input: 1 }"), "test('ships', () => { pay(9); });", "for (const { name, input } of [{ name: 'sells', input: 2 }]) test(name, () => sell(input));"],
+    [...DATA('{ name, input }', "{ name: 'pays', input: 1 }"), "for (const { name, input, skip } of [{ name: 'sells', input: 2 }, { name: 'ships', input: 9, skip: true }]) test(name, { skip }, () => sell(input));"], [9]],
+  ['a live test behind a loop on its line that becomes a row of it', ["for (const { name, input } of [{ name: 'pays', input: 1 }]) test(name, () => pay(input)); test('ships', () => { pay(2); });"],
+    ["for (const { name, input, skip } of [{ name: 'pays', input: 1 }, { name: 'ships', input: 2, skip: true }]) test(name, { skip }, () => pay(input));"], [1]],
+  ['a step of the test of a loop that becomes a row of it', ["for (const { name, input } of [{ name: 'pays', input: 1 }]) test(name, async (t) => {", '  pay(input);', "  await t.test('ships', () => { pay(2); });", '});'],
+    ["for (const { name, input, skip } of [{ name: 'pays', input: 1 }, { name: 'ships', input: 2, skip: true }]) test(name, { skip }, async (t) => {", '  pay(input);', '});'], [1]],
+  ['the second test of a loop that becomes a row of it', ["for (const { name, input } of [{ name: 'pays', input: 1 }]) {", '  test(name, () => pay(input));', '  test(`${name} by card`, () => pay(input, card));', '}'],
+    ["for (const { name, input, skip } of [{ name: 'pays', input: 1 }, { name: 'pays by card', input: 2, skip: true }]) {", '  test(name, { skip }, () => pay(input));', '}'], [2]],
+  ['a row of another loop that becomes one of it', ["for (const { name, input } of [{ name: 'pays', input: 1 }]) test(name, () => pay(input));", "for (const { name, input } of [{ name: 'ships', input: 2 }]) test(name, () => ship(input));"],
+    ["for (const { name, input, skip } of [{ name: 'pays', input: 1 }, { name: 'ships by card', input: 2, skip: true }]) test(name, { skip }, () => pay(input));", "for (const { name, input } of [{ name: 'returns', input: 3 }]) test(name, () => ship(input));"], [1]],
+  ['a loop over the same rows that goes', [...DATA('{ name, input }', "{ name: 'pays', input: 1 }"), "for (const { name, input } of [{ name: 'pays', input: 1 }]) test(`${name} by card`, () => ship(input));"],
+    DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'pays by card', input: 2, skip: true }"), [6]],
+  ['a title of a list of titles that becomes a row', [...DATA('{ name, input }', "{ name: 'pays', input: 1 }"), 'for (const name of [', "  'returns',", "  'sells',", ']) test(name, () => ship(name));'],
+    [...DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'sells', input: 2, skip: true }"), 'for (const name of [', "  'returns',", ']) test(name, () => ship(name));'], [6]],
+  ['a row another table of the file held, spelled another way', [...DATA('{ name, input }', "{ name: 'pays', input: 1 }"), ...DATA('{ name, input }', "{ name: 'ships', input: 2 }").map((row) => row.replace('cases', 'more'))], DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'ships by card', input: 2, skip: true }"), [6]],
+  ['a row that goes from one table to another that keeps its own', [...DATA('{ name, input }', "{ name: 'pays', input: 1 }"), ...DATA('{ name, input }', "{ name: 'ships', input: 2 }", "{ name: 'sells', input: 3 }").map((row) => row.replace('cases', 'more'))],
+    [...DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", "{ name: 'ships by card', input: 2, skip: true }"), ...DATA('{ name, input }', "{ name: 'sells', input: 3 }").map((row) => row.replace('cases', 'more'))], [6]],
   ['a guarded row by its place that never runs now', ROWS(PLACED_SKIP, "['pays', pays]", "['sells', sells, noTill]"), ROWS(PLACED_SKIP, "['pays', pays]", "['sells', sells, true]"), [3]],
   ['a table that gets a todo by its place', ["for (const [name, input] of [['pays', 1]]) test(name, () => pay(input));"], ["for (const [name, input, later] of [['pays', 1], ['sells', 2, true]]) test(name, { todo: later }, () => pay(input));"], [1]],
   ['a table for a new row on the line of a test of the base that gets a skip', ["test('ships', ships); for (const [name, input] of [['pays', 1]]) test(name, () => pay(input));"], ["test('ships', { skip: noTill }, sells); for (const [name, input, skip] of [['pays', 1], ['returns', 2, noTill]]) test(name, { skip }, () => pay(input));"], [1]],
@@ -195,6 +235,30 @@ for (const [what, base, now, off] of MUTED) {
     assert.deepEqual(told({ [JS]: lines(...base) }, { [JS]: lines(...now) }).off, at(...off));
   });
 }
+
+test('a const that skipIf made is switched off on its own line where a test that ran is gone, by its title and its steps', () => {
+  const [T, SHIPS, NEW] = ['const tillTest = test.skipIf(noTill);', "test('ships', () => { ships(2); });", "tillTest('ships by card', () => { settle(); ships(2); });"];
+  const [far, loop] = ['web/till.test.js', "for (const name of names) test(name, () => { ships(name); });"];
+  const off = (base, now, ...more) => told(base, now, ...more).off;
+  const of = (...rows) => ({ [JS]: lines(...rows) });
+  assert.deepEqual(off(of(SHIPS, ...PAYS), of(T, NEW, ...PAYS)), [`${JS}:1`]);
+  assert.deepEqual(off({ ...of(...PAYS), [far]: lines(SHIPS) }, of(T, NEW, ...PAYS)), [`${JS}:1`], 'in another file, which goes');
+  assert.deepEqual(off(of(loop, ...PAYS), of(T, NEW, ...PAYS)), [`${JS}:1`], 'one without a literal title');
+  assert.deepEqual(off(of(loop, ...PAYS), of(T, loop.replace('test(', 'tillTest(').replace('{ ', '{ settle(); '), ...PAYS)), [`${JS}:1`, `${JS}:2`], 'under the name it had');
+  assert.deepEqual(off(of(SHIPS, ...PAYS), of(T, SHIPS.replace('{ ', '{ settle(); '), NEW, ...PAYS)), [], 'it runs on with another step');
+  assert.deepEqual(off(of(loop, ...PAYS), of(T, loop.replace('{ ', '{ settle(); '), NEW, ...PAYS)), [], 'so does one without a literal title');
+  assert.deepEqual(off(of(SHIPS, ...PAYS), of(T, SHIPS.replace('ships\'', 'sells\''), NEW, ...PAYS)), [], 'under a new title');
+  assert.deepEqual(off(of(SHIPS, ...PAYS), { ...of(T, NEW, ...PAYS), [far]: lines(SHIPS) }), [], 'in another file');
+  const [held, tip] = [[SHIPS, ...PAYS], PAYS].map((rows) => committed(of(...rows)));
+  assert.deepEqual(off(held, of(T, NEW, ...PAYS), [{ held, tip }]), [], 'a fold took it out');
+  assert.deepEqual(off(tip, of(T, NEW, ...PAYS), [{ held: tip, tip: held }]), [`${JS}:1`], 'a fold brought it in');
+  const [one, two] = [[loop, ...PAYS], PAYS].map((rows) => committed(of(...rows)));
+  assert.deepEqual(off(one, of(T, NEW, ...PAYS), [{ held: one, tip: two }]), [], 'a fold took out one without a literal title');
+  assert.deepEqual(off(two, of(T, NEW, ...PAYS), [{ held: two, tip: one }]), [`${JS}:1`], 'a fold brought one in');
+  const [mended, later] = [loop.replace('{ ', '{ settle(); '), committed(of(loop, ...PAYS, 'later();'))];
+  assert.deepEqual(off(one, of(T, mended, NEW, ...PAYS, 'later();'), [{ held: one, tip: later }]), [], 'a fold left it as it was');
+  assert.deepEqual(off(of(loop, ...PAYS), of(T, loop.replaceAll('name', 'title').replace('ships', 'sells'), NEW, ...PAYS)), [`${JS}:1`], 'beside a new one by other words');
+});
 
 test('a const that holds a test which always runs mutes nothing', () => {
   for (const given of ['test', 'true ? test : test.skip', 'false ? test.skip : test', 'test.skipIf(false)', 'test.runIf(true)', 'test.concurrent']) {
@@ -252,9 +316,92 @@ test('a const or a row that a fold brought in is the base\'s, and so is one the 
   const ranges = [{ held: from, tip: committed({ [JS]: lines(...brought) }) }];
   const skips = (skip, ...more) => DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", `{ name: 'ships', input: 2${skip} }`, ...more);
   assert.deepEqual(told(from, { [JS]: lines(...skips(', skip: noTill'), 'const tillTest = test;', ...LIVE('tillTest')) }, ranges).off, at(6));
-  assert.deepEqual(told(from, { [JS]: lines(...skips('', "{ name: 'sells', input: 3, skip: noTill }"), 'const tillTest = test.skipIf(noTill);', ...LIVE('tillTest', 2)) }, ranges), { off: at(11), reworded: [], guards: at(7) });
+  assert.deepEqual(told(from, { [JS]: lines(...skips('', "{ name: 'sells', input: 3, skip: noTill }"), 'const tillTest = test.skipIf(noTill);', ...LIVE('tillTest', 2)) }, ranges).off, at(7, 11));
+  // Nothing went but the loop's own lines, so the new row alone has the skip.
+  assert.deepEqual(told(from, { [JS]: lines(...skips('', "{ name: 'sells', input: 3, skip: noTill }"), 'const tillTest = test;', ...LIVE('tillTest')) }, ranges), { off: [], reworded: [], guards: at(7) });
   const [moved, far] = ['web/till/cart.test.js', Array.from({ length: 20 }, (_, n) => `const price${n} = ${n};`)];
   assert.deepEqual(told({ [JS]: lines('const tillTest = test;', ...LIVE('tillTest'), ...far) }, { [moved]: lines('const tillTest = test.skipIf(noTill);', ...LIVE('tillTest', 2), ...far) }).off, [`${moved}:1`]);
+});
+
+const [FAR, TABLE] = ['web/till.test.js', (...rows) => DATA('{ name, input }', ...rows)];
+const SKIPPED = (...rows) => DATA('{ name, input, skip }', "{ name: 'pays', input: 1 }", ...rows, "{ name: 'sells', input: 3, skip: true }");
+const GUARD = { off: [], reworded: [], guards: at(6) };
+
+test('a test or a row of another file that goes, and comes back as a skipped row, is switched off', () => {
+  const base = { [JS]: lines(...TABLE("{ name: 'pays', input: 1 }")), [FAR]: lines(...TABLE("{ name: 'ships', input: 2 }", "{ name: 'sells', input: 3 }")) };
+  assert.deepEqual(told(base, { [JS]: lines(...SKIPPED()), [FAR]: lines(...TABLE("{ name: 'ships', input: 2 }")) }).off, at(6));
+  assert.deepEqual(told(base, { [JS]: lines(...SKIPPED()) }).off, at(6), 'its file is gone');
+  for (const far of [FAR, 'web/page.test.svelte']) {
+    const live = { [JS]: base[JS], [far]: lines('<script>', "test('sells', () => { pay(3); });", '</script>') };
+    assert.deepEqual(told(live, { [JS]: lines(...SKIPPED()), [far]: lines('<script>', '</script>') }).off, at(6), far);
+  }
+  assert.deepEqual(told({ [JS]: base[JS] }, { [JS]: lines(...SKIPPED()), [FAR]: base[FAR] }), GUARD, 'a file the item adds took nothing');
+  assert.deepEqual(told(base, { [JS]: lines(...SKIPPED()), [FAR]: base[FAR].concat("test('returns', returns);\n") }), GUARD, 'nor does a test more in it');
+});
+
+test('two tables that each get a skip for a new row are guards, in one file and in two', () => {
+  const ships = ["for (const { name, input } of [{ name: 'ships', input: 2 }]) test(name, () => ship(input));"];
+  const more = ["for (const { name, input, skip } of [{ name: 'ships', input: 2 }, { name: 'returns', input: 4, skip: noTill }]) test(name, { skip }, () => ship(input));"];
+  const pays = TABLE("{ name: 'pays', input: 1 }");
+  assert.deepEqual(told({ [JS]: lines(...pays, ...ships) }, { [JS]: lines(...SKIPPED(), ...more) }), { off: [], reworded: [], guards: at(6, 10) });
+  assert.deepEqual(told({ [JS]: lines(...pays), [FAR]: lines(...ships) }, { [JS]: lines(...SKIPPED()), [FAR]: lines(...more) }), { off: [], reworded: [], guards: [...at(6), `${FAR}:1`] });
+  // The one that loses a row has another under its skip, and so may the one that loses none.
+  const two = ["for (const { name, input } of [{ name: 'ships', input: 2 }, { name: 'sells by card', input: 3 }]) test(name, () => ship(input));"];
+  assert.deepEqual(told({ [JS]: lines(...pays), [FAR]: lines(...two) }, { [JS]: lines(...SKIPPED()), [FAR]: lines(...more) }).off, [...at(6), `${FAR}:1`]);
+  // Two tables of the same rows, a list that holds none before them, and a live test between them that stays.
+  const same = (read, row, options) => [`for (const ${read} of [{ name: 'pays', input: 1 }${row}]) test(\`\${name} by card\`, ${options}() => ship(input));`];
+  const [old, now] = [same('{ name, input }', '', ''), same('{ name, input, skip }', ", { name: 'returns', input: 4, skip: noTill }", '{ skip }, ')];
+  const between = ["test('opens', opens);"];
+  git(['config', 'diff.interHunkContext', '9']);
+  try {
+    assert.deepEqual(told({ [JS]: lines('const none = [];', ...pays, ...between, ...old) }, { [JS]: lines('const none = [];', ...SKIPPED(), ...between, ...now) }), { off: [], reworded: [], guards: at(7, 12) });
+  } finally {
+    git(['config', '--unset', 'diff.interHunkContext']);
+  }
+});
+
+test('a table whose list stands on the line of its const, and a file beside it that holds no tests, are no other change', () => {
+  const list = (rows, read, options) => lines(`const cases = [{ name: 'pays', input: 1 }${rows}];`, `for (const ${read} of cases) test(name, ${options}() => pay(input));`);
+  const [base, now] = [list('', '{ name, input }', ''), list(", { name: 'sells', input: 3, skip: noTill }", '{ name, input, skip }', '{ skip }, ')];
+  assert.deepEqual(told({ [JS]: base, 'src/till.rs': 'fn pay() {}\n' }, { [JS]: now, 'src/till.rs': 'fn sell() {}\n' }), { off: [], reworded: [], guards: at(2) });
+});
+
+test('git is asked only what changed in a file that changed', () => {
+  const states = { from: 'one', '': 'one', held: 'two', tip: 'one' };
+  const went = onlyNewRows({ git: () => assert.fail('git was asked'), at: () => assert.fail('a file was read'), blob: (state) => states[state], textOf: () => assert.fail('a file was read'),
+    from: 'from', ranges: [{ held: 'held', tip: 'tip' }], sources: new Map(), paths: [JS] });
+  assert.equal(went(), true);
+});
+
+test('a table that gets a skip for a new row stays a guard where a comment beside it goes, and where its file moves', () => {
+  const far = Array.from({ length: 20 }, (_, n) => `const price${n} = ${n};`);
+  const pays = TABLE("{ name: 'pays', input: 1 }");
+  assert.deepEqual(told({ [JS]: lines('// Each case pays.', '', ...pays) }, { [JS]: lines(...SKIPPED()) }), GUARD);
+  assert.deepEqual(told({ [JS]: lines(...pays, ...far) }, { 'web/pays.test.js': lines(...SKIPPED(), ...far) }).guards, ['web/pays.test.js:6']);
+  assert.deepEqual(told({ [JS]: lines(...pays, ...far, "test('sells', () => { pay(3); });") }, { 'web/pays.test.js': lines(...SKIPPED(), ...far) }).off, ['web/pays.test.js:6']);
+});
+
+test('what a fold took out is not the item\'s, and what the item took out before one is', () => {
+  const [pays, sells] = [TABLE("{ name: 'pays', input: 1 }"), "test('sells', () => { pay(3); });"];
+  const states = (...held) => held.map((rows) => committed({ [JS]: lines(...rows) }));
+  const [both, one, other] = states([...pays, sells], pays, [...pays, 'later();']);
+  assert.deepEqual(told(both, { [JS]: lines(...SKIPPED()) }, [{ held: both, tip: one }]), GUARD, 'the base took it out');
+  assert.deepEqual(told(both, { [JS]: lines(...SKIPPED(), 'later();') }, [{ held: one, tip: other }]).off, at(6), 'the base never had it');
+  const [twice, once] = states([...pays, sells, 'ok(1);', sells], [...pays, sells, 'ok(1);']);
+  assert.deepEqual(told(twice, { [JS]: lines(...SKIPPED(), 'ok(1);') }, [{ held: twice, tip: once }]).off, at(6), 'the base took out one of two');
+  assert.deepEqual(told(twice, { [JS]: lines(...SKIPPED()) }, [{ held: twice, tip: one }]), GUARD, 'the base took out both');
+  assert.deepEqual(told(both, { [JS]: lines(...SKIPPED(), 'later();') }, [{ held: both, tip: one }, { held: one, tip: other }]), GUARD, 'the first of two folds took it out');
+  const brought = states([...pays, 'later();'], [...pays, sells, 'later();']);
+  assert.deepEqual(told(one, { [JS]: lines(...SKIPPED(), 'later();') }, [{ held: both, tip: one }, { held: brought[0], tip: brought[1] }]).off, at(6), 'a later fold brought it in, and an earlier one took one like it out');
+  assert.deepEqual(told(one, { [JS]: lines(...SKIPPED(), 'later();') }, [{ held: both, tip: brought[1] }]), GUARD, 'the base has it still, and a sibling took it out');
+  // A row the base took out runs no more, and one that the item brings under a skip may be that one.
+  const [ships, more] = [TABLE("{ name: 'pays', input: 1 }", "{ name: 'ships', input: 2 }"), TABLE("{ name: 'sells', input: 3 }").map((row) => row.replace('cases', 'more'))];
+  const [two, beside] = states(ships, [...pays, ...more]);
+  assert.deepEqual(told(two, { [JS]: lines(...SKIPPED()) }, [{ held: two, tip: one }]).off, at(6), 'a row of the table');
+  assert.deepEqual(told(beside, { [JS]: lines(...SKIPPED()) }, [{ held: beside, tip: one }]).off, at(6), 'a row of another one');
+  const far = (rows, there) => committed({ [JS]: lines(...pays), ...(there && { [FAR]: lines(...rows) }) });
+  const [none, held] = [far([], false), far([sells], true)];
+  assert.deepEqual(told(none, { [JS]: lines(...SKIPPED()), [FAR]: lines('ok(1);') }, [{ held: none, tip: held }]).off, at(6), 'a fold brought its file in');
 });
 
 test('a table in a new file may skip a row, which is a guard', () => {

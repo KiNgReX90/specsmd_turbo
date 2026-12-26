@@ -12,6 +12,8 @@ const NAMED = /^[xf]?(?:it|test|describe|context|suite|specify)$/;
 const WORDS = /^\s*(['"`])\s*\1\s*$/;
 const PLAIN = /^\s*(?:(['"`])\s*\1|-?\d[\w.]*|true|false|null|undefined)?\s*$/;
 const FUNCTION = /=>|\bfunction\b/;
+/** The const a list is given to, up to that list. */
+const CONST_LIST = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]*)?=\s*$/;
 /** A test by its own name, as against a group of them. */
 const SINGLE = /^[xf]?(?:it|test|specify)$/;
 const HOOK = /^(?:before|after)(?:Each|All)?$/;
@@ -75,7 +77,7 @@ function calleeOf({ text, open: opens }, end) {
 
 /**
  * The calls of a file that run a test or a group, `tests`, by where their bracket opens, each with whether it does so by
- * the `own` name of one and over a `table`, and `steps`, the stretches that hold the steps of one test or of a hook, in order and apart.
+ * the `own` name of one, over a `table` and as a `group` of them, and `steps`, the stretches that hold the steps of one test or of a hook, in order and apart.
  *
  * A call by a name of the host's own runs one when it stands by itself outside any test, a title, a function or a skip in it.
  * Among steps only a test's own name does: what a step is handed is no test, whatever it is called.
@@ -97,12 +99,12 @@ function testsIn(read) {
     if (!one && !(names.length > 0 && GIVES.test(last))) {
       if (word !== undefined) {
         const table = callee.includes('each') || callee.includes('for');
-        if (parts.length > 1 || parts.some(whole)) tests.set(open, { own: true, table });
+        if (parts.length > 1 || parts.some(whole)) tests.set(open, { own: true, table, group: !SINGLE.test(word) });
         one = SINGLE.test(word);
       } else if (!among && parts.length > 1 && (WORDS.test(text.slice(...parts[0])) || parts.slice(1).some((part) => whole(part) || SKIPPING.test(text.slice(...part)))) && !callee.some((name) => MOCK.test(name))
         && !VALUE.test(text.slice(Math.max(0, start - 120), start))) {
-        tests.set(open, { own: false, table: false });
         one = before(starts, start) === before(starts, to);
+        tests.set(open, { own: false, table: false, group: !one });
       }
     }
     if (one && !among) steps.push([open, to]);
@@ -154,16 +156,41 @@ function rowParts(read, open) {
   });
 }
 
+/** The last character of `text` before `at` that says something. */
+const lastSaid = (text, at) => at - /\s*(?:\bawait\s*)?$/.exec(text.slice(Math.max(0, at - 80), Math.max(0, at)))[0].length - 1;
+
+/** Where the head of the loop opens in which the call of a test at `start` stands itself, behind that head or in its block, or undefined. */
+const loopOver = ({ text, open: opens, inside }, start) => opens.get(lastSaid(text, start)) ?? opens.get(lastSaid(text, inside[start]));
+
+/**
+ * What an item writes again that gives the list at `open` of a file a skip for a new row, as [from, to]: the list with the const
+ * it is given to, and for each test over it its loop up to the end of the line on which what the test runs begins.
+ */
+function loopsOf(read, open) {
+  const { text, close, calls, tests } = read;
+  const back = Math.max(0, open - 200);
+  const given = CONST_LIST.exec(text.slice(back, open));
+  const over = given && new RegExp(`\\bof\\s+${given[1].replaceAll('$', '\\$')}\\s*$`);
+  const loops = [];
+  for (const at of tests.keys()) {
+    const { start, end, parts } = calls.get(at);
+    const head = loopOver(read, start);
+    if (head === undefined || !(over ? over.test(text.slice(head, close.get(head))) : head < open && open < close.get(head))) continue;
+    const run = parts.find((part) => FUNCTION.test(text.slice(...part)));
+    const line = run ? text.indexOf('\n', run[0]) : -1;
+    loops.push([head - /(?:\bfor\s*(?:await\s*)?)?$/.exec(text.slice(Math.max(0, head - 80), head))[0].length, line < 0 ? end + 1 : Math.min(end + 1, line)]);
+  }
+  return { list: [given ? back + given.index : open, close.get(open) + 1], loops };
+}
+
 /**
  * The rows of the table a loop reads, where the call of a test at `start` stands in that loop itself and `value`, its skip, is
  * what the loop reads of a row, by its place or by the name `skip`: each with `at`, `skip`, where the row says so, or null for
  * nothing, undefined or false, and `parts`, all else it holds. Null where the file does not show all of that, or where no row runs.
  */
 function tableRows(read, start, value) {
-  const { text, open: opens, close, inside } = read;
-  /** The last character before `at` that says something. */
-  const last = (at) => at - /\s*(?:\bawait\s*)?$/.exec(text.slice(Math.max(0, at - 80), Math.max(0, at)))[0].length - 1;
-  const head = opens.get(last(start)) ?? opens.get(last(inside[start]));
+  const { text, close } = read;
+  const head = loopOver(read, start);
   if (head === undefined) return null;
   const end = close.get(head);
   const [lead, said = '', name] = /^\s*(?:const|let|var)\s+(\{[^{}]*\}|\[[^[\]]*\]|[\w$]+)\s+of\b\s*(?:([\w$]+)\s*$)?/.exec(text.slice(head + 1, end)) || [];
@@ -180,7 +207,7 @@ function tableRows(read, start, value) {
     list = given.index + given[0].length;
   }
   // What is called on the list may give other rows.
-  if (name ? /^\s*[.[(]/.test(text.slice(close.get(list) + 1, close.get(list) + 80)) : close.get(list) !== last(end)) return null;
+  if (name ? /^\s*[.[(]/.test(text.slice(close.get(list) + 1, close.get(list) + 80)) : close.get(list) !== lastSaid(text, end)) return null;
   const rows = [];
   for (const at of partsOf(read, list)) {
     if (close.get(at[0]) !== at[1] - 1) return null;
@@ -193,4 +220,4 @@ function tableRows(read, start, value) {
   return rows.some(({ skip }) => skip === null) ? rows : null;
 }
 
-module.exports = { FUNCTION, NAMED, PLAIN, WORDS, before, partsOf, rowParts, rowsRun, tableRows, testsIn };
+module.exports = { FUNCTION, NAMED, PLAIN, WORDS, before, loopsOf, partsOf, rowParts, rowsRun, tableRows, testsIn };

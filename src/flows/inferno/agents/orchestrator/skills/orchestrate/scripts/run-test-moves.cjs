@@ -94,6 +94,12 @@ function blobAt(git, rev, file) {
   }
 }
 
+/** What the file `now` changed in `was`, both as `<rev>:<path>`: per hunk `from` and `removed`, the first line it takes out and how many, `to` and `added`, those it puts there. */
+function hunksOf(git, was, now) {
+  return [...git(['diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-ext-diff', '--no-textconv', was, now]).matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)]
+    .map(([, ...said]) => said.map((many) => Number(many ?? 1))).map(([from, removed, to, added]) => ({ from, removed, to, added }));
+}
+
 /** Where each of the item's `files` that is a move's destination came from, by its path, read through `git`, the item's scratch index (run-item-proof.cjs). */
 function moveSources(git, from, files) {
   const fields = git([...MOVES, from, '--', ...files.map(literal)]).split('\0');
@@ -122,4 +128,4 @@ function movedSwitchOffs(git, from, sources, ranges) {
   };
 }
 
-module.exports = { blobAt, moveSources, movedSwitchOffs, switchOffCounts, uncarried };
+module.exports = { blobAt, hunksOf, moveSources, movedSwitchOffs, switchOffCounts, uncarried };
