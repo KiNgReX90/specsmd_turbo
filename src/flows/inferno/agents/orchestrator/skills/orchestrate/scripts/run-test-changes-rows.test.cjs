@@ -66,6 +66,11 @@ for (const [what, table] of Object.entries(TABLES)) {
   });
 }
 
+const ROWS = ["const rows = ['card', 'cash'];", 'for (const how of rows) test(`pays by ${how}`, () => { pay(how); });'];
+const SHOWS = (want) => ["test('shows the rows', () => {", `  const rows = ['${want}'];`, '  expect(list()).toEqual(rows);', '});'];
+const GROUP = (name, ...of) => [`describe('${name}', () => {`, `  const cases = [${of.map((how) => `'${how}'`).join(', ')}];`, `  for (const how of cases) test(\`${name} \${how}\`, () => { ${name}(how); });`, '});'];
+const CHECK = ['function check(name, input) {', '  test(name, () => { pay(input); });', '}'];
+
 /** What the item finds and leaves of the test file, and whether the const by skipIf on the first line of that is switched off. */
 const CONST = [
   ['a row that is a title in a template', ['for (const land of [\'en\', \'nl\']) test(`list ${land}`, () => { list(land); });'], [TILL, 'for (const land of [\'en\']) test(`list ${land}`, () => { list(land); });', "tillTest('lists nl', () => { list('nl'); });"], true],
@@ -99,10 +104,33 @@ const CONST = [
   ['a list no test runs', ["const prices = ['one', 'two'];", PLAIN], [TILL, "const prices = ['one'];", PLAIN, PHONE], false],
   ['a list in the steps of a test', ["test('plain', () => { for (const name of ['one', 'two']) plain(name); });"], [TILL, "test('plain', () => { for (const name of ['one']) plain(name); });", PHONE], false],
   ['a row that was skipped', ["for (const name of ['card', 'phone']) test.skip(name, () => { pay(name); });", PLAIN], [TILL, "for (const name of ['card']) test.skip(name, () => { pay(name); });", PLAIN, PHONE], false],
+  ...['{ name: string; input: number }[]', 'Array<{ name: string; input: { of: number; in: string } }>', '{\n  name: string;\n  input: number;\n}[]'].flatMap((type) => {
+    const list = (...rows) => [`const cases: ${type} = [`, ...rows.map((row) => `  ${row},`), '];', 'for (const { name, input } of cases) test(name, () => { pay(input); });'];
+    const handed = (...rows) => [`export ${list(...rows)[0]}`, ...rows, '];'];
+    return [
+      [`a row of a list by the type ${type}`, list(CARD, CALL), [TILL, ...list(CARD), PHONE], true],
+      [`rows that move to a list by the type ${type}`, TABLES['a loop by name'](CARD, CALL), [TILL, ...list(CARD, CALL), PHONE], false],
+      [`a row of a list that is handed on by the type ${type}`, handed(CARD, CALL), [TILL, ...handed(CARD), PHONE], true],
+    ];
+  }),
+  ['a list of the same name in the steps of another test', [...ROWS, ...SHOWS('one')], [TILL, ...ROWS, ...SHOWS('two'), PHONE], false],
+  ['a row of the list beside one of the same name in steps', [...ROWS, ...SHOWS('cash')], [TILL, ROWS[0].replace(", 'cash'", ''), ROWS[1], ...SHOWS('cash'), PHONE], true],
+  ['a row of the list of its own group', [...GROUP('pay', 'card', 'cash'), ...GROUP('ship', 'box', 'cash')], [TILL, ...GROUP('pay', 'card'), ...GROUP('ship', 'box', 'cash'), PHONE], true],
+  ['a row that is filled in from the group around it', ["describe('pays', () => {", '  const rows = [];', "  rows.push('card');", "  rows.push('cash');", `  ${ROWS[1]}`, '});'], [TILL, "describe('pays', () => {", '  const rows = [];', "  rows.push('card');", `  ${ROWS[1]}`, '});', PHONE], true],
+  ['keys that lose their quotes', [`for (const { name, input } of [${CARD}, ${CALL}].slice()) test(name, () => { pay(input); });`.replaceAll('name:', "'name':").replaceAll('input:', '"input":')], [TILL, `for (const { name, input } of [${CARD}, ${CALL}].slice()) test(name, () => { pay(input); });`, PHONE], false],
+  ['a call of a function that becomes a test', [...CHECK, "check('by card', 1);", "check('by cash', 2);"], [TILL, ...CHECK, "check('by cash', 2);", "test('by card', () => { pay(1); });", PHONE], false],
+  ['a function that becomes a table', [...CHECK, "check('by card', 1);", "check('by cash', 2);"], [TILL, "test.each([['by card', 1], ['by cash', 2]])('%s', (name, input) => { pay(input); });", PHONE], false],
+  ['one of the calls of a function', [...CHECK, "check('by card', 1);", "check('by cash', 2);"], [TILL, ...CHECK, "check('by cash', 2);", PHONE], true],
 ];
 for (const [what, base, now, off] of CONST) {
   test(`${what} beside a new const by skipIf: ${off ? 'switched off' : 'sound'}`, () => assert.deepEqual(told({ [JS]: lines(...base) }, { [JS]: lines(...now) }).off.filter((line) => line === `${JS}:1`), off ? [`${JS}:1`] : []));
 }
+
+test('one of two groups with a list of one name each moves to a file of its own', () => {
+  const [pay, ship] = [GROUP('pay', 'card', 'cash'), GROUP('ship', 'box', 'bag')];
+  assert.deepEqual(told({ [JS]: lines(...pay, ...ship) }, { [JS]: lines(TILL, ...pay, PHONE), [FAR]: lines(...ship) }).off, []);
+  assert.deepEqual(told({ [JS]: lines(...pay, ...ship) }, { [JS]: lines(TILL, ...pay, PHONE), [FAR]: lines(...GROUP('ship', 'box')) }).off, [`${JS}:1`]);
+});
 
 test('a row that a fold took out or brought in is read as the fold left it', () => {
   const loop = TABLES['a loop by name'];

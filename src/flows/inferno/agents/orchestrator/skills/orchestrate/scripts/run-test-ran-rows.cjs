@@ -30,10 +30,12 @@ const NAMES = /\bfunction\s+([\w$]+)\s*(?:<[^()]*>)?\s*$|\b(?:const|let|var)\s+(
 const TAKEN = /^(?:\{[^{}]*\}|\[[^[\]]*\]|[\w$]+)/;
 /** What a function takes first. */
 const TAKES = /^(?:async\b\s*)?(?:function\b[^(]*)?\(?\s*(\{[^{}]*\}|\[[^[\]]*\]|[\w$]+)/;
-const CONST = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]*)?=\s*/g;
+/** The type of a const, which may hold its fields: `{ name: string; input: number }[]`. */
+const TYPE = String.raw`(?::(?:\{(?:[^{}]|\{[^{}]*\})*\}|=>|[^=;\n{}])*)?`;
+const CONST = new RegExp(String.raw`\b(?:const|let|var)\s+([\w$]+)\s*${TYPE}=(?![=>])\s*`, 'g');
 const PUSHED = /(?<![\w$.])([\w$]+)\s*\.\s*push\s*\(/g;
 /** A list a file hands on: another one may run its tests over it. */
-const HANDED = /\bexport\s+(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]*)?=\s*(?=\[)/g;
+const HANDED = new RegExp(String.raw`\bexport\s+(?:const|let|var)\s+([\w$]+)\s*${TYPE}=\s*(?=\[)`, 'g');
 const QUOTED = /(['"`])\s*\1/g;
 
 const escaped = (name) => name.replaceAll('$', '\\$');
@@ -75,6 +77,15 @@ function valuesIn(read) {
   return read.values;
 }
 
+/** What the name `word` stands for at `from` of a file, as valuesIn gives it: all that is pushed to it, and of its consts the one of the nearest block around that place. */
+function valuesOver(read, word, from) {
+  const { close, inside } = read;
+  const block = ({ at }) => inside[at - 1] ?? -1;
+  const given = (valuesIn(read).get(word) || []).filter((one) => one.how === 'push' || !close.has(block(one)) || (block(one) < from && from < close.get(block(one))));
+  const near = Math.max(...given.filter(({ how }) => how === 'const').map(block));
+  return given.filter((one) => one.how === 'push' || block(one) === near);
+}
+
 /** Where the value ends that begins at `from` of a file: at the end of its statement. */
 function valueEnd({ text, close }, from) {
   let at = from;
@@ -102,7 +113,7 @@ function rowsOf(read, [from, to], names) {
     }
     if (word !== '' && (text[at - 1] !== '.' || text.slice(at - 3, at) === '...') && !names.has(word)) {
       names.add(word);
-      for (const { how, at: value } of valuesIn(read).get(word) || []) {
+      for (const { how, at: value } of valuesOver(read, word, from)) {
         if (how === 'const') found.push(...rowsOf(read, [value, valueEnd(read, value)], names));
         else found.push(...partsOf(read, value).flatMap((part) => (text.startsWith('...', part[0]) ? rowsOf(read, [part[0] + 3, part[1]], names) : [{ part, keyed: false }])));
       }
@@ -114,7 +125,7 @@ function rowsOf(read, [from, to], names) {
 
 /** What stands under `key`, a name or a place, in the row `part` of a file, as [from, to], or null. */
 function fieldOf(read, { part, keyed }, key) {
-  const { text, close } = read;
+  const { raw, text, close } = read;
   const colon = (each) => /^\s*['"]?[\w$]*\s*['"]?\s*:\s*/.exec(text.slice(...each));
   if (keyed) {
     const [value] = colon(part) || [''];
@@ -124,7 +135,7 @@ function fieldOf(read, { part, keyed }, key) {
   if (close.get(part[0]) !== part[1] - 1) return null;
   const held = partsOf(read, part[0]);
   if (text[part[0]] === '[') return held[Number(key)] || null;
-  const one = held.find((each) => new RegExp(`^${escaped(key)}\\s*(?::|$)`).test(text.slice(...each)));
+  const one = held.find((each) => new RegExp(`^(['"]?)${escaped(key)}\\1\\s*(?::|$)`).test(raw.slice(...each)));
   return one ? [one[0] + (colon(one) || [''])[0].length, one[1]] : null;
 }
 

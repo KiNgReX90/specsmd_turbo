@@ -89,7 +89,12 @@ function quotedIn(read, title) {
 /** What of a file is counted, by kind, each as [key, state]: `said`, what a title may stand in, `title`, those that surely are one, `words`, those of a title that is no literal, `row` and `rowWords`. */
 const KINDS = {
   said: (read) => [...literalsIn(read).said.map((said, index) => [said, read.state[literalsIn(read).places[index]]]), ...ranRows(read).rows.flatMap(({ title, own, state }) => (title === null || own ? [] : [[title, state]]))],
-  title: (read) => [...namedIn(read).all.flatMap(({ title, call }) => (title === null ? [] : [[title, read.state[call.open]]])), ...ranRows(read).rows.flatMap(({ title, state }) => (title === null ? [] : [[title, state]]))],
+  title: (read) => {
+    const named = namedIn(read).all.filter(({ title }) => title !== null);
+    // A call of a function that holds a test is read as a test by its title and as a row: it runs once.
+    const told = new Set(named.map(({ title, call }) => `${call.open}:${title}`));
+    return [...named.map(({ title, call }) => [title, read.state[call.open]]), ...ranRows(read).rows.flatMap(({ title, state, place }) => (title === null || told.has(`${place}:${title}`) ? [] : [[title, state]]))];
+  },
   words: (read) => namedIn(read).all.flatMap(({ title, path, call }) => (title === null ? [[path, read.state[call.open]]] : [])),
   row: (read) => ranRows(read).rows.map(({ code, state }) => [code, state]),
   rowWords: (read) => ranRows(read).rows.map(({ words, state }) => [words, state]),
