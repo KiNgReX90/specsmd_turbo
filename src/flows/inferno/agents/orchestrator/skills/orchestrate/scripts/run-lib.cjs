@@ -20,6 +20,7 @@ const writer = require('./state-transition.cjs');
 const { listValues } = require('./state-lists.cjs');
 
 const { RunError } = require('./run-error.cjs');
+const files = require('./run-git-files.cjs');
 const owned = require('./run-owned.cjs');
 const lanes = require('./run-lane-config.cjs');
 const gates = require('./run-config-gates.cjs');
@@ -59,13 +60,22 @@ function repoRoot(cwd) {
 
 /** The primary checkout, from anywhere: a linked worktree shares its common git dir. */
 function primaryRoot(cwd) {
+  const primary = files.primaryOf(cwd);
+  if (primary) return primary;
   const common = git(cwd, ['rev-parse', '--git-common-dir'], { tolerate: true });
   if (!common) return repoRoot(cwd);
   return path.dirname(path.resolve(cwd, common));
 }
 
+/**
+ * The branch a tree stands on, by its own name, or `HEAD` where it stands on none. git's short name for it changes
+ * with a tag or a remote of the same name, and the tree's records would move with it.
+ */
 function currentBranch(root) {
-  return git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const branch = files.branchOf(root);
+  if (branch) return branch;
+  const [full, short] = gitLines(root, ['rev-parse', '--symbolic-full-name', 'HEAD', '--abbrev-ref', 'HEAD']);
+  return full.startsWith('refs/heads/') ? full.slice('refs/heads/'.length) : short;
 }
 
 /**
@@ -433,6 +443,7 @@ module.exports = {
   onPath,
   overlaps: owned.overlaps,
   ownedBy: owned.ownedBy,
+  owner: owned.owner,
   parseYaml,
   primaryRoot,
   readConfig,

@@ -2,9 +2,12 @@
 
 // proofAtHead reads each proven item's files once: a batch proof over many paths walks the
 // signed lineage of each item once, never once per path. After a join every walk reads every
-// attempt of the intent, so a walk per path made one review print take minutes.
+// attempt of the intent, so a walk per path made one review print take minutes. Nor does it resolve
+// a path the items own once per changed path, which made each read of a long intent's proof take forty seconds.
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 
 const { fixture } = require('./run-attribution-fixture.cjs');
@@ -33,10 +36,21 @@ test('a batch proof over many paths walks each item\'s lineage once, whatever it
   const current = dispatch.currentRecords;
   let reads = 0;
   dispatch.currentRecords = (...args) => { reads += 1; return current(...args); };
-  t.after(() => { dispatch.lineage = walk; dispatch.currentRecords = current; });
+  const { realpathSync } = fs;
+  const resolved = {};
+  fs.realpathSync = (file, ...rest) => {
+    resolved[file] = (resolved[file] || 0) + 1;
+    return realpathSync(file, ...rest);
+  };
+  t.after(() => { dispatch.lineage = walk; dispatch.currentRecords = current; fs.realpathSync = realpathSync; });
   const proof = proofAtHead(f.root, 'alpha', 'a');
   assert.equal(proof.state, 'current');
   assert.equal(proof.paths.length, PATHS);
   assert.ok(reads <= 2, `proofAtHead read the tree's current records ${reads} times for 2 items and ${2 * PATHS} paths`);
+  // Once as a changed path and once as an owned one, against the items of the proof and against the item asked for.
+  for (const file of files('a')) {
+    const times = Object.entries(resolved).filter(([name]) => name.endsWith(`${path.sep}${file}`)).reduce((sum, [, count]) => sum + count, 0);
+    assert.ok(times >= 1 && times <= 4, `proofAtHead resolved ${file} ${times} times for ${2 * PATHS} paths`);
+  }
   assert.ok(walks <= 1, `proofAtHead walked the lineage ${walks} times for 2 items and ${2 * PATHS} paths`);
 });

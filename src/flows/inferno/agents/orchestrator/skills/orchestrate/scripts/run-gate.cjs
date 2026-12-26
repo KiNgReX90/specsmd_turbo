@@ -19,7 +19,8 @@ const slot = require('./run-slot.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { lanesSince, startLanesOnly, startOneLane } = require('./run-lanes-only.cjs');
 const supersede = require('./run-supersede.cjs');
-const { foldBlockers, refuseDirt, scopeOf } = require('./run-dirt.cjs');
+const { foldBlockers, forgetUnwritten, heldIndex, mergeState, openMerge, refuseDirt, runMerge, scopeOf } = require('./run-dirt.cjs');
+const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { withMarks } = require('./run-gate-marks.cjs');
 const { nameDirt } = require('./state-halt-notes.cjs');
 const { runChecks } = require('./run-check-groups.cjs');
@@ -94,13 +95,20 @@ function foldBase(tree, base, { beside = false } = {}) {
   const moves = (ref) => lib.git(tree, ['merge-base', '--is-ancestor', ref, 'HEAD'], { tolerate: true }) === null;
   if (!beside && refs.some(moves)) busy.refuseFold(tree, base);
   for (const ref of refs) {
-    if (lib.git(tree, ['merge', '--no-edit', ref], { tolerate: true }) === null) {
+    const open = openMerge(tree);
+    const run = runMerge(tree, ['--no-edit', ref]);
+    if (run.status !== 0) {
       const conflicts = lib.gitLines(tree, ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=U'], { tolerate: true });
       if (conflicts.length === 0) {
-        refuseDirt(foldBlockers(tree, ref), `refusing to fold ${ref} into ${branch} over uncommitted files git will not merge across (one its commits change, or a staged one)`,
+        const { forgot, aside } = forgetUnwritten(tree, open, run);
+        // Before the uncommitted files: committing those would close a merge that holds nothing.
+        if (['empty', 'ending'].includes(mergeState(tree))) refuseOpenFold(tree, 'run the step again', 'git folds nothing over it');
+        // A merge just forgotten failed on the index, whatever file a sibling staged meanwhile.
+        if (!forgot) refuseDirt(foldBlockers(tree, ref), `refusing to fold ${ref} into ${branch} over uncommitted files git will not merge across (one its commits change, or a staged one)`,
           'Commit or discard them, or wait until the work that writes them is committed, then run the step again.');
-        throw new RunError(`merging ${ref} into ${branch} failed with no conflicted file; run git merge ${ref} in ${tree} to see why, ` +
-          'fix that, then run the step again.', 'FOLD_FAILED');
+        // Over a held index the merge by hand would leave open what was just forgotten.
+        throw new RunError(`merging ${ref} into ${branch} failed with no conflicted file; ` +
+          `${heldIndex(tree) || `run git merge ${ref} in ${tree} to see why, fix that`}, then run the step again.${aside ? ` ${aside}.` : ''}`, 'FOLD_FAILED');
       }
       // The refusal shows ten, and carries them all for the calls integrate adds (run-fold-hand.cjs).
       throw Object.assign(new RunError(

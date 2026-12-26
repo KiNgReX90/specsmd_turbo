@@ -164,6 +164,7 @@ test("the mutate block config.example.yaml documents parses once it is uncomment
   assert.deepEqual(config.mutate.sealed.map((entry) => entry.reseal === "true"), [false, true], "the seal has an entry of its own");
   const hosted = sessionOf(config);
   for (const key of ["open", "send", "run", "close"]) assert.equal(typeof hosted[key], "string", key);
+  assert.equal(hosted.from, 4);
   const reached = hosted.match.exec("tools/remote-test.sh . node --test test/a.test.mjs");
   assert.equal(reached && reached.index, 0);
   assert.equal(hosted.match.exec("node --test test/a.test.mjs"), null);

@@ -96,6 +96,7 @@ describe('the reviewers read what their dispatch shows them', () => {
     expect(text).toContain('except when the dispatch has a `red in the proof` line: then judge each red it names.');
     expect(text).toContain('A switched-off line is fine only as a guard that runs the test where it can, and a path no dispatch claims needs a reason.');
     expect(text).toContain('A `guard` line no criterion or edge case names is a finding, and a case the proof\'s runs skipped is unproven.');
+    expect(text).toContain('An `already off` line changed only a skipped test\'s title or reason: it is a finding when the new words name another test.');
     expect(readFileSync(path.join(SCRIPTS, 'run-prove-owed.cjs'), 'utf8')).toContain('red in the proof of ${item.id}');
   });
 

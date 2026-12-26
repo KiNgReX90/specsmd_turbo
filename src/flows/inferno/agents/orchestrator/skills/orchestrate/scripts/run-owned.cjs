@@ -25,11 +25,11 @@ function refuse(message) {
 
 const GLOB = /[*?[]/;
 
-/** The entry as a normalized path relative to the tree, its symlinked prefix resolved. */
-function canonical(entry, tree) {
+/** The entry as a normalized path relative to the tree, its symlinked prefix resolved. `real` is the tree's real path when the caller holds it. */
+function canonical(entry, tree, real = null) {
   // A spec's entry is refused earlier, with its item and line (run-item-spec.cjs); this names the value.
   if (typeof entry !== 'string' || !entry.trim()) throw refuse(`Ownership requires a path, not ${JSON.stringify(entry)}`);
-  const root = tree && fs.realpathSync(tree);
+  const root = real || (tree && fs.realpathSync(tree));
   let value = entry.replace(/\\/g, '/').replace(/\/+$/, '');
   if (root && path.isAbsolute(value)) value = path.relative(root, value).replace(/\\/g, '/');
   value = path.posix.normalize(value).replace(/^\.\//, '');
@@ -49,6 +49,15 @@ function canonical(entry, tree) {
   return value;
 }
 
+/** The characters a `[...]` class takes, or null when a range in it runs backwards: `[user-id]` is no class but the name of a route's folder. */
+function classOf(text) {
+  try {
+    return new RegExp(`^[${text.slice(1, -1).replace(/^!/, '^')}]$`);
+  } catch {
+    return null;
+  }
+}
+
 /** One path segment as tokens: a literal, `?`, `*` or a `[...]` class. */
 function segmentTokens(value) {
   const tokens = [];
@@ -57,8 +66,10 @@ function segmentTokens(value) {
     if (char === '[') {
       const end = value.indexOf(']', i + 1);
       if (end === -1) throw refuse(`Unclosed ownership character class: ${value}`);
-      const regex = new RegExp(`^[${value.slice(i + 1, end).replace(/^!/, '^')}]$`);
-      tokens.push({ accepts: (letter) => regex.test(letter) });
+      const text = value.slice(i, end + 1);
+      const regex = classOf(text);
+      if (regex) tokens.push({ accepts: (letter) => regex.test(letter) });
+      else tokens.push(...text.split('').map((char) => ({ accepts: (letter) => letter === char })));
       i = end;
     } else {
       tokens.push({ star: char === '*', accepts: (letter) => char === '*' || char === '?' || char === letter });
@@ -115,8 +126,8 @@ function patternsOverlap(a, b) {
 }
 
 /** The entry as the glob of every path it owns. */
-function pattern(entry, tree) {
-  const normalized = canonical(entry, tree);
+function pattern(entry, tree, real) {
+  const normalized = canonical(entry, tree, real);
   if (normalized === '.') return '**';
   return GLOB.test(normalized) ? normalized : `${normalized}/**`;
 }
@@ -126,16 +137,58 @@ function overlaps(left, right, tree) {
   return patternsOverlap(pattern(left, tree), pattern(right, tree));
 }
 
-/** Whether `file` falls under one of an item's `ownership.editable` entries. */
-function ownedBy(file, editable, tree) {
-  let target;
-  try {
-    target = canonical(file, tree);
-  } catch (error) {
-    if (error instanceof RunError && /escapes the tree/.test(error.message)) return false;
-    throw error;
-  }
-  return (editable || []).some((entry) => patternsOverlap(target, pattern(entry, tree)));
+/** What only the search can compare: a glob, and a character of two code units, which it reads as no match. */
+const SEARCHED = /[*?[\ud800-\udfff]/;
+
+/** Whether the path `target` matches `glob`, as `patternsOverlap` tells it: under a plain folder by its start, anywhere else by that search. */
+function under(target, glob) {
+  const folder = glob.slice(0, -3);
+  if (!glob.endsWith('/**') || SEARCHED.test(folder) || SEARCHED.test(target)) return patternsOverlap(target, glob);
+  return target === folder || target.startsWith(`${folder}/`);
 }
 
-module.exports = { canonical, overlaps, ownedBy };
+/**
+ * Whether a file falls under one of an item's `ownership.editable` entries, as a function of the file. It reads
+ * each entry from the disk once, at the first file held against it, so it is good for one moment of the tree:
+ * a caller that asks again after something wrote there makes a new one.
+ */
+function owner(editable, tree) {
+  const globs = new Map();
+  let real = null;
+  return (file) => {
+    let target;
+    try {
+      real = real || (tree && fs.realpathSync(tree));
+      target = canonical(file, tree, real);
+    } catch (error) {
+      if (error instanceof RunError && /escapes the tree/.test(error.message)) return false;
+      throw error;
+    }
+    return (editable || []).some((entry) => {
+      if (!globs.has(entry)) globs.set(entry, pattern(entry, tree, real));
+      return under(target, globs.get(entry));
+    });
+  };
+}
+
+/** Whether `file` falls under one of an item's `ownership.editable` entries, read from the disk as it stands. */
+const ownedBy = (file, editable, tree) => owner(editable, tree)(file);
+
+/**
+ * Why no file can be held against `entry`, or null when one can: the refusal a file meets that reaches the part at
+ * fault. An entry that leaves the tree can be read, and is refused with its own words where a file is held against it.
+ */
+function unreadable(entry, tree) {
+  try {
+    canonical(entry, tree).split('/').forEach(segmentTokens);
+    return null;
+  } catch (error) {
+    return /escapes the tree/.test(error.message) ? null : error.message;
+  }
+}
+
+/** One error per entry of `editable` that cannot be read, naming its item: said when the plan is checked, before a file meets it. */
+const editableErrors = (id, editable, tree) => (Array.isArray(editable) ? editable : []).map((entry) => [entry, unreadable(entry, tree)]).filter(([, why]) => why)
+  .map(([entry, why]) => `${id}: ownership.editable lists ${entry}, which cannot be read: ${why}; write it as a path or a glob, each [ with its ]`);
+
+module.exports = { canonical, editableErrors, overlaps, ownedBy, owner, unreadable };

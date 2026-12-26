@@ -47,19 +47,19 @@ test("a fold git refuses with no conflicted file prints what git said, and a rea
   write(fixture.root, "src/a.ts", "export const a = 9;\n");
   git(fixture.root, ["commit", "-qam", "main moved"]);
   git(fixture.root, ["push", "-q", "origin", "main"]);
-  // Another git process holds the tree's index, or was killed over it.
-  const lock = path.resolve(tree, git(tree, ["rev-parse", "--git-path", "index.lock"]).trim());
-  write(path.dirname(lock), "index.lock", "");
+  // A merge already open: every git refuses it in the same words, where the words over a held index differ (run-fold-held.test.cjs).
+  const open = path.resolve(tree, git(tree, ["rev-parse", "--git-path", "MERGE_HEAD"]).trim());
+  write(path.dirname(open), "MERGE_HEAD", git(tree, ["rev-parse", "main"]));
   const refused = run(fixture, ["ship", "alpha", "--tree", tree]);
   assert.equal(refused.code, 2, refused.out + refused.err);
   const said = lines(refused.out);
   assert.equal(said[0], `merging main into ${branch} failed with no conflicted file, and git said:`);
-  assert.match(said[1], /index\.lock/);
-  assert.ok(said.length > 3, `what git says past its first line, the way out among it: ${refused.out}`);
+  assert.match(said[1], /MERGE_HEAD/);
+  assert.ok(said.length > 4, `what git says past its first line, before the two lines of ship's own: ${refused.out}`);
   assert.equal(said[said.length - 1], "put that right in the worktree, then run ship again. Nothing else was done.");
   assert.doesNotMatch(refused.out, /conflict folding/);
 
-  fs.rmSync(lock);
+  fs.rmSync(open);
   const conflict = run(fixture, ["ship", "alpha", "--tree", tree]);
   assert.equal(conflict.code, 2, conflict.out + conflict.err);
   assert.deepEqual(lines(conflict.out), [

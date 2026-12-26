@@ -54,7 +54,8 @@ archive-intent moves completed intents into archive/state.yaml and archive/inten
 them from the remaining intents' depends_on_intents, and refuses anything not completed. Each
 freed id stays under that intent's shipped_prerequisites, which only the wiring check reads. A
 "still named by" line is an open plan's path into the moved folder, for its next spec commit.
---sweep adds every other completed intent except one another session is still shipping.
+--sweep adds every other completed intent except one another session is still shipping. Without
+--intent it is refused in the tree of a completed intent, whose own session names it.
 complete-item refuses an item with no integration proof. run.cjs integrate --item <id> runs the
 checks on the committed tree and passes the sha they proved, so nothing is marked verified that
 nothing verified. It also refuses an item whose review is neither clean nor settled. review-item records that
@@ -284,10 +285,8 @@ function main(argv, commands) {
         process.stdout.write(`  directory for ${entry.intent}: ${entry.result}\n`);
       }
       for (const entry of result.named) process.stdout.write(`  still named by ${entry.file}:${entry.line}\n`);
-      if (result.skipped.length > 0) {
-        process.stdout.write(`  left alone (still shipping): ${result.skipped.join(', ')}\n`);
-      }
     } else process.stdout.write(`${result.note} - no change\n`);
+    if (!options.json && result.skipped.length > 0) process.stdout.write(`  left alone (still shipping): ${result.skipped.join(', ')}\n`);
     return 0;
   }
 
