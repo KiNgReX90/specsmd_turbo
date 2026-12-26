@@ -21,10 +21,9 @@
  */
 
 const lib = require('./run-lib.cjs');
-const { bodiesIn, count } = require('./run-test-bodies.cjs');
 const { MAY_RUN, OFF, bareAt } = require('./run-test-calls.cjs');
-const { unquoted } = require('./run-test-code.cjs');
-const { NAMED, WORDS, before } = require('./run-test-rows.cjs');
+const { namedIn, stepsOf } = require('./run-test-gone.cjs');
+const { before } = require('./run-test-rows.cjs');
 
 /** A call that mutes every other test. */
 const ALONE = /(?<![\w$.])f(?:it|describe)\s*\(/;
@@ -39,46 +38,6 @@ function baseTips(tree, base, ranges) {
   const held = [base, `origin/${base}`].map((ref) => lib.git(tree, ['merge-base', 'HEAD', ref], { tolerate: true }));
   const tips = [...new Set([...held, ...ranges.filter(({ landing }) => !landing).map(({ tip }) => tip)].filter(Boolean))];
   return tips.length < 2 ? tips : lib.gitLines(tree, ['merge-base', '--independent', ...tips]);
-}
-
-/**
- * The tests and groups of a file `read` (run-test-calls.cjs), in order, each with its `call`, `title`, null when that is no
- * whole literal, `path`, that title behind those of the groups around it, and `group`, whether it holds others: `all` of
- * them, `starts`, where each begins, and `by`, those of one path and of one title.
- */
-function namedIn(read) {
-  if (read.named) return read.named;
-  const { raw, text, calls, tests } = read;
-  const [all, around, by] = [[], [], new Map()];
-  for (const call of calls.values()) {
-    const { names: [name, how], parts: [first], open, start, end } = call;
-    if (!first || !(tests.has(open) || (NAMED.test(name) && how === 'todo'))) continue;
-    while (around.length > 0 && around[around.length - 1].end < start) around.pop();
-    const said = raw.slice(...first);
-    const title = WORDS.test(text.slice(...first)) && !said.includes('${') ? unquoted(said) : null;
-    around.push({ end, title: title ?? said });
-    const one = { read, call, title, path: JSON.stringify(around.map((each) => each.title)), group: tests.has(open) && tests.get(open).group };
-    all.push(one);
-    if (title === null) continue;
-    for (const key of [one.path, title]) {
-      if (!by.has(key)) by.set(key, []);
-      by.get(key).push(one);
-    }
-  }
-  read.named = { all, starts: all.map(({ call }) => call.start), by };
-  return read.named;
-}
-
-/** Where each whole literal of a file stands, by what it says: the title of a test, in its call or in a row of a table, is one. */
-function literalsIn(read) {
-  if (read.literals) return read.literals;
-  read.literals = new Map();
-  for (const { 0: held, index } of read.text.matchAll(/(['"`])\s*\1/g)) {
-    const said = unquoted(read.raw.slice(index, index + held.length));
-    if (!read.literals.has(said)) read.literals.set(said, []);
-    read.literals.get(said).push(index);
-  }
-  return read.literals;
 }
 
 /** The code of `[from, to]` of a file as it is written, bare of its spaces. */
@@ -130,91 +89,24 @@ function heldBy(reads, own, under, skip, now) {
 }
 
 /**
- * Whether fewer tests by the title `title` run now, beside those `skip` stands over, than ran at the item's start and came
- * with a fold since, up to one of the states a test may run in. One that ran then and that a fold muted counts as well.
+ * Whether each base in `tips` runs the test or the row `one` as well, as often as its `state` did, by its title or, where that is
+ * no literal, by its steps.
  */
-function ranBefore({ at, from, file, every, ranges }, title, skip) {
-  const states = [from, ...ranges.flatMap(({ held, tip }) => [held, tip])];
-  // A text that does not read as code may run each title it holds.
-  const plain = (read) => { read.plain ??= read.raw.replace(/\\(['"`])/g, '$1'); return read.plain; };
-  if (states.some((state) => every.some((path) => !at(state, path).whole && plain(at(state, path)).includes(title)))) return true;
-  const runs = (state, upTo) => every.reduce((sum, path) => {
-    const read = at(state, path);
-    return sum + (literalsIn(read).get(title) || [])
-      .filter((place) => read.state[place] <= upTo && !(state === '' && path === file && place >= skip.from && place <= skip.to)).length;
-  }, 0);
-  return [0, 1, MAY_RUN].some((upTo) => runs('', upTo) < ranges.reduce((sum, { held, tip }) => sum + Math.max(0, runs(tip, upTo) - runs(held, upTo)), runs(from, upTo)));
-}
-
-/** The code of each thing the test `one` runs (run-test-bodies.cjs), none of an empty body. */
-function stepsOf({ read, call }) {
-  if (!read.stepsIn) {
-    read.stepsIn = new Map();
-    for (const { open, code } of bodiesIn(read)) {
-      if (code === '') continue;
-      if (!read.stepsIn.has(open)) read.stepsIn.set(open, []);
-      read.stepsIn.get(open).push(code);
-    }
-  }
-  return read.stepsIn.get(call.open) || [];
-}
-
-/** How often the test files `every` run `code` in `state`, by `at`. */
-const ranIn = ({ at, every }, state, code) => every.reduce((sum, path) => count(at(state, path), code).slice(0, OFF).reduce((all, times) => all + times, sum), 0);
-
-/**
- * The tests of the item's start, and those a fold brought in since, one of whose steps runs less often now, each with
- * the `state` it is of. None holds others, and one without steps runs nothing.
- */
-function goneIn(item) {
-  const { at, from, every, ranges } = item;
-  const known = new Map();
-  const less = (code) => {
-    if (!known.has(code)) {
-      const ran = ranges.reduce((sum, { held, tip }) => sum + ranIn(item, tip, code) - ranIn(item, held, code), ranIn(item, from, code));
-      known.set(code, ranIn(item, '', code) < ran);
-    }
-    return known.get(code);
-  };
-  return [from, ...ranges.map(({ tip }) => tip)].flatMap((state) => every.flatMap((path) => {
-    const { all, starts } = namedIn(at(state, path));
-    return all.filter((one, index) => !(starts[index + 1] < one.call.end) && stepsOf(one).some(less)).map((one) => ({ ...one, state }));
-  }));
+function baseRuns({ at, tips, ran }, one, skip, now) {
+  const runs = (state) => (!one.call ? ran.rowIn(one, state) : one.title === null ? stepsOf(one).map((code) => ran.ranIn(state, code))
+    : [ran.every.flatMap((path) => namedIn(at(state, path)).by.get(one.title) || []).filter((each) => !mutedAs(each, skip, now)).length]);
+  return tips.every((tip) => runs(tip).every((times, index) => times >= runs(one.state)[index]));
 }
 
 /**
- * Whether a test that ran, at the item's start or since a fold brought it in, is gone from its test files, by its steps and
- * its title, or by the words for one that is no literal: it may stand anywhere under a new name. `item` is one as `broughtBack`
- * takes it.
+ * Whether `skip` may mute a test that ran: one of `under`, those it stands over, `own` the one it is written on, by the name
+ * and with the steps a sibling gave it. No line tells so, so any test or row that is gone may be it, but one the base runs
+ * beside `own`, where that has the steps of one of `theirs`, what the base has for it.
  */
-function liveGone(item) {
-  const { at, from, every, ranges } = item;
-  const runs = (state, path) => every.flatMap((file) => namedIn(at(state, file)).all)
-    .filter((one) => one.path === path && one.read.state[one.call.open] === 0).length;
-  return goneIn(item).some(({ title, path }) => (title !== null ? ranBefore(item, title, { from: -1, to: -1 })
-    : runs('', path) < ranges.reduce((sum, { held, tip }) => sum + runs(tip, path) - runs(held, path), runs(from, path))));
-}
-
-/**
- * Whether each base in `tips` runs the test `one` as well, as often as its `state` did, by its title or, where that is no
- * literal, by its steps.
- */
-function baseRuns(item, tips, one, skip, now) {
-  const runs = (state) => (one.title === null ? Math.min(...stepsOf(one).map((code) => ranIn(item, state, code)))
-    : item.every.flatMap((path) => namedIn(item.at(state, path)).by.get(one.title) || []).filter((each) => !mutedAs(each, skip, now)).length);
-  return tips.every((tip) => runs(tip) >= runs(one.state));
-}
-
-/**
- * Whether `skip` may mute one of `gone`, tests that ran: one of `under`, those it stands over, `own` the one it is written
- * on, by the name and with the steps a sibling gave it. No line tells so, so any test that is gone may be it, but one the
- * base runs beside `own`, where that has the steps of one of `theirs`, what the base has for it.
- */
-function overLive(item, now, skip, under, own, theirs, gone) {
+function overLive(item, now, skip, under, own, theirs) {
   const asHeld = theirs.some((each) => stepsOf(each).join() === stepsOf(own).join());
-  return gone.some((one) => !mutedAs(one, skip, now) && !(asHeld && baseRuns(item, item.tips, one, skip, now))
-    // By a title that still runs it is there with other steps, but where a test under the skip has that title as well.
-    && (one.title === null || under.some(({ title }) => title === one.title) || ranBefore(item, one.title, skip)));
+  const titles = under.map(({ title }) => title).filter((title) => title !== null);
+  return item.ran.gone({ file: item.file, from: skip.from, to: skip.to, titles }).some((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)));
 }
 
 /** The base's words for the skip of its test `one`: from where that call begins to where it says so. */
@@ -225,7 +117,7 @@ function wordsOf({ read, call }) {
 }
 
 /** What the base says of the test that `skip` of `now` is written on, where that puts back what the base has, else null. */
-function putBack(item, now, skip, tips, gone) {
+function putBack(item, now, skip, tips) {
   const { all, starts } = namedIn(now);
   const under = all.slice(before(starts, skip.from), before(starts, skip.to));
   const own = under.find(({ call }) => (skip.call === undefined ? call.start === skip.from : call.open === skip.call));
@@ -233,31 +125,30 @@ function putBack(item, now, skip, tips, gone) {
   const held = tips.filter((reads) => alikeIn(reads, own).length > 0);
   if (held.length === 0 || !held.every((reads) => heldBy(reads, own, under, skip, now))) return null;
   const theirs = alikeIn(held[0], own);
-  if (under.some(({ title }) => title !== null && ranBefore(item, title, skip)) || overLive(item, now, skip, under, own, theirs, gone())) return null;
+  const place = { file: item.file, from: skip.from, to: skip.to };
+  if (under.some(({ title }) => title !== null && item.ran.titleLess(title, place)) || overLive(item, now, skip, under, own, theirs)) return null;
   return wordsOf(theirs.find((one) => mutedAs(one, skip, now)));
 }
 
 /**
  * The lines among `lines` of a test file on which the item puts back a skip the base has, by their number, each with the
  * base's words for it. `item` holds `at` of `codeOver` (run-test-changes.cjs), the `file`, `was`, where it stood at `from`,
- * the item's start, `every` file of tests the item changed, the fold `ranges` since, and `tips`, as `baseTips` gives them.
+ * the item's start, `ran`, what ran in the files the item changed (run-test-gone.cjs), and `tips`, as `baseTips` gives them.
  */
 function broughtBack(item, lines) {
   const { at, from, file, was, tips } = item;
   const now = at('', file);
   const held = tips.map((tip) => [...new Set([file, was])].map((path) => at(tip, path)));
   if (![now, at(from, was), ...held.flat()].every(({ whole }) => whole)) return new Map();
-  let read = null;
-  const gone = () => { read ??= goneIn(item); return read; };
   const on = new Map(lines.map((line) => [line, []]));
   for (const skip of now.skips) if (on.has(now.lineOf(skip.mark))) on.get(now.lineOf(skip.mark)).push(skip);
   const found = new Map();
   for (const line of lines) {
     if (ALONE.test(now.text.slice(now.starts[line - 1], now.starts[line]))) continue;
-    const said = on.get(line).map((skip) => putBack(item, now, skip, held, gone));
+    const said = on.get(line).map((skip) => putBack(item, now, skip, held));
     if (said.length > 0 && said.every((words) => words !== null)) found.set(line, said[0]);
   }
   return found;
 }
 
-module.exports = { baseTips, broughtBack, liveGone };
+module.exports = { baseTips, broughtBack };

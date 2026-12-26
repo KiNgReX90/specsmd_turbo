@@ -41,10 +41,11 @@ const { baseLines } = require('./run-fold.cjs');
 const { bodiesIn, conditionsOf, count } = require('./run-test-bodies.cjs');
 const { OFF, bareAt, markedLines, readTests, view } = require('./run-test-calls.cjs');
 const { unquoted } = require('./run-test-code.cjs');
-const { bracket, guardsIn, isGuard, isScript, isSwitchOff, isTestFile, nextCall, parseAddedLines } = require('./run-test-files.cjs');
+const { bracket, guardsIn, holdsTests, isGuard, isScript, isSwitchOff, isTestFile, nextCall, parseAddedLines } = require('./run-test-files.cjs');
 const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs');
+const { ranOver } = require('./run-test-gone.cjs');
 const { onlyNewRows, rowsKept } = require('./run-test-new-rows.cjs');
-const { broughtBack, liveGone } = require('./run-test-put-back.cjs');
+const { broughtBack } = require('./run-test-put-back.cjs');
 const { NAMED, WORDS, before, partsOf } = require('./run-test-rows.cjs');
 
 /** What a file that is read by its lines alone holds as code, in the shape `textOf` gives (codeOver). */
@@ -329,7 +330,13 @@ function codeOver(git, from, ranges, scripts, status) {
     if (!blobs.has(key)) blobs.set(key, state === '' && (status.get(path) || 'D') === 'D' ? '' : blobAt(git, state === '' ? ':0' : state, path));
     return blobs.get(key);
   };
-  const at = (state, path) => textOf(blob(state, path)).read;
+  const reads = new Map();
+  const at = (state, path) => {
+    if (!reads.has(state)) reads.set(state, new Map());
+    const held = reads.get(state);
+    if (!held.has(path)) held.set(path, textOf(blob(state, path)).read);
+    return held.get(path);
+  };
   const tallies = new Map();
   const tally = (code) => {
     const over = (state) => scripts.map((path) => count(at(state, path), code)).reduce((all, one) => all.map((times, index) => times + one[index]), [0, 0, 0, 0]);
@@ -371,8 +378,9 @@ function testsChanged(git, diff, from, files, ranges, tips = []) {
   const scripts = every.filter(isScript);
   const { at, blob, textOf, tally, strange } = codeOver(git, from, ranges, scripts, status);
   const nothingWent = onlyNewRows({ git, at, blob, textOf, from, ranges, sources, paths: every.filter(isTestFile) });
-  let gone = null;
-  const wentLive = () => { gone ??= liveGone({ at, from, every, ranges }); return gone; };
+  let ledger = null;
+  const ran = () => { ledger ??= ranOver({ at, from, every: every.filter(holdsTests), ranges }); return ledger; };
+  const wentLive = () => ran().gone().length > 0;
   const held = [];
   for (const file of read) {
     const letter = status.get(file);
@@ -400,9 +408,9 @@ function testsChanged(git, diff, from, files, ranges, tips = []) {
     });
     const words = off.length > 0 ? reworded(git, diff, from, file, at('', file), ranges, [...new Set([...scripts, file])], at) : new Map();
     /** Whether the skips on `line` are told by the rows of a table, and only new ones have one. */
-    const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()) && nothingWent());
+    const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()) && nothingWent() && !wentLive());
     const left = off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line) && !kept(entry.line)).map(({ line }) => line);
-    const back = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, every, ranges, tips }, left) : new Map();
+    const back = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, ran: ran(), tips }, left) : new Map();
     for (const [line, said] of back) words.set(line, said);
     const red = new Set(left.filter((line) => !back.has(line)));
     held.push({ file, now: at('', file), off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red });

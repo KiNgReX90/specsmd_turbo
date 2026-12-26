@@ -97,6 +97,9 @@ function switchOffMarkers(file) {
 /** Whether the file is JS or TS by its extension, and so read as code: a list of data or a page among the tests is not. */
 const isScript = (file) => switchOffMarkers(file) === SWITCH_OFF_BY_LANGUAGE.js;
 
+/** Whether the file may hold a test that is read as code: a script, or a page of one with its markup. */
+const holdsTests = (file) => isScript(file) || /\.(?:svelte|vue|astro)$/i.test(file);
+
 const LITERAL_AT = /(['"`])(?:[^\\]|\\.)*?\1/y;
 const REGEX_AT = /\/(?![/*])(?:\[(?:[^\]\\]|\\.)*\]|[^/\\[]|\\.)+\//y;
 
@@ -272,5 +275,5 @@ function parseAddedLines(diff) {
 
 module.exports = {
   SWITCH_OFF, SWITCH_OFF_BY_LANGUAGE, isSwitchOff, switchOffMarkers, isTestFile, normPath, parseAddedLines,
-  blanked, bracket, guardsIn, isGuard, isScript, nextCall,
+  blanked, bracket, guardsIn, holdsTests, isGuard, isScript, nextCall,
 };

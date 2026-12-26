@@ -13,7 +13,9 @@ const WORDS = /^\s*(['"`])\s*\1\s*$/;
 const PLAIN = /^\s*(?:(['"`])\s*\1|-?\d[\w.]*|true|false|null|undefined)?\s*$/;
 const FUNCTION = /=>|\bfunction\b/;
 /** The const a list is given to, up to that list. */
-const CONST_LIST = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]*)?=\s*$/;
+const CONST_LIST = /\b(?:export\s+)?(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]*)?=\s*$/;
+/** What says of a list what type it is, up to the end of its statement: no test is called there. */
+const TYPED = /^(?:\s*\b(?:as|satisfies)\b(?:\{[^{}()]*\}|[^;\n(){}])*)+/;
 /** A test by its own name, as against a group of them. */
 const SINGLE = /^[xf]?(?:it|test|specify)$/;
 const HOOK = /^(?:before|after)(?:Each|All)?$/;
@@ -180,7 +182,9 @@ function loopsOf(read, open) {
     const line = run ? text.indexOf('\n', run[0]) : -1;
     loops.push([head - /(?:\bfor\s*(?:await\s*)?)?$/.exec(text.slice(Math.max(0, head - 80), head))[0].length, line < 0 ? end + 1 : Math.min(end + 1, line)]);
   }
-  return { list: [given ? back + given.index : open, close.get(open) + 1], loops };
+  const end = close.get(open) + 1;
+  const [typed] = TYPED.exec(text.slice(end, end + 400)) || [''];
+  return { list: [given ? back + given.index : open, end + typed.length], loops };
 }
 
 /**
@@ -220,4 +224,4 @@ function tableRows(read, start, value) {
   return rows.some(({ skip }) => skip === null) ? rows : null;
 }
 
-module.exports = { FUNCTION, NAMED, PLAIN, WORDS, before, loopsOf, partsOf, rowParts, rowsRun, tableRows, testsIn };
+module.exports = { FUNCTION, NAMED, PLAIN, WORDS, before, lastSaid, loopsOf, partsOf, rowParts, rowsRun, tableRows, testsIn };
