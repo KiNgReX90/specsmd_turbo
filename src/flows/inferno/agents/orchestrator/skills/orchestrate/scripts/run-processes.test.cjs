@@ -31,9 +31,10 @@ test('only identities registered by the owning run are stopped', () => {
   const owned = require('./run-processes.cjs');
   const calls = [];
   const record = { run_id: 'run-a', tree: '/fixture/tree', processes: [identity, { ...identity, pid: 400001, run_id: 'run-b' }] };
-  const stopped = owned.stopOwnedProcesses(record, { inspect: (pid) => ({ ...identity, pid }), kill: (...args) => calls.push(args) });
-  assert.deepEqual(stopped, [400000]);
-  assert.deepEqual(calls, [[400000, 'SIGTERM']]);
+  const seen = { inspect: (pid) => ({ ...identity, pid }), kill: (...args) => calls.push(args) };
+  assert.deepEqual(owned.stopOwnedProcesses(record, { ...seen, leads: () => false }), [400000]);
+  assert.deepEqual(owned.stopOwnedProcesses(record, { ...seen, leads: () => true }), [400000]);
+  assert.deepEqual(calls, [[400000, 'SIGTERM'], [-400000, 'SIGTERM']], 'one that leads its group is stopped with what it started');
 });
 
 test('a tree with no ownership record signals nothing', () => {

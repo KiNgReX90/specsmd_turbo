@@ -270,6 +270,6 @@ function cacheOf(f) {
 }
 
 module.exports = {
-  BRANCH, acceptLine, begin, cacheOf, commit, config, detachedFolder, detachedTree, fixture, gated, git, harnessFix, laneRuns, nextVerdicts, passed, red,
+  BRANCH, acceptLine, begin, cacheOf, commit, config, detachedFolder, detachedTree, fixture, gated, git, groupGone, harnessFix, laneRuns, nextVerdicts, passed, red,
   run, touch, whole, withVerdicts, write,
 };

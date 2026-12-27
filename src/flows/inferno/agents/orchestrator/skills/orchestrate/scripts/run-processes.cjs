@@ -123,18 +123,32 @@ function registerProcess(tree, pid, runId, transport = {}) {
   return save(record);
 }
 
-/** SIGTERM each registered process of the record's run that still has its registered identity. */
+/** Whether process `pid` leads the process group it is in, so that the group holds nothing but what it started. */
+function leads(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[2]) === pid;
+  } catch (error) {
+    return false;
+  }
+}
+
+/**
+ * SIGTERM each registered process of the record's run that still has its registered identity, and with one that leads
+ * its group, as a detached job does (`detach`, run-jobs.cjs), the command it runs: that one outlives its parent's end.
+ */
 function stopOwnedProcesses(record, transport = {}) {
   if (!record || !record.run_id || !record.tree || !Array.isArray(record.processes)) return [];
   const inspect = transport.inspect || processIdentity;
   const kill = transport.kill || ((pid, signal) => process.kill(pid, signal));
+  const leading = transport.leads || leads;
   const stopped = [];
   for (const entry of record.processes) {
     if (entry.run_id !== record.run_id || !Number.isSafeInteger(entry.pid) || entry.pid <= 1) continue;
     if (entry.pid === process.pid || entry.pid === process.ppid || !inside(record.tree, entry.cwd)) continue;
     if (!matching(entry, inspect(entry.pid))) continue;
     try {
-      kill(entry.pid, 'SIGTERM');
+      kill(leading(entry.pid) ? -entry.pid : entry.pid, 'SIGTERM');
       stopped.push(entry.pid);
     } catch (error) {
       if (error.code !== 'ESRCH') throw error;

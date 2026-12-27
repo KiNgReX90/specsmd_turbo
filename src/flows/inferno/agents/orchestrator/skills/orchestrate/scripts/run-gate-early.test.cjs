@@ -8,7 +8,7 @@ const { spawn, spawnSync } = require('node:child_process');
 
 const jobs = require('./run-jobs.cjs');
 const { homeOf } = require('./run-state-dir.cjs');
-const { BRANCH, cacheOf, commit, config, fixture, git, harnessFix, nextVerdicts, passed, red, run: gated, touch, whole, write } = require('./run-lanes-fixture.cjs');
+const { BRANCH, cacheOf, commit, config, fixture, git, groupGone, harnessFix, nextVerdicts, passed, red, run: gated, touch, whole, write } = require('./run-lanes-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 // The gate's full suites and its lanes started only after the intent review, so a red only they can
@@ -434,6 +434,7 @@ for (const [moment, finalize, stem] of [['a finalize command', 'env node proof.c
     const done = spawnSync(process.execPath, [RUN, 'teardown', '--tree', tree], { cwd: f.tree, encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: f.cache } });
     assert.equal(done.status, 0, done.stdout + done.stderr);
     assert.ok(!jobs.alive(running));
+    assert.ok(until(() => groupGone(running.pid)), 'nothing it started runs on');
     assert.ok(!fs.existsSync(own.lanes) && !fs.existsSync(tree), done.stdout);
     assert.deepEqual(fs.readdirSync(records), []);
     assert.doesNotMatch(git(f.tree, 'worktree', 'list'), /\.lanes/);
