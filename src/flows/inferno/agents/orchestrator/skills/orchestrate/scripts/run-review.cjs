@@ -154,7 +154,7 @@ function itemProof(tree, context) {
  * current, else `span`; the quality lens reading an item for the first time beside a contract
  * delta, as after a review the released flow recorded, reads the whole item from where it starts.
  * Each lens gets a copy of the tree at the range's end to read, break and run in, or the one `copyOf`
- * gives, and the intent tree stands in its `write` line alone (run-review-copy.cjs).
+ * gives, and the intent tree stands in its `write` line alone (run-review-copy.cjs). `proven` holds the green lines of one print.
  */
 function lensDispatch(tree, context, which, span, proof) {
   const { intent, item, config } = context;
@@ -182,7 +182,7 @@ function lensDispatch(tree, context, which, span, proof) {
   ];
   const copy = context.copyOf ? context.copyOf(which) : itemCopy(tree, context, which, start, paths);
   const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
-  const proven = greenLines(tree, config, start, copy.dir, item.id);
+  const proven = greenLines(tree, config, start, copy.dir, item.id, context.proven);
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
   const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
   if (quality) {
@@ -342,7 +342,7 @@ function review(options) {
     intent, item, config, rel, qualityRel, editable, isPending, dispatched,
     // A file the item's own commits changed is read too, also where the signed claims give it to a sibling.
     ...reviewClaims(tree, { intent, item, config }),
-    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config, gather: options.gather,
+    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config, gather: options.gather, proven: new Map(),
   };
   if (lens.qualityStands(tree, context)) context.dispatched = ['contract'];
 

@@ -56,22 +56,30 @@ function held(tree, config, command, reading) {
 
 /**
  * What is green of the commands the ranges from `starts` to the commit `end` reach, or of every one
- * without a start: `green`, an entry each, their `lines`, and `open`, whether one has none.
+ * without a start: `green`, an entry each, their `lines`, and `open`, whether one has none. `seen` is one
+ * Map for one print: the commit is read once and each command held to it once, for every item and lens in it.
  */
-function greenOn(tree, config, starts, end = 'HEAD') {
+function greenOn(tree, config, starts, end = 'HEAD', seen = new Map()) {
   const changed = starts.flatMap((from) => lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, end], { tolerate: true }));
   const commands = reached(config, starts.length > 0 ? changed : null);
   if (commands.length === 0) return { green: [], lines: [], open: false };
-  const reading = readCommit(tree, end, config);
-  const green = commands.flatMap((command) => held(tree, config, command, reading));
+  // By the commit and not by its name: HEAD may move while a print of several items is made.
+  const at = lib.git(tree, ['rev-parse', end]);
+  if (!seen.has(at)) seen.set(at, { reading: readCommit(tree, at, config), of: new Map() });
+  const { reading, of } = seen.get(at);
+  for (const command of commands) if (!of.has(command)) of.set(command, held(tree, config, command, reading));
+  const green = commands.flatMap((command) => of.get(command));
   const lines = green.flatMap(({ command, log, rerun }) => [`  green ${command} ${log}`,
     ...(rerun ? [`  rerun ${command}: red on the same code in ${rerun.log}, cause by ${rerun.by}: ${JSON.stringify(rerun.cause)}`] : [])]);
   return { green, lines, open: green.length < commands.length };
 }
 
-/** What the dispatch of the range from `from` to HEAD carries, for the reviewer of item `id` or of the intent in `copy`: `green` for its payload, and its `lines`. */
-function greenLines(tree, config, from, copy, id = null) {
-  const { green, lines, open } = greenOn(tree, config, [from]);
+/**
+ * What the dispatch of the range from `from` to HEAD carries, for the reviewer of item `id` or of the intent in `copy`: `green` for
+ * its payload, and its `lines`. `seen` is greenOn's, for a print of more than one dispatch.
+ */
+function greenLines(tree, config, from, copy, id = null, seen = new Map()) {
+  const { green, lines, open } = greenOn(tree, config, [from], 'HEAD', seen);
   return { green, lines: [...lines, ...(open ? [`  before you run a test: ${greenCall(copy || tree, id)} prints the green lines as they stand by then`] : [])] };
 }
 

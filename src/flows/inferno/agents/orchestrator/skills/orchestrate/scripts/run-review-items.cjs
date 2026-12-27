@@ -51,8 +51,8 @@ function notDelta(tree, { id, delta, pending, settles }) {
   return first ? `${id} was never read by the ${first} lens, whose first review stays its own: run ${alone}` : null;
 }
 
-/** The dispatch of one lens over `items`, each `{ id, delta, proof }`: its lines and its payload, with what each item was sent. */
-function jointDispatch(tree, which, items) {
+/** The dispatch of one lens over `items`, each `{ id, delta, proof }`: its lines and its payload, with what each item was sent. `proven` holds the green lines of the whole print (run-green.cjs). */
+function jointDispatch(tree, which, items, proven) {
   const { config, intent } = items[0].delta.context;
   const ids = items.map(({ id }) => id);
   const read = items.flatMap(({ delta }) => readBy(tree, config, delta.from, delta.paths));
@@ -62,7 +62,7 @@ function jointDispatch(tree, which, items) {
     copy = copy || jointCopy(tree, config, intent.id, [...ids].sort(), which, read);
     return copy;
   };
-  const sent = items.map(({ id, delta, proof }) => ({ id, ...lensDispatch(tree, Object.assign(delta.context, { copyOf }), which, delta, proof) }));
+  const sent = items.map(({ id, delta, proof }) => ({ id, ...lensDispatch(tree, Object.assign(delta.context, { copyOf, proven }), which, delta, proof) }));
   const { agent, model } = sent[0].payload;
   const explain = explainLines(tree, config);
   // Said once for all of them, above the first item.
@@ -125,8 +125,9 @@ function reviewItems({ items: named, ...options }) {
   const refused = proofsOwed(tree, ids, items);
   if (refused) return { ...refused, out: [...gathered.flatMap(({ out }) => out), ...refused.out] };
 
+  const proven = new Map();
   const dispatches = ['contract', 'quality'].map((which) => [which, items.filter(({ delta }) => delta.lenses.includes(which))])
-    .filter(([, read]) => read.length > 0).map(([which, read]) => jointDispatch(tree, which, read));
+    .filter(([, read]) => read.length > 0).map(([which, read]) => jointDispatch(tree, which, read, proven));
   for (const { id, delta: { context, lenses } } of items) {
     const sent = dispatches.flatMap(({ payload: { lens: which }, sent: all }) => all.filter((one) => one.id === id).map(({ payload }) => [which, payload.range, payload.standards]));
     lens.noteDispatched(tree, context.intent.id, id, lenses, sent);
