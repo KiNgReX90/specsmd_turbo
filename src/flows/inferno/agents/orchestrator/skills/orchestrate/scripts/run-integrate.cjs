@@ -270,8 +270,26 @@ function stillLands(tree, ids, options, config, lands, head) {
   return true;
 }
 
+/**
+ * The base a landing is read against: the configured one, or what `--base` names, a branch or a commit of the configured base.
+ * This branch and a commit of its own are refused: read against them the branch changed nothing, so no scoped check would run.
+ */
+function baseOf(tree, config, options) {
+  const own = resolveBase(config, options.intent, tree);
+  const named = options.base;
+  const told = (...args) => lib.git(tree, args, { tolerate: true });
+  if (!named || named === own || told('rev-parse', '--verify', '--quiet', `${named}^{commit}`) === null) return named || own;
+  const branch = [`refs/heads/${named}`, `refs/remotes/origin/${named}`].some((ref) => told('rev-parse', '--verify', '--quiet', ref) !== null);
+  const held = branch ? named !== lib.currentBranch(tree) : [own, `origin/${own}`].some((ref) => told('merge-base', '--is-ancestor', named, ref) !== null);
+  if (!held) {
+    throw new RunError(`--base ${named} is no commit of ${own}. Read against it this branch changed nothing, so its scoped checks would not run. ` +
+      `Name ${own}, another branch, or a commit ${own} holds`, 'BAD_ARGS', 1);
+  }
+  return named;
+}
+
 function checkAndLand(tree, options, initial, lands) {
-  const base = options.base || resolveBase(initial, options.intent, tree);
+  const base = baseOf(tree, initial, options);
   const ids = itemIds(options);
   refuseUnreviewed(tree, ids, options);
   refuseEarly(tree, ids, (id) => intentOf(lib.readLedger(tree), id, options));

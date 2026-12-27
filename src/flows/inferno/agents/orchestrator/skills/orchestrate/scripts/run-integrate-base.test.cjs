@@ -58,6 +58,21 @@ test("after a push --since names the landing, and without it every scoped check 
   assert.match(bare.out, /^(PASS|GREEN) \d+s echo scoped/m);
 });
 
+test("a --base of the branch's own is refused, and one the base holds folds nothing and runs the scoped checks", () => {
+  const fixture = repo({ config: BASE });
+  const held = git(fixture.root, ["rev-parse", "main"]).trim();
+  git(fixture.root, ["checkout", "-qb", "intent"]);
+  commit(fixture, "src/a.ts", "export const a = 4;\n");
+  for (const own of [git(fixture.root, ["rev-parse", "HEAD"]).trim(), "HEAD", "intent"]) {
+    const refused = integrate(fixture, "--base", own);
+    assert.equal(refused.code, 1, `${own}: ${refused.out}${refused.err}`);
+    assert.match(refused.out + refused.err, /is no commit of main\. Read against it this branch changed nothing/);
+  }
+  const named = integrate(fixture, "--base", held);
+  assert.equal(named.code, 0, named.out + named.err);
+  assert.match(named.out, /PASS \d+s echo scoped/);
+});
+
 test("--since naming no commit is refused", () => {
   const fixture = repo({ config: BASE });
   commit(fixture, "src/a.ts", "export const a = 4;\n");
