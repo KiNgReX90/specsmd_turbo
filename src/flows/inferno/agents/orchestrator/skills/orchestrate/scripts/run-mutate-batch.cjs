@@ -237,6 +237,9 @@ function remember(hs, e) {
   if (hs.verdicts.get(e.k).missing) hs.missing.set(e.command, e);
 }
 
+/** Put back the seal the mutant before left in the tree; `{stopped}` when it could not go back, `{}` otherwise. */
+const sealBack = (session) => (unseal(session).length > 0 ? { stopped: 'the batch stopped, since a seal could not be put back' } : {});
+
 /** Every entry on a build or a run of its own: in place, or in the session when it serves the entry. */
 async function runOwn(hs, entries, plans, state) {
   const { session, sealed, verdicts, checks } = hs;
@@ -251,7 +254,8 @@ async function runOwn(hs, entries, plans, state) {
     }
     const signal = await signalled(session);
     if (signal) return { stopped: signal };
-    if (unseal(session).length > 0) return { stopped: 'the batch stopped, since a seal could not be put back' };
+    const back = sealBack(session);
+    if (back.stopped) return back;
     const red = redAsIs(hs, e, (label) => execute(hs, e, OFF, label));
     if (red) {
       const out = leaveUnrun(hs, e, red);
@@ -298,7 +302,8 @@ async function runPart(hs, entries, plans, state) {
 
 /**
  * Every entry the host's one session serves, then the others. The session closes after the last entry it
- * serves, on every exit, or goes to the next record that waits in the tree (run-record-turn.cjs).
+ * serves, on every exit, or goes to the next record that waits in the tree (run-record-turn.cjs), unless an
+ * entry behind it goes through the wrapper too.
  * A stop that comes `bare` leaves every entry with no verdict.
  */
 async function runAll(session, sealed, entries, plans, groups) {
@@ -314,8 +319,11 @@ async function runAll(session, sealed, entries, plans, groups) {
     out = joinLeft(hs, plans);
     const [there, here] = [true, false].map((served) => entries.filter((e) => hs.tests.has(e.k) === served));
     if (!out.stopped) out = await runPart(hs, there, plans, state);
-    // An open session holds its machine, so it goes before an entry that runs elsewhere.
-    if (!out.stopped) out = closeOnce(hs, true);
+    // The checks of the entries in place read the tree as it is, and a reseal for the last entry served may still stand in it.
+    if (!out.stopped) out = sealBack(session);
+    // An open session holds its machine, so it goes before an entry that runs elsewhere. It goes to no record that waits for this
+    // batch while the wrapper carries one of those: that one may wait for the very machine, and then neither would go on.
+    if (!out.stopped) out = closeOnce(hs, !(hs.carried && here.some((e) => !e.check || e.exit)));
     if (!out.stopped) out = await runPart(hs, here, plans, state);
   } finally {
     const closed = closeOnce(hs);

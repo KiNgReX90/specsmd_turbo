@@ -28,8 +28,11 @@ const jobs = require('./run-jobs.cjs');
 const busy = require('./run-busy.cjs');
 const { recordsOf } = require('./run-check-session.cjs');
 const { reach } = require('./run-host-session.cjs');
+const { sendCheck } = require('./run-check-exit.cjs');
+const { placed } = require('./run-mutate-check.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { alive } = require('./run-mutate-journal.cjs');
+const { homeOf } = require('./run-state-dir.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 
 const POLL_MS = 500;
@@ -60,17 +63,25 @@ function leftTo(tree) {
 const commandsOf = ({ open, send, run, close }) => ({ open, send, run, close });
 
 /**
- * Whether the record of `item` may run a test in the session of the key `hosted`: one its `match` reaches, as the entry has it or
- * as the host's `mutate.run` wraps it. A review nobody can read yet may hold one.
+ * Whether the record of `item`, which plants in `tree`, may run a test in the session of the key `hosted`: one its `match` reaches
+ * as that record's batch runs it, as written or as the host's `mutate.run` wraps it, a plain check in place never. The review lies
+ * in the intent tree, where `tree` stands beside it, and the wrapper is of the config that record was started with. A review
+ * nobody can read yet may hold one.
  */
 function mayUse(tree, item, { match }) {
-  // Required here, not at the top: run-review-due loads run-mutant-runs, which loads the batch and so this file.
+  // Required here, not at the top: both load the batch, and so this file.
   const { runsOne } = require('./run-review-due.cjs');
+  const { recordPaths } = require('./run-review-job.cjs');
   try {
-    const { intents } = lib.readLedger(tree);
+    const home = homeOf(tree);
+    const { intents } = lib.readLedger(home);
     const intent = intents.find((entry) => entry.status !== 'completed' && entry.items.some((one) => one.id === item));
-    const host = hostOf(lib.readConfig(tree));
-    return runsOne(tree, intent.id, item, (test) => [test, commandOf(host, tree, test)].some((command) => reach(match, command) !== null));
+    const host = hostOf(lib.readConfig(home, jobs.readJson(recordPaths(home, item).job).config));
+    const place = (test) => commandOf(host, tree, test);
+    return runsOne(home, intent.id, item, (entry) => {
+      const { check, exit, command } = sendCheck(host, placed(host, entry, place), place);
+      return (!check || exit === true) && reach(match, command) !== null;
+    });
   } catch (error) {
     return true;
   }
