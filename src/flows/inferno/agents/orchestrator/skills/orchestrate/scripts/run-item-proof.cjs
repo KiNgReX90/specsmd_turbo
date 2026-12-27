@@ -149,6 +149,35 @@ function headDiffHash(tree, from, files) {
  */
 const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id).manifest || {}).ownership || {}).editable || []), ...dispatchClaims(tree, intent, id)];
 
+/** What `ask` says of a proof, asked once for all items proven as one unit while `seen` lasts: one pass over them, with no check, no fold and no write in it. */
+function onceFor(seen, what, intent, { items, diff }, ask) {
+  const unit = JSON.stringify([what, intent, items, diff]);
+  if (!seen.has(unit)) seen.set(unit, ask());
+  return seen.get(unit);
+}
+
+/** Whether the paths of a proof hold the bytes at HEAD that it was taken over. It reads nobody's ownership, so it comes before what does. */
+const bytesHold = (tree, intent, proof, seen) => onceFor(seen, 'bytes', intent, proof, () => {
+  const { from, paths, sha256: proven } = proof.diff;
+  return lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true }) !== null && headDiffHash(tree, from, paths) === proven;
+});
+
+/** `files`, which gives the paths an item of a proof owns, and `beyond`, those of its items that changed since its baseline outside its paths. */
+const ownedSince = (tree, intent, proof, seen) => onceFor(seen, 'owned', intent, proof, () => {
+  const { items, diff: { from, paths } } = proof;
+  const known = new Map();
+  const files = (id) => known.get(id) || known.set(id, itemOwns(tree, intent, id)).get(id);
+  const [owns, held] = [lib.owner(items.flatMap(files), tree), new Set(paths)];
+  const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true });
+  return { files, beyond: changed.filter((entry) => !held.has(entry) && !inLedger(entry) && owns(entry)) };
+});
+
+/** Whether the proof of `item` is on record and of the bytes HEAD holds, by its hash alone. */
+function provenBytes(tree, intent, item, seen) {
+  const proof = readItemProof(tree, intent, item);
+  return Boolean(proof && proof.diff) && bytesHold(tree, intent, proof, seen);
+}
+
 /**
  * The proof of `item` as its review would read it, at HEAD, where the review reads the item.
  * `current` when it was taken over the item's paths as HEAD holds them: its baseline is a
@@ -162,9 +191,10 @@ const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id)
  * the proof's, cut to the item's own for a batch, `guarded` its guards and reworded switch-offs, and `explained` what it excused.
  * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
  * tree's own config when none is given), why a current proof holds no run of the journeys its diff
- * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs).
+ * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs). `seen` is one Map for one
+ * pass over several items: what is true of a proof is then asked once for all items it checked.
  */
-function proofAtHead(tree, intent, item, config = null) {
+function proofAtHead(tree, intent, item, config = null, seen = new Map()) {
   const file = proofPath(tree, intent, item);
   const proof = readItemProof(tree, intent, item);
   const host = config || lib.readConfig(tree);
@@ -172,14 +202,8 @@ function proofAtHead(tree, intent, item, config = null) {
   if (!proof.diff) return { state: 'none', file, items: [item], prove: null };
   const { items, diff: { from, paths } } = proof;
   const stale = { state: 'stale', file, items };
-  if (!lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true })) return stale;
-  const known = new Map();
-  const files = (id) => known.get(id) || known.set(id, itemOwns(tree, intent, id)).get(id);
-  const owns = lib.owner(items.flatMap(files), tree);
-  const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
-    .filter((entry) => !inLedger(entry) && owns(entry));
-  if (headDiffHash(tree, from, paths) !== proof.diff.sha256) return stale;
-  const beyond = changed.filter((entry) => !paths.includes(entry));
+  if (!bytesHold(tree, intent, proof, seen)) return stale;
+  const { files, beyond } = ownedSince(tree, intent, proof, seen);
   if (beyond.length > 0) return { ...stale, beyond };
   const own = items.length > 1 ? paths.filter(lib.owner(files(item), tree)) : paths;
   return { state: 'current', file, items, from, paths: own, explained: proof.explained, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
@@ -488,4 +512,4 @@ function verified(tree, itemId, options) {
   };
 }
 
-module.exports = { TAIL_LINES, diffHash, itemOwns, parseCounts, proofAtHead, proofPath, readItemProof, tailLines, verifyItem };
+module.exports = { TAIL_LINES, diffHash, itemOwns, parseCounts, proofAtHead, proofPath, provenBytes, readItemProof, tailLines, verifyItem };

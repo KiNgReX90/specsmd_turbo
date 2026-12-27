@@ -76,12 +76,13 @@ function proveStands(tree, intentId, proof, beyond, config) {
 
 /**
  * Why HEAD holds no passed prove of the item, `{ why, items }` with `items` the unit its verify-item
- * call names, or null when it does or the item owes none. `red` and `what` say that the proof does not stand.
+ * call names, or null when it does or the item owes none. `red` and `what` say that the proof does not stand. `seen` is
+ * proofAtHead's, for a caller that asks this of several items in one pass.
  */
-function proveOwed(tree, intentId, itemId, config) {
+function proveOwed(tree, intentId, itemId, config, seen) {
   if (!proves(tree, intentId, itemId, config)) return null;
   const { proofAtHead, readItemProof } = itemProofs();
-  const { state, file, items, prove, beyond } = proofAtHead(tree, intentId, itemId, config);
+  const { state, file, items, prove, beyond } = proofAtHead(tree, intentId, itemId, config, seen);
   const proof = readItemProof(tree, intentId, itemId);
   if (state === 'stale') {
     return proveStands(tree, intentId, proof, beyond, config) ? null : { why: `its proof ${file} was taken over an older state of its paths`, items };
@@ -163,18 +164,22 @@ function recordRefusal(tree, { intent, item, config }, both) {
  */
 function refuseUnproven(tree, ids, options, config, after = null) {
   if (ids.length === 0) return [];
-  const past = [];
   const ledger = lib.readLedger(tree);
-  const lines = ids.flatMap((id) => {
-    const intent = ledger.intents.find((entry) => (!options.intent || entry.id === options.intent) && entry.items.some((item) => item.id === id));
-    if (isComplete(intent.items.find((item) => item.id === id).status)) return [];
-    const owed = proveOwed(tree, intent.id, id, config);
-    if (owed) return [`${id}: ${owed.why}${owed.red ? ', so send the red to its builder, then run' : ', run'} ${verifyItemCall(tree, owed.items)}`];
-    past.push(...redPast(tree, { intent, item: { id }, config }));
-    return [];
+  const seen = new Map();
+  const open = ids.map((id) => ({ id, intent: ledger.intents.find((entry) => (!options.intent || entry.id === options.intent) && entry.items.some((item) => item.id === id)) }))
+    .filter(({ id, intent }) => !isComplete(intent.items.find((item) => item.id === id).status));
+  const owedOf = (some) => some.flatMap(({ id, intent }) => {
+    const owed = proveOwed(tree, intent.id, id, config, seen);
+    return owed ? [`${id}: ${owed.why}${owed.red ? ', so send the red to its builder, then run' : ', run'} ${verifyItemCall(tree, owed.items)}`] : [];
   });
-  if (lines.length === 0) return past;
-  throw new RunError(`${after ? `${after}, so ` : ''}item prove owed, nothing integrated: ${lines.join('; ')}; then ${integrateAgainCall(tree, ids, options.since)}`,
+  // Who owns what changed is asked over the whole diff, so an item whose proof is gone by its bytes alone is told before that.
+  const stale = open.filter(({ id, intent }) => !itemProofs().provenBytes(tree, intent.id, id, seen));
+  const first = owedOf(stale);
+  const rest = open.filter((one) => !stale.includes(one));
+  const lines = first.length > 0 ? first : owedOf(rest);
+  if (lines.length === 0) return open.flatMap(({ id, intent }) => redPast(tree, { intent, item: { id }, config }));
+  const unasked = first.length > 0 && rest.length > 0 ? `; not asked yet: ${rest.map(({ id }) => id).join(', ')}` : '';
+  throw new RunError(`${after ? `${after}, so ` : ''}item prove owed, nothing integrated: ${lines.join('; ')}${unasked}; then ${integrateAgainCall(tree, ids, options.since)}`,
     'ITEM_PROOF_OWED', 3);
 }
 
