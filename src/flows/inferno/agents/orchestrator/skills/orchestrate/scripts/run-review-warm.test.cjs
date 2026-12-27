@@ -221,14 +221,27 @@ const TWO_REVIEW = ITEM_REVIEW.replace("a-one", "a-two");
 const TWO_CLEAN = CLEAN.replace("a-one", "a-two").replace("src/a.ts", "docs/b.md");
 const recordItem = (at, item, id) => run(at.fixture, ["review", "--item", item, "--tree", at.tree, "--reviewer", id]);
 
-/** Both items corrected and committed, over a-one's review by `rev-other`; `read` is the range a reader of that commit names. */
+/** Both items corrected and committed, over a-one's review by `rev-other` and a-two's by `rev-before`; `read` is the range a reader of that commit names. */
 function bothCorrected() {
   const at = intentStarted("rev-other");
+  write(at.tree, TWO_REVIEW, TWO_CLEAN);
+  assert.equal(recordItem(at, "a-two", "rev-before").code, 0);
   write(at.tree, "src/a.ts", "export const a = 5;\n");
   write(at.tree, "docs/b.md", "b, once more\n");
   git(at.tree, ["commit", "-qam", "both corrected"]);
   return { ...at, read: `read: ${git(at.tree, ["rev-parse", "HEAD~1"])}..${git(at.tree, ["rev-parse", "HEAD"])}\n` };
 }
+
+test("the first reviews of two items are never one reader's, also when both were printed before either was recorded", () => {
+  const fixture = repo();
+  for (const item of ["a-one", "a-two"]) assert.equal(run(fixture, ["review", "--item", item, "--tree", fixture.root]).code, 3);
+  write(fixture.root, ITEM_REVIEW, CLEAN);
+  write(fixture.root, TWO_REVIEW, TWO_CLEAN);
+  const at = { fixture, tree: fixture.root };
+  assert.equal(recordItem(at, "a-one", "rev-both").code, 0);
+  warm(fixture.root, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `, ` of ${ITEM_REVIEW} carries`);
+  assert.equal(recordItem(at, "a-two", "rev-two").code, 0);
+});
 
 test("one reviewer sent out over two items at once signs both, and one resumed after its first record signs no more", () => {
   const at = bothCorrected();
@@ -254,9 +267,11 @@ test("one reviewer sent out over two items at once signs both, and one resumed a
 test("a reader resumed after its first record gets no item past the rule with an older read line, once the runner noted a newer print", () => {
   const at = bothCorrected();
   const { tree } = at;
+  let base = null;
   const print = () => {
     const printed = run(at.fixture, ["review", "--item", "a-two", "--tree", tree]);
     assert.equal(printed.code, 3, shown(printed));
+    base = git(tree, ["rev-parse", /^ {2}read (\w+)\.\./m.exec(printed.out)[1]]);
     return git(tree, ["rev-parse", "HEAD"]);
   };
   const first = print();
@@ -264,7 +279,6 @@ test("a reader resumed after its first record gets no item past the rule with an
   assert.equal(recordItem(at, "a-one", "rev-both").code, 0);
   const second = print();
   assert.notEqual(first, second);
-  const base = git(tree, ["merge-base", "HEAD", "main"]);
   // Both ends were printed, so the read line itself holds.
   write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${base}..${first}\n`);
   warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);

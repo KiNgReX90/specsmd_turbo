@@ -9,12 +9,13 @@
  * keep every id the intent's rounds carried, the items' and the intent review's alike. An id among
  * them is refused, whichever lens or item it reviewed.
  *
- * But for one reader sent out over several items at once, as over the small deltas of a joined correction
+ * But for one reader sent out over several items at once, over the small deltas of a joined correction
  * (run-review-items.cjs). Its file for the second item was read at a commit that holds no record of the first, so
  * nobody resumed it after a round of its own, and it judges another item than any it signed. So an id is no warm one
  * where every round it signed is another item's and no commit the file under record may have been read at holds one
  * of them (`readEnds` in run-review-read.cjs). Each such commit is asked for the rounds of its own history, so an
- * amended record or a squash since, which HEAD holds under another commit, hides none.
+ * amended record or a squash since, which HEAD holds under another commit, hides none. An item's first review is no
+ * delta, so its reader reads nothing beside it.
  *
  * The same round recorded again keeps its id: a recorded file the gate or the ship sent back to its
  * reviewer, a mutant without a verdict its reviewer answers, and the intent's `--rerun survivors`,
@@ -56,10 +57,13 @@ function itemOf(intentId, file) {
   return dir ? path.posix.basename(file, '.yaml') : null;
 }
 
-/** Whether one reader read `file` beside every round it signed under `id`, `rounds`: each is another item's, and none stood yet at any of `ends`. */
+/**
+ * Whether one reader read `file`, a delta over an earlier round of its item, beside every round it signed under `id`,
+ * `rounds`: each is another item's, and none stood yet at any of `ends`.
+ */
 function beside(tree, intentId, { file, id }, rounds, ends) {
   const item = itemOf(intentId, file);
-  if (rounds.some((round) => [null, item].includes(itemOf(intentId, round.file)))) return false;
+  if (!previousReview(tree, file) || rounds.some((round) => [null, item].includes(itemOf(intentId, round.file)))) return false;
   const holds = (end) => lib.git(tree, ['cat-file', '-e', `${end}^{commit}`], { tolerate: true }) === null || roundsOf(tree, intentId, end).has(id);
   return ends.length > 0 && !ends.some(holds);
 }
