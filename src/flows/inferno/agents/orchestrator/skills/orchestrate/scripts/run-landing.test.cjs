@@ -263,6 +263,40 @@ test('a test a landing switched off in a file the item changed too is the landin
   assert.deepEqual(result.data.tests_changed.switched_off, [{ file: TESTS, line: 9, text: 'test.skip(\'the spend\', () => {});' }]);
 });
 
+test('a landing cut from the run makes no guarded test of the run\'s own a test of the base, and one it brought is', (t) => {
+  const TESTS = 'balance.test.cjs';
+  const guarded = (title) => `test('${title}', { skip: noTill }, () => {});\n`;
+  const f = opened(t, { a: [TESTS] });
+  const dispatch = f.start('--item', 'a');
+  f.write(TESTS, guarded('the balance'));
+  f.accepted(dispatch, [TESTS]);
+  f.land(TESTS);
+  const shown = () => {
+    const result = f.verify('a');
+    assert.equal(result.code, 0, result.out);
+    assert.deepEqual(result.data.tests_changed.switched_off, []);
+    assert.deepEqual(result.data.tests_changed.guarded.map(({ line }) => line), [1]);
+  };
+  shown();
+  // The run's test stands at both ends of each: in a file the first leaves alone, and that the second adds a test to.
+  const spend = 'test(\'the spend\', () => {});\n';
+  for (const [file, body] of [['o.cjs', 'the landing\n'], [TESTS, `${guarded('the balance')}\n\n\n${spend}`]]) {
+    f.git('checkout', '-q', ...(file === TESTS ? ['direct/x'] : ['-b', 'direct/x']));
+    f.write(file, body);
+    f.land(file);
+    f.git('checkout', '-q', 'intent');
+    f.git('merge', '-q', '--no-ff', '-m', 'the landing rides', 'direct/x');
+    shown();
+  }
+  // That test runs as the landing brought it, so a guard on it is the item's mute.
+  const fix = f.start('--item', 'a');
+  f.write(TESTS, `${guarded('the balance')}\n\n\n${guarded('the spend')}`);
+  f.accepted(fix, [TESTS]);
+  const muted = f.verify('a');
+  assert.equal(muted.code, 2, muted.out);
+  assert.deepEqual(muted.data.tests_changed.switched_off.map(({ line }) => line), [5]);
+});
+
 test('delivery.landings must be a list of branch globs, and names none when it is unset', (t) => {
   const f = fixture(t, { a: ['a.cjs'] });
   assert.deepEqual(landings(lib.readConfig(f.root)), []);

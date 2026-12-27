@@ -145,13 +145,18 @@ function countGuards(counts, text, file, sign = 1) {
 /**
  * The guards among `off`, the switch-off lines the item added to `file`, whose text is `now`: `guarded`, those on
  * a test the base did not hold, and `held`, those the base held on the same test. `base` holds what the base has of
- * the file, `at` its start and, per fold since, `[tip, held]`. Each text is one `textOf` gives, of '' where there is none.
+ * the file, `at` its start and, per fold since, `[tip, held, landing]`. Each text is one `textOf` gives, of '' where there is none.
+ *
+ * A landing may be cut from the run itself (run-landing.cjs). What it holds at both ends is then the run's own, so only what it
+ * brought in is the base's: no test that stood where it was cut, and nothing of a file it left as it was.
  */
 function sortGuards(file, now, off, base) {
   const guards = off.filter((entry) => guardsOn(now, entry.line, file) !== null);
   if (guards.length === 0) return { guarded: [], held: [] };
-  const texts = [...base.at, ...base.folds.map(([tip]) => tip)].filter(({ seen }) => seen.raw !== '');
-  const titles = new Set(texts.flatMap(({ seen }) => titlesIn(seen)));
+  const folds = base.folds.filter(([tip, held, landing]) => !(landing && tip.seen.raw === held.seen.raw));
+  const texts = [...base.at, ...folds.map(([tip]) => tip)].filter(({ seen }) => seen.raw !== '');
+  const brought = folds.flatMap(([tip, held, landing]) => { const stood = new Set(landing ? titlesIn(held.seen) : []); return titlesIn(tip.seen).filter((title) => !stood.has(title)); });
+  const titles = new Set([...base.at.flatMap(({ seen }) => titlesIn(seen)), ...brought]);
   const over = countGuards(new Map(), now, file);
   for (const text of base.at) countGuards(over, text, file, -1);
   for (const [tip, held] of base.folds) { countGuards(over, tip, file, -1); countGuards(over, held, file); }
@@ -404,7 +409,7 @@ function testsChanged(git, diff, from, files, ranges, tips = []) {
     if (off.length === 0 && !(script && MAY_SKIP.test(blob('', file)))) continue;
     const { guarded, held: same } = sortGuards(file, textOf(blob('', file)), off, {
       at: paths.map((path) => textOf(blob(from, path))),
-      folds: ranges.flatMap((range) => paths.map((path) => [textOf(blob(range.tip, path)), textOf(blob(range.held, path))])),
+      folds: ranges.flatMap((range) => paths.map((path) => [textOf(blob(range.tip, path)), textOf(blob(range.held, path)), range.landing !== undefined])),
     });
     const words = off.length > 0 ? reworded(git, diff, from, file, at('', file), ranges, [...new Set([...scripts, file])], at) : new Map();
     /** Whether the skips on `line` are told by the rows of a table, and only new ones have one. */
