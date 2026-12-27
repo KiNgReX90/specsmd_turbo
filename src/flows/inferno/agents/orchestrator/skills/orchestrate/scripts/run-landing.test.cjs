@@ -297,6 +297,35 @@ test('a landing cut from the run makes no guarded test of the run\'s own a test 
   assert.deepEqual(muted.data.tests_changed.switched_off.map(({ line }) => line), [5]);
 });
 
+test('a guard the item puts on a test of the run\'s own that a landing let run is a switch-off', (t) => {
+  const TESTS = 'balance.test.cjs';
+  const [runs, guarded] = ['', '{ skip: noTill }, '].map((options) => `test('the balance', ${options}() => {});\n`);
+  // A test the host's own helper makes, by its title alone.
+  const made = 'testTill(\'the spend\');\n';
+  // What the run had, what the landing cut from it left, and the line on which the item's guard then mutes a test, or none.
+  for (const [had, left, now, lines] of [
+    [guarded, runs, guarded, [1]],
+    [runs.replace('test(', 'test.skip('), runs, guarded, [1]],
+    [guarded, guarded.replace('noTill', 'noDesk'), guarded, [1]],
+    [guarded, `${guarded}\n${runs}`, `${guarded}\n${guarded}`, [1, 3]],
+    [runs, `${runs}${made}`, `${runs}describe('till', { skip: noTill }, () => {\n  ${made}});\n`, [2]],
+    [guarded, `// Asks a till.\n${guarded}`, `// Asks a till.\n${guarded.replace('() => {}', '() => { pay(); }')}`, []],
+  ]) {
+    const f = opened(t, { a: [TESTS] });
+    build(f, 'a', { [TESTS]: had });
+    f.land(TESTS);
+    f.git('checkout', '-q', '-b', 'direct/x');
+    f.write(TESTS, left);
+    f.write('o.cjs', 'the landing\n');
+    f.land(TESTS, 'o.cjs');
+    f.git('checkout', '-q', 'intent');
+    f.git('merge', '-q', '--no-ff', '-m', 'the landing rides', 'direct/x');
+    build(f, 'a', { [TESTS]: now });
+    const { data, out } = f.verify('a');
+    assert.deepEqual(data.tests_changed.switched_off.map(({ line }) => line), lines, `${left}${out}`);
+  }
+});
+
 test('delivery.landings must be a list of branch globs, and names none when it is unset', (t) => {
   const f = fixture(t, { a: ['a.cjs'] });
   assert.deepEqual(landings(lib.readConfig(f.root)), []);

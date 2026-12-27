@@ -43,7 +43,7 @@ const { OFF, bareAt, markedLines, readTests, view } = require('./run-test-calls.
 const { unquoted } = require('./run-test-code.cjs');
 const { bracket, guardsIn, holdsTests, isGuard, isScript, isSwitchOff, isTestFile, nextCall, parseAddedLines } = require('./run-test-files.cjs');
 const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs');
-const { ranOver } = require('./run-test-gone.cjs');
+const { ranOver, standing } = require('./run-test-gone.cjs');
 const { onlyNewRows, rowsKept } = require('./run-test-new-rows.cjs');
 const { broughtBack } = require('./run-test-put-back.cjs');
 const { NAMED, WORDS, before, partsOf } = require('./run-test-rows.cjs');
@@ -148,14 +148,18 @@ function countGuards(counts, text, file, sign = 1) {
  * the file, `at` its start and, per fold since, `[tip, held, landing]`. Each text is one `textOf` gives, of '' where there is none.
  *
  * A landing may be cut from the run itself (run-landing.cjs). What it holds at both ends is then the run's own, so only what it
- * brought in is the base's: no test that stood where it was cut, and nothing of a file it left as it was.
+ * brought in is the base's: a test that it added, or gave or took a skip, and nothing of a file it left as it was.
  */
 function sortGuards(file, now, off, base) {
   const guards = off.filter((entry) => guardsOn(now, entry.line, file) !== null);
   if (guards.length === 0) return { guarded: [], held: [] };
   const folds = base.folds.filter(([tip, held, landing]) => !(landing && tip.seen.raw === held.seen.raw));
   const texts = [...base.at, ...folds.map(([tip]) => tip)].filter(({ seen }) => seen.raw !== '');
-  const brought = folds.flatMap(([tip, held, landing]) => { const stood = new Set(landing ? titlesIn(held.seen) : []); return titlesIn(tip.seen).filter((title) => !stood.has(title)); });
+  const brought = folds.flatMap(([tip, held, landing]) => {
+    const [came, stood] = [tip, held].map(({ seen }) => titlesIn(seen));
+    const more = (title) => [came, stood].map((titles) => titles.filter((one) => one === title).length).reduce((now, then) => now > then);
+    return landing ? came.filter((title) => more(title) || standing(tip.read, title) !== standing(held.read, title)) : came;
+  });
   const titles = new Set([...base.at.flatMap(({ seen }) => titlesIn(seen)), ...brought]);
   const over = countGuards(new Map(), now, file);
   for (const text of base.at) countGuards(over, text, file, -1);
@@ -416,7 +420,7 @@ function testsChanged(git, diff, from, files, ranges, tips = [], items = []) {
     /** Whether the skips on `line` are told by the rows of a table, and only new ones have one. */
     const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()) && nothingWent() && !wentLive());
     const left = off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line) && !kept(entry.line)).map(({ line }) => line);
-    const back = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, ran: ran(), tips, git, items }, left) : new Map();
+    const back = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, ran: ran(), tips, git, files, items }, left) : new Map();
     for (const [line, said] of back) words.set(line, said);
     const red = new Set(left.filter((line) => !back.has(line)));
     held.push({ file, now: at('', file), off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red });

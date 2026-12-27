@@ -29,10 +29,10 @@ function hold(files) {
   git(['add', '-A']);
 }
 
-/** The commit of `files`. */
-function committed(files) {
+/** The commit of `files`, with `trailers` as its last lines. */
+function committed(files, ...trailers) {
   hold(files);
-  git(['commit', '-q', '--allow-empty', '-m', 'the base']);
+  git(['commit', '-q', '--allow-empty', '-m', 'the base', ...(trailers.length > 0 ? ['-m', trailers.join('\n')] : [])]);
   return git(['rev-parse', 'HEAD']).trim();
 }
 
@@ -41,15 +41,15 @@ const counted = (args) => { calls += 1; return git(args); };
 
 /**
  * What the item reads as that finds `base`, its files or their commit, and leaves `now`, with the fold `ranges` since and the
- * `tips` of the base its tree holds: the lines `off`, those `reworded` and the `guards`, each as `<file>:<line>`.
+ * `tips` of the base its tree holds, for the ids `items`: the lines `off`, those `reworded` and the `guards`, each as `<file>:<line>`.
  */
-function told(base, now, ranges = [], tips = []) {
+function told(base, now, ranges = [], tips = [], items = []) {
   const from = typeof base === 'string' ? base : committed(base);
   hold(now);
   // The files the item changed, since its start or since a fold.
-  const files = [...new Set([from, ...ranges.map(({ tip }) => tip)].flatMap((state) => git(['diff', '--cached', '--name-only', '--no-renames', state]).split('\n').filter(Boolean)))];
+  const files = [...new Set([from, ...ranges.map(({ tip }) => tip)].flatMap((state) => git(['diff', '--cached', '--name-only', '-z', '--no-renames', state]).split('\0').filter(Boolean)))];
   calls = 0;
-  const { switched_off: off, guarded } = testsChanged(counted, DIFF, from, files, ranges, tips);
+  const { switched_off: off, guarded } = testsChanged(counted, DIFF, from, files, ranges, tips, items);
   const at = (entries) => entries.map(({ file, line }) => `${file}:${line}`);
   return { off: at(off), reworded: at(guarded.filter(({ was }) => was !== undefined)), guards: at(guarded.filter(({ was }) => was === undefined)) };
 }

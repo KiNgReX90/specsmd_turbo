@@ -430,3 +430,10 @@ test('a file that is no JS or TS by its name is read by its lines alone', () => 
   const wide = (options) => lines('<script>', 'test(', "  'pays',", ...options, '  () => { pay(); },', ');', '</script>');
   assert.deepEqual(told({ 'test/till.html': wide([]) }, { 'test/till.html': wide(['  {', '    timeout: 5,', '    skip: true,', '  },']) }).off, []);
 });
+
+test('a guard on a test of the run\'s own whose title is no literal is a guard still beside a landing that left its file alone', () => {
+  const run = { [JS]: lines('test(SPEND, { skip: noTill }, () => {});') };
+  const [start, held, tip] = [{}, run, { ...run, 'o.js': 'the landing\n' }].map((files) => committed({ 'a.js': 'a\n', ...files }));
+  const { off, guards } = told(start, { 'a.js': 'a\n', 'o.js': 'the landing\n', ...run }, [{ held, tip, landing: 'a merge' }]);
+  assert.deepEqual([off, guards], [[], [`${JS}:1`]]);
+});

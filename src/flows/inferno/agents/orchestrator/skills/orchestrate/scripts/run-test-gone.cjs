@@ -50,6 +50,12 @@ function namedIn(read) {
   return read.named;
 }
 
+/** How the tests and groups by `title` stand in a file: each with the skips over it, by when they hold. */
+function standing(read, title) {
+  return JSON.stringify((namedIn(read).by.get(title) || []).map(({ call: { open } }) => [read.state[open],
+    ...read.skipsOver(open).map(({ state, when, value }) => `${state} ${when} ${value === null ? '' : read.raw.slice(...value).replace(/\s+/g, '')}`)].join('; ')).sort());
+}
+
 /** The whole literals of a file, in order: `places`, where each stands, and `said`, what each says. The title of a test, in its call or in a row of a table, is one. */
 function literalsIn(read) {
   if (read.literals) return read.literals;
@@ -185,7 +191,9 @@ function ranOver({ at, from, every, ranges }) {
 
   /** How often the title of the row `one` runs in a state, or a row with its literals, up to each of WAYS. */
   const rowIn = ({ title, words }, state) => tallied(title === null ? 'rowWords' : 'title', state).get(title ?? words) || NONE;
-  return { every, gone, ranIn, rowIn, titleLess };
+  /** Whether a test, a group or a row went by `title` where the item began, or where a fold came from. What a landing was cut from is the run's own (run-landing.cjs). */
+  const stood = (title) => tallied('title', from).has(title) || ranges.some(({ held, tip, landing }) => tallied('title', tip).has(title) && !(landing && tallied('title', held).has(title)));
+  return { every, gone, ranIn, rowIn, stood, titleLess };
 }
 
-module.exports = { namedIn, ranOver, stepsOf };
+module.exports = { namedIn, ranOver, standing, stepsOf };
