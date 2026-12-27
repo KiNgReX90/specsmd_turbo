@@ -13,6 +13,7 @@ const busy = require("./run-busy.cjs");
 const jobs = require("./run-jobs.cjs");
 const { closeOnce } = require("./run-mutate-session.cjs");
 const { handOn, takeOver } = require("./run-record-turn.cjs");
+const { reviewPath } = require("./run-review-file.cjs");
 
 // A host session copies the tree and then waits in the machine's line, which can take hours for a
 // batch of minutes. The records of two items of one tree take one such turn together: a record
@@ -232,14 +233,14 @@ test("a check the host names with exit: true runs in the session the record was 
   assert.match(calls(fixture, "run").at(-1).test, /grep -q/);
 });
 
-test("a record with no use for the session it was left, or refused before its mutants, closes it and says so", async (t) => {
-  for (const [two, code] of [[TWO.replace("node remote.cjs direct ", ""), 0], [TWO.replace('find: "b = 2"', 'find: "b = 5"'), 2]]) {
+test("a record with no use for the session is left none, and one refused before its mutants closes the one it was left and says so", async (t) => {
+  for (const [two, code, left] of [[TWO.replace("node remote.cjs direct ", ""), 0, false], [TWO.replace('find: "b = 2"', 'find: "b = 5"'), 2, true]]) {
     const fixture = twoReviews(t, { two });
     await both(fixture);
     assert.equal(wait(fixture, "a-one").code, 0);
     const second = wait(fixture, "a-two");
     assert.equal(second.code, code, shown(second));
-    assert.match(shown(second), LEFT);
+    assert.equal(LEFT.test(shown(second)), left, shown(second));
     assert.deepEqual(sessions(fixture), [1, 1]);
   }
 });
@@ -365,6 +366,34 @@ test("a record in its turn is not kept out by those that wait behind it, and lea
   assert.doesNotThrow(() => busy.refuseBusy(tree, "record"));
   assert.equal(handOn(tree, { close: "c" }, { dir: "there", head: "h" }), true);
   assert.deepEqual(fs.readdirSync(path.join(folder(fixture), "check-sessions")), [`record-${pids[0]}.json`]);
+});
+
+test("a session goes only to a record that has a run for it, and to one whose review nobody can read yet", async (t) => {
+  const fixture = mutantRepo();
+  const tree = fixture.root;
+  inCache(t, fixture);
+  const { alive } = jobs;
+  t.mock.method(jobs, "alive", (job) => (job && job.pid === process.pid) || alive(job));
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "run.cjs"], { stdio: "ignore" });
+  t.after(() => child.kill("SIGKILL"));
+  await until(() => alive({ pid: child.pid }), "the process never started");
+  writeFile(path.join(folder(fixture), "review-item-a-one-job.json"), JSON.stringify({ pid: child.pid, item: "a-one", started: "then" }));
+  writeFile(path.join(folder(fixture), "review-item-z-job.json"), JSON.stringify({ pid: process.pid, item: "z", started: "before" }));
+  const review = path.join(tree, reviewPath("alpha", "a-one"));
+  const handed = (match) => handOn(tree, { close: "c", match }, { dir: "there", head: "h" });
+  assert.equal(handed(/^npm /), true, "its review is not written yet");
+  fs.mkdirSync(path.dirname(review), { recursive: true });
+  writeFile(review, `verdict: clean\nmutants:\n${proposal(1)}`);
+  assert.equal(handed(/^npm /), false, "none of its tests runs in the session");
+  assert.equal(handed(/^node checks\//), true);
+  git(tree, ["add", "-A"]);
+  git(tree, ["commit", "-qm", "recorded"]);
+  writeFile(review, "verdict: clean\nmutants: []\n");
+  assert.equal(handed(/^node checks\//), true, "an entry that never ran runs again");
+  writeFile(review, `verdict: clean\nmutants:\n${proposal(1)}    caught: yes\n`);
+  git(tree, ["commit", "-qam", "caught"]);
+  writeFile(review, "verdict: clean\nmutants: []\n");
+  assert.equal(handed(/^node checks\//), false, "what is caught and stands does not run again");
 });
 
 test("a record takes over the session left to it alone, with the ledger's moved paths, and never one whose copy is not the tree", (t) => {

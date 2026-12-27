@@ -27,6 +27,8 @@ const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const busy = require('./run-busy.cjs');
 const { recordsOf } = require('./run-check-session.cjs');
+const { reach } = require('./run-host-session.cjs');
+const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { alive } = require('./run-mutate-journal.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 
@@ -58,12 +60,30 @@ function leftTo(tree) {
 const commandsOf = ({ open, send, run, close }) => ({ open, send, run, close });
 
 /**
+ * Whether the record of `item` may run a test in the session of the key `hosted`: one its `match` reaches, as the entry has it or
+ * as the host's `mutate.run` wraps it. A review nobody can read yet may hold one.
+ */
+function mayUse(tree, item, { match }) {
+  // Required here, not at the top: run-review-due loads run-mutant-runs, which loads the batch and so this file.
+  const { runsOne } = require('./run-review-due.cjs');
+  try {
+    const { intents } = lib.readLedger(tree);
+    const intent = intents.find((entry) => entry.status !== 'completed' && entry.items.some((one) => one.id === item));
+    const host = hostOf(lib.readConfig(tree));
+    return runsOne(tree, intent.id, item, (test) => [test, commandOf(host, tree, test)].some((command) => reach(match, command) !== null));
+  } catch (error) {
+    return true;
+  }
+}
+
+/**
  * Leave the open session `{dir, head}` of the key `hosted` to the oldest item record that waits
- * behind this one, `head` the commit its open copied; false when none waits.
+ * behind this one, `head` the commit its open copied; false when none waits, or when that one has no
+ * run for it: it would hold the host's line and leave the session unused until its own end.
  */
 function handOn(tree, hosted, { dir, head }) {
   const next = busy.records(tree).find((job) => job.ahead.some((one) => one.pid === process.pid));
-  if (!next) return false;
+  if (!next || !mayUse(tree, next.items[0], hosted)) return false;
   const left = { pid: next.pid, start: next.start, handed: true, close: hosted.close, dir, tree, head, commands: commandsOf(hosted) };
   atomicWrite(leftFor(tree, next.pid), `${JSON.stringify(left)}\n`);
   return true;

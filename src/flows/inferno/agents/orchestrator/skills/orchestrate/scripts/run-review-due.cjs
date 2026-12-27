@@ -52,6 +52,17 @@ function runsAny(tree, intentId, itemId) {
     last.some(strayed(itemPlaces(tree, intentId, itemId)));
 }
 
+/**
+ * Whether the record of the item runs an entry whose test `reached` takes, of what `runsAny` counts: one its reviewer wrote, or
+ * one of the last record that runs again.
+ */
+function runsOne(tree, intentId, itemId, reached) {
+  const rel = reviewPath(intentId, itemId);
+  const strays = strayed(itemPlaces(tree, intentId, itemId));
+  const again = previousEntries(tree, rel).filter((entry) => due(entry) || (entry.check === 'true' && entry.caught === 'yes') || strays(entry));
+  return [...writtenMutants(tree, rel), ...again].some((entry) => typeof entry.test !== 'string' || reached(entry.test));
+}
+
 const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
 
 function mutantsDue(tree, options) {
@@ -80,4 +91,4 @@ function mutantsDue(tree, options) {
   }
 }
 
-module.exports = { entriesOf, mutantsDue, runsAny };
+module.exports = { entriesOf, mutantsDue, runsAny, runsOne };
