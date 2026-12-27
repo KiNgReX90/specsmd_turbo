@@ -46,6 +46,16 @@ for (const [what, rows, steps] of [
   ['behind a word that only looks like one', ['desk.skipped = 1;', 'unskips(1);', 'sells(one);'], ['desk . skipped = 1', 'unskips ( 1 )', 'sells ( one )']],
   ['that calls what the test made', ['opens(shop);', 'const opens = later(1);', 'desk.opens(one);', 'opens.name(two);', 'opens`one`;', 'while (till) {', '  opens<Card>(two);', '}'], ['opens ( shop ) < const opens = later ( 1 )', 'later ( 1 )', 'desk . opens ( one )', 'opens . name ( two )',
     "opens 'one' < const opens = later ( 1 )", 'opens < Card > ( two ) < while ( till ) { < const opens = later ( 1 )', 'while ( till ) { } ?']],
+  ['in a condition on what the test gives', ['let on = false;', 'on = till();', 'desk.on = 1;', 'if (on) {', '  sells(one);', '}', 'counts(1);', 'while (on) opens(shop);'],
+    ['let on = false', 'till ( )', 'desk . on = 1', 'sells ( one ) < if ( on ) { < let on = false ; on = till ( )', 'if ( on ) { } ? < let on = false ; on = till ( )', 'counts ( 1 )', 'while ( on ) opens ( shop ) ? < let on = false ; on = till ( )']],
+  ['in a condition on a field of what the test gives', ['const desk = {};', 'desk.on = 1;', 'desk.total += 2;', 'if (desk.on == 1) sells(one);'],
+    ['const desk = { }', 'desk . on = 1', 'desk . total + = 2', 'if ( desk . on == 1 ) sells ( one ) ? < const desk = { } ; desk . on = 1 ; desk . total + = 2']],
+  ['in a condition on a value by another', ['const rows = [];', 'const on = rows.length;', 'if (on) return;', 'sells(one);'],
+    ['const rows = [ ]', 'const on = rows . length', 'if ( on ) ? < const on = rows . length < const rows = [ ]', 'sells ( one ) < if ( on ) return < const on = rows . length < const rows = [ ]']],
+  ['in a function that gives a name the test has something else', ['const on = 1;', 'tills.forEach(() => {', '  const on = 2;', '  if (on) sells(one);', '});'],
+    ['const on = 1', 'const on = 2 < tills . forEach ( ( ) => {', 'if ( on ) sells ( one ) ? < tills . forEach ( ( ) => { < const on = 2', 'tills . forEach ( ( ) => { } ) ?']],
+  ['behind a look at what the test gives', ['const on = 1;', 'on == 1 && opens(shop);', 'on || sells(one);'], ['const on = 1', 'on == 1 && opens ( shop ) ? < const on = 1', 'on || sells ( one ) ? < const on = 1']],
+  ['behind what is to fail', ['test.fail();', 'test.info().fail();', 'desk.fail();', 'sells(one);'], ['test . fail ( )', 'test . info ( ) . fail ( ) < test . fail ( )', 'desk . fail ( ) < test . fail ( ) < test . info ( ) . fail ( )', 'sells ( one ) < test . fail ( ) < test . info ( ) . fail ( )']],
   ['in a loop that ends', ['for (const till of tills) {', '  if (till) break;', '  sells(one);', '}'], ['if ( till ) break ? < for ( const till of tills ) {', 'sells ( one ) < for ( const till of tills ) { < if ( till ) break', 'for ( const till of tills ) { } ?']],
   ['beside a test of its own', ['opens(shop);', "await t.test('pays', () => { pays(one); });"], ['opens ( shop )']],
   ...['tills.forEach(() => sells(one))', 'tills.forEach(function later() { })', 'till ? sells(one) : 1', 'desk?.sells(one)', 'till ?? sells(one)', 'till && sells(one)', 'till || sells(one)']
@@ -103,6 +113,52 @@ for (const [row, said] of [
 test('the numbers, texts and words a step says are its tokens, and no word that looks at a value', () => {
   const [{ tokens }] = fileOf(inTest(["expect(pays(one, 5, 'till')).toBe(`${two}`);"])).tests[0].steps;
   assert.deepEqual([...tokens], ['pays', 'one', '5', "'till'", '`${two}`']);
+});
+
+for (const [what, rows, means] of [
+  ['the value of a name', ['const sum = total();', 'expect(sum).toBe(5);'], 'total 5'],
+  ['a value by another name', ['const sum = total();', 'const all = sum;', 'expect(all).toBe(5);'], 'total 5'],
+  ['a value it gets later', ['let sum;', 'sum = total();', 'sum += more();', 'expect(sum).toBe(5);'], 'total more 5'],
+  ['a function by its name', ['const later = () => sells(one);', 'later(5);'], 'later 5'],
+  ['a value of the test around it', ['const sum = total();', 'if (till) {', '  const sum = one;', '}', 'tills.forEach(() => { expect(sum).toBe(5); });'], 'tills forEach'],
+  ['many names by one another', Array.from({ length: 40 }, (_, at) => `const [one${at + 1}, two${at + 1}] = [one${at} + two${at}, two${at} - one${at}];`).concat('expect(one40).toBe(5);'), 'one0 two0 5'],
+]) test(`what a step says is read as what the test gives its names: ${what}`, () => assert.equal([...fileOf(inTest(rows)).tests[0].steps.at(-1).means].join(' '), means));
+
+test('a step is waited for where it is awaited or handed back, but no list or object of them is', () => {
+  const waited = (...rows) => fileOf(rows).tests[0].steps.map(({ awaited = false, handed = false }) => (awaited ? 'awaited' : handed ? 'handed' : 'not'));
+  assert.deepEqual(waited(...inTest(['await opens(shop);', 'const card = await pays(one);', 'await Promise.all([pays(one)]);', 'sells(one);', 'return waits(1);'])), ['awaited', 'awaited', 'awaited', 'not', 'awaited']);
+  assert.deepEqual(waited(...inTest(['await [opens(shop)];', 'void sells(one);', 'return [waits(1)];'])), ['not', 'not', 'not']);
+  assert.deepEqual(waited(...inTest(['return { on: waits(1) };'])), ['not']);
+  assert.deepEqual(waited("test('sells', () => sells(one));"), ['handed']);
+  assert.deepEqual(waited("test('sells', () => tills.forEach(() => { sells(one); }));"), ['not', 'handed']);
+  assert.deepEqual(waited("test('sells', () => [sells(one)]);"), ['not']);
+  assert.deepEqual(waited("test('sells', () => ({ on: sells(one) }));"), ['not']);
+});
+
+test('the names that skip a test are followed in its file and its groups, those that throw are not', () => {
+  const waits = (...rows) => fileOf(rows).tests.at(-1).steps.at(-1).waits;
+  const kept = (...rows) => [...rows, ...inTest(['needs(t);', 'sells(one);'])];
+  assert.deepEqual(waits(...kept('const off = (t) => t.skip();', 'function needs(t) { off(t); }')), ['needs ( t )', 'function needs ( t ) { off ( t ) ; }', 'const off = ( t ) => t . skip ( )']);
+  assert.equal(waits(...kept('const needs = (t) => more(t);', 'const more = (t) => off(t);', 'const off = (t) => t.skip();')).length, 4);
+  assert.equal(waits("describe('shop', () => {", ...kept('const off = (t) => t.skip();', 'function needs(t) { off(t); }'), '});').length, 3);
+  assert.deepEqual(waits(...kept("const off = (t) => { throw new Error('till'); };", 'function needs(t) { off(t); }')), []);
+  assert.equal(waits(...kept("const needs = (t) => { throw new Error('till'); };")).length, 2);
+});
+
+test('an import in a group or a test is read with what it takes', () => {
+  const asked = [];
+  const takeOf = (spec) => { asked.push(spec); return { skips: spec === './off', hooks: false, now: '' }; };
+  const row = (spec) => `const { needs } = require('${spec}');`;
+  const [one] = fileOf(["describe('shop', () => {", row('./off'), "const land = await import('./land');", ...inTest(['needs(t);', 'sells(one);']), '});'], takeOf).tests;
+  assert.deepEqual([asked, one.steps[1].waits], [['./off', './land'], ['needs ( t )', "const { needs } = require ( './off' )", 'needs from ./off']]);
+  const inner = fileOf(["test('all', async (t) => {", row('./till'), "await t.test('sells', () => { sells(one); });", '});'], takeOf).tests;
+  assert.deepEqual(inner.map(({ title }) => title), ['all', 'sells']);
+});
+
+test('a statement of any length is read', () => {
+  const rows = `[${'1, '.repeat(70000)}]`;
+  const { tests, parts } = fileOf([`const rows = ${rows};`, "test('sells', () => {", `  sells(${rows});`, `  if (${rows}) { opens(shop); }`, '});']);
+  assert.deepEqual([tests[0].steps.length, parts.length], [3, 1]);
 });
 
 /** What stands in the way of the last test of a file. */
@@ -170,6 +226,15 @@ test('what a file takes is told where it is another now, and where it may skip t
   const read = readTests(`${["import { needs } from './env';", ...inTest(['needs(t);', 'sells(one);'])].join('\n')}\n`);
   const waits = (takeOf) => stepsOfFile(read, takeOf).tests[0].steps.map((step) => step.waits);
   assert.deepEqual([waits(), waits(takes({ skips: true })), waits()], [[[], []], [[], ['needs ( t )', 'needs from ./env']], [[], []]]);
+});
+
+test('a file weighs what it says and four for each thing that stands in the way in it, and is not read over a bound', () => {
+  const weightOf = (rows) => fileOf(rows).weight - `${rows.join('\n')}\n`.length;
+  assert.equal(weightOf([PLAIN]), 0);
+  assert.equal(weightOf(['opens();', 'opens();', PLAIN]), 4 * 3);
+  assert.equal(weightOf(inTest(['if (one) return;', 'sells(one);', 'sells(two);'])), 4 * 2);
+  assert.throws(() => fileOf([...Array(2400).fill('opens();'), PLAIN]), RangeError);
+  assert.throws(() => fileOf(inTest(Array(2400).fill('if (one) return;'))), RangeError);
 });
 
 test('a step waits for what the names in its condition are', () => {

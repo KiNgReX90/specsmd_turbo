@@ -6,9 +6,9 @@
  * A step is a statement, read into tokens: the calls it makes and the names and values it says, without what only waits for it,
  * hands it back, gives it a name or looks at it (`await`, `return`, `const card =`, `expect(...)`). Each has with it what it waits
  * for inside its test: the head of every block around it, every statement before it that may end the test, and what gives a name
- * that it calls something there. A test has the steps of its body and of the hooks around it, and its gates: all that stands around
- * it and before it in its file but tests, hooks, imports, functions and plain values. What is not known is a gate, and a step with
- * a condition or a function is not sure.
+ * that it calls, or that one of those asks for, something there. A test has the steps of its body and of the hooks around it, and
+ * its gates: all that stands around it and before it in its file but tests, hooks, imports, functions and plain values. What is not
+ * known is a gate, and a step with a condition or a function is not sure.
  *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
@@ -16,19 +16,12 @@
 const { bodiesIn, bodyOf } = require('./run-test-bodies.cjs');
 const { namedIn } = require('./run-test-gone.cjs');
 const { FUNCTION, before } = require('./run-test-rows.cjs');
+const { NAME, WORD, isBlock, pairsOf, saidIn, statementsIn, tokensIn, wordsIn } = require('./run-test-tokens.cjs');
 
-const TOKEN = /(['"`])\s*\1|\/\s+\/|[\w$]+|=>|[=!]==?|&&|\|\||\?\?|\?\.|[<>]=|\S/g;
-const NAME = /^[A-Za-z_$][\w$]*$/;
-/** A word of the language, which names nothing. */
-const WORD = /^(?:const|let|var|function|async|await|return|if|else|for|while|do|switch|case|default|break|continue|new|typeof|instanceof|in|of|void|delete|throw|try|catch|finally|class|extends|this|super|null|undefined|true|false|as|satisfies|type|interface|import|from|export|yield|static)$/;
-/** What looks at a value and does nothing: with what is called on it, it is no word of a step. */
-const LOOKS = /^(?:expect|assert|should|expectTypeOf|assertType)$/;
-/** What only waits for the function it is given, or for the call before it. */
-const WAITS = /^(?:act|waitFor|then)$/;
 /** What makes it unsure that a statement does all it says. */
 const UNSURE = new Set(['=>', 'function', 'if', 'for', 'while', '?', '?.', '??', '&&', '||']);
-/** A call that skips the test it stands in, what skips or fails the one that calls it, and what may end a test there and then. */
-const SKIPPED = /(?:(?<![\w$])skip|[a-z]Skip)\w*\s*\(|(?<![\w$])(?:pending|todo|fixme)\s*\(/;
+/** A call that skips the test it stands in or is glad when it fails, what skips or fails the one that calls it, and what may end a test there and then. */
+const SKIPPED = /(?:(?<![\w$])skip|[a-z]Skip)\w*\s*\(|(?<![\w$])(?:pending|todo|fixme)\s*\(|(?<![\w$])(?:it|test)\s*\.\s*(?:info\s*\(\s*\)\s*\.\s*)?fail\s*\(/;
 const SKIPS = new RegExp(`(?<![\\w$.])throw(?![\\w$])|(?<![\\w$])(?:exit|abort|bail)\\s*\\(|${SKIPPED.source}`);
 const ENDS = new RegExp(`(?<![\\w$.])(?:return|break|continue)(?![\\w$])|${SKIPS.source}`);
 /** A name the runner gives. */
@@ -39,170 +32,10 @@ const OF_RUNNER = String.raw`^(?:(?:await|void) )?(?:(?:t|ctx|test) \. )?`;
 /** The callee of a test or group that runs what it is given, once. */
 const PLAIN = new RegExp(`${OF_RUNNER}(?:it|test|specify|describe|context|suite)$`);
 const HOOK = new RegExp(`${OF_RUNNER}(?:before|after)(?:Each|All)?$`);
-/** What a line begins with that goes on, and what one ends with. */
-const GOES_ON = /^(?:[.,)\]}?:&|=+\-*/%<>([`]|(?:else|catch|finally|while|instanceof|in|of|as|satisfies)(?![\w$]))/;
-const OPEN_END = /(?:[([{,.=:?&|+\-*/%<>!~^]|(?<![\w$.])(?:else|do|await|new|typeof|void|delete|const|let|var|function|export|default|import|from|extends|instanceof|in|of))$/;
-const HEAD = /(?<![\w$.])(?:if|for|for\s+await|while|with)\s*$/;
-const SPACE = /\s*/y;
-
-/** Where what stands at `at` or behind it begins. */
-function nextAt(text, at) {
-  SPACE.lastIndex = at;
-  SPACE.exec(text);
-  return SPACE.lastIndex;
-}
-
-/** Whether the brace at `at` opens a block of statements, and no object, class or type. */
-function isBlock(text, at) {
-  let last = at - 1;
-  while (last >= 0 && /\s/.test(text[last])) last -= 1;
-  const lead = text.slice(Math.max(0, last - 120), last + 1);
-  return last < 0 || /(?:=>|[);{}]|(?<![\w$.])(?:else|try|finally|do))$/.test(lead) || /\)\s*:\s*[\w$][\w$<>[\]|&,.\s'"]*$/.test(lead);
-}
-
-/** The statements of `[from, to]` of a file, each as [from, to] without the spaces and semicolons around it. */
-function statementsIn({ text, close, open }, from, to) {
-  const found = [];
-  let [start, last] = [-1, -1];
-  const end = () => {
-    if (start >= 0) found.push([start, last]);
-    start = -1;
-  };
-  /** Whether the statement that says something up to `last` ends with the line that ends at `at`. */
-  const lineEnds = (at) => {
-    const next = nextAt(text, at);
-    if (GOES_ON.test(text.slice(next, next + 12)) || OPEN_END.test(text.slice(Math.max(0, last - 12), last))) return false;
-    const head = text[last - 1] === ')' ? open.get(last - 1) : undefined;
-    return head === undefined || !HEAD.test(text.slice(Math.max(0, head - 20), head));
-  };
-  for (let at = from; at < to; at += 1) {
-    const sign = text[at];
-    if (sign === ';') end();
-    else if (/\s/.test(sign)) {
-      if (sign === '\n' && start >= 0 && lineEnds(at)) end();
-    } else {
-      if (start < 0) start = at;
-      const block = sign === '{' && isBlock(text, at);
-      if (close.has(at)) at = close.get(at);
-      last = at + 1;
-      if (block && !GOES_ON.test(text.slice(nextAt(text, last), nextAt(text, last) + 12))) end();
-    }
-  }
-  end();
-  return found;
-}
-
-/** The tokens of `[from, to]` of a file: each literal in one kind of quotes, a template with a hole in it in its own, and no last comma. */
-function tokensIn({ raw, text }, from, to) {
-  const found = [];
-  for (const { 0: held, 1: quote, index } of text.slice(from, to).matchAll(TOKEN)) {
-    const said = quote || (held[0] === '/' && held.length > 1) ? raw.slice(from + index, from + index + held.length) : held;
-    if (/^[)\]}]$/.test(held) && found[found.length - 1] === ',') found.pop();
-    found.push(!quote ? said : quote === '`' && said.includes('${') ? said : `'${said.slice(1, -1).replace(/\\(['"`])/g, '$1')}'`);
-  }
-  return found;
-}
-
-/** The other half of each bracket among `tokens`, by its place. */
-function pairsOf(tokens) {
-  const [pairs, open] = [new Map(), []];
-  tokens.forEach((token, at) => {
-    if (/^[([{]$/.test(token)) open.push(at);
-    else if (/^[)\]}]$/.test(token) && open.length > 0) {
-      pairs.set(at, open[open.length - 1]);
-      pairs.set(open.pop(), at);
-    }
-  });
-  return pairs;
-}
-
-/** Where the types behind the name at `at` end, `<Card>`, or `at` where none show. */
-function typesTo(tokens, at) {
-  let depth = 0;
-  for (let to = at; to < tokens.length; to += 1) {
-    if (tokens[to] === '<') depth += 1;
-    else if (tokens[to] === '>') depth -= 1;
-    if (depth === 0) return to + (to > at || tokens[at] === '<' ? 1 : 0);
-  }
-  return at;
-}
-
-/** Where the arguments of the call by the name at `at` open, a literal behind it as well, or undefined where it is no call. */
-function argsAt(tokens, at) {
-  let next = at + 1;
-  if (/^(?:!|\?\.)$/.test(tokens[next]) && /^[(<]$/.test(tokens[next + 1] || '')) next += 1;
-  if (tokens[next] === '<') next = typesTo(tokens, next);
-  return tokens[next] === '(' || /^['`]/.test(tokens[next] || '') ? next : undefined;
-}
-
-/** What the call by the name at `at`, whose arguments end at `end`, says from the first name of its chain, or null where that does not show. */
-function chainOf(tokens, pairs, at, end) {
-  let from = at;
-  while (tokens[from - 1] === '.' || tokens[from - 1] === '?.') {
-    from -= 2;
-    if (tokens[from] === '!') from -= 1;
-    while (/^[)\]]$/.test(tokens[from])) from = pairs.get(from) - (/^[\w$)\]]+$/.test(tokens[pairs.get(from) - 1] || '') ? 1 : 0);
-    if (!NAME.test(tokens[from] || '')) return null;
-  }
-  return tokens.slice(from, end + 1).join(' ');
-}
-
-/** The names among `tokens` that only look at a value, or wait for one, by their place. */
-function looksIn(tokens, pairs) {
-  const found = new Set();
-  tokens.forEach((token, at) => {
-    if (WAITS.test(token)) found.add(at);
-    if (!LOOKS.test(token)) return;
-    found.add(at);
-    for (let next = at + 1; next < tokens.length;) {
-      if (tokens[next] === '<' && typesTo(tokens, next) > next) next = typesTo(tokens, next);
-      else if (tokens[next] === '(') next = pairs.get(next) + 1;
-      else if (/^\??\.$/.test(tokens[next]) && NAME.test(tokens[next + 1] || '')) {
-        found.add(next + 1);
-        next += 2;
-      } else break;
-    }
-  });
-  return found;
-}
-
-/** Whether the call by a name whose arguments open at `open` is no call but a function of that name: `dutch(land: number): Promise<void> {`. */
-function isMade(tokens, pairs, at, open) {
-  const end = tokens[open] === '(' ? pairs.get(open) : undefined;
-  if (end === undefined) return false;
-  let next = end + 1;
-  if (tokens[next] === ':') do next += 1; while (/^(?:[\w$]+|[<>[\]|&,.]|'.*')$/.test(tokens[next] || ''));
-  return tokens[next] === '{' && next !== end + 2;
-}
-
-/**
- * What `tokens` say: `calls`, each with its `name` and `text`, its whole chain up to its last bracket or null, `names`, all other
- * words, and `tokens`, the words, numbers and literals, all without what only looks at a value.
- */
-function saidIn(tokens) {
-  const pairs = pairsOf(tokens);
-  const looks = looksIn(tokens, pairs);
-  const said = { calls: [], names: new Set(), tokens: new Set() };
-  tokens.forEach((token, at) => {
-    if (/^['`]/.test(token) || /^\d/.test(token)) said.tokens.add(token);
-    // What a template holds in its holes is not told from its words.
-    if (token[0] === '`') for (const name of wordsIn(token)) said.calls.push({ name, text: null });
-    // `desk['pays'](one)`
-    if (token === '(' && /^[)\]]$/.test(tokens[at - 1])) for (const name of tokens.slice(pairs.get(at - 1), at).flatMap(wordsIn)) said.calls.push({ name, text: null });
-    if (/^'[A-Za-z_$][\w$]*'$/.test(token)) said.names.add(token.slice(1, -1));
-    if (!NAME.test(token) || WORD.test(token) || looks.has(at)) return;
-    const open = argsAt(tokens, at);
-    if (open !== undefined && isMade(tokens, pairs, at, open)) return;
-    said.tokens.add(token);
-    if (open === undefined) said.names.add(token);
-    else said.calls.push({ name: token, text: tokens[open] !== '(' ? null : chainOf(tokens, pairs, at, pairs.get(open)) });
-  });
-  return said;
-}
 
 /**
  * The step that is `tokens`, which waits for `waits` in its test: `key`, what tells it from another, `sure`, whether it does all it says,
- * and what it says, as `saidIn` gives it.
+ * `awaited`, whether the test waits for it, as it does for no list or object, and what it says, as `saidIn` gives it.
  */
 function stepOf(tokens, waits) {
   const pairs = pairsOf(tokens);
@@ -215,7 +48,23 @@ function stepOf(tokens, waits) {
   const value = tokens.slice(given + 1);
   const said = saidIn(value).calls.length > 0 && !tokens.slice(0, given).includes('(') ? value : tokens;
   const bare = said.filter((token, at) => !/^(?:await|return|void)$/.test(token) && !(token === '!' && /[\w$)\]]$/.test(said[at - 1] || '')));
-  return { key: bare.join(' '), waits, sure: !tokens.some((token) => UNSURE.has(token)), ...saidIn(said) };
+  const awaited = tokens.some((token, at) => /^(?:await|return)$/.test(token) && !/^[[{]$/.test(tokens[at + 1] || ''));
+  return { key: bare.join(' '), waits, awaited, sure: !tokens.some((token) => UNSURE.has(token)), ...saidIn(said) };
+}
+
+/** As much as is judged in one go, in characters read, with `HEAVY` for each thing that a test or a step stands behind: that takes some ten seconds. */
+const [MOST, HEAVY] = [1e7, 4];
+
+/** Adds to the `weight` of `load`, and fails where that is more than is judged. */
+function weigh(load, more) {
+  load.weight = (load.weight || 0) + more;
+  if (load.weight > MOST) throw new RangeError('This is too large to judge.');
+}
+
+/** What `tellOf` of `stepsOfFile` tells of the file that `taken` names, asked for once. */
+function takeOf({ takes, tellOf }, { spec }) {
+  if (!takes.has(spec)) takes.set(spec, tellOf(spec));
+  return takes.get(spec);
 }
 
 /** Whether what stands at `[from, to]` of a file may end or skip the test it is in, also by a name that skips or throws, `enders`. */
@@ -227,35 +76,59 @@ const lastCall = ({ text, open, calls }, from, to) => (text[to - 1] === ')' && o
 /** The names a step calls by themselves: `opens` of `opens(shop)` and not `sells` of `desk.sells(one)`. */
 const calledBy = ({ calls }) => calls.filter(({ name, text }) => text === null || text.startsWith(`${name} `)).map(({ name }) => name);
 
-/** The steps of `[from, to]` of a file, each with what it waits for beside `waits`, those of a test within it left out. `made` holds what gives a name a value in the test around it, which a call of that name waits for. */
+/** What `statements` give the names of a test, beside what stands around them, `made`: by each name `said`, the text of those that do, and `means`, the tokens it stands for. */
+function givenIn(read, statements, made) {
+  const given = new Map(made);
+  for (const part of statements) {
+    const head = /^(?:(?:const|let|var|async|function|class)\b|([\w$]+)[\w$\s.]*[-+*/|&?]*=(?![=>]))/.exec(read.text.slice(part[0], part[0] + 80));
+    if (!head || (head[1] && !given.has(head[1]))) continue;
+    const tokens = tokensIn(read, ...part);
+    // `on = true` gives `on` that as well.
+    const own = head[1] ? [head[1]] : givenBy(tokens);
+    for (const name of own) {
+      const was = head[1] ? given.get(name) : { said: '', means: [] };
+      given.set(name, { said: [was.said, tokens.join(' ')].filter(Boolean).join(' ; '), means: new Set([...was.means, ...(onlyMakes(tokens) ? [name] : meansOf(stepOf(tokens, []).tokens, given, own))]) });
+    }
+  }
+  return given;
+}
+
+/** The `tokens` of a step, but `own`, each name a test gives something as what that is. */
+const meansOf = (tokens, given, own = []) => [...tokens].flatMap((token) => (own.includes(token) ? [] : given.has(token) ? [...given.get(token).means] : [token]));
+
+/** The text of `tokens` that a step waits for, then what gives the names in it something in the test, and those in turn, but what the test is handed and the names it gives itself. */
+function askedBy(tokens, given) {
+  const own = givenBy(tokens);
+  const all = new Set([tokens.join(' ')]);
+  for (const text of all) for (const word of given.size > 0 ? wordsIn(text) : []) if (given.has(word) && !given.get(word).handed && !own.includes(word)) all.add(given.get(word).said);
+  return [...all];
+}
+
+/** The steps of `[from, to]` of a file, each with what it waits for beside `waits`, those of a test within it left out. `made` holds what the test around it gives its names, as `givenIn` does. */
 function stepsIn(read, from, to, waits = [], found = [], made = new Map()) {
   const { text, close, tests } = read;
   const statements = statementsIn(read, from, to);
-  const given = new Map(made);
-  for (const part of statements) {
-    if (!/^(?:const|let|var|async|function|class)\b/.test(text.slice(part[0], part[0] + 9))) continue;
-    const tokens = tokensIn(read, ...part);
-    for (const name of givenBy(tokens)) given.set(name, tokens.join(' '));
-  }
+  const given = givenIn(read, statements, made);
   let before = waits;
   for (const [start, end] of statements) {
     const call = lastCall(read, start, end);
     if (call && tests.has(call.open) && tests.get(call.open).own) continue;
-    const said = [];
-    let at = start;
+    let [said, at] = [[], start];
     for (let open = text.indexOf('{', start); open >= 0 && open < end; open = text.indexOf('{', open + 1)) {
       if (!close.has(open) || !isBlock(text, open)) continue;
-      said.push(...tokensIn(read, at, open + 1));
-      stepsIn(read, open + 1, close.get(open), [...before, said.join(' ')], found, given);
+      said = said.concat(tokensIn(read, at, open + 1));
+      stepsIn(read, open + 1, close.get(open), [...before, ...askedBy(said, given)], found, given);
       open = close.get(open);
       at = open;
     }
-    said.push(...tokensIn(read, at, end));
+    said = said.concat(tokensIn(read, at, end));
     // A name that gets no value yet is no step, nor is what says no word or value.
     const step = stepOf(said, before);
-    step.waits = [...before, ...calledBy(step).flatMap((name) => given.get(name) ?? [])];
+    step.waits = [...before, ...(step.sure ? [] : askedBy(said, given).slice(1)), ...calledBy(step).flatMap((name) => (given.has(name) ? [given.get(name).said] : []))];
+    step.means = new Set(meansOf(step.tokens, given));
+    weigh(read, step.waits.length * HEAVY);
     if (step.tokens.size > 0 && (!/^(?:let|var)$/.test(said[0]) || said.includes('='))) found.push(step);
-    if (ends(read, start, end)) before = [...before, tokensIn(read, start, end).join(' ')];
+    if (ends(read, start, end)) before = [...before, ...askedBy(tokensIn(read, start, end), given)];
   }
   return found;
 }
@@ -268,8 +141,11 @@ function stepsOfPart(read, part) {
     // A name in the place of a function is called.
     return [step.calls.length > 0 ? step : { ...step, calls: [...step.names].slice(-1).map((name) => ({ name, text: null })) }];
   }
-  const given = new Map(tokensIn(read, part[0], from).filter((token) => NAME.test(token) && !WORD.test(token)).map((name) => [name, `${name} it is given`]));
-  return read.text[from] === '{' ? stepsIn(read, from + 1, to - 1, [], [], given) : stepsIn(read, from, to, [], [], given);
+  const given = new Map(tokensIn(read, part[0], from).filter((token) => NAME.test(token) && !WORD.test(token)).map((name) => [name, { said: `${name} it is given`, means: [name], handed: true }]));
+  if (read.text[from] === '{') return stepsIn(read, from + 1, to - 1, [], [], given);
+  const steps = stepsIn(read, from, to, [], [], given);
+  // What stands behind an arrow is handed back, and may be waited for.
+  return steps.map((step, at) => (at === steps.length - 1 ? { ...step, handed: !/^\(?\s*[[{]/.test(read.text.slice(from, to)) } : step));
 }
 
 /** What an import or a require, as `tokens`, takes: `spec`, from where, `locals`, the names it gives here, and `aliases`, those with the name they have there. Null for any other statement. */
@@ -338,15 +214,15 @@ function partOf(read, [from, to]) {
   // The tests in it are read by themselves.
   const { all, starts } = namedIn(read);
   const inner = all.slice(before(starts, from), before(starts, to));
-  const [tokens, at] = inner.reduce(([said, last], { call: { start, end } }) => (start < last ? [said, last] : [[...said, ...tokensIn(read, last, start)], end + 1]), [[], from]);
-  tokens.push(...tokensIn(read, at, to));
+  let [tokens, at] = inner.reduce(([said, last], { call: { start, end } }) => (start < last ? [said, last] : [[...said, ...tokensIn(read, last, start)], end + 1]), [[], from]);
+  tokens = tokens.concat(tokensIn(read, at, to));
   const key = tokens.join(' ');
   if (call && HOOK.test(callee)) return { from, to, key, tokens, names: [], gate: null, hook: call.parts.flatMap((part) => stepsOfPart(read, part)), may: ends(read, from, to) };
   const ofRunner = (names) => names.some((name) => RUNNER.test(name));
   const part = { from, to, key, tokens, taken: takenBy(tokens), names: givenBy(tokens), gate: null };
   // A plain value given to a name, or a word to the engine, `'use strict'`.
   const plain = () => (part.names.length > 0 || tokens.length === 1) && saidIn(tokens).calls.length === 0 && !tokens.some((token) => UNSURE.has(token) || RUNNER.test(token));
-  if (part.taken) part.gate = !ofRunner(part.taken.locals) && !read.takes.get(part.taken.spec).hooks ? null : `${part.taken.aliases.length > 0 ? key : `from ${part.taken.spec}`}${read.takes.get(part.taken.spec).now}`;
+  if (part.taken) part.gate = !ofRunner(part.taken.locals) && !takeOf(read, part.taken).hooks ? null : `${part.taken.aliases.length > 0 ? key : `from ${part.taken.spec}`}${takeOf(read, part.taken).now}`;
   else if (ofRunner(part.names) || !(onlyMakes(tokens) || plain())) part.gate = key;
   return part;
 }
@@ -373,6 +249,7 @@ function blockAt(read, bracket) {
   }
   for (const part of block.parts) {
     block.gates.push(gates);
+    weigh(read, gates.length * HEAVY);
     // What a test does before one that stands in it are steps, and no gates but where they may end it.
     if (inTest && part.key !== undefined ? ends(read, part.from, part.to) : part.gate !== null) gates = [...gates, part.gate ?? part.key];
   }
@@ -401,20 +278,34 @@ function extrasOf(read, { from, call }) {
   return [...(PLAIN.test(callee) ? [] : [`${callee} (`]), ...said.slice(1).filter((each) => each !== runs).map(([, each]) => each.join(' ')), ...by];
 }
 
-/** The statements of a file, each with its `tokens`, those as its `key`, what it takes, `taken`, and the `names` it gives something. */
-const statementsOf = (read) => statementsIn(read, 0, read.text.length).map(([from, to]) => ({ from, to, tokens: tokensIn(read, from, to) }))
-  .map((part) => ({ ...part, key: part.tokens.join(' '), taken: takenBy(part.tokens), names: givenBy(part.tokens) }));
+/** The statements of a file, or of the block whose brace is at `bracket`, that give or take something where `only` says so: each with its `tokens`, those as its `key`, what it takes, `taken`, and the `names` it gives something. */
+const statementsOf = (read, bracket = -1, only = /(?:)/) => statementsIn(read, bracket + 1, bracket < 0 ? read.text.length : read.close.get(bracket)).filter(([from]) => only.test(read.text.slice(from, from + 9)))
+  .map(([from, to]) => ({ from, to, tokens: tokensIn(read, from, to) })).map((part) => ({ ...part, key: part.tokens.join(' '), taken: takenBy(part.tokens), names: givenBy(part.tokens) }));
 
-/** The names in a text, whatever they stand in. */
-const wordsIn = (text) => [...new Set(text.match(/(?<![\w$])(?:[A-Za-z_]|\$(?=\w))[\w$]*/g))];
+/** The names of a file that skip or fail the test which calls them: what it or a group makes that does, takes of a file that may, or makes of one that skips. */
+function endersOf(read) {
+  const { text, inside } = read;
+  const around = new Set([-1]);
+  for (const { call } of namedIn(read).all) for (let at = inside[call.open]; !around.has(at); at = inside[at]) around.add(at);
+  const makers = [...around].flatMap((at) => statementsOf(read, at, /^(?:const|let|var|async|function|class|export|import)\b/)).map(({ from, to, taken, names }) => {
+    const said = taken ? '' : text.slice(from, to);
+    return { names: taken ? taken.locals : names, skips: taken ? takeOf(read, taken).skips : SKIPPED.test(said), ends: SKIPS.test(said), words: wordsIn(said) };
+  });
+  const skipping = new Set();
+  for (let size = -1; size !== skipping.size;) {
+    size = skipping.size;
+    for (const { names, skips, words } of makers) if (skips || words.some((word) => skipping.has(word))) names.forEach((name) => skipping.add(name));
+  }
+  return new Set([...skipping, ...makers.filter(({ ends }) => ends).flatMap(({ names }) => names)]);
+}
 
 /** Gives of a list of gates each with what the names in it are given among the `parts` of its file, and those in turn: another value may be another way. */
-function meantBy(parts, takes) {
+function meantBy(read, parts) {
   const [given, held] = [new Map(), new Map()];
   const add = (name, said) => given.set(name, [...(given.get(name) || []), said]);
   for (const { key, names, taken } of parts) {
     for (const name of names) add(name, key);
-    for (const local of taken ? taken.locals : []) add(local, `${local} from ${taken.spec}${takes.get(taken.spec).now}`);
+    for (const local of taken ? taken.locals : []) add(local, `${local} from ${taken.spec}${takeOf(read, taken).now}`);
   }
   const meant = (gate) => {
     if (!held.has(gate)) held.set(gate, wordsIn(gate).flatMap((word) => given.get(word) || []));
@@ -429,17 +320,15 @@ function meantBy(parts, takes) {
 
 /**
  * What a file `read` (run-test-calls.cjs) holds: `tests`, each test with its `title`, `path`, `state`, `open`, `head`, what its call says beside
- * its title and its body, `gates`, `hooks` and `steps`, and `made`, whether no function shows in its place, and `parts`, all else, as `partOf` gives it.
- * `takeOf` tells of what the file takes from a path: `skips`, whether that may skip a test, `hooks`, whether it may do so to any test
+ * its title and its body, `gates`, `hooks` and `steps`, and `made`, whether no function shows in its place, `parts`, all else, as `partOf` gives it,
+ * and `weight`, how much that was to read.
+ * `tellOf` tells of what the file takes from a path: `skips`, whether that may skip a test, `hooks`, whether it may do so to any test
  * there, and `now`, a word where it is not what it was.
  */
-function stepsOfFile(read, takeOf = () => ({ skips: false, hooks: false, now: '' })) {
-  read.statements ??= statementsOf(read);
-  const takes = new Map(read.statements.filter(({ taken }) => taken).map(({ taken: { spec } }) => [spec, takeOf(spec)]));
-  const told = JSON.stringify([...takes]);
-  if (read.stepped && read.stepped.told === told) return read.stepped;
-  const enders = read.statements.filter(({ from, to, taken }) => (taken ? takes.get(taken.spec).skips : SKIPS.test(read.text.slice(from, to)))).flatMap(({ taken, names }) => (taken ? taken.locals : names));
-  Object.assign(read, { takes, enders: new Set(enders), blocks: new Map() });
+function stepsOfFile(read, tellOf = () => ({ skips: false, hooks: false, now: '' })) {
+  if (read.stepped && [...read.takes].every(([spec, told]) => JSON.stringify(told) === JSON.stringify(tellOf(spec)))) return read.stepped;
+  Object.assign(read, { takes: new Map(), tellOf, blocks: new Map(), weight: read.raw.length });
+  read.enders = endersOf(read);
   const { all } = namedIn(read);
   const bodies = new Map();
   for (const { open, from, to, made } of bodiesIn(read)) bodies.set(open, [...(bodies.get(open) || []), { part: [from, to], made }]);
@@ -462,10 +351,10 @@ function stepsOfFile(read, takeOf = () => ({ skips: false, hooks: false, now: ''
     });
   }
   const parts = [...blocks].flatMap((block) => block.parts.filter(({ call }) => !call));
-  const meant = meantBy(parts, takes);
+  const meant = meantBy(read, parts);
   const waiting = (steps) => steps.map((step) => (step.waits.length > 0 ? { ...step, waits: meant(step.waits) } : step));
-  read.stepped = { told, tests: tests.map((one) => ({ ...one, gates: meant(one.gates), hooks: waiting(one.hooks), steps: waiting(one.steps) })), parts };
+  read.stepped = { tests: tests.map((one) => ({ ...one, gates: meant(one.gates), hooks: waiting(one.hooks), steps: waiting(one.steps) })), parts, weight: read.weight };
   return read.stepped;
 }
 
-module.exports = { SKIPPED, saidIn, statementsOf, stepsIn, stepsOfFile, wordsIn };
+module.exports = { SKIPPED, statementsOf, stepsIn, stepsOfFile, weigh };
