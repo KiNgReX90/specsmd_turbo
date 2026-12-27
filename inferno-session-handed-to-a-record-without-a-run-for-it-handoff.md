@@ -27,7 +27,7 @@ Leave the session only to a record that runs an entry whose test the session's `
 
 What must not change: a record that has a run for it takes the session over and opens none of its own, and one that is refused before its mutants still closes the session it was left and says so.
 
-Not in the diff: the next record prepares itself while it holds the session. Measure that again on a version with 0ej in it before anything is built for it.
+Not in the diff, and not to be built: the next record prepares itself while it holds the session. The host reported that once more on 27 December, with 271 to 365 s per hand-over. Those are the hand-overs of the table, on `12ef5060`. On `80fe3051`, which holds row 0ej, a record on Delta went from its turn to its batch in 9 s (03:59:41Z, an item out of a joint proof of 8 items over 265 paths) and in 4 s (04:17:30Z). One read of that joint proof takes 8.8 s with `80fe3051` and 139.3 s with `12ef5060`, on the same tree. What was left of the second hand-over is a check that ran in place before the session's first command, which is row 0fp.
 
 Tried with the diff below. The new test is red at the tip. The first case of "a record with no use for the session it was left" pinned the old hand-over, so it now says that such a record is left none. Green with it: `run-review-job-turns` 16, `run-mutate-session` 26, `run-review-job` 5, `run-record-tree` 14. The rest of the suite did not run with it.
 
