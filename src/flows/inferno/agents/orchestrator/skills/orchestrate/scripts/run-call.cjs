@@ -200,8 +200,8 @@ function itemScanCall(tree, id, collect = false, intent = null) {
 const probesCall = (tree, id, intent = null) => runCall('probes', tree, intent, [id]);
 
 /**
- * The oracle ask of a cross-check finding still open after both fix rounds. The plan's intent is
- * the positional one, so the call carries no other.
+ * The `--tier oracle` ask of a cross-check finding both fix rounds left open and the planner cannot
+ * decide. The plan's intent is the positional one, so the call carries no other.
  */
 function planOracleCall(tree, plan) {
   return `${RUNNER} dispatch-log ${plan} --tier oracle${flag('tree', tree)}${flag('config', called.config)}`;

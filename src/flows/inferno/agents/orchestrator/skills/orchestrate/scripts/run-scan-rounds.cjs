@@ -4,7 +4,7 @@
  * The cross-check's rounds, counted by the script so no agent text has to. A plan is read whole
  * once, in the pass. Each round after it is a fix round: one reader over the earlier round's
  * findings and the parts the repair changed. There are at most two, and what is still open
- * after the second goes to the oracle, so the plan is never read whole again.
+ * after the second goes to the planner, so the plan is never read whole again.
  *
  * Measured on the old plan-time scan: one intent ran six whole-plan rounds and its open gaps
  * rose from 25 to 44; in another, 19 of the last round's 30 gaps sat in text earlier repairs had

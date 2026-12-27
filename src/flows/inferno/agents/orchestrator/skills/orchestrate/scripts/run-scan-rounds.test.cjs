@@ -8,8 +8,8 @@ const { READER_WORDS } = require("./run-scan-slices.cjs");
 
 // The cross-check's end: one pass over the whole plan, then at most two fix rounds. A fix round
 // is one reader over the earlier findings and the parts the repair changed, never the whole plan
-// again, and what is still open after the second goes to the oracle. The script counts the
-// rounds, so no agent text has to.
+// again. What is still open after the second goes to the planner too, and only what it cannot
+// decide is asked of the `oracle` tier. The script counts the rounds, so no agent text has to.
 
 const INSTALLED = { ".claude/agents/specsmd-inferno-scanner.md": "---\nname: specsmd-inferno-scanner\n---\n" };
 const PLAN = ".specs-inferno/intents/beta";
@@ -46,7 +46,7 @@ function round(fixture, lines) {
   return { sent, briefs, texts: briefs.map((brief) => fs.readFileSync(brief, "utf8")), collect: scan(fixture, ["--collect"]) };
 }
 
-test("the plan is read whole once, each fix round is one reader over the earlier findings and the repair, and the second ends at the oracle", () => {
+test("the plan is read whole once, each fix round is one reader over the earlier findings and the repair, and the last findings are the planner's", () => {
   const fixture = twoCuts();
   const pass = round(fixture, LINE("a-two caps the list at 10 and b-two at 20"));
   assert.equal(pass.briefs.length, 2, pass.sent.out);
@@ -75,16 +75,19 @@ test("the plan is read whole once, each fix round is one reader over the earlier
   assert.equal(second.collect.code, 2, second.collect.out + second.collect.err);
   assert.match(second.collect.out, /^GAP r3-1 conflict /m);
   assert.match(second.collect.out, /never checked again/);
-  assert.match(second.collect.out, /run\.cjs dispatch-log beta --tier oracle --tree /);
+  // One grounded answer is the planner's to write; the `--tier oracle` call is for the block it returns.
+  assert.match(second.collect.out, /^resume the planner with every GAP line in \S+ as one message: it repairs each one it can decide, and returns an `oracle:` block for one it cannot$/m);
+  assert.match(second.collect.out, /^for each block it returns, one at a time: run\.cjs dispatch-log beta --tier oracle --tree /m);
   assert.doesNotMatch(second.collect.out, /then run run\.cjs scan/);
   const payload = JSON.parse(scan(fixture, ["--collect", "--json"]).out);
   assert.equal(payload.round, 3);
-  assert.equal(payload.oracle, true);
+  assert.equal(payload.last, true);
 
   const spent = scan(fixture);
   assert.equal(spent.code, 3, spent.out + spent.err);
   assert.equal(dispatchLines(spent.out).length, 0, spent.out);
   assert.match(spent.out, /pass and both fix rounds/);
+  assert.match(spent.out, /^resume the planner with every GAP line in /m);
   assert.match(spent.out, /--tier oracle/);
   const record = /^only an owner who captured this plan anew removes (\S+) to start over; a repair never does$/m.exec(spent.out);
   assert.ok(record && fs.existsSync(record[1]), spent.out);

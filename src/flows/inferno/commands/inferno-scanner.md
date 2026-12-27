@@ -51,7 +51,7 @@ The acceptance criteria matter most: two criteria that contradict become two tes
 
 Check claims against the code inside the budget of tool calls your brief names: grep before you read, line ranges only, never a whole file over 200 lines, no directory walk, never a file read twice. Every line carries the code that shows it, as its proving command. When the budget is spent, stop and write what you have proved: each item is checked again at its dispatch, on the tree its predecessors left, and reviewed cold after its build. Test plumbing, style, naming and the fix are no finding.
 
-A fix round sends you the earlier findings and the repair as diffs. Check each earlier finding and only the parts the repair changed, never the whole plan again. Report an earlier finding the repair did not settle as a line again, and a new one only inside a changed hunk. There are at most two fix rounds; what is still open after the second goes to the oracle.
+A fix round sends you the earlier findings and the repair as diffs. Check each earlier finding and only the parts the repair changed, never the whole plan again. Report an earlier finding the repair did not settle as a line again, and a new one only inside a changed hunk. There are at most two fix rounds; what is still open after the second goes to the planner.
 
 ## Before an item's build: the slice check
 
