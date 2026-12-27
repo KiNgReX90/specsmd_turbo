@@ -6,6 +6,7 @@ const { CONFIG, closed, git, opened, repo, run, write } = require("./run-fixture
 const lib = require("./run-lib.cjs");
 const { dispatchDirectory } = require("./run-snapshot.cjs");
 const gates = require("./run-config-gates.cjs");
+const slot = require("./run-slot.cjs");
 
 const COMMAND = "bash ship-cleanup.sh";
 const withCleanup = (value) => CONFIG.replace("verification:\n", `verification:\n  ship_cleanup: ${value}\n`);
@@ -74,11 +75,21 @@ test("ship runs ship_cleanup after the delete of a run branch that was pushed be
   assert.match(result.out, /^ship cleanup: host cleaned up$/m);
 });
 
+const IN_TREE = ".cache/gate-config.yaml";
+
 /** A config file inside the worktree, where git does not see it, as a host writes one per tree for its machines; returns its path. */
 function ownConfig(fixture, tree) {
   write(fixture.root, ".git/info/exclude", ".cache/\n");
-  write(tree, ".cache/gate-config.yaml", fs.readFileSync(path.join(tree, ".specs-inferno/config.yaml"), "utf8"));
-  return path.join(tree, ".cache/gate-config.yaml");
+  write(tree, IN_TREE, fs.readFileSync(path.join(tree, ".specs-inferno/config.yaml"), "utf8"));
+  return path.join(tree, IN_TREE);
+}
+
+/** A git hook of the fixture's repository that runs `line`. */
+function hook(fixture, name, line) {
+  const hooks = path.join(fixture.dir, "hooks");
+  write(hooks, name, `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX\n${line}\n`);
+  fs.chmodSync(path.join(hooks, name), 0o755);
+  git(fixture.root, ["config", "core.hooksPath", hooks]);
 }
 
 test("a ship whose --config lies in the worktree ends clean once that worktree is gone, and so does a teardown", () => {
@@ -104,6 +115,92 @@ test("a ship whose --config lies in the worktree ends clean once that worktree i
   const torn = run(other.fixture, ["teardown", "--tree", merged.tree, "--config", its], { env: other.env });
   assert.equal(torn.code, 0, torn.out + torn.err);
   assert.match(torn.out, /^ship cleanup: host cleaned up$/m);
+});
+
+test("a --config named by its path in the worktree, on the call or in the branch's record, or by a link beside it, is the same file", () => {
+  const link = (fixture, config) => {
+    const beside = path.join(fixture.dir, "gate-config.yaml");
+    fs.symlinkSync(config, beside);
+    return beside;
+  };
+  for (const [name, given] of [["on the call", () => IN_TREE], ["in the record", () => null], ["a link", link]]) {
+    const { fixture, seen, env } = hosted('echo "host cleaned up"\n');
+    const { tree } = closed(fixture);
+    const config = given(fixture, ownConfig(fixture, tree));
+    const gate = run(fixture, ["gate", "--tree", tree, "--config", config || IN_TREE], { env });
+    assert.equal(gate.code, 0, gate.out + gate.err);
+    const result = run(fixture, ["ship", "alpha", "--tree", tree, ...(config ? ["--config", config] : [])], { env });
+    assert.equal(result.code, 0, `${name}: ${result.out}${result.err}`);
+    assert.match(result.out, /^shipped$/m);
+    assert.equal(readSeen(seen).tree_exists, "no");
+  }
+
+  const { fixture, env } = hosted('echo "host cleaned up"\n');
+  const { tree, branch } = closed(fixture);
+  ownConfig(fixture, tree);
+  git(fixture.root, ["merge", "-q", "--no-ff", "-m", "merged by hand", branch]);
+  git(fixture.root, ["push", "-q", "origin", "main"]);
+  const torn = run(fixture, ["teardown", "--tree", tree, "--config", IN_TREE], { env });
+  assert.equal(torn.code, 0, torn.out + torn.err);
+  assert.match(torn.out, /^ship cleanup: host cleaned up$/m);
+});
+
+test("a --config in the worktree frees the merge slot and clears the records and the rounds, at a ship whose push took the file away and at a teardown", () => {
+  for (const step of ["ship", "teardown"]) {
+    const { fixture, env } = hosted('echo "host cleaned up"\n');
+    const { tree, folder } = dispatched(fixture);
+    const { branch } = closed(fixture);
+    const rounds = planned(fixture);
+    write(tree, IN_TREE, fs.readFileSync(ownConfig(fixture, tree), "utf8").replace("verification:\n", "verification:\n  merge_slot: true\n"));
+    const gate = run(fixture, ["gate", "--tree", tree, "--config", IN_TREE], { env });
+    assert.equal(gate.code, 0, gate.out + gate.err);
+    slot.take(tree);
+    if (step === "ship") hook(fixture, "pre-push", `rm -rf "${tree}/.cache"`);
+    else {
+      git(fixture.root, ["merge", "-q", "--no-ff", "-m", "merged by hand", branch]);
+      git(fixture.root, ["push", "-q", "origin", "main"]);
+    }
+    const result = run(fixture, [...(step === "ship" ? ["ship", "alpha"] : ["teardown"]), "--tree", tree, "--config", IN_TREE], { env });
+    assert.equal(result.code, 0, result.out + result.err);
+    assert.deepEqual(slot.queue(fixture.root).tickets, [], `${step} gives back the ticket the config's slot gave`);
+    assert.deepEqual([folder, rounds].filter((one) => fs.existsSync(one)), []);
+  }
+});
+
+test("the journal keeps the wait lines of a cleanup that ran once the worktree was gone", () => {
+  const { fixture, env } = hosted('echo "waits for the machine"\necho "host cleaned up"\n');
+  write(fixture.root, ".specs-inferno/config.yaml", withCleanup(`"${COMMAND}"\n  waited: "^waits for"`));
+  git(fixture.root, ["commit", "-qam", "the wrapper's wait line"]);
+  const { tree } = gated(fixture, env);
+  const result = run(fixture, ["ship", "alpha", "--tree", tree], { env });
+  assert.equal(result.code, 0, result.out + result.err);
+  const journal = path.join(fixture.cache, "specsmd-inferno", path.basename(fixture.root), "journal");
+  const calls = fs.readdirSync(journal).flatMap((day) => lines(fs.readFileSync(path.join(journal, day), "utf8")).filter(Boolean).map((line) => JSON.parse(line)));
+  const { checks } = calls.find((call) => call.step === "ship");
+  assert.deepEqual(checks.map((check) => [check.command, check.waited]), [[COMMAND, ["waits for the machine"]]]);
+});
+
+test("a step that fails after the push still ends with exit 2 and names all that is left, the cleanup among it", () => {
+  const locks = (fixture, tree) => git(fixture.root, ["worktree", "lock", tree]);
+  const breaks = (fixture) => hook(fixture, "pre-push", `echo "verification: none" > "${fixture.root}/.specs-inferno/config.yaml"`);
+  for (const [fails, own, said] of [[locks, true, /worktree remove .* failed/], [breaks, false, /^verification in .* must be a map/m]]) {
+    const { fixture, seen, env } = hosted("echo cleaned\n");
+    const { tree, branch } = closed(fixture);
+    const named = own ? ["--config", ownConfig(fixture, tree)] : [];
+    const gate = run(fixture, ["gate", "--tree", tree, ...named], { env });
+    assert.equal(gate.code, 0, gate.out + gate.err);
+    fails(fixture, tree);
+    const result = run(fixture, ["ship", "alpha", "--tree", tree, ...named], { env });
+
+    assert.equal(result.code, 2, result.out + result.err);
+    assert.match(result.out, /^main verified against origin\/main$/m);
+    assert.match(result.out, said);
+    assert.doesNotMatch(result.out, /^shipped$/m);
+    const at = `git -C ${fixture.root}`;
+    assert.ok(lines(result.out).includes(`left to do: ${at} worktree remove ${tree}; ` +
+      `${at} branch --set-upstream-to=origin/main ${branch} && ${at} branch -d ${branch}; INFERNO_BRANCH=${branch} INFERNO_TREE=${tree} ${COMMAND} (in ${fixture.root})`), result.out);
+    assert.deepEqual([fs.existsSync(tree), fs.existsSync(seen)], [true, false]);
+  }
 });
 
 test("a failing ship_cleanup prints its line and the ship stands", () => {

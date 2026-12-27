@@ -170,13 +170,23 @@ function end(exit, error = null) {
   if (job) quiet(() => append(dir, { event: 'ended', t: iso(Date.now()), job: job.name, pid: process.pid, ...at, ...ended, result: job.result }));
 }
 
-/** The wait lines of the host's wrapper in `log` from byte `from` on, at most three, or [] without the key. */
-function waitedIn(log, from) {
+/** The host's `verification.waited`, or null without the key, read once from the tree the call names. */
+function waitedLine() {
   if (open.waited === undefined) {
     const { verification } = lib.readConfig(open.at.tree, open.options.config);
     open.waited = verification && verification.waited ? new RegExp(verification.waited) : null;
   }
-  if (!open.waited) return [];
+  return open.waited;
+}
+
+/** Read `verification.waited` now, for a step that runs a command once that tree is gone. */
+function holdWaited() {
+  if (open) quiet(waitedLine);
+}
+
+/** The wait lines of the host's wrapper in `log` from byte `from` on, at most three, or [] without the key. */
+function waitedIn(log, from) {
+  if (!waitedLine()) return [];
   const text = fs.readFileSync(log).subarray(from).toString('utf8').replace(/\x1b\[[0-9;]*m/g, '');
   return text.split(/[\r\n]+/).filter((line) => open.waited.test(line)).slice(0, WAITED_LINES).map((line) => cut(line));
 }
@@ -230,4 +240,4 @@ function validateWaited(verification, file) {
   if (regex.test('')) throw bad('a regex that an empty line does not match, or every line reads as a wait');
 }
 
-module.exports = { CAP_BYTES, adopt, answered, append, begin, end, jobEnv, part, runsWith, validateWaited, watch };
+module.exports = { CAP_BYTES, adopt, answered, append, begin, end, holdWaited, jobEnv, part, runsWith, validateWaited, watch };
