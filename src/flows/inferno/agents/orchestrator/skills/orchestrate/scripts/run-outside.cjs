@@ -121,16 +121,22 @@ function putBack(tree, held, files) {
 /**
  * The refusal of accepted bytes that changed at `files` since the accept of `own`'s record, with no
  * dispatch, fold or sibling to explain them. A dispatch-log run now would take a correction already
- * made into its baseline, where no record can claim it, so the way back puts the bytes back first.
- * `more` says what else changed since, on a line of its own.
+ * made into its baseline, where no record can claim it, so the way back puts the bytes back first, to what
+ * the last dispatch of the tree left, which is what dispatch-log holds the tree to. A change that dispatch
+ * left there itself is not put back, or dispatch-log refuses that: a dispatch no builder takes carries it.
+ * `now` is the tree as verify-item reads it, and `more` says what else changed since, on a line of its own.
  */
-function changedSinceAccept(tree, own, files, more = '') {
+function changedSinceAccept(tree, own, files, now, more = '') {
   const mine = dispatch.itemsOf(own.record);
+  const last = dispatch.lastSnapshot(tree, dispatch.currentRecords(tree)) || own.record.acceptedSnapshot;
+  const late = files.filter((file) => !dispatch.same(dispatch.listed(tree, last), now, file));
+  const log = chainDispatchCall(tree, own.record.assignment.intent, mine, false);
+  const ends = `${acceptDispatchCall(tree, ID, JSON.stringify(files))}; then ${verifyItemCall(tree, mine)}${more && `\n${more}`}`;
+  const way = late.length > 0
+    ? `A correction already made is set aside first: ${putBack(tree, last, late)}, then run ${log}; then make the correction again and, with the dispatch_id it prints, ${ends}`
+    : `The last dispatch of this tree (seq ${last.seq}) left ${them(files)} so, and nothing is put back. When the change is right, a dispatch no builder takes carries ${them(files)}: run ${log}; then ${ends}`;
   return dispatch.refuse(`accepted dispatch bytes changed at ${files.join(', ')}: run dispatch-log before a correction resumes the builder, ` +
-    'then accept-dispatch its result\n' +
-    `A correction already made is set aside first: ${putBack(tree, own.record.acceptedSnapshot, files)}, ` +
-    `then run ${chainDispatchCall(tree, own.record.assignment.intent, mine, false)}; then make the correction again and, with the dispatch_id ` +
-    `it prints, ${acceptDispatchCall(tree, ID, JSON.stringify(files))}; then ${verifyItemCall(tree, mine)}${more && `\n${more}`}`);
+    `then accept-dispatch its result\n${way}`);
 }
 
 module.exports = { changedSinceAccept, outsideLines, putBack };

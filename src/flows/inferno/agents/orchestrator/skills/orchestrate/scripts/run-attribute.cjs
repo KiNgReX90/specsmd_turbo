@@ -113,7 +113,7 @@ function readHistory(tree, record, own, specEditable, snapshot, options) {
     const byHand = resolvedByHand(tree, own, options.base, moved, snapshot);
     const other = moved.filter((file) => !byHand.files.includes(file));
     if (other.length === 0) throw refuse(byHand.text);
-    throw changedSinceAccept(tree, own, other, byHand.text);
+    throw changedSinceAccept(tree, own, other, snapshot, byHand.text);
   }
   const after = (run, file) => run.start > record.acceptedSnapshot.seq &&
     siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)));

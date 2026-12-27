@@ -294,6 +294,14 @@ function frozen(tree, options) {
   });
 }
 
+/** The newest snapshot any record of the tree names, whole, or null when none does or HEAD is no longer built on its commit. */
+function lastSnapshot(tree, records) {
+  const taken = records.flatMap((record) => [record.beforeSnapshot, record.acceptedSnapshot]).filter((snapshot) => snapshot && Number.isInteger(snapshot.seq));
+  if (taken.length === 0) return null;
+  const last = taken.reduce((left, right) => (right.seq > left.seq ? right : left));
+  return lib.git(tree, ['merge-base', '--is-ancestor', last.head_sha, 'HEAD'], { tolerate: true }) === null ? null : listed(tree, last);
+}
+
 /** How the records of `intent` come over from the machine that dispatched it, for a refusal of a tree that lacks them. */
 const carryOver = (tree, intent = '<intent-id>') =>
   `When another machine dispatched it, run there: ${carryOutCall(intent)}, then here: ${carryInCall(intent, tree)}`;
@@ -353,6 +361,7 @@ module.exports = {
   effective,
   everyRecord,
   itemsOf,
+  lastSnapshot,
   lastRecord,
   lineage,
   loadDispatch,

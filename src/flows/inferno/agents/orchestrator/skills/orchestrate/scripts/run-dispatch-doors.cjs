@@ -47,14 +47,6 @@ function refuseLost(tree, intent, items, { previous }) {
   }
 }
 
-/** The newest snapshot any record of the tree names, whole, or null when none does or HEAD is no longer built on its commit. */
-function lastSnapshot(tree, records) {
-  const taken = records.flatMap((record) => [record.beforeSnapshot, record.acceptedSnapshot]).filter((snapshot) => snapshot && Number.isInteger(snapshot.seq));
-  if (taken.length === 0) return null;
-  const last = taken.reduce((left, right) => (right.seq > left.seq ? right : left));
-  return lib.git(tree, ['merge-base', '--is-ancestor', last.head_sha, 'HEAD'], { tolerate: true }) === null ? null : dispatch.listed(tree, last);
-}
-
 /**
  * What the refusal says before its put-back when commits since `from` that changed one of `files` name an item of the
  * ledger in their `Item:` trailer: those commits and the carry of the items' intents. Else nothing. An id that two
@@ -81,7 +73,7 @@ function carriedFirst(tree, intent, files, from) {
 function refuseUndispatched(tree, items, { intent, ownership }, base) {
   const records = dispatch.currentRecords(tree);
   if (records.some((record) => record.phase !== 'accepted')) return;
-  const last = lastSnapshot(tree, records);
+  const last = dispatch.lastSnapshot(tree, records);
   if (!last) return;
   const now = dispatch.captureSnapshot(tree);
   const folded = foldReader(tree, base);
