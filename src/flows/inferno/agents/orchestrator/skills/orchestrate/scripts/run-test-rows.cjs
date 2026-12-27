@@ -22,8 +22,8 @@ const HOOK = /^(?:before|after)(?:Each|All)?$/;
 const MOCK = /^(?:vi|jest)$|mock/i;
 /** An options object that names a skip or a todo. */
 const SKIPPING = /^\{[^]*\b(?:skip|todo)\b/;
-/** What stands before a call whose value is used, also as what a function of a const or a helper gives: no test is called so. */
-const VALUE = /(?:[=,(:[?&|!.+]|\breturn|=\s*(?:async\b\s*)?(?:\([^()]*\)|[\w$]+)\s*=>)\s*(?:await\s+)?$/;
+/** What stands before a call whose value is used, also as what a function of a const or a helper gives, or before one that makes an object: no test is called so. */
+const VALUE = /(?:(?:[=,(:[?&|!.+]|\breturn|=\s*(?:async\b\s*)?(?:\([^()]*\)|[\w$]+)\s*=>)\s*(?:await\s+)?|\bnew\s+)$/;
 /** What a test's name gives that is no test: the callee of one, a step of one, its fixtures. */
 const GIVES = /^(?:each|for|skipIf|runIf|step|extend|use)$/;
 

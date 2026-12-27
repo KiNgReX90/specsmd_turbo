@@ -141,4 +141,4 @@ function conditionsOf(read, code) {
     .map(({ value, when }) => `${when} ${value === null ? '' : read.raw.slice(...value).replace(/\s+/g, '')}`).sort().join('; '));
 }
 
-module.exports = { bodiesIn, conditionsOf, count };
+module.exports = { bodiesIn, bodyOf, conditionsOf, count };

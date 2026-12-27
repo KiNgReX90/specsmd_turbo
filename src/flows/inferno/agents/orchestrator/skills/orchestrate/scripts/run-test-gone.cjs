@@ -160,7 +160,7 @@ function ranOver({ at, from, every, ranges }) {
     if (held) return held;
     const tests = states.flatMap((state) => every.flatMap((path) => {
       const { all: named, starts } = namedIn(at(state, path));
-      return named.filter((one, index) => !(starts[index + 1] < one.call.end)).map((one) => ({ ...one, state }));
+      return named.filter((one, index) => !(starts[index + 1] < one.call.end)).map((one) => ({ ...one, state, file: path }));
     }));
     const rows = states.flatMap((state) => every.flatMap((path) => ranRows(at(state, path)).rows.map((row) => ({ ...row, state }))));
     const by = new Map();

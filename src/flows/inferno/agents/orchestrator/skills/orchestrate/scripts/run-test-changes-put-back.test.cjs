@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { fixture } = require('./run-attribution-fixture.cjs');
+const { build, commit } = require('./run-sibling-fixture.cjs');
 const { baseTips } = require('./run-test-put-back.cjs');
 const { JS, asked, committed, lines, told } = require('./run-test-changes-fixture.cjs');
 
@@ -25,6 +26,11 @@ const ENGLISH = over("describe('English', ()", "it('reads', () => { one(); });")
 const FAR = Array.from({ length: 20 }, (_, n) => `const price${n} = ${n};`);
 /** The base and what the item leaves with a line more that a fold brought since, which makes a guard of the base one it held. */
 const folded = ({ main, main2 = [...main, LATER], start, now }) => ({ main, main2, start, now: [...now, LATER] });
+/** A test the base skips, put back with steps of the item's own, beside a live one that the item gives another name and these `rows`. */
+const OTHER = HAND.replace('read()', 'settle(); reads(desk)');
+const renamed = (rows) => ({ main: [PLAIN, HAND], start: [...over("test('sells', ()", 'opens(shop);', 'sells(one);', 'waits(1);'), PLAIN], now: [...over("test('sells two', ()", ...rows), PLAIN, OTHER] });
+/** A helper that holds no test, though it makes an object of a title and of words behind it. */
+const FINDS = ['function found(title) {', "  const at = new RegExp('^test', 'm');", '  return at.exec(title);', '}'];
 const FORMS = {
   'a computed option': ["test('the Dutch list', { skip: OFF }, () => { read(); });"],
   'a literal option': ["test('the Dutch list', { skip: 'run by hand' }, () => { read(); });"],
@@ -127,10 +133,19 @@ const SOUND = [
   ['a guarded group with a new test by a name of the host\'s own', folded({ main: [OFF, PLAIN, ...GUARDED()], start: [OFF, PLAIN], now: [OFF, PLAIN, ...GUARDED("smoke('writes', () => { write(); });")] }), [3]],
   ['a title with a quote in it', { main: [PLAIN, "test.skip('the shop\\'s list', read);"], start: [PLAIN], now: [PLAIN, 'test.skip("the shop\'s list", read);'] }, [2]],
   ['a test in a file with a fit', { main: ["fit('ships', ships);", PLAIN, HAND], start: ["fit('ships', ships);", PLAIN], now: ["fit('ships', ships);", PLAIN, HAND] }, [3]],
+  // A live test that goes is no mute where it runs on under a name of its own, whatever the one put back runs.
+  ['a test with other steps beside a live one the item renames', renamed(['opens(shop);', 'sells(one);', 'waits(2);']), [7]],
+  ['a test with other steps beside a helper that makes an object of its words', { main: [PLAIN, HAND], start: [...FINDS, "test('finds', () => { found('one'); });", PLAIN], now: [...FINDS, "test('finds', () => { found('two'); });", PLAIN, OTHER] }, [7]],
 ];
 
 // What mutes a test that ran, or skips more than the base does, however much of it the base has.
 const MUTED = [
+  ['a test with other steps beside a live one of which half runs on', renamed(['opens(shop);', 'counts(all);', 'closes(shop);']), [7]],
+  ['one of which all runs on in a test that ran before', { ...renamed([]), now: [...over("test('sells', ()", 'opens(shop);', 'sells(one);', 'waits(1);', 'counts(all);'), PLAIN, OTHER], start: [...over("test('sells', ()", 'opens(shop);'), ...over("test('sells one', ()", 'opens(shop);', 'sells(one);', 'waits(1);'), PLAIN] }, [8]],
+  ['one of which a line stands in the test put back', { ...renamed([]), now: [...over("test('sells two', ()", 'opens(shop);', 'sells(one);'), PLAIN, HAND.replace('read()', 'waits(1)').replace('{ waits', '{\n  waits').replace(' });', '\n});')] }, [6]],
+  ['one of which a step stands in the test put back, on a line with another', { ...renamed([]), now: [...over("test('sells two', ()", 'opens(shop);', 'sells(one);'), PLAIN, HAND.replace('read()', 'waits(1); read()')] }, [6]],
+  ['one of which a step stands in a helper the test put back calls', { ...renamed([]), now: [...over("test('sells two', ()", 'opens(shop);', 'sells(one);'), PLAIN, HAND.replace('read()', 'dutch(); read()'), 'function dutch() { waits(1); }'] }, [6]],
+  ['one that runs on under a skip', { ...renamed([]), now: [...over("test.skip('sells two', ()", 'opens(shop);', 'sells(one);', 'waits(1);'), PLAIN, OTHER] }, [1, 7]],
   ['a live test skipped on the line of one put back', { main: [PLAIN, HAND], start: [PLAIN], now: [`${HAND} ${PLAIN.replace('test(', 'test.skip(').replace('plain()', 'settle(); plain()')}`] }, [1]],
   ['a fit on that line', { main: [PLAIN, HAND], start: [PLAIN], now: [PLAIN, `${HAND} fit('ships', ships);`] }, [2]],
   ['a live test that goes into a group put back', { main: [PLAIN, ...DUTCH()], start: [PLAIN], now: DUTCH(PLAIN) }, [1]],
@@ -271,6 +286,27 @@ test('verify-item lets an item put a test back as the base skips it, before a fo
   const { code, out } = f.human('verify-item', 'a', '--tree', f.root);
   assert.equal(code, 0, out);
   assert.ok(out.includes(`\nalready off: ${JS}:2: ${HAND}, before the item: ${HAND}\n`), out);
+});
+
+test('a live test another item took out since is no other name for one put back, and one this item took out is, or one of which a step comes back', (t) => {
+  const SHIPS = "test('ships', () => { ships(); });";
+  const [OUT, NAMED] = [lines(PLAIN), lines(PLAIN, SHIPS, "// 'ships' goes next")];
+  for (const [trailers, off, words, steps = 'settle(); read()', left = OUT] of [[['Item: b'], [], [2]], [['Item: a', 'Item: b'], [2], []], [[], [2], []],
+    [['Item: b'], [2], [], 'ships(); read()'], [['Item: b'], [2], [], 'settle(); read()', NAMED]]) {
+    const f = fixture(t, { a: { editable: ['web/'], check: 'node -e "0"' }, b: { editable: ['web/'], check: 'node -e "0"' } });
+    f.moveBase(JS, lines(PLAIN, HAND));
+    f.git('merge', '-q', '--no-edit', 'main');
+    f.write(JS, lines(PLAIN, SHIPS));
+    f.land(JS);
+    build(f, 'a', { 'web/a.test.js': lines(LATER) });
+    commit(f, ['web/a.test.js'], 'Item: a');
+    build(f, 'b', { [JS]: left });
+    commit(f, [JS], ...trailers);
+    build(f, 'a', { [JS]: lines(PLAIN, HAND.replace('read()', steps)) });
+    const { data, out } = f.verify('a');
+    assert.ok(data && data.tests_changed, out);
+    assert.deepEqual([data.tests_changed.switched_off, data.tests_changed.guarded].map((entries) => entries.map(({ line }) => line)), [off, words], `${trailers}\n${out}`);
+  }
 });
 
 test('the base is read as the tree holds it, whatever it did since, and from the remote where its branch is behind', (t) => {
