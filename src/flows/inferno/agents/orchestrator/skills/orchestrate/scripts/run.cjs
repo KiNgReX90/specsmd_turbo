@@ -77,7 +77,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs review [--item <id>] --green --tree <dir> [--intent <id>] the green lines of the open dispatch as they stand now, and nothing else: each integrate command proven on the commit it reads, with its log
   node run.cjs mutate --file <f> --line <n> --replace <text> --test <cmd> [--tree <dir>] [--config <file>] break one line, run the test, restore: caught yes|no
   node run.cjs mutate --batch <file> [--tree <dir>] [--config <file>] every mistake of a review, the Rust ones on one build: caught yes|no or no verdict per entry
-  node run.cjs integrate --item <id> [--since <ref>] [--tree <dir>] fold the base in, run the checks, complete the item
+  node run.cjs integrate --item <id> [--since <ref>] [--tree <dir>] fold the base in, run the checks, complete the item; with every check green on the commit already and each of them a verification.finalize command too, it keeps the base the branch holds where the fold would only void those greens, and the gate reads them on the folded tree
   node run.cjs integrate --items <a,b> [--since <ref>] [--tree <dir>] the same for an explicitly batched chain
   node run.cjs integrate [--since <ref>] [--tree <dir>] [--config <file>] fold and check without completing anything
   node run.cjs integrate [--item <id> | --items <a,b>] [--since <ref>] --cause "<why>" --by <who> [--tree <dir>] run it again on the code a command of it was red on, with why that red is not the branch's work, as gate --cause does
@@ -122,11 +122,13 @@ Options
                     on an intent run branch, worktree, verify-item, review, mutate, integrate, gate, green, ship and the lane accepts default to the config
                     claim, worktree, integrate or gate last recorded for that branch
   --base <branch>   integrate, doubles, scan, review, gate, green, ship and teardown: the base branch to fold in and read the intent against
-                    (default: the intent's own base_branch, else the config's delivery.base_branch)
+                    (default: the intent's own base_branch, else the config's delivery.base_branch); integrate takes another branch or a commit
+                    the default holds, and refuses this branch, a commit of its own and a branch that holds one, whose checks would not run
   --since <ref>     verify-item: compare against this ref instead of the item's accepted dispatch;
                     gate --detach --lanes-only: pick the lanes from the diff since this ref (default the merge base,
                     or origin/<base> on the base branch);
                     integrate: diff the landing from this ref (on the base branch the default is origin/<base>; with neither, every scoped check runs);
+                    to land an item on an intent's branch it hides no commit of the branch, or lies before the first dispatch of each item;
                     doubles: on the base branch, count against this ref
   --lanes-only      gate --detach: start only the lanes, for a driver that holds its own slot ticket
   --early           gate --detach: the gate's own checks before the intent review, in a tree of their own, the lanes after the commands
