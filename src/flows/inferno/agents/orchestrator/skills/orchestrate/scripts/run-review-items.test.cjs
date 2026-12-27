@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { git, write } = require('./review-fixture.cjs');
+const { git, run, write } = require('./review-fixture.cjs');
+const { commitReads } = require('./run-green-fixture.cjs');
 const { copyPath, jointCopy, recordedCopies, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { DELTAS, deltas, detached, dispatches, itemLines, lensFile, noteFile, noteOf } = require('./run-review-items-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
@@ -323,4 +324,25 @@ test('a proof of an older state holds the whole print, with each verify-item cal
   assert.equal(then.length, 2, held.out);
   assert.match(then[0], /verify-item --items a-one,a-two --detach/);
   assert.match(then[1], new RegExp(`^then run\\.cjs review --items a-one,a-two,a-three --tree ${h.tree}$`));
+});
+
+test('what is proven on the commit of a print is read once for all its items and lenses, and each item is told of the commands its range reaches', () => {
+  const h = deltas({ reviewed: THREE });
+  const file = '.specs-inferno/config.yaml';
+  const [all, one, two] = ['echo of all', 'echo of one', 'echo of two'];
+  const text = fs.readFileSync(path.join(h.tree, file), 'utf8');
+  const next = text.replace('    - echo integrate ran\n', `${[all, one, two].map((command) => `    - ${command}\n`).join('')}  finalize_scopes:\n    "${one}": ["src/a.ts"]\n    "${two}": ["src/b.ts"]\n`);
+  assert.notEqual(next, text);
+  h.commit({ [file]: next }, 'the checks');
+  h.wrote('a-three', '# again\n');
+  assert.equal(h.record('a-three', 'second').code, 0);
+  h.changed(['a-three'], 'corrected again');
+  const checked = run(h.f, ['integrate', '--tree', h.tree]);
+  assert.equal(checked.code, 0, shown(checked));
+  let printed;
+  assert.equal(commitReads(() => { printed = h.call('--items', THREE.join(',')); }), 1, 'one reading of the commit');
+  const greens = (lines) => lines.filter((line) => line.startsWith('  green ')).map((line) => /^ {2}green (.+) \S+\.log$/.exec(line)[1]);
+  const sent = dispatches(printed.out);
+  assert.equal(sent.length, 2, shown(printed));
+  for (const lines of sent) assert.deepEqual(THREE.map((id) => greens(itemLines(lines, id))), [[all, one, two], [all, one, two], [all]]);
 });
