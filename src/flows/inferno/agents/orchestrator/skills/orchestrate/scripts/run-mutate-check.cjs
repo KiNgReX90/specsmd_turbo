@@ -3,7 +3,7 @@
 /**
  * A mutant whose test is a plain check: a grep count, a probe line, a diff count. It prints no test
  * runner's summary, so its entry says `check: true` and the batch reads its exit code instead
- * (run-mutate-batch.cjs). The check runs once on the tree as it is, before any mutant is written,
+ * (run-mutate-batch.cjs). The check runs once on the tree as it is, before its first mutant is written,
  * and every entry of the batch that names the same check shares that run: a batch of N entries on
  * M distinct checks costs M unmutated runs beside its N mutant runs. Green there and red on the
  * mutant reads caught; green on the mutant reads caught no, a survivor like any other.
@@ -70,7 +70,7 @@ const unsaid = (held) => Boolean(held) && (held.unrun === true || checkEnded(hel
 const askHere = (session, e, label) => ({ run: runHere(e.test, session.tree, session.log(label), { wrap: false }) });
 
 /**
- * Each distinct check of `entries` once, on the tree as it is, before any mutant is written: `{ base }`,
+ * Each distinct check of `entries` once, on the tree as it is, before any mutant of theirs is written: `{ base }`,
  * a map from each check to null when it is green, else `{ why }`, why its entries read no verdict, or
  * `{ stopped }` once a signal is held or ended a run. A run that says nothing of the check is no answer
  * for its other entries: the next one that names it asks again, and what that run says holds for all.

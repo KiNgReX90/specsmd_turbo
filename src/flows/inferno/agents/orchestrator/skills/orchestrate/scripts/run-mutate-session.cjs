@@ -239,6 +239,7 @@ function syncBuild(hs, paths, label) {
 /** Once a shared build's files are back in the tree, send `paths` back into the session too. */
 function syncBack(hs, paths) {
   if (!hs.sent) return {};
+  hs.sent = false;
   if (unseal(hs.session).length > 0) return { stopped: UNSEALED };
   const back = send(hs, paths, 'back-build');
   if (back && back.signal) return stopOn(`send of ${back.rel}`, back.signal);
