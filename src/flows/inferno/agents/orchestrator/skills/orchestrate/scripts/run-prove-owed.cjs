@@ -21,14 +21,15 @@
  *
  * A fold since the prove leaves it standing when the bytes of the proof's diff are the ones it walked
  * and each other path of the item moved only as the base's or a sibling's (`foreignSince` in
- * run-review-hash.cjs). A fix verdict lands nothing and owes no prove, and an item that owes none passes
+ * run-review-hash.cjs). A case registry in that diff may move the same way, as long as every case that is
+ * the item's own reads as it did (`ownCasesHold`). A fix verdict lands nothing and owes no prove, and an item that owes none passes
  * as before.
  */
 
 const lib = require('./run-lib.cjs');
 const busy = require('./run-busy.cjs');
 const { owedProof, provesItem } = require('./run-real-app-prove.cjs');
-const { foreignSince } = require('./run-review-hash.cjs');
+const { foreignSince, ownCasesHold } = require('./run-review-hash.cjs');
 const { integrateAgainCall, itemReviewCall, recordStartCall, recordWaitCall, verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
 const { isComplete } = require('./state-transition.cjs');
 
@@ -66,12 +67,17 @@ function redOf(tree, proof, file) {
 /**
  * Whether the prove of a proof that is no longer current still covers HEAD: it stands and holds the run
  * the host proves now, the proof's own paths hold the bytes it walked, and `beyond`, the other paths of
- * the item that changed since, moved only as a fold of the base or a sibling's case block moves them.
+ * the item that changed since, moved only as a fold of the base or a sibling's case block moves them. So
+ * did `cases`, the case registries among its own paths, and the items' own cases in them read as they did.
  */
-function proveStands(tree, intentId, proof, beyond, config) {
+function proveStands(tree, intentId, proof, { beyond, cases }, config) {
   if (!beyond || !stands(proof) || owedProof(tree, config, proof, '', () => []) !== null) return false;
   const intent = lib.findIntent(lib.readLedger(tree), intentId);
-  return proof.items.every((id) => foreignSince(tree, { intent, item: intent.items.find((one) => one.id === id), config }, proof.head, beyond));
+  const items = proof.items.map((id) => intent.items.find((one) => one.id === id));
+  // No path at all would read as every path.
+  const foreign = (from, files) => files.length === 0 || items.every((item) => foreignSince(tree, { intent, item, config }, from, files));
+  return foreign(proof.head, beyond) && (!cases || (foreign(cases.at, cases.files) &&
+    cases.files.every((file) => ownCasesHold(tree, { intent, items, config }, file, proof.diff.from, cases.at))));
 }
 
 /**
@@ -79,13 +85,15 @@ function proveStands(tree, intentId, proof, beyond, config) {
  * call names, or null when it does or the item owes none. `red` and `what` say that the proof does not stand. `seen` is
  * proofAtHead's, for a caller that asks this of several items in one pass.
  */
-function proveOwed(tree, intentId, itemId, config, seen) {
+function proveOwed(tree, intentId, itemId, config, seen = new Map()) {
   if (!proves(tree, intentId, itemId, config)) return null;
-  const { proofAtHead, readItemProof } = itemProofs();
-  const { state, file, items, prove, beyond } = proofAtHead(tree, intentId, itemId, config, seen);
+  const { onceFor, proofAtHead, readItemProof } = itemProofs();
+  const { state, file, items, prove, beyond, cases } = proofAtHead(tree, intentId, itemId, config, seen);
   const proof = readItemProof(tree, intentId, itemId);
   if (state === 'stale') {
-    return proveStands(tree, intentId, proof, beyond, config) ? null : { why: `its proof ${file} was taken over an older state of its paths`, items };
+    // One answer for every item of the proof: each of them is asked in it.
+    const holds = onceFor(seen, 'prove', intentId, proof, () => proveStands(tree, intentId, proof, { beyond, cases }, config));
+    return holds ? null : { why: `its proof ${file} was taken over an older state of its paths`, items };
   }
   if (state === 'none') return { why: prove || `its proof ${file} holds no diff, since its baseline names no commit: name one with --since`, items };
   if (!stands(proof)) return { ...redOf(tree, proof, file), red: true, items };

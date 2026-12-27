@@ -282,3 +282,59 @@ test('verify-item --no-prove repeats itself in the calls it prints, and never th
   assert.equal(moved.code, 2, moved.out);
   assert.match(moved.out, new RegExp(`^no proof: a\\.cjs written while .* Run it again: ${verifyCall(f, 'a', ' --no-prove')}$`, 'm'));
 });
+
+const REGISTRY = 'integration/TEST-CASES.md';
+const CASES = ['TC-001', 'TC-002', 'TC-003'].map((id) => `### ${id} A case\n1. Open.\n2. Read.\n3. Save.\n4. Close.\n`).join('\n');
+/** `text` with the step `was` of the case `id` reading `now`. */
+const recased = (text, id, was, now) => text.replace(new RegExp(`(### ${id} [^#]*?)${was}`), `$1${now}`);
+
+/** Item a proven and reviewed over its journey and its own case TC-001 of a registry the host names, its spec naming TC-002; proven before its commit with `early`. */
+function cased(t, early = false) {
+  const f = seeded(t);
+  configure(f, `${HOST}${PATHS}  ${f.prove(0)}cases:\n  files:\n    - path: ${REGISTRY}\n      case: '^### (TC-\\d+)'\n`);
+  f.moveBase(REGISTRY, CASES);
+  f.git('merge', '-q', '--no-edit', 'main');
+  const spec = '.specs-inferno/intents/alpha/work-items/a.md';
+  f.write(spec, `${fs.readFileSync(path.join(f.root, spec), 'utf8')}\nThe tester walks TC-002.\n`);
+  f.land(spec);
+  const files = { ...CHANGED, [REGISTRY]: recased(CASES, 'TC-001', '1. Open.', '1. Open it.') };
+  work(f, files, { land: !early });
+  assert.equal(whole(f).code, 0);
+  if (early) f.land(...Object.keys(files));
+  lensFiles(f, owedReview(f), 'clean');
+  assert.equal(record(f).code, 0);
+  assert.equal(owes(f), null);
+  return f;
+}
+
+/** Fold a base that holds `files` into the item's branch. */
+function folded(f, files) {
+  for (const [file, body] of Object.entries(files)) f.moveBase(file, body);
+  f.git('merge', '-q', '--no-edit', 'main');
+  return owes(f);
+}
+
+test('a fold that changes only a case of others leaves standing the prove of an item that changed the same registry, and lands it with no second one', (t) => {
+  for (const early of [false, true]) {
+    const f = cased(t, early);
+    const walked = f.heads();
+    assert.equal(folded(f, { [REGISTRY]: recased(CASES, 'TC-003', '4. Close.', '4. Quit.') }), null);
+    assert.equal(folded(f, { [REGISTRY]: `Read this first.\n\n${recased(CASES, 'TC-003', '4. Close.', '4. Leave.')}\n### TC-004 A new case\n1. Open.\n` }), null);
+    f.moveBase(REGISTRY, `Read this first.\n\n${CASES}`);
+    const landed = f.human('integrate', '--item', 'a', '--tree', f.root);
+    assert.equal(landed.code, 0, landed.out);
+    assert.deepEqual(f.heads(), walked, 'no second prove');
+  }
+});
+
+test('a change to a case the item changed or its spec names, to another path of the prove\'s diff, or by the item itself, owes a new prove', (t) => {
+  const older = /was taken over an older state of its paths/;
+  const others = recased(CASES, 'TC-003', '4. Close.', '4. Quit.');
+  assert.match(folded(cased(t), { [REGISTRY]: recased(others, 'TC-001', '4. Close.', '4. Quit.') }).why, older, 'the case it changed, merged in clean');
+  assert.match(folded(cased(t), { [REGISTRY]: recased(others, 'TC-002', '4. Close.', '4. Quit.') }).why, older, 'the case its spec names');
+  assert.match(folded(cased(t), { [REGISTRY]: others, 'a.cjs': FIVE.replace('five', 'moved') }).why, older, 'a source beside the registry');
+  const f = cased(t);
+  f.write(REGISTRY, recased(fs.readFileSync(path.join(f.root, REGISTRY), 'utf8'), 'TC-003', '4. Close.', '4. Quit.'));
+  f.land(REGISTRY);
+  assert.match(owes(f).why, older, 'a case nobody names, by its own hand');
+});

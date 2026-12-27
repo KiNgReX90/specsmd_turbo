@@ -77,6 +77,7 @@ const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { baseTips } = require('./run-test-put-back.cjs');
 const { owedProof, proveItem, voidedBy } = require('./run-real-app-prove.cjs');
+const { registriesOf } = require('./run-review-hash.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
@@ -135,10 +136,10 @@ function writeProof(file, proof) {
 
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
-/** The hash `diffHash` gave the item's diff, read once it is committed: from `from` to HEAD over `files`, or null. */
-function headDiffHash(tree, from, files) {
+/** The hash `diffHash` gave the item's diff, read once it is committed: from `from` to `to` over `files`, or null. */
+function headDiffHash(tree, from, files, to = 'HEAD') {
   if (files.length === 0) return sha256('');
-  const result = spawnSync('git', ['diff', ...DIFF_FLAGS, from, 'HEAD', '--', ...files.map(literal)],
+  const result = spawnSync('git', ['diff', ...DIFF_FLAGS, from, to, '--', ...files.map(literal)],
     { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   return result.status === 0 ? sha256(result.stdout) : null;
 }
@@ -172,6 +173,21 @@ const ownedSince = (tree, intent, proof, seen) => onceFor(seen, 'owned', intent,
   return { files, beyond: changed.filter((entry) => !held.has(entry) && !inLedger(entry) && owns(entry)) };
 });
 
+/**
+ * What moved of a proof's own paths, when that is case registries alone (config `cases.files`): `{ at, files }`, the newest commit
+ * on HEAD's first-parent line that holds what it proved, and the registries that moved after it. Null when another path moved too.
+ */
+const movedCases = (tree, intent, proof, config, seen) => onceFor(seen, 'cases', intent, proof, () => {
+  const { head, diff: { from, paths, sha256: proved } } = proof;
+  const registries = registriesOf(config).map((entry) => entry.path).filter((file) => paths.includes(file));
+  if (registries.length === 0) return null;
+  const git = (...args) => lib.gitLines(tree, ['--literal-pathspecs', ...args, '--', ...paths], { tolerate: true });
+  const at = [...git('rev-list', '--first-parent', `${head}..HEAD`).slice(1), head].find((commit) => headDiffHash(tree, from, paths, commit) === proved);
+  if (!at) return null;
+  const files = git('diff', '--name-only', '--no-renames', at, 'HEAD');
+  return files.every((file) => registries.includes(file)) ? { at, files } : null;
+});
+
 /** Whether the proof of `item` is on record and of the bytes HEAD holds, by its hash alone. */
 function provenBytes(tree, intent, item, seen) {
   const proof = readItemProof(tree, intent, item);
@@ -185,8 +201,8 @@ function provenBytes(tree, intent, item, seen) {
  * and the diff from it to HEAD over those paths hashes as the proof's. An item owns the paths its
  * spec lists and those a dispatch of it claimed or was granted (`dispatchClaims`), so a commit on
  * a granted file after the proof makes it stale. `stale` for a proof of
- * any other state, with `beyond`, those other paths, when its own still hold what it proved, and
- * `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
+ * any other state, with `beyond`, those other paths, when its own still hold what it proved or moved in case registries alone,
+ * those as `cases` (`movedCases`), and `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
  * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
  * the proof's, cut to the item's own for a batch, `guarded` its guards and reworded switch-offs, and `explained` what it excused.
  * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
@@ -202,7 +218,10 @@ function proofAtHead(tree, intent, item, config = null, seen = new Map()) {
   if (!proof.diff) return { state: 'none', file, items: [item], prove: null };
   const { items, diff: { from, paths } } = proof;
   const stale = { state: 'stale', file, items };
-  if (!bytesHold(tree, intent, proof, seen)) return stale;
+  if (!bytesHold(tree, intent, proof, seen)) {
+    const cases = movedCases(tree, intent, proof, host, seen);
+    return cases ? { ...stale, beyond: ownedSince(tree, intent, proof, seen).beyond, cases } : stale;
+  }
   const { files, beyond } = ownedSince(tree, intent, proof, seen);
   if (beyond.length > 0) return { ...stale, beyond };
   const own = items.length > 1 ? paths.filter(lib.owner(files(item), tree)) : paths;
@@ -512,4 +531,4 @@ function verified(tree, itemId, options) {
   };
 }
 
-module.exports = { TAIL_LINES, diffHash, itemOwns, parseCounts, proofAtHead, proofPath, provenBytes, readItemProof, tailLines, verifyItem };
+module.exports = { TAIL_LINES, diffHash, itemOwns, onceFor, parseCounts, proofAtHead, proofPath, provenBytes, readItemProof, tailLines, verifyItem };

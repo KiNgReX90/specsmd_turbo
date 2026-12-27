@@ -291,4 +291,21 @@ function itemReviewCurrent(tree, context) {
     itemReviewCurrent(tree, { ...context, files: files.filter((file) => !lib.inStandards(file)) });
 }
 
-module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent, withoutDependents };
+/**
+ * Whether what is the proven `items`' own in the registry `file` reads at HEAD as at `at`, the commit their prove walked: each
+ * case block their diff since `from` changed or a spec of theirs names, and the lines outside every block once that diff changed
+ * them. The rest is `foreignSince`'s to judge, which takes a clean fold whole and so reads no block of it.
+ */
+function ownCasesHold(tree, { intent, items, config }, file, from, at) {
+  const registry = registriesOf(config).find((entry) => entry.path === file);
+  const texts = textsAt(tree, [from, at, 'HEAD'], file);
+  if (!registry || texts[1] === null || texts[2] === null) return false;
+  const [before, walked, now] = texts.map((text) => registryView(text || '', registry.opener));
+  const holds = (part, own) => part(now) === part(walked) || (part(walked) === part(before) && !own());
+  const named = items.map((item) => namers({ tree, intent, item }, [at, 'HEAD']));
+  return holds((view) => view.outside, () => false) &&
+    [...new Set([before, walked, now].flatMap((view) => [...view.blocks.keys()]))].every((id) =>
+      holds((view) => (view.blocks.has(id) ? view.blocks.get(id) : null), () => named.some((one) => one.own(id))));
+}
+
+module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent, ownCasesHold, registriesOf, withoutDependents };
