@@ -152,11 +152,12 @@ test("a source commit between the gate and the close is the gate's for a command
 
 test("a proof the base's own commits left is none of this branch's: an intent no gate ran on is the gate's", () => {
   const fixture = hosted({ scoped: LEDGER });
+  const { tree } = reviewed(fixture);
+  // On the commit the branch starts from, the claim.
   cached(fixture, () => {
     const config = lib.readConfig(fixture.root);
     for (const command of [SCAN, SCOPED]) proofs.runCommand(fixture.root, config, undefined, command, path.join(fixture.dir, "base.log"));
   });
-  const { tree } = reviewed(fixture);
   ranSince(fixture);
   // One commit on the base that changes the ledger alone, so every command but the one that reads it stands proven.
   git(tree, ["reset", "-q", "--soft", "main"]);

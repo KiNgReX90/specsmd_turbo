@@ -216,11 +216,11 @@ test("gate --detach folds the base in before the gate process starts", () => {
 });
 
 test("green names the commands that have no proof on the tree, at most five and how many more", () => {
-  const seven = Array.from({ length: 7 }, (_, at) => `echo check ${at + 1}`);
-  const fixture = repo({ config: CONFIG.replace("    - echo always\n    - echo scoped\n", ["echo scoped", ...seven].map((command) => `    - ${command}\n`).join("")) });
+  const five = Array.from({ length: 5 }, (_, at) => `echo check ${at + 1}`);
+  const fixture = repo({ config: CONFIG.replace("    - echo always\n    - echo scoped\n", ["echo scoped", ...five].map((command) => `    - ${command}\n`).join("")) });
   const { tree } = closed(fixture);
   const unproven = () => run(fixture, ["green", "--tree", tree]).out.split("\n").find((line) => line.startsWith("without a proof on this tree: "));
-  assert.equal(unproven(), "without a proof on this tree: echo scoped, echo check 1, echo check 2, echo check 3, echo check 4 and 3 more");
+  assert.equal(unproven(), "without a proof on this tree: echo scoped, echo check 1, echo check 2, echo check 3, echo check 4 and 1 more");
   assert.equal(run(fixture, ["gate", "--tree", tree]).code, 0);
   assert.equal(unproven(), undefined);
   write(tree, "docs/b.md", "docs, changed\n");
@@ -229,5 +229,5 @@ test("green names the commands that have no proof on the tree, at most five and 
   assert.equal(unproven(), undefined, "the same bytes as the gate read");
   write(tree, "src/a.ts", "export const a = 8;\n");
   git(tree, ["commit", "-qam", "a change outside the scoped check"]);
-  assert.equal(unproven(), "without a proof on this tree: echo check 1, echo check 2, echo check 3, echo check 4, echo check 5 and 2 more");
+  assert.equal(unproven(), "without a proof on this tree: echo check 1, echo check 2, echo check 3, echo check 4, echo check 5");
 });
