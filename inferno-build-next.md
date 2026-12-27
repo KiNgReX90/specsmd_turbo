@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-One row is open, 0fq. The rows before it, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The rows before them are at `git show 9410da96:inferno-build-next.md`.
+Two rows are open, 0fq and 0fr. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fr.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fs.
 
 ## BUILD NOW: the rows from 0fq on
 
@@ -13,6 +13,7 @@ Read at main `09172333`. Its `src` is that of `15b3e6ef`, and the rows call it t
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
 | 0fq | A walk stands when a fold moves a case that only folds had changed since the item's start, where now each case a fold brought before the walk counts as the item's own | `inferno-case-only-a-fold-brought-counts-as-the-items-own-handoff.md` | Not counted. An intent of two weeks holds its walks back until the landings before it are in, since each one that writes a case would void them. | real-app-tests-wait-on-one-readiness-contract, 2026-12-27T19:00Z; replayed on its commits by both versions |
+| 0fr | On the commits that row 0fg was written for, a test put back under the base's skip still counts as switched off. A title the base had all along, a reworded step and the size of the files each do it, and the print says none of it | `inferno-put-back-test-still-stops-on-the-commits-of-0fg-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z. | real-app-tests, item `rtc-the-answering-cases-are-repaired`; read again on both its states, 2026-12-27T19:53Z |
 
 ## Seen while judging the tip, not built
 
