@@ -172,8 +172,10 @@ const sound = (hs) => !hs.lost && ![...hs.verdicts.values()].some((verdict) => v
  */
 function closeOnce(hs, whole = false) {
   if (!hs.started) return {};
+  const left = whole && sound(hs) && hs.turn.handOn(hs.session.tree, hs.hosted, { dir: hs.env.INFERNO_SESSION, head: hs.head });
+  // Closed or another record's from here on, so no later exit of the batch closes it again; one whose hand-over threw is still its own.
   hs.started = false;
-  if (whole && sound(hs) && hs.turn.handOn(hs.session.tree, hs.hosted, { dir: hs.env.INFERNO_SESSION, head: hs.head })) {
+  if (left) {
     hs.session.hold(null);
     return {};
   }

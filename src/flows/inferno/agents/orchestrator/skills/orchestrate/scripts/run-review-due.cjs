@@ -53,14 +53,14 @@ function runsAny(tree, intentId, itemId) {
 }
 
 /**
- * Whether the record of the item runs an entry whose test `reached` takes, of what `runsAny` counts: one its reviewer wrote, or
- * one of the last record that runs again.
+ * Whether the record of the item breaks a line for an entry that `takes` holds for: one its reviewer wrote, or one of the last
+ * record that runs again. A caught check that stands is read again by itself (run-mutant-checks.cjs), so it is none.
  */
-function runsOne(tree, intentId, itemId, reached) {
+function runsOne(tree, intentId, itemId, takes) {
   const rel = reviewPath(intentId, itemId);
-  const strays = strayed(itemPlaces(tree, intentId, itemId));
-  const again = previousEntries(tree, rel).filter((entry) => due(entry) || (entry.check === 'true' && entry.caught === 'yes') || strays(entry));
-  return [...writtenMutants(tree, rel), ...again].some((entry) => typeof entry.test !== 'string' || reached(entry.test));
+  if (writtenMutants(tree, rel).some(takes)) return true;
+  const last = previousEntries(tree, rel).filter(takes);
+  return last.some(due) || last.some(strayed(itemPlaces(tree, intentId, itemId)));
 }
 
 const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;

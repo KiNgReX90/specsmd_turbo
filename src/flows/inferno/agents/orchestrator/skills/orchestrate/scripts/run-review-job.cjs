@@ -102,7 +102,9 @@ function start(options) {
     const value = options[flag.slice(2).replace(/-/g, '_')];
     return value ? [flag, value] : [];
   });
-  const job = jobs.detach(tree, ['review', ...carried, '--job'], paths, { item: id, quality: Boolean(options.quality_reviewer), ...(at === tree ? {} : { at }) });
+  // `config` is for the record before this one, which asks whether this one has a run for its session (run-record-turn.cjs).
+  const job = jobs.detach(tree, ['review', ...carried, '--job'], paths,
+    { item: id, quality: Boolean(options.quality_reviewer), config: options.config, ...(at === tree ? {} : { at }) });
   return {
     exit: 0,
     payload: job,
@@ -217,4 +219,4 @@ function reviewCall(options) {
   return foreground(options);
 }
 
-module.exports = { keepOut, reviewCall };
+module.exports = { keepOut, recordPaths, reviewCall };
