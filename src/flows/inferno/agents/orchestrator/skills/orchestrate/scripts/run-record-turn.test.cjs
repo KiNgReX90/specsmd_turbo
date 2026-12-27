@@ -163,6 +163,20 @@ test('a batch whose session goes to the next record leaves it before its own ent
   }
 });
 
+test('a session goes to nobody while an entry in place goes through the wrapper by its own words, which may wait for the machine it holds', async (t) => {
+  for (const own of [(entry) => entry.replace('test: ', 'test: LANG=C TZ=UTC '), (entry) => `${entry}    check: true\n`]) {
+    const fixture = twoReviews(t);
+    write(fixture.root, REVIEW, withMutants(own(through(CAUGHT_ONE)), through(STRONG_TWO)));
+    await both(fixture);
+    for (const [item, count] of [['a-one', 2], ['a-two', 1]]) {
+      const done = wait(fixture, item);
+      assert.equal(done.code, 0, shown(done));
+      assert.match(done.out, new RegExp(`^mutants: ${count} ran, ${count} caught, 0 survived`, 'm'));
+    }
+    assert.equal(order(fixture), 'open run run close direct direct open run run close');
+  }
+});
+
 test('a record killed in its entry in place, after it left its session, leaves the next one a whole tree and that session', async (t) => {
   const fixture = mixed(t, { held: true });
   let pid = 0;

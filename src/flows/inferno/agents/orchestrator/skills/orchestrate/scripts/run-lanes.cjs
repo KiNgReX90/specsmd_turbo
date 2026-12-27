@@ -460,6 +460,14 @@ function accept(name, options) {
   };
 }
 
+/** The first configured lane `changed` touched that has neither a green run for this tree nor an accept of its red, or undefined. */
+function unwalked(tree, config, selected, changed) {
+  return configuredLanes(config).filter((lane) => touched(lane, changed)).find((lane) => {
+    const proof = laneProof(tree, selected, lane, config);
+    return !proofs.readProof(proof) && !readAccepted(tree, lane, config, proof) && !intermittent.readAccepted(tree, lane.name, proof);
+  });
+}
+
 /** What green owes for the smoke lane: nothing when unset or out of scope, else a green or accepted proof. */
 function smokeOwed(tree, config, selected, changed) {
   const lane = configuredLanes(config).find((entry) => entry.name === 'smoke');
@@ -478,4 +486,4 @@ function smokeOwed(tree, config, selected, changed) {
   };
 }
 
-module.exports = { accept, intermittentHeld, laneNow, laneOf, laneProof, smokeOwed, startLane, startLanes, waitAll };
+module.exports = { accept, intermittentHeld, laneNow, laneOf, laneProof, smokeOwed, startLane, startLanes, unwalked, waitAll };

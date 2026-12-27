@@ -16,14 +16,21 @@ const { SCAN, SCOPED, baseClaims, baseCommits, hosted, main, owesGate, ranSince,
 
 const LEDGER = ".specs-inferno/state.yaml";
 
-/** Alpha gated green while its ledger is still open, then closed and archived, the order the orchestrator's steps have; SCOPED reads the ledger. */
-function closedAfterGate(options) {
+/**
+ * Alpha gated green while its ledger is still open, then closed and archived, the order the orchestrator's steps have; SCOPED reads
+ * the ledger. `walks` walks the lanes too, and is the exit that gate --wait then ends with.
+ */
+function closedAfterGate({ walks = null, ...options } = {}) {
   const fixture = hosted({ scoped: LEDGER, ...options });
   const made = closed(fixture, ({ tree }) => {
     intentReviewed(tree, "alpha", "verdict: clean\n", lib.readConfig(tree));
     fixture.tree = tree;
     const gate = run(fixture, ["gate", "--tree", tree]);
     assert.equal(gate.code, 0, gate.out + gate.err);
+    if (walks === null) return;
+    assert.equal(run(fixture, ["gate", "--tree", tree, "--detach"]).code, 0);
+    const walked = run(fixture, ["gate", "--tree", tree, "--wait", "--minutes", "2"]);
+    assert.equal(walked.code, walks, walked.out + walked.err);
   });
   ranSince(fixture);
   return { fixture, ...made };
@@ -169,6 +176,18 @@ test("a proof the base's own commits left is none of this branch's: an intent no
   assert.deepEqual(ranSince(fixture), []);
 });
 
+/** A lane beside smoke that reads the source of the branch and what `glob` names, its command `exit`. */
+const windows = (glob, exit = 0) => ({ verification: `  windows:\n    command: exit ${exit}\n    scope: ["src/**", "${glob}"]\n` });
+
+test("a lane the branch touched that is red, or that no gate walked, is the gate's, and the close alone ships nothing over it", () => {
+  for (const [exit, walks] of [[1, 3], [0, null]]) {
+    const { fixture, tree } = closedAfterGate({ ...windows("lib/**", exit), walks });
+    const owed = owesGate(fixture, tree, main(fixture));
+    assert.match(owed.out, /^the windows lane has no green or accepted run for this tree, so ship ran nothing$/m);
+    assert.deepEqual(ranSince(fixture), []);
+  }
+});
+
 test("a review the close commit took along changed, or a lane that reads the ledger, is no ship's to answer", () => {
   const review = closedAfterGate();
   const rel = ".specs-inferno/archive/intents/alpha/review.yaml";
@@ -178,7 +197,6 @@ test("a review the close commit took along changed, or a lane that reads the led
   assert.deepEqual(ranSince(review.fixture), []);
 
   // The step that moved the ledger is the older one, and a fold beside it reached no lane.
-  const windows = (glob) => ({ verification: `  windows:\n    command: node lane.cjs\n    scope: ["src/**", "${glob}"]\n` });
   const lane = closedInSteps(windows(LEDGER));
   baseCommits(lane.fixture, "kb/note.md");
   const owed = owesGate(lane.fixture, lane.tree, main(lane.fixture));
@@ -186,7 +204,7 @@ test("a review the close commit took along changed, or a lane that reads the led
   assert.deepEqual(ranSince(lane.fixture), []);
 
   // A glob that only happens to match the ledger is in no lane's proof, so the close moved none.
-  const wide = closedAfterGate(windows("**/*.yaml"));
+  const wide = closedAfterGate({ ...windows("**/*.yaml"), walks: 0 });
   const shipped = ship(wide.fixture, wide.tree);
   assert.equal(shipped.code, 0, shipped.out + shipped.err);
 });

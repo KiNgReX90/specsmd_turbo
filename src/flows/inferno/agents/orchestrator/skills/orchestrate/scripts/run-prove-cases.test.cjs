@@ -125,6 +125,18 @@ test('a fold holds a case the item changed or its spec names to the text that wa
   owed(f, to(quit(PLAN, 'TC-3')), 'a config that names no path of the diff');
 });
 
+test('a fold that changed a source of the diff behind a case of others owes the walk, however the user\'s git shows a merge', (t) => {
+  const f = walked(t, { items: { ...ITEMS, b: { editable: ['b.cjs'], check: 'node -e "0"' } }, says: { a: 'It walks TC-2.', b: 'It walks TC-3.' } });
+  for (const shown of ['off', 'remerge', 'combined', 'first-parent']) {
+    f.git('config', 'log.diffMerges', shown);
+    owed(f, () => {
+      f.write(REGISTRY, quit(held(f), 'TC-3'));
+      f.land(REGISTRY);
+      fold(f, { 'a.cjs': SOURCE.replace('five', 'fifth') });
+    }, `log.diffMerges=${shown}`);
+  }
+});
+
 test('each registry of the diff is held by itself, one written with other line ends and one path under two openers among them', (t) => {
   const more = cases('TC-101', 'TC-102', 'TC-103').replace(/\n/g, '\r\n');
   // Git reads the start of a file to tell a text, so it folds this one, and this step reads no text in it.

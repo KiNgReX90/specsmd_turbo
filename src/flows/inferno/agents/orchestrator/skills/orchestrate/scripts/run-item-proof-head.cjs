@@ -89,7 +89,7 @@ const ownedSince = (tree, intent, proof, seen) => onceFor(seen, 'owned', intent,
  * `{ commit, moved }`, `moved` those of `paths` that HEAD holds otherwise than it. One read of git, whatever the line's length.
  */
 function heldSince(tree, head, paths) {
-  const rows = lib.gitLines(tree, ['--literal-pathspecs', 'log', '--first-parent', '-m', '--raw', '--no-abbrev', '--no-renames', '--format=%H', `${head}..HEAD`, '--', ...paths], { tolerate: true });
+  const rows = lib.gitLines(tree, ['--literal-pathspecs', 'log', '--first-parent', '--diff-merges=first-parent', '--raw', '--no-abbrev', '--no-renames', '--format=%H', `${head}..HEAD`, '--', ...paths], { tolerate: true });
   const [now, moved, held] = [new Map(), new Set(), []];
   for (const row of rows) {
     if (!row.startsWith(':')) {

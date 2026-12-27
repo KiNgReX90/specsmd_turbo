@@ -63,6 +63,7 @@ const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
 const { CHECK_READ, EXIT_READ, baselines, leaveUnrun, placed, redAsIs, unproven } = require('./run-mutate-check.cjs');
 const { nameSlow, sendCheck } = require('./run-check-exit.cjs');
+const { reach } = require('./run-host-session.cjs');
 const turn = require('./run-record-turn.cjs');
 const { quoted } = require('./run-yaml.cjs');
 
@@ -300,6 +301,10 @@ async function runPart(hs, entries, plans, state) {
   return out.stopped ? out : runOwn(hs, entries, plans, state);
 }
 
+/** Whether `e`, which the session does not serve, goes through the host's wrapper: by `mutate.run`, or by its own words, behind an environment or not. */
+const wrapped = (hs, e) => (hs.carried && (!e.check || Boolean(e.exit))) ||
+  (Boolean(hs.hosted) && reach(hs.hosted.match, e.command.replace(/^(?:\w+=\S*\s+)+/, '')) !== null);
+
 /**
  * Every entry the host's one session serves, then the others. The session closes after the last entry it
  * serves, on every exit, or goes to the next record that waits in the tree (run-record-turn.cjs), unless an
@@ -322,8 +327,8 @@ async function runAll(session, sealed, entries, plans, groups) {
     // The checks of the entries in place read the tree as it is, and a reseal for the last entry served may still stand in it.
     if (!out.stopped) out = sealBack(session);
     // An open session holds its machine, so it goes before an entry that runs elsewhere. It goes to no record that waits for this
-    // batch while the wrapper carries one of those: that one may wait for the very machine, and then neither would go on.
-    if (!out.stopped) out = closeOnce(hs, !(hs.carried && here.some((e) => !e.check || e.exit)));
+    // batch while one of those goes through the wrapper: that one may wait for the very machine, and then neither would go on.
+    if (!out.stopped) out = closeOnce(hs, !here.some((e) => wrapped(hs, e)));
     if (!out.stopped) out = await runPart(hs, here, plans, state);
   } finally {
     const closed = closeOnce(hs);

@@ -19,8 +19,9 @@
  * No command reads less for it: the same commands run on the same tree, at the ship in place of
  * the gate. So everything else stays the gate's, and ship then runs nothing and ends as it does
  * without the key: a fold that brought in any other path, or nothing since an earlier ship folded; a
- * review, evidence or a lane the fold or the close leaves owed; a command that had no proof before the fold
- * nor before the close, or that a gate or an earlier ship was red on; and, with the merge slot on, a branch behind another.
+ * review, evidence or a lane the fold or the close leaves owed, and behind a close any lane that is red or never
+ * walked; a command that had no proof before the fold nor before the close, or that a gate or an earlier ship was
+ * red on; and, with the merge slot on, a branch behind another.
  *
  * A red or a refused command merges nothing. A red writes the verdict a gate's red writes
  * (run-gate-rerun.cjs), so the gate after it is a rerun and asks for its cause. The commands take
@@ -37,6 +38,7 @@ const { changedPaths, describe, green, mergeBase } = require('./run-gate.cjs');
 const { redOn, settle } = require('./run-gate-rerun.cjs');
 const { mergeSlot, shipRuns } = require('./run-config-gates.cjs');
 const { configuredLanes } = require('./run-lane-config.cjs');
+const { unwalked } = require('./run-lanes.cjs');
 const { checkRounds } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { gateStartCall } = require('./run-call.cjs');
@@ -151,6 +153,9 @@ function answerFold(base, asked, before) {
     const lane = voidedLane(tree, config, base, files);
     if (lane) return { ...asBefore, lines: [`the ${by} changed what the ${lane.name} lane reads, so ship ran nothing`] };
   }
+  // `green` reads no lane but smoke, and the command the close left without a proof is what sent such a ship to the gate, which walks them.
+  const red = byClose.length > 0 && unwalked(tree, config, selected, changedPaths(tree, mergeBase(tree, base)));
+  if (red) return { ...asBefore, lines: [`the ${red.name} lane has no green or accepted run for this tree, so ship ran nothing`] };
   const turn = mergeSlot(config) ? slot.take(tree, { intent: asked.intent }) : { head: true, out: [] };
   if (!turn.head) return { ...asBefore, lines: [...turn.out, `queued behind ${turn.ahead[0]} (${turn.ahead.length} ahead), so ship ran nothing`] };
 
