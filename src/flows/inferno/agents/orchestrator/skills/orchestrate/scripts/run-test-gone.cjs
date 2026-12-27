@@ -50,6 +50,12 @@ function namedIn(read) {
   return read.named;
 }
 
+/** How the tests and groups by `title` stand in a file: each with the skips over it, by when they hold. */
+function standing(read, title) {
+  return JSON.stringify((namedIn(read).by.get(title) || []).map(({ call: { open } }) => [read.state[open],
+    ...read.skipsOver(open).map(({ state, when, value }) => `${state} ${when} ${value === null ? '' : read.raw.slice(...value).replace(/\s+/g, '')}`)].join('; ')).sort());
+}
+
 /** The whole literals of a file, in order: `places`, where each stands, and `said`, what each says. The title of a test, in its call or in a row of a table, is one. */
 function literalsIn(read) {
   if (read.literals) return read.literals;
@@ -188,4 +194,4 @@ function ranOver({ at, from, every, ranges }) {
   return { every, gone, ranIn, rowIn, titleLess };
 }
 
-module.exports = { namedIn, ranOver, stepsOf };
+module.exports = { namedIn, ranOver, standing, stepsOf };
