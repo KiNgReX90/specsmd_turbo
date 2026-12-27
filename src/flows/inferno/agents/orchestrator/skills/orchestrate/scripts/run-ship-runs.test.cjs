@@ -10,7 +10,7 @@ const lib = require("./run-lib.cjs");
 const busy = require("./run-busy.cjs");
 const slot = require("./run-slot.cjs");
 const { answerFold, beforeFold } = require("./run-ship-runs.cjs");
-const { SCAN, SCOPED, baseCommits, gated, hosted, landed, main, owesGate, ranSince, reviewed, ship } = require("./run-ship-runs-fixture.cjs");
+const { SCAN, SCOPED, baseClaims, baseCommits, gated, hosted, landed, main, owesGate, ranSince, reviewed, ship } = require("./run-ship-runs-fixture.cjs");
 
 // verification.ship_runs names the paths whose fold ship answers itself. A base that moved by only
 // such paths since the gate used to cost a whole gate round, since the fold moves the proof of every
@@ -45,7 +45,7 @@ test("ship runs the one command a fold of ship_runs paths left without a proof, 
 
 test("without the key the same fold owes the gate and ship runs nothing", () => {
   const { fixture, tree } = gated({ key: "" });
-  assert.equal(beforeFold(tree), null, "nor does it read a proof before the fold");
+  assert.equal(beforeFold("main", tree), null, "nor does it read a proof before the fold");
   baseCommits(fixture, "kb/note.md");
   owesGate(fixture, tree, main(fixture));
   assert.deepEqual(ranSince(fixture), []);
@@ -115,20 +115,6 @@ test("a page moved into ship_runs names both its paths, so ship runs nothing", (
   owesGate(fixture, tree, main(fixture));
   assert.deepEqual(ranSince(fixture), []);
 });
-
-/** Another intent claimed on main: a commit of the ledger alone, or one with `rel` beside it. */
-function baseClaims(fixture, rel) {
-  const state = ".specs-inferno/state.yaml";
-  write(fixture.root, state, `${fs.readFileSync(path.join(fixture.root, state), "utf8").trimEnd()}
-  - id: delta
-    title: "Delta"
-    status: in_progress
-    depends_on_intents: []
-    work_items: []
-`);
-  if (rel) write(fixture.root, rel, `${rel} on main\n`);
-  landed(fixture, "another intent claimed");
-}
 
 test("a ledger path no check names is left out of the fold: a page beside another intent's claim ships as either does alone", () => {
   // The lane's glob matches the ledger file too, and its proof never reads one: only a glob inside .specs-inferno/ takes it there.
@@ -299,7 +285,7 @@ test("a record that runs keeps ship out before the fold, and one that starts dur
   t.after(() => (cache === undefined ? delete process.env.XDG_CACHE_HOME : Object.assign(process.env, { XDG_CACHE_HOME: cache })));
   process.env.XDG_CACHE_HOME = fixture.cache;
   fs.rmSync(job);
-  const before = beforeFold(tree);
+  const before = beforeFold("main", tree);
   git(tree, ["merge", "-q", "--no-edit", "main"]);
   starts();
   assert.throws(() => answerFold("main", { tree, intent: "alpha" }, before), { code: "RECORD_RUNNING" });

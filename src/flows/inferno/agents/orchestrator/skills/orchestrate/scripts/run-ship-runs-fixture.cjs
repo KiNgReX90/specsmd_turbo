@@ -26,6 +26,7 @@ const commit = (cwd, file) => {
 };
 const fails = { "${name} red": "a secret in kb", "${name} refused": "the wrapper refused" }[mode];
 if (fails) { writeFile("report.txt", "left behind\\n"); console.log(fails); process.exit(1); }
+if (mode === "${name} refuses by hand" && fs.readFileSync(".specs-inferno/state.yaml", "utf8").includes("# by hand")) process.exit(1);
 if (mode === "${name} moves the base") commit(${JSON.stringify(fixture.root)}, "kb/late.md");
 if (mode === "${name} sees a push") {
   const other = ${JSON.stringify(path.join(fixture.dir, "other"))};
@@ -46,11 +47,11 @@ if (mode.startsWith("${name} mutates")) {
 /**
  * A repo whose main carries an unscoped finalize command and one that reads only src/, with
  * `ship_runs` naming kb/ and the intent review held through a fold of kb/. `verification` adds
- * lines to that section, `review` replaces the review section, `key` the ship_runs line.
+ * lines to that section, `review` replaces the review section, `key` the ship_runs line, and `scan` gives the unscoped one a scope.
  */
-function hosted({ verification = "", review = OUTSIDE, key = '  ship_runs: ["kb/**"]\n', scoped = "src/**" } = {}) {
+function hosted({ verification = "", review = OUTSIDE, key = '  ship_runs: ["kb/**"]\n', scoped = "src/**", scan = null } = {}) {
   const config = review + CONFIG.replace("    - echo always\n    - echo scoped\n", `    - ${SCAN}\n    - ${SCOPED}\n`)
-    .replace('"echo scoped": ["docs/**"]', `"${SCOPED}": ["${scoped}"]`)
+    .replace('"echo scoped": ["docs/**"]', `"${SCOPED}": ["${scoped}"]${scan ? `\n    "${SCAN}": ["${scan}"]` : ""}`)
     .replace("verification:\n", () => `verification:\n${key}${verification}`);
   const fixture = repo({ config });
   fixture.mode = path.join(fixture.dir, "mode");
@@ -73,6 +74,20 @@ function landed(fixture, message) {
 function baseCommits(fixture, rel) {
   write(fixture.root, rel, `${rel} on main\n`);
   landed(fixture, `main changed ${rel}`);
+}
+
+/** Another intent claimed on main: a commit of the ledger alone, or one with `rel` beside it. */
+function baseClaims(fixture, rel) {
+  const state = ".specs-inferno/state.yaml";
+  write(fixture.root, state, `${fs.readFileSync(path.join(fixture.root, state), "utf8").trimEnd()}
+  - id: delta
+    title: "Delta"
+    status: in_progress
+    depends_on_intents: []
+    work_items: []
+`);
+  if (rel) write(fixture.root, rel, `${rel} on main\n`);
+  landed(fixture, "another intent claimed");
 }
 
 /** Alpha closed, with an intent review recorded under the fixture's own config. */
@@ -115,4 +130,4 @@ function owesGate(fixture, tree, before, review = false) {
   return result;
 }
 
-module.exports = { SCAN, SCOPED, baseCommits, gated, hosted, landed, main, owesGate, ranSince, reviewed, ship };
+module.exports = { SCAN, SCOPED, baseClaims, baseCommits, gated, hosted, landed, main, owesGate, ranSince, reviewed, ship };

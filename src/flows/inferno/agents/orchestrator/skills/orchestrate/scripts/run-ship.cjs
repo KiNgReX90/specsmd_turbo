@@ -128,7 +128,7 @@ function ship(intentId, options) {
     const behind = lib.git(primary, ['rev-list', '--count', `${base}..origin/${base}`], { tolerate: true });
     if (behind && Number(behind) > 0) mergeAside(primary, ['--no-edit', `origin/${base}`]);
   }
-  const before = beforeFold(tree, options.config);
+  const before = beforeFold(base, tree, options.config);
   let failed = null;
   for (const ref of start ? baseRefs(primary, base) : [base]) failed = failed || foldInto(tree, ref);
   if (failed) {
