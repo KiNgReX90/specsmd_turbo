@@ -29,7 +29,7 @@
 const lib = require('./run-lib.cjs');
 const busy = require('./run-busy.cjs');
 const { itemOwns, onceFor, proofAtHead, proofPath, provenBytes, readItemProof } = require('./run-item-proof-head.cjs');
-const { owedProof, provesItem } = require('./run-real-app-prove.cjs');
+const { owedProof, provesItem, proving } = require('./run-real-app-prove.cjs');
 const { foreignSince, ownCasesHold } = require('./run-review-hash.cjs');
 const { integrateAgainCall, itemReviewCall, recordStartCall, recordWaitCall, verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
 const { isComplete } = require('./state-transition.cjs');
@@ -70,7 +70,8 @@ function redOf(tree, proof, file) {
 function proveStands(tree, intentId, proof, { beyond, cases }, config) {
   if (!beyond || !stands(proof) || owedProof(tree, config, proof, '', () => []) !== null) return false;
   const intent = lib.findIntent(lib.readLedger(tree), intentId);
-  const items = proof.items.map((id) => intent.items.find((one) => one.id === id));
+  // An item that left the ledger since lands nothing, so it holds no case here.
+  const items = intent.items.filter((one) => proof.items.includes(one.id));
   // No path at all would read as every path.
   const foreign = (from, files) => files.length === 0 || items.every((item) => foreignSince(tree, { intent, item, config }, from, files));
   return foreign(proof.head, beyond) && (!cases || (foreign(cases.at, cases.files) &&
@@ -176,7 +177,7 @@ function refuseUnproven(tree, ids, options, config, after = null) {
     return owed ? [`${id}: ${owed.why}${owed.red ? ', so send the red to its builder, then run' : ', run'} ${verifyItemCall(tree, owed.items)}`] : [];
   });
   // Who owns what changed is asked over the whole diff, so an item whose proof is gone by its bytes alone is told before that.
-  const stale = open.filter(({ id, intent }) => !provenBytes(tree, intent.id, id, seen));
+  const stale = proving(config) ? open.filter(({ id, intent }) => !provenBytes(tree, intent.id, id, seen)) : [];
   const first = owedOf(stale);
   const rest = open.filter((one) => !stale.includes(one));
   const lines = first.length > 0 ? first : owedOf(rest);

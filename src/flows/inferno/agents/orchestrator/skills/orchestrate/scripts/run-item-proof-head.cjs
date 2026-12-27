@@ -57,9 +57,13 @@ function headDiffHash(tree, from, files, to = 'HEAD') {
  */
 const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id).manifest || {}).ownership || {}).editable || []), ...dispatchClaims(tree, intent, id)];
 
-/** What `ask` says of a proof, asked once for all items proven as one unit while `seen` lasts: one pass over them, with no check, no fold and no write in it. */
-function onceFor(seen, what, intent, { items, diff }, ask) {
-  const unit = JSON.stringify([what, intent, items, diff]);
+/**
+ * What `ask` says of a proof, asked once for all items proven as one unit while `seen` lasts: one pass over them, with no check, no
+ * fold and no write in it. The unit is the whole proof but the item it is filed for, since a session that ended between two of its
+ * writes leaves another run of the same diff at the second item.
+ */
+function onceFor(seen, what, intent, proof, ask) {
+  const unit = JSON.stringify([what, intent, { ...proof, item: null }]);
   if (!seen.has(unit)) seen.set(unit, ask());
   return seen.get(unit);
 }
@@ -81,6 +85,27 @@ const ownedSince = (tree, intent, proof, seen) => onceFor(seen, 'owned', intent,
 });
 
 /**
+ * Each commit of HEAD's first-parent line since `head` that changed one of `paths`, newest first, and `head` last, as
+ * `{ commit, moved }`, `moved` those of `paths` that HEAD holds otherwise than it. One read of git, whatever the line's length.
+ */
+function heldSince(tree, head, paths) {
+  const rows = lib.gitLines(tree, ['--literal-pathspecs', 'log', '--first-parent', '-m', '--raw', '--no-abbrev', '--no-renames', '--format=%H', `${head}..HEAD`, '--', ...paths], { tolerate: true });
+  const [now, moved, held] = [new Map(), new Set(), []];
+  for (const row of rows) {
+    if (!row.startsWith(':')) {
+      held.push({ commit: row, moved: [...moved] });
+      continue;
+    }
+    const [entry, file] = [row.slice(1).split('\t', 1)[0].split(' '), row.slice(row.indexOf('\t') + 1)];
+    const [was, is] = [`${entry[0]} ${entry[2]}`, `${entry[1]} ${entry[3]}`];
+    if (!now.has(file)) now.set(file, is);
+    if (now.get(file) === was) moved.delete(file);
+    else moved.add(file);
+  }
+  return [...held, { commit: head, moved: [...moved] }];
+}
+
+/**
  * What moved of a proof's own paths, when that is case registries alone (config `cases.files`): `{ at, files }`, the newest commit
  * on HEAD's first-parent line that holds what it proved, and the registries that moved after it. Null when another path moved too.
  */
@@ -88,11 +113,9 @@ const movedCases = (tree, intent, proof, config, seen) => onceFor(seen, 'cases',
   const { head, diff: { from, paths, sha256: proved } } = proof;
   const registries = registriesOf(config).map((entry) => entry.path).filter((file) => paths.includes(file));
   if (registries.length === 0) return null;
-  const git = (...args) => lib.gitLines(tree, ['--literal-pathspecs', ...args, '--', ...paths], { tolerate: true });
-  const at = [...git('rev-list', '--first-parent', `${head}..HEAD`).slice(1), head].find((commit) => headDiffHash(tree, from, paths, commit) === proved);
-  if (!at) return null;
-  const files = git('diff', '--name-only', '--no-renames', at, 'HEAD');
-  return files.every((file) => registries.includes(file)) ? { at, files } : null;
+  const at = heldSince(tree, head, paths).find(({ commit, moved }) => moved.length > 0 && moved.every((file) => registries.includes(file)) &&
+    headDiffHash(tree, from, paths, commit) === proved);
+  return at ? { at: at.commit, files: at.moved } : null;
 });
 
 /** Whether the proof of `item` is on record and of the bytes HEAD holds, by its hash alone. */
