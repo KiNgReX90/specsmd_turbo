@@ -15,7 +15,7 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const writer = require('./state-transition.cjs');
 const { foldReader, handFolds, resolvedIn } = require('./run-fold.cjs');
-const { putBack } = require('./run-outside.cjs');
+const { lastBefore, putBack } = require('./run-outside.cjs');
 const { acceptDispatchCall, chainDispatchCall, itemReviewCall, shellPath, verifyItemCall } = require('./run-call.cjs');
 
 const short = (tree, ref) => lib.git(tree, ['rev-parse', '--short', ref]);
@@ -90,9 +90,10 @@ function namingWayOn(tree, fold) {
 
 /**
  * The accepted paths among `moved` that a fold of `base` since the accept of `own`'s record left to a person:
- * `files`, and `text`, the refusal that names the fold and the calls. A path changed once more after its fold goes
- * back to its accepted bytes first, or no dispatch could claim that later change. A line edited in what git had
- * merged itself is no resolution: verify-item refuses that change as any other.
+ * `files`, and `text`, the refusal that names the fold and the calls. A path changed once more after its fold goes back
+ * first, to what the last dispatch of the tree left there, or no dispatch could claim that later change. One that dispatch
+ * left so itself stays, since dispatch-log refuses to have it back (`changedSinceAccept` in run-outside.cjs). A line edited
+ * in what git had merged itself is no resolution: verify-item refuses that change as any other.
  */
 function resolvedByHand(tree, own, base, moved, now) {
   const accepted = dispatch.listed(tree, own.record.acceptedSnapshot);
@@ -101,15 +102,18 @@ function resolvedByHand(tree, own, base, moved, now) {
   const files = moved.filter((file) => at.has(file));
   if (files.length === 0) return { files, text: '' };
   const folded = foldReader(tree, base);
-  const later = files.filter((file) => !folded(accepted, now, file));
+  const last = lastBefore(tree, own);
+  const later = files.filter((file) => !dispatch.same(last, now, file) && !folded(last, now, file));
+  const stays = files.filter((file) => !later.includes(file) && !folded(accepted, now, file));
   const them = (some) => (some.length > 1 ? 'them' : 'it');
-  const aside = later.length === 0 ? '' : `${later.join(', ')} changed again after that: keep a copy and set ${them(later)} aside first, ${putBack(tree, accepted, later)}. `;
+  const left = stays.length === 0 ? '' : `${stays.join(', ')} changed again after that, and the last dispatch of this tree (seq ${last.seq}) left ${them(stays)} so. `;
+  const aside = later.length === 0 ? '' : `${later.join(', ')} changed again after that: keep a copy and set ${them(later)} aside first, ${putBack(tree, last, later)}. `;
   const back = later.length === 0 ? '' : `; then put your copy of ${later.join(', ')} back`;
   return {
     files,
     text: `accepted dispatch bytes changed at ${files.join(', ')}: ` +
       `${files.map((file) => `${file} was resolved by hand in the fold ${short(tree, at.get(file))}`).join(', ')}, and no accepted dispatch of ` +
-      `${dispatch.itemsOf(own.record).join(', ')} holds that. ${aside}A dispatch no builder takes carries ${them(files)}: run ` +
+      `${dispatch.itemsOf(own.record).join(', ')} holds that. ${left}${aside}A dispatch no builder takes carries ${them(files)}: run ` +
       carryCalls(tree, own.record, files, landsStill(tree), back),
   };
 }
