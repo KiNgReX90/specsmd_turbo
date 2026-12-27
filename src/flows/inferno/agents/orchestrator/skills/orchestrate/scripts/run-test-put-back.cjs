@@ -10,7 +10,8 @@
  *                        more of that name than the file does
  *   nothing ran it       of every title under the line, as many run beside it as ran at the item's start and as folds of the
  *                        base brought in since, and no test that ran is gone from the test files of the item, by its title and
- *                        its steps, but one the base runs too, beside the test with the very steps the item puts back
+ *                        its steps, but one the base runs too, beside the test with the very steps the item puts back, and
+ *                        one that went elsewhere (run-test-went.cjs)
  *   it covers no more    a group holds no test the base's does not, but new ones under a guard, and beside its tests nothing
  *                        else than the base's
  *
@@ -21,10 +22,10 @@
  */
 
 const lib = require('./run-lib.cjs');
-const { bodiesIn, bodyOf } = require('./run-test-bodies.cjs');
 const { MAY_RUN, OFF, bareAt } = require('./run-test-calls.cjs');
 const { namedIn, stepsOf } = require('./run-test-gone.cjs');
 const { before } = require('./run-test-rows.cjs');
+const { wentOver } = require('./run-test-went.cjs');
 
 /** A call that mutes every other test. */
 const ALONE = /(?<![\w$.])f(?:it|describe)\s*\(/;
@@ -99,71 +100,18 @@ function baseRuns({ at, tips, ran }, one, skip, now) {
   return tips.every((tip) => runs(tip).every((times, index) => times >= runs(one.state)[index]));
 }
 
-/** What makes a piece of code a step, and no name or value by itself: it calls, sets, awaits, returns or throws something. */
-const STEP = /[\w$\])]\(|[\w$\])]=(?![=>])|^(?:await|return|throw)/;
-
-/**
- * The steps a test says in its own bodies, each up to a `;`, a brace or the end of its line, bare of what a formatter
- * changes. None where a body stands elsewhere.
- */
-function saidIn({ read, call }) {
-  read.saidBy ??= new Map();
-  if (!read.saidBy.has(call.open)) {
-    const own = bodiesIn(read).filter(({ open }) => open === call.open);
-    const said = own.some(({ made }) => made) ? [] : own.map(({ from, to }) => bodyOf(read, [from, to])).flatMap(([from, to]) => [...read.text.slice(from, to).matchAll(/[^;{}\n]+/g)]
-      .map(({ 0: step, index }) => bareAt(read, [from + index, from + index + step.length])).filter((step) => STEP.test(step)));
-    read.saidBy.set(call.open, new Set(said));
-  }
-  return read.saidBy.get(call.open);
-}
-
-/** The tests of a file that surely run. */
-const liveIn = (read) => namedIn(read).all.filter((other) => !other.group && read.state[other.call.open] === 0);
-
-/**
- * Whether a step of the test `one`, which is gone, that none of the tests `live` holds still stands in one of the files `reads`,
- * in a test under a skip or in a helper it may call. A test whose steps stand elsewhere counts as one that left some.
- */
-function leftIn(one, live, reads) {
-  const steps = [...saidIn(one)];
-  return steps.length === 0 || steps.some((step) => !live.some((other) => saidIn(other).has(step)) && reads.some(({ said }) => said.includes(step)));
-}
-
-/**
- * Whether the test `one`, which is gone by its title, runs on in its file under a name that file did not have: more than half of
- * its steps stand in one test that surely runs now, and it left none in that file or in the one of `own`, what is put back.
- */
-function runsOn({ at }, one, own) {
-  const [now, steps] = [at('', one.file), [...saidIn(one)]];
-  const live = liveIn(now);
-  return live.some((other) => other.title !== null && !namedIn(one.read).by.has(other.title) && steps.filter((step) => saidIn(other).has(step)).length * 2 > steps.length)
-    && !leftIn(one, live, [now, own.read]);
-}
-
-/**
- * Whether another item took the test `one` out since the item's start, and `own`, what is put back, stands in a file that has no
- * step of it: the last commit that did names, in its `Item:` trailers, others alone than the `items` this proof is of. That loss
- * is told where that item is proven.
- */
-function takenByOther({ at, git, from, items }, one, own) {
-  // What HEAD still has, this item took out itself, whoever named the title last.
-  if (one.title === null || at('HEAD', one.file).raw.includes(one.title) || leftIn(one, liveIn(own.read), [own.read])) return false;
-  const [last = ''] = git(['log', '--no-merges', '--format=.%(trailers:key=Item,valueonly,separator=%x20)', `-S${one.title}`, `${from}..HEAD`, '--', `:(literal)${one.file}`]).split('\n');
-  const named = last.slice(1).split(/\s+/).filter(Boolean);
-  return named.length > 0 && !named.some((id) => items.includes(id));
-}
-
 /**
  * Whether `skip` may mute a test that ran: one of `under`, those it stands over, `own` the one it is written on, by the name
- * and with the steps a sibling gave it. No line tells so, so any test or row that is gone may be it, but one that runs on under
- * another name (`runsOn`), one another item took out (`takenByOther`), and one the base runs beside `own`, where that has the
- * steps of one of `theirs`, what the base has for it.
+ * and with the steps a sibling gave it. No line tells so, so any test or row that is gone may be it, but a test that went
+ * elsewhere (run-test-went.cjs), and one the base runs beside `own`, where that has the steps of one of `theirs`, what the
+ * base has for it.
  */
 function overLive(item, now, skip, under, own, theirs) {
   const asHeld = theirs.some((each) => stepsOf(each).join() === stepsOf(own).join());
   const titles = under.map(({ title }) => title).filter((title) => title !== null);
+  item.ran.went ??= wentOver(item);
   return item.ran.gone({ file: item.file, from: skip.from, to: skip.to, titles })
-    .some((one) => !(one.call && (mutedAs(one, skip, now) || runsOn(item, one, own) || takenByOther(item, one, own))) && !(asHeld && baseRuns(item, one, skip, now)));
+    .some((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)) && !(one.call && item.ran.went(one, item.file)));
 }
 
 /** The base's words for the skip of its test `one`: from where that call begins to where it says so. */
@@ -190,8 +138,8 @@ function putBack(item, now, skip, tips) {
 /**
  * The lines among `lines` of a test file on which the item puts back a skip the base has, by their number, each with the
  * base's words for it. `item` holds `at` of `codeOver` (run-test-changes.cjs), the `file`, `was`, where it stood at `from`,
- * the item's start, `ran`, what ran in the files the item changed (run-test-gone.cjs), `tips`, as `baseTips` gives them, `git`,
- * which reads the tree, and `items`, those the proof is of.
+ * the item's start, `ran`, what ran in the files the item changed (run-test-gone.cjs), `tips`, as `baseTips` gives them, and
+ * `git`, `files` and `items` as run-test-went.cjs reads them.
  */
 function broughtBack(item, lines) {
   const { at, from, file, was, tips } = item;
