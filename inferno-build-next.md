@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-Four rows are open, 0fq to 0ft. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
+Five rows are open, 0fq to 0fu. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fu.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fv.
 
 ## BUILD NOW: the rows from 0fq on
 
@@ -16,6 +16,7 @@ Read at main `09172333`. Its `src` is that of `15b3e6ef`, and the rows call it t
 | 0fr | On the commits that row 0fg was written for, a test put back under the base's skip still counts as switched off. A title the base had all along, a reworded step and the size of the files each do it, and the print says none of it | `inferno-put-back-test-still-stops-on-the-commits-of-0fg-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z. | real-app-tests, item `rtc-the-answering-cases-are-repaired`; read again on both its states, 2026-12-27T19:53Z |
 | 0fs | `integrate` refuses a base that is the branch's own, where now every scoped check is skipped and the item lands. And it folds a base that moved over the checks a session ran ahead, so they run again: whether that stays is the flow's to judge | `inferno-integrate-runs-twice-and-a-wrong-base-skips-its-checks-handoff.md` | 64 minutes of checks for one landing, and its place in the line. Every session makes the same pair of runs. | a-product-added-late-to-maintain, 2026-12-27T19:52Z; the skip tried in the flow's fixture |
 | 0ft | A file an item takes on later without changing it is held against the item that changed it, beside whose work an old attempt of the first ran. The only way on is to make them one chain | `inferno-carried-path-overlaps-the-item-that-changed-it-handoff.md` | Not timed. Ten items are one chain, where two were split off on purpose, so they prove and land together. | real-app-tests-wait-on-one-readiness-contract, 2026-12-27T09:08Z |
+| 0fu | `verify-item` says to put a late edit back, and `dispatch-log` refuses exactly that once another dispatch ran after the edit | `inferno-late-edit-put-back-is-refused-by-dispatch-log-handoff.md` | Not timed. The session had to find the way that works by itself. | what-the-maker-types-survives-a-save, 2026-12-27, its item 6 |
 
 ## Seen while judging the tip, not built
 
