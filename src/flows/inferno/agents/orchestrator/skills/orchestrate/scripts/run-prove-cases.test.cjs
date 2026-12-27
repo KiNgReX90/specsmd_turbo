@@ -37,8 +37,8 @@ const quit = (text, ...ids) => ids.reduce((so, id) => recased(so, id, '4\\. Clos
 /** The registries of a host, each as its path and its case opener. */
 const registries = (...files) => `cases:\n  files:\n${files.map(([file, opener]) => `    - path: ${file}\n      case: '${opener}'\n`).join('')}`;
 
-/** Item a, or `ids` proven as one unit, walked green over its journey and what `change` makes of the registries in `base`; `says` is added to each spec. */
-function walked(t, { base = { [REGISTRY]: PLAN }, change = {}, named = registries([REGISTRY, OPENER]), says = { a: 'It walks TC-2.' }, items = ITEMS, ids = ['a'] } = {}) {
+/** Item a, or `ids` proven as one unit, walked green over its journey and what `change` makes of the registries in `base`; `says` is added to each spec, and `between` runs between the item's commit and its walk. */
+function walked(t, { base = { [REGISTRY]: PLAN }, change = {}, named = registries([REGISTRY, OPENER]), says = { a: 'It walks TC-2.' }, items = ITEMS, ids = ['a'], between = () => {} } = {}) {
   const f = setup(t, HOST, items);
   configure(f, `${HOST}${PATHS}  ${f.prove(0)}${named}`);
   for (const [file, body] of Object.entries({ [JOURNEY]: SOURCE, 'a.cjs': SOURCE, ...base })) f.moveBase(file, body);
@@ -56,6 +56,7 @@ function walked(t, { base = { [REGISTRY]: PLAN }, change = {}, named = registrie
     f.accepted(chain, Object.keys(files));
     f.land(...Object.keys(files));
   }
+  between(f);
   const proven = f.human('verify-item', ...(ids.length === 1 ? ids : ['--items', ids.join(',')]), '--tree', f.root);
   assert.equal(proven.code, 0, proven.out);
   assert.equal(owes(f), null);
@@ -153,6 +154,39 @@ test('each registry of the diff is held by itself, one written with other line e
   owed(f, () => fold(f, { [REGISTRY]: first.replace('HC-1 look', 'HC-1 look twice') }), 'a case it names that the second opener of the path opens');
   owed(f, () => fold(f, { [LARGE]: quit(large, 'TC-201') }), 'a registry that reads as no text');
   owed(f, () => fold(f, { [LARGE]: quit(large, 'TC-201').replace('\0', '') }), 'a registry that read as no text when it was walked');
+});
+
+test('what only a fold brought in between the item\'s start and its walk is the base\'s to change again, and what the item\'s line changed there itself is not', (t) => {
+  const planned = quit(PLAN, 'TC-10').replace('Read this first.', 'Read this now.').replace('## Hand checks', `${cases('TC-30', 'TC-40')}\n## Hand checks`);
+  const f = walked(t, { between: (run) => {
+    fold(run, { [REGISTRY]: planned });
+    work(run, { [REGISTRY]: recased(held(run), 'TC-40', '1. Open.', '1. Open it.') });
+  } });
+  const to = (body) => () => fold(f, { [REGISTRY]: body });
+  stands(f, to(quit(planned, 'TC-30')), 'a case the fold reserved, and its own intent writes now');
+  stands(f, to(recased(planned, 'TC-10', '1. Open.', '1. Start.')), 'a case the fold changed');
+  stands(f, to(planned.replace('Read this now.', 'Read this then.')), 'a line outside every case that the fold changed');
+  stands(f, () => {
+    fold(f, { [REGISTRY]: quit(planned, 'TC-30') });
+    fold(f, { [REGISTRY]: quit(planned, 'TC-30').replace(`${cases('TC-20')}\n`, '') });
+  }, 'one fold after another');
+  owed(f, to(quit(planned, 'TC-1')), 'the case it changed before the fold');
+  owed(f, to(quit(planned, 'TC-2')), 'the case it names, which no commit of its line changed');
+  owed(f, to(quit(planned, 'TC-40')), 'a case the fold brought and a commit behind it changed');
+  owed(f, to(quit(planned, 'TC-30', 'TC-40')), 'that one beside a case of others');
+});
+
+test('a case that a fold between the item\'s start and its walk was resolved in by hand is the item\'s', (t) => {
+  const planned = quit(recased(PLAN, 'TC-1', '1. Open.', '1. Start.'), 'TC-10');
+  const f = walked(t, { between: (run) => {
+    run.moveBase(REGISTRY, planned);
+    assert.throws(() => run.git('merge', '-q', '--no-edit', 'main'));
+    run.write(REGISTRY, recased(quit(PLAN, 'TC-10', 'TC-20'), 'TC-1', '1. Open.', '1. Open it.'));
+    run.land(REGISTRY);
+    run.accepted(run.call('dispatch-log', 'alpha', '--items', 'a', '--no-builder', '--tree', run.root).data.dispatch_id, [REGISTRY]);
+  } });
+  stands(f, () => fold(f, { [REGISTRY]: recased(planned, 'TC-10', '1. Open.', '1. Start.') }), 'the base\'s own case, which the hand left as the base wrote it');
+  owed(f, () => fold(f, { [REGISTRY]: recased(planned, 'TC-20', '1. Open.', '1. Start.') }), 'a case the hand changed');
 });
 
 test('the lines outside every case are held once the item changed them', (t) => {
