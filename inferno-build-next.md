@@ -1,16 +1,16 @@
 # INFERNO: what to build next
 
-Eight rows are open, 0ff to 0fm. The rows before them, up to 0fe, are built, and `CHANGELOG.md` says what each change does. The list as it stood when they were built is in history: `git show 9410da96:inferno-build-next.md`.
+Nine rows are open, 0ff to 0fn. The rows before them, up to 0fe, are built, and `CHANGELOG.md` says what each change does. The list as it stood when they were built is in history: `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fn.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fo.
 
 ## BUILD NOW: the rows from 0ff on
 
-Read at main `80fe3051`. Its `src` is that of `9410da96`, and the rows call it the tip. None of the eight holds an install back: a host on `12ef5060` gains by the tip, which stops a running test that is muted through an options const, where `12ef5060` says nothing.
+Read at main `80fe3051`. Its `src` is that of `9410da96`, and the rows call it the tip. None of the nine holds an install back: a host on `12ef5060` gains by the tip, which stops a running test that is muted through an options const, where `12ef5060` says nothing.
 
-**0ff and 0fg come first.** Each stops a finished item on work that is right. 0ff has a way round that cost a host 24 reviews, 0fg has none. 0fh is the only one that lets something through. All eight hold a diff that was tried. With the first six laid over each other on one tree, 20 test files of the flow are green, the nine that reach 0fg once more after its last change, and both real items of 0ff and 0fg are let through with their line shown. 0ff and 0fg both change `run-test-changes.cjs`, in different functions, and 0fg and 0fi both change `run-item-proof.cjs`. 0fl and 0fm came the night after. Each was tried on its own, they share no file with each other or with the six, and all eight apply on one tree.
+**0ff and 0fg come first.** Each stops a finished item on work that is right. 0ff has a way round that cost a host 24 reviews, 0fg has none. 0fh is the only one that lets something through. All nine hold a diff that was tried. With the first six laid over each other on one tree, 20 test files of the flow are green, the nine that reach 0fg once more after its last change, and both real items of 0ff and 0fg are let through with their line shown. 0ff and 0fg both change `run-test-changes.cjs`, in different functions, and 0fg and 0fi both change `run-item-proof.cjs`. 0fl, 0fm and 0fn came the night after. Each was tried on its own, they share no file with the six, 0fm and 0fn both change `run-ship.cjs` in different places, and all nine apply on one tree.
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
@@ -22,6 +22,7 @@ Read at main `80fe3051`. Its `src` is that of `9410da96`, and the rows call it t
 | 0fk | A record leaves its open session only to one that has a run for it, where now the machine stands idle until that record ends | `inferno-session-handed-to-a-record-without-a-run-for-it-handoff.md` | 0.18 hours of one day, of 0.55 the hand-overs cost. | Journals and lock log of Delta, 2026-12-26 |
 | 0fl | What a plan's last check round leaves open goes to the planner, which asks on only what it cannot decide, where now every such finding is put to an Opus Oracle | `inferno-last-plan-findings-go-past-the-planner-handoff.md` | 11 minutes and one dispatch on the dearest tier for one plan. | Two plans of one night, 2026-12-27T01:38Z and 01:51Z, both with one finding left |
 | 0fm | Ship runs the command that the intent's own close left without a proof, where now a green intent is refused once and sent back to the gate | `inferno-ship-refused-by-the-intents-own-close-handoff.md` | 8 minutes on the last step of a ship, whenever a finalize command reads the ledger. | a-scan-finds-what-ships, 2026-12-27T00:58Z to 01:06Z |
+| 0fn | Ship and teardown end clean when `--config` names a file in the worktree, where now they read it again after the tree is gone and end with exit 2 behind a good push | `inferno-ship-reads-a-config-that-went-with-the-tree-handoff.md` | Not counted. A cleanup by hand after every ship. | Both ships of 2026-12-27, 01:06Z and 02:53Z |
 
 ## Seen while judging the tip, not built
 
@@ -30,6 +31,7 @@ They have no handoff, so they are not to be built until a host meets one.
 - A running row of a table whose loop reads the row's own skip already, `{ skip: row.skip }`, gets `skip: true`, or a new row comes in with it. The test then never runs, and neither the tip nor `12ef5060` says so. The first host has no such table.
 - An item puts a guard, `{ skip: noTill }`, on a live test that a sibling brought since the item's start. It is a guard for the reviewer and no switch-off, since the base and the item's start never held that test. `12ef5060` and the tip answer the same.
 - One reader may sign the contract file of one item and the quality file of another. No print makes such a reader.
+- `gate --detach --lane <name>` reads the tree's gate job, starts the lane, and writes that job back with the lane added (`startOneLane` in `S/run-lanes-only.cjs`). A `gate --detach` that starts in the same tree in between has its new job replaced by the old one, and `gate --wait` then reads a gate that is gone. Read in the code on 2026-12-27 and met by nobody. The write would read the job again and add the lane to what stands there.
 - `verify-item --items` stops at the first item whose accepted bytes changed and names that item's files alone (`DISPATCH_PROOF`). A host with eleven such files under nine items took them in with three dispatches, minutes each.
 
 What was seen before them and not built stands in `git show 9410da96:inferno-build-next.md`, under "Seen while building, not built" and "Found by a cold review".
