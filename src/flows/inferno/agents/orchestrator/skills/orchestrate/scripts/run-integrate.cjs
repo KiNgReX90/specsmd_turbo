@@ -7,7 +7,9 @@
  * completes the item in the ledger with the sha it proved. Completion used to come first, so
  * a run that died between the mark and the checks left a ledger claiming verified about a
  * tree nothing had verified, and the next run released the successor on top of it (measured
- * 2026-09-09).
+ * 2026-09-09). Where it starts to read the branch is held to all the branch changed
+ * (run-integrate-start.cjs), and a landing whose checks are green already may leave the fold to the
+ * gate (run-integrate-held.cjs).
  *
  * A browser step runs here only for a project that configures `verification.integrate_e2e`.
  * The first host configures none since 2026-09-11: a selection cost as much as the whole suite
@@ -28,7 +30,6 @@ const gate = require('./run-gate.cjs');
 const proofs = require('./run-proofs.cjs');
 const writer = require('./state-transition.cjs');
 const impact = require('./run-e2e-impact.cjs');
-const { resolveBase } = require('./run-intents.cjs');
 const { checkDoubles } = require('./check-doubles.cjs');
 const cases = require('./run-cases.cjs');
 const { owedReviews } = require('./run-review.cjs');
@@ -36,7 +37,8 @@ const { refuseUnproven } = require('./run-prove-owed.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { namingWayOn } = require('./run-fold-hand.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
-const { landingSince, sinceCommit } = require('./run-since.cjs');
+const { baseOf, landingRuns, sinceOf } = require('./run-integrate-start.cjs');
+const { heldBase, heldLine } = require('./run-integrate-held.cjs');
 const dirt = require('./run-dirt.cjs');
 const { runChecks } = require('./run-check-groups.cjs');
 const { closeLeft } = require('./run-check-session.cjs');
@@ -242,6 +244,13 @@ function foldOnce(tree, base, from) {
   return from === lib.git(tree, ['rev-parse', 'HEAD']) ? [] : [`folded ${base} into ${lib.currentBranch(tree)}`];
 }
 
+/** What a landing does about a base that moved (run-integrate-held.cjs). The job of a detach that kept the base it holds gets the commits it left as `held`, and decides nothing again. */
+function keptBase(tree, config, options, { ids, base, named, from }) {
+  if (from === undefined) return heldBase(tree, config, options, { ids, base, named });
+  const ahead = Number(options.held || 0);
+  return { ahead, out: ahead > 0 ? [heldLine(base, ahead)] : [] };
+}
+
 /** Where the checks run on `head`: the proof tree, stood there now, or this tree when it has none or the config names no check. */
 function checksAt(tree, options, head, ids) {
   const config = lib.readConfig(tree, options.config);
@@ -270,48 +279,31 @@ function stillLands(tree, ids, options, config, lands, head) {
   return true;
 }
 
-/**
- * The base a landing is read against: the configured one, or what `--base` names, a branch or a commit of the configured base.
- * This branch and a commit of its own are refused: read against them the branch changed nothing, so no scoped check would run.
- */
-function baseOf(tree, config, options) {
-  const own = resolveBase(config, options.intent, tree);
-  const named = options.base;
-  const told = (...args) => lib.git(tree, args, { tolerate: true });
-  if (!named || named === own || told('rev-parse', '--verify', '--quiet', `${named}^{commit}`) === null) return named || own;
-  const branch = [`refs/heads/${named}`, `refs/remotes/origin/${named}`].some((ref) => told('rev-parse', '--verify', '--quiet', ref) !== null);
-  const held = branch ? named !== lib.currentBranch(tree) : [own, `origin/${own}`].some((ref) => told('merge-base', '--is-ancestor', named, ref) !== null);
-  if (!held) {
-    throw new RunError(`--base ${named} is no commit of ${own}. Read against it this branch changed nothing, so its scoped checks would not run. ` +
-      `Name ${own}, another branch, or a commit ${own} holds`, 'BAD_ARGS', 1);
-  }
-  return named;
-}
-
 function checkAndLand(tree, options, initial, lands) {
-  const base = baseOf(tree, initial, options);
   const ids = itemIds(options);
+  const from = options.job ? options.from : undefined;
+  const before = from || lib.git(tree, ['rev-parse', 'HEAD']);
+  const base = baseOf(tree, initial, options, ids, before);
   refuseUnreviewed(tree, ids, options);
   refuseEarly(tree, ids, (id) => intentOf(lib.readLedger(tree), id, options));
   const past = refuseUnproven(tree, ids, options, initial);
   // A --since is read before the fold moves HEAD, so `HEAD~1` names the commit before the edit
-  // and a typo is refused before anything merges.
-  const named = options.since ? sinceCommit(tree, options.since) : null;
-  const from = options.job ? options.from : undefined;
-  const before = from || lib.git(tree, ['rev-parse', 'HEAD']);
+  // and a typo, or a start that hides work of the branch, is refused before anything merges.
+  const named = sinceOf(tree, initial, base, ids, options);
   // Preserve the branch position before folding the base. Only the browser selection reads it,
   // so a project that configures none reads no git history for it.
   const anchor = impact.section(initial) ? impact.anchorFor(tree, base, before) : null;
-  const folded = namingWayOn(tree, () => foldOnce(tree, base, from));
-  // origin/<base> is read after the fold, which merged it: on the base branch the diff from it
-  // is then exactly the unpushed commits. Off the base the merge base stays the anchor.
-  const landing = landingSince(tree, base, named);
-  const since = landing ? landing.ref : gate.mergeBase(tree, base);
+  const kept = keptBase(tree, initial, options, { ids, base, named, from });
+  const folded = kept.ahead > 0 ? [] : namingWayOn(tree, () => foldOnce(tree, base, from));
+  const held = kept.ahead > 0 ? { held: { base, ahead: kept.ahead } } : {};
   const head = lib.git(tree, ['rev-parse', 'HEAD']);
   const at = checksAt(tree, options, head, ids);
-  const lead = [...past, ...folded, ...at.out, ...(landing ? landing.out : [])];
   // The commit's own config where the checks run on the commit: a builder may be changing this tree's.
   const config = lib.readConfig(at.dir, at.selected);
+  // origin/<base> is read after the fold, which merged it: on the base branch the diff from it
+  // is then exactly the unpushed commits. Off the base the merge base stays the anchor.
+  const { landing, since, runs } = landingRuns(tree, config, base, named);
+  const lead = [...past, ...kept.out, ...folded, ...at.out, ...(landing ? landing.out : [])];
   // A fold that moved what an item's prove covers leaves that prove of an older tree, so the landing owes a new one.
   if (folded.length > 0) refuseUnproven(tree, ids, options, config, folded[0]);
   const commands = (config.verification && config.verification.integrate) || [];
@@ -319,16 +311,6 @@ function checkAndLand(tree, options, initial, lands) {
   const branch = lib.currentBranch(tree);
   const dir = path.join(stateDir(tree), `integrate-${lib.stamp()}`);
   const results = [];
-  // A command with a `finalize_scopes` entry runs here only when the branch touched one of its
-  // globs. Without it the cargo tree was left out of this list
-  // for cost, and an item merged eight broken Rust cases through a green integrate that the
-  // next builder found (2026-09-10). On the base branch the merge base is HEAD, so a direct
-  // build skipped every scoped check after a commit inside its scope (2026-11-09); with no diff
-  // to read there, `changed` is null and every scoped command runs. Only committed paths count,
-  // so a sibling's uncommitted file never selects a check.
-  const scopes = (config.verification && config.verification.finalize_scopes) || {};
-  const changed = landing && landing.all ? null : lib.gitLines(tree, ['diff', '--name-only', '--no-renames', since, 'HEAD'], { tolerate: true });
-  const runs = (command) => !scopes[command] || !changed || changed.some((file) => lib.matchesAny(file, scopes[command]));
   const selection = e2eSelection(tree, config, ids, options, anchor);
   // A check reads the tree it runs in, a sibling's uncommitted bytes included, and a remote run
   // mirrors them, so such a file is refused before any check runs; the proof tree holds none. The same scopes
@@ -345,7 +327,7 @@ function checkAndLand(tree, options, initial, lands) {
     `refusing to integrate over uncommitted files a check this landing runs reads${at.apart ? `, in ${at.dir}, where it runs them` : ''}`,
     at.apart ? 'No builder writes there: see what does, as a hook of git or an install, and keep it from writing there, then run integrate again.'
       : 'Commit or discard them, or wait until the work that writes them is committed, then run integrate again.');
-  if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0 }, out: [...folded, ...at.out], carried: { from: before, ...(named ? { since: named } : {}) } };
+  if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0, ...held }, out: [...kept.out, ...folded, ...at.out], carried: { from: before, ...(named ? { since: named } : {}), ...(kept.ahead > 0 ? { held: String(kept.ahead) } : {}) } };
   const reading = readTree(at.dir, config);
   const started = proofs.scopeHash(at.dir, read, { reading });
 
@@ -430,7 +412,7 @@ function checkAndLand(tree, options, initial, lands) {
   const completion = completeItems(tree, ids, options, at.apart ? head : 'HEAD');
   return {
     exit: 0,
-    payload: { ok: true, tree, branch, items: ids, proof: completion.proof, folded: folded.length > 0, results },
+    payload: { ok: true, tree, branch, items: ids, proof: completion.proof, folded: folded.length > 0, ...held, results },
     out: [...out, ...completion.out],
   };
 }

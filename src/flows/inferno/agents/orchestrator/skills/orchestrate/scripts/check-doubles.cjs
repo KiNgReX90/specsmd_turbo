@@ -98,6 +98,12 @@ function matching(tree, rev, rules) {
     .map((blob) => blob.file);
 }
 
+/** How many files match at each of `revs`, commits or trees, with the rules of `config` as `selected` names it. */
+function countDoubles(tree, config, selected, revs) {
+  const rules = settings(config, selected || path.join(lib.SPECS_DIR, 'config.yaml'));
+  return revs.map((rev) => matching(tree, rev, rules).length);
+}
+
 /** How many new files the refusal names before it says how many more there are. */
 const LISTED = 20;
 
@@ -192,4 +198,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { RULE, checkDoubles };
+module.exports = { RULE, checkDoubles, countDoubles };

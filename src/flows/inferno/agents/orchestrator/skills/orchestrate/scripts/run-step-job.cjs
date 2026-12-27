@@ -54,6 +54,8 @@ const PRINTED = ['--intent', '--config'];
 const CARRIED = [...PRINTED, '--since', '--base', '--dispatch-id', '--peers', '--cause', '--by'];
 /** The job's own flag, in no printed call: where HEAD stood before the detach folded the base. */
 const FROM = '--from';
+/** Another of its own: how many commits the base is ahead of a landing that kept the base its branch holds (run-integrate-held.cjs). */
+const HELD = '--held';
 /** The carried flags that stand alone. */
 const BARE = ['--no-prove'];
 
@@ -96,11 +98,11 @@ async function start(step, ids, options, foreground) {
   const tree = treeOf(options);
   const ready = await foreground({ ...options, [jobs.PREFLIGHT]: true });
   // An integrate folded the base, so a --since that counts from HEAD goes along as the commit it named.
-  const { from, ...carried } = ready.carried || {};
+  const { from, held, ...carried } = ready.carried || {};
   const flags = given({ ...options, ...carried });
   const items = ids.length > 1 || (ids.length > 0 && step === 'integrate') ? ['--items', ids.join(',')] : ids;
   const at = step === 'integrate' ? proofTree(tree) : tree;
-  const job = jobs.detach(tree, [step, ...items, '--tree', tree, ...flags.flat(), ...(from ? [FROM, from] : []), '--job'], stepPaths(tree, step, ids), {
+  const job = jobs.detach(tree, [step, ...items, '--tree', tree, ...flags.flat(), ...(from ? [FROM, from] : []), ...(held ? [HELD, held] : []), '--job'], stepPaths(tree, step, ids), {
     step, items: ids, head: lib.git(tree, ['rev-parse', 'HEAD']), own: flags.filter(([flag]) => !PRINTED.includes(flag)), ...(at === tree ? {} : { at }),
   });
   return {
