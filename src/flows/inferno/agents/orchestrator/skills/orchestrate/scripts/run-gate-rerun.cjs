@@ -97,7 +97,7 @@ function causeUsage(command, options) {
 }
 
 /** The reds of this branch's verdict whose command reads in `reading` what it was red on; one that holds no inputs, on the code `hash` names. */
-function redOn(tree, config, selected, hash, reading) {
+function redOn(tree, config, selected, hash, reading = readTree(tree, config)) {
   const last = jobs.readJson(branchFile(tree, VERDICT));
   const reads = (command) => proofs.commandProof(tree, config, selected, command, undefined, reading).hash;
   return (last && Array.isArray(last.reds) ? last.reds : []).filter((red) => (red.hash ? red.hash === reads(red.command) : last.hash === hash));
@@ -245,4 +245,4 @@ function shipReruns(primary, base, tree, selected, out) {
   return { lines, spend: () => files.forEach((file) => fs.rmSync(file, { force: true })) };
 }
 
-module.exports = { causeUsage, detachRerun, pend, rerunOf, rerunOn, settle, shipReruns };
+module.exports = { causeUsage, detachRerun, pend, redOn, rerunOf, rerunOn, settle, shipReruns };

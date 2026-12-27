@@ -21,8 +21,8 @@
  * Without it, the branch's cache folder outlives the ship, and one line names it and the key.
  * The tree's dispatch records go with the tree, whatever the host set (run-dispatch-cleanup.cjs).
  *
- * With `verification.ship_runs`, a fold that brought in only the paths that key names is answered here:
- * ship runs the finalize commands it left without a proof before the merge (run-ship-runs.cjs).
+ * With `verification.ship_runs`, a fold that brought in only the paths that key names is answered here, and so is the
+ * intent's own close: ship runs the finalize commands either left without a proof before the merge (run-ship-runs.cjs).
  *
  * A lane red accepted as intermittent goes into the ship commit as one `exception:` line per lane,
  * written here so nobody writes it by hand; those lines on the base are the ledger a later accept

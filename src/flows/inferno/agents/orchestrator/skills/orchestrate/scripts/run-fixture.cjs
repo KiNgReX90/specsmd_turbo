@@ -208,7 +208,7 @@ function opened(fixture) {
 
 // --- ship ----------------------------------------------------------------
 /** Take alpha all the way to the state ship expects: closed, archived, gated. */
-function closed(fixture) {
+function closed(fixture, between = null) {
   const { tree, branch } = opened(fixture);
   write(tree, "src/a.ts", "export const a = 7;\n");
   git(tree, ["commit", "-qam", "the work"]);
@@ -221,6 +221,12 @@ function closed(fixture) {
       [WRITER, "complete-item", "--intent", "alpha", "--item", id, "--file", state, "--proof", proof],
       { cwd: tree },
     );
+  }
+  // What a session does with every item completed and the ledger still open, as the gate that comes before the close.
+  if (between) {
+    git(tree, ["add", "-A"]);
+    git(tree, ["commit", "-qm", "specsmd(alpha): every item complete"]);
+    between({ tree, branch });
   }
   execFileSync(process.execPath, [WRITER, "close-intent", "--intent", "alpha", "--file", state], { cwd: tree });
   execFileSync(process.execPath, [WRITER, "archive-intent", "--intent", "alpha", "--file", state], { cwd: tree });
