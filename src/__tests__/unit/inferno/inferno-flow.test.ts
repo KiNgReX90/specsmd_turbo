@@ -314,8 +314,10 @@ describe('inferno flow', () => {
       const { nextLine } = require(script('run-review-ladder.cjs'));
       expect(nextLine('a-one', { review: 'fix', review_weight: 'repeat' }, {})).toMatch(/^next oracle /);
       expect(readFileSync(script('run-review.cjs'), 'utf8')).toContain('`ORACLE ${finding.id}: ');
-      expect(readFileSync(script('run-scan-plan.cjs'), 'utf8')).toContain('`ask the oracle about each GAP line');
-      expect(oracle).toContain('(`next oracle`, `ORACLE {finding}`, `ask the oracle`)');
+      expect(oracle).toContain('(`next oracle`, `ORACLE {finding}`)');
+      // What a plan's last check leaves open is the planner's: no line of the script names the oracle to the session but for its block.
+      expect(readFileSync(script('run-scan-plan.cjs'), 'utf8')).toContain('returns an `oracle:` block for one it cannot');
+      expect(oracle).toContain('a planner\'s `oracle:` block');
     });
 
     it('no other line of the orchestrator sends a call there, and each says who decides', () => {
