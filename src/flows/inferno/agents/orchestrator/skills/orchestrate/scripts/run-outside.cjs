@@ -10,11 +10,18 @@
  * Any other made while the item ran, at a path another item owns, is the item's own escape, or the
  * put-back of a hand edit its first baseline holds. No record can claim the second: one dispatch over
  * the item and the owner clears it, or, once the owner landed its own change, a grant.
+ *
+ * The calls start with a dispatch-log, which refuses each change no dispatch made since the last one of the
+ * tree (run-dispatch-doors.cjs). Both read that change here (`undispatched`), so what is put back is what that
+ * door holds the tree to, and what it refuses beside the item is named before the first call.
  */
+
+const fs = require('fs');
+const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { commitHolding } = require('./run-fold.cjs');
+const { commitHolding, foldReader } = require('./run-fold.cjs');
 const { exactPath, grantCalls } = require('./run-grant.cjs');
 const { besideAt, claimsOf, ownershipOverlaps } = require('./run-peers.cjs');
 const { joinCall } = require('./run-peer-refusals.cjs');
@@ -107,15 +114,45 @@ function outsideLines(tree, own, outside, flagged, view) {
   ];
 }
 
-/** How to put each of `files` back to the bytes the snapshot `held` has: from a commit on HEAD's own line that holds them, or by their hash. */
+/** The chmod that gives `file` the executable bit of its snapshot's `entry`, or null where `mode`, what it has otherwise, says the same. */
+const bitCall = (file, entry, mode) => (Boolean(mode & 0o111) === entry.executable ? null : `chmod ${entry.executable ? '+' : '-'}x ${shellPath(file)}`);
+
+/**
+ * How to put each of `files` back to what the snapshot `held` has there: from a commit on HEAD's own line that holds the
+ * bytes, or by their hash, and its executable bit where that leaves another.
+ */
 function putBack(tree, held, files) {
   return files.map((file) => {
     const entry = dispatch.entryIn(dispatch.listed(tree, held), file);
-    if (!entry) return `delete ${file}`;
+    if (!entry) return `delete ${shellPath(file)}`;
     if (entry.kind !== 'file') return `put the ${entry.kind === 'symlink' ? 'link' : 'submodule'} ${file} back as it was`;
     const commit = commitHolding(tree, held.head_sha, file, entry.hash);
-    return commit ? `git checkout ${commit} -- ${shellPath(file)}` : `put ${file} back to the bytes of sha256 ${entry.hash}`;
+    if (commit) {
+      const [mode] = lib.git(tree, ['ls-tree', commit, '--', file]).split(' ');
+      return [`git checkout ${commit} -- ${shellPath(file)}`, bitCall(file, entry, Number.parseInt(mode, 8))].filter(Boolean).join(' && ');
+    }
+    const stat = fs.lstatSync(path.join(tree, file), { throwIfNoEntry: false });
+    return [`put ${file} back to the bytes of sha256 ${entry.hash}`, bitCall(file, entry, stat ? stat.mode : 0)].filter(Boolean).join(' and run ');
   }).join(' and ');
+}
+
+/** What changed in the tree `now` since `last`, the newest snapshot of its dispatches, but for the ledger and what a fold of `base` made: what dispatch-log refuses. */
+function undispatched(tree, last, now, base) {
+  const folded = foldReader(tree, base);
+  return dispatch.snapshotDelta(last, now).filter((file) => !lib.inLedger(file) && !folded(last, now, file));
+}
+
+/** The snapshot a late edit of the item `own` describes goes back to: the one dispatch-log holds the tree to, or the item's accept once it holds the tree to none. */
+const lastBefore = (tree, own) => dispatch.lastSnapshot(tree, dispatch.currentRecords(tree)) || dispatch.listed(tree, own.record.acceptedSnapshot);
+
+/** The line of what dispatch-log refuses beside `files`, or nothing: each path is another item's late edit or nobody's, and dispatch-log says whose. */
+function besideLine(tree, files, now, base) {
+  const records = dispatch.currentRecords(tree);
+  const last = dispatch.lastSnapshot(tree, records);
+  if (!last || records.some((record) => record.phase !== 'accepted')) return '';
+  const beside = undispatched(tree, last, now, base).filter((file) => !files.includes(file));
+  return beside.length === 0 ? '' : `dispatch-log refuses ${beside.join(', ')} as well, changed since the last dispatch of this tree (seq ${last.seq}): ` +
+    `set ${them(beside)} aside until these calls are through: ${putBack(tree, last, beside)}`;
 }
 
 /**
@@ -124,19 +161,30 @@ function putBack(tree, held, files) {
  * made into its baseline, where no record can claim it, so the way back puts the bytes back first, to what
  * the last dispatch of the tree left, which is what dispatch-log holds the tree to. A change that dispatch
  * left there itself is not put back, or dispatch-log refuses that: a dispatch no builder takes carries it.
- * `now` is the tree as verify-item reads it, and `more` says what else changed since, on a line of its own.
+ * `now` is the tree as verify-item reads it, `base` the branch whose fold is the base's, and `more` says what
+ * else changed since, on a line of its own.
  */
-function changedSinceAccept(tree, own, files, now, more = '') {
+function changedSinceAccept(tree, own, files, now, base, more = '') {
   const mine = dispatch.itemsOf(own.record);
-  const last = dispatch.lastSnapshot(tree, dispatch.currentRecords(tree)) || own.record.acceptedSnapshot;
-  const late = files.filter((file) => !dispatch.same(dispatch.listed(tree, last), now, file));
+  const last = lastBefore(tree, own);
+  const late = files.filter((file) => !dispatch.same(last, now, file));
+  const left = files.filter((file) => !late.includes(file));
   const log = chainDispatchCall(tree, own.record.assignment.intent, mine, false);
   const ends = `${acceptDispatchCall(tree, ID, JSON.stringify(files))}; then ${verifyItemCall(tree, mine)}${more && `\n${more}`}`;
+  const beside = besideLine(tree, files, now, base);
+  const leftSo = (some) => `The last dispatch of this tree (seq ${last.seq}) left ${some} so, and`;
   const way = late.length > 0
-    ? `A correction already made is set aside first: ${putBack(tree, last, late)}, then run ${log}; then make the correction again and, with the dispatch_id it prints, ${ends}`
-    : `The last dispatch of this tree (seq ${last.seq}) left ${them(files)} so, and nothing is put back. When the change is right, a dispatch no builder takes carries ${them(files)}: run ${log}; then ${ends}`;
+    ? `${left.length > 0 ? `${leftSo(left.join(', '))} that stays. ` : ''}A correction already made is set aside first: ${putBack(tree, last, late)}, then run ${log}; ` +
+      `then make the correction again and, with the dispatch_id it prints, ${ends}`
+    : `${leftSo(them(left))} nothing is put back. When the change is right, a dispatch no builder takes carries ${them(files)}: run ${log}; ` +
+      `then, with the dispatch_id it prints, ${ends}`;
   return dispatch.refuse(`accepted dispatch bytes changed at ${files.join(', ')}: run dispatch-log before a correction resumes the builder, ` +
-    `then accept-dispatch its result\n${way}`);
+    `then accept-dispatch its result\n${beside && `${beside}\n`}${way}`);
 }
 
-module.exports = { changedSinceAccept, outsideLines, putBack };
+module.exports = {
+  besideLine,
+  changedSinceAccept, outsideLines, putBack,
+  lastBefore,
+  undispatched,
+};

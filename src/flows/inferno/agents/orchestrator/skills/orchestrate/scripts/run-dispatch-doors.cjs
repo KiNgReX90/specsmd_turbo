@@ -27,11 +27,12 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { broken } = require('./run-dispatch-sign.cjs');
 const { loggedDispatches } = require('./run-attribute.cjs');
-const { foldReader } = require('./run-fold.cjs');
+const { foldReader, heldAt } = require('./run-fold.cjs');
 const { exactPath, grantCalls } = require('./run-grant.cjs');
-const { putBack } = require('./run-outside.cjs');
+const { putBack, undispatched } = require('./run-outside.cjs');
 const { ranDuring } = require('./run-peers.cjs');
 const { commitsSince } = require('./run-review-commits.cjs');
+const { specOwned } = require('./run-review-span.cjs');
 const { namePaths } = require('./run-tree-read.cjs');
 const { acceptDispatchCall, chainDispatchCall } = require('./run-call.cjs');
 
@@ -67,6 +68,22 @@ function carriedFirst(tree, intent, files, from) {
 }
 
 /**
+ * What the refusal says of the paths in `files` no item owns, by a dispatch on record or by a spec of the intent: a line
+ * somebody wrote beside the items, which a grant would make the work of one. On the base it comes in by a fold, once a
+ * dispatch began over the put-back, since a commit of the line on the branch itself stays the branch's own. Written
+ * here it is outside each item verified after it.
+ */
+function unownedLine(tree, intent, files, owned, last, base) {
+  const specs = lib.findIntent(lib.readLedger(tree), intent).items.flatMap(({ id }) => specOwned(tree, intent, id));
+  const held = lib.owner([...owned, ...specs], tree);
+  const nobodys = files.filter((file) => !held(file));
+  if (nobodys.length === 0) return '';
+  const committed = nobodys.some((file) => !heldAt(tree, 'HEAD', file, dispatch.identity(last, file)));
+  const folds = lib.currentBranch(tree) === base ? '' : `${committed ? 'commit the put-back, ' : ''}log this dispatch, then commit that change on ${base} and fold ${base} in, or `;
+  return `. No item owns ${nobodys.join(', ')}, so no dispatch has to make that change: ${folds}write it here after the last verify-item of ${intent}`;
+}
+
+/**
  * Refuse a dispatch-log of `items` of `intent`, signed with `ownership`, over a change no dispatch made since the
  * tree's last snapshot. `base` is the branch whose fold is the base's.
  */
@@ -75,9 +92,7 @@ function refuseUndispatched(tree, items, { intent, ownership }, base) {
   if (records.some((record) => record.phase !== 'accepted')) return;
   const last = dispatch.lastSnapshot(tree, records);
   if (!last) return;
-  const now = dispatch.captureSnapshot(tree);
-  const folded = foldReader(tree, base);
-  const files = dispatch.snapshotDelta(last, now).filter((file) => !lib.inLedger(file) && !folded(last, now, file));
+  const files = undispatched(tree, last, dispatch.captureSnapshot(tree), base);
   if (files.length === 0) return;
   const owners = new Map();
   for (const file of files.filter((entry) => !lib.ownedBy(entry, ownership.editable, tree))) {
@@ -94,7 +109,8 @@ function refuseUndispatched(tree, items, { intent, ownership }, base) {
   throw dispatch.refuse(`dispatch-log ${items.join(', ')}: ${files.join(', ')} changed since the last dispatch of this tree (seq ${last.seq}) ` +
     'and no dispatch made the change. In this baseline no record could ever claim it, and a late correction of an older item would answer ' +
     `for it. ${carry}${carry ? 'When none did, set' : 'Set'} the change aside and put ${them} back: ${putBack(tree, last, files)}. Then log the dispatch, make the change again while ` +
-    `it is open, and list its every path, both ends of a move, in its accept${others.join('')}`);
+    `it is open, and list its every path, both ends of a move, in its accept${others.join('')}` +
+    unownedLine(tree, intent, files, [...ownership.editable, ...records.flatMap((record) => record.assignment.ownership.editable)], last, base));
 }
 
 /** Whether a grant can take `file` at all: one exact path that is no directory. */
