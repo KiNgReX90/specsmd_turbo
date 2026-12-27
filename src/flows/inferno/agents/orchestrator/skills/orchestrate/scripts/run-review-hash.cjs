@@ -83,13 +83,15 @@ function textsAt(tree, revs, file) {
 /**
  * A registry text as its case blocks under `openers`, by id, and the lines outside every block. Trailing blank
  * lines of a block and blank lines outside the blocks are layout: a block a fold adds after
- * another moves the blank line between them, and the case it follows reads the same.
+ * another moves the blank line between them, and the case it follows reads the same. An opener reads its
+ * line without a carriage return, or one that ends at the line's end would find no case in a file of CRLF line ends.
  */
 function registryView(text, ...openers) {
   const lines = text.split('\n');
   const inside = new Array(lines.length).fill(false);
   const blocks = new Map();
-  for (const block of openers.flatMap((opener) => caseBlocks(text, opener))) {
+  const read = openers.map((opener) => ({ exec: (line) => opener.exec(line.replace(/\r$/, '')) }));
+  for (const block of read.flatMap((opener) => caseBlocks(text, opener))) {
     for (let index = block.start - 1; index < block.end; index += 1) inside[index] = true;
     const body = block.text.replace(/(\n[ \t\r]*)+$/, '');
     blocks.set(block.id, blocks.has(block.id) ? `${blocks.get(block.id)}\n${body}` : body);
@@ -133,14 +135,16 @@ const partsMoved = (one, other) => ['', ...new Set([...one.blocks.keys(), ...oth
 
 /**
  * The parts of the registry `file` under `openers` that a commit changed itself: all but what took the base's side where only the
- * base had changed it. `base` is the merge base of a fold's two sides, null for any other commit. Null when a side reads as no text.
+ * base had changed it. `base` is the merge base of a fold's two sides, null for any other commit. With `kept` also what the base
+ * had changed and the commit holds otherwise, as where a hand took the line's side. Null when a side reads as no text.
  */
-function partsBy(tree, { path: file, openers }, commit, [ours, theirs], base) {
+function partsBy(tree, { path: file, openers }, commit, [ours, theirs], base, kept = false) {
   const texts = textsAt(tree, base ? [ours, commit, theirs, base] : [ours, commit], file);
   if (texts.some((text) => text === null)) return null;
   const [before, after, side, common] = texts.map((text) => registryView(text, ...openers));
   const brought = (id) => base !== null && partOf(before, id) === partOf(common, id) && partOf(after, id) === partOf(side, id);
-  return partsMoved(before, after).filter((id) => !brought(id));
+  const own = partsMoved(before, after).filter((id) => !brought(id));
+  return kept && base ? [...own, ...partsMoved(common, side).filter((id) => partOf(after, id) !== partOf(side, id))] : own;
 }
 
 /** Whether a commit's change to one registry leaves the item's cases alone: each part it changed itself is a case block that a sibling names and the item does not. */
@@ -230,24 +234,40 @@ function standsSince(tree, context) {
 }
 
 /**
- * Each commit on the first-parent line of `to` since `from` that changed one of `files`, oldest first, as `{ commit, parents, changed }`,
- * and null in place of the rest once that line cannot be read, or starts elsewhere.
+ * What each commit of `chain`, `[commit, first parent, ...]`, changed of `files` against that parent, as their paths by commit: one
+ * read of git, whatever the length of the line. Null when git cannot read one of them. `--always` has the answer name a commit that
+ * changed none of them too.
  */
-function* changesSince(tree, from, files, to = 'HEAD') {
-  const chain = lib.gitLines(tree, ['rev-list', '--first-parent', '--parents', `${from}..${to}`]).map((row) => row.split(' '));
-  if (chain.length === 0 || chain[chain.length - 1][1] !== from) {
-    yield null;
-    return;
-  }
-  for (const [commit, ...parents] of chain.reverse()) {
-    const named = gitOut(tree, ['--literal-pathspecs', 'diff', '-z', '--name-only', '--no-renames', parents[0], commit, '--', ...files]);
-    if (named === null) {
-      yield null;
-      return;
+function changedBy(tree, chain, files) {
+  const input = chain.map(([commit, first]) => `${commit} ${first}\n`).join('');
+  const result = spawnSync('git', ['--literal-pathspecs', 'diff-tree', '--stdin', '--always', '-r', '-z', '--raw', '--no-renames', '--', ...files],
+    { cwd: tree, encoding: 'utf8', input, maxBuffer: 256 * 1024 * 1024 });
+  if (result.status !== 0) return null;
+  const changed = new Map();
+  const fields = result.stdout.split('\0').filter(Boolean).values();
+  let commit = null;
+  // A commit's own field is its id, and each change behind it is two: what moved, which starts with a colon, and the path.
+  for (const field of fields) {
+    if (field.startsWith(':')) {
+      changed.get(commit).push(fields.next().value);
+      continue;
     }
-    const changed = named.split('\0').filter(Boolean);
-    if (changed.length > 0) yield { commit, parents, changed };
+    commit = field;
+    changed.set(commit, []);
   }
+  return changed;
+}
+
+/**
+ * Each commit on the first-parent line of `to` since `from` that changed one of `files`, oldest first, as `{ commit, parents, changed }`,
+ * and with `merges` each of two parents too that left them as its first parent held them. Null when that line cannot be read, or
+ * starts elsewhere.
+ */
+function changesSince(tree, from, files, { to = 'HEAD', merges = false } = {}) {
+  const chain = lib.gitLines(tree, ['rev-list', '--first-parent', '--parents', `${from}..${to}`]).map((row) => row.split(' '));
+  const changed = chain.length > 0 && chain[chain.length - 1][1] === from ? changedBy(tree, chain, files) : null;
+  return changed && chain.reverse().map(([commit, ...parents]) => ({ commit, parents, changed: changed.get(commit) }))
+    .filter((one) => one.changed.length > 0 || (merges && one.parents.length === 2));
 }
 
 /**
@@ -257,13 +277,10 @@ function* changesSince(tree, from, files, to = 'HEAD') {
  * (run-prove-owed.cjs).
  */
 function foreignSince(tree, context, from, files) {
-  let scope = null;
-  for (const change of changesSince(tree, from, files)) {
-    if (!change) return false;
-    scope = scope || scopeOf(tree, context);
-    if (!foreign(scope, change.commit, change.parents, change.changed)) return false;
-  }
-  return true;
+  const changes = changesSince(tree, from, files);
+  if (!changes || changes.length === 0) return changes !== null;
+  const scope = scopeOf(tree, context);
+  return changes.every(({ commit, parents, changed }) => foreign(scope, commit, parents, changed));
 }
 
 /**
@@ -274,12 +291,10 @@ function withoutDependents(tree, context, ref, files) {
   const from = commitOf(tree, ref);
   const others = files.filter((file) => !lib.ownedBy(file, itemFiles(context)));
   if (!from || others.length === 0) return files;
+  const changes = changesSince(tree, from, others);
+  if (!changes) return files;
   const theirs = dependentsWork(tree, context);
-  const stay = new Set();
-  for (const change of changesSince(tree, from, others)) {
-    if (!change) return files;
-    change.changed.filter((file) => !theirs(change.commit, change.parents, file)).forEach((file) => stay.add(file));
-  }
+  const stay = new Set(changes.flatMap(({ commit, parents, changed }) => changed.filter((file) => !theirs(commit, parents, file))));
   return files.filter((file) => stay.has(file) || !others.includes(file));
 }
 
@@ -301,21 +316,20 @@ function itemReviewCurrent(tree, context) {
 }
 
 /**
- * The parts of a registry that the commits of the first-parent line from `from` to `at` changed themselves, whoever made them
- * (`partsBy`), and so not what a fold brought in. Null when that line cannot be read.
+ * Whether a commit of the first-parent line from `from` to `at` changed one of `parts` of a registry itself, whoever made it, or
+ * kept one against the base (`partsBy`), so that it is not what a fold brought in. A line that cannot be read says yes.
  */
-function changedOnLine(tree, context, registry, from, at) {
-  const own = new Set();
-  let scope = null;
-  for (const change of changesSince(tree, from, [registry.path], at)) {
-    if (!change) return null;
-    scope = scope || scopeOf(tree, context);
-    const { rest, base } = restOf(scope, change.commit, change.parents, change.changed);
-    const parts = rest.length > 0 ? partsBy(tree, registry, change.commit, change.parents, base) : [];
-    if (parts === null) return null;
-    for (const id of parts) own.add(id);
-  }
-  return own;
+function changedOnLine(tree, context, registry, from, at, parts) {
+  const changes = changesSince(tree, from, [registry.path], { to: at, merges: true });
+  if (!changes) return true;
+  const scope = scopeOf(tree, context);
+  return changes.some(({ commit, parents, changed }) => {
+    const { rest, base } = restOf(scope, commit, parents, [registry.path]);
+    // Any other merge than a fold keeps nothing against the base, and may be from before the registry.
+    if (rest.length === 0 || (changed.length === 0 && !base)) return false;
+    const own = partsBy(tree, registry, commit, parents, base, true);
+    return own === null || own.some((id) => parts.includes(id));
+  });
 }
 
 /**
@@ -334,9 +348,7 @@ function ownCasesHold(tree, { intent, items, config }, file, from, at) {
   const named = items.map((item) => namers({ tree, intent, item }, [at, 'HEAD']));
   if (moved.some((id) => id !== '' && named.some((one) => one.own(id)))) return false;
   const theirs = partsMoved(before, walked).filter((id) => moved.includes(id));
-  if (theirs.length === 0) return true;
-  const own = changedOnLine(tree, { intent, item: items[0], config }, registry, from, at);
-  return own !== null && !theirs.some((id) => own.has(id));
+  return theirs.length === 0 || !changedOnLine(tree, { intent, item: items[0], config }, registry, from, at, theirs);
 }
 
 module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent, ownCasesHold, registriesOf, withoutDependents };

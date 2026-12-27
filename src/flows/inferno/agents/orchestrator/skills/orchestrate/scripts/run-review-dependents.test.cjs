@@ -11,7 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { CONFIG, INTENT_TREE, READY, STATE, git, repo, run, worktree, write } = require('./review-fixture.cjs');
-const { foreignSince } = require('./run-review-hash.cjs');
+const { foreignSince, withoutDependents } = require('./run-review-hash.cjs');
 const lib = require('./run-lib.cjs');
 const { writeFile } = require('./test-write.cjs');
 
@@ -177,6 +177,20 @@ test('a real-app prove reads those commits as it did', () => {
   h.commit(['a-two'], 'src/b.ts');
   const [intent] = lib.readLedger(h.tree).intents;
   assert.equal(foreignSince(h.tree, { intent, item: intent.items[0], config: lib.readConfig(h.tree) }, from, ['src/b.ts']), false);
+});
+
+test('over a line that does not start at the commit asked from, no change is taken for the next item\'s', () => {
+  const h = reviewed();
+  const from = git(h.tree, ['rev-parse', 'HEAD']);
+  h.commit(['a-two'], 'src/b.ts');
+  const [intent] = lib.readLedger(h.tree).intents;
+  const left = () => withoutDependents(h.tree, { intent, item: intent.items[0], config: lib.readConfig(h.tree) }, from, ['src/b.ts']);
+  assert.deepEqual(left(), []);
+  // The same commits, which HEAD now reaches by the second side of a merge alone.
+  const line = git(h.tree, ['rev-parse', 'HEAD']);
+  git(h.tree, ['reset', '-q', '--hard', `${from}~1`]);
+  git(h.tree, ['merge', '-q', '--no-ff', '-m', 'bring the line in', line]);
+  assert.deepEqual(left(), ['src/b.ts']);
 });
 
 test('a listed file another builder moved away, uncommitted, is bound by the record, and no dispatch calls it gone', () => {
