@@ -28,6 +28,7 @@
 
 const lib = require('./run-lib.cjs');
 const busy = require('./run-busy.cjs');
+const { itemOwns, onceFor, proofAtHead, proofPath, provenBytes, readItemProof } = require('./run-item-proof-head.cjs');
 const { owedProof, provesItem } = require('./run-real-app-prove.cjs');
 const { foreignSince, ownCasesHold } = require('./run-review-hash.cjs');
 const { integrateAgainCall, itemReviewCall, recordStartCall, recordWaitCall, verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
@@ -35,12 +36,8 @@ const { isComplete } = require('./state-transition.cjs');
 
 const { RunError } = lib;
 
-// Required at the call, not at the top: run-item-proof loads run-intents, which loads run-frontier, which loads run-review and so this file.
-const itemProofs = () => require('./run-item-proof.cjs');
-
 /** Whether the item owes a prove before it lands, its proof on record or not. */
 function proves(tree, intentId, itemId, config) {
-  const { itemOwns, readItemProof } = itemProofs();
   return provesItem(tree, config, readItemProof(tree, intentId, itemId), () => itemOwns(tree, intentId, itemId));
 }
 
@@ -87,7 +84,6 @@ function proveStands(tree, intentId, proof, { beyond, cases }, config) {
  */
 function proveOwed(tree, intentId, itemId, config, seen = new Map()) {
   if (!proves(tree, intentId, itemId, config)) return null;
-  const { onceFor, proofAtHead, readItemProof } = itemProofs();
   const { state, file, items, prove, beyond, cases } = proofAtHead(tree, intentId, itemId, config, seen);
   const proof = readItemProof(tree, intentId, itemId);
   if (state === 'stale') {
@@ -102,7 +98,6 @@ function proveOwed(tree, intentId, itemId, config, seen = new Map()) {
 
 /** The line that names what is red in the standing proof of an item that owes a prove, for its reviewer and for the session, or none. */
 function redPast(tree, { intent, item, config }) {
-  const { proofPath, readItemProof } = itemProofs();
   const proof = readItemProof(tree, intent.id, item.id);
   if (!proof || proof.passed === true || !stands(proof) || !proves(tree, intent.id, item.id, config)) return [];
   const { why } = redOf(tree, proof, proofPath(tree, intent.id, item.id));
@@ -181,7 +176,7 @@ function refuseUnproven(tree, ids, options, config, after = null) {
     return owed ? [`${id}: ${owed.why}${owed.red ? ', so send the red to its builder, then run' : ', run'} ${verifyItemCall(tree, owed.items)}`] : [];
   });
   // Who owns what changed is asked over the whole diff, so an item whose proof is gone by its bytes alone is told before that.
-  const stale = open.filter(({ id, intent }) => !itemProofs().provenBytes(tree, intent.id, id, seen));
+  const stale = open.filter(({ id, intent }) => !provenBytes(tree, intent.id, id, seen));
   const first = owedOf(stale);
   const rest = open.filter((one) => !stale.includes(one));
   const lines = first.length > 0 ? first : owedOf(rest);

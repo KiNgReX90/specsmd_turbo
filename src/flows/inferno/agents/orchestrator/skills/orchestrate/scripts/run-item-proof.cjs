@@ -60,12 +60,11 @@
  * its bytes back or not, is in no run for certain: it names the file, exits 2 and leaves the last
  * proof as it was. `verification.rewrites` names what a check writes itself with the same bytes.
  *
- * `proofAtHead(tree, intent, item, config)` tells whether the proof is of the state a review reads.
+ * `proofAtHead(tree, intent, item, config)` in run-item-proof-head.cjs tells whether the proof is of the state a review reads.
  */
 
 const fs = require('fs');
 const path = require('path');
-const { createHash } = require('crypto');
 const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
@@ -76,8 +75,8 @@ const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { baseTips } = require('./run-test-put-back.cjs');
-const { owedProof, proveItem, voidedBy } = require('./run-real-app-prove.cjs');
-const { registriesOf } = require('./run-review-hash.cjs');
+const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readItemProof, sha256 } = require('./run-item-proof-head.cjs');
+const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
@@ -96,136 +95,15 @@ const { inParts, partsOf } = require('./run-item-split.cjs');
 const { RunError } = lib;
 
 const TAIL_LINES = 40;
-const DIFF_FLAGS = ['--full-index', '--binary', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv',
-  '--src-prefix=a/', '--dst-prefix=b/'];
 const DIFF = ['diff', '--cached', ...DIFF_FLAGS];
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
-const literal = (file) => `:(literal)${file}`;
 
-/**
- * The ledger's paths, `.specs-inferno/` but its rule files (lib.inLedger): never part of an item's
- * proof nor of the code its review binds, also when the item owns one, as a host config it changes. The proof's writer
- * leaves them out of its paths and its reader out of what changed since, so both hold one rule.
- */
-const inLedger = lib.inLedger;
-
-// ---------------------------------------------------------------------------
-// The proof file
-// ---------------------------------------------------------------------------
-
-/** Where the proof of `item` in `intent` lives. */
-function proofPath(tree, intent, item) {
-  return path.join(lib.cacheDir(tree), 'item-proofs', intent, `${item}.json`);
-}
-
-/** The proof of `item` in `intent`, or null when there is none or it does not parse. */
-function readItemProof(tree, intent, item) {
-  try {
-    return JSON.parse(fs.readFileSync(proofPath(tree, intent, item), 'utf8'));
-  } catch (error) {
-    return null;
-  }
-}
-
+/** The proof file, whole or not there. */
 function writeProof(file, proof) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const pending = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(pending, `${JSON.stringify(proof, null, 2)}\n`);
   fs.renameSync(pending, file);
-}
-
-const sha256 = (text) => createHash('sha256').update(text).digest('hex');
-
-/** The hash `diffHash` gave the item's diff, read once it is committed: from `from` to `to` over `files`, or null. */
-function headDiffHash(tree, from, files, to = 'HEAD') {
-  if (files.length === 0) return sha256('');
-  const result = spawnSync('git', ['diff', ...DIFF_FLAGS, from, to, '--', ...files.map(literal)],
-    { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  return result.status === 0 ? sha256(result.stdout) : null;
-}
-
-/**
- * An item's files as its signed records give them: its spec's, and every path a dispatch of it claimed or was
- * granted. Its review reads beside them what its own commits changed (reviewClaims in run-review-commits.cjs).
- */
-const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id).manifest || {}).ownership || {}).editable || []), ...dispatchClaims(tree, intent, id)];
-
-/** What `ask` says of a proof, asked once for all items proven as one unit while `seen` lasts: one pass over them, with no check, no fold and no write in it. */
-function onceFor(seen, what, intent, { items, diff }, ask) {
-  const unit = JSON.stringify([what, intent, items, diff]);
-  if (!seen.has(unit)) seen.set(unit, ask());
-  return seen.get(unit);
-}
-
-/** Whether the paths of a proof hold the bytes at HEAD that it was taken over. It reads nobody's ownership, so it comes before what does. */
-const bytesHold = (tree, intent, proof, seen) => onceFor(seen, 'bytes', intent, proof, () => {
-  const { from, paths, sha256: proven } = proof.diff;
-  return lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true }) !== null && headDiffHash(tree, from, paths) === proven;
-});
-
-/** `files`, which gives the paths an item of a proof owns, and `beyond`, those of its items that changed since its baseline outside its paths. */
-const ownedSince = (tree, intent, proof, seen) => onceFor(seen, 'owned', intent, proof, () => {
-  const { items, diff: { from, paths } } = proof;
-  const known = new Map();
-  const files = (id) => known.get(id) || known.set(id, itemOwns(tree, intent, id)).get(id);
-  const [owns, held] = [lib.owner(items.flatMap(files), tree), new Set(paths)];
-  const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true });
-  return { files, beyond: changed.filter((entry) => !held.has(entry) && !inLedger(entry) && owns(entry)) };
-});
-
-/**
- * What moved of a proof's own paths, when that is case registries alone (config `cases.files`): `{ at, files }`, the newest commit
- * on HEAD's first-parent line that holds what it proved, and the registries that moved after it. Null when another path moved too.
- */
-const movedCases = (tree, intent, proof, config, seen) => onceFor(seen, 'cases', intent, proof, () => {
-  const { head, diff: { from, paths, sha256: proved } } = proof;
-  const registries = registriesOf(config).map((entry) => entry.path).filter((file) => paths.includes(file));
-  if (registries.length === 0) return null;
-  const git = (...args) => lib.gitLines(tree, ['--literal-pathspecs', ...args, '--', ...paths], { tolerate: true });
-  const at = [...git('rev-list', '--first-parent', `${head}..HEAD`).slice(1), head].find((commit) => headDiffHash(tree, from, paths, commit) === proved);
-  if (!at) return null;
-  const files = git('diff', '--name-only', '--no-renames', at, 'HEAD');
-  return files.every((file) => registries.includes(file)) ? { at, files } : null;
-});
-
-/** Whether the proof of `item` is on record and of the bytes HEAD holds, by its hash alone. */
-function provenBytes(tree, intent, item, seen) {
-  const proof = readItemProof(tree, intent, item);
-  return Boolean(proof && proof.diff) && bytesHold(tree, intent, proof, seen);
-}
-
-/**
- * The proof of `item` as its review would read it, at HEAD, where the review reads the item.
- * `current` when it was taken over the item's paths as HEAD holds them: its baseline is a
- * commit, no path the proven items own changed since that baseline outside the proof's paths,
- * and the diff from it to HEAD over those paths hashes as the proof's. An item owns the paths its
- * spec lists and those a dispatch of it claimed or was granted (`dispatchClaims`), so a commit on
- * a granted file after the proof makes it stale. `stale` for a proof of
- * any other state, with `beyond`, those other paths, when its own still hold what it proved or moved in case registries alone,
- * those as `cases` (`movedCases`), and `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
- * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
- * the proof's, cut to the item's own for a batch, `guarded` its guards and reworded switch-offs, and `explained` what it excused.
- * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
- * tree's own config when none is given), why a current proof holds no run of the journeys its diff
- * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs). `seen` is one Map for one
- * pass over several items: what is true of a proof is then asked once for all items it checked.
- */
-function proofAtHead(tree, intent, item, config = null, seen = new Map()) {
-  const file = proofPath(tree, intent, item);
-  const proof = readItemProof(tree, intent, item);
-  const host = config || lib.readConfig(tree);
-  if (!proof) return { state: 'none', file, items: [item], prove: owedProof(tree, host, null, file, () => itemOwns(tree, intent, item)) };
-  if (!proof.diff) return { state: 'none', file, items: [item], prove: null };
-  const { items, diff: { from, paths } } = proof;
-  const stale = { state: 'stale', file, items };
-  if (!bytesHold(tree, intent, proof, seen)) {
-    const cases = movedCases(tree, intent, proof, host, seen);
-    return cases ? { ...stale, beyond: ownedSince(tree, intent, proof, seen).beyond, cases } : stale;
-  }
-  const { files, beyond } = ownedSince(tree, intent, proof, seen);
-  if (beyond.length > 0) return { ...stale, beyond };
-  const own = items.length > 1 ? paths.filter(lib.owner(files(item), tree)) : paths;
-  return { state: 'current', file, items, from, paths: own, explained: proof.explained, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
 }
 
 // ---------------------------------------------------------------------------
@@ -531,4 +409,4 @@ function verified(tree, itemId, options) {
   };
 }
 
-module.exports = { TAIL_LINES, diffHash, itemOwns, onceFor, parseCounts, proofAtHead, proofPath, provenBytes, readItemProof, tailLines, verifyItem };
+module.exports = { TAIL_LINES, diffHash, itemOwns, parseCounts, proofAtHead, proofPath, readItemProof, tailLines, verifyItem };
