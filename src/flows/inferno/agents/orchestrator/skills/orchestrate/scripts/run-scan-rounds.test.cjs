@@ -154,6 +154,29 @@ test("a record another intent left is not this intent's rounds", () => {
   assert.match(fs.readFileSync(dispatchLines(fresh.out)[0][3], "utf8"), /^# INFERNO cross-check: the pass, cut 1 of 2$/m);
 });
 
+test("a plan the version before left after its last round goes to the planner, and each block it returns is an ask of its own", () => {
+  const fixture = twoCuts();
+  const dir = path.dirname(JSON.parse(scan(fixture, ["--json"]).out).groups[0][0].brief);
+  const finding = (round) => ({ id: `r${round}-1`, kind: "gap", file: `${PLAN}/brief.md`, line: 1, claim: "nobody owns it", proof: "rg -n own" });
+  // That version named no repository in the record, and its collect had just sent the session to the oracle for r3-1.
+  write(path.dirname(dir), `${path.basename(dir)}-rounds.json`, `${JSON.stringify({ intent: "beta", rounds: [1, 2, 3].map((n) => ({ round: n, findings: [finding(n)] })) })}\n`);
+  const gaps = path.join(path.dirname(dir), `${path.basename(dir)}-gaps.txt`);
+  write(path.dirname(dir), path.basename(gaps), "GAP r3-1 gap a\n");
+  const { ok, owed, gapsFile } = JSON.parse(scan(fixture, ["--json"]).out);
+  assert.deepEqual({ ok, owed, gapsFile }, { ok: false, owed: "planner", gapsFile: gaps });
+  const said = scan(fixture).out.trimEnd().split("\n");
+  const at = said.indexOf(`resume the planner with every GAP line in ${gaps} as one message: it repairs each one it can decide, and returns an \`oracle:\` block for one it cannot`);
+  assert.ok(at > 0, said.join("\n"));
+  const [, call] = /^for each block it returns, one at a time: run\.cjs (dispatch-log .+?), then spawn the agent and model it prints, and resume the planner with the decision as written$/.exec(said[at + 1]);
+  assert.equal(said[at + 2], "then the plan goes to build");
+  assert.equal(said.filter((line) => line.includes("--tier oracle")).length, 1, "one call, however many findings are open");
+  for (const block of ["one", "another"]) {
+    const asked = run(fixture, call.split(" "));
+    assert.equal(asked.code, 0, block + asked.out + asked.err);
+    assert.match(asked.out, /^oracle first ask: dispatch specsmd-inferno-oracle model \S+ effort \S+$/m);
+  }
+});
+
 const gapsFileOf = (out) => /^resume the planner with every GAP line in (\S+) as one message, then run .*scan --plan beta .*again$/m.exec(out);
 
 test("a collect with more findings than the printout holds writes every one to the gaps file the planner is resumed from", () => {

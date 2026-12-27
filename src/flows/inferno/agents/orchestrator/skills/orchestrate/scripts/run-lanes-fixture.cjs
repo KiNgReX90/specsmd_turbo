@@ -9,7 +9,8 @@
  * with the code written to the code file outside the tree, and `verdicts` copies the verdicts-next
  * file outside the tree to the verdicts file beside it and exits 10. Every lane run appends its name and
  * INFERNO_GATE_CONFIG to the lane-env file outside the tree. The finalize stub `node proof.cjs hold`
- * holds until the release file exists, so the gate job stays in its finalize commands. A lane's `accept_check` stub,
+ * holds until the release file exists, so the gate job stays in its finalize commands, and ends with the fixture's own
+ * folder, never with its tree, so a test still sees one a teardown left. A lane's `accept_check` stub,
  * `node check.cjs <exit>`, writes its INFERNO_* environment to the check-env file outside the
  * tree, prints its verdict as its last line and exits with that code.
  */
@@ -141,7 +142,7 @@ function fixture(t, source = config()) {
   write(tree, 'proof.cjs', `const fs = require('node:fs');
 fs.appendFileSync('.runs', process.argv[2] + '\\n');
 if (process.argv[2] === 'red') process.exit(1);
-while (process.argv[2] === 'hold' && !fs.existsSync('../release')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+while (process.argv[2] === 'hold' && !fs.existsSync(${JSON.stringify(release)}) && fs.existsSync(${JSON.stringify(dir)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 `);
   write(tree, 'lane.cjs', `const fs = require('node:fs');
 const [name, code, release] = process.argv.slice(2);
