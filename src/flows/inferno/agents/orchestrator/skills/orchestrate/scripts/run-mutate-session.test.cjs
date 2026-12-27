@@ -105,6 +105,25 @@ test("a test command the match does not reach runs in place beside the session, 
   assertWhole(f);
 });
 
+test("no entry runs in place while the session is open: its own entries go first, a Rust one on a build of its own among them, and it closes behind them", (t) => {
+  const lib = "pub fn beta() -> usize { 2 }\n";
+  const f = sessionTree(t, { "src/lib.rs": lib, "reads.cjs": READS_SOURCE });
+  // An entry in place says when it ran, in the log the wrapper's calls stand in.
+  const said = (word) => `echo '{"call":"${word}"}' >> ../calls.log; `;
+  const result = sessionBatch(f, [
+    { criterion: "AC1", file: "src/m.txt", line: 1, find: "1", replace: "7", test: `${said("check")}grep -q 'alpha = 1' src/m.txt`, check: true },
+    { criterion: "AC2", file: "src/lib.rs", line: 1, find: "2", replace: "8", test: wrapped("node reads.cjs '{ 2 }'") },
+    { criterion: "AC3", file: "src/m.txt", line: 2, find: "2", replace: "8", test: `${said("here")}${checks("beta = 2")}` },
+    { ...THREE[2], criterion: "AC4" },
+  ], { config: outsideConfig(f, CONFIG), json: true });
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(result.payload.entries.map((e) => [e.criterion, e.form, e.caught]),
+    [["AC1", "classic", true], ["AC2", "classic", true], ["AC3", "classic", true], ["AC4", "session", true]], "rows in the order given");
+  const order = calls(f, null, null).map((call) => call.call).filter((call) => call !== "send");
+  assert.deepEqual(order, ["open", "run", "run", "run", "run", "close", "check", "check", "here", "here"]);
+  assertWhole(f);
+});
+
 test("a match that reaches a test command only past its start leaves that command in place", (t) => {
   const f = sessionTree(t);
   const config = outsideConfig(f, `mutate:\n${sessionBlock({ match: "remote\\.cjs direct " })}`);
@@ -317,7 +336,7 @@ test("under mutate.session.from the shared Rust build stays one build, its contr
  * Run a batch of one entry under `from: 4` in this process, as the record that waited behind another in the tree: that
  * one left it the session `left`, opened on the tree as it stood before `moved` changed it. `act` counts from there.
  */
-async function behind(t, f, { moved = () => {}, act = "" } = {}) {
+async function behind(t, f, { moved = () => {}, act = "", more = [] } = {}) {
   const before = { ...process.env };
   t.after(() => {
     for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
@@ -335,7 +354,7 @@ async function behind(t, f, { moved = () => {}, act = "" } = {}) {
   writeFile(path.join(recordsOf(f.tree), `record-${process.pid}.json`), JSON.stringify({ ...owner(), dir: left, head, commands, close: session.close }));
   moved();
   const file = path.join(f.dir, "one.json");
-  writeFile(file, JSON.stringify(THREE.slice(0, 1)));
+  writeFile(file, JSON.stringify([...more, ...THREE.slice(0, 1)]));
   const result = await batch({ tree: f.tree, batch: file, config });
   assert.deepEqual(fs.readdirSync(recordsOf(f.tree)), [], "the session waits for nobody any more");
   return { left, head, result };
@@ -368,6 +387,15 @@ test("a session taken over under mutate.session.from goes on to the next record 
   assert.equal(result.exit, 0, result.out.join("\n"));
   assert.deepEqual(handed.map(([tree, , session]) => [tree, session]), [[f.tree, { dir: left, head }]]);
   assert.equal(count(f, "close"), 0);
+});
+
+test("a session taken over serves its entries before the batch runs one in place", async (t) => {
+  const f = sessionTree(t);
+  const here = { criterion: "AC2", file: "src/m.txt", line: 2, find: "2", replace: "8", test: `echo '{"call":"here"}' >> ../calls.log; ${checks("beta = 2")}` };
+  const { result } = await behind(t, f, { more: [here] });
+  assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["classic", true], ["session", true]]);
+  assert.deepEqual(calls(f, null, null).map((call) => call.call).filter((call) => call !== "send"), ["open", "run", "run", "close", "here", "here"]);
+  assertWhole(f);
 });
 
 for (const [why, act, rel] of [

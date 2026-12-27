@@ -172,6 +172,7 @@ const sound = (hs) => !hs.lost && ![...hs.verdicts.values()].some((verdict) => v
  */
 function closeOnce(hs, whole = false) {
   if (!hs.started) return {};
+  hs.started = false;
   if (whole && sound(hs) && hs.turn.handOn(hs.session.tree, hs.hosted, { dir: hs.env.INFERNO_SESSION, head: hs.head })) {
     hs.session.hold(null);
     return {};

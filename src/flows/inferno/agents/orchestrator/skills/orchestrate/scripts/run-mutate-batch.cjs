@@ -16,8 +16,9 @@
  * in-place build of its own, and every other language runs its test once in place. When the host
  * names a session of its test wrapper (run-mutate-session.cjs), every entry whose test goes through
  * that wrapper runs in one session of it for the whole batch instead: the control and the switched
- * runs of the shared build, each entry on a build of its own in its turn, then the other entries,
- * after every entry that runs in place. A batch of fewer such entries than the host's `from` opens none.
+ * runs of the shared build, each entry on a build of its own in its turn, then the other entries. They
+ * go first and the session goes with the last of them, so it never holds its machine beside an entry that
+ * runs in place. A batch of fewer such entries than the host's `from` opens none.
  * Every test runs through the host's `mutate.run` wrapper when it names one, and a red run of a
  * check the host lists reads caught when it printed its finding line (run-mutate-host.cjs). An
  * entry that says `check: true` runs as written, in place, after its check ran once on the tree as
@@ -281,9 +282,23 @@ async function runOwn(hs, entries, plans, state) {
   return {};
 }
 
+/** The entries of one place to their verdicts: each check once on the tree as it is, the switched entries, then every entry on its own. */
+async function runPart(hs, entries, plans, state) {
+  const ask = (e) => {
+    state.asked += 1;
+    const label = `unmutated-${state.asked}`;
+    return e.exit ? askAsIs(hs, e, label) : { run: runOf(hs, e, '', label) };
+  };
+  const first = await baselines(hs.session, entries, hs.signalled, ask);
+  if (first.stopped) return first;
+  hs.base = first.base;
+  const out = await runSwitched(hs, entries, plans, state);
+  return out.stopped ? out : runOwn(hs, entries, plans, state);
+}
+
 /**
- * The switched entries, then every entry on its own; the host's one session closes after the last
- * entry it serves, on every exit, or goes to the next record that waits in the tree (run-record-turn.cjs).
+ * Every entry the host's one session serves, then the others. The session closes after the last entry it
+ * serves, on every exit, or goes to the next record that waits in the tree (run-record-turn.cjs).
  * A stop that comes `bare` leaves every entry with no verdict.
  */
 async function runAll(session, sealed, entries, plans, groups) {
@@ -293,18 +308,17 @@ async function runAll(session, sealed, entries, plans, groups) {
     config: groups.config, missing: new Map(), asIs: new Map(), asIsBuilds: 0,
     turn,
   });
-  const state = { builds: 0 };
+  const state = { builds: 0, asked: 0 };
   let out = {};
-  let whole = false;
   try {
-    const joined = joinLeft(hs, plans);
-    const first = joined.stopped ? joined : await baselines(session, entries, signalled, (e, label) => (e.exit ? askAsIs(hs, e, label) : { run: runOf(hs, e, '', label) }));
-    hs.base = first.base;
-    out = first.stopped ? first : await runSwitched(hs, entries, plans, state);
-    if (!out.stopped) out = await runOwn(hs, entries, plans, state);
-    whole = !out.stopped;
+    out = joinLeft(hs, plans);
+    const [there, here] = [true, false].map((served) => entries.filter((e) => hs.tests.has(e.k) === served));
+    if (!out.stopped) out = await runPart(hs, there, plans, state);
+    // An open session holds its machine, so it goes before an entry that runs elsewhere.
+    if (!out.stopped) out = closeOnce(hs, true);
+    if (!out.stopped) out = await runPart(hs, here, plans, state);
   } finally {
-    const closed = closeOnce(hs, whole);
+    const closed = closeOnce(hs);
     if (closed.stopped && !out.stopped) out = closed;
   }
   return {

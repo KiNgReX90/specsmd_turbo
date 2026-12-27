@@ -122,16 +122,17 @@ test("a seal that cannot go back after a session's mutant stops the batch before
   assertSealed(f);
 });
 
-test("a seal that cannot go back before a session opens stops the batch with no session opened", (t) => {
+test("a seal that cannot go back after an entry in place stops the batch before the next one, with the session closed before both", (t) => {
   const f = sealedSession(t);
   const config = outsideConfig(f, sealConfig(`node seal.cjs ${VALUE}`, { extra: sessionBlock() }));
   const result = sessionBatch(f, [
     { criterion: "AC1", file: VALUE, line: 1, find: "1", replace: "2", test: `node check.cjs any && chmod a-w ${f.lock.rel}` },
     { criterion: "AC2", file: "src/plain.txt", line: 1, find: "x", replace: "y", test: wrapped("node check.cjs any") },
+    { criterion: "AC3", file: "src/plain.txt", line: 1, find: "x", replace: "z", test: "echo '{\"call\":\"here\"}' >> ../calls.log; node check.cjs any" },
   ], { config, json: true });
   assert.equal(result.code, 2, result.out + result.err);
   assert.equal(result.payload.stopped, "the batch stopped, since a seal could not be put back");
-  assert.deepEqual(calls(f), []);
+  assert.deepEqual(calls(f).map((call) => call.call), ["open", "send", "run", "send", "close"], "the third entry never ran");
   fs.chmodSync(path.join(f.tree, f.lock.rel), 0o644);
 });
 
