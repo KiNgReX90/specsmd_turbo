@@ -302,7 +302,8 @@ async function runPart(hs, entries, plans, state) {
 
 /**
  * Every entry the host's one session serves, then the others. The session closes after the last entry it
- * serves, on every exit, or goes to the next record that waits in the tree (run-record-turn.cjs).
+ * serves, on every exit, or goes to the next record that waits in the tree (run-record-turn.cjs), unless an
+ * entry behind it goes through the wrapper too.
  * A stop that comes `bare` leaves every entry with no verdict.
  */
 async function runAll(session, sealed, entries, plans, groups) {
@@ -320,8 +321,9 @@ async function runAll(session, sealed, entries, plans, groups) {
     if (!out.stopped) out = await runPart(hs, there, plans, state);
     // The checks of the entries in place read the tree as it is, and a reseal for the last entry served may still stand in it.
     if (!out.stopped) out = sealBack(session);
-    // An open session holds its machine, so it goes before an entry that runs elsewhere.
-    if (!out.stopped) out = closeOnce(hs, true);
+    // An open session holds its machine, so it goes before an entry that runs elsewhere. It goes to no record that waits for this
+    // batch while the wrapper carries one of those: that one may wait for the very machine, and then neither would go on.
+    if (!out.stopped) out = closeOnce(hs, !(hs.carried && here.some((e) => !e.check || e.exit)));
     if (!out.stopped) out = await runPart(hs, here, plans, state);
   } finally {
     const closed = closeOnce(hs);

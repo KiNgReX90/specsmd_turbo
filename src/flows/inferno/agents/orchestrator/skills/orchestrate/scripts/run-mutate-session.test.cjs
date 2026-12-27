@@ -336,7 +336,7 @@ test("under mutate.session.from the shared Rust build stays one build, its contr
  * Run a batch of one entry under `from: 4` in this process, as the record that waited behind another in the tree: that
  * one left it the session `left`, opened on the tree as it stood before `moved` changed it. `act` counts from there.
  */
-async function behind(t, f, { moved = () => {}, act = "", more = [] } = {}) {
+async function behind(t, f, { moved = () => {}, act = "", more = [], own = THREE[0], body = FROM } = {}) {
   const before = { ...process.env };
   t.after(() => {
     for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
@@ -345,7 +345,7 @@ async function behind(t, f, { moved = () => {}, act = "", more = [] } = {}) {
   Object.assign(process.env, sessionEnv(f, { FAKE_ACT: act }));
   const left = path.join(f.dir, "left");
   fs.mkdirSync(left);
-  const config = outsideConfig(f, FROM);
+  const config = outsideConfig(f, body);
   const { session } = readConfig(f.tree, config).mutate;
   assert.equal(spawnSync("bash", ["-c", session.open], { cwd: f.tree, env: { ...process.env, INFERNO_TREE: f.tree, INFERNO_SESSION: left } }).status, 0);
   const head = git(f.tree, "rev-parse", "HEAD");
@@ -354,7 +354,7 @@ async function behind(t, f, { moved = () => {}, act = "", more = [] } = {}) {
   writeFile(path.join(recordsOf(f.tree), `record-${process.pid}.json`), JSON.stringify({ ...owner(), dir: left, head, commands, close: session.close }));
   moved();
   const file = path.join(f.dir, "one.json");
-  writeFile(file, JSON.stringify([...more, ...THREE.slice(0, 1)]));
+  writeFile(file, JSON.stringify([...more, own]));
   const result = await batch({ tree: f.tree, batch: file, config });
   assert.deepEqual(fs.readdirSync(recordsOf(f.tree)), [], "the session waits for nobody any more");
   return { left, head, result };
@@ -396,6 +396,28 @@ test("a session taken over serves its entries before the batch runs one in place
   assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["classic", true], ["session", true]]);
   assert.deepEqual(calls(f, null, null).map((call) => call.call).filter((call) => call !== "send"), ["open", "run", "run", "close", "here", "here"]);
   assertWhole(f);
+});
+
+test("a session goes to nobody while an entry in place goes through the wrapper, which may wait for the machine that session holds", async (t) => {
+  const named = "  wrapped: '^node remote\\.cjs direct bash '\n";
+  const exits = through(4, `${named}  checks:\n    - match: '^grep '\n      exit: true\n`).replace("bash -c '", "bash -c (?!.grep )'");
+  const own = { ...THREE[0], test: checks("alpha = 1") };
+  const second = { criterion: "AC2", file: "src/m.txt", line: 2, find: "2", replace: "8" };
+  for (const [here, ran, goes, body = through(4, named)] of [
+    [{ ...second, test: `node remote.cjs direct bash -c ${JSON.stringify("node check.cjs 'beta = 2'")}` }, ["open", "run", "run", "close", "direct", "direct"], 0],
+    [{ ...second, test: "grep -q 'beta = 2' src/m.txt", check: true }, ["open", "run", "run"], 1],
+    [{ ...second, test: "grep -q 'beta = 2' src/m.txt", check: true }, ["open", "run", "run", "close", "direct", "direct"], 0, exits],
+  ]) {
+    const f = sessionTree(t);
+    const handed = [];
+    t.mock.method(turn, "handOn", (...args) => handed.push(args) > 0);
+    const { result } = await behind(t, f, { more: [here], own, body });
+    assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["classic", true], ["session", true]], result.out.join("\n"));
+    assert.deepEqual(calls(f, null, null).map((call) => call.call).filter((call) => call !== "send"), ran);
+    assert.equal(handed.length, goes);
+    t.mock.restoreAll();
+    assertWhole(f);
+  }
 });
 
 for (const [why, act, rel] of [
