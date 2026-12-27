@@ -13,6 +13,7 @@ const CHECKED = CONFIG.replace(
   '  finalize_scopes:\n    "echo scoped": ["docs/**"]',
   '  integrate:\n    - echo scoped\n  finalize_scopes:\n    "echo scoped": ["src/**"]',
 );
+const LAND = ["--item", "a-one"];
 const shown = (result) => result.out + result.err;
 const sha = (tree, ref = "HEAD") => git(tree, ["rev-parse", ref]).trim();
 const short = (tree, ref) => git(tree, ["rev-parse", "--short", ref]).trim();
@@ -149,6 +150,8 @@ test("the branch of an intent ahead is a base, before and after its fold, in the
   assert.equal(started.code, 0, shown(started));
   const waited = integrate(fixture, tree, "--wait", "--minutes", "2");
   assert.equal(waited.code, 0, shown(waited));
+  git(ahead, ["push", "-q", "origin", "ahead"]);
+  read(fixture, tree, ["--base", "origin/ahead"]);
 
   const cut = branchTree(fixture, "follower", "ahead");
   commit(cut, "src/b.ts", "export const b = 5;\n");
@@ -164,6 +167,25 @@ test("the branch of an intent ahead is a base, before and after its fold, in the
   commit(rebased, "src/b.ts", "export const b = 7;\n");
   git(rebased, ["rebase", "-q", "ahead"]);
   read(fixture, rebased, ["--base", "ahead"]);
+  const empty = branchTree(fixture, "empty");
+  git(empty, ["rebase", "-q", "--force-rebase", "ahead"]);
+  commit(empty, "src/b.ts", "export const b = 8;\n");
+  read(fixture, empty, ["--base", "ahead"]);
+});
+
+test("a commit ahead that names an item of its own intent is no work of this one, though both intents call an item alike", () => {
+  const { fixture, tree } = working({ state: STATE.replace("id: b-one", "id: a-one") });
+  commit(branchTree(fixture, "ahead"), "docs/ahead.md", "ahead\n", "beta's own\n\nItem: a-one");
+  read(fixture, tree, ["--base", "ahead"]);
+});
+
+test("on the base branch itself either flag names the landing of a direct build as it did", () => {
+  const fixture = repo({ config: CHECKED });
+  commit(fixture.root, "src/a.ts", "export const a = 4;\n");
+  reviewed(run, fixture, fixture.root, ["a-one"]);
+  assert.equal(integrate(fixture, fixture.root, "--base", "HEAD").code, 0);
+  read(fixture, fixture.root, ["--base", sha(fixture.root, "origin/main")]);
+  assert.match(read(fixture, fixture.root, [...LAND, "--since", "origin/main"]), /^completed a-one at /m);
 });
 
 test("the job of a detach that took the branch ahead by a fast-forward reads what its call read, where no reflog is kept", () => {
@@ -234,7 +256,6 @@ function built() {
   reviewed(run, fixture, tree, ["a-one"]);
   return { fixture, tree, start, late };
 }
-const LAND = ["--item", "a-one"];
 
 test("a landing from after the first dispatch of its item is refused, and names the commit to start from", () => {
   const { fixture, tree, start, late } = built();
@@ -306,12 +327,17 @@ test("the branch ahead a landing folds, or folded before, is a start that hides 
 });
 
 test("a host that names no base branch has no commit to start from but the ones its branch was cut from", () => {
-  const { fixture, tree, work } = working();
+  // What main holds of the intent already landed, and its commits name the items they built.
+  const { fixture, tree, work } = working({}, ({ root }) => {
+    commit(root, "docs/b.md", "landed before\n", "a part of a-one\n\nItem: a-one");
+    git(root, ["push", "-q", "origin", "main"]);
+  });
   for (const file of ["config.yaml", "state.yaml"]) {
     const held = fs.readFileSync(path.join(tree, ".specs-inferno", file), "utf8");
     commit(tree, `.specs-inferno/${file}`, held.replace(/ *base_branch: main\n/, ""));
   }
   refused(fixture, tree, ["--base", work], /No config names a base branch here: set delivery\.base_branch/);
+  refused(fixture, tree, ["--base", "HEAD"], /Read against it this branch changed nothing/);
   read(fixture, tree, ["--base", "main"]);
   reviewed(run, fixture, tree, ["a-one"]);
   refused(fixture, tree, [...LAND, "--since", work], /may hold work on a-one/);
@@ -327,7 +353,7 @@ test("a branch whose tip on origin took this one's work meanwhile is refused bef
   git(other, ["merge", "-q", "--no-edit", branch]);
   git(other, ["push", "-q", "origin", "next"]);
   git(other, ["checkout", "-q", "--detach"]);
-  git(fixture.root, ["branch", "-qD", "next"]);
+  git(fixture.root, ["branch", "-qf", "next", known]);
   git(fixture.root, ["update-ref", "refs/remotes/origin/next", known]);
   refused(fixture, tree, ["--base", "next"], holding(tree, work));
 });

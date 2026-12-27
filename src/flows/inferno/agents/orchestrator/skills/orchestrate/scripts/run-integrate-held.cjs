@@ -32,9 +32,9 @@ const { landingRuns } = require('./run-integrate-start.cjs');
 const { baseRefs } = require('./run-intent-fold.cjs');
 const { foldAhead } = require('./run-prove-fold.cjs');
 const { readItemProof } = require('./run-item-proof-head.cjs');
-const { apart, homeOf } = require('./run-state-dir.cjs');
+const { homeOf } = require('./run-state-dir.cjs');
 const { proving } = require('./run-real-app-prove.cjs');
-const { entriesOf, namePaths, readBy, readCommit, readTree, readsBase } = require('./run-tree-read.cjs');
+const { entriesOf, namePaths, readBy, readCommit, readsBase } = require('./run-tree-read.cjs');
 const { entriesOf: builtOn, shippedIn } = require('./state-holds.cjs');
 const { isClosed, locateIntents } = require('./state-ledger.cjs');
 
@@ -57,7 +57,7 @@ function greensIn(tree, config, selected, commands, reading) {
   return new Map(found.filter(([, record]) => record));
 }
 
-/** The tree the fold of `tips` leaves, as `readTree` reads one, or null where the merges do not say: each path as `merged` holds it, and the merge base from there. */
+/** The tree the fold of `tips` leaves, as `readCommit` reads one: each path as `merged` holds it, and the merge base from there. */
 function readFolded(tree, config, merged, tips) {
   const bound = baseScoped(config).length > 0 ? readsBase(tree, config) : null;
   if (bound && !bound.rerun) bound.base = told(tree, 'merge-base', resolveBase(config, null, homeOf(tree)), 'HEAD', ...tips);
@@ -176,12 +176,11 @@ function heldBase(tree, config, options, { ids, base: read, named }) {
   if (commands.length === 0) return folds;
   const { runs } = landingRuns(tree, config, read, named);
   const owed = commands.filter(runs);
-  const greens = greensIn(tree, config, options.config, owed, apart(tree) ? readCommit(tree, 'HEAD', config) : readTree(tree, config));
+  const greens = greensIn(tree, config, options.config, owed, readCommit(tree, 'HEAD', config));
   if (greens.size === 0) return folds;
   fetchBase(tree, read);
   const tips = baseRefs(tree, read).filter((ref) => told(tree, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`) !== null &&
     told(tree, 'merge-base', '--is-ancestor', ref, 'HEAD') === null);
-  if (tips.length === 0) return folds;
   const merges = tips.map((tip) => autoMerge(tree, 'HEAD', tip));
   const voided = new Map([...greens].filter(([command]) => merges.some((merge) => !merge ||
     !greensIn(tree, config, options.config, [command], readFolded(tree, config, merge.merged, tips)).has(command))));

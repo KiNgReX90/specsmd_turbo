@@ -327,7 +327,7 @@ function checkAndLand(tree, options, initial, lands) {
     `refusing to integrate over uncommitted files a check this landing runs reads${at.apart ? `, in ${at.dir}, where it runs them` : ''}`,
     at.apart ? 'No builder writes there: see what does, as a hook of git or an install, and keep it from writing there, then run integrate again.'
       : 'Commit or discard them, or wait until the work that writes them is committed, then run integrate again.');
-  if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0, ...held }, out: [...kept.out, ...folded, ...at.out], carried: { from: before, ...(named ? { since: named } : {}), ...(kept.ahead > 0 ? { held: String(kept.ahead) } : {}) } };
+  if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0 }, out: [...kept.out, ...folded, ...at.out], carried: { from: before, ...(named ? { since: named } : {}), ...(kept.ahead > 0 ? { held: String(kept.ahead) } : {}) } };
   const reading = readTree(at.dir, config);
   const started = proofs.scopeHash(at.dir, read, { reading });
 

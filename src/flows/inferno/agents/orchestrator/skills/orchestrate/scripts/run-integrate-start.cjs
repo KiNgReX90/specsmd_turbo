@@ -144,7 +144,7 @@ function baseOf(tree, config, options, ids, head) {
   if (branchNamed(tree, named) !== null || commitAt(tree, named) === null) fetchBase(tree, named);
   const branch = branchNamed(tree, named);
   const current = lib.currentBranch(tree);
-  if (branch === own || (branch === null && commitAt(tree, named) === null)) return named;
+  if ((branch === own && !unnamed(tree, own)) || (branch === null && commitAt(tree, named) === null)) return named;
   if (branch === null ? !heldByBase(tree, own, named) : branch === current) {
     throw refuse(`--base ${named} is no commit of ${own}. Read against it this branch changed nothing, so its scoped checks would not run. ` +
       `Name ${own}, another branch, or a commit ${own} holds${branch === null ? unknown(tree, own) : ''}`);
@@ -158,12 +158,11 @@ function baseOf(tree, config, options, ids, head) {
   return named;
 }
 
-/** Where every dispatch of the item `id` on record started, or null where the records do not reach back to its first. */
+/** Where every dispatch of the item `id` on record started, those of a chain it joined with them, or null where the records do not reach back to the first. */
 function startsOf(tree, id) {
   try {
     const records = dispatch.currentRecords(tree).filter((record) => dispatch.itemsOf(record).includes(id));
-    const heads = records.flatMap((record) => dispatch.lineage(tree, record)).filter((record) => dispatch.itemsOf(record).includes(id))
-      .map((record) => record.beforeSnapshot.head_sha);
+    const heads = records.flatMap((record) => dispatch.lineage(tree, record)).map((record) => record.beforeSnapshot.head_sha);
     return heads.length > 0 ? heads : null;
   } catch (error) {
     if (error instanceof RunError) return null;
@@ -183,13 +182,13 @@ function touches(tree, id, refs, commit, ids, options) {
 /**
  * The commit `--since` names, or null without it. A call that lands items on an intent's branch is refused where the
  * start hides work of the branch, unless it lies before the first dispatch of each item it lands: what those built is then read.
- * An item without a dispatch on record is held to the paths it owns: the start hides no change to one.
+ * An item without a dispatch on record is held to the paths it owns: the start hides no change to one. The base holds every
+ * commit a direct build on it can start from.
  */
 function sinceOf(tree, config, base, ids, options) {
   if (!options.since) return null;
   const since = sinceCommit(tree, options.since);
   const own = resolveBase(config, options.intent, tree);
-  if (ids.length === 0 || (lib.currentBranch(tree) === own && !unnamed(tree, own))) return since;
   const refs = [...new Set([...(base === own ? [] : refsOf(tree, base)), ...baseRefsOf(tree, own)])];
   if (refs.some((ref) => holds(tree, ref, since))) return since;
   const inPast = new Set(commitsPast(tree, [since], refs).map(({ commit }) => commit));

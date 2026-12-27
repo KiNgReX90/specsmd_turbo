@@ -5,6 +5,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync, spawnSync } = require("node:child_process");
 const test = require("node:test");
 const { CONFIG, STATE, git, item, lines, opened, repo, run, write } = require("./run-fixture.cjs");
 const { intentReviewed, reviewed } = require("./review-fixture.cjs");
@@ -55,6 +56,13 @@ function lands(fixture, rel = "src/c.ts", body = "export const c = 1;\n") {
   const landed = commit(fixture.root, rel, body, `landed ${rel}`);
   git(fixture.root, ["push", "-q", "origin", "main"]);
   return landed;
+}
+/** The environment with a git first on the PATH that runs `line` before it does what it is asked. */
+function gitThat(fixture, line) {
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  write(fixture.dir, "bin/git", `#!/bin/sh\n${line}\nexec '${real}' "$@"\n`);
+  fs.chmodSync(path.join(fixture.dir, "bin/git"), 0o755);
+  return { PATH: `${path.join(fixture.dir, "bin")}:${process.env.PATH}` };
 }
 const integrate = (fixture, tree, ...args) => run(fixture, ["integrate", "--tree", tree, ...args]);
 
@@ -122,7 +130,7 @@ test("a check green on the held base and red on the folded tree stops at the gat
   const moved = lands(fixture, "src/c.ts", "export const c = 'claimed';\n");
   kept(fixture, tree, moved);
   const close = (command) => {
-    const done = require("node:child_process").spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), command, "--intent", "alpha",
+    const done = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), command, "--intent", "alpha",
       "--file", path.join(tree, ".specs-inferno/state.yaml")], { cwd: tree, encoding: "utf8" });
     assert.equal(done.status, 0, done.stderr);
   };
@@ -187,7 +195,14 @@ test("a landing without a green, and a fold that voids none, go on without a wor
   const { tree } = opened(cold);
   commit(tree, "src/a.ts", "export const a = 4;\n");
   reviewed(run, cold, tree, ["a-one"]);
-  assert.doesNotMatch(folds(cold, tree, lands(cold)), /main moved/);
+  const moved = lands(cold);
+  const calls = path.join(cold.dir, "calls");
+  const landed = run(cold, ["integrate", "--tree", tree, ...LAND], { env: gitThat(cold, `echo "$1" >> '${calls}'`) });
+  assert.equal(landed.code, 0, shown(landed));
+  assert.match(landed.out, /^folded main into /m);
+  assert.doesNotMatch(landed.out, /main moved/);
+  assert.equal(holds(tree, moved), true);
+  assert.equal(lines(fs.readFileSync(calls, "utf8")).filter((name) => name === "fetch").length, 1, "the fold's own fetch, and no other");
 
   // Only the command over the whole tree reads docs/, and it is none here.
   const scoped = ahead({ change: (config, { whole }) => config.replaceAll(`    - ${JSON.stringify(whole)}\n`, "") });
@@ -215,6 +230,24 @@ test("a landing from a commit, on a base of another name or on a detached tree f
   const other = integrate(named.fixture, named.tree, ...LAND, "--base", "origin/main");
   assert.equal(other.code, 0, shown(other));
   assert.equal(holds(named.tree, moved), true);
+
+  const detached = ahead();
+  git(detached.tree, ["checkout", "-q", "--detach"]);
+  folds(detached.fixture, detached.tree, lands(detached.fixture), VOIDS("1 commit"));
+});
+
+test("a direct build on the base itself, which no gate follows, folds what origin holds", () => {
+  const fixture = host();
+  const { root } = fixture;
+  commit(root, "src/a.ts", "export const a = 4;\n");
+  assert.equal(integrate(fixture, root).code, 0);
+  reviewed(run, fixture, root, ["a-one"]);
+  const other = path.join(fixture.dir, "other");
+  git(fixture.dir, ["clone", "-q", "-b", "main", fixture.remote, other]);
+  for (const [key, value] of [["user.email", "test@example.com"], ["user.name", "Test"]]) git(other, ["config", key, value]);
+  const moved = commit(other, "src/c.ts", "export const c = 1;\n");
+  git(other, ["push", "-q", "origin", "main"]);
+  folds(fixture, root, moved, VOIDS("1 commit"));
 });
 
 test("a fold that conflicts stops the landing at its item", () => {
@@ -229,7 +262,10 @@ test("a fold that conflicts stops the landing at its item", () => {
 test("a config the base changed, or one edited here, is no config to judge the gate by", () => {
   const theirs = ahead();
   const text = fs.readFileSync(path.join(theirs.fixture.root, ".specs-inferno/config.yaml"), "utf8");
-  folds(theirs.fixture, theirs.tree, lands(theirs.fixture, ".specs-inferno/config.yaml", text.replace("  integrate:\n", "  integrate:\n    - echo new here\n")), null);
+  lands(theirs.fixture);
+  const out = folds(theirs.fixture, theirs.tree, lands(theirs.fixture, ".specs-inferno/config.yaml", text.replace("  integrate:\n", "  integrate:\n    - echo new here\n")),
+    /since the config is another one there or has edits here/);
+  assert.match(out, /^PASS \d+s echo new here$/m, "the check no gate would run ran at the item");
 
   const own = ahead();
   write(own.tree, ".specs-inferno/config.yaml", `${text.replaceAll(theirs.fixture.dir, own.fixture.dir)}# an edit\n`);
@@ -273,6 +309,10 @@ test("a base that brings the piece an open item waits for is folded in, so the f
   lands(fixture, "src/g.ts", "export const g = 1;\n");
   folds(fixture, tree, lands(fixture, ".specs-inferno/state.yaml", state.replace(/(id: gamma[\s\S]*?status: )in_progress/, "$1completed")),
     /since a-two waits for the piece of gamma the base now holds/);
+
+  // One that shipped before the branch was cut holds nobody back.
+  const shipped = ahead({ items, state: STATE.replace(/(id: gamma[\s\S]*?status: )in_progress/, "$1completed") });
+  kept(shipped.fixture, shipped.tree, lands(shipped.fixture));
 });
 
 test("a fold that leaves more test doubles than its base holds is told at the item, since no gate counts them", () => {
@@ -352,10 +392,7 @@ test("a detached landing keeps the base in its job too, whatever lands meanwhile
 test("a git that does not tell what a fold leaves folds, and says which greens that may take", () => {
   const { fixture, tree } = ahead();
   const moved = lands(fixture);
-  const real = require("node:child_process").execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-  write(fixture.dir, "bin/git", `#!/bin/sh\n[ "$1" = merge-tree ] && exit 129\nexec '${real}' "$@"\n`);
-  fs.chmodSync(path.join(fixture.dir, "bin/git"), 0o755);
-  const result = run(fixture, ["integrate", "--tree", tree, ...LAND], { env: { PATH: `${path.join(fixture.dir, "bin")}:${process.env.PATH}` } });
+  const result = run(fixture, ["integrate", "--tree", tree, ...LAND], { env: gitThat(fixture, '[ "$1" = merge-tree ] && exit 129') });
   assert.equal(result.code, 0, shown(result));
   assert.match(result.out, /the fold may void the green of .*since this git does not tell what a fold leaves/);
   assert.equal(holds(tree, moved), true);
