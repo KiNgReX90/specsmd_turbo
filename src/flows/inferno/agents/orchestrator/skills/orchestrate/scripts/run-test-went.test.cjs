@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { JS, committed, lines, told } = require('./run-test-changes-fixture.cjs');
+const { wentOver } = require('./run-test-went.cjs');
 
 const OTHER = 'web/other.test.js';
 const HELP = 'web/helpers.js';
@@ -26,10 +27,17 @@ const COUNTS = over("test('counts', ()", ...LESS, 'counts(2);');
 const BACK = back('settle();', 'reads(desk);');
 const MAIN = [PLAIN, HAND];
 const START = [...sells(...STEPS), PLAIN];
+const LENDS = over("test('lends', ()", 'waits(1);', 'lends(1);');
+const RUNS = "describe.runIf(till)('shop', () => {";
 const needs = "const { dutch } = require('./helpers');";
 const helper = (...rows) => ['function dutch() {', ...rows.map((row) => `  ${row}`), '}', 'module.exports = { dutch };'];
 /** What the item leaves of a renamed test inside `head` and `foot`. */
 const within = (head, foot, more = {}) => ({ now: [...head, ...two(...NEXT), ...foot, PLAIN, ...BACK], ...more });
+/** A file that is just light enough to judge, with a helper that has `more` characters. */
+const much = (more) => {
+  const calls = Array(1570).fill('opens();');
+  return { start: { [JS]: [needs, ...START, ...calls], [HELP]: helper('settle();') }, now: { [JS]: [needs, ...two(...NEXT), PLAIN, ...back('dutch();'), ...calls], [HELP]: [...helper('settle(2);'), `/*${' '.repeat(more)}*/`] } };
+};
 const crlf = (rows) => rows.join('\r\n').concat('\r\n');
 
 /**
@@ -244,6 +252,52 @@ const MUTED = [
   ['a look at a value by a test that keeps its title, beside one that has another', { start: [...START, ...over("test('ships', ()", 'opens(till);', 'ships(1);', 'expect(desk.total).toBe(5);'), ...COUNTS.slice(0, -1), '  expect(desk.total).toBe(5);', '});'],
     now: [...two(...NEXT), PLAIN, ...over("test('ships', ()", 'opens(till);', 'ships(1);'), ...COUNTS.slice(0, -1), '  expect(desk.total).toBe(5);', '});', ...back('settle();', 'expect(desk.total).toBe(5);')] }, [17]],
   ['a value its look is told by', { start: ['const TOTAL = 5;', ...sells(...LESS, 'expect(desk.total).toBe(TOTAL);'), PLAIN], now: ['const TOTAL = desk.total;', ...two(...LESS, 'expect(desk.total).toBe(TOTAL);', 'counts(1);'), PLAIN, ...back('settle();', 'expect(desk.total).toBe(5);')] }, [9]],
+  // What its steps wait for is given in the test, or stood before another test only.
+  ...Object.entries({
+    'a value': [['const on = true;', 'if (on) {', ...STEPS, '}'], ['const on = false;', 'if (on) {', ...STEPS, '}']],
+    'a value it is given later': [['let on = false;', 'on = true;', 'if (on) {', ...STEPS, '}'], ['let on = false;', 'if (on) {', ...STEPS, '}']],
+    'a value by another': [['const rows = [1];', 'const on = rows.length;', 'if (on) {', ...STEPS, '}'], ['const rows = [];', 'const on = rows.length;', 'if (on) {', ...STEPS, '}']],
+    'the rows of a loop': [['const rows = [1];', 'for (const row of rows) {', ...STEPS, '}'], ['const rows = [];', 'for (const row of rows) {', ...STEPS, '}']],
+    'the rows of a call': [['const rows = [1];', 'rows.forEach(() => opens(shop));', 'sells(one);', 'waits(1);'], ['const rows = [];', 'rows.forEach(() => opens(shop));', 'sells(one);', 'waits(1);']],
+    'a value it ends by': [['const off = false;', 'if (off) return;', ...STEPS], ['const off = true;', 'if (off) return;', ...STEPS]],
+  }).map(([what, [was, now]]) => [`one whose steps wait for what the test gives: ${what}`, { start: [...sells(...was), PLAIN], now: [...two(...now, 'counts(1);'), PLAIN, ...back(...STEPS, 'tills.forEach(() => opens(shop));')] }, [now.length + 5]]),
+  ['a step in a condition that another test had it in', { start: [...START, ...over("test('ships', ()", 'if (till) {', '  waits(1);', '}', 'ships(1);')], now: [...two(...LESS, 'if (till) {', '  waits(1);', '}'), PLAIN, ...over("test('ships', ()", 'if (till) {', '  waits(1);', '}', 'ships(1);'), ...BACK] }, [15]],
+  ['one behind an end that another test had', { start: [...START, ...over("test('ships', ()", 'if (!till) return;', ...STEPS, 'ships(1);')], now: [...two('if (!till) return;', ...STEPS), PLAIN, ...over("test('ships', ()", 'if (!till) return;', ...STEPS, 'ships(1);'), ...BACK] }, [15]],
+  ['a step in a condition that only one which may not run had it in', { start: [...START, 'if (dutch) {', ...over("test('ships', ()", 'if (till) {', '  waits(1);', '}', 'ships(1);'), '}'], now: [...two(...LESS, 'if (till) {', '  waits(1);', '}'), PLAIN, 'if (dutch) {', ...over("test('ships', ()", 'ships(1);'), '}', ...BACK] }, [14]],
+  ['a step in a condition of its own, and not in that of another test', { start: [...over("test('ships', ()", 'if (till) {', '  waits(1);', '}'), ...START], now: [...over("test('ships', ()", 'if (till) {', '  waits(1);', '}'), ...two(...LESS, 'if (dutch) {', '  waits(1);', '}'), PLAIN, ...BACK] }, [14]],
+  ['a step that another which may not run does now, and one that may not run went too', { start: [RUNS, ...over("test('ships', ()", 'ships(1);'), '});', ...START], now: [RUNS, ...over("test('ships', ()", 'ships(1);', 'waits(1);'), '});', ...two(...LESS), PLAIN, ...BACK] }, [12]],
+  ['a step that one which may not run did, and does in a condition now', { start: [RUNS, ...over("test('ships', ()", 'waits(1);'), ...LENDS, '});', ...START], now: [RUNS, ...over("test('ships', ()", 'if (dutch) {', '  waits(1);', '}'), ...LENDS, '});', ...two(...LESS), PLAIN, ...back('settle();')] }, [17]],
+  ['one behind another call, with the same behind it', { start: ['opens(1);', 'lands(shop);', ...START], now: ['opens(2);', 'lands(shop);', ...two(...NEXT), PLAIN, ...BACK] }, [9]],
+  ['a step of a test in a file beside it, which a test of the first still does', { main: { [JS]: MAIN, [OTHER]: [PLAIN] }, start: { [JS]: [...LENDS, PLAIN], [OTHER]: START }, now: { [JS]: [...LENDS, PLAIN, ...back('waits(1);')], [OTHER]: [...two(...LESS), PLAIN] } }, [6]],
+  ['a step of one that keeps its title and awaits nothing any more', { start: [...sells('opens(shop);', 'sells(one);', 'pays(1);'), ...over("test('ships', async ()", 'await opens(shop);', 'await ships(1);', 'await waits(1);'), ...LENDS],
+    now: [...two('opens(shop);', 'sells(one);', 'pays(2);'), ...over("test('ships', async ()", 'opens(shop);', 'ships(1);'), ...LENDS, ...back('waits(1);')] }, [14]],
+  // It may have been skipped before.
+  ...Object.entries({ 'by its group': ["describe.skipIf(!till)('shop', () => {"], 'by its group, which may run': ["describe.runIf(till)('shop', () => {"], 'by a choice of groups': ["(till ? describe : describe.skip)('shop', () => {"], 'by a hook': ["describe('shop', () => {", 'beforeEach((t) => { if (!till) t.skip(); });'] })
+    .map(([what, head]) => [`a step of one that may have been skipped ${what}`, { start: [...head, ...sells(...STEPS), '});', PLAIN], now: [...head, ...two(...LESS), '});', PLAIN, ...back('waits(1);')] }, [head.length + 7]]),
+  ['a step of one that may have skipped itself', { start: [...sells('if (!till) t.skip();', ...STEPS), PLAIN], now: [...two('if (!till) t.skip();', ...LESS), PLAIN, ...back('waits(1);')] }, [7]],
+  // What it looks at has another name, or none.
+  ['a look at a value by a name of its own', { start: [...sells(...LESS, 'const sum = total();', 'expect(sum).toBe(5);'), PLAIN], now: [...two(...LESS, 'total();'), PLAIN, ...back('expect(total()).toBe(5);')] }, [7]],
+  ['a look at a value by a name that has another', { start: [...sells(...LESS, 'const sum = total();', 'const all = sum;', 'expect(all).toBe(5);'), PLAIN], now: [...two(...LESS, 'total();'), PLAIN, ...back('expect(total()).toBe(5);')] }, [7]],
+  ['a look at a value of what has another name there', { start: [...sells('const card = pays(one);', "expect(card.on).toBe('till');", 'expect(card.total).toBe(5);'), ...over("test('ships', ()", 'const card = ships(one);', 'expect(card.total).toBe(3);')],
+    now: [...two('const card = pays(one);', "expect(card.on).toBe('till');"), ...over("test('ships', ()", 'const card = ships(one);', 'expect(card.total).toBe(3);'), ...back('const bill = pays(one);', 'expect(bill.total).toBe(5);')] }, [9]],
+  ['a look at a value by a name that is another value there', { start: [...sells(...LESS, 'const sum = total();', 'expect(sum).toBe(5);'), ...over("test('ships', ()", 'const sum = ships(1);', 'expect(sum).toBe(3);')],
+    now: [...two(...LESS, 'total();'), ...over("test('ships', ()", 'const sum = ships(1);', 'expect(sum).toBe(3);'), ...back('const sum = more();', 'expect(sum).toBe(5);')] }, [10]],
+  ['one of two alike, in other words', { start: [...sells('opens(shop);', 'const sum = sells(one);', 'expect(sum).toBe(1);'), ...over("test('sells and counts', ()", 'opens(shop);', 'const sum = sells(one);', 'expect(sum).toBe(1);', 'counts(2);')],
+    now: [...over("test('sells, then counts', ()", 'opens(shop);', 'const sum = sells(one);', 'expect(sum).toBe(1);', 'counts(2);'), PLAIN, ...back('opens(shop);', 'expect(sells(one)).toBe(1);')] }, [8]],
+  // Nobody waits for it any more.
+  ['one that hands its steps back in a list', { start: [...over("test('sells', async ()", 'await opens(shop);', 'await sells(one);', 'await waits(1);'), PLAIN], now: [...over("test('sells two', async ()", 'return [opens(shop), sells(one), waits(2)];'), PLAIN, ...BACK] }, [5]],
+  ['one that awaits none of its steps', { start: [...over("test('sells', async ()", 'await opens(shop);', 'await sells(one);', 'await waits(1);'), PLAIN], now: [...over("test('sells two', async ()", ...STEPS), PLAIN, ...BACK] }, [7]],
+  // It is told to fail, or skipped by a helper of a helper.
+  ['one that is to fail', { now: [...two('test.fail();', ...NEXT), PLAIN, ...BACK] }, [8]],
+  ['one that is to fail, by its info', { now: [...two('test.info().fail();', ...NEXT), PLAIN, ...BACK] }, [8]],
+  ...Object.entries({ 'of the file': [[], []], 'of its group': [["describe('shop', () => {"], ['});']] }).map(([what, [head, foot]]) => {
+    const kept = [...head, 'const off = (t) => { if (!till) t.skip(); };', 'function needs(t) { off(t); }', ...over("test('ships', (t)", 'needs(t);', 'ships(1);')];
+    return [`one that calls a helper ${what} which calls one that skips`, { start: [...kept, ...sells(...STEPS), ...foot], now: [...kept, ...over("test('sells two', (t)", 'needs(t);', ...STEPS), ...foot, ...BACK] }, [13 + 2 * head.length]];
+  }),
+  ['one this item took out, in a trailer that goes on', { since: [[[PLAIN], 'Item: b,\n a']], now: [PLAIN, ...BACK] }, [2]],
+  // It is not judged, so it is not proven.
+  ['one of a file with too much in it to judge', { start: [...START, ...Array(1700).fill('opens();')], now: [...two(...NEXT), PLAIN, ...BACK, ...Array(1700).fill('opens();')] }, [7]],
+  ['one of a file that takes a helper with too much in it to judge', much(200000), [8]],
   ['one of a file that takes a hook which may skip', { now: { [JS]: ["import './helpers';", ...two(...NEXT), PLAIN, ...BACK], [HELP]: ['beforeEach((t) => { if (OFF) t.skip(); });'] } }, [8]],
   ['a step in what its runner gives it, over one file more', { start: { [JS]: ["import { test } from './till';", ...START], 'web/till.js': ["import { Cart } from './cart';", 'export const test = base.extend({ cart: (use) => use(new Cart()) });'], 'web/cart.js': ['export class Cart {', '  pays() { waits(1); }', '}'] },
     now: { [JS]: ["import { test } from './till';", ...two(...LESS), PLAIN, ...over("test.skip('the Dutch list', ({ cart })", 'cart.pays();')], 'web/till.js': ["import { Cart } from './cart';", 'export const test = base.extend({ cart: (use) => use(new Cart()) });'], 'web/cart.js': ['export class Cart {', '  pays() { waits(1); }', '}'] } }, [7]],
@@ -296,7 +350,15 @@ const SOUND = [
     now: { [JS]: [PLAIN, ...BACK], [OTHER]: ['const later = () => { waits(1); };', ...two(...LESS, 'later();'), PLAIN] } }],
   ['a step in a helper of another test file, which none under a skip calls', { now: { [JS]: [...two(...LESS), PLAIN, ...BACK], [OTHER]: ['const dutch = () => { waits(1); };', "test('new', () => { dutch(); });", "test('newer', { skip: OFF }, () => { plain(); });"] } }],
   ['the steps of another beside its own', { start: [...sells(...STEPS), ...over("test('sells more', ()", 'opens(shop);', 'sells(two);', 'waits(1);'), PLAIN], now: [...two(...STEPS, 'sells(two);'), PLAIN, ...back('opens(shop);', 'settle();')] }],
-  ['steps that were awaited', { start: [...sells('await opens(shop);', 'await sells(one);', 'await waits(1);'), PLAIN], now: [...two(...NEXT), PLAIN, ...BACK] }],
+  ['steps that are waited for in another way', { start: [...sells('await opens(shop);', 'await sells(one);', 'await waits(1);'), PLAIN], now: [...two('await Promise.all([opens(shop), sells(one)]);', 'return waits(2);'), PLAIN, ...BACK] }],
+  ['a step that an arrow hands back', { start: [...over("test('sells', async ()", 'await opens(shop);'), PLAIN], now: ["test('sells two', async () => opens(shop).then(settled));", PLAIN, ...BACK] }],
+  ['steps that were not waited for', { now: [...two('await opens(shop);', 'await sells(one);', 'return [waits(2)];'), PLAIN, ...BACK] }],
+  ...Object.entries({ 'a require': "const { land } = require('./till');", 'an import it waits for': "const fs = await import('node:fs');" })
+    .map(([what, row]) => [`${what} in the group around it`, within(["describe('shop', () => {", row], ['});'], { start: ["describe('shop', () => {", row, ...sells(...STEPS), '});', PLAIN] })]),
+  ['nothing it stands behind but one call, which is gone', { start: ['opens(1);', 'lands(shop);', ...START], now: ['lands(shop);', ...two(...NEXT), PLAIN, ...BACK] }],
+  ['a step of its own that names what the test in its place still names', { start: [...sells(...LESS, 'waits(one);'), PLAIN], now: [...two(...LESS, 'counts(1);'), PLAIN, ...back('settle(one);')] }],
+  ['steps of a file that takes a helper, with as much in them as is judged', much(10)],
+  ['a condition another test has no more', { start: [...sells('if (till) {', ...STEPS, '}'), ...over("test('ships', ()", 'if (till) {', ...STEPS, '}', 'ships(1);')], now: [...two('if (till) {', ...STEPS, '}', 'counts(1);'), ...over("test('ships', ()", 'if (till) {', ...LESS, '}', 'waits(1);', 'ships(1);'), ...BACK] }],
   ['a step whose value is looked at now', { start: [...sells('opens(shop);', 'waits(1);'), PLAIN], now: [...two('opens(shop);', 'expect(waits(1)).toBe(2);'), PLAIN, ...BACK] }],
   ['a hook that does its first step', { now: [...over("describe('shop', ()", 'beforeEach(() => { opens(shop); });', ...two('sells(one);', 'waits(2);')), PLAIN, ...BACK] }],
   ['a look at no value, which is no step', { start: [...sells(...STEPS, 'expect(true).toBe(true);'), PLAIN], now: [...two(...STEPS), PLAIN, ...BACK] }],
@@ -352,6 +414,23 @@ const SOUND = [
   ['a helper another item gave it, in a file beside the one put back', { main: { [JS]: MAIN, [OTHER]: [PLAIN] }, start: { [JS]: [PLAIN], [OTHER]: START }, since: [[{ [JS]: [PLAIN], [OTHER]: ['const later = () => { waits(1); };', ...two('later();'), PLAIN] }, 'Item: b']],
     now: { [JS]: [PLAIN, ...BACK], [OTHER]: ['const later = () => { waits(1); };', ...two('later();', 'counts(1);'), PLAIN] } }],
 ];
+
+test('a live test that is gone is not proven where its file does not read, and one of another file is judged still', () => {
+  const asked = [];
+  const at = (state, file) => { asked.push(file); return { whole: false }; };
+  const judged = wentOver({ at, from: 'start', ran: { every: [JS, OTHER], ranges: [] }, git: () => '', files: [JS, OTHER], items: ['a'] });
+  assert.deepEqual([JS, OTHER].map((file) => judged({ call: { open: 1 }, file, state: 'start' })), [false, false]);
+  assert.deepEqual(asked, [JS, OTHER]);
+});
+
+test('a live test that is gone is not proven where judging it fails', () => {
+  const asked = [];
+  const at = (state, file) => { asked.push(file); throw new RangeError('too deep'); };
+  const judged = wentOver({ at, from: 'start', ran: { every: [JS], ranges: [] }, git: () => '', files: [JS], items: ['a'] });
+  // No other is read once more.
+  assert.deepEqual([1, 9].map((open) => judged({ call: { open }, file: JS, state: 'start' })), [false, false]);
+  assert.deepEqual(asked, [JS]);
+});
 
 const at = (on) => on.map((line) => `${JS}:${line}`);
 for (const [what, one, on] of MUTED) test(`a live test that is gone is muted: ${what}`, () => assert.deepEqual(off(one), at(on)));
