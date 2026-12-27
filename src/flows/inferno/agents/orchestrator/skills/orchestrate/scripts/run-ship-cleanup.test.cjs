@@ -74,6 +74,38 @@ test("ship runs ship_cleanup after the delete of a run branch that was pushed be
   assert.match(result.out, /^ship cleanup: host cleaned up$/m);
 });
 
+/** A config file inside the worktree, where git does not see it, as a host writes one per tree for its machines; returns its path. */
+function ownConfig(fixture, tree) {
+  write(fixture.root, ".git/info/exclude", ".cache/\n");
+  write(tree, ".cache/gate-config.yaml", fs.readFileSync(path.join(tree, ".specs-inferno/config.yaml"), "utf8"));
+  return path.join(tree, ".cache/gate-config.yaml");
+}
+
+test("a ship whose --config lies in the worktree ends clean once that worktree is gone, and so does a teardown", () => {
+  const { fixture, seen, env } = hosted('echo "host cleaned up"\n');
+  const { tree } = closed(fixture);
+  const config = ownConfig(fixture, tree);
+  const gate = run(fixture, ["gate", "--tree", tree, "--config", config], { env });
+  assert.equal(gate.code, 0, gate.out + gate.err);
+
+  const result = run(fixture, ["ship", "alpha", "--tree", tree, "--config", config], { env });
+
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.match(result.out, /^ship cleanup: host cleaned up$/m);
+  assert.match(result.out, /^shipped$/m);
+  assert.equal(readSeen(seen).tree_exists, "no");
+  assert.equal(git(fixture.root, ["rev-parse", "main"]), git(fixture.root, ["rev-parse", "origin/main"]));
+
+  const other = hosted('echo "host cleaned up"\n');
+  const merged = closed(other.fixture);
+  const its = ownConfig(other.fixture, merged.tree);
+  git(other.fixture.root, ["merge", "-q", "--no-ff", "-m", "merged by hand", merged.branch]);
+  git(other.fixture.root, ["push", "-q", "origin", "main"]);
+  const torn = run(other.fixture, ["teardown", "--tree", merged.tree, "--config", its], { env: other.env });
+  assert.equal(torn.code, 0, torn.out + torn.err);
+  assert.match(torn.out, /^ship cleanup: host cleaned up$/m);
+});
+
 test("a failing ship_cleanup prints its line and the ship stands", () => {
   const { fixture, env } = hosted('echo "refused here"\nexit 1\n');
   const { tree } = gated(fixture, env);

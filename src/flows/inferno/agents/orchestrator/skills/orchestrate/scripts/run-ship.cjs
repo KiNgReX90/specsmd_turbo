@@ -208,10 +208,12 @@ function ship(intentId, options) {
  * named, since nothing else would ever remove it.
  */
 function removeWorktree(primary, tree, branch, base, out, left, options, command) {
+  // Read before the tree goes: `--config` may name a file in it, as a host that writes one per tree does.
+  const config = lib.readConfig(primary, options.config);
   // The base holds the branch's work, so its merge slot ticket goes first: a failed removal never holds the slot.
   const deletes = branchDelete(primary, branch, base);
   left.push(`git -C ${primary} worktree remove ${tree}`, deletes.map((args) => `git -C ${primary} ${args.join(' ')}`).join(' && '));
-  if (mergeSlot(lib.readConfig(primary, options.config))) slot.release(primary, branch);
+  if (mergeSlot(config)) slot.release(primary, branch);
   if (command) left.push(`INFERNO_BRANCH=${branch} INFERNO_TREE=${tree} ${command} (in ${primary})`);
   const killed = stopOwnedProcesses(loadOwnership(tree), options.processTransport);
   if (killed.length > 0) out.push(`stopped ${killed.length} process(es) in the worktree`);
@@ -222,7 +224,6 @@ function removeWorktree(primary, tree, branch, base, out, left, options, command
   left.shift();
   for (const args of deletes) lib.git(primary, args);
   left.shift();
-  const config = lib.readConfig(primary, options.config);
   out.push(...removeRecords(primary, tree, records, config));
   if (intentOf(branch)) clearPlan(primary, intentOf(branch), ledgerOnBases(primary, config));
   if (!command) {
