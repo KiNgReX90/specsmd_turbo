@@ -34,7 +34,7 @@ What must not change: which paths a glob takes, and every hash made with it.
 
 Left out of the diff: a print still makes the round once per item and lens, now under a second each. One reading per print would do, since the commit and the config are the same for all.
 
-Tried with the diff below. The new test is red at the tip and green with it. The flow's whole suite is running with it, and its result is added here.
+Tried with the diff below. The new test is red at the tip and green with it. The flow's whole suite is green with it: 339 files, 5165 cases (Linux, Node, git 2.43, 27 December 2026, 20:58Z).
 
 ```diff
 --- a/S/run-lib.cjs
