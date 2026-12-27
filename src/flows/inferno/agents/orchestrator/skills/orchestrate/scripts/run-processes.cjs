@@ -123,35 +123,55 @@ function registerProcess(tree, pid, runId, transport = {}) {
   return save(record);
 }
 
-/** Whether process `pid` leads the process group it is in, so that the group holds nothing but what it started. */
-function leads(pid) {
+/** The process group and the session process `pid` is in, or null where /proc cannot say, as for one that is gone. */
+function placeOf(pid) {
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[2]) === pid;
+    const [, , group, session] = stat.slice(stat.lastIndexOf(')') + 2).split(' ').map(Number);
+    return { group, session };
   } catch (error) {
-    return false;
+    return null;
   }
 }
 
 /**
- * SIGTERM each registered process of the record's run that still has its registered identity, and with one that leads
- * its group, as a detached job does (`detach`, run-jobs.cjs), the command it runs: that one outlives its parent's end.
+ * What a stop of process `pid` signals, a process group as its negative number. A detached job (`detach`, run-jobs.cjs)
+ * leads a session, and only what it started is ever in that: so each group of it, the job's own first and then one a
+ * command made for itself, as `timeout` does. Any other process alone, also one that leads its group: a shell puts a
+ * whole pipeline under its first process, which started none of the rest. So too the leader of the session this step runs in.
  */
+function targetsOf(pid) {
+  const [led, here] = [placeOf(pid), placeOf(process.pid)];
+  if (!led || !here || led.session !== pid || here.session === pid) return [pid];
+  const groups = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)).map(placeOf)
+    .filter((at) => at && at.session === pid && at.group > 1).map(({ group }) => -group);
+  return [...new Set([-pid, ...groups])];
+}
+
+/** SIGTERM each registered process of the record's run that still has its registered identity, and what else `targetsOf` names for it. */
 function stopOwnedProcesses(record, transport = {}) {
   if (!record || !record.run_id || !record.tree || !Array.isArray(record.processes)) return [];
   const inspect = transport.inspect || processIdentity;
   const kill = transport.kill || ((pid, signal) => process.kill(pid, signal));
-  const leading = transport.leads || leads;
   const stopped = [];
   for (const entry of record.processes) {
     if (entry.run_id !== record.run_id || !Number.isSafeInteger(entry.pid) || entry.pid <= 1) continue;
     if (entry.pid === process.pid || entry.pid === process.ppid || !inside(record.tree, entry.cwd)) continue;
+    // The groups come first: an identity that still holds after them held while they were read.
+    const [first, ...others] = (transport.targets || targetsOf)(entry.pid);
     if (!matching(entry, inspect(entry.pid))) continue;
     try {
-      kill(leading(entry.pid) ? -entry.pid : entry.pid, 'SIGTERM');
+      kill(first, 'SIGTERM');
       stopped.push(entry.pid);
     } catch (error) {
       if (error.code !== 'ESRCH') throw error;
+    }
+    for (const group of others) {
+      try {
+        kill(group, 'SIGTERM');
+      } catch (error) {
+        // It ended with the job, or runs as another user, whom this step may not signal.
+      }
     }
   }
   return stopped;

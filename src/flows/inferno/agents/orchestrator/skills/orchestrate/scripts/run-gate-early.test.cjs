@@ -442,6 +442,22 @@ for (const [moment, finalize, stem] of [['a finalize command', 'env node proof.c
   });
 }
 
+test('a finalize command held by the fixture outlives its tree and not the fixture, so a teardown that leaves one is seen and leaves nothing behind', (t) => {
+  const f = fixture(t);
+  // Left by its shell, as by a job that was stopped alone, so this blocked process has none of it to reap.
+  const pid = Number(spawnSync('sh', ['-c', `"${process.execPath}" proof.cjs hold > /dev/null 2>&1 & echo $!`], { cwd: f.tree, encoding: 'utf8' }).stdout);
+  const ended = () => { try { return !process.kill(pid, 0); } catch (error) { return error.code === 'ESRCH'; } };
+  assert.ok(until(() => lines(path.join(f.tree, '.runs')).includes('hold')));
+  fs.rmSync(f.tree, { recursive: true });
+  jobs.sleepSync(300);
+  assert.ok(pid > 1 && !ended());
+  const dir = path.dirname(f.tree);
+  fs.renameSync(dir, `${dir}-gone`);
+  const over = until(ended);
+  fs.renameSync(`${dir}-gone`, dir);
+  assert.ok(over);
+});
+
 test('--early takes neither a wait nor a lane, and a call in the intent tree without --detach starts nothing', (t) => {
   const f = landed(t);
   for (const args of [['--wait', '--early'], ['--detach', '--early', '--lanes-only'], ['--detach', '--early', '--lane', 'smoke'], ['--early']]) {
