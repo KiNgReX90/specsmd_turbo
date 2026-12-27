@@ -1,292 +1,371 @@
 'use strict';
 
 /**
- * Where a test went that ran before an item and is gone by its title (run-test-gone.cjs), beside a test the item puts back
- * under a skip (run-test-put-back.cjs). It may be that one in other words, so it counts against it but where one of these holds:
+ * Whether a test that ran before an item and is gone by its title (run-test-gone.cjs) is accounted for, beside a test the item puts
+ * back under a skip (run-test-put-back.cjs). It may be that one in other words, so it counts against it unless the code proves that
+ * it is not. That takes one of these:
  *
- *   it runs on           one test that runs now as surely as it did, in the same file and under a title no test file of the item
- *                        had, holds more than half of its steps, and came by this item or by the commit that took the old title out
- *   another item's loss  every commit that took its title out of the file since it last came there names other items alone in
- *                        its `Item:` trailers, so the loss is told where those are proven. One without a trailer tells nobody
+ *   it runs on           a test of the same file under a title no test of the item's files had, which came by this item or by the
+ *                        commit that took the old title out, has more than half of its steps
+ *   another item's loss  every commit that took its title out of the file since it last came there names other items alone in its
+ *                        `Item:` trailers, so the loss is told where those are proven. One without a trailer tells nobody
  *
- * Neither holds where it left a step: one that no running test holds any more and that stands in a test under a skip, or in a
- * helper such a test may call, on a line of its own or with another. A step is a piece of a body that calls, sets, awaits,
- * returns or throws something. One that was taken out and put nowhere is told by nothing here.
+ * And it takes that nothing comes back: no step (run-test-steps.cjs) of any test that ran at the item's start, that a fold brought
+ * or that a commit brought since, which no test of its file surely runs any more, has a call or a name of its own in code that may
+ * not run. That is each test under a skip or behind what the other did not stand behind, what in a running test waits for something,
+ * each function those name, and each file the item changed or those take something of, over one file more, that has a word with them.
+ * A call a running test makes in the very same words is no sign, nor is what stood in the same place before the item. The steps of
+ * what a test names in its file, or in one that takes something of, are its own as well, but where it still does them so. A step in
+ * the same words is another one where its names are given by another file now, or by the test itself.
+ *
+ * What is not read for sure counts as a step that came back. A step that was put nowhere is told by nothing here.
  *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
-const { bodiesIn, bodyOf } = require('./run-test-bodies.cjs');
-const { bareAt } = require('./run-test-calls.cjs');
-const { isTestFile } = require('./run-test-files.cjs');
-const { namedIn } = require('./run-test-gone.cjs');
+const path = require('node:path');
+
+const { readCode } = require('./run-test-calls.cjs');
+const { holdsTests } = require('./run-test-files.cjs');
 const { blobAt } = require('./run-test-moves.cjs');
-const { FUNCTION, lastSaid } = require('./run-test-rows.cjs');
+const { SKIPPED, saidIn, statementsOf, stepsIn, stepsOfFile, wordsIn } = require('./run-test-steps.cjs');
 
-/** What makes a piece of code a step, and no name or value by itself. */
-const STEP = /[\w$\])]\(|[\w$\])]=(?![=>])|^(?:await|return|throw)/;
-/** What stands before a brace that opens a block, and no object. */
-const BLOCK = /(?:=>|[);{}]|\b(?:else|try|finally|do))\s*$/;
-/** A piece of a body that ends its test there and then. */
-const LEAVES = /(?:^|\))return(?:null|undefined)?$/;
-/** A piece of a body on which it hangs whether what follows runs, or whether that may fail the test. */
-const HANGS = /^(?:else)?(?:if|for|while|switch|catch)(?![\w$])/;
-/** What stands before the bracket of a condition or a loop. */
-const ASKS = /\b(?:if|while|for|switch)\s*(?:await\s*)?$/;
-/** A word before a bracket that calls nothing. */
-const KEYWORD = /^(?:if|for|while|switch|catch|function)$/;
-/** What stands before code that runs on what was said before it, or not. */
-const MAYBE = /(?:&&|\|\||\?|:|\belse)$/;
+/** A text with each quote as it is said. */
+const spoken = (text) => text.replace(/\\(['"`])/g, '$1');
+/** How often a text, as `spoken` gives it, says `title` between quotes. */
+const quoted = (text, title) => ['\'', '"', '`'].reduce((sum, quote) => sum + text.split(`${quote}${title}${quote}`).length - 1, 0);
+/** Whether each of the list `some` is in the list `all`. */
+const within = (some, all) => some.every((each) => all.includes(each));
+/** The words of what a step or a statement says. */
+const wordsOf = ({ calls, names }) => [...calls.map(({ name }) => name), ...names];
+const stepsOf = ({ hooks, steps }) => [...hooks, ...steps];
+/** Whether a test that runs does all of a step. */
+const sureOf = ({ sure, waits }) => sure && waits.length === 0;
+/** Whether `was` is the step `now`, which waits for no more than that did. */
+const alike = (was, now) => was.key === now.key && within(now.waits, was.waits);
+/** What `map` holds for `key`, which `make` gives where it holds none. */
+function held(map, key, make) {
+  if (!map.has(key)) map.set(key, make());
+  return map.get(key);
+}
 
-/** What a step gives a name to: `const card = pay()` is the step `pay()`. */
-const GIVES = /^(?:const|let|var)?(?:[\w$]+|\{[^{}]*\}|\[[^[\]]*\])?=(?![=>])/;
-
-/** Bare code without what it waits for or hands back: `await pay()`, `return pay()` and `pay()` are one step. */
-const plain = (code) => code.replace(/(?<![\w$])(?:return|await)+/g, '');
-const keyOf = (step) => [plain(step).replace(GIVES, ''), plain(step), step].find((said) => STEP.test(said));
-/** Bare code to look a step up in. */
-const wordsOf = (code) => `${code}\n${plain(code)}`;
-/** A text that is not read as code, bare of what a formatter changes. */
-const flat = (text) => text.replace(/[\s;]+/g, '').replace(/["`]/g, '\'').replace(/,(?=[)\]}])/g, '').replace(/\(([\w$]+)\)=>/g, '$1=>');
-const often = (text, said) => text.split(said).length - 1;
-/** How often a text says `title` between quotes. */
-const quoted = (text, title) => ['\'', '"', '`'].reduce((sum, quote) => sum + often(text.replace(/\\(['"`])/g, '$1'), `${quote}${title}${quote}`), 0);
-
-/** The whole statements of `[from, to]` of a file, each over all its lines and with the objects it hands on, up to a block in it. */
-function statementsIn({ text, close }, [from, to]) {
-  const found = [];
-  let start = from;
-  for (let at = from; at <= to; at += 1) {
-    const end = close.get(at);
-    if (at === to || ';\n}'.includes(text[at]) || (text[at] === '{' && BLOCK.test(text.slice(Math.max(0, at - 12), at)))) {
-      found.push([start, at]);
-      start = at + 1;
-    } else if (end < to && !FUNCTION.test(text.slice(at, end))) at = end;
-  }
-  return found;
+/** What the statement `part` that gives something a name says beside that name. */
+function madeBy({ tokens, names }) {
+  const said = saidIn(tokens);
+  return names.length === 1 ? { ...said, names: [...said.names].filter((name) => name !== names[0]) } : said;
 }
 
 /**
- * What a test says in its own bodies, none where a body stands elsewhere: `parts`, its steps, each up to a `;`, a brace or the
- * end of its line, `all`, those and each statement whole, `leaves`, how often it ends before its end, and `hangs`, the conditions
- * and loops in it. What stands under a skip of its own, as a step of it may, is none of it.
+ * What the text of a file says, whether it reads as code or not: `words`, all its names, and, each read when it is asked for, `says`,
+ * each statement, `takes`, what it takes of others, and `made`, the steps of what it gives a name, by that, with those of all else by ''.
  */
-function saidIn({ read, call }) {
-  read.saidBy ??= new Map();
-  if (read.saidBy.has(call.open)) return read.saidBy.get(call.open);
-  const own = bodiesIn(read).filter(({ open }) => open === call.open);
-  const bodies = own.some(({ made }) => made) ? [] : own.map(({ from, to }) => bodyOf(read, [from, to]));
-  const bare = (pieces) => pieces.filter(([from]) => read.state[from] <= read.state[call.open]).map((piece) => bareAt(read, piece));
-  const pieces = bare(bodies.flatMap(([from, to]) => [...read.text.slice(from, to).matchAll(/[^;{}\n]+/g)].map(({ 0: step, index }) => [from + index, from + index + step.length])));
-  const steps = (codes) => codes.filter((code) => STEP.test(code)).map(keyOf);
-  const parts = new Set(steps(pieces));
-  const said = { parts, all: new Set([...parts, ...steps(bare(bodies.flatMap((body) => statementsIn(read, body))))]), leaves: pieces.filter((piece) => LEAVES.test(piece)).length, hangs: pieces.filter((piece) => HANGS.test(piece)) };
-  read.saidBy.set(call.open, said);
-  return said;
-}
-
-/** Whether a test holds `step`, or the statement that goes on behind it. */
-const holds = (one, step) => saidIn(one).all.has(step) || (/[([,]$/.test(step) && [...saidIn(one).all].some((said) => said.includes(step)));
-
-/**
- * What must hold, or be called, before the test of `call` runs, beside the tests and groups by their own names around it: each
- * condition and loop, each call by a name of the host's own, and each function that is handed to none.
- */
-function runsOnlyIn(read, { open: place }) {
-  const { text, open: opens, inside, calls, tests } = read;
-  read.onlyIn ??= new Map();
-  if (read.onlyIn.has(place)) return read.onlyIn.get(place);
-  const found = new Set();
-  read.onlyIn.set(place, found);
-  /** What the code at `at` waits for that stands before it. */
-  const before = (at) => {
-    const end = lastSaid(text, at) + 1;
-    const from = text[end - 1] === ')' ? opens.get(end - 1) : undefined;
-    const lead = from === undefined ? '' : text.slice(Math.max(0, from - 80), from);
-    if (ASKS.test(lead)) found.add(bareAt(read, [from, end]));
-    else if (/\bfunction\b[\s*]+[\w$]+\s*$|=\s*(?:async\s+)?function\b[\s*]*$/.test(lead)) found.add(/[\w$]+\s*$/.exec(lead)[0].trim());
-    else if (MAYBE.test(text.slice(Math.max(0, end - 5), end))) found.add('else');
-    else if (text.slice(0, end).endsWith('=>')) {
-      const params = lastSaid(text, end - 2);
-      if (/(?<![=!<>])=\s*(?:async\s*)?$/.test(text.slice(0, opens.get(params) ?? params).slice(-80))) found.add('=>');
-    }
+function sayingOf(raw) {
+  const read = { ...readCode(raw), calls: new Map(), tests: new Map(), enders: new Set() };
+  const found = new Map();
+  const parts = () => held(found, 'parts', () => statementsOf(read));
+  // A list of what it hands on calls nothing.
+  const lists = ({ key }) => /^(?:export|module \. exports =) \{[\w$\s,]*\}$/.test(key);
+  return {
+    words: wordsIn(read.text),
+    says: () => held(found, 'says', () => parts().filter((part) => !lists(part)).map(madeBy)),
+    takes: () => parts().flatMap(({ taken }) => (taken ? [taken] : [])),
+    made: () => held(found, 'made', () => madeOf(read, parts())),
   };
-  for (let at = place; at >= 0; at = inside[at]) {
-    const call = calls.get(at);
-    if (call && !(tests.get(at) && tests.get(at).own)) found.add(call.names.join('.'));
-    before(call ? call.start : at);
+}
+
+/** The steps of the statements `parts` of a file by each name they give something, which wait for no head of that and are told by no such name, and by '' where they give none. */
+function madeOf(read, parts) {
+  const made = new Map();
+  for (const { from, to, names, taken } of parts) {
+    if (taken) continue;
+    const steps = stepsIn(read, from, to);
+    for (const name of names) made.set(name, [...(made.get(name) || []), ...steps.map((step) => ({ ...step, waits: step.waits.slice(1), tokens: new Set([...step.tokens].filter((token) => token !== name)) }))]);
+    if (names.length === 0) made.set('', [...(made.get('') || []), ...steps]);
   }
-  return found;
+  return made;
 }
 
-/** The tests of a file that surely run: no skip stands over them, and they wait for nothing but what is in `asked`, as `runsOnlyIn` gives it. */
-function liveIn(read, asked) {
-  const key = [...asked].sort().join('\n');
-  read.live ??= new Map();
-  if (!read.live.has(key)) read.live.set(key, namedIn(read).all.filter((one) => !one.group && read.state[one.call.open] === 0 && [...runsOnlyIn(read, one.call)].every((each) => asked.has(each))));
-  return read.live.get(key);
+/** What is said in code that may not run: `names`, those a step may be told by there, `tokens`, all its words and literals, and `keys`, the steps. */
+class Muted {
+  constructor() { Object.assign(this, { names: new Set(), tokens: new Set(), keys: new Set() }); }
+
+  /** Adds what a step or a statement says, but the calls in `made`. */
+  add({ key, calls, names, tokens }, made = new Set()) {
+    for (const { name, text } of calls) if (!made.has(text)) this.names.add(name);
+    for (const name of names) this.names.add(name);
+    for (const token of tokens) this.tokens.add(token);
+    this.keys.add(key);
+  }
+
+  /** Whether a step may be among it, where running tests say the names `known`. */
+  has({ calls, names, tokens }, known) {
+    return calls.some(({ name }) => this.names.has(name)) || [...names].some((name) => !known.has(name) && this.names.has(name)) || (tokens.size > 0 && [...tokens].every((token) => this.tokens.has(token)));
+  }
 }
 
-/** How many of the tests that surely run in a file hold `step`. */
-function heldIn(read, asked, step) {
-  const live = liveIn(read, asked);
-  read.heldBy ??= new Map();
-  if (!read.heldBy.has(live)) read.heldBy.set(live, new Map());
-  const held = read.heldBy.get(live);
-  if (!held.has(step)) held.set(step, live.filter((one) => holds(one, step)).length);
-  return held.get(step);
+/** The files among `some` that `spec` may name in the file `by`: each by the last name in it, whatever its folder, and the index of a folder of that name. */
+function filesOf(some, spec, by) {
+  const bare = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
+  const last = path.posix.basename(path.posix.join(path.posix.dirname(by), spec)).replace(/^[@~#]/, '');
+  const names = [last, bare(last)];
+  return some.filter((file) => names.includes(bare(file)) || (bare(file) === 'index' && file.split('/').some((folder) => names.includes(folder))));
 }
 
 /**
- * What a file says beside the tests that surely run, to look a step up in: `all` of it, and `muted`, what of it a test holds that
- * may not run.
- */
-function besideIn(read, asked) {
-  const live = read.whole ? liveIn(read, asked) : [];
-  read.beside ??= new Map();
-  if (!read.beside.has(live)) {
-    const [all, said] = [[], (pieces) => wordsOf(pieces.map((piece) => bareAt(read, piece)).join('\n'))];
-    let at = 0;
-    for (const { call } of live) {
-      if (call.start < at) continue;
-      all.push([at, call.start]);
-      at = call.end + 1;
-    }
-    const muted = [...read.skips.filter(({ state }) => state !== 0).map(({ from, to }) => [from, to + 1]),
-      ...namedIn(read).all.filter((one) => !one.group && read.state[one.call.open] === 0 && !live.includes(one)).map(({ call }) => [call.start, call.end + 1])];
-    read.beside.set(live, { all: said([...all, [at, read.text.length], ...muted]), muted: said(muted) });
-  }
-  return read.beside.get(live);
-}
-
-/**
- * Tells of a test that ran and is gone, as `gone` of run-test-gone.cjs gives it, and of `own`, the file the item puts one back in,
- * whether the first went elsewhere, as the head of this file says. `item` holds `at` of `codeOver` (run-test-changes.cjs), `from`,
- * the item's start, `ran`, `git`, which reads the tree, `files`, those the item changed, and `items`, the ids the proof is of.
+ * Tells of a test that ran and is gone, as `gone` of run-test-gone.cjs gives it, whether it is accounted for, as the head of this
+ * file says. `item` holds `at` of `codeOver` (run-test-changes.cjs), `from`, the item's start, `ran`, `git`, which reads the tree,
+ * `files`, those the item changed, and `items`, the ids the proof is of.
  */
 function wentOver({ at, from, ran, git, files, items }) {
-  const [logs, heads, helpers, since, paths, told] = Array.from({ length: 6 }, () => new Map());
+  const [logs, heads, units, mades, sources, indexes, classes, texts, sayings, named, told, once] = Array.from({ length: 12 }, () => new Map());
+  const ours = ({ items: ids }) => ids.some((id) => items.includes(id));
   /** The commits since the item's start that changed `file`, the newest first: each the `items` it names, the lines it put in, `came`, and took out, `went`. */
-  const commitsOf = (file) => {
-    if (!logs.has(file)) {
-      logs.set(file, git(['log', '-p', '-U0', '--topo-order', '--no-merges', '--no-follow', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature',
-        '--format=%x01%H %(trailers:key=Item,valueonly,separator=%x20)', `${from}..HEAD`, '--', `:(literal)${file}`]).split(/^(?=\x01)/m).filter(Boolean).map((said) => {
-        const [head, ...lines] = said.slice(1).split('\n');
-        const [sha, ...named] = head.split(/\s+/).filter(Boolean);
-        lines.splice(0, lines.findIndex((line) => line.startsWith('@@')));
-        return { sha, items: named, ...Object.fromEntries([['came', '+'], ['went', '-']].map(([way, sign]) => [way, lines.filter((line) => line.startsWith(sign)).join('\n')])) };
-      }));
-    }
-    return logs.get(file);
-  };
-  const others = (commit) => commit.items.length > 0 && !commit.items.some((id) => items.includes(id));
+  const commitsOf = (file) => held(logs, file, () => git(['log', '-p', '-U0', '--topo-order', '--no-merges', '--no-follow', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature',
+    '--format=%x01%H %(trailers:key=Item,valueonly,separator=%x20)', `${from}..HEAD`, '--', `:(literal)${file}`]).split(/^(?=\x01)/m).filter(Boolean).map((said) => {
+    const [head, ...lines] = said.slice(1).split('\n');
+    const [sha, ...ids] = head.split(/[\s,]+/).filter(Boolean);
+    return { sha, items: ids, ...Object.fromEntries([['came', '+'], ['went', '-']].map(([way, sign]) => [way, spoken(lines.filter((line) => line.startsWith(sign)).join('\n'))])) };
+  }));
   /** The last commit that put `title` in `file`, `came`, and those that took it out since, `outs`. */
   const handsOf = (file, title) => {
     const outs = [];
-    for (const commit of title === null ? [] : commitsOf(file)) {
+    for (const commit of commitsOf(file)) {
       const more = quoted(commit.came, title) - quoted(commit.went, title);
       if (more > 0) return { outs, came: commit };
       if (more < 0) outs.push(commit);
     }
     return { outs, came: null };
   };
-  const inHead = (file, title) => {
-    if (!heads.has(file)) heads.set(file, blobAt(git, 'HEAD', file));
-    return quoted(heads.get(file), title) > 0;
-  };
+  const inHead = (file, title) => quoted(held(heads, file, () => spoken(blobAt(git, 'HEAD', file))), title) > 0;
 
-  /** What the item's own files that hold no test gained since `state`, all of them or one, to look a step up in. */
-  const gained = (state, paths) => {
-    const key = JSON.stringify([state, paths]);
-    if (!helpers.has(key)) {
-      const patch = paths.length === 0 ? '' : git(['diff', '--cached', '-U0', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', state, '--', ...paths.map((path) => `:(literal)${path}`)]);
-      helpers.set(key, wordsOf(flat(patch.split('\n').filter((line) => /^\+(?!\+\+ )/.test(line)).map((line) => line.slice(1)).join('\n'))));
+  // With those the item took out.
+  const tracked = () => held(once, 'tracked', () => [...new Set([...git(['ls-files', '-z']).split('\0'), ...files])].filter((file) => holdsTests(file) || file.endsWith('.json')));
+  const filesBy = (spec, by) => held(named, `${by}\n${spec}`, () => filesOf(tracked(), spec, by));
+  const textAt = (state, file) => held(texts, `${state}:${file}`, () => blobAt(git, state || ':0', file));
+  /** Reads the files `some` as the tree holds them in one call: an item may change many. One that this does not show is read by itself. */
+  const readAll = (some) => {
+    let shown = '';
+    try {
+      shown = git(['grep', '--cached', '-I', '-z', '--full-name', '--no-color', '--no-line-number', '--no-column', '-e', '', '--', ...some.map((file) => `:(literal)${file}`)]);
+    } catch (error) {
+      return;
     }
-    return helpers.get(key);
-  };
-  const plainFiles = files.filter((file) => !ran.every.includes(file) && !isTestFile(file));
-  /** Whether `said`, code of the file `read`, may call something of `path`, by a name that gives one there or by the name it takes the file by. */
-  const mayCall = (read, said, path) => {
-    const text = blobAt(git, ':0', path);
-    const base = path.split('/').pop().replace(/\.\w+$/, '').replace(/[^\w]/g, '\\$&');
-    const taken = [...read.raw.matchAll(new RegExp(`([\\w$]+)\\s*(?:=\\s*(?:await\\s+)?(?:require|import)\\(\\s*|\\s+from\\s+)['"\`][^'"\`\\n]*${base}(?:\\.\\w+)?['"\`]`, 'g'))].map((match) => match[1]);
-    const called = new Set([...said.matchAll(/([\w$]+)(?:\.(?:skip|fixme|todo|only))?\(/g)].map((match) => match[1]).filter((name) => !KEYWORD.test(name)));
-    return [...called].some((name) => {
-      const word = name.replaceAll('$', '\\$');
-      return taken.includes(name) || new RegExp(`(?:\\b(?:function\\s*\\*?|const|let|var|class)\\s+|\\bexports\\.)${word}(?![\\w$]|\\s*=\\s*require\\()|(?<![\\w$.])${word}\\s*(?:\\([^()]*\\)\\s*\\{|:|=(?!=|\\s*require\\())`).test(text);
-    });
-  };
-
-  /**
-   * Where the item put `step` since `state`: `muted`, whether that is under a skip of a test file, or in what a test under one may
-   * call there, and `files`, those that gained it, where what is put back may call it.
-   */
-  const putSince = (step, asked, state) => {
-    const key = JSON.stringify([step, state, [...asked]]);
-    if (!since.has(key)) {
-      const beside = (file, of = '') => besideIn(at(of, file), asked);
-      const more = (file, how) => beside(file)[how].includes(step) && often(beside(file)[how], step) > often(beside(file, state)[how], step);
-      const tests = ran.every.filter((file) => more(file, 'all'));
-      since.set(key, {
-        muted: tests.some((file) => more(file, 'muted') || mayCall(at('', file), beside(file).muted, file)),
-        files: [...tests, ...(gained(state, plainFiles).includes(step) ? plainFiles.filter((path) => gained(state, [path]).includes(step)) : [])],
-      });
+    const rows = new Map();
+    for (const line of shown.split('\n')) {
+      const [file, ...said] = line.split('\0');
+      if (said.length === 1) held(rows, file, () => []).push(said[0]);
     }
-    return since.get(key);
+    for (const [file, said] of rows) texts.set(`:${file}`, said.join('\n'));
   };
+  const sayingAt = (state, file) => held(sayings, `${state}:${file}`, () => sayingOf(textAt(state, file)));
 
-  /**
-   * Whether a test that ran where `asked` tells left a step: one of `missing`, those no running test holds any more, in the file `own`
-   * of what is put back, or since `state` where a test under a skip gets it from.
-   */
-  const leftSome = (missing, asked, own, state) => {
-    const beside = besideIn(at('', own), asked).all;
-    return missing.some((step) => {
-      if (beside.includes(step)) return true;
-      const { muted, files: put } = putSince(step, asked, state);
-      return muted || put.some((path) => mayCall(at('', own), beside, path));
+  /** What `file` holds in a state of the tree: `tests`, each with that `file`, `parts`, all else, and `by`, the tests by their paths. */
+  const fileAt = (state, file) => held(units, `${state}:${file}`, () => {
+    const read = at(state, file);
+    const home = { read, tests: [], parts: [], by: new Map() };
+    if (!read.whole) return home;
+    const { tests, parts } = stepsOfFile(read, (spec) => {
+      const by = filesBy(spec, file);
+      const skips = by.filter((each) => SKIPPED.test(textAt('', each)));
+      return { skips: skips.length > 0, hooks: skips.some((each) => /(?:before|after)(?:Each|All)?\s*\(/.test(textAt('', each))), now: state === '' && by.some((each) => files.includes(each)) ? ' changed' : '' };
     });
+    for (const one of tests) {
+      home.tests.push({ ...one, file });
+      held(home.by, one.path, () => []).push(one);
+    }
+    return Object.assign(home, { parts });
+  });
+  /** What gives each name of a file something in a state: the file itself, or what it takes that of. */
+  const sourcesAt = (state, file) => held(sources, `${state}:${file}`, () => {
+    const from = new Map();
+    for (const { names, taken } of fileAt(state, file).parts) {
+      const own = new Map(taken ? taken.aliases : []);
+      for (const name of names) if (!taken) from.set(name, '');
+      for (const local of taken ? taken.locals : []) from.set(local, `${own.get(local) ?? local} from ${taken.spec}`);
+    }
+    return from;
+  });
+  /** The steps by each name that what a file makes, or takes of another file, gives it in a state. */
+  const madeAt = (state, file) => held(mades, `${state}:${file}`, () => {
+    const { read, parts } = fileAt(state, file);
+    const made = madeOf(read, parts);
+    const add = (name, steps) => made.set(name, [...(made.get(name) || []), ...steps]);
+    for (const { taken } of parts) {
+      for (const each of taken ? filesBy(taken.spec, file) : []) {
+        const theirs = sayingAt(state, each).made();
+        const own = new Map(taken.aliases);
+        // What the file gives by itself has no name there.
+        for (const local of taken.locals) if (!theirs.has(local)) add(local, theirs.get(own.get(local)) || theirs.get('') || []);
+        for (const [name, steps] of theirs) add(name, steps);
+      }
+    }
+    return made;
+  });
+  const testsAt = (state) => held(once, state, () => ran.every.flatMap((file) => fileAt(state, file).tests));
+  /** The steps of the tests of a state, by their keys, each with the test, `one`, that has it. */
+  const indexAt = (state) => held(indexes, state, () => {
+    const index = new Map();
+    for (const one of testsAt(state)) for (const step of stepsOf(one)) held(index, step.key, () => []).push({ one, step });
+    return index;
+  });
+  /** The tests that ran at the item's start, at the tip of a fold, and after each commit since, each with its `state`. */
+  const ranBefore = () => {
+    const live = (state, tests) => tests.filter((one) => one.state === 0).map((one) => ({ one, state }));
+    return [...[from, ...ran.ranges.map(({ tip }) => tip)].flatMap((state) => live(state, testsAt(state))), ...ran.every.flatMap((file) => commitsOf(file).flatMap(({ sha }) => live(sha, fileAt(sha, file).tests)))];
+  };
+  /** The names more than one test said at the item's start. */
+  const common = () => held(once, 'common', () => {
+    const [said, twice] = [new Set(), new Set()];
+    for (const one of testsAt(from)) for (const name of new Set(stepsOf(one).flatMap(wordsOf))) (said.has(name) ? twice : said).add(name);
+    return twice;
+  });
+  const near = files.filter((file) => holdsTests(file) && !ran.every.includes(file));
+
+  /** Adds to `muted` what the code that says `words` may reach: what the test files make, `makers`, those they take something of, `taken`, and those the item changed. */
+  const reach = (muted, words, makers, taken) => {
+    const add = (said) => {
+      muted.add(said);
+      for (const word of wordsOf(said)) words.add(word);
+    };
+    const [reached, open, beside] = [new Set(), new Set(makers), new Set(near)];
+    const enter = (file, far) => {
+      if (reached.has(file)) return;
+      reached.add(file);
+      const { says, takes } = sayingAt('', file);
+      says().forEach(add);
+      // One file more, and no further.
+      if (!far) taken.push(...takes().map((each) => ({ ...each, by: file, far: true })));
+    };
+    for (let size = -1; size !== words.size + reached.size + taken.length;) {
+      size = words.size + reached.size + taken.length;
+      for (const part of open) if (part.names.some((name) => words.has(name)) && open.delete(part)) add(madeBy(part));
+      for (const { locals, aliases, spec, by, far } of [...taken]) {
+        for (const [local, own] of aliases) if (words.has(local)) add({ calls: [], names: [own], tokens: [own] });
+        const used = locals.length === 0 || locals.some((local) => words.has(local));
+        for (const file of filesBy(spec, by)) if (used) enter(file, far); else beside.add(file);
+      }
+      for (const file of beside) if (sayingAt('', file).words.some((word) => words.has(word))) enter(file, false);
+    }
   };
 
-  /**
-   * What tells of the test `one` whatever is put back: `asked`, what it ran in, `theirs`, the last commit that took its title out
-   * where every one that did is another item's, `missing`, the steps of it no running test of its file holds any more, null where it does
-   * not run on there, and `fewer`, those that fewer hold than did.
-   */
-  const pathOf = (one) => {
-    const [now, asked, said] = [at('', one.file), runsOnlyIn(one.read, one.call), saidIn(one)];
-    const parts = [...said.parts];
-    const outs = () => handsOf(one.file, one.title).outs;
-    const asSure = ({ leaves, hangs }) => leaves <= said.leaves && hangs.every((each) => said.hangs.includes(each));
-    /** Whether this item brought the test `title` in, or the one that took this one out. */
-    const byIt = ({ title }) => {
+  /** What runs now as surely as the test `gone` did, `calls`, the names those of its file say, and what is said where that is not so. */
+  const seenFrom = (gone) => {
+    const [sure, counts, dones, found, waiting] = Array.from({ length: 5 }, () => new Map());
+    /** Whether `one` stands behind nothing that `gone` did not stand behind, and each hook around it did what it does before. */
+    const runs = (one) => held(sure, one, () => within(one.gates, gone.gates) && one.hooks.every(({ key }) => indexAt(from).has(key) || gone.hooks.some((hook) => hook.key === key)));
+    /** How many tests of the file do `step` in a state, behind no more than it waited for. */
+    const times = (state, { key, waits }) => held(counts, JSON.stringify([state, key, waits]), () => new Set((indexAt(state).get(key) || [])
+      .filter(({ one, step }) => one.file === gone.file && runs(one) && within(step.waits, waits)).map(({ one }) => one)).size);
+    /** Whether a test that ran at the item's start did `step` behind no less than it waits for now. */
+    const stoodAt = (step) => (indexAt(from).get(step.key) || []).some((each) => runs(each.one) && alike(each.step, step));
+    /** What the running tests of `file` surely do: the `texts` of their calls, and the `names` they say. */
+    const doneIn = (file) => held(dones, file, () => {
+      const steps = fileAt('', file).tests.filter(runs).flatMap(stepsOf).filter(sureOf);
+      return { texts: new Set(steps.flatMap(({ calls }) => calls.map(({ text }) => text)).filter((text) => text !== null)), names: new Set(steps.flatMap(wordsOf)) };
+    });
+
+    const mutedNow = () => {
+      const [muted, words, makers, taken] = [new Muted(), new Set(), [], []];
+      for (const file of ran.every) {
+        const { read, tests, parts } = fileAt('', file);
+        const [was, done] = [fileAt(from, file), doneIn(file)];
+        const name = (said) => {
+          for (const word of wordsOf(said)) words.add(word);
+          // `await import('./helpers')`
+          for (const token of said.tokens) if (/^'(?:\.{1,2}|[@~#]\w*)\//.test(token)) taken.push({ spec: token.slice(1, -1), locals: [], aliases: [], by: file });
+        };
+        if (!read.whole) for (const said of sayingOf(read.raw).says()) muted.add(said);
+        for (const one of tests) {
+          const on = runs(one);
+          // The tests of its path at the item's start, where they ran no more than this does.
+          const then = on ? [] : (was.by.get(one.path) || []).filter((each) => within(one.gates, each.gates)).flatMap((each) => [each.head, ...stepsOf(each)]);
+          for (const step of on ? stepsOf(one) : [one.head, ...stepsOf(one)]) {
+            const stood = on ? sureOf(step) || stoodAt(step) : then.some((each) => alike(each, step));
+            if (stood && one.state === 0) continue;
+            name(step);
+            if (on && step.sure) held(waiting, step.waits.join('\n'), () => ({ waits: step.waits, said: new Muted() })).said.add(step);
+            else if (!stood) muted.add(step, done.texts);
+          }
+        }
+        const before = new Set(was.parts.map(({ key }) => key));
+        for (const part of parts) {
+          if (part.taken) taken.push({ ...part.taken, by: file });
+          else if (part.names.length > 0 && (before.has(part.key) || part.names.some((each) => done.names.has(each)))) makers.push(part);
+          else if (!before.has(part.key)) {
+            name(madeBy(part));
+            muted.add(madeBy(part));
+          }
+        }
+      }
+      reach(muted, words, makers, taken);
+      return muted;
+    };
+    const muted = () => held(found, 'muted', mutedNow);
+    // What a running test of the file says, in a step it surely does or did at the item's start, is no name of a step of its own.
+    const names = new Set(fileAt('', gone.file).tests.filter(runs).flatMap(stepsOf).filter((step) => sureOf(step) || stoodAt(step)).flatMap(wordsOf));
+    // Nor is, for one that calls something, what two tests said there.
+    const known = ({ calls }) => (calls.length > 0 ? held(found, 'names', () => new Set([...names, ...common()])) : names);
+    /** Whether `step`, which no test surely runs any more, may be in code that may not run. */
+    const back = (step) => muted().has(step, known(step)) || [...waiting.values()].some(({ waits, said }) => !within(waits, step.waits) && said.has(step, known(step)));
+    return { times, doneIn, calls: names, back, again: (step) => muted().keys.has(step.key) };
+  };
+  const seen = (one) => held(classes, JSON.stringify([one.file, one.gates, one.hooks.map(({ key }) => key)]), () => seenFrom(one));
+
+  /** Whether the test `other` has more than half of the steps of `one`. */
+  const carries = (other, one) => {
+    const [keys, made] = [stepsOf(other).map(({ key }) => key), new Set(stepsOf(other).flatMap(({ calls }) => calls.map(({ text }) => text)))];
+    return one.steps.filter(({ key, calls }) => keys.includes(key) || (calls.length > 0 && calls.every(({ text }) => text !== null && made.has(text)))).length * 2 > one.steps.length;
+  };
+  /** Whether a step that the test `one` of `state` ran comes back where it may not run, its own or one of what it names in its file. */
+  const comesBack = ({ one, state }) => {
+    const { times, calls, back, again } = seen(one);
+    const steps = stepsOf(one);
+    const lost = (step) => times('', step) === 0 && back(step);
+    if (steps.some(lost)) return true;
+    // Where fewer tests do its steps than did, more than half of them back are a test like it that is muted, and one is where the test in its place has it no more.
+    const fewer = steps.filter((step) => times('', step) < times(state, step));
+    if (fewer.filter(again).length * 2 > steps.length) return true;
+    const left = fewer.filter(back);
+    const heirs = left.length === 0 ? [] : fileAt('', one.file).tests.filter((other) => (other.title === one.title || !ran.stood(other.title)) && carries(other, one));
+    if (heirs.length > 0 && left.some(({ key }) => !heirs.some((other) => stepsOf(other).some((step) => step.key === key)))) return true;
+    const open = new Set(steps.flatMap(wordsOf));
+    for (const name of open) {
+      const inner = madeAt(state, one.file).get(name) || [];
+      const now = calls.has(name) ? madeAt('', one.file).get(name) || [] : [];
+      const gone = inner.filter((step) => !now.some((each) => alike(step, each)));
+      // What a name does may stand behind more now, or be done by another of that name.
+      if (gone.some((step) => lost(step) || now.some(({ key }) => key === step.key))) return true;
+      if (calls.has(name) && (inner.length === 0 || gone.length > 0) && sourcesAt(state, one.file).get(name) !== sourcesAt('', one.file).get(name)) return true;
+      for (const word of inner.flatMap(wordsOf)) open.add(word);
+    }
+    return false;
+  };
+  /** Whether anything comes back, seen from each test that ran. */
+  const anyBack = () => held(once, 'back', () => {
+    if (near.length > 1) readAll(near);
+    return ranBefore().some(comesBack);
+  });
+
+  /** Whether `one` runs on under another title. */
+  const runsOn = (one) => {
+    /** Whether this item brought the test `title` in, or the commit that took this one out. */
+    const byIt = (title) => {
       if (!inHead(one.file, title)) return true;
       const { came } = handsOf(one.file, title);
-      return came !== null && (came.items.some((id) => items.includes(id)) || outs().includes(came));
+      return came !== null && (ours(came) || handsOf(one.file, one.title).outs.includes(came));
     };
-    const runsOn = now.whole && liveIn(now, asked).some((other) => other.title !== null && !ran.stood(other.title) && asSure(saidIn(other))
-      && parts.filter((step) => holds(other, step)).length * 2 > parts.length && byIt(other));
-    // What HEAD still has, this item took out itself, whoever named the title last.
-    const theirs = one.title !== null && !inHead(one.file, one.title) && outs().length > 0 && outs().every(others) ? outs()[0].sha : null;
-    return { asked, parts, all: [...said.all], theirs, fewer: parts.filter((step) => heldIn(now, asked, step) < heldIn(one.read, asked, step)),
-      missing: runsOn ? [...said.all].filter((step) => heldIn(now, asked, step) === 0) : null };
+    return fileAt('', one.file).tests.some((other) => other.title !== null && !ran.stood(other.title) && carries(other, one) && byIt(other.title));
+  };
+  /** Whether other items took the title of `one` out. What HEAD still has, this item took out itself, whoever named the title last. */
+  const theirs = ({ file, title }) => {
+    const { outs } = handsOf(file, title);
+    return !inHead(file, title) && outs.length > 0 && outs.every((commit) => commit.items.length > 0 && !ours(commit));
   };
 
-  const elsewhere = (one, own) => {
-    if (!paths.has(one)) paths.set(one, pathOf(one));
-    const { asked, parts, all, theirs, fewer, missing } = paths.get(one);
-    if (parts.length === 0) return false;
-    const [mine, its] = [own, one.file].map((file) => at('', file));
-    // Where fewer tests hold its steps than did, more than half of them beside the running ones are a test like it that is muted.
-    if (fewer.filter((step) => besideIn(mine, asked).all.includes(step) || (missing && besideIn(its, asked).all.includes(step))).length * 2 > parts.length) return false;
-    return (theirs !== null && !leftSome(all.filter((step) => heldIn(mine, asked, step) === 0), asked, own, theirs)) || (missing !== null && !leftSome(missing, asked, own, from));
-  };
-  return (one, own) => {
-    if (!one.read.whole) return false;
-    if (!told.has(one)) told.set(one, new Map());
-    if (!told.get(one).has(own)) told.get(one).set(own, elsewhere(one, own));
-    return told.get(one).get(own);
-  };
+  return ({ call, file, state }) => held(told, `${state}:${file}:${call.open}`, () => {
+    const one = fileAt(state, file).tests.find(({ open }) => open === call.open);
+    return one !== undefined && !one.made && (runsOn(one) || theirs(one)) && !anyBack();
+  });
 }
 
 module.exports = { wentOver };

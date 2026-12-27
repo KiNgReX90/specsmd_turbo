@@ -111,7 +111,7 @@ function overLive(item, now, skip, under, own, theirs) {
   const titles = under.map(({ title }) => title).filter((title) => title !== null);
   item.ran.went ??= wentOver(item);
   return item.ran.gone({ file: item.file, from: skip.from, to: skip.to, titles })
-    .some((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)) && !(one.call && item.ran.went(one, item.file)));
+    .some((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)) && !(one.call && item.ran.went(one)));
 }
 
 /** The base's words for the skip of its test `one`: from where that call begins to where it says so. */

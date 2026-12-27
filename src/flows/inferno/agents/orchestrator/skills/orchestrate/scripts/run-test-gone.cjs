@@ -193,7 +193,7 @@ function ranOver({ at, from, every, ranges }) {
   const rowIn = ({ title, words }, state) => tallied(title === null ? 'rowWords' : 'title', state).get(title ?? words) || NONE;
   /** Whether a test, a group or a row went by `title` where the item began, or where a fold came from. What a landing was cut from is the run's own (run-landing.cjs). */
   const stood = (title) => tallied('title', from).has(title) || ranges.some(({ held, tip, landing }) => tallied('title', tip).has(title) && !(landing && tallied('title', held).has(title)));
-  return { every, gone, ranIn, rowIn, stood, titleLess };
+  return { every, ranges, gone, ranIn, rowIn, stood, titleLess };
 }
 
 module.exports = { namedIn, ranOver, standing, stepsOf };

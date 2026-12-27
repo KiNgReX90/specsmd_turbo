@@ -384,16 +384,21 @@ function bare({ raw, text }, cuts) {
   return { said: said.join(''), at };
 }
 
+/** The text `content` of any file as code: what `view` gives of it, `whole`, whether it reads so to its end, its brackets, and `lineOf`. */
+function readCode(content) {
+  const seen = view(content);
+  const code = codeOf(seen.raw);
+  const read = { ...seen, whole: code !== null, text: code === null ? seen.text : code.text, lineOf: (offset) => before(seen.starts, offset + 1) };
+  return Object.assign(read, bracketsOf(read.text));
+}
+
 /**
- * A test file's text `content` as code: what `view` gives of it, `whole`, the brackets, `calls` and `makers`, `tests` and `steps`,
+ * A test file's text `content` as code: what `readCode` gives of it, `calls` and `makers`, `tests` and `steps`,
  * `stepsAt`, those a character stands in, `runs`, what is run of a row, `skips` and `skipsOver` a place, `state`, how each of its characters
  * stands, `said` and `at`, and `lineOf`, the line of a character, 1-based.
  */
 function readTests(content) {
-  const seen = view(content);
-  const code = codeOf(seen.raw);
-  const read = { ...seen, whole: code !== null, text: code === null ? seen.text : code.text, lineOf: (offset) => before(seen.starts, offset + 1) };
-  Object.assign(read, bracketsOf(read.text));
+  const read = readCode(content);
   Object.assign(read, callsIn(read));
   Object.assign(read, testsIn(read));
   const ends = read.steps.map(([, to]) => to);
@@ -431,4 +436,4 @@ function markedLines({ text, skips, lineOf }) {
 /** The code of `[from, to]` of a file, bare of what a formatter changes. */
 const bareAt = (read, [from, to]) => read.said.slice(before(read.at, from), before(read.at, to));
 
-module.exports = { MAY_RUN, OFF, bareAt, markedLines, readTests, view };
+module.exports = { MAY_RUN, OFF, bareAt, markedLines, readCode, readTests, view };
