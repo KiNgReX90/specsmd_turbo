@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-Five rows are open, 0fq to 0fu. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
+Six rows are open, 0fq to 0fv. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fv.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fw.
 
 ## BUILD NOW: the rows from 0fq on
 
@@ -17,6 +17,7 @@ Read at main `09172333`. Its `src` is that of `15b3e6ef`, and the rows call it t
 | 0fs | `integrate` refuses a base that is the branch's own, where now every scoped check is skipped and the item lands. And it folds a base that moved over the checks a session ran ahead, so they run again: whether that stays is the flow's to judge | `inferno-integrate-runs-twice-and-a-wrong-base-skips-its-checks-handoff.md` | 64 minutes of checks for one landing, and its place in the line. Every session makes the same pair of runs. | a-product-added-late-to-maintain, 2026-12-27T19:52Z; the skip tried in the flow's fixture |
 | 0ft | A file an item takes on later without changing it is held against the item that changed it, beside whose work an old attempt of the first ran. The only way on is to make them one chain | `inferno-carried-path-overlaps-the-item-that-changed-it-handoff.md` | Not timed. Ten items are one chain, where two were split off on purpose, so they prove and land together. | real-app-tests-wait-on-one-readiness-contract, 2026-12-27T09:08Z |
 | 0fu | `verify-item` says to put a late edit back, and `dispatch-log` refuses exactly that once another dispatch ran after the edit | `inferno-late-edit-put-back-is-refused-by-dispatch-log-handoff.md` | Not timed. The session had to find the way that works by itself. | what-the-maker-types-survives-a-save, 2026-12-27, its item 6 |
+| 0fv | `matchesAny` compiles every glob again for every path, so a review print over five items takes 367 seconds, 346 of them in that. Nine lines take it to under a second a round | `inferno-glob-compiled-again-for-every-path-handoff.md` | 268 minutes of review prints in three days on two machines, and 30 seconds in each round of `integrate` and the gate over their commands. | the-record-names-a-full-or-read-only-disk, 2026-12-27T19:57Z, 562 seconds |
 
 ## Seen while judging the tip, not built
 
