@@ -21,8 +21,8 @@
  * Without it, the branch's cache folder outlives the ship, and one line names it and the key.
  * The tree's dispatch records go with the tree, whatever the host set (run-dispatch-cleanup.cjs).
  *
- * With `verification.ship_runs`, a fold that brought in only the paths that key names is answered here:
- * ship runs the finalize commands it left without a proof before the merge (run-ship-runs.cjs).
+ * With `verification.ship_runs`, a fold that brought in only the paths that key names is answered here, and so is the
+ * intent's own close: ship runs the finalize commands either left without a proof before the merge (run-ship-runs.cjs).
  *
  * A lane red accepted as intermittent goes into the ship commit as one `exception:` line per lane,
  * written here so nobody writes it by hand; those lines on the base are the ledger a later accept
@@ -59,6 +59,7 @@ const { removeSides } = require('./run-side-tree.cjs');
 const { closeInterrupted } = require('./run-mutate-journal.cjs');
 const { dispatchDirectory } = require('./run-snapshot.cjs');
 const { removeRecords } = require('./run-dispatch-cleanup.cjs');
+const { holdWaited } = require('./run-journal.cjs');
 
 const { mergeSlot } = gates;
 const slot = require('./run-slot.cjs');
@@ -128,7 +129,7 @@ function ship(intentId, options) {
     const behind = lib.git(primary, ['rev-list', '--count', `${base}..origin/${base}`], { tolerate: true });
     if (behind && Number(behind) > 0) mergeAside(primary, ['--no-edit', `origin/${base}`]);
   }
-  const before = beforeFold(tree, options.config);
+  const before = beforeFold(base, tree, options.config);
   let failed = null;
   for (const ref of start ? baseRefs(primary, base) : [base]) failed = failed || foldInto(tree, ref);
   if (failed) {
@@ -155,7 +156,8 @@ function ship(intentId, options) {
   const after = (proof.payload.after_ship || []).map(owedLine);
 
   // The lane reds accepted as intermittent, refused before anything merges once the base holds two accepts of a test.
-  const exceptions = shipExceptions(primary, base, intermittentHeld(tree, lib.readConfig(tree, options.config), options.config));
+  const folded = lib.readConfig(tree, options.config);
+  const exceptions = shipExceptions(primary, base, intermittentHeld(tree, folded, options.config));
   // A finalize command gated again on the code it was red on, with its cause: its line, its red log kept outside the folder the cleanup removes.
   const reruns = shipReruns(primary, base, tree, options.config, out);
   exceptions.push(...reruns.lines);
@@ -186,7 +188,8 @@ function ship(intentId, options) {
     out.push(`${base} verified against ${target}`);
 
     // (6) Teardown, safe because step 5 proved the work is reachable from the base branch.
-    cleanup = removeWorktree(primary, tree, branch, base, out, left, options, gates.shipCleanup(config));
+    // A `--config` was read above, from the tree every step reads its path in: it may name a file that goes with the tree.
+    cleanup = removeWorktree(primary, tree, branch, base, out, left, options, gates.shipCleanup(config), options.config ? folded : null);
   } catch (error) {
     out.push(`${error.message}`, `left to do: ${left.join('; ')}`, ...after);
     return { exit: 2, payload: { ok: false, step: 'after-merge', sha, left, after_ship: proof.payload.after_ship || [] }, out };
@@ -203,26 +206,28 @@ function ship(intentId, options) {
 /**
  * Stop the processes the run registered in the worktree, remove it, delete its branch and its
  * dispatch records, then run the host's ship cleanup when one is set. A process that merely sits in the tree is never
- * signalled; see run-processes.cjs. `left` names what a failure leaves owed. Returns the
+ * signalled; see run-processes.cjs. `left` names what a failure leaves owed. `named` is the config a `--config`
+ * names, which its caller read while the tree stood, or null for the one the primary checkout holds now. Returns the
  * cleanup's `{ code, log }`, or null without one; then a branch cache folder that still stands is
  * named, since nothing else would ever remove it.
  */
-function removeWorktree(primary, tree, branch, base, out, left, options, command) {
-  // The base holds the branch's work, so its merge slot ticket goes first: a failed removal never holds the slot.
+function removeWorktree(primary, tree, branch, base, out, left, options, command, named) {
   const deletes = branchDelete(primary, branch, base);
   left.push(`git -C ${primary} worktree remove ${tree}`, deletes.map((args) => `git -C ${primary} ${args.join(' ')}`).join(' && '));
-  if (mergeSlot(lib.readConfig(primary, options.config))) slot.release(primary, branch);
   if (command) left.push(`INFERNO_BRANCH=${branch} INFERNO_TREE=${tree} ${command} (in ${primary})`);
+  const config = named || lib.readConfig(primary);
+  // The base holds the branch's work, so its merge slot ticket goes first: a failed removal never holds the slot.
+  if (mergeSlot(config)) slot.release(primary, branch);
   const killed = stopOwnedProcesses(loadOwnership(tree), options.processTransport);
   if (killed.length > 0) out.push(`stopped ${killed.length} process(es) in the worktree`);
   out.push(...closeInterrupted(tree), ...removeCopies(tree), ...removeSides(tree));
-  // Named by the tree's real path, which is gone with the tree.
+  // Named by the tree's real path, which is gone with the tree, and so is the config the journal reads a check's wait lines by.
   const records = dispatchDirectory(tree);
+  holdWaited();
   lib.git(primary, ['worktree', 'remove', tree]);
   left.shift();
   for (const args of deletes) lib.git(primary, args);
   left.shift();
-  const config = lib.readConfig(primary, options.config);
   out.push(...removeRecords(primary, tree, records, config));
   if (intentOf(branch)) clearPlan(primary, intentOf(branch), ledgerOnBases(primary, config));
   if (!command) {
@@ -286,7 +291,9 @@ function teardown(options) {
   const branch = entry.branch;
 
   const intentId = intentOf(branch);
-  const config = lib.readConfig(primary, options.config);
+  // A relative `--config` the primary checkout does not hold is one of the tree's, as the steps in that tree read it.
+  const holds = (root) => fs.existsSync(path.resolve(root, options.config));
+  const config = lib.readConfig(options.config && !holds(primary) && holds(tree) ? tree : primary, options.config);
   // The intent's own base, as the tree's ledger or archive names it.
   const base = options.base || resolveBase(config, { base_branch: intentId && recordedBase(tree, intentId) }, primary);
   if (intentId) {
@@ -314,7 +321,7 @@ function teardown(options) {
   const left = [];
   let cleanup = null;
   try {
-    cleanup = removeWorktree(primary, tree, branch, base, out, left, options, gates.shipCleanup(config));
+    cleanup = removeWorktree(primary, tree, branch, base, out, left, options, gates.shipCleanup(config), config);
   } catch (error) {
     out.push(`${error.message}`, `left to do: ${left.join('; ')}`);
     return { exit: 2, payload: { ok: false, tree, branch, left }, out };

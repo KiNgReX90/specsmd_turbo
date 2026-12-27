@@ -31,9 +31,132 @@ test('only identities registered by the owning run are stopped', () => {
   const owned = require('./run-processes.cjs');
   const calls = [];
   const record = { run_id: 'run-a', tree: '/fixture/tree', processes: [identity, { ...identity, pid: 400001, run_id: 'run-b' }] };
-  const stopped = owned.stopOwnedProcesses(record, { inspect: (pid) => ({ ...identity, pid }), kill: (...args) => calls.push(args) });
-  assert.deepEqual(stopped, [400000]);
-  assert.deepEqual(calls, [[400000, 'SIGTERM']]);
+  const seen = { inspect: (pid) => ({ ...identity, pid }), kill: (...args) => calls.push(args) };
+  assert.deepEqual(owned.stopOwnedProcesses(record, { ...seen, targets: (pid) => [pid] }), [400000]);
+  assert.deepEqual(owned.stopOwnedProcesses(record, { ...seen, targets: (pid) => [-pid, -400007] }), [400000]);
+  assert.deepEqual(calls, [[400000, 'SIGTERM'], [-400000, 'SIGTERM'], [-400007, 'SIGTERM']], 'a job is stopped with what it started');
+});
+
+test('a group that ended or that another user owns stops no teardown, and a job that ended meanwhile counts for none', () => {
+  const owned = require('./run-processes.cjs');
+  const record = { run_id: 'run-a', tree: '/fixture/tree', processes: [identity] };
+  const calls = [];
+  const kill = (codes) => (pid) => {
+    calls.push(pid);
+    if (codes[pid]) throw Object.assign(new Error(codes[pid]), { code: codes[pid] });
+  };
+  const seen = { inspect: () => identity, targets: () => [-400000, -400007, -400008] };
+  assert.deepEqual(owned.stopOwnedProcesses(record, { ...seen, kill: kill({ '-400007': 'EPERM', '-400008': 'ESRCH' }) }), [400000]);
+  assert.deepEqual(owned.stopOwnedProcesses(record, { ...seen, kill: kill({ '-400000': 'ESRCH' }) }), []);
+  assert.deepEqual(calls, [-400000, -400007, -400008, -400000, -400007, -400008]);
+  assert.throws(() => owned.stopOwnedProcesses(record, { ...seen, kill: kill({ '-400000': 'EPERM' }) }), /EPERM/);
+});
+
+/** Whether process `pid` still runs: one that ended and that its parent has yet to reap does not. */
+function runs(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat[stat.lastIndexOf(')') + 2] !== 'Z';
+  } catch (error) {
+    return false;
+  }
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A bash that leads a session, as a detached job does, over `script`, which writes the pids it starts to the file
+ * `$1`, one word each. Returns its pid, those pids and the record that has process `of(pids)` registered.
+ */
+async function session(t, script, of = ([leader]) => leader) {
+  const dir = fs.realpathSync(tempDir('inferno-session-'));
+  const file = path.join(dir, 'pids');
+  const child = spawn('bash', ['-c', script, 'job', file], { cwd: dir, stdio: 'ignore', detached: true });
+  let pids = [];
+  t.after(() => {
+    for (const pid of [child.pid, ...pids]) if (runs(pid)) process.kill(pid, 'SIGKILL');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  for (let i = 0; i < 200 && !(fs.existsSync(file) && /\n$/.test(fs.readFileSync(file, 'utf8'))); i += 1) await wait(50);
+  pids = fs.readFileSync(file, 'utf8').trim().split(/\s+/).map(Number);
+  const owned = require('./run-processes.cjs');
+  const entry = { ...owned.processIdentity(of([child.pid, ...pids])), run_id: 'run-a' };
+  assert.ok(entry.pid > 1, 'the process to register runs');
+  return { dir, child, leader: child.pid, pids, record: { run_id: 'run-a', tree: dir, processes: [entry] } };
+}
+
+async function ended(pids) {
+  for (let i = 0; i < 200 && pids.some(runs); i += 1) await wait(50);
+  return pids.filter(runs);
+}
+
+test('a job is stopped with the command it runs, also with one in a group of its own', { skip: !LINUX }, async (t) => {
+  const owned = require('./run-processes.cjs');
+  // Under job control each command gets a group of its own, as `timeout` gives the one it runs.
+  const { leader, pids, record } = await session(t, 'sleep 60 & one=$!; set -m; sleep 61 & echo $one $! > "$1"; wait');
+  assert.equal(pids.length, 2);
+  assert.deepEqual(owned.stopOwnedProcesses(record), [leader]);
+  assert.deepEqual(await ended([leader, ...pids]), []);
+});
+
+test('a process that leads its group and no session is stopped alone: the rest of its pipeline is not its own', { skip: !LINUX }, async (t) => {
+  const owned = require('./run-processes.cjs');
+  const { leader, pids, record } = await session(t, 'set -m; sleep 60 | sleep 61 & echo "$(jobs -p)" $! > "$1"; wait', (all) => all[1]);
+  const [first, second] = pids;
+  assert.deepEqual(owned.stopOwnedProcesses(record), [first]);
+  assert.deepEqual(await ended([first]), []);
+  assert.ok(runs(second) && runs(leader), 'what it never started runs on');
+});
+
+test('a step that runs inside the job it stops signals that process alone, and never its own group', { skip: !LINUX }, async (t) => {
+  const { leader, dir, record } = await session(t, 'mkfifo go; echo $$ > "$1"; bash -c \'read -r _ < go; "$0" step.cjs; true\' "$NODE"; true'
+    .replace('"$NODE"', JSON.stringify(process.execPath)));
+  writeFile(path.join(dir, 'record.json'), JSON.stringify(record));
+  writeFile(path.join(dir, 'step.cjs'), `const calls = [];
+require(${JSON.stringify(path.join(__dirname, 'run-processes.cjs'))}).stopOwnedProcesses(require('./record.json'), { kill: (...args) => calls.push(args) });
+require(${JSON.stringify(path.join(__dirname, 'test-write.cjs'))}).writeFile('calls.json', JSON.stringify(calls));
+`);
+  writeFile(path.join(dir, 'go'), '\n');
+  assert.deepEqual(await ended([leader]), []);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'calls.json'), 'utf8')), [[leader, 'SIGTERM']]);
+});
+
+test('a job that ended leaves its number to nobody known, so what still runs in its group gets no signal', { skip: !LINUX }, async (t) => {
+  const owned = require('./run-processes.cjs');
+  const { leader, pids, record } = await session(t, 'sleep 60 & echo $! > "$1"; wait');
+  process.kill(leader, 'SIGKILL');
+  assert.deepEqual(await ended([leader]), []);
+  assert.deepEqual(owned.stopOwnedProcesses(record, { kill: () => assert.fail('signalled') }), []);
+  assert.ok(pids.every(runs));
+});
+
+test('the groups a job is stopped with are those of its session and no other, never 0 or 1', (t) => {
+  const owned = require('./run-processes.cjs');
+  const groups = { [process.pid]: [90, 90], 500: [500, 500], 501: [501, 500], 502: [501, 500], 503: [0, 500], 504: [1, 500], 505: [505, 505], 506: [90, 90] };
+  t.mock.method(fs, 'readdirSync', () => ['self', 'stat', ...Object.keys(groups)]);
+  t.mock.method(fs, 'readFileSync', (file) => {
+    const [, pid] = /^\/proc\/(\d+)\/stat$/.exec(file);
+    return `${pid} (a (b) c) S 1 ${groups[pid].join(' ')} 0 -1`;
+  });
+  const calls = [];
+  const stop = (pid) => owned.stopOwnedProcesses({ run_id: 'run-a', tree: '/fixture/tree', processes: [{ ...identity, pid }] },
+    { inspect: () => ({ ...identity, pid }), kill: (...args) => calls.push(args) });
+  const stopped = [500, 501, 506].map(stop);
+  delete groups[process.pid];
+  stopped.push(stop(500));
+  t.mock.restoreAll();
+  assert.deepEqual(stopped, [[500], [501], [506], [500]]);
+  assert.deepEqual(calls.map(([target]) => target), [-500, -501, 501, 506, 500], 'the last one with nothing known of this step itself');
+});
+
+test('where no /proc tells the groups apart, as on Windows, the process alone is signalled', { skip: !LINUX }, async (t) => {
+  const owned = require('./run-processes.cjs');
+  const { leader, record } = await session(t, 'sleep 60 & echo $! > "$1"; wait');
+  const calls = [];
+  t.mock.method(fs, 'readFileSync', () => { throw Object.assign(new Error('no such file'), { code: 'ENOENT' }); });
+  const stopped = owned.stopOwnedProcesses(record, { inspect: () => record.processes[0], kill: (...args) => calls.push(args) });
+  t.mock.restoreAll();
+  assert.deepEqual([stopped, calls], [[leader], [[leader, 'SIGTERM']]]);
 });
 
 test('a tree with no ownership record signals nothing', () => {

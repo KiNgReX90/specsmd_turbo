@@ -52,6 +52,17 @@ function runsAny(tree, intentId, itemId) {
     last.some(strayed(itemPlaces(tree, intentId, itemId)));
 }
 
+/**
+ * Whether the record of the item breaks a line for an entry that `takes` holds for: one its reviewer wrote, or one of the last
+ * record that runs again. A caught check that stands is read again by itself (run-mutant-checks.cjs), so it is none.
+ */
+function runsOne(tree, intentId, itemId, takes) {
+  const rel = reviewPath(intentId, itemId);
+  if (writtenMutants(tree, rel).some(takes)) return true;
+  const last = previousEntries(tree, rel).filter(takes);
+  return last.some(due) || last.some(strayed(itemPlaces(tree, intentId, itemId)));
+}
+
 const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
 
 function mutantsDue(tree, options) {
@@ -80,4 +91,4 @@ function mutantsDue(tree, options) {
   }
 }
 
-module.exports = { entriesOf, mutantsDue, runsAny };
+module.exports = { entriesOf, mutantsDue, runsAny, runsOne };

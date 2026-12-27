@@ -21,25 +21,23 @@
  *
  * A fold since the prove leaves it standing when the bytes of the proof's diff are the ones it walked
  * and each other path of the item moved only as the base's or a sibling's (`foreignSince` in
- * run-review-hash.cjs). A fix verdict lands nothing and owes no prove, and an item that owes none passes
+ * run-review-hash.cjs). A case registry in that diff may move the same way, as long as every case that is
+ * the item's own reads as it did (`ownCasesHold`). A fix verdict lands nothing and owes no prove, and an item that owes none passes
  * as before.
  */
 
 const lib = require('./run-lib.cjs');
 const busy = require('./run-busy.cjs');
-const { owedProof, provesItem } = require('./run-real-app-prove.cjs');
-const { foreignSince } = require('./run-review-hash.cjs');
+const { itemOwns, onceFor, proofAtHead, proofPath, provenBytes, readItemProof } = require('./run-item-proof-head.cjs');
+const { owedProof, provesItem, proving } = require('./run-real-app-prove.cjs');
+const { foreignSince, ownCasesHold } = require('./run-review-hash.cjs');
 const { integrateAgainCall, itemReviewCall, recordStartCall, recordWaitCall, verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
 const { isComplete } = require('./state-transition.cjs');
 
 const { RunError } = lib;
 
-// Required at the call, not at the top: run-item-proof loads run-intents, which loads run-frontier, which loads run-review and so this file.
-const itemProofs = () => require('./run-item-proof.cjs');
-
 /** Whether the item owes a prove before it lands, its proof on record or not. */
 function proves(tree, intentId, itemId, config) {
-  const { itemOwns, readItemProof } = itemProofs();
   return provesItem(tree, config, readItemProof(tree, intentId, itemId), () => itemOwns(tree, intentId, itemId));
 }
 
@@ -66,25 +64,33 @@ function redOf(tree, proof, file) {
 /**
  * Whether the prove of a proof that is no longer current still covers HEAD: it stands and holds the run
  * the host proves now, the proof's own paths hold the bytes it walked, and `beyond`, the other paths of
- * the item that changed since, moved only as a fold of the base or a sibling's case block moves them.
+ * the item that changed since, moved only as a fold of the base or a sibling's case block moves them. So
+ * did `cases`, the case registries among its own paths, and the items' own cases in them read as they did.
  */
-function proveStands(tree, intentId, proof, beyond, config) {
+function proveStands(tree, intentId, proof, { beyond, cases }, config) {
   if (!beyond || !stands(proof) || owedProof(tree, config, proof, '', () => []) !== null) return false;
   const intent = lib.findIntent(lib.readLedger(tree), intentId);
-  return proof.items.every((id) => foreignSince(tree, { intent, item: intent.items.find((one) => one.id === id), config }, proof.head, beyond));
+  // An item that left the ledger since lands nothing, so it holds no case here.
+  const items = intent.items.filter((one) => proof.items.includes(one.id));
+  // No path at all would read as every path.
+  const foreign = (from, files) => files.length === 0 || items.every((item) => foreignSince(tree, { intent, item, config }, from, files));
+  return foreign(proof.head, beyond) && (!cases || (foreign(cases.at, cases.files) &&
+    cases.files.every((file) => ownCasesHold(tree, { intent, items, config }, file, proof.diff.from, cases.at))));
 }
 
 /**
  * Why HEAD holds no passed prove of the item, `{ why, items }` with `items` the unit its verify-item
- * call names, or null when it does or the item owes none. `red` and `what` say that the proof does not stand.
+ * call names, or null when it does or the item owes none. `red` and `what` say that the proof does not stand. `seen` is
+ * proofAtHead's, for a caller that asks this of several items in one pass.
  */
-function proveOwed(tree, intentId, itemId, config) {
+function proveOwed(tree, intentId, itemId, config, seen = new Map()) {
   if (!proves(tree, intentId, itemId, config)) return null;
-  const { proofAtHead, readItemProof } = itemProofs();
-  const { state, file, items, prove, beyond } = proofAtHead(tree, intentId, itemId, config);
+  const { state, file, items, prove, beyond, cases } = proofAtHead(tree, intentId, itemId, config, seen);
   const proof = readItemProof(tree, intentId, itemId);
   if (state === 'stale') {
-    return proveStands(tree, intentId, proof, beyond, config) ? null : { why: `its proof ${file} was taken over an older state of its paths`, items };
+    // One answer for every item of the proof: each of them is asked in it.
+    const holds = onceFor(seen, 'prove', intentId, proof, () => proveStands(tree, intentId, proof, { beyond, cases }, config));
+    return holds ? null : { why: `its proof ${file} was taken over an older state of its paths`, items };
   }
   if (state === 'none') return { why: prove || `its proof ${file} holds no diff, since its baseline names no commit: name one with --since`, items };
   if (!stands(proof)) return { ...redOf(tree, proof, file), red: true, items };
@@ -93,7 +99,6 @@ function proveOwed(tree, intentId, itemId, config) {
 
 /** The line that names what is red in the standing proof of an item that owes a prove, for its reviewer and for the session, or none. */
 function redPast(tree, { intent, item, config }) {
-  const { proofPath, readItemProof } = itemProofs();
   const proof = readItemProof(tree, intent.id, item.id);
   if (!proof || proof.passed === true || !stands(proof) || !proves(tree, intent.id, item.id, config)) return [];
   const { why } = redOf(tree, proof, proofPath(tree, intent.id, item.id));
@@ -163,18 +168,22 @@ function recordRefusal(tree, { intent, item, config }, both) {
  */
 function refuseUnproven(tree, ids, options, config, after = null) {
   if (ids.length === 0) return [];
-  const past = [];
   const ledger = lib.readLedger(tree);
-  const lines = ids.flatMap((id) => {
-    const intent = ledger.intents.find((entry) => (!options.intent || entry.id === options.intent) && entry.items.some((item) => item.id === id));
-    if (isComplete(intent.items.find((item) => item.id === id).status)) return [];
-    const owed = proveOwed(tree, intent.id, id, config);
-    if (owed) return [`${id}: ${owed.why}${owed.red ? ', so send the red to its builder, then run' : ', run'} ${verifyItemCall(tree, owed.items)}`];
-    past.push(...redPast(tree, { intent, item: { id }, config }));
-    return [];
+  const seen = new Map();
+  const open = ids.map((id) => ({ id, intent: ledger.intents.find((entry) => (!options.intent || entry.id === options.intent) && entry.items.some((item) => item.id === id)) }))
+    .filter(({ id, intent }) => !isComplete(intent.items.find((item) => item.id === id).status));
+  const owedOf = (some) => some.flatMap(({ id, intent }) => {
+    const owed = proveOwed(tree, intent.id, id, config, seen);
+    return owed ? [`${id}: ${owed.why}${owed.red ? ', so send the red to its builder, then run' : ', run'} ${verifyItemCall(tree, owed.items)}`] : [];
   });
-  if (lines.length === 0) return past;
-  throw new RunError(`${after ? `${after}, so ` : ''}item prove owed, nothing integrated: ${lines.join('; ')}; then ${integrateAgainCall(tree, ids, options.since)}`,
+  // Who owns what changed is asked over the whole diff, so an item whose proof is gone by its bytes alone is told before that.
+  const stale = proving(config) ? open.filter(({ id, intent }) => !provenBytes(tree, intent.id, id, seen)) : [];
+  const first = owedOf(stale);
+  const rest = open.filter((one) => !stale.includes(one));
+  const lines = first.length > 0 ? first : owedOf(rest);
+  if (lines.length === 0) return open.flatMap(({ id, intent }) => redPast(tree, { intent, item: { id }, config }));
+  const unasked = first.length > 0 && rest.length > 0 ? `; not asked yet: ${rest.map(({ id }) => id).join(', ')}` : '';
+  throw new RunError(`${after ? `${after}, so ` : ''}item prove owed, nothing integrated: ${lines.join('; ')}${unasked}; then ${integrateAgainCall(tree, ids, options.since)}`,
     'ITEM_PROOF_OWED', 3);
 }
 

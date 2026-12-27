@@ -10,7 +10,8 @@
  *                        more of that name than the file does
  *   nothing ran it       of every title under the line, as many run beside it as ran at the item's start and as folds of the
  *                        base brought in since, and no test that ran is gone from the test files of the item, by its title and
- *                        its steps, but one the base runs too, beside the test with the very steps the item puts back
+ *                        its steps, but one the base runs too, beside the test with the very steps the item puts back, and
+ *                        one that went elsewhere (run-test-went.cjs)
  *   it covers no more    a group holds no test the base's does not, but new ones under a guard, and beside its tests nothing
  *                        else than the base's
  *
@@ -24,6 +25,7 @@ const lib = require('./run-lib.cjs');
 const { MAY_RUN, OFF, bareAt } = require('./run-test-calls.cjs');
 const { namedIn, stepsOf } = require('./run-test-gone.cjs');
 const { before } = require('./run-test-rows.cjs');
+const { wentOver } = require('./run-test-went.cjs');
 
 /** A call that mutes every other test. */
 const ALONE = /(?<![\w$.])f(?:it|describe)\s*\(/;
@@ -100,13 +102,16 @@ function baseRuns({ at, tips, ran }, one, skip, now) {
 
 /**
  * Whether `skip` may mute a test that ran: one of `under`, those it stands over, `own` the one it is written on, by the name
- * and with the steps a sibling gave it. No line tells so, so any test or row that is gone may be it, but one the base runs
- * beside `own`, where that has the steps of one of `theirs`, what the base has for it.
+ * and with the steps a sibling gave it. No line tells so, so any test or row that is gone may be it, but a test that went
+ * elsewhere (run-test-went.cjs), and one the base runs beside `own`, where that has the steps of one of `theirs`, what the
+ * base has for it.
  */
 function overLive(item, now, skip, under, own, theirs) {
   const asHeld = theirs.some((each) => stepsOf(each).join() === stepsOf(own).join());
   const titles = under.map(({ title }) => title).filter((title) => title !== null);
-  return item.ran.gone({ file: item.file, from: skip.from, to: skip.to, titles }).some((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)));
+  item.ran.went ??= wentOver(item);
+  return item.ran.gone({ file: item.file, from: skip.from, to: skip.to, titles })
+    .some((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)) && !(one.call && item.ran.went(one)));
 }
 
 /** The base's words for the skip of its test `one`: from where that call begins to where it says so. */
@@ -133,7 +138,8 @@ function putBack(item, now, skip, tips) {
 /**
  * The lines among `lines` of a test file on which the item puts back a skip the base has, by their number, each with the
  * base's words for it. `item` holds `at` of `codeOver` (run-test-changes.cjs), the `file`, `was`, where it stood at `from`,
- * the item's start, `ran`, what ran in the files the item changed (run-test-gone.cjs), and `tips`, as `baseTips` gives them.
+ * the item's start, `ran`, what ran in the files the item changed (run-test-gone.cjs), `tips`, as `baseTips` gives them, and
+ * `git`, `files` and `items` as run-test-went.cjs reads them.
  */
 function broughtBack(item, lines) {
   const { at, from, file, was, tips } = item;

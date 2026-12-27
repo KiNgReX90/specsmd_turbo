@@ -10,7 +10,7 @@ const path = require("node:path");
 const {
   REMOTE, beside, calls, checks, outsideConfig, sessionBatch, sessionBlock, sessionTree, wrapped,
 } = require("./run-mutate-session-fixture.cjs");
-const { VALUE, assertSealed, builds, fakeTest, git, reseals, sealConfig, sealTree } = require("./run-mutate-fixture.cjs");
+const { VALUE, assertSealed, builds, fakeTest, git, reseals, sealConfig, sealTree, sealedRustTree } = require("./run-mutate-fixture.cjs");
 const { readConfig } = require("./run-lib.cjs");
 const { sessionOf } = require("./run-mutate-session.cjs");
 const { commandOf, hostOf } = require("./run-mutate-host.cjs");
@@ -122,20 +122,56 @@ test("a seal that cannot go back after a session's mutant stops the batch before
   assertSealed(f);
 });
 
-test("a seal that cannot go back before a session opens stops the batch with no session opened", (t) => {
+test("a seal that cannot go back after an entry in place stops the batch before the next one, with the session closed before both", (t) => {
   const f = sealedSession(t);
   const config = outsideConfig(f, sealConfig(`node seal.cjs ${VALUE}`, { extra: sessionBlock() }));
   const result = sessionBatch(f, [
     { criterion: "AC1", file: VALUE, line: 1, find: "1", replace: "2", test: `node check.cjs any && chmod a-w ${f.lock.rel}` },
     { criterion: "AC2", file: "src/plain.txt", line: 1, find: "x", replace: "y", test: wrapped("node check.cjs any") },
+    { criterion: "AC3", file: "src/plain.txt", line: 1, find: "x", replace: "z", test: "echo '{\"call\":\"here\"}' >> ../calls.log; node check.cjs any" },
   ], { config, json: true });
   assert.equal(result.code, 2, result.out + result.err);
   assert.equal(result.payload.stopped, "the batch stopped, since a seal could not be put back");
-  assert.deepEqual(calls(f), []);
+  assert.deepEqual(calls(f).map((call) => call.call), ["open", "send", "run", "send", "close"], "the third entry never ran");
   fs.chmodSync(path.join(f.tree, f.lock.rel), 0o644);
 });
 
+test("a check in place behind a session whose last reseal failed, or that never opened, reads the tree as it is and not the seal left there", (t) => {
+  const whole = (file) => ({ criterion: "AC2", file, line: 1, find: "x", replace: "y", test: `grep -q 'sealed by hand' manifest.txt && grep -q x ${file}`, check: true });
+  const f = sealedSession(t);
+  const failing = outsideConfig(f, sealConfig(`node seal.cjs ${VALUE} --fail`, { extra: sessionBlock() }));
+  const served = { criterion: "AC1", file: VALUE, line: 1, find: "1", replace: "2", test: wrapped("node check.cjs any") };
+  const first = sessionBatch(f, [served, whole("src/plain.txt")], { config: failing, json: true });
+  assert.equal(first.code, 0, first.out + first.err);
+  assert.deepEqual(first.payload.entries.map((e) => [e.caught, e.why]), [[null, "reseal failed (exit 3)"], [true, undefined]]);
+  assertSealed(f);
+
+  const lib = "pub fn alpha() -> usize { 1 }\n";
+  const rust = sealedRustTree(t, lib, "node seal.cjs src/lib.rs", { "remote.cjs": REMOTE, "docs/plain.txt": "x\n" });
+  Object.assign(rust, beside(rust.tree));
+  const config = outsideConfig(rust, sealConfig("node seal.cjs src/lib.rs", { glob: "src/**", extra: sessionBlock() }));
+  const shared = { criterion: "AC1", file: "src/lib.rs", line: 1, find: "1", replace: "2", test: wrapped(fakeTest(rust, "alpha", "1")) };
+  const second = sessionBatch(rust, [shared, whole("docs/plain.txt")], { config, json: true, act: "open@1=fail" });
+  assert.equal(second.code, 0, second.out + second.err);
+  assert.deepEqual(second.payload.entries.map((e) => [e.form, e.caught]), [["switch", null], ["classic", true]]);
+  assertSealed(rust, lib, "src/lib.rs");
+});
+
 const LIB = "pub fn alpha() -> usize { ONE + TEN }\npub fn beta() -> usize { 2 }\n";
+
+test("Rust entries in the session and Rust entries in place share a build in each place, and nothing is sent once the session closed", (t) => {
+  const f = sessionTree(t, { "src/lib.rs": LIB });
+  const result = sessionBatch(f, [
+    { criterion: "AC1", file: "src/lib.rs", line: 1, find: "ONE", replace: "TWO", test: fakeTest(f, "alpha", "ONE + TEN") },
+    { criterion: "AC2", file: "src/lib.rs", line: 2, find: "2", replace: "8", test: wrapped(fakeTest(f, "beta", "2")) },
+    { criterion: "AC3", file: "src/lib.rs", line: 1, find: "TEN", replace: "ONE", test: fakeTest(f, "alpha", "usize") },
+  ], { config: outsideConfig(f, CONFIG_SESSION), json: true });
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(result.payload.entries.map((e) => [e.criterion, e.form, e.caught]), [["AC1", "switch", true], ["AC2", "switch", true], ["AC3", "switch", false]]);
+  assert.deepEqual([builds(f), result.payload.builds], [2, 2]);
+  assert.deepEqual(calls(f, null, null).map((call) => call.call), ["open", "send", "run", "run", "send", "close"]);
+  assert.equal(git(f.tree, "status", "--porcelain"), "");
+});
 
 test("Rust entries keep their shared build with the key set, and its runs join the batch's one session when their test goes through the wrapper", (t) => {
   const f = sessionTree(t, { "src/lib.rs": LIB });

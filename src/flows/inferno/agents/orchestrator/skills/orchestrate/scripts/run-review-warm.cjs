@@ -9,12 +9,17 @@
  * keep every id the intent's rounds carried, the items' and the intent review's alike. An id among
  * them is refused, whichever lens or item it reviewed.
  *
- * But for one reader sent out over several items at once, as over the small deltas of a joined correction
+ * But for one reader sent out over several items at once, over the small deltas of a joined correction
  * (run-review-items.cjs). Its file for the second item was read at a commit that holds no record of the first, so
  * nobody resumed it after a round of its own, and it judges another item than any it signed. So an id is no warm one
  * where every round it signed is another item's and no commit the file under record may have been read at holds one
  * of them (`readEnds` in run-review-read.cjs). Each such commit is asked for the rounds of its own history, so an
- * amended record or a squash since, which HEAD holds under another commit, hides none.
+ * amended record or a squash since, which HEAD holds under another commit, hides none. An item's first review is no
+ * delta, so its reader reads nothing beside it, whichever of the two is recorded first: the record that made a file
+ * is of one.
+ *
+ * Two records that run at once each hold no trace of the other in the history they ask. So a record that signs under
+ * an id waits for one of another item that signs under it and still runs, and asks after that (`waitSigned`).
  *
  * The same round recorded again keeps its id: a recorded file the gate or the ship sent back to its
  * reviewer, a mutant without a verdict its reviewer answers, and the intent's `--rerun survivors`,
@@ -23,32 +28,41 @@
  * under its own.
  */
 
+const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { readJson, sleepSync } = require('./run-jobs.cjs');
+const { alive, owner } = require('./run-mutate-journal.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { notedRanges } = require('./run-review-quality.cjs');
 const { readEnds } = require('./run-review-read.cjs');
+const { stateDir } = require('./run-state-dir.cjs');
+const { atomicWrite, withFileLock } = require('./state-store.cjs');
 const { intentReviewCall, itemReviewCall } = require('./run-call.cjs');
+
+const POLL_MS = 250;
 
 const intentDirs = (intentId) => [['intents'], ['archive', 'intents']].map((base) => [lib.SPECS_DIR, ...base, intentId].join('/'));
 
-/** Every recorded round of the intent in the history of `rev`, by the id of its reviewer, newest first: `{ commit, file }` each. */
+/** Every recorded round of the intent in the history of `rev`, by the id of its reviewer, newest first: `{ commit, file, first }` each, `first` for the one that made its file. */
 function roundsOf(tree, intentId, rev = 'HEAD') {
   const rounds = new Map();
-  let [commit, file] = [];
+  let [commit, file, first, made] = [];
   for (const line of lib.gitLines(tree, ['--literal-pathspecs', 'log', rev, '-p', '-U0', '--no-color', '--no-ext-diff', '--no-renames',
     '--format=commit %h', '--', ...intentDirs(intentId).flatMap((dir) => [`${dir}/reviews`, `${dir}/review.yaml`])])) {
-    const [, key, value] = /^(commit |\+\+\+ b\/|\+reviewer: )(\S+)\s*$/.exec(line) || [];
+    const [, key, value] = /^(commit |--- |\+\+\+ b\/|\+reviewer: )(\S+)\s*$/.exec(line) || [];
     if (key === 'commit ') commit = value;
-    else if (key === '+++ b/') file = value;
-    else if (key) rounds.set(value, [...(rounds.get(value) || []), { commit, file }]);
+    else if (key === '--- ') made = value === '/dev/null';
+    else if (key === '+++ b/') [file, first] = [value, made];
+    else if (key) rounds.set(value, [...(rounds.get(value) || []), { commit, file, first }]);
   }
   return rounds;
 }
 
 /** Every reviewer id a recorded round of the intent carries, each with its first record. */
-const recordedRounds = (tree, intentId) => new Map([...roundsOf(tree, intentId)].map(([id, rounds]) => [id, rounds.at(-1)]));
+const recordedRounds = (tree, intentId) =>
+  new Map([...roundsOf(tree, intentId)].map(([id, rounds]) => [id, { commit: rounds.at(-1).commit, file: rounds.at(-1).file }]));
 
 /** The item a review file of the intent is of, whichever lens wrote it, or null for the intent review's. */
 function itemOf(intentId, file) {
@@ -56,10 +70,13 @@ function itemOf(intentId, file) {
   return dir ? path.posix.basename(file, '.yaml') : null;
 }
 
-/** Whether one reader read `file` beside every round it signed under `id`, `rounds`: each is another item's, and none stood yet at any of `ends`. */
+/**
+ * Whether one reader read `file`, a delta over an earlier round of its item, beside every round it signed under `id`,
+ * `rounds`: each is a delta of another item, and none stood yet at any of `ends`.
+ */
 function beside(tree, intentId, { file, id }, rounds, ends) {
   const item = itemOf(intentId, file);
-  if (rounds.some((round) => [null, item].includes(itemOf(intentId, round.file)))) return false;
+  if (!previousReview(tree, file) || rounds.some((round) => round.first || [null, item].includes(itemOf(intentId, round.file)))) return false;
   const holds = (end) => lib.git(tree, ['cat-file', '-e', `${end}^{commit}`], { tolerate: true }) === null || roundsOf(tree, intentId, end).has(id);
   return ends.length > 0 && !ends.some(holds);
 }
@@ -82,9 +99,23 @@ function refuseWarm(tree, intentId, signed, call) {
   'WARM_REVIEWER');
 }
 
+/** Block while a record of another item that signs under one of `ids` runs, then stand as the one that does until this process ends. */
+function waitSigned(tree, item, ids) {
+  const file = path.join(stateDir(tree), 'review-signing.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const taken = () => withFileLock(`${file}.lock`, () => {
+    const others = (readJson(file) || []).filter((one) => one.pid !== process.pid && alive(one));
+    if (others.some((one) => one.item !== item && one.ids.some((id) => ids.includes(id)))) return false;
+    atomicWrite(file, `${JSON.stringify([...others, { ...owner(), item, ids }])}\n`);
+    return true;
+  }, { label: 'list of the ids that sign now' });
+  while (!taken()) sleepSync(POLL_MS);
+}
+
 /** The item record's, `signed` its lens files each with the id it is recorded under. */
 function refuseWarmItem(tree, context, signed) {
   const { intent, item, qualityRel } = context;
+  waitSigned(tree, item.id, signed.map(([, id]) => id));
   const printed = notedRanges(tree, intent.id, item.id).map(({ lens }) => lens);
   refuseWarm(tree, intent.id, signed.map(([file, id]) =>
     ({ file, id, again: !printed.includes(file === qualityRel ? 'quality' : 'contract'), ends: readEnds(tree, context, file) })),

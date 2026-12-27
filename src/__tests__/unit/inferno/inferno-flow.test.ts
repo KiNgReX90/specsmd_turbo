@@ -314,8 +314,10 @@ describe('inferno flow', () => {
       const { nextLine } = require(script('run-review-ladder.cjs'));
       expect(nextLine('a-one', { review: 'fix', review_weight: 'repeat' }, {})).toMatch(/^next oracle /);
       expect(readFileSync(script('run-review.cjs'), 'utf8')).toContain('`ORACLE ${finding.id}: ');
-      expect(readFileSync(script('run-scan-plan.cjs'), 'utf8')).toContain('`ask the oracle about each GAP line');
-      expect(oracle).toContain('(`next oracle`, `ORACLE {finding}`, `ask the oracle`)');
+      expect(oracle).toContain('(`next oracle`, `ORACLE {finding}`)');
+      // What a plan's last check leaves open is the planner's: no line of the script names the oracle to the session but for its block.
+      expect(readFileSync(script('run-scan-plan.cjs'), 'utf8')).toContain('returns an `oracle:` block for one it cannot');
+      expect(oracle).toContain('a planner\'s `oracle:` block');
     });
 
     it('no other line of the orchestrator sends a call there, and each says who decides', () => {
@@ -510,17 +512,20 @@ describe('inferno flow', () => {
 
   // The cross-check's pass prints a dispatch line per cut of the plan, so every launcher spawns
   // them together and collects them all. At most two fix rounds follow, each one reader over the
-  // findings and the repair, and what is still open then goes to the oracle.
+  // findings and the repair. What is still open then is the planner's too, and only its `oracle:` block is asked on.
   // A plan every item of which waits on an unmerged intent waits for that merge; the Codex text keeps the words it had.
   it.each([
-    ['claude/commands/inferno-planner.md', /whose every item waits on an unmerged intent is checked after that merge/],
-    ['codex/skills/specsmd-inferno-planner/SKILL.md', /builds on an unmerged intent is not checked/],
-  ])('%s spawns every cut of the cross-check at once and ends after two fix rounds at the oracle', (rel, waits) => {
+    [
+      'claude/commands/inferno-planner.md', /whose every item waits on an unmerged intent is checked after that merge/,
+      /After the second, resume the planner with every finding still open\. For each `oracle:` block it returns, run the call the collect prints/,
+    ],
+    ['codex/skills/specsmd-inferno-planner/SKILL.md', /builds on an unmerged intent is not checked/, /oracle call for each finding still open/],
+  ])('%s spawns every cut of the cross-check at once and ends after two fix rounds at the planner', (rel, waits, ends) => {
     const text = readFileSync(path.join(INFERNO, rel), 'utf8');
     expect(text).toMatch(/every dispatch line it prints/);
     expect(text).toMatch(/every GAP line in it as one message/);
     expect(text).toMatch(/at most two fix rounds, and the plan is never checked whole again/);
-    expect(text).toMatch(/oracle call for each finding still open/);
+    expect(text).toMatch(ends);
     expect(text).not.toMatch(/LEGAL|MAKER|BUILD/);
     expect(text).toMatch(waits);
   });

@@ -81,15 +81,15 @@ function textsAt(tree, revs, file) {
 }
 
 /**
- * A registry text as its case blocks, by id, and the lines outside every block. Trailing blank
+ * A registry text as its case blocks under `openers`, by id, and the lines outside every block. Trailing blank
  * lines of a block and blank lines outside the blocks are layout: a block a fold adds after
  * another moves the blank line between them, and the case it follows reads the same.
  */
-function registryView(text, opener) {
+function registryView(text, ...openers) {
   const lines = text.split('\n');
   const inside = new Array(lines.length).fill(false);
   const blocks = new Map();
-  for (const block of caseBlocks(text, opener)) {
+  for (const block of openers.flatMap((opener) => caseBlocks(text, opener))) {
     for (let index = block.start - 1; index < block.end; index += 1) inside[index] = true;
     const body = block.text.replace(/(\n[ \t\r]*)+$/, '');
     blocks.set(block.id, blocks.has(block.id) ? `${blocks.get(block.id)}\n${body}` : body);
@@ -291,4 +291,22 @@ function itemReviewCurrent(tree, context) {
     itemReviewCurrent(tree, { ...context, files: files.filter((file) => !lib.inStandards(file)) });
 }
 
-module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent, withoutDependents };
+/**
+ * Whether what is the proven `items`' own in the registry `file` reads at HEAD as at `at`, the commit their prove walked: each
+ * case block their diff since `from` changed or a spec of theirs names, and the lines outside every block once that diff changed
+ * them. The rest is `foreignSince`'s to judge, which takes a clean fold whole and so reads no block of it. A path the config lists
+ * more than once is read under each of its openers.
+ */
+function ownCasesHold(tree, { intent, items, config }, file, from, at) {
+  const openers = registriesOf(config).filter((entry) => entry.path === file).map((entry) => entry.opener);
+  const texts = textsAt(tree, [from, at, 'HEAD'], file);
+  if (texts.slice(1).includes(null)) return false;
+  const [before, walked, now] = texts.map((text) => registryView(text || '', ...openers));
+  const holds = (part, own) => part(now) === part(walked) || (part(walked) === part(before) && !own());
+  const named = items.map((item) => namers({ tree, intent, item }, [at, 'HEAD']));
+  return holds((view) => view.outside, () => false) &&
+    [...new Set([before, walked, now].flatMap((view) => [...view.blocks.keys()]))].every((id) =>
+      holds((view) => (view.blocks.has(id) ? view.blocks.get(id) : null), () => named.some((one) => one.own(id))));
+}
+
+module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent, ownCasesHold, registriesOf, withoutDependents };

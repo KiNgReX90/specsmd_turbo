@@ -84,7 +84,7 @@ Report one line per landing in plain language: what it means for the product, wh
 
 Decide a judgment call yourself, from spec, code, primary sources and what you measured, and write your reading with its evidence into the item's commit message. Ask `specsmd-inferno-oracle` only where the run hands you the question, headless or not, also when you run on its model and effort: the fresh context is what it adds. `run.cjs dispatch-log {id} --tier oracle --item {item-id} --tree {path}` prints the agent, the model and the effort: pass both on the spawn. The same question once more takes `--again {dispatch_id}`, another question about that item `--new "{what differs}"`.
 
-**Trigger.** Only these: a builder's `notes` starting `oracle:`, a planner's `oracle:` block, and a `run.cjs` line that names the oracle (`next oracle`, `ORACLE {finding}`, `ask the oracle`). Any other defect is a correction.
+**Trigger.** Only these: a builder's `notes` starting `oracle:`, a planner's `oracle:` block, and a `run.cjs` line that names the oracle (`next oracle`, `ORACLE {finding}`). Any other defect is a correction.
 
 **Ask.** One oracle at a time, never while the gate runs: `intent`, `work item`, `tree`, a one-paragraph `question`, `readings` one line each, `measured` as command and result, `bears on` as paths, no file bodies.
 

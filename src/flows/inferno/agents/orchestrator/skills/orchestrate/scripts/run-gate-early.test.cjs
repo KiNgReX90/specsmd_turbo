@@ -8,7 +8,7 @@ const { spawn, spawnSync } = require('node:child_process');
 
 const jobs = require('./run-jobs.cjs');
 const { homeOf } = require('./run-state-dir.cjs');
-const { BRANCH, cacheOf, commit, config, fixture, git, harnessFix, nextVerdicts, passed, red, run: gated, touch, whole, write } = require('./run-lanes-fixture.cjs');
+const { BRANCH, cacheOf, commit, config, fixture, git, groupGone, harnessFix, nextVerdicts, passed, red, run: gated, touch, whole, write } = require('./run-lanes-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 // The gate's full suites and its lanes started only after the intent review, so a red only they can
@@ -434,12 +434,29 @@ for (const [moment, finalize, stem] of [['a finalize command', 'env node proof.c
     const done = spawnSync(process.execPath, [RUN, 'teardown', '--tree', tree], { cwd: f.tree, encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: f.cache } });
     assert.equal(done.status, 0, done.stdout + done.stderr);
     assert.ok(!jobs.alive(running));
+    assert.ok(until(() => groupGone(running.pid)), 'nothing it started runs on');
     assert.ok(!fs.existsSync(own.lanes) && !fs.existsSync(tree), done.stdout);
     assert.deepEqual(fs.readdirSync(records), []);
     assert.doesNotMatch(git(f.tree, 'worktree', 'list'), /\.lanes/);
     assert.deepEqual(lines(path.join(path.dirname(f.tree), 'sessions')), ['open', 'close']);
   });
 }
+
+test('a finalize command held by the fixture outlives its tree and not the fixture, so a teardown that leaves one is seen and leaves nothing behind', (t) => {
+  const f = fixture(t);
+  // Left by its shell, as by a job that was stopped alone, so this blocked process has none of it to reap.
+  const pid = Number(spawnSync('sh', ['-c', `"${process.execPath}" proof.cjs hold > /dev/null 2>&1 & echo $!`], { cwd: f.tree, encoding: 'utf8' }).stdout);
+  const ended = () => { try { return !process.kill(pid, 0); } catch (error) { return error.code === 'ESRCH'; } };
+  assert.ok(until(() => lines(path.join(f.tree, '.runs')).includes('hold')));
+  fs.rmSync(f.tree, { recursive: true });
+  jobs.sleepSync(300);
+  assert.ok(pid > 1 && !ended());
+  const dir = path.dirname(f.tree);
+  fs.renameSync(dir, `${dir}-gone`);
+  const over = until(ended);
+  fs.renameSync(`${dir}-gone`, dir);
+  assert.ok(over);
+});
 
 test('--early takes neither a wait nor a lane, and a call in the intent tree without --detach starts nothing', (t) => {
   const f = landed(t);

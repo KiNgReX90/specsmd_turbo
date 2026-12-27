@@ -446,7 +446,10 @@ function green(options) {
     const payload = merge.after.length > 0 ? { green: true, hash, after_ship: merge.after } : { green: true, hash };
     return { exit: 0, payload, out: [...restored, ...smoke.out, `green ${hash}`] };
   }
-  if (missing.length > 0) out.push(`no green marker for ${hash}`, 'run gate first');
+  if (missing.length > 0) {
+    const more = missing.length > 5 ? ` and ${missing.length - 5} more` : '';
+    out.push(`no green marker for ${hash}`, `without a proof on this tree: ${missing.slice(0, 5).join(', ')}${more}`, 'run gate first');
+  }
   return { exit: 3, payload: { green: false, hash, missing, owed }, out };
 }
 

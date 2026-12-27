@@ -66,6 +66,26 @@ test("a second send back that fails leaves the third mutant with no verdict, an 
   assertWhole(f);
 });
 
+test("the checks the host sends into the session run there before it closes, those in place after it, each run with a log of its own", (t) => {
+  const f = sessionTree(t);
+  const config = outsideConfig(f, 'mutate:\n  run: "node remote.cjs direct env TREE={tree} bash -c {test}"\n' +
+    `  checks:\n    - match: '^grep '\n      exit: true\n${sessionBlock({ match: "^node remote\\.cjs direct env \\S+ bash -c " })}`);
+  const check = (criterion, test) => ({ criterion, file: "src/m.txt", line: 1, find: "1", replace: "7", test, check: true });
+  const place = `echo '{"call":"here"}' >> "$(dirname "$PWD")/calls.log"; `;
+  const result = sessionBatch(f, [
+    check("AC1", `${place}test -f nowhere.txt`), check("AC2", "grep -q nowhere src/m.txt"),
+    check("AC3", `${place}test "$(head -n 1 src/m.txt)" = 'alpha = 1'`), check("AC4", "grep -q 'alpha = 1' src/m.txt"),
+  ], { config, json: true });
+  assert.equal(result.code, 0, result.out + result.err);
+  const rows = result.payload.entries;
+  assert.deepEqual(rows.map((e) => [e.criterion, e.form, e.caught]), [["AC1", "classic", null], ["AC2", "session", null], ["AC3", "classic", true], ["AC4", "session", true]]);
+  const red = rows.slice(0, 2).map((e) => /^the check is red on the tree as it is \(exit 1 -> (\S+\.log)\)/.exec(e.why)[1]);
+  assert.notEqual(red[0], red[1]);
+  assert.match(fs.readFileSync(red[1], "utf8"), /inferno-check/, "the log of the check in the session is still its own");
+  assert.deepEqual(calls(f, null, null).map((call) => call.call), ["open", "run", "run", "send", "run", "send", "close", "here", "here", "here"]);
+  assertWhole(f);
+});
+
 const LIB = "pub fn alpha() -> usize { ONE + TEN }\npub fn beta() -> usize { 2 }\n";
 
 test("a batch with two switched Rust entries and one other entry opens one session: the shared build syncs once and waits once", (t) => {

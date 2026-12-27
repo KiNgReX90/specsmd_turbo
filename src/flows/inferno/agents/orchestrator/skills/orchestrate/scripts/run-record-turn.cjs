@@ -27,7 +27,12 @@ const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const busy = require('./run-busy.cjs');
 const { recordsOf } = require('./run-check-session.cjs');
+const { reach } = require('./run-host-session.cjs');
+const { sendCheck } = require('./run-check-exit.cjs');
+const { placed } = require('./run-mutate-check.cjs');
+const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { alive } = require('./run-mutate-journal.cjs');
+const { homeOf } = require('./run-state-dir.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 
 const POLL_MS = 500;
@@ -58,12 +63,38 @@ function leftTo(tree) {
 const commandsOf = ({ open, send, run, close }) => ({ open, send, run, close });
 
 /**
+ * Whether the record of `item`, which plants in `tree`, may run a test in the session of the key `hosted`: one its `match` reaches
+ * as that record's batch runs it, as written or as the host's `mutate.run` wraps it, a plain check in place never. The review lies
+ * in the intent tree, where `tree` stands beside it, and the wrapper is of the config that record was started with. A review
+ * nobody can read yet may hold one.
+ */
+function mayUse(tree, item, { match }) {
+  // Required here, not at the top: both load the batch, and so this file.
+  const { runsOne } = require('./run-review-due.cjs');
+  const { recordPaths } = require('./run-review-job.cjs');
+  try {
+    const home = homeOf(tree);
+    const { intents } = lib.readLedger(home);
+    const intent = intents.find((entry) => entry.status !== 'completed' && entry.items.some((one) => one.id === item));
+    const host = hostOf(lib.readConfig(home, jobs.readJson(recordPaths(home, item).job).config));
+    const place = (test) => commandOf(host, tree, test);
+    return runsOne(home, intent.id, item, (entry) => {
+      const { check, exit, command } = sendCheck(host, placed(host, entry, place), place);
+      return (!check || exit === true) && reach(match, command) !== null;
+    });
+  } catch (error) {
+    return true;
+  }
+}
+
+/**
  * Leave the open session `{dir, head}` of the key `hosted` to the oldest item record that waits
- * behind this one, `head` the commit its open copied; false when none waits.
+ * behind this one, `head` the commit its open copied; false when none waits, or when that one has no
+ * run for it: it would hold the host's line and leave the session unused until its own end.
  */
 function handOn(tree, hosted, { dir, head }) {
   const next = busy.records(tree).find((job) => job.ahead.some((one) => one.pid === process.pid));
-  if (!next) return false;
+  if (!next || !mayUse(tree, next.items[0], hosted)) return false;
   const left = { pid: next.pid, start: next.start, handed: true, close: hosted.close, dir, tree, head, commands: commandsOf(hosted) };
   atomicWrite(leftFor(tree, next.pid), `${JSON.stringify(left)}\n`);
   return true;

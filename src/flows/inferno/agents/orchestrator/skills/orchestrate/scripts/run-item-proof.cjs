@@ -60,12 +60,11 @@
  * its bytes back or not, is in no run for certain: it names the file, exits 2 and leaves the last
  * proof as it was. `verification.rewrites` names what a check writes itself with the same bytes.
  *
- * `proofAtHead(tree, intent, item, config)` tells whether the proof is of the state a review reads.
+ * `proofAtHead(tree, intent, item, config)` in run-item-proof-head.cjs tells whether the proof is of the state a review reads.
  */
 
 const fs = require('fs');
 const path = require('path');
-const { createHash } = require('crypto');
 const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
@@ -76,7 +75,8 @@ const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { baseTips } = require('./run-test-put-back.cjs');
-const { owedProof, proveItem, voidedBy } = require('./run-real-app-prove.cjs');
+const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readItemProof, sha256 } = require('./run-item-proof-head.cjs');
+const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
@@ -95,94 +95,15 @@ const { inParts, partsOf } = require('./run-item-split.cjs');
 const { RunError } = lib;
 
 const TAIL_LINES = 40;
-const DIFF_FLAGS = ['--full-index', '--binary', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv',
-  '--src-prefix=a/', '--dst-prefix=b/'];
 const DIFF = ['diff', '--cached', ...DIFF_FLAGS];
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
-const literal = (file) => `:(literal)${file}`;
 
-/**
- * The ledger's paths, `.specs-inferno/` but its rule files (lib.inLedger): never part of an item's
- * proof nor of the code its review binds, also when the item owns one, as a host config it changes. The proof's writer
- * leaves them out of its paths and its reader out of what changed since, so both hold one rule.
- */
-const inLedger = lib.inLedger;
-
-// ---------------------------------------------------------------------------
-// The proof file
-// ---------------------------------------------------------------------------
-
-/** Where the proof of `item` in `intent` lives. */
-function proofPath(tree, intent, item) {
-  return path.join(lib.cacheDir(tree), 'item-proofs', intent, `${item}.json`);
-}
-
-/** The proof of `item` in `intent`, or null when there is none or it does not parse. */
-function readItemProof(tree, intent, item) {
-  try {
-    return JSON.parse(fs.readFileSync(proofPath(tree, intent, item), 'utf8'));
-  } catch (error) {
-    return null;
-  }
-}
-
+/** The proof file, whole or not there. */
 function writeProof(file, proof) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const pending = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(pending, `${JSON.stringify(proof, null, 2)}\n`);
   fs.renameSync(pending, file);
-}
-
-const sha256 = (text) => createHash('sha256').update(text).digest('hex');
-
-/** The hash `diffHash` gave the item's diff, read once it is committed: from `from` to HEAD over `files`, or null. */
-function headDiffHash(tree, from, files) {
-  if (files.length === 0) return sha256('');
-  const result = spawnSync('git', ['diff', ...DIFF_FLAGS, from, 'HEAD', '--', ...files.map(literal)],
-    { cwd: tree, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  return result.status === 0 ? sha256(result.stdout) : null;
-}
-
-/**
- * An item's files as its signed records give them: its spec's, and every path a dispatch of it claimed or was
- * granted. Its review reads beside them what its own commits changed (reviewClaims in run-review-commits.cjs).
- */
-const itemOwns = (tree, intent, id) => [...(((lib.readItemSpec(tree, intent, id).manifest || {}).ownership || {}).editable || []), ...dispatchClaims(tree, intent, id)];
-
-/**
- * The proof of `item` as its review would read it, at HEAD, where the review reads the item.
- * `current` when it was taken over the item's paths as HEAD holds them: its baseline is a
- * commit, no path the proven items own changed since that baseline outside the proof's paths,
- * and the diff from it to HEAD over those paths hashes as the proof's. An item owns the paths its
- * spec lists and those a dispatch of it claimed or was granted (`dispatchClaims`), so a commit on
- * a granted file after the proof makes it stale. `stale` for a proof of
- * any other state, with `beyond`, those other paths, when its own still hold what it proved, and
- * `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
- * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
- * the proof's, cut to the item's own for a batch, `guarded` its guards and reworded switch-offs, and `explained` what it excused.
- * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
- * tree's own config when none is given), why a current proof holds no run of the journeys its diff
- * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs).
- */
-function proofAtHead(tree, intent, item, config = null) {
-  const file = proofPath(tree, intent, item);
-  const proof = readItemProof(tree, intent, item);
-  const host = config || lib.readConfig(tree);
-  if (!proof) return { state: 'none', file, items: [item], prove: owedProof(tree, host, null, file, () => itemOwns(tree, intent, item)) };
-  if (!proof.diff) return { state: 'none', file, items: [item], prove: null };
-  const { items, diff: { from, paths } } = proof;
-  const stale = { state: 'stale', file, items };
-  if (!lib.git(tree, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`], { tolerate: true })) return stale;
-  const known = new Map();
-  const files = (id) => known.get(id) || known.set(id, itemOwns(tree, intent, id)).get(id);
-  const owns = lib.owner(items.flatMap(files), tree);
-  const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', from, 'HEAD'], { tolerate: true })
-    .filter((entry) => !inLedger(entry) && owns(entry));
-  if (headDiffHash(tree, from, paths) !== proof.diff.sha256) return stale;
-  const beyond = changed.filter((entry) => !paths.includes(entry));
-  if (beyond.length > 0) return { ...stale, beyond };
-  const own = items.length > 1 ? paths.filter(lib.owner(files(item), tree)) : paths;
-  return { state: 'current', file, items, from, paths: own, explained: proof.explained, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
 }
 
 // ---------------------------------------------------------------------------
@@ -297,12 +218,12 @@ function diffHash(tree, from, files) {
   return withScratchIndex(tree, files, (git) => hashOf(git, from, files));
 }
 
-/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the second beside what the base `base` holds and what folds of it brought. */
-function readDiff(tree, from, files, base) {
+/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the second beside what the base `base` holds and what folds of it brought, for the ids `items`. */
+function readDiff(tree, from, files, base, items) {
   const ranges = foldRanges(tree, from, base);
   return withScratchIndex(tree, files, (git) => ({
     diff: { from, paths: files, sha256: hashOf(git, from, files) },
-    tests_changed: testsChanged(git, DIFF, from, files, ranges, baseTips(tree, base, ranges)),
+    tests_changed: testsChanged(git, DIFF, from, files, ranges, baseTips(tree, base, ranges), items),
   }));
 }
 
@@ -444,7 +365,7 @@ function verified(tree, itemId, options) {
 
   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
-  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base)
+  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base, items.map((entry) => entry.id))
     : { diff: null, tests_changed: null };
   const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
   if (switchedOff.length > 0) failed = true;

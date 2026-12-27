@@ -2,11 +2,17 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
 
 const { INTENT_TREE, git, repo, run, worktree, write } = require("./review-fixture.cjs");
-const { itemOf, recordedRounds } = require("./run-review-warm.cjs");
+const { itemOf, recordedRounds, refuseWarmItem } = require("./run-review-warm.cjs");
 const { noteDispatched } = require("./run-review-quality.cjs");
 const quality = require("./run-review-quality-fixture.cjs");
+const { deltas, lensFile } = require("./run-review-items-fixture.cjs");
+const { owner } = require("./run-mutate-journal.cjs");
+const { CAUGHT_ONE, STRONG_TWO, mutantRepo, withMutants } = require("./run-review-mutants-fixture.cjs");
+const { stateDir } = require("./run-state-dir.cjs");
+const { writeFile } = require("./test-write.cjs");
 
 // Every review is a fresh dispatch, a delta review too: a resumed reviewer carries every round's
 // context into the next one, and a fresh one reads the fix and nothing else. A delta dispatch
@@ -221,14 +227,110 @@ const TWO_REVIEW = ITEM_REVIEW.replace("a-one", "a-two");
 const TWO_CLEAN = CLEAN.replace("a-one", "a-two").replace("src/a.ts", "docs/b.md");
 const recordItem = (at, item, id) => run(at.fixture, ["review", "--item", item, "--tree", at.tree, "--reviewer", id]);
 
-/** Both items corrected and committed, over a-one's review by `rev-other`; `read` is the range a reader of that commit names. */
+/** Both items corrected and committed, over a-one's review by `rev-other` and a-two's by `rev-before`; `read` is the range a reader of that commit names. */
 function bothCorrected() {
   const at = intentStarted("rev-other");
+  write(at.tree, TWO_REVIEW, TWO_CLEAN);
+  assert.equal(recordItem(at, "a-two", "rev-before").code, 0);
   write(at.tree, "src/a.ts", "export const a = 5;\n");
   write(at.tree, "docs/b.md", "b, once more\n");
   git(at.tree, ["commit", "-qam", "both corrected"]);
   return { ...at, read: `read: ${git(at.tree, ["rev-parse", "HEAD~1"])}..${git(at.tree, ["rev-parse", "HEAD"])}\n` };
 }
+
+test("the first reviews of two items are never one reader's, also when both were printed before either was recorded", () => {
+  const fixture = repo();
+  for (const item of ["a-one", "a-two"]) assert.equal(run(fixture, ["review", "--item", item, "--tree", fixture.root]).code, 3);
+  write(fixture.root, ITEM_REVIEW, CLEAN);
+  write(fixture.root, TWO_REVIEW, TWO_CLEAN);
+  const at = { fixture, tree: fixture.root };
+  assert.equal(recordItem(at, "a-one", "rev-both").code, 0);
+  warm(fixture.root, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `, ` of ${ITEM_REVIEW} carries`);
+  assert.equal(recordItem(at, "a-two", "rev-two").code, 0);
+});
+
+test("a reader of an item's first review signs no delta of another either, whichever of the two is recorded first", () => {
+  for (const [first, second] of [[TWO_REVIEW, ITEM_REVIEW], [ITEM_REVIEW, TWO_REVIEW]]) {
+    const at = intentStarted("rev-other");
+    const { tree } = at;
+    write(tree, "src/a.ts", "export const a = 5;\n");
+    git(tree, ["commit", "-qam", "a-one corrected"]);
+    // a-one owes a delta and a-two its first review, both read at one commit by one reader.
+    const read = `read: ${git(tree, ["rev-parse", "HEAD~1"])}..${git(tree, ["rev-parse", "HEAD"])}\n`;
+    write(tree, ITEM_REVIEW, `# read again\n${CLEAN}${read}`);
+    write(tree, TWO_REVIEW, `${TWO_CLEAN}${read}`);
+    assert.equal(recordItem(at, itemOf("alpha", first), "rev-both").code, 0);
+    warm(tree, recordItem(at, itemOf("alpha", second), "rev-both"), `${second} under rev-both, whose id record `, ` of ${first} carries`);
+    assert.equal(recordItem(at, itemOf("alpha", second), "rev-second").code, 0);
+  }
+});
+
+test("an item one lens never read gets a reader of its own for that lens, and the reader of its delta signs the other", () => {
+  const h = deltas({ reviewed: ["a-one", "a-two"] });
+  const never = lensFile("a-two", "quality");
+  git(h.tree, ["rm", "-q", never]);
+  git(h.tree, ["commit", "-qm", "as the released flow recorded it"]);
+  for (const id of ["a-one", "a-two"]) assert.equal(h.call("--item", id).code, 3);
+  for (const id of ["a-one", "a-two"]) h.wrote(id, "# read again\n");
+  assert.equal(h.record("a-one", "both").code, 0);
+  warm(h.tree, h.record("a-two", "both"), `refusing to record ${never} under revq-both, whose id record `);
+  assert.equal(h.call("--item", "a-two", "--reviewer", "rev-both", "--quality-reviewer", "revq-own").code, 0);
+});
+
+test("a record beside another that signs under the same id waits until that one ended, and is then held to the rule", async (t) => {
+  const fixture = mutantRepo();
+  const { root } = fixture;
+  const at = { fixture, tree: root };
+  const [holding, release] = ["holding", "release"].map((name) => path.join(path.dirname(root), name));
+  // The test of its first mutant holds on that mutant, so the first record is under way for as long as this test wants it.
+  const hold = `git diff --quiet HEAD -- src || { touch ${holding}; until [ -f ${release} ] || [ ! -d ${path.dirname(root)} ]; do sleep 0.05; done; }; `;
+  write(root, ITEM_REVIEW, withMutants(CAUGHT_ONE.replace(/test: (.*)\n/, (line, command) => `test: "${hold}${command}"\n`), STRONG_TWO));
+  write(root, TWO_REVIEW, TWO_CLEAN);
+  const begin = (item, id) => {
+    const child = spawn(process.execPath, [path.join(__dirname, "run.cjs"), "review", "--item", item, "--tree", root, "--reviewer", id],
+      { cwd: root, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, CLAUDE_BUILD_WRAPPED: "1", XDG_CACHE_HOME: fixture.cache } });
+    t.after(() => { writeFile(release, ""); child.kill("SIGKILL"); });
+    const said = { code: null, out: "", err: "" };
+    child.stderr.setEncoding("utf8").on("data", (text) => { said.err += text; });
+    return { said, done: new Promise((resolve) => child.on("close", (code) => { said.code = code; resolve(said); })) };
+  };
+  const first = begin("a-one", "rev-both");
+  for (let i = 0; i < 400 && !fs.existsSync(holding); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(fs.existsSync(holding), first.said.err);
+  const second = begin("a-two", "rev-both");
+  await Promise.race([second.done, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  assert.equal(second.said.code, null, `it waits: ${second.said.err}`);
+  writeFile(release, "");
+  assert.equal((await first.done).code, 0, first.said.err);
+  warm(root, await second.done, `${TWO_REVIEW} under rev-both, whose id record `, ` of ${ITEM_REVIEW} carries`);
+  assert.equal(recordItem(at, "a-two", "rev-two").code, 0, "a record that ended keeps nobody waiting");
+});
+
+test("a record under another id waits for none, and neither does one of the same item", () => {
+  const fixture = repo();
+  const { root } = fixture;
+  process.env.XDG_CACHE_HOME = fixture.cache;
+  const file = path.join(stateDir(root), "review-signing.json");
+  // This test's own process stands for a record that never ends.
+  write(path.dirname(file), path.basename(file), JSON.stringify([{ ...owner(), item: "a-one", ids: ["rev-one"] }]));
+  write(root, ITEM_REVIEW, CLEAN);
+  write(root, TWO_REVIEW, TWO_CLEAN);
+  const at = { fixture, tree: root };
+  assert.equal(recordItem(at, "a-two", "rev-two").code, 0);
+  assert.equal(recordItem(at, "a-one", "rev-one").code, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).map(({ pid, item }) => [pid === process.pid, item]).at(0), [true, "a-one"], "it stands while it lives");
+});
+
+test("a record that finds no state folder, as one outside every host session does, makes it", () => {
+  const { root, cache } = repo();
+  process.env.XDG_CACHE_HOME = cache;
+  write(root, ITEM_REVIEW, CLEAN);
+  assert.ok(!fs.existsSync(stateDir(root)));
+  const context = { intent: { id: "alpha" }, item: { id: "a-one" }, rel: ITEM_REVIEW, qualityRel: lensFile("a-one", "quality") };
+  refuseWarmItem(root, context, [[ITEM_REVIEW, "rev-one"]]);
+  const stands = JSON.parse(fs.readFileSync(path.join(stateDir(root), "review-signing.json"), "utf8"));
+  assert.deepEqual(stands.map(({ pid, item, ids }) => [pid, item, ids]), [[process.pid, "a-one", ["rev-one"]]]);
+});
 
 test("one reviewer sent out over two items at once signs both, and one resumed after its first record signs no more", () => {
   const at = bothCorrected();
@@ -254,9 +356,11 @@ test("one reviewer sent out over two items at once signs both, and one resumed a
 test("a reader resumed after its first record gets no item past the rule with an older read line, once the runner noted a newer print", () => {
   const at = bothCorrected();
   const { tree } = at;
+  let base = null;
   const print = () => {
     const printed = run(at.fixture, ["review", "--item", "a-two", "--tree", tree]);
     assert.equal(printed.code, 3, shown(printed));
+    base = git(tree, ["rev-parse", /^ {2}read (\w+)\.\./m.exec(printed.out)[1]]);
     return git(tree, ["rev-parse", "HEAD"]);
   };
   const first = print();
@@ -264,7 +368,6 @@ test("a reader resumed after its first record gets no item past the rule with an
   assert.equal(recordItem(at, "a-one", "rev-both").code, 0);
   const second = print();
   assert.notEqual(first, second);
-  const base = git(tree, ["merge-base", "HEAD", "main"]);
   // Both ends were printed, so the read line itself holds.
   write(tree, TWO_REVIEW, `${TWO_CLEAN}read: ${base}..${first}\n`);
   warm(tree, recordItem(at, "a-two", "rev-both"), `${TWO_REVIEW} under rev-both, whose id record `);

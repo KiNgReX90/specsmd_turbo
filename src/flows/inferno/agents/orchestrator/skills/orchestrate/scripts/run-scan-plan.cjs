@@ -9,8 +9,9 @@
  * message, each with the brief and its cut to read in one batch. A fix round sends one, with
  * the earlier round's findings and the diff of what the repair changed (run-scan-rounds.cjs).
  * Every finding goes back to the planner through a gaps file, because the printout is capped
- * and the file is not. After the second fix round what is still open goes to the oracle, and
- * no later call dispatches anything.
+ * and the file is not. What is still open after the second fix round goes to the planner too, and the
+ * `oracle` tier is asked only for a finding it cannot decide, which it returns as an `oracle:` block. No
+ * later call dispatches anything.
  */
 
 const fs = require('fs');
@@ -141,12 +142,17 @@ function fixBrief(tree, context, entry, round, earlier, changes) {
   ].join('\n');
 }
 
-/** The end of the cross-check: what is still open goes to the oracle, and the plan to build. */
-function oracleSteps(tree, context) {
+/**
+ * The end of the cross-check. The planner closes what is still open as after any round, so a finding with one grounded
+ * answer costs no ask, and no round reads that repair: each item's check at its dispatch and its cold review do.
+ */
+function lastSteps(tree, context) {
   return [
-    `ask the oracle about each GAP line in ${gapsFileOf(context.dir)}, one at a time: ${planOracleCall(tree, context.intent)}, ` +
-      'then spawn the agent and model it prints',
-    'resume the planner with each decision as written, and the plan goes to build',
+    `resume the planner with every GAP line in ${gapsFileOf(context.dir)} as one message: it repairs each one it can decide, ` +
+      'and returns an `oracle:` block for one it cannot',
+    `for each block it returns, one at a time: ${planOracleCall(tree, context.intent)}, then spawn the agent and model it prints, ` +
+      'and resume the planner with the decision as written',
+    'then the plan goes to build',
   ];
 }
 
@@ -162,10 +168,10 @@ function planDispatch(tree, context) {
     return {
       spent: {
         exit: 3,
-        payload: { ok: false, intent, owed: 'oracle', gapsFile: gapsFileOf(dir) },
+        payload: { ok: false, intent, owed: 'planner', gapsFile: gapsFileOf(dir) },
         out: [
           `the cross-check of ${intent} has had its pass and both fix rounds, so it never checks this plan again`,
-          ...oracleSteps(tree, context),
+          ...lastSteps(tree, context),
           `only an owner who captured this plan anew removes ${rounds.recordFile(dir)} to start over; a repair never does`,
         ],
       },
@@ -192,7 +198,7 @@ function planDispatch(tree, context) {
 
 /**
  * The collect of a round: a clean one ends the cross-check, a round with findings hands every
- * one to the planner for the next fix round, and the last one to the oracle.
+ * one to the planner, for the next fix round or, after the last one, for good.
  */
 function planCollect(tree, context, sent, results) {
   const { intent, dir } = context;
@@ -214,14 +220,14 @@ function planCollect(tree, context, sent, results) {
   rounds.recordRound(tree, dir, intent, round, lines);
   const last = round >= rounds.MAX_ROUNDS;
   const tail = last
-    ? [`the cross-check of ${intent} has had its pass and both fix rounds, so the plan is never checked again`, ...oracleSteps(tree, context)]
+    ? [`the cross-check of ${intent} has had its pass and both fix rounds, so the plan is never checked again`, ...lastSteps(tree, context)]
     : [
       `${rounds.roundName(round)} found ${plural(lines.length, 'finding')}: ${rounds.roundName(round + 1)} checks each of them and only what the repair changes`,
       `resume the planner with every GAP line in ${gapsFile} as one message, then run ${scanCall(tree, context.options.plan)} again`,
     ];
   return {
     exit: 2,
-    payload: { ok: false, intent, gaps: lines, gapsFile, round, oracle: last },
+    payload: { ok: false, intent, gaps: lines, gapsFile, round, last },
     out: [...lib.capLines(gaps, context.maxLines - tail.length), ...tail],
   };
 }
