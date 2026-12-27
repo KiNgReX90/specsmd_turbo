@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { fixture } = require('./run-attribution-fixture.cjs');
+const { fixture, spec } = require('./run-attribution-fixture.cjs');
 
 test('a batch dispatched item by item is reviewed as one, each item against its own dispatch', (t) => {
   const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
@@ -50,6 +50,59 @@ test('a partial correction is judged on the files it changed and the first attem
   const refused = f.accept(again, ['b.cjs']);
   assert.equal(refused.code, 2, refused.out);
   assert.match(refused.out, /no dispatch patch: b\.cjs/);
+});
+
+test('a file an item takes on later without changing it is no overlap with the item that changed it beside its first attempt', (t) => {
+  const f = fixture(t, { a: ['a.cjs', 'shared.cjs'], b: ['b.cjs'] });
+  const one = f.start('--item', 'a');
+  const two = f.start('--item', 'b');
+  for (const file of ['a.cjs', 'shared.cjs', 'b.cjs']) f.write(file, 'module.exports = 2;\n');
+  f.accepted(one, ['a.cjs', 'shared.cjs']);
+  f.accepted(two, ['b.cjs']);
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'both\n\nItem: a');
+  // The base changes the file as well, a person resolves the fold, and each of the two takes the file on as it stands then.
+  f.moveBase('shared.cjs', 'module.exports = 9;\n');
+  assert.throws(() => f.git('merge', '-q', '--no-edit', 'main'));
+  f.write('shared.cjs', 'module.exports = 29;\n');
+  f.write('.specs-inferno/intents/alpha/work-items/b.md', spec('b', ['b.cjs', 'shared.cjs']));
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'the fold\n\nItem: b');
+  for (const item of ['b', 'a']) {
+    f.accepted(f.call('dispatch-log', 'alpha', '--items', item, '--no-builder', '--tree', f.root).data.dispatch_id, ['shared.cjs']);
+  }
+  for (const item of ['a', 'b']) {
+    const result = f.verify(item);
+    assert.equal(result.code, 0, `${item}: ${result.out}`);
+    assert.deepEqual([result.data.outside, result.data.unreported], [[], []]);
+  }
+});
+
+test('a path a later attempt carries for its first is still told to the item beside that one, and held against one that could write it too', (t) => {
+  // Nobody owned stray.cjs when a's builder wrote it. Its later accept says so, and b, which did not change it, reads that.
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  const one = f.start('--item', 'a');
+  const two = f.start('--item', 'b');
+  for (const file of ['a.cjs', 'b.cjs', 'stray.cjs']) f.write(file, 'module.exports = 2;\n');
+  f.acceptedPast(one, ['a.cjs']);
+  f.accepted(two, ['b.cjs']);
+  f.write('.specs-inferno/intents/alpha/work-items/a.md', spec('a', ['a.cjs', 'stray.cjs']));
+  f.git('add', '-A');
+  f.git('commit', '-qm', 'both');
+  const carry = (g, file) => g.accepted(g.call('dispatch-log', 'alpha', '--items', 'a', '--no-builder', '--tree', g.root).data.dispatch_id, [file]);
+  carry(f, 'stray.cjs');
+  const beside = f.verify('b');
+  assert.deepEqual([beside.code, beside.data && beside.data.outside], [0, []], beside.out);
+  // Both owned shared.cjs while both ran, and a's first accept left it out.
+  const g = fixture(t, { a: ['a.cjs', 'shared.cjs'], b: ['b.cjs', 'shared.cjs'] });
+  const [three, four] = [g.startOverlapping('a'), g.startOverlapping('b')];
+  for (const file of ['a.cjs', 'b.cjs', 'shared.cjs']) g.write(file, 'module.exports = 2;\n');
+  g.acceptedPast(three, ['a.cjs']);
+  g.acceptedPast(four, ['b.cjs', 'shared.cjs']);
+  g.git('add', '-A');
+  g.git('commit', '-qm', 'both');
+  carry(g, 'shared.cjs');
+  assert.match(g.verify('b').out, /DISPATCH_PROOF\] dispatch ownership overlaps at shared\.cjs/);
 });
 
 test('a correction cannot launder an escape its first attempt made', (t) => {
