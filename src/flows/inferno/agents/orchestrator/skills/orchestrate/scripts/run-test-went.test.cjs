@@ -6,7 +6,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { JS, committed, lines, told } = require('./run-test-changes-fixture.cjs');
+const { JS, offOver } = require('./run-test-changes-fixture.cjs');
 const { wentOver } = require('./run-test-went.cjs');
 
 const OTHER = 'web/other.test.js';
@@ -35,23 +35,11 @@ const helper = (...rows) => ['function dutch() {', ...rows.map((row) => `  ${row
 const within = (head, foot, more = {}) => ({ now: [...head, ...two(...NEXT), ...foot, PLAIN, ...BACK], ...more });
 /** A file that is just light enough to judge, with a helper that has `more` characters. */
 const much = (more) => {
-  const calls = Array(1570).fill('opens();');
+  const calls = Array(2480).fill('opens();');
   return { start: { [JS]: [needs, ...START, ...calls], [HELP]: helper('settle();') }, now: { [JS]: [needs, ...two(...NEXT), PLAIN, ...back('dutch();'), ...calls], [HELP]: [...helper('settle(2);'), `/*${' '.repeat(more)}*/`] } };
 };
 const crlf = (rows) => rows.join('\r\n').concat('\r\n');
-
-/**
- * The lines told as switched off for item a, where the base holds `main`, and after a fold `main2`, the item found `start`, the
- * commits `since` came, each its files and trailers, then a landing cut from the last of them that leaves `landing`, and the item
- * leaves `now`: each the rows of one file, or of more by their path.
- */
-function off({ main = MAIN, main2 = null, start = START, since = [], landing = null, now }) {
-  const files = (held) => Object.fromEntries(Object.entries(Array.isArray(held) ? { [JS]: held } : held).map(([file, rows]) => [file, Array.isArray(rows) ? lines(...rows) : rows]));
-  const [held, tip, from] = [main, main2 || main, start].map((rows) => committed(files(rows)));
-  const cut = since.reduce((_, [rows, ...trailers]) => committed(files(rows), ...trailers), from);
-  const ranges = [...(main2 ? [{ held, tip }] : []), ...(landing ? [{ held: cut, tip: committed(files(landing)), landing: 'a merge' }] : [])];
-  return told(from, files(now), ranges, [tip], ['a']).off;
-}
+const off = (one) => offOver({ main: MAIN, start: START, ...one }).off;
 
 /** What mutes a test that ran, whole or in part, with the lines it is told on. */
 const MUTED = [
@@ -296,8 +284,8 @@ const MUTED = [
   }),
   ['one this item took out, in a trailer that goes on', { since: [[[PLAIN], 'Item: b,\n a']], now: [PLAIN, ...BACK] }, [2]],
   // It is not judged, so it is not proven.
-  ['one of a file with too much in it to judge', { start: [...START, ...Array(1700).fill('opens();')], now: [...two(...NEXT), PLAIN, ...BACK, ...Array(1700).fill('opens();')] }, [7]],
-  ['one of a file that takes a helper with too much in it to judge', much(200000), [8]],
+  ['one of a file with too much in it to judge', { start: [...START, ...Array(2700).fill('opens();')], now: [...two(...NEXT), PLAIN, ...BACK, ...Array(2700).fill('opens();')] }, [7]],
+  ['one of a file that takes a helper with too much in it to judge', much(400000), [8]],
   ['one of a file that takes a hook which may skip', { now: { [JS]: ["import './helpers';", ...two(...NEXT), PLAIN, ...BACK], [HELP]: ['beforeEach((t) => { if (OFF) t.skip(); });'] } }, [8]],
   ['a step in what its runner gives it, over one file more', { start: { [JS]: ["import { test } from './till';", ...START], 'web/till.js': ["import { Cart } from './cart';", 'export const test = base.extend({ cart: (use) => use(new Cart()) });'], 'web/cart.js': ['export class Cart {', '  pays() { waits(1); }', '}'] },
     now: { [JS]: ["import { test } from './till';", ...two(...LESS), PLAIN, ...over("test.skip('the Dutch list', ({ cart })", 'cart.pays();')], 'web/till.js': ["import { Cart } from './cart';", 'export const test = base.extend({ cart: (use) => use(new Cart()) });'], 'web/cart.js': ['export class Cart {', '  pays() { waits(1); }', '}'] } }, [7]],
@@ -419,7 +407,7 @@ test('a live test that is gone is not proven where its file does not read, and o
   const asked = [];
   const at = (state, file) => { asked.push(file); return { whole: false }; };
   const judged = wentOver({ at, from: 'start', ran: { every: [JS, OTHER], ranges: [] }, git: () => '', files: [JS, OTHER], items: ['a'] });
-  assert.deepEqual([JS, OTHER].map((file) => judged({ call: { open: 1 }, file, state: 'start' })), [false, false]);
+  assert.deepEqual([JS, OTHER].map((file) => judged({ call: { open: 1 }, file, state: 'start' })), [{ by: 'unread' }, { by: 'unread' }]);
   assert.deepEqual(asked, [JS, OTHER]);
 });
 
@@ -428,7 +416,7 @@ test('a live test that is gone is not proven where judging it fails', () => {
   const at = (state, file) => { asked.push(file); throw new RangeError('too deep'); };
   const judged = wentOver({ at, from: 'start', ran: { every: [JS], ranges: [] }, git: () => '', files: [JS], items: ['a'] });
   // No other is read once more.
-  assert.deepEqual([1, 9].map((open) => judged({ call: { open }, file: JS, state: 'start' })), [false, false]);
+  assert.deepEqual([1, 9].map((open) => judged({ call: { open }, file: JS, state: 'start' })), [{ by: 'size' }, { by: 'size' }]);
   assert.deepEqual(asked, [JS]);
 });
 

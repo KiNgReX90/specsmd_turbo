@@ -45,7 +45,7 @@ const { bracket, guardsIn, holdsTests, isGuard, isScript, isSwitchOff, isTestFil
 const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs');
 const { ranOver, standing } = require('./run-test-gone.cjs');
 const { onlyNewRows, rowsKept } = require('./run-test-new-rows.cjs');
-const { broughtBack } = require('./run-test-put-back.cjs');
+const { broughtBack, goneOf } = require('./run-test-put-back.cjs');
 const { NAMED, WORDS, before, partsOf } = require('./run-test-rows.cjs');
 
 /** What a file that is read by its lines alone holds as code, in the shape `textOf` gives (codeOver). */
@@ -420,15 +420,15 @@ function testsChanged(git, diff, from, files, ranges, tips = [], items = []) {
     /** Whether the skips on `line` are told by the rows of a table, and only new ones have one. */
     const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()) && nothingWent() && !wentLive());
     const left = off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line) && !kept(entry.line)).map(({ line }) => line);
-    const back = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, ran: ran(), tips, git, files, items }, left) : new Map();
+    const { back, gone } = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, ran: ran(), tips, git, files, items }, left) : { back: new Map(), gone: new Map() };
     for (const [line, said] of back) words.set(line, said);
     const red = new Set(left.filter((line) => !back.has(line)));
-    held.push({ file, now: at('', file), off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red });
+    held.push({ file, now: at('', file), off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red, gone });
   }
   addMuted(held, tally, strange);
-  for (const { file, off, words, red } of held) {
+  for (const { file, off, words, red, gone } of held) {
     const rows = red.size > 0 ? git(['cat-file', 'blob', `:0:${file}`]).split(/\r?\n/) : [];
-    for (const line of [...red].sort((a, b) => a - b)) changed.switched_off.push({ file, line, text: rows[line - 1].trim() });
+    for (const line of [...red].sort((a, b) => a - b)) changed.switched_off.push({ file, line, text: rows[line - 1].trim(), ...goneOf(gone.get(line)) });
     for (const { line, text } of off.filter((entry) => !red.has(entry.line))) changed.guarded.push({ file, line, text: text.trim(), ...(words.has(line) ? { was: words.get(line) } : null) });
   }
   return changed;
