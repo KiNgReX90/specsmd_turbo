@@ -216,10 +216,11 @@ for (const [name, call, key] of [['integrate', integrate, 'integrate'], ['the ga
 }
 
 test('a gate: a refused check beside another group\'s red is not run again, and the gate ends red', (t) => {
-  const red = step('red', 'red', 'none');
+  // The red waits for the other group's run, since one that ends before it leaves that check nothing to refuse.
+  const red = `until grep -qs '"mode":"run"' ../calls.log; do sleep 0.05; done; ${step('red', 'red', 'red')}`;
   // The refusal waits for the red's end, so the second run would start after it.
   const slow = wrapped("until grep -q '\"name\":\"red\",\"at\":\"end\"' ../steps.log; do sleep 0.05; done; sleep 1.5; echo the wrapper refused; exit 3");
-  const f = host(t, { finalize: [red.replace('none', 'red'), slow], groups: { rust: [red.replace('none', 'red')], node: [slow] }, session: true, extra: REFUSED });
+  const f = host(t, { finalize: [red, slow], groups: { rust: [red], node: [slow] }, session: true, extra: REFUSED });
   const result = gate(f);
   assert.equal(result.code, 2, result.out + result.err);
   assert.equal(calls(f).filter((entry) => entry.mode === 'run').length, 1);
