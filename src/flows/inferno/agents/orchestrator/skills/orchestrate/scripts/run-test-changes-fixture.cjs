@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { testsChanged } = require('./run-test-changes.cjs');
+const { offLines } = require('./run-test-put-back.cjs');
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
 
@@ -41,19 +42,39 @@ const counted = (args) => { calls += 1; return git(args); };
 
 /**
  * What the item reads as that finds `base`, its files or their commit, and leaves `now`, with the fold `ranges` since and the
- * `tips` of the base its tree holds, for the ids `items`: the lines `off`, those `reworded` and the `guards`, each as `<file>:<line>`.
+ * `tips` of the base its tree holds, for the ids `items`: the lines switched `off` and those `guarded`, as testsChanged gives them.
  */
-function told(base, now, ranges = [], tips = [], items = []) {
+function changedOver(base, now, ranges = [], tips = [], items = []) {
   const from = typeof base === 'string' ? base : committed(base);
   hold(now);
   // The files the item changed, since its start or since a fold.
   const files = [...new Set([from, ...ranges.map(({ tip }) => tip)].flatMap((state) => git(['diff', '--cached', '--name-only', '-z', '--no-renames', state]).split('\0').filter(Boolean)))];
   calls = 0;
   const { switched_off: off, guarded } = testsChanged(counted, DIFF, from, files, ranges, tips, items);
-  const at = (entries) => entries.map(({ file, line }) => `${file}:${line}`);
+  return { off, guarded };
+}
+
+const at = (entries) => entries.map(({ file, line }) => `${file}:${line}`);
+/** What `changedOver` gives of an item: the lines `off`, those `reworded` and the `guards`, each as `<file>:<line>`. */
+function told(...item) {
+  const { off, guarded } = changedOver(...item);
   return { off: at(off), reworded: at(guarded.filter(({ was }) => was !== undefined)), guards: at(guarded.filter(({ was }) => was === undefined)) };
 }
 
 const lines = (...rows) => `${rows.join('\n')}\n`;
 
-module.exports = { JS, asked: () => calls, committed, git, lines, told };
+/**
+ * What is `off` of item a, each as `<file>:<line>`, and what is `said` of it, where the base holds `main`, and after a fold `main2`,
+ * the item found `start`, the commits `since` came, each its files and trailers, then a landing cut from the last of them that leaves
+ * `landing`, and the item leaves `now`: each the rows of one file, or of more by their path.
+ */
+function offOver({ main, main2 = null, start, since = [], landing = null, now }) {
+  const files = (held) => Object.fromEntries(Object.entries(Array.isArray(held) ? { [JS]: held } : held).map(([file, rows]) => [file, Array.isArray(rows) ? lines(...rows) : rows]));
+  const [held, tip, from] = [main, main2 || main, start].map((rows) => committed(files(rows)));
+  const cut = since.reduce((_, [rows, ...trailers]) => committed(files(rows), ...trailers), from);
+  const ranges = [...(main2 ? [{ held, tip }] : []), ...(landing ? [{ held: cut, tip: committed(files(landing)), landing: 'a merge' }] : [])];
+  const { off } = changedOver(from, files(now), ranges, [tip], ['a']);
+  return { off: at(off), said: off.flatMap(offLines) };
+}
+
+module.exports = { JS, asked: () => calls, committed, git, lines, offOver, told };

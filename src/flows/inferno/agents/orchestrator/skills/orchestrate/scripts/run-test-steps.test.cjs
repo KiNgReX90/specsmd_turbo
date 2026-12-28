@@ -7,6 +7,7 @@ const test = require('node:test');
 
 const { readTests } = require('./run-test-calls.cjs');
 const { stepsOfFile } = require('./run-test-steps.cjs');
+const { codeOf, namesIn, tokensIn } = require('./run-test-tokens.cjs');
 
 const fileOf = (rows, takeOf) => stepsOfFile(readTests(`${rows.join('\n')}\n`), takeOf);
 const inTest = (rows) => ["test('sells', async (t) => {", ...rows, '});'];
@@ -50,6 +51,8 @@ for (const [what, rows, steps] of [
     ['let on = false', 'till ( )', 'desk . on = 1', 'sells ( one ) < if ( on ) { < let on = false ; on = till ( )', 'if ( on ) { } ? < let on = false ; on = till ( )', 'counts ( 1 )', 'while ( on ) opens ( shop ) ? < let on = false ; on = till ( )']],
   ['in a condition on a field of what the test gives', ['const desk = {};', 'desk.on = 1;', 'desk.total += 2;', 'if (desk.on == 1) sells(one);'],
     ['const desk = { }', 'desk . on = 1', 'desk . total + = 2', 'if ( desk . on == 1 ) sells ( one ) ? < const desk = { } ; desk . on = 1 ; desk . total + = 2']],
+  ['what a name was given before it got another value', ['const desk = opens(1);', 'let card = pays(desk);', 'card = more(card);', 'if (card) sells(one);'],
+    ['opens ( 1 )', 'pays ( desk )', 'more ( card )', 'if ( card ) sells ( one ) ? < let card = pays ( desk ) ; card = more ( card ) < const desk = opens ( 1 )']],
   ['in a condition on a value by another', ['const rows = [];', 'const on = rows.length;', 'if (on) return;', 'sells(one);'],
     ['const rows = [ ]', 'const on = rows . length', 'if ( on ) ? < const on = rows . length < const rows = [ ]', 'sells ( one ) < if ( on ) return < const on = rows . length < const rows = [ ]']],
   ['in a function that gives a name the test has something else', ['const on = 1;', 'tills.forEach(() => {', '  const on = 2;', '  if (on) sells(one);', '});'],
@@ -97,7 +100,10 @@ for (const [row, said] of [
   ['pays!(one);', 'pays ! ( one ) | one'],
   ['pays?.(one);', 'pays ?. ( one ) | one'],
   ['sql`delete from card`;', 'sql? | '],
-  ['reads(`${lands(1)} till`);', "reads ( `${lands(1)} till` ), lands?, till? | "],
+  ['reads(`${lands(1)} till`);', 'reads ( `${lands(1)} till` ), lands? | '],
+  ['reads(`${land} till ${[one].map((row) => { return row; })}`);', 'reads ( `${land} till ${[one].map((row) => { return row; })}` ), map? | land, one, row'],
+  ['reads(`till \\${land}`);', 'reads ( `till \\${land}` ) | '],
+  ['reads(`till \\\\${land}`);', 'reads ( `till \\\\${land}` ) | land'],
   ['expect(pays(one)).not.toBe(two);', 'pays ( one ) | one, two'],
   ['expect<Card>(pays(one)).toBe(1);', 'pays ( one ) | Card, one'],
   ['assert.deepEqual(pays(one), 1);', 'pays ( one ) | one'],
@@ -115,14 +121,26 @@ test('the numbers, texts and words a step says are its tokens, and no word that 
   assert.deepEqual([...tokens], ['pays', 'one', '5', "'till'", '`${two}`']);
 });
 
-for (const [what, rows, means] of [
-  ['the value of a name', ['const sum = total();', 'expect(sum).toBe(5);'], 'total 5'],
-  ['a value by another name', ['const sum = total();', 'const all = sum;', 'expect(all).toBe(5);'], 'total 5'],
-  ['a value it gets later', ['let sum;', 'sum = total();', 'sum += more();', 'expect(sum).toBe(5);'], 'total more 5'],
-  ['a function by its name', ['const later = () => sells(one);', 'later(5);'], 'later 5'],
-  ['a value of the test around it', ['const sum = total();', 'if (till) {', '  const sum = one;', '}', 'tills.forEach(() => { expect(sum).toBe(5); });'], 'tills forEach'],
-  ['many names by one another', Array.from({ length: 40 }, (_, at) => `const [one${at + 1}, two${at + 1}] = [one${at} + two${at}, two${at} - one${at}];`).concat('expect(one40).toBe(5);'), 'one0 two0 5'],
-]) test(`what a step says is read as what the test gives its names: ${what}`, () => assert.equal([...fileOf(inTest(rows)).tests[0].steps.at(-1).means].join(' '), means));
+for (const [what, rows, full] of [
+  ['the value of a name', ['const sum = total();', 'expect(sum).toBe(5);'], 'expect ( total ( ) ) . toBe ( 5 )'],
+  ['a value it waits for', ['const sum: Sum = await total();', 'expect(sum).toBe(5);'], 'expect ( total ( ) ) . toBe ( 5 )'],
+  ['a value by another name', ['const sum = total();', 'const all = sum;', 'expect(all.one).toBe(5);'], 'expect ( total ( ) . one ) . toBe ( 5 )'],
+  ['a value it gets later', ['let sum = total();', 'sum = more();', 'expect(sum).toBe(5);'], 'expect ( sum ) . toBe ( 5 )'],
+  ['a function by its name', ['const later = () => sells(one);', 'later(5);'], 'later ( 5 )'],
+  ['what it is handed', ['pays(t);'], 'pays ( t )'],
+  ['one of many names', ['const { sum, all } = total();', 'expect(sum).toBe(5);'], 'expect ( sum ) . toBe ( 5 )'],
+  ['a field or a key by the name of a value', ['const sum = total();', 'pays({ sum: 1 }, desk.sum);'], 'pays ( { sum : 1 } , desk . sum )'],
+  ['a value of the test around it', ['const sum = total();', 'if (till) {', '  pays(sum);', '}'], 'pays ( total ( ) )'],
+  ['a value that is long', [`const sum = [${Array(30).fill('one').join(', ')}];`, 'pays(sum);'], 'pays ( sum )'],
+]) test(`what a step says is read as what the test gives its names: ${what}`, () => {
+  const { steps } = fileOf(inTest(rows)).tests[0];
+  assert.equal((steps.find(({ waits }) => waits.length > 0) || steps.at(-1)).full, full);
+});
+
+test('what a step says is read as what its file gives its names, but not where the test gives them something', () => {
+  const [{ steps }] = fileOf(['const TOTAL = 5;', 'const MORE = TOTAL;', 'const LATER = 6;', ...inTest(['const TOTAL = land();', 'const LATER = () => land();', 'counts(TOTAL, MORE, LATER);'])]).tests;
+  assert.equal(steps.at(-1).full, 'counts ( land ( ) , 5 , LATER )');
+});
 
 test('a step is waited for where it is awaited or handed back, but no list or object of them is', () => {
   const waited = (...rows) => fileOf(rows).tests[0].steps.map(({ awaited = false, handed = false }) => (awaited ? 'awaited' : handed ? 'handed' : 'not'));
@@ -150,7 +168,7 @@ test('an import in a group or a test is read with what it takes', () => {
   const takeOf = (spec) => { asked.push(spec); return { skips: spec === './off', hooks: false, now: '' }; };
   const row = (spec) => `const { needs } = require('${spec}');`;
   const [one] = fileOf(["describe('shop', () => {", row('./off'), "const land = await import('./land');", ...inTest(['needs(t);', 'sells(one);']), '});'], takeOf).tests;
-  assert.deepEqual([asked, one.steps[1].waits], [['./off', './land'], ['needs ( t )', "const { needs } = require ( './off' )", 'needs from ./off']]);
+  assert.deepEqual([asked, one.steps[1].waits], [['./off', './land'], ['needs ( t )', 'needs from ./off']]);
   const inner = fileOf(["test('all', async (t) => {", row('./till'), "await t.test('sells', () => { sells(one); });", '});'], takeOf).tests;
   assert.deepEqual(inner.map(({ title }) => title), ['all', 'sells']);
 });
@@ -200,7 +218,7 @@ for (const [what, rows, gates] of [
   ['a setting of a test by a name', ["test('sells', { retry: 2 }, sellsAll);"], ['{ retry : 2 }']],
   ['a runner', ["import { test } from 'vitest';", PLAIN], ['from vitest']],
   ['a runner with one more name', ["import { test, expect } from 'vitest';", PLAIN], ['from vitest']],
-  ['a runner by another name', ["import { check as test } from './till';", PLAIN], ["import { check as test } from './till'", 'test from ./till']],
+  ['a runner by another name', ["import { check as test } from './till';", PLAIN], ["import { check as test } from './till'", 'check as test from ./till']],
   ['a runner made there', ['const test = base;', PLAIN], ['const test = base']],
   ['a runner made there by a function', ['const test = (name, run) => run();', PLAIN], ['const test = ( name , run ) => run ( )']],
   ['a runner given on', ['const run = test;', PLAIN], ['const run = test']],
@@ -233,8 +251,8 @@ test('a file weighs what it says and four for each thing that stands in the way 
   assert.equal(weightOf([PLAIN]), 0);
   assert.equal(weightOf(['opens();', 'opens();', PLAIN]), 4 * 3);
   assert.equal(weightOf(inTest(['if (one) return;', 'sells(one);', 'sells(two);'])), 4 * 2);
-  assert.throws(() => fileOf([...Array(2400).fill('opens();'), PLAIN]), RangeError);
-  assert.throws(() => fileOf(inTest(Array(2400).fill('if (one) return;'))), RangeError);
+  assert.throws(() => fileOf([...Array(3800).fill('opens();'), PLAIN]), RangeError);
+  assert.throws(() => fileOf(inTest(Array(3800).fill('if (one) return;'))), RangeError);
 });
 
 test('a step waits for what the names in its condition are', () => {
@@ -279,3 +297,13 @@ for (const [row, gives] of [
   ['function* pays() { }', ['pays']],
   ['opens(function pays() { });', []],
 ]) test(`what a statement gives: ${row}`, () => assert.deepEqual(partOf(row), gives));
+
+for (const [code, names] of [
+  ['pays(one)', ['pays', 'one']],
+  ["pays('one', /two/)", ['pays']],
+  ['desk.total.pays(one)', ['desk', 'one']],
+  ['pays(...desk.all)', ['pays', 'desk']],
+  ['pays(`one ${two} three`)', ['pays', 'two']],
+  ['pays(`${one({ two })} three ${four}`)', ['pays', 'one', 'two', 'four']],
+  ['pays(`one \\${two} ${three}`)', ['pays', 'three']],
+]) test(`what code names that may be given something: ${code}`, () => { const { text } = readTests(code); assert.deepEqual(namesIn(codeOf(tokensIn({ raw: code, text }, 0, code.length))), names); });

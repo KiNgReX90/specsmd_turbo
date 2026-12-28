@@ -161,14 +161,14 @@ function ranOver({ at, from, every, ranges }) {
   const stepLess = (one) => stepsOf(one).some(codeLess) || (one.title !== null && !lessQuoted(one.title, 0, true) && lessQuoted(one.title, 1, true));
 
   let held = null;
-  /** The tests that ran, none that holds others, and the rows, each with the `state` it is of, and the tests by their titles. */
+  /** The tests that ran, none that holds others, and the rows, each with the `state` and the `file` it is of, and the tests by their titles. */
   const ran = () => {
     if (held) return held;
     const tests = states.flatMap((state) => every.flatMap((path) => {
       const { all: named, starts } = namedIn(at(state, path));
       return named.filter((one, index) => !(starts[index + 1] < one.call.end)).map((one) => ({ ...one, state, file: path }));
     }));
-    const rows = states.flatMap((state) => every.flatMap((path) => ranRows(at(state, path)).rows.map((row) => ({ ...row, state }))));
+    const rows = states.flatMap((state) => every.flatMap((path) => ranRows(at(state, path)).rows.map((row) => ({ ...row, state, file: path }))));
     const by = new Map();
     for (const one of tests) if (one.title !== null) by.set(one.title, [...(by.get(one.title) || []), one]);
     held = { tests, rows, by };
@@ -191,8 +191,8 @@ function ranOver({ at, from, every, ranges }) {
 
   /** How often the title of the row `one` runs in a state, or a row with its literals, up to each of WAYS. */
   const rowIn = ({ title, words }, state) => tallied(title === null ? 'rowWords' : 'title', state).get(title ?? words) || NONE;
-  /** Whether a test, a group or a row went by `title` where the item began, or where a fold came from. What a landing was cut from is the run's own (run-landing.cjs). */
-  const stood = (title) => tallied('title', from).has(title) || ranges.some(({ held, tip, landing }) => tallied('title', tip).has(title) && !(landing && tallied('title', held).has(title)));
+  /** Whether a test, a group or a row went by `title` where the item began, or a fold or a landing brought one that did. What the item's own tree held when that came is no other's. */
+  const stood = (title) => tallied('title', from).has(title) || ranges.some(({ held, tip }) => tallied('title', tip).has(title) && !tallied('title', held).has(title));
   return { every, ranges, gone, ranIn, rowIn, stood, titleLess };
 }
 

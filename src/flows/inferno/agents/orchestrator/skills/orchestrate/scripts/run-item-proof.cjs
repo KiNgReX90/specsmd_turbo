@@ -44,8 +44,10 @@
  *   tests_changed    { modified, deleted, switched_off, guarded }: the test files the item
  *                    modified or deleted, the lines it added that switch a test off, each of which
  *                    fails verify-item, and those that guard a new test or reword a switch-off of
- *                    the base, which fail nothing (run-test-changes.cjs). Null when `diff` is, and
- *                    with no `guarded` in a proof of the runner that failed a guard too.
+ *                    the base, which fail nothing (run-test-changes.cjs). A line that puts a
+ *                    switch-off of the base back may have `gone`, the tests that are gone beside it
+ *                    and what each is held for, and `more`, how many were left out. Null when `diff`
+ *                    is, and with no `guarded` in a proof of the runner that failed a guard too.
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,
  *                    whose red fails verify-item, or null when the diff changed none. Absent when
@@ -74,7 +76,7 @@ const { resolveBase } = require('./run-intents.cjs');
 const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { guardWords, testsChanged } = require('./run-test-changes.cjs');
-const { baseTips } = require('./run-test-put-back.cjs');
+const { baseTips, offLines } = require('./run-test-put-back.cjs');
 const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readItemProof, sha256 } = require('./run-item-proof-head.cjs');
 const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
@@ -369,7 +371,7 @@ function verified(tree, itemId, options) {
     : { diff: null, tests_changed: null };
   const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
   if (switchedOff.length > 0) failed = true;
-  for (const entry of switchedOff) out.push(`switched off: ${entry.file}:${entry.line}: ${entry.text}`);
+  for (const entry of switchedOff) out.push(...offLines(entry));
   for (const entry of guarded) out.push(guardWords(entry, ':'));
   // On a host with real_app.prove the journeys the diff changed run here, last, and a red fails the item. A signed proof that is red already over what a builder clears walks none.
   const voided = voidedBy(attributed, outside, checks, switchedOff);

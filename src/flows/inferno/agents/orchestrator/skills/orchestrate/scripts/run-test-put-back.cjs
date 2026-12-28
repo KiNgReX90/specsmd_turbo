@@ -101,17 +101,18 @@ function baseRuns({ at, tips, ran }, one, skip, now) {
 }
 
 /**
- * Whether `skip` may mute a test that ran: one of `under`, those it stands over, `own` the one it is written on, by the name
- * and with the steps a sibling gave it. No line tells so, so any test or row that is gone may be it, but a test that went
- * elsewhere (run-test-went.cjs), and one the base runs beside `own`, where that has the steps of one of `theirs`, what the
- * base has for it.
+ * The tests that ran and that `skip` may mute, each with its `title`, its `file` and `why` it may be (run-test-went.cjs): one of
+ * `under`, those it stands over, `own` the one it is written on, by the name and with the steps a sibling gave it. No line tells
+ * so, so any test or row that is gone may be it, but a test that went elsewhere, and one the base runs beside `own`, where that
+ * has the steps of one of `theirs`, what the base has for it.
  */
 function overLive(item, now, skip, under, own, theirs) {
   const asHeld = theirs.some((each) => stepsOf(each).join() === stepsOf(own).join());
   const titles = under.map(({ title }) => title).filter((title) => title !== null);
   item.ran.went ??= wentOver(item);
   return item.ran.gone({ file: item.file, from: skip.from, to: skip.to, titles })
-    .some((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)) && !(one.call && item.ran.went(one)));
+    .filter((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)))
+    .map((one) => ({ file: one.file, title: one.title, why: one.call ? item.ran.went(one) : { by: 'unread' } })).filter(({ why }) => why);
 }
 
 /** The base's words for the skip of its test `one`: from where that call begins to where it says so. */
@@ -121,7 +122,7 @@ function wordsOf({ read, call }) {
   return read.lines.slice(first - 1, last).map((row) => row.trim()).join(' ');
 }
 
-/** What the base says of the test that `skip` of `now` is written on, where that puts back what the base has, else null. */
+/** What the base says of the test that `skip` of `now` is written on, where that puts back what the base has, else null, with what `overLive` gives in `item.live`. */
 function putBack(item, now, skip, tips) {
   const { all, starts } = namedIn(now);
   const under = all.slice(before(starts, skip.from), before(starts, skip.to));
@@ -131,13 +132,18 @@ function putBack(item, now, skip, tips) {
   if (held.length === 0 || !held.every((reads) => heldBy(reads, own, under, skip, now))) return null;
   const theirs = alikeIn(held[0], own);
   const place = { file: item.file, from: skip.from, to: skip.to };
-  if (under.some(({ title }) => title !== null && item.ran.titleLess(title, place)) || overLive(item, now, skip, under, own, theirs)) return null;
+  if (under.some(({ title }) => title !== null && item.ran.titleLess(title, place))) return null;
+  const live = overLive(item, now, skip, under, own, theirs);
+  if (live.length > 0) {
+    item.live.push(...live);
+    return null;
+  }
   return wordsOf(theirs.find((one) => mutedAs(one, skip, now)));
 }
 
 /**
- * The lines among `lines` of a test file on which the item puts back a skip the base has, by their number, each with the
- * base's words for it. `item` holds `at` of `codeOver` (run-test-changes.cjs), the `file`, `was`, where it stood at `from`,
+ * The lines among `lines` of a test file on which the item puts back a skip the base has, `back`, by their number, each with the
+ * base's words for it, and by theirs, `gone`, what `overLive` gives of those that would but for a test that is gone. `item` holds `at` of `codeOver` (run-test-changes.cjs), the `file`, `was`, where it stood at `from`,
  * the item's start, `ran`, what ran in the files the item changed (run-test-gone.cjs), `tips`, as `baseTips` gives them, and
  * `git`, `files` and `items` as run-test-went.cjs reads them.
  */
@@ -145,16 +151,38 @@ function broughtBack(item, lines) {
   const { at, from, file, was, tips } = item;
   const now = at('', file);
   const held = tips.map((tip) => [...new Set([file, was])].map((path) => at(tip, path)));
-  if (![now, at(from, was), ...held.flat()].every(({ whole }) => whole)) return new Map();
+  if (![now, at(from, was), ...held.flat()].every(({ whole }) => whole)) return { back: new Map(), gone: new Map() };
   const on = new Map(lines.map((line) => [line, []]));
   for (const skip of now.skips) if (on.has(now.lineOf(skip.mark))) on.get(now.lineOf(skip.mark)).push(skip);
-  const found = new Map();
+  const [back, gone] = [new Map(), new Map()];
   for (const line of lines) {
     if (ALONE.test(now.text.slice(now.starts[line - 1], now.starts[line]))) continue;
+    item.live = [];
     const said = on.get(line).map((skip) => putBack(item, now, skip, held));
-    if (said.length > 0 && said.every((words) => words !== null)) found.set(line, said[0]);
+    if (said.length > 0 && said.every((words) => words !== null)) back.set(line, said[0]);
+    else if (item.live.length > 0) gone.set(line, item.live);
   }
-  return found;
+  return { back, gone };
 }
 
-module.exports = { baseTips, broughtBack };
+/** As many of the tests that are gone as a line is told with. */
+const TOLD = 5;
+/** What stopped a test that is gone, in words. */
+const STOPPED = {
+  half: () => 'no test of its file runs on with more than half of its steps',
+  size: () => 'its files are too large to judge',
+  unread: () => 'its steps could not be read',
+  step: ({ step, at, of }) => `${of === undefined ? 'its step' : `a step of ${of ?? 'another test'},`} ${step.length > 80 ? `${step.slice(0, 77)}...` : step} ${at ? `came back at ${at.file}:${at.line}` : 'runs no more as it did'}`,
+};
+
+/** What a line that is switched off is told with for `live`, as `overLive` gives it: `gone`, a handful of those tests, each with the `file` and what stopped it, and `more`, how many more there are. */
+function goneOf(live = []) {
+  const each = new Map(live.map(({ file, title, why }) => [`${file}\n${title}`, { file, title, ...why }]));
+  return each.size === 0 ? {} : { gone: [...each.values()].slice(0, TOLD), ...(each.size > TOLD ? { more: each.size - TOLD } : {}) };
+}
+
+/** The lines verify-item prints of a line that is `switched_off`. */
+const offLines = ({ file, line, text, gone = [], more = 0 }) => [`switched off: ${file}:${line}: ${text}`,
+  ...gone.map((one) => `  gone: ${one.file}: ${one.title ?? 'a test with no plain title'}: ${STOPPED[one.by](one)}`), ...(more > 0 ? [`  and ${more} more`] : [])];
+
+module.exports = { baseTips, broughtBack, goneOf, offLines };
