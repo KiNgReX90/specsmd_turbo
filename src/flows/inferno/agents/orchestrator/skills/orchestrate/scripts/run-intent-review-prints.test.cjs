@@ -16,6 +16,7 @@ const { writeFile } = require("./test-write.cjs");
 
 const REVIEW = ".specs-inferno/intents/alpha/review.yaml";
 const GATED = CONFIG.replace("delivery:", "  finalize:\n    - echo gated\ndelivery:");
+const BOUND = GATED.replace("  model: model-review\n", '  model: model-review\n  outside: ["**"]\n');
 const shown = (result) => result.out + result.err;
 const head = (tree) => git(tree, ["rev-parse", "HEAD"]);
 const kept = (tree) => fs.readFileSync(path.join(tree, REVIEW), "utf8");
@@ -147,46 +148,57 @@ test("a refusal beside a later print leaves the note as the prints wrote it, wit
 });
 
 test("the merge slot holds the ticket of a refused file's tree as an open review's only while another print of that tree is read", () => {
-  for (const holds of [true, false]) {
+  for (const [holds, answered] of [[true, false], [false, false], [true, true]]) {
     const h = started(GATED.replace("  finalize:", "  merge_slot: true\n  finalize:"));
     const slot = require("./run-slot.cjs");
     slot.take(h.tree);
     prints(h);
     moves(h, 5);
-    prints(h);
+    const range = prints(h);
     if (!holds) moves(h, 7);
-    assert.equal(records(h).code, 3);
+    if (answered) assert.equal(records(h, range).code, 0);
+    const refused = records(h);
+    assert.equal(refused.code, 3);
+    assert.equal(/reads the tree as it stands/.test(refused.out), holds && !answered, "no reader is waited for that answered already");
     const tickets = cached(h, () => slot.queue(h.tree, Date.now() + 31 * 60 * 1000).tickets);
-    assert.equal(tickets.length, holds ? 1 : 0);
+    assert.equal(tickets.length, holds && !answered ? 1 : 0);
   }
 });
 
-test("however many prints are open, a refusal hashes the tree once", () => {
-  const h = started();
+test("however many prints are open, a refusal hashes the tree once, and what lies outside review.outside once for each base they were given", () => {
+  const h = started(BOUND);
+  ahead(h);
   for (const value of [3, 5, 7, 9]) {
     if (value > 3) moves(h, value);
-    prints(h);
+    prints(h, value > 5 ? ["--base", "ahead"] : []);
   }
   moves(h, 11);
   const proofs = require("./run-proofs.cjs");
   const lib = require("./run-lib.cjs");
   const { dropMoved, holdsOn, printRead } = require("./run-intent-read.cjs");
+  const owed = require("./run-intent-owed.cjs");
   const { scopeHash } = proofs;
-  let hashed = 0;
+  const { outsideHash } = owed;
+  const hashed = { whole: 0, outside: 0 };
   proofs.scopeHash = (...args) => {
-    hashed += 1;
+    hashed.whole += 1;
     return scopeHash(...args);
+  };
+  owed.outsideHash = (...args) => {
+    hashed.outside += 1;
+    return outsideHash(...args);
   };
   try {
     write(h.tree, REVIEW, "verdict: clean\n");
     const note = noted(h);
     const holds = holdsOn(h.tree, lib.readConfig(h.tree));
     assert.equal(holds(printRead(h.tree, REVIEW, note, holds)), false);
-    assert.deepEqual(cached(h, () => dropMoved(h.tree, note, holds)), []);
+    assert.deepEqual(cached(h, () => dropMoved(h.tree, REVIEW, note, holds)), []);
   } finally {
     proofs.scopeHash = scopeHash;
+    owed.outsideHash = outsideHash;
   }
-  assert.equal(hashed, 1);
+  assert.deepEqual(hashed, { whole: 3, outside: 2 }, "the tree, and its rest for no base and for the one given");
 });
 
 test("a fresh dispatch beside the print a refusal left asks for its range, and either reader's file is recorded at its own commit", () => {
@@ -321,8 +333,7 @@ test("two prints over one range, one of them given a base, record no more than t
 });
 
 test("of two prints over one range the file is held to the one that still stands once the base it was given came in further", () => {
-  const bound = GATED.replace("  model: model-review\n", '  model: model-review\n  outside: ["**"]\n');
-  const h = started(bound);
+  const h = started(BOUND);
   prints(h);
   assert.equal(records(h).code, 0);
   ahead(h);

@@ -278,7 +278,7 @@ function reviewIntent(options) {
     if (!sent || !holds(sent)) {
       const dispatched = (sent && sent.head) || null;
       const since = dispatched ? `moved since the dispatch at ${dispatched.slice(0, 7)}` : 'has no dispatch on record';
-      const open = [...new Set(dropMoved(tree, noted, holds).map((one) => one.printed))].join(' or ');
+      const open = [...new Set(dropMoved(tree, rel, noted, holds).map((one) => one.printed))].join(' or ');
       return {
         exit: 3,
         payload: { ok: false, intent, owed: 'dispatch', dispatched },
@@ -302,7 +302,8 @@ function reviewIntent(options) {
   if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, stands);
   const state = owed.intentReviewState(tree, context.config, intent);
   // A fix review whose every finding is deferred owes its reviewer for the criteria still without a proof (run-review-aside.cjs).
-  // One whose finding names a file changed since owes the delta that reads the fix, and one whose commit this clone lacks a review.
+  // One whose finding names a file changed since owes the delta that reads the fix, one whose commit this clone lacks a review, and
+  // on a branch that is its own base one read on another base the delta since.
   const current = state.review && owed.reviewCurrent(tree, context.config, state.review) && !state.fixed &&
     !proofOwed(tree, intent, state.review, context.config);
   if (current) {
