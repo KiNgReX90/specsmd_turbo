@@ -9,14 +9,14 @@
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
-const { signsOf } = require('./run-test-signs.cjs');
+const { callsIn, signsOf } = require('./run-test-signs.cjs');
 const { held, opens, saidBy, stepsOf, wordsOf } = require('./run-test-states.cjs');
 
 const [ALL, NOT] = [() => true, () => false];
 
 /** What a run of steps says: `names`, those a step may be told by, each with where it stands, `fresh`, those that the item put there, and `texts`, each step. Its indexes are made once all is said. */
 class Said {
-  constructor() { Object.assign(this, { names: new Map(), fresh: new Map(), texts: [], words: null, signs: null }); }
+  constructor() { Object.assign(this, { names: new Map(), fresh: new Map(), texts: [], words: null, signs: null, calls: null }); }
 
   /** Adds what a step says that stands at `place`, `stood` telling of a name whether it was said there before the item, but the calls that `made` tells of by their text, and no name by itself unless `named` is set. */
   add(step, place, stood, made = NOT, named = true) {
@@ -36,6 +36,19 @@ class Said {
       for (const said of this.texts) for (const each of signsOf(said.step)) held(this.signs, each, () => []).push(said);
     }
     return this.signs.get(sign) || [];
+  }
+
+  /** What its steps call, by the `file` and the `name` of that, each with its `calls`: the one that is `said` and the `words` of the call. */
+  called() {
+    if (this.calls === null) {
+      const by = new Map();
+      for (const said of this.texts) {
+        const { file } = said.place;
+        for (const { name, words } of callsIn(said.step)) held(by, `${file}\n${name}`, () => ({ name, file, calls: [] })).calls.push({ said, words });
+      }
+      this.calls = [...by.values()];
+    }
+    return this.calls;
   }
 
   /** The first of its steps that says `text` in its very words: only what has the rarest word of that is read for it. */
@@ -67,10 +80,18 @@ class Muted {
     return null;
   }
 
-  /** Where the first of its steps stands that `tells`, asked of those that say one of the `signs` of a lost step, or null. */
-  whereSaid(signs, tells) {
+  /** Where the first of its steps stands that `tells`, asked of those that say one of the `signs` of a lost step, or that `hands` gives of what they call, or null. */
+  whereSaid(signs, tells, hands) {
     const some = new Set(signs.flatMap((sign) => this.parts.flatMap((part) => part.signed(sign))));
-    return [...some].find(tells)?.place ?? null;
+    const found = [...some].find(tells);
+    if (found || signs.length === 0) return found?.place ?? null;
+    for (const part of this.parts) {
+      for (const each of part.called()) {
+        const said = hands(each);
+        if (said) return said.place;
+      }
+    }
+    return null;
   }
 
   /** Where one of `texts`, a step in its very words, stands, or null. */

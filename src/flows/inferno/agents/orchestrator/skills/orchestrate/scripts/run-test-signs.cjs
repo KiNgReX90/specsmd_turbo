@@ -5,12 +5,13 @@
  * looks at one, the names in it that its test gives nothing, what it calls something on, and that it is waited for, each read with
  * what a name in it is given. What a lost step said and nothing in its place says any more is what went. Where a step that may not
  * run says that with a name of the lost one, that step came back, though in other words. What only stands in its place now is no sign.
+ * A name in the hole of a template is one that the step says.
  *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
 const { held, wordsOf } = require('./run-test-states.cjs');
-const { LOOKS, NAME, WAITS, WORD, chainOf, looksIn, pairsOf, saidIn, wordsIn } = require('./run-test-tokens.cjs');
+const { LOOKS, NAME, WAITS, WORD, chainOf, codeOf, looksIn, pairsOf, saidIn, wordsIn } = require('./run-test-tokens.cjs');
 
 /** A value that many steps say, which is a sign only with all else that the lost step said. */
 const COMMON = /^(?:[01]|true|false|null|undefined|'')$/;
@@ -18,7 +19,7 @@ const VALUE = /^(?:['`\d]|\/.|(?:true|false|null|undefined)$)/;
 /** A sign that is no value and no name: `await`, and how a value is looked at, `. toBe`. */
 const MANNER = /^(?:await$|\. )/;
 
-const [signs, meant, places, labels, tolds, owns, fars] = [new WeakMap(), new WeakMap(), new WeakMap(), new Map(), new WeakMap(), new WeakMap(), new WeakMap()];
+const [signs, meant, places, labels, tolds, owns, fars, handed, given] = [new WeakMap(), new WeakMap(), new WeakMap(), new Map(), ...Array.from({ length: 5 }, () => new WeakMap())];
 /** The names that the text of a step or of what stands around it makes for itself, in a loop or as what a function is given. */
 const labelsIn = (text) => held(labels, text, () => [...text.matchAll(/(?:const|let|var) ([^=]*?) (?:=|of|in) |\(([^()]*)\) (?::[^=]*)?=>|([\w$]+) =>|function (?:[\w$]+ )?\(([^()]*)\)/g)].flatMap((found) => wordsIn(found.slice(1).join(' '))));
 /** The tokens of a step, each name with one value as that. */
@@ -45,7 +46,11 @@ function signsIn(step, tokens) {
   const own = new Set([tokens.join(' '), ...(step.head ? [step.head] : []), ...(step.waits || [])].flatMap(labelsIn));
   const found = new Set();
   tokens.forEach((token, at) => {
-    if (VALUE.test(token) || token === 'await') found.add(token);
+    if (VALUE.test(token) || token === 'await') {
+      found.add(token);
+      // What stands in the hole of a template is said by its name as well.
+      if (token[0] === '`') wordsIn(codeOf([token])).filter((name) => !WORD.test(name) && !own.has(name)).forEach((name) => found.add(name));
+    }
     else if (!NAME.test(token) || WORD.test(token) || WAITS.test(token) || LOOKS.test(token)) return;
     else if (looks.has(at)) found.add(`. ${token}`);
     else if (tokens[at - 1] === '.' || !own.has(token)) found.add(token);
@@ -103,29 +108,71 @@ const ownOf = (said) => held(owns, said, () => {
 });
 /** The `words` and the `signs` of a list of steps: many a lost step is held against each. */
 const farOf = (steps) => held(fars, steps, () => ({ words: new Set(steps.flatMap((one) => [...saysOf(one)])), signs: new Set(steps.flatMap((one) => [...signsOf(one)])) }));
+/** Whether a list of steps says one of `some` signs. */
+const saysOne = (steps, some) => some.some((sign) => farOf(steps).signs.has(sign));
+
+/** The calls that `tokens` say, each with its `text`, but one in the brackets of another, or that something is taken of, `opens(shop).total`. */
+function outerIn(tokens) {
+  const pairs = pairsOf(tokens);
+  const calls = saidIn(tokens).calls.filter(({ text }) => text !== null).map((call) => ({ ...call, end: pairs.get(tokens.indexOf('(', call.at)) }));
+  return calls.filter(({ at, end }) => tokens[end + 1] !== '.' && !calls.some((other) => other.at < at && at < other.end));
+}
+/** The names a lost step is told by where a function says the rest of it: what it calls itself, or else all it says, or what a name in it stands for. What gives it all it looks at, `opens(shop)`, is what every test drives. */
+const handedBy = (step) => held(handed, step, () => (step.calls.length > 0 ? [{ names: step.calls.map(({ name }) => name), by: 'some' }]
+  : [{ names: [...step.names], by: 'every' }, { names: outerIn(meanOf(step)).map(({ name }) => name), by: 'some' }].filter(({ names }) => names.length > 0)));
+/** The names that `tokens` say outside every bracket: `Page` and `pays` of `Page(shop).pays(desk)`. */
+function headsIn(tokens) {
+  let depth = 0;
+  return tokens.filter((token) => {
+    if (/^[([]$/.test(token)) depth += 1;
+    if (/^[)\]]$/.test(token)) depth -= 1;
+    return depth === 0 && NAME.test(token) && !WORD.test(token);
+  });
+}
+/** Each call in a step, also by what its names mean: the `name` of what is called, or of what that is taken of, and what it says up to its last bracket, `words`. */
+const callsIn = (step) => held(given, step, () => [...new Set([step.said || [], meanOf(step)].flatMap((tokens) => saidIn(tokens).calls.flatMap(({ text }) => text ?? [])))].flatMap((text) => {
+  const own = text.split(' ');
+  const { calls, names } = saidIn(own);
+  const words = new Set([...calls.map((call) => call.name), ...names]);
+  return headsIn(own).map((name) => ({ name, words }));
+}));
 
 /**
- * Tells of a step that may not run, one of `texts` of run-test-muted.cjs, whether it says a name of the lost `step` with one of the signs
- * `went` of it, a name that did not stand there where `fresh` is set. `behind` gives the steps that what a step of a file calls does, and
- * those in turn: `checks(5)` says 5 to all that `checks` does.
+ * Whether what may not run, one of `texts` of run-test-muted.cjs, says by its `words` a name that the lost `step` is `told` by, one that
+ * did not stand there where `fresh` is set, with `some` of the signs `went` of it, `more` being all signs there. `itself` is set where
+ * it says both itself.
+ */
+function tellsBy({ step, went, fresh, told: { names, by } }, { step: each, stood }, { some, words, more, itself }) {
+  const said = names.filter((name) => words.has(name) && !(fresh && stood(name)));
+  if (by === 'every' && said.length < names.length) return false;
+  // How a name was looked at is a sign where both say themselves what they call, and no value of that look went: at another it is another look.
+  const looked = itself && wordsOf(each).some((name) => said.includes(name)) && !went.some((sign) => VALUE.test(sign));
+  return some.some((sign) => !COMMON.test(sign) && (looked || !MANNER.test(sign)) && (by === 'every' ? !names.includes(sign) : said.some((name) => name !== sign)))
+    || (some.some((sign) => COMMON.test(sign)) && [...signsOf(step)].every((sign) => COMMON.test(sign) || MANNER.test(sign) || more(sign)));
+}
+/**
+ * Tells of a step that may not run whether it says a name of the lost `step` with one of the signs `went` of it, as `tellsBy` does.
+ * `behind` gives the steps that what a step of a file calls does, and those in turn: `checks(5)` says 5 to all that `checks` does.
  */
 const tellsOf = (step, went, behind, fresh) => (entry) => {
-  const [{ names: all, by }, own, { step: each, place, stood }] = [toldBy(step), ownOf(entry), entry];
-  const found = went.filter((sign) => own.has(sign));
-  if (found.length === 0) return false;
-  const names = fresh ? all.filter((name) => !stood(name)) : all;
-  /** Whether that is so by the names in `words` and `some` of what went, `more` being all signs there. */
-  const tells = (some, words, more) => {
-    const said = names.filter((name) => words.has(name));
-    if (by === 'every' && said.length < all.length) return false;
-    // How a name was looked at is a sign where both say themselves what they call, and no value of that look went: at another it is another look.
-    const looked = wordsOf(each).some((name) => said.includes(name)) && !went.some((sign) => VALUE.test(sign));
-    return some.some((sign) => !COMMON.test(sign) && (looked || !MANNER.test(sign)) && (by === 'every' ? !all.includes(sign) : said.some((name) => name !== sign)))
-      || (some.some((sign) => COMMON.test(sign)) && [...signsOf(step)].every((sign) => COMMON.test(sign) || MANNER.test(sign) || more.has(sign)));
-  };
-  if (tells(found, saysOf(each), signsOf(each))) return true;
+  const [own, { step: each, place }, lost] = [ownOf(entry), entry, { step, went, fresh, told: toldBy(step) }];
+  const some = went.filter((sign) => own.has(sign));
+  if (some.length === 0) return false;
+  if (tellsBy(lost, entry, { some, words: saysOf(each), more: (sign) => signsOf(each).has(sign), itself: true })) return true;
   const far = farOf(behind(each, place.file));
-  return tells(found, far.words, { has: (sign) => signsOf(each).has(sign) || far.signs.has(sign) });
+  return tellsBy(lost, entry, { some, words: far.words, more: (sign) => signsOf(each).has(sign) || far.signs.has(sign), itself: true });
+};
+/**
+ * Gives of the `calls` of a function by `name` in `file`, each with what it says, the first that says a name of the lost `step` where that
+ * function says one of the signs `went` of it: `checks(card)` says of the card what `checks` looks for. `alone` gives the steps of such
+ * a function, and those in turn, that no running test calls: one harness says most values.
+ */
+const handsOf = (step, went, alone, fresh) => ({ name, file, calls }) => {
+  if (!calls.some(({ words }) => handedBy(step).some(({ names }) => names.some((one) => words.has(one))))) return undefined;
+  const { signs: does } = farOf(alone(name, file, went));
+  const some = went.filter((sign) => does.has(sign));
+  return some.length === 0 ? undefined : calls.find(({ said, words }) => handedBy(step)
+    .some((told) => tellsBy({ step, went, fresh, told }, said, { some, words, more: (sign) => signsOf(said.step).has(sign) || does.has(sign), itself: false })))?.said;
 };
 
-module.exports = { signsOf, tellsOf, wentOf };
+module.exports = { callsIn, handsOf, saysOne, signsOf, tellsOf, wentOf };
