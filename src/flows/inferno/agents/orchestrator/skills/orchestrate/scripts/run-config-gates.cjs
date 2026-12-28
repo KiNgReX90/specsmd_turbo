@@ -4,7 +4,9 @@
  * The config keys the gate, ship and verify-item read beside the lanes: `verification.merge_slot`, whether
  * a merge waits its turn in the slot across worktrees, `verification.ship_cleanup`, the host's
  * one shell command ship runs once a shipped worktree is gone, `verification.ship_runs`, the globs
- * whose fold ship answers itself (run-ship-runs.cjs), `verification.session`, the host
+ * whose fold ship answers itself (run-ship-runs.cjs), `verification.run_config`, the config a run reads when
+ * no call named one, a path in the run's tree (run-config-record.cjs), read from the project's own config alone, so a
+ * file a run names inherits none and one it holds sends nobody on, `verification.session`, the host
  * session the checks of one integrate or gate share (run-check-session.cjs), `verification.groups`, the
  * commands that run side by side (run-check-groups.cjs), `verification.refused`,
  * the line the host's wrapper prints when it ran nothing (run-check-refused.cjs), `verification.waited`,
@@ -28,6 +30,8 @@
  * no booleans, so `merge_slot` is read as `true` or `false`, bare or quoted.
  */
 
+const path = require('path');
+
 const { RunError } = require('./run-error.cjs');
 const { validateRefused } = require('./run-check-refused.cjs');
 const { validateWrapper } = require('./run-mutate-host.cjs');
@@ -38,6 +42,9 @@ const BOOLEANS = [true, false, 'true', 'false'];
 const globList = (value) => Array.isArray(value) && value.length > 0 &&
   value.every((glob) => typeof glob === 'string' && glob.trim().length > 0);
 const command = (value) => typeof value === 'string' && value.trim().length > 0;
+/** One file inside a tree by its path from the top. The YAML reader hands over a number, a boolean and a null as their text, and none of them is a path. */
+const pathInTree = (value) => command(value) && !/^(?:[\d.]+|true|false|null|~)$/i.test(value) && !path.isAbsolute(value) &&
+  !['.', '..'].includes(path.normalize(value).split(path.sep)[0]);
 /** The configs whose verification.base_scoped a --config file took from the project config, which may name commands it does not run. */
 const inheritedScoped = new WeakSet();
 /** The same for verification.groups. */
@@ -63,6 +70,12 @@ function validateGates(config, file) {
   if (verification.ship_runs !== undefined && !globList(verification.ship_runs)) {
     throw new RunError(
       `verification.ship_runs in ${file} must be a list of path globs, each one not empty: "ship_runs: [\\"wiki/**\\"]" under verification:.`,
+      'BAD_CONFIG'
+    );
+  }
+  if (verification.run_config !== undefined && !pathInTree(verification.run_config)) {
+    throw new RunError(
+      `verification.run_config in ${file} must be one path of a file inside the run's tree: "run_config: .specs-inferno/config.run.yaml" under verification:.`,
       'BAD_CONFIG'
     );
   }
@@ -299,6 +312,12 @@ function shipRuns(config) {
   return (isMap(config.verification) && config.verification.ship_runs) || [];
 }
 
+/** The config a run reads when no call named one, a path in the run's tree, or null when the host names none, or no path. */
+function runConfig(config) {
+  const value = isMap(config.verification) ? config.verification.run_config : undefined;
+  return pathInTree(value) ? value : null;
+}
+
 /** The globs whose base-side changes keep the intent review current where the intent never touched the file, or none. */
 function reviewOutside(config) {
   const value = isMap(config.review) ? config.review.outside : undefined;
@@ -330,6 +349,7 @@ module.exports = {
   baseScoped, configFile, configWith, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates,
   groupsOf, itemChecks,
   reviewExplain,
+  runConfig,
   landings,
   reviewWithout,
   validateReviewWithout,

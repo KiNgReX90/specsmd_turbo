@@ -47,7 +47,8 @@ function editable(lib, tree, intentId, itemId) {
 function commits(lib, tree, scope) {
   if (lib.git(tree, ['rev-parse', '--show-toplevel'], { tolerate: true }) === null) return [];
   const { resolveBase } = require('./run-intents.cjs');
-  const base = resolveBase(lib.readConfig(tree, scope.config), { base_branch: scope.baseBranch }, tree);
+  const config = scope.config || require('./run-config-record.cjs').ledgerConfig(tree);
+  const base = resolveBase(lib.readConfig(tree, config), { base_branch: scope.baseBranch }, tree);
   const fork = lib.git(tree, ['merge-base', 'HEAD', require('./run-intent-fold.cjs').newestBase(tree, base)], { tolerate: true });
   if (!fork) return [];
   const own = editable(lib, tree, scope.intent, scope.item);

@@ -120,7 +120,8 @@ Options
   --tree <dir>      the worktree to operate in (default: the repository of the cwd)
   --config <file>   select, claim, unclaim, worktree, frontier, scan, verify-item, review, mutate, integrate, doubles, real-app, cases, gate, green, slot, ship, teardown and tools: selected host config relative to the command's root (default .specs-inferno/config.yaml);
                     on an intent run branch, worktree, verify-item, review, mutate, integrate, gate, green, ship and the lane accepts default to the config
-                    claim, worktree, integrate or gate last recorded for that branch
+                    claim, worktree, integrate or gate last recorded for that branch, or a verify-item or review recorded while there was none;
+                    without one, on a host that names verification.run_config, to that file of the run's tree, and so do the other steps there
   --base <branch>   integrate, doubles, scan, review, gate, green, ship and teardown: the base branch to fold in and read the intent against
                     (default: the intent's own base_branch, else the config's delivery.base_branch); integrate takes another branch or a commit
                     the default holds, and refuses this branch, a commit of its own and a branch that holds one, whose checks would not run
