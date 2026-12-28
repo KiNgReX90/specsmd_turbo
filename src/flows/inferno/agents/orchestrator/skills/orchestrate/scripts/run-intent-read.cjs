@@ -55,11 +55,16 @@ const dispatchedTree = (tree, config, base = null) => ({
  * What says whether the tree still reads as a dispatch `sent` noted it: unmoved, or moved only in paths the
  * base synced and the intent never touched, the rule reviewCurrent holds a recorded review to. A
  * note without that hash, as the released flow wrote one or as `review.outside` unset leaves it, holds
- * for the unmoved tree alone. The tree is hashed once, however many dispatches are asked about.
+ * for the unmoved tree alone. The tree is hashed once, and once more for each base, however many dispatches are asked about.
  */
 function holdsOn(tree, config) {
   const hash = proofs.scopeHash(tree);
-  return (sent) => sent.hash === hash || (typeof sent.outside === 'string' && sent.outside === owed.outsideHash(tree, onItsBase(config, sent.base)));
+  const outside = new Map();
+  const outsideOn = (base) => {
+    if (!outside.has(base)) outside.set(base, owed.outsideHash(tree, onItsBase(config, base)));
+    return outside.get(base);
+  };
+  return (sent) => sent.hash === hash || (typeof sent.outside === 'string' && sent.outside === outsideOn(sent.base));
 }
 
 const dispatchHolds = (tree, config, sent) => holdsOn(tree, config)(sent);
@@ -119,15 +124,16 @@ const newRound = (tree, rel, sent) => Boolean(sent) && sent.after === recordedAt
  * After a refusal of a moved tree, drop the note `sent` of one print, so the fresh dispatch is the first print again and binds the
  * tree as it stands. Of more prints the note stays as it is, also where none is of that tree: the refused file was one reader's,
  * and a fresh dispatch that asked for no line would take the late file of another, which names none, for its own. Returns the
- * prints that hold for the tree; while there is one its reader reads on, so the merge slot counts its dispatch from now.
+ * prints that hold for the tree; while there is one its reader reads on, so the merge slot counts its dispatch from now. After a
+ * record of the round none does: the print it was written from was answered, and what another reader writes late is refused.
  */
-function dropMoved(tree, sent, holds) {
+function dropMoved(tree, rel, sent, holds) {
   const ranges = (sent && sent.ranges) || [];
   if (ranges.length < 2) {
     fs.rmSync(dispatchPath(tree), { force: true });
     return [];
   }
-  const holding = ranges.filter(holds);
+  const holding = newRound(tree, rel, sent) ? ranges.filter(holds) : [];
   const now = new Date();
   if (holding.length > 0) fs.utimesSync(dispatchPath(tree), now, now);
   return holding;
