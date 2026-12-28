@@ -40,7 +40,7 @@ const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
 const { rewrittenNames } = require('./run-mutant-coverage.cjs');
 const { strayedNames } = require('./run-mutant-strayed.cjs');
-const { dispatchHolds, dropIntentDispatch, newRound, noteIntentDispatch, onItsBase, openPrint, printRead } = require('./run-intent-read.cjs');
+const { dispatchHolds, dropMoved, newRound, noteIntentDispatch, onItsBase, openPrint, printRead } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
@@ -267,14 +267,16 @@ function reviewIntent(options) {
     }
     if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, restored);
     const noted = readDispatch(tree, intent);
-    const sent = noted && printRead(tree, rel, noted);
+    const sent = noted && printRead(tree, config, rel, noted);
     if (!sent || !dispatchHolds(tree, config, sent)) {
-      const since = sent ? `moved since the dispatch at ${sent.head.slice(0, 7)}` : 'has no dispatch on record';
-      dropIntentDispatch(tree);
+      const dispatched = (sent && sent.head) || null;
+      const since = dispatched ? `moved since the dispatch at ${dispatched.slice(0, 7)}` : 'has no dispatch on record';
+      const open = [...new Set(dropMoved(tree, config, noted).map((one) => one.printed))].join(' or ');
       return {
         exit: 3,
-        payload: { ok: false, intent, owed: 'dispatch', dispatched: sent && sent.head },
+        payload: { ok: false, intent, owed: 'dispatch', dispatched },
         out: [...restored, `the code ${since}, so ${rel} reads another tree; nothing recorded`,
+          ...(open ? [`the dispatch over ${open} reads the tree as it stands: its reader's file says read: ${open}, and is recorded without another dispatch`] : []),
           `discard the unrecorded ${rel}, then run ${intentReviewCall(tree)} for a fresh dispatch of the delta`],
       };
     }
