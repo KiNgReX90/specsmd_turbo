@@ -1,14 +1,14 @@
 # INFERNO: what to build next
 
-Eight rows are open, 0fq to 0fx. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
+Nine rows are open, 0fq to 0fy. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fy.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fz.
 
 ## BUILD NOW: the rows from 0fq on
 
-Read at main `09172333`. Its `src` is that of `15b3e6ef`, and the rows call it the tip. No row holds an install back.
+Read at main `09172333`. Its `src` is that of `15b3e6ef`, and the rows call it the tip. No row holds an install back. Their eight diffs apply on one tree as printed, in this order.
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
@@ -20,6 +20,7 @@ Read at main `09172333`. Its `src` is that of `15b3e6ef`, and the rows call it t
 | 0fv | `matchesAny` compiles every glob again for every path, so a review print over five items takes 367 seconds, 346 of them in that. Nine lines take it to under a second a round | `inferno-glob-compiled-again-for-every-path-handoff.md` | 268 minutes of review prints in three days on two machines, and 30 seconds in each round of `integrate` and the gate over their commands. | the-record-names-a-full-or-read-only-disk, 2026-12-27T19:57Z, 562 seconds |
 | 0fw | A host names the config its runs read with one key, where now a run that never names one runs on the repository's without a word | `inferno-run-without-a-named-config-runs-bare-handoff.md` | 157 minutes of checks in two integrates of one run, all outside the queue of the test machine. | a-finding-carries-nvds-own-score, 2026-12-27T05:11Z and 20:26Z |
 | 0fx | A job runs only while its own process does, by its pid and its start time. Now a job that ended weeks ago runs again once any other runner has its pid: steps are refused for it, and `gate --supersede` stops that other runner | `inferno-ended-job-reads-as-running-on-a-reused-pid-handoff.md` | 9 minutes, once. | real-app-tests-wait-on-one-readiness-contract, 2026-12-28T01:00Z; the stopped runner tried in the flow's fixture |
+| 0fy | The set that proves a rule on a finding that came back also names each place a member can come from and, for each event, the line or call that leads to the rule. The section asks for neither now | `inferno-set-of-a-rule-lacks-its-sources-and-its-way-in-handoff.md` | 10 minutes of a review round, and a second ask that was not back after 46 minutes. | a-product-added-late-to-maintain, item `mkr-a-key-by-hand-carries-the-products-that-stay`, 2026-12-28T04:04Z |
 
 ## Seen while judging the tip, not built
 
@@ -36,7 +37,7 @@ What was seen before them and not built stands in `git show 9410da96:inferno-bui
 ## What holds for a new row
 
 - **The handoff is the specification.** Its fix points, its red test and what must not change go into the work item. A diff printed in a handoff was tried on a scratch copy unless the file says it was only read, and it may need a refit after the groups before it.
-- **The flow's own suite never ran on these diffs.** Tests a handoff names as turning red were found by reading. A test that turns red and is not named there is a finding, not a pin to loosen.
+- **The whole suite ran on the diff of 0fv alone.** On all eight together 148 test files ran green, 1,822 cases, each one that names a job among them (Linux, 28 December 2026). Tests a handoff names as turning red were found by reading. A test that turns red and is not named there is a finding, not a pin to loosen.
 - **A path of another repository is evidence.** Files under `integration/`, `docs/` or `scripts/integration-*` belong to the first host. Nothing is built there and nothing is looked for here.
 - **An "Open choice" is no question to the owner.** Build what the file advises. What was decided stands under "Decided" in the file.
 - **No fix may make a check catch less than its handoff says.** The rows that do take something away name what still catches it, and the item's test proves that.
