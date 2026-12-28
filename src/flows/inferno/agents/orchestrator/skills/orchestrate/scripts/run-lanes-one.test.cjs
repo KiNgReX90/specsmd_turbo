@@ -62,8 +62,9 @@ test('a lane the gate did not start joins its wait', (t) => {
   const gate = run(f, 'gate', '--detach');
   passed(gate);
   assert.match(gate.out, /SKIP smoke/);
+  const alone = gateJob(f);
   passed(run(f, 'gate', '--detach', '--lane', 'smoke'));
-  assert.deepEqual(gateJob(f).lanes, ['smoke']);
+  assert.deepEqual(gateJob(f), { ...alone, lanes: ['smoke'] }, 'the job file keeps whose process it names');
   const done = run(f, 'gate', '--wait', '--minutes', '0.5');
   passed(done);
   assert.match(done.out, /GREEN lane smoke/);
