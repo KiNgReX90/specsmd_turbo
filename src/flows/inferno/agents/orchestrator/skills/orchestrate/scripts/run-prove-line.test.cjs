@@ -86,6 +86,8 @@ function host(t, { plan = PLAN, named = [OPENER], file: registry = FILE, crlf = 
       write(root, typeof body === 'string' ? { [FILE]: body } : body);
       git(root, 'commit', '-q', '-m', 'the base folded in, resolved');
     },
+    /** Takes an object out of the repository. */
+    lose: (id) => fs.rmSync(path.join(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'objects', id.slice(0, 2), id.slice(2))),
     holds: (from, at, tree = root) => ownCasesHold(tree, context, registry, from, at),
     /** The parts whose next change voids a walk of HEAD by an item that started at `from`: the cases the base or HEAD holds, and the lines outside every one as ''. */
     own(from) {
@@ -351,6 +353,11 @@ const SHAPES = {
     h.base(first(PLAN, 'Begin', 'TC-4'));
     h.fold();
   }, ['TC-1', 'TC-2'], { file: MOVED }],
+  'a registry it renamed itself, where a hand then kept the line\'s side of what the base changed under the old name': [(h) => {
+    h.recast({ [MOVED]: first(PLAN, 'Start', 'TC-1') }, [FILE], true);
+    h.base(last(first(PLAN, 'Begin', 'TC-1', 'TC-4'), 'Quit', 'TC-5'));
+    h.fold({ [MOVED]: last(first(PLAN, 'Start', 'TC-1'), 'Quit', 'TC-5') });
+  }, ['TC-1', 'TC-2', 'TC-4'], { file: MOVED }],
   'a registry the base split, where a hand took the base\'s side of both': [(h) => {
     h.line(first(PLAN, 'Start', 'TC-1'));
     const [rest, part] = [[2, 3, 4], [1, 5]].map((ids) => `Read this first.\n\n${ids.map((id) => block(`TC-${id}`)).join('\n')}`);
@@ -388,6 +395,13 @@ const SHAPES = {
     h.line('two\n', 'app.js');
     return from;
   }, ['TC-2'], { file: MOVED }],
+  'two cases that were a sibling\'s before the start, one of which a hand gave up for the base\'s in the fold of the rename': [(h) => {
+    const from = h.line(first(PLAN, 'Start', 'TC-1', 'TC-3'));
+    const theirs = first(PLAN, 'Begin', 'TC-1', 'TC-4');
+    h.recast({ [MOVED]: theirs }, [FILE]);
+    h.fold({ [MOVED]: first(theirs, 'Start', 'TC-3') });
+    return from;
+  }, ['TC-1', 'TC-2'], { file: MOVED }],
 };
 
 /** A clone of the intent branch, `depth` as `--depth` has it or whole, with the commit tagged `start` in it. */
@@ -465,7 +479,21 @@ for (const [name, [object, file]] of Object.entries({
     const at = h.line('four\n', 'app.js');
     h.line(recased(h.text(), 'TC-5', '2. Look.', '2\\. [^\\n]*'), file);
     assert.equal(h.holds(from, at), true);
-    fs.rmSync(path.join(h.git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'objects', lost.slice(0, 2), lost.slice(2)));
+    h.lose(lost);
     assert.equal(h.holds(from, at), false);
   });
 }
+
+test('a fold a hand resolved, of a merge base git cannot list, lets no case go', (t) => {
+  const h = host(t, { file: MOVED, more: { 'lib/x.js': 'one\n' } });
+  const lost = h.git('rev-parse', 'HEAD:lib');
+  const from = h.line('two\n', 'lib/x.js');
+  const theirs = first(PLAN, 'Begin', 'TC-5');
+  h.recast({ [MOVED]: theirs }, [FILE]);
+  h.fold({ [MOVED]: last(theirs, 'Quit', 'TC-4') });
+  const at = h.head();
+  h.line(recased(h.text(), 'TC-5', '2. Look.', '2\\. [^\\n]*'), MOVED);
+  assert.equal(h.holds(from, at), true);
+  h.lose(lost);
+  assert.equal(h.holds(from, at), false);
+});

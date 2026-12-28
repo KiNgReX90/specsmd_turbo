@@ -175,7 +175,9 @@ test('what only a fold brought in between the item\'s start and its walk is the 
   owed(f, to(quit(planned, 'TC-40')), 'a case the fold brought and a commit behind it changed');
   owed(f, to(quit(planned, 'TC-30', 'TC-40')), 'that one beside a case of others');
   after(f, to(quit(recased(planned, 'TC-10', '1. Open.', '1. Start.'), 'TC-30')), () => {
-    assert.equal(calls(f, 'merge-tree', () => assert.equal(owes(f), null)), 2, 'a case the registry always held and one it did not read each fold once between them');
+    const asked = () => assert.equal(owes(f), null);
+    assert.equal(calls(f, 'merge-tree', asked), 2, 'a case the registry always held and one it did not read each fold once between them');
+    assert.equal(calls(f, 'diff-tree', asked), 4, 'and no side of a fold that is as git merged it');
   });
 });
 

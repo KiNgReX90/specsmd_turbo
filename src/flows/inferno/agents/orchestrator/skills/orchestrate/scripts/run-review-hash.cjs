@@ -255,13 +255,18 @@ function standsSince(tree, context) {
  * each `file` with the ids of its blobs, `was` and `is`, null where there is none. One read of git, whatever the length of the line.
  * Null when git cannot read one of them. `--always` has the answer name a commit that changed none of them too.
  */
-function changedBy(tree, chain, files) {
+function changedBy(tree, chain, files = []) {
   const input = chain.map(([commit, first]) => `${commit} ${first}\n`).join('');
   const result = spawnSync('git', ['--literal-pathspecs', 'diff-tree', '--stdin', '--always', '-r', '-z', '--raw', '--no-renames', '--', ...files],
     { cwd: tree, encoding: 'utf8', input, maxBuffer: 256 * 1024 * 1024 });
   if (result.status !== 0) return null;
-  const changed = new Map();
-  const fields = result.stdout.split('\0').filter(Boolean).values();
+  return entriesIn(result.stdout);
+}
+
+/** The changes `diff-tree --raw -z` prints, as `changedBy` answers them, by the commit they stand behind, or by null where git was asked of two trees. */
+function entriesIn(raw) {
+  const changed = new Map([[null, []]]);
+  const fields = raw.split('\0').filter(Boolean).values();
   let commit = null;
   // A commit's own field is its id, and each change behind it is two: what moved, which starts with a colon, and the path.
   for (const field of fields) {
@@ -275,6 +280,29 @@ function changedBy(tree, chain, files) {
     changed.set(commit, []);
   }
   return changed;
+}
+
+/**
+ * What the hand that made the fold `commit` had before it: every file in which its two sides, their merge base, git's own merge of
+ * them (`merged`) and the commit are not all the same, as the blobs each of the five holds. None where the commit is that merge, and
+ * null where git writes none or cannot read the base.
+ */
+function sidesOf(tree, commit, [ours, theirs], { merge, base }) {
+  const raw = merge && gitOut(tree, ['diff-tree', '-r', '-z', '--raw', '--no-renames', merge.merged, commit]);
+  if (raw === null) return null;
+  const left = entriesIn(raw).get(null);
+  if (left.length === 0) return [];
+  const since = changedBy(tree, [ours, theirs, commit].map((side) => [side, base]));
+  if (!since) return null;
+  // A file that only git's merge holds otherwise is in the commit as in the base.
+  const files = new Map([...left.map(({ file, is }) => ({ file, was: is })), ...[...since.values()].flat()].map(({ file, was }) => [file, { file, base: was }]));
+  for (const [name, side] of Object.entries({ ours, theirs, commit })) {
+    for (const one of files.values()) one[name] = one.base;
+    for (const { file, is } of since.get(side)) files.get(file)[name] = is;
+  }
+  for (const one of files.values()) one.merged = one.commit;
+  for (const { file, was } of left) files.get(file).merged = was;
+  return [...files.values()];
 }
 
 /**
@@ -339,7 +367,7 @@ function itemReviewCurrent(tree, context) {
  * then. A file is read under the openers of the registry, and under those the config listed that file with at `from`, since a base that
  * renames a registry may open its cases otherwise too. A commit that only moved a case holds the same text of it in the files it
  * changed as before, and a case the line itself made that is `gone` by its end is as it was. Of a fold it is what the hand left
- * otherwise than git merged it. What cannot be read says yes.
+ * otherwise than git merged it, but for what it left as the base has it where the base alone had changed it. What cannot be read says yes.
  */
 function changedAnywhere(scope, registry, from, line, parts, gone) {
   const { tree } = scope;
@@ -350,28 +378,29 @@ function changedAnywhere(scope, registry, from, line, parts, gone) {
   const readings = [() => registry.openers, (file) => then.filter((entry) => entry.path === file).map(({ opener }) => opener)];
   const holdsCase = (text, openers) => openers.some((opener) => new RegExp(opener.source, 'm').test(text));
   const views = new Map();
+  /** The text of a part in each of `entries` that holds it, their blobs named by `side`. */
+  const held = (reading, entries, side, part) => entries.map((entry) => viewOf(reading, entry.file, entry[side])).filter(Boolean)
+    .map((view) => partOf(view, part)).filter((text) => text !== null).join('\0');
   const viewOf = (reading, file, id) => {
     const [key, text, openers] = [`${readings.indexOf(reading)} ${id} ${file}`, texts.get(id), reading(file)];
     if (!views.has(key)) views.set(key, text && holdsCase(text, openers) ? registryView(text, ...openers) : null);
     return views.get(key);
   };
-  const byItself = (reading) => {
-    const steps = own.map(({ entries }) => ['was', 'is'].map((side) => entries.map((entry) => viewOf(reading, entry.file, entry[side])).filter(Boolean)));
-    const held = (side, part) => side.map((view) => partOf(view, part)).filter((text) => text !== null).join('\0');
-    return parts.some((part) => {
-      const first = steps.find(([was, is]) => held(was, part) !== held(is, part));
-      return Boolean(first) && (held(first[0], part) !== '' || !gone(part));
-    });
-  };
+  const byItself = (reading) => parts.some((part) => {
+    const first = own.find(({ entries }) => held(reading, entries, 'was', part) !== held(reading, entries, 'is', part));
+    return Boolean(first) && (held(reading, first.entries, 'was', part) !== '' || !gone(part));
+  });
   const byHand = ({ commit, parents }) => {
     const fold = foldOf(scope, commit, parents);
     if (!fold) return false;
-    const left = fold.merge && gitOut(tree, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', fold.merge.merged, commit]);
-    return left === null || left.split('\0').filter(Boolean).some((file) => {
-      const sides = textsAt(tree, [commit, ...parents], file);
-      return readings.map((reading) => reading(file)).some((openers) => sides.some((text) => text && holdsCase(text, openers)) &&
-        partsBy(tree, { path: file, openers }, commit, parents, fold.base, true).some((id) => parts.includes(id)));
-    });
+    const sides = sidesOf(tree, commit, parents, fold);
+    const more = sides && textsOf(tree, sides.flatMap(({ file, ...blobsOf }) => Object.values(blobsOf)));
+    if (!more) return true;
+    for (const [id, text] of more) texts.set(id, text);
+    return readings.some((reading) => parts.some((part) => {
+      const [ours, theirs, base, merged, left] = ['ours', 'theirs', 'base', 'merged', 'commit'].map((side) => held(reading, sides, side, part));
+      return left !== merged && !(ours === base && left === theirs);
+    }));
   };
   return readings.some(byItself) || line.some(byHand);
 }
