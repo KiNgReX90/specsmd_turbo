@@ -210,6 +210,30 @@ test('verify-item names the way back for a correction made before its dispatch-l
   }
 });
 
+test('a late edit that another dispatch left in the tree is not put back, and run as told the calls clear the item', (t) => {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  round(f, 'a', { 'a.cjs': 'a\n' });
+  f.land('a.cjs');
+  const two = f.startOverlapping('b');
+  f.write('a.cjs', 'edited while b ran\n');
+  f.write('b.cjs', 'b\n');
+  f.accepted(two, ['b.cjs']);
+  f.land('a.cjs', 'b.cjs');
+  const refused = f.verify('a');
+  assert.equal(refused.code, 2, refused.out);
+  assert.match(refused.out, /DISPATCH_PROOF\] accepted dispatch bytes changed at a\.cjs: /);
+  assert.doesNotMatch(refused.out, /set aside|git checkout/);
+  passes(runCalls(f, printedCalls(refused.out)));
+  assert.equal(fs.readFileSync(path.join(f.root, 'a.cjs'), 'utf8'), 'edited while b ran\n');
+  // The same with one more edit since: that one alone is put back, and both are carried.
+  f.write('a.cjs', 'edited once more\n');
+  const twice = f.verify('a');
+  assert.match(twice.out, /A correction already made is set aside first: git checkout [0-9a-f]{40} -- a\.cjs, then run/);
+  f.git('checkout', ...twice.out.match(/git checkout ([0-9a-f]{40}) -- (a\.cjs)/).slice(1, 2), '--', 'a.cjs');
+  assert.equal(fs.readFileSync(path.join(f.root, 'a.cjs'), 'utf8'), 'edited while b ran\n');
+  assert.equal(f.asPrinted(printedCalls(twice.out)[0]).code, 0);
+});
+
 test('a link that changed since its accept is told to be put back as it was, since no commit is searched for one', (t) => {
   const f = fixture(t, { a: ['a.cjs', 'link'] });
   const link = path.join(f.root, 'link');

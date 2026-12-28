@@ -145,7 +145,8 @@ function nextLine(id, item, config, at) {
     const repeat = item.review_weight === 'repeat';
     const rule = repeat ? ', for the rule that ends the repeated kind and the set that proves it' : '';
     const send = repeat
-      ? 'a clause of that rule with no row in the set, or resting on a value from outside that was not read there, goes back to the same oracle, then its'
+      ? 'a clause of that rule with no row in the set or resting on a value from outside that was not read there, or a source or a way ' +
+        'into the rule that the set does not name, goes back to the same oracle, then its'
       : 'its';
     return `next ${label}: ${why}ask it about ${id} with every finding so far${rule}${at ? askedBefore(at.tree, at.intent, id) : ''}; ` +
       `${send} decision goes to ${to}, ${loop}`;

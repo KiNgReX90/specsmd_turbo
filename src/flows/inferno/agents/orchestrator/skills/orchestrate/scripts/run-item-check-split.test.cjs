@@ -134,12 +134,13 @@ test('--json prints one payload that holds the payload of each part, and the lin
 test('under --detach a wait gives the first part\'s lines at once, the next one waits on, and the last has one exit and every line', async (t) => {
   const f = host(t, { b: CHECK, a: GREP });
   const go = queueUp(f);
-  detached(t, f, 'b,a');
+  const { job, start } = detached(t, f, 'b,a');
   const early = joint(f, 'b,a', '--wait', '--minutes', '1');
   assert.equal(early.code, 4, early.out);
   assert.match(early.out, /^verify-item of b, a still running pid \d+, 0 min so far$/m);
   assert.match(early.out, /^proof \S+\/a\.json\nchecked ahead, exit 0: a, .*\ncall node \S+ verify-item --items b,a --wait --tree \S+ again$/m);
   assert.deepEqual(units(f, 'a'), [['a']]);
+  assert.deepEqual([jobs.readJson(job).told, jobs.readJson(job).start], [true, start], 'the job file keeps whose process it names');
   const before = Date.now();
   const again = joint(f, 'b,a', '--wait', '--minutes', '0.05');
   assert.equal(again.code, 4, again.out);

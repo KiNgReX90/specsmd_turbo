@@ -1,0 +1,217 @@
+'use strict';
+
+/**
+ * What the files of an item hold in a state of its tree, a commit or, for '', the tree as the item leaves it (run-test-went.cjs asks):
+ * the tests and their steps (run-test-steps.cjs), what a file gives a name and takes of others, and what it says, whether it reads as
+ * code or not. Each is read once, when it is first asked for, and what is read adds to the weight of `load`, which has a bound.
+ *
+ * Node builtins only: the scripts run inside projects with no node_modules.
+ */
+
+const path = require('node:path');
+
+const { readCode } = require('./run-test-calls.cjs');
+const { holdsTests } = require('./run-test-files.cjs');
+const { blobAt, keepBlob } = require('./run-test-moves.cjs');
+const { SKIPPED, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh } = require('./run-test-steps.cjs');
+const { saidIn, wordsIn } = require('./run-test-tokens.cjs');
+
+/** The words of what a step or a statement says. */
+const wordsOf = ({ calls, names }) => [...calls.map(({ name }) => name), ...names];
+const stepsOf = ({ hooks, steps }) => [...hooks, ...steps];
+/** What `map` holds for `key`, which `make` gives where it holds none. */
+function held(map, key, make) {
+  if (!map.has(key)) map.set(key, make());
+  return map.get(key);
+}
+
+/** Whether a statement or a step only lists what its file hands on: it calls nothing. */
+const hands = ({ key }) => /^(?:export|module \. exports =) \{[\w$\s,]*\}$/.test(key);
+
+const NAMED = /^(?:(?:export|default|async) )*(?:const|let|var) [\w$]+ = /;
+const HEAD = /^(?:(?:export|default|async) )*(?:function |class |\(|[\w$]+ =>).*\}$/;
+/** The names that a step gives something by itself, as a function does what it is given, `on = true`, and that none of the steps `now` gives the same. */
+const givesOf = ({ key }, now) => [...key.replace(NAMED, '').matchAll(/ ([\w$]+) = [^,)]*/g)].filter(([text]) => !now.some((step) => step.key.includes(text))).map(([, name]) => name);
+/** Whether a step is only the head of a function or a class, which does nothing, and what it gives by itself is given so in one of the steps `now`. */
+const opens = (step, now) => HEAD.test(step.key.replace(NAMED, '')) && givesOf(step, now).length === 0;
+
+/** Whether a step gives `name` a value, and no function. */
+const isValue = ({ gives, key }, name) => gives.includes(name) && !/^(?:async )?(?:\([^()]*\) =>|[\w$]+ =>|function )/.test(key);
+
+/** Whether a step is only the head of a loop or a condition, which calls nothing: what is done there is a step of its own. */
+const idles = ({ key, calls }) => calls.length === 0 && /^(?:for(?: await)?|while|if) \(.*\) \{ \}$/.test(key);
+
+/** What the statement `part` of a file says, step by step, beside the one name it gives something. What it takes of others is one. */
+function saidBy(read, { tokens, names, taken, from, to }) {
+  if (taken) return [{ ...saidIn(tokens), said: tokens, gives: [], key: tokens.join(' '), from }];
+  const steps = stepsIn(read, from, to);
+  return names.length === 1 ? steps.map((step) => ({ ...step, names: [...step.names].filter((name) => name !== names[0]) })) : steps;
+}
+
+/**
+ * What the text of a file says, whether it reads as code or not: `words`, all its names, `lineOf`, and, each read when it is asked for,
+ * `says`, each step, `takes`, what it takes of others, and `made`, the steps of what it gives a name, by that, with those of all
+ * else by ''. What is read so adds to the weight of `load`.
+ */
+function sayingOf(raw, load) {
+  const read = { ...readCode(raw), calls: new Map(), tests: new Map(), enders: new Set() };
+  const found = new Map();
+  const parts = () => held(found, 'parts', () => {
+    weigh(load, raw.length);
+    const all = statementsOf(read);
+    read.values = valuesOf(all);
+    return all;
+  });
+  return {
+    words: wordsIn(read.text),
+    lineOf: read.lineOf,
+    says: () => held(found, 'says', () => parts().filter((part) => !hands(part)).flatMap((part) => saidBy(read, part))),
+    takes: () => parts().flatMap(({ taken }) => (taken ? [taken] : [])),
+    made: () => held(found, 'made', () => madeOf(read, parts())),
+  };
+}
+
+/** The steps of the statements `parts` of a file by each name they give something, which wait for no head of that, and by '' where they give none. */
+function madeOf(read, parts) {
+  const made = new Map();
+  for (const { from, to, names, taken } of parts) {
+    if (taken) continue;
+    const steps = stepsIn(read, from, to);
+    for (const name of names) made.set(name, [...(made.get(name) || []), ...steps.map((step) => ({ ...step, head: step.waits[0], waits: step.waits.slice(1) }))]);
+    if (names.length === 0) made.set('', [...(made.get('') || []), ...steps]);
+  }
+  return made;
+}
+
+/** The files among `some` that `spec` may name in the file `by`: each by the last name in it, whatever its folder, and the index of a folder of that name. */
+function filesOf(some, spec, by) {
+  const bare = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
+  const last = path.posix.basename(path.posix.join(path.posix.dirname(by), spec)).replace(/^[@~#]/, '');
+  const names = [last, bare(last)];
+  return some.filter((file) => names.includes(bare(file)) || (bare(file) === 'index' && file.split('/').some((folder) => names.includes(folder))));
+}
+
+/** A file that is there for the tests, by its path, a test file with them. */
+const HELPS = /(?:^|[/._-])(?:tests?|specs?|e2e|setup|support|helpers?|fixtures?|mocks?|stubs?|fakes?|harness)(?=[/._A-Z-]|$)|(?:Tests?|Specs?|Helpers?|Fixtures?|Mocks?|Stubs?|Fakes?|Harness)(?=[/._A-Z-]|$)/;
+const bareName = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
+
+/** Reads the states of an item's tree through `git` and `at` of `codeOver` (run-test-changes.cjs): `files` are those the item changed, `every` the test files among them. */
+function statesOver({ at, git, files, every }) {
+  const [units, stepped, owns, mades, taken, indexes, saids, texts, sayings, named, takers, once] = Array.from({ length: 12 }, () => new Map());
+  // How much was read, `weight`.
+  const load = {};
+  // With those the item took out.
+  const tracked = () => held(once, 'tracked', () => [...new Set([...git(['ls-files', '-z']).split('\0'), ...files])].filter((file) => holdsTests(file) || file.endsWith('.json')));
+  const filesBy = (spec, by) => held(named, `${by}\n${spec}`, () => filesOf(tracked(), spec, by));
+  /** The files of the tree that say the name of `file` as one they take something of, but the test that is named for it, `cart.test.ts` of `cart.ts`. */
+  const takersOf = (file) => held(takers, file, () => {
+    const last = bareName(file) === 'index' ? path.posix.basename(path.posix.dirname(file)) : bareName(file);
+    let said = '';
+    try {
+      said = git(['grep', '--cached', '--no-color', '--full-name', '-l', '-z', '-I', '-E', '-e', `['"][^'"]*[/@~#]${last.replace(/[^\w-]/g, '.')}(\\.[a-z]+)?['"]`]);
+    } catch (error) {
+      // No file says it.
+    }
+    return said.split('\0').filter((each) => each !== file && holdsTests(each) && bareName(each).replace(/[-_.](?:test|spec)$/, '') !== last);
+  });
+  /**
+   * Whether `file` is the product's and not there for the tests: its path says nothing of those, and another such file takes something
+   * of it, but one that tests alone take something of, or nobody does: there the product begins.
+   */
+  const isProduct = (file) => {
+    const alone = (each) => takersOf(each).length > 0 && takersOf(each).every((by) => HELPS.test(by));
+    return !HELPS.test(file) && (takersOf(file).length === 0 || takersOf(file).some((by) => !HELPS.test(by) && !alone(by)));
+  };
+  const textAt = (state, file) => held(texts, `${state}:${file}`, () => blobAt(git, state || ':0', file));
+  /** Reads the files `some` in one call, as the tree holds them or as each of the commits `revs` does: an item may change many. One that this does not show is read by itself. */
+  const readAll = (some, revs = []) => {
+    let shown = '';
+    try {
+      shown = git(['grep', ...(revs.length > 0 ? [] : ['--cached']), '-I', '-z', '--full-name', '--no-color', '--no-line-number', '--no-column', '-e', '', ...revs, '--', ...some.map((file) => `:(literal)${file}`)]);
+    } catch (error) {
+      return;
+    }
+    const rows = new Map();
+    for (const line of shown.split('\n')) {
+      const [place, ...said] = line.split('\0');
+      if (said.length === 1) held(rows, place, () => []).push(said[0]);
+    }
+    for (const [place, said] of rows) {
+      const [at, text] = [place.indexOf(':'), `${said.join('\n')}\n`];
+      // What a commit holds stays so, and what the tree does not.
+      if (revs.length === 0) texts.set(`:${place}`, text);
+      else keepBlob(git, place.slice(0, at), place.slice(at + 1), text);
+    }
+  };
+  // A text that many states hold is read once.
+  const sayingAt = (state, file) => held(sayings, textAt(state, file), () => sayingOf(textAt(state, file), load));
+
+  /** What `file` holds in a state of the tree: `tests`, each with that `file`, `parts`, all else, with their `keys`, and `by`, the tests by their paths. */
+  const fileAt = (state, file) => held(units, `${state}:${file}`, () => {
+    const read = at(state, file);
+    const home = { read, tests: [], parts: [], keys: new Set(), by: new Map() };
+    if (!read.whole) return home;
+    // One text at `at` is one `read`, and it is the same in all states but the last, where what it takes may be another.
+    const { tests, parts } = held(held(stepped, read, () => new Map()), state === '', () => {
+      const told = stepsOfFile(read, (spec) => {
+        const by = filesBy(spec, file);
+        const skips = by.filter((each) => SKIPPED.test(textAt('', each)));
+        return { skips: skips.length > 0, hooks: skips.some((each) => /(?:before|after)(?:Each|All)?\s*\(/.test(textAt('', each))), now: state === '' && by.some((each) => files.includes(each)) ? ' changed' : '' };
+      });
+      weigh(load, told.weight);
+      return told;
+    });
+    for (const one of tests) {
+      home.tests.push({ ...one, file });
+      held(home.by, one.path, () => []).push(home.tests[home.tests.length - 1]);
+    }
+    return Object.assign(home, { parts, keys: new Set(parts.map(({ key }) => key)) });
+  });
+  /** The steps by each name that a file itself gives something in a state, a test file beside its tests, and by '' what it runs. */
+  const ownAt = (state, file) => held(owns, `${state}:${file}`, () => (every.includes(file) ? madeOf(fileAt(state, file).read, fileAt(state, file).parts) : sayingAt(state, file).made()));
+  /** What a file takes of others in a state, by the name it has here, '' where it has none: each the `spec` of the other and the name it has there, `own`. */
+  const takesAt = (state, file) => held(taken, `${state}:${file}`, () => {
+    const by = new Map();
+    for (const { spec, locals, aliases } of every.includes(file) ? fileAt(state, file).parts.flatMap((part) => part.taken || []) : sayingAt(state, file).takes()) {
+      const own = new Map(aliases);
+      for (const local of locals.length > 0 ? locals : ['']) held(by, local, () => []).push({ spec, own: own.get(local) ?? local });
+    }
+    return by;
+  });
+  /** The steps by each name that what a file makes, or takes of another file, gives it in a state. */
+  const madeAt = (state, file) => held(mades, `${state}:${file}`, () => {
+    const made = new Map(ownAt(state, file));
+    const add = (name, steps) => made.set(name, [...(made.get(name) || []), ...steps]);
+    for (const { taken: from } of fileAt(state, file).parts) {
+      for (const each of from ? filesBy(from.spec, file) : []) {
+        const theirs = ownAt(state, each);
+        const own = new Map(from.aliases);
+        // What the file gives by itself has no name there.
+        for (const local of from.locals) if (!theirs.has(local)) add(local, theirs.get(own.get(local)) || theirs.get('') || []);
+        for (const [name, steps] of theirs) add(name, steps);
+      }
+    }
+    return made;
+  });
+  const testsAt = (state) => held(once, state, () => every.flatMap((file) => fileAt(state, file).tests));
+  /** The steps of the tests of a state, or of those of its file `file` alone, by their keys, each with the test, `one`, that has it. */
+  const indexAt = (state, file = '') => held(indexes, `${state}:${file}`, () => {
+    const index = new Map();
+    for (const one of file === '' ? testsAt(state) : fileAt(state, file).tests) for (const step of stepsOf(one)) held(index, step.key, () => []).push({ one, step });
+    return index;
+  });
+  /** The steps of the tests a file has now by each name they say, `names`, and each call, `texts`, each with the test, `one`, that has it. */
+  const saidAt = (file) => held(saids, file, () => {
+    const [names, calls] = [new Map(), new Map()];
+    for (const one of fileAt('', file).tests) {
+      for (const step of stepsOf(one)) {
+        for (const word of wordsOf(step)) held(names, word, () => []).push({ one, step });
+        for (const { text } of step.calls) held(calls, text, () => []).push({ one, step });
+      }
+    }
+    return { names, texts: calls };
+  });
+  return { load, readAll, filesBy, isProduct, textAt, sayingAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt };
+}
+
+module.exports = { givesOf, hands, held, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };

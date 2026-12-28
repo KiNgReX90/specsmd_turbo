@@ -150,8 +150,24 @@ function isMade(tokens, pairs, at, open) {
   return tokens[next] === '{' && next !== end + 2;
 }
 
+/** What stands in the holes of a template, `${...}`. */
+function holesIn(template) {
+  let [said, depth] = ['', 0];
+  for (let at = 1; at < template.length; at += 1) {
+    if (depth === 0 && template[at] === '\\') {
+      at += 1;
+    } else if (depth === 0 && template.startsWith('${', at)) {
+      [said, depth, at] = [`${said} `, 1, at + 1];
+    } else if (depth > 0) {
+      depth += { '{': 1, '}': -1 }[template[at]] || 0;
+      said += template[at];
+    }
+  }
+  return said;
+}
+
 /**
- * What `tokens` say: `calls`, each with its `name` and `text`, its whole chain up to its last bracket or null, `names`, all other
+ * What `tokens` say: `calls`, each with its `name`, where it stands, `at`, and `text`, its whole chain up to its last bracket or null, `names`, all other
  * words, and `tokens`, the words, numbers and literals, all without what only looks at a value.
  */
 function saidIn(tokens) {
@@ -160,22 +176,29 @@ function saidIn(tokens) {
   const said = { calls: [], names: new Set(), tokens: new Set() };
   tokens.forEach((token, at) => {
     if (/^['`]/.test(token) || /^\d/.test(token)) said.tokens.add(token);
-    // What a template holds in its holes is not told from its words.
-    if (token[0] === '`') for (const name of wordsIn(token)) said.calls.push({ name, text: null });
+    if (token[0] === '`') {
+      const holes = holesIn(token);
+      const called = wordsIn(holes).filter((name) => new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}\\s*(?:\\?\\.\\s*)?[(\`]`).test(holes));
+      for (const name of wordsIn(holes)) if (called.includes(name)) said.calls.push({ name, text: null, at }); else if (!WORD.test(name)) said.names.add(name);
+    }
     // `desk['pays'](one)`
-    if (token === '(' && /^[)\]]$/.test(tokens[at - 1])) for (const name of tokens.slice(pairs.get(at - 1), at).flatMap(wordsIn)) said.calls.push({ name, text: null });
+    if (token === '(' && /^[)\]]$/.test(tokens[at - 1])) for (const name of tokens.slice(pairs.get(at - 1), at).flatMap(wordsIn)) said.calls.push({ name, text: null, at });
     if (/^'[A-Za-z_$][\w$]*'$/.test(token)) said.names.add(token.slice(1, -1));
     if (!NAME.test(token) || WORD.test(token) || looks.has(at)) return;
     const open = argsAt(tokens, at);
     if (open !== undefined && isMade(tokens, pairs, at, open)) return;
     said.tokens.add(token);
     if (open === undefined) said.names.add(token);
-    else said.calls.push({ name: token, text: tokens[open] !== '(' ? null : chainOf(tokens, pairs, at, pairs.get(open)) });
+    else said.calls.push({ name: token, at, text: tokens[open] !== '(' ? null : chainOf(tokens, pairs, at, pairs.get(open)) });
   });
   return said;
 }
 
 /** The names in a text, whatever they stand in. */
 const wordsIn = (text) => [...new Set(text.match(/(?<![\w$])(?:[A-Za-z_]|\$(?=\w))[\w$]*/g))];
+/** What `tokens` say but in a text or a pattern: of a template, what stands in its holes. */
+const codeOf = (tokens) => tokens.map((token) => (/^['/]./.test(token) ? "''" : token[0] === '`' ? holesIn(token) : token)).join(' ');
+/** The names in a text of tokens that a file or a test may give something: that of no field, `desk.on`, but of `this`. */
+const namesIn = (code) => wordsIn(code.replace(/(?<![\w$])this \. /g, '').replace(/(?<!\. ?)\. ?[A-Za-z_$][\w$]*/g, ' '));
 
-module.exports = { isBlock, NAME, pairsOf, saidIn, statementsIn, tokensIn, WORD, wordsIn };
+module.exports = { LOOKS, WAITS, chainOf, codeOf, isBlock, looksIn, NAME, namesIn, pairsOf, saidIn, statementsIn, tokensIn, WORD, wordsIn };

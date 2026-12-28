@@ -85,8 +85,16 @@ function add(counts, more, sign = 1) {
   for (const [name, count] of more) counts.set(name, (counts.get(name) || 0) + sign * count);
 }
 
+const kept = new WeakMap();
+/** Keeps the `content` of `file` at the commit `rev` for `blobAt`, where one call of `git` read many. */
+function keepBlob(git, rev, file, content) {
+  if (!kept.has(git)) kept.set(git, new Map());
+  kept.get(git).set(`${rev}:${file}`, content);
+}
 /** The content of `file` at `rev`, or '' where `rev` holds none: a base that never had the file. */
 function blobAt(git, rev, file) {
+  const known = kept.get(git)?.get(`${rev}:${file}`);
+  if (known !== undefined) return known;
   try {
     return git(['cat-file', 'blob', `${rev}:${file}`]);
   } catch (error) {
@@ -128,4 +136,4 @@ function movedSwitchOffs(git, from, sources, ranges) {
   };
 }
 
-module.exports = { blobAt, hunksOf, moveSources, movedSwitchOffs, switchOffCounts, uncarried };
+module.exports = { blobAt, hunksOf, keepBlob, moveSources, movedSwitchOffs, switchOffCounts, uncarried };

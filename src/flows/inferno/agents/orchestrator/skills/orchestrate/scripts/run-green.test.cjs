@@ -16,6 +16,9 @@ const { fixture } = require('./run-attribution-fixture.cjs');
 const { git, killedMutate, repo, run } = require('./review-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 const { copyPath } = require('./run-review-copy.cjs');
+const { greenLines } = require('./run-green.cjs');
+const { commitReads } = require('./run-green-fixture.cjs');
+const lib = require('./run-lib.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
 const CONFIG = '.specs-inferno/config.yaml';
@@ -89,6 +92,30 @@ test('a commit in the scope of a command takes its line away and leaves the othe
   const { out } = f.review();
   assert.deepEqual(f.both(out), [[ONE], [ONE]]);
   assert.match(out, /^ {2}before you run a test: /m);
+});
+
+test('one print reads what is proven once for both lenses, and by the commit it stands on', (t) => {
+  const f = built(t);
+  f.integrate();
+  let printed;
+  assert.equal(commitReads(() => { printed = f.review(); }), 1);
+  assert.deepEqual(f.both(printed.out), [[ONE, TWO, WHOLE], [ONE, TWO, WHOLE]]);
+
+  const before = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = f.cache;
+  t.after(() => {
+    if (before === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = before;
+  });
+  const [config, seen, from] = [lib.readConfig(f.root), new Map(), f.git('rev-parse', 'HEAD~1')];
+  const told = () => greenLines(f.root, config, from, f.root, 'a', seen).green.map(({ command }) => command);
+  assert.equal(commitReads(() => assert.deepEqual(told(), [ONE, TWO, WHOLE])), 1);
+  fs.rmSync(proofOf(f, TWO).record.log);
+  assert.equal(commitReads(() => assert.deepEqual(told(), [ONE, TWO, WHOLE])), 0, 'one print says one thing of a command');
+  assert.deepEqual(greenLines(f.root, config, from, f.root, 'a').green.map(({ command }) => command), [ONE, WHOLE], 'and the next one asks again');
+  f.write('a2.cjs', 'module.exports = 3;\n');
+  f.land('a2.cjs');
+  assert.deepEqual(told(), [ONE], 'a commit that landed while the print was made is another one');
 });
 
 test('a proof whose log is gone, or that names none as the released flow wrote it, prints no line', (t) => {

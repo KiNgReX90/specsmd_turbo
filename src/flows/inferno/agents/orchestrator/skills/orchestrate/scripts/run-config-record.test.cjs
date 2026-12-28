@@ -2,10 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
 
-const RUN = path.join(__dirname, 'run.cjs');
-const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
 const host = require('./review-fixture.cjs');
 const { INTENT_REVIEW } = require('./run-review-mutants-fixture.cjs');
@@ -13,82 +10,7 @@ const attributed = require('./run-attribution-fixture.cjs');
 const fixtures = require('./run-fixture.cjs');
 const lanes = require('./run-lanes-fixture.cjs');
 const marks = require('./run-criterion-marks-fixture.cjs');
-
-// An intent run branch, the only kind of branch that keeps a run config.
-const BRANCH = 'inferno-intent/demo-00000000T000000Z';
-const DEFAULT = '.specs-inferno/config.yaml';
-const RUN_CONFIG = '.specs-inferno/config.run.yaml';
-
-/** A host config whose finalize and integrate commands name the config they came from. */
-function config(name) {
-  return `delivery:\n  base_branch: main\nverification:\n  finalize:\n    - node proof.cjs ${name}-final\n` +
-    `  integrate:\n    - node proof.cjs ${name}-integrate\n`;
-}
-
-function write(tree, file, body) {
-  fs.mkdirSync(path.dirname(path.join(tree, file)), { recursive: true });
-  writeFile(path.join(tree, file), body);
-}
-
-function git(tree, ...args) {
-  return execFileSync('git', args, { cwd: tree, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-}
-
-/** A tree on the run branch with the repo config and a run config, each command logging its name to `.runs`. */
-function fixture(t) {
-  const dir = tempDir('inferno-run-config-');
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const tree = path.join(dir, 'app');
-  fs.mkdirSync(tree);
-  git(tree, 'init', '-q', '-b', 'main');
-  git(tree, 'config', 'user.email', 'test@example.com');
-  git(tree, 'config', 'user.name', 'Test');
-  write(tree, '.gitignore', '.runs\n');
-  write(tree, 'src/input.txt', 'one\n');
-  write(tree, DEFAULT, config('repo'));
-  write(tree, RUN_CONFIG, config('run'));
-  write(tree, 'proof.cjs', "require('node:fs').appendFileSync('.runs', process.argv[2] + '\\n');\n");
-  git(tree, 'add', '-A');
-  git(tree, 'commit', '-qm', 'fixture');
-  git(tree, 'checkout', '-qb', BRANCH);
-  return { dir, tree, cache: path.join(dir, 'cache') };
-}
-
-function run(f, ...args) {
-  host.reviewBefore(args, f.tree);
-  // CLAUDE_BUILD_WRAPPED is claude-build's nested-call marker: a fake command runs as is and never queues on the machine-wide build lock.
-  const result = spawnSync(process.execPath, [RUN, ...args], {
-    cwd: f.tree, encoding: 'utf8', env: { ...process.env, CLAUDE_BUILD_WRAPPED: '1', XDG_CACHE_HOME: f.cache },
-  });
-  return { code: result.status, out: result.stdout, err: result.stderr };
-}
-
-function ran(f) {
-  const file = path.join(f.tree, '.runs');
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n') : [];
-}
-
-function passed(result) {
-  assert.equal(result.code, 0, result.out + result.err);
-}
-
-/** A committed source change, so a command proven on the old tree runs again instead of reusing its proof. */
-function edit(f) {
-  fs.appendFileSync(path.join(f.tree, 'src/input.txt'), 'more\n');
-  git(f.tree, 'commit', '-qam', 'edit');
-}
-
-/** The record file the runner writes for the branch, read under the fixture's cache dir. */
-function recordIn(f, branch) {
-  const saved = process.env.XDG_CACHE_HOME;
-  process.env.XDG_CACHE_HOME = f.cache;
-  try {
-    return require('./run-config-record.cjs').recordFile(f.tree, branch);
-  } finally {
-    if (saved === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = saved;
-  }
-}
+const { BRANCH, DEFAULT, RUN, RUN_CONFIG, config, edit, fixture, git, passed, ran, recordIn, run, write } = require('./run-config-fixture.cjs');
 
 test('integrate without --config runs the config a gate recorded on the run branch', (t) => {
   const f = fixture(t);
@@ -135,6 +57,32 @@ test('a recorded config that is gone is refused, never replaced by the repo conf
   assert.ok(result.err.includes(outside), result.err);
   assert.match(result.err, /--config/);
   assert.deepEqual(ran(f), ['outside-integrate']);
+});
+
+test('a run no call named a config for reads the one the host names for its runs, and is refused where the tree has none', (t) => {
+  const f = fixture(t);
+  write(f.tree, DEFAULT, `${config('repo')}  run_config: .cache/run.yaml\n`);
+  write(f.tree, '.gitignore', '.runs\n.cache/\n');
+  git(f.tree, 'commit', '-qam', 'the host names it');
+  const bare = run(f, 'integrate', '--tree', f.tree);
+  assert.equal(bare.code, 2, bare.out + bare.err);
+  assert.match(bare.err, /\[BAD_CONFIG\] verification\.run_config names \.cache\/run\.yaml for the runs of this host, and \S+ has no such file/);
+  assert.deepEqual(ran(f), []);
+  write(f.tree, '.cache/run.yaml', config('run'));
+  passed(run(f, 'integrate', '--tree', f.tree));
+  assert.deepEqual(ran(f), ['run-integrate']);
+  // A config a call names goes before it, and so does the record that call leaves.
+  write(f.tree, 'src/input.txt', 'two\n');
+  git(f.tree, 'commit', '-qam', 'more');
+  passed(run(f, 'integrate', '--tree', f.tree, '--config', RUN_CONFIG));
+  assert.equal(run(f, 'green', '--tree', f.tree).out.includes('--config .cache/run.yaml'), false);
+  // The base branch keeps the repo config, as it keeps no record.
+  git(f.tree, 'checkout', '-q', 'main');
+  git(f.tree, 'merge', '-q', BRANCH);
+  write(f.tree, 'src/input.txt', 'three\n');
+  git(f.tree, 'commit', '-qam', 'on the base');
+  passed(run(f, 'integrate', '--tree', f.tree));
+  assert.equal(ran(f).at(-1), 'repo-integrate');
 });
 
 test('the base branch records nothing', (t) => {

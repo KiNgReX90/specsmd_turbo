@@ -297,8 +297,8 @@ function tablesOver(read, test, names, given) {
 }
 
 /**
- * The rows the tests of a file run, one for each test over each: `place`, where the row stands, `state`, how that test runs, `code`,
- * `title`, the one it gives its test or null, `own`, whether that is one of its literals, and `words`, all of these. With them
+ * The rows the tests of a file run, one for each test over each: `place`, where the row stands, `open`, the bracket of that test, null where
+ * none shows, `state`, how it runs, `code`, `title`, the one it gives its test or null, `own`, whether that is one of its literals, and `words`, all of these. With them
  * `names`, what the tables of the file name, and `titled`, by the bracket of a test the titles its rows give it.
  */
 function ranRows(read) {
@@ -306,10 +306,10 @@ function ranRows(read) {
   const { text, calls, tests, state } = read;
   const [rows, names, titled] = [[], new Set(), new Map()];
   const opens = [...tests.keys()];
-  const push = (row, how, title) => {
+  const push = (row, how, title, open = null) => {
     const words = row.under ? [...row.under.values()].flatMap((said) => (/^(['"`])[^]*\1$/.test(said) ? [unquoted(said)] : [])) : literalsAt(read, row.part);
     const code = row.under ? read.raw.slice(...row.part).replace(/\s+/g, '') : bareAt(read, row.part);
-    rows.push({ place: row.part[0], state: Math.max(state[row.part[0]], how), code, title, own: words.includes(title), words: words.length > 0 ? words.sort().join('\n') : code });
+    rows.push({ place: row.part[0], open, state: Math.max(state[row.part[0]], how), code, title, own: words.includes(title), words: words.length > 0 ? words.sort().join('\n') : code });
   };
   opens.forEach((open, index) => {
     // A group is run by its tests, but where the file shows none in it.
@@ -318,7 +318,7 @@ function ranRows(read) {
     tablesOver(read, calls.get(open), names, (table, takes, over) => {
       for (const row of table) {
         const titles = over.filter(({ parts }) => parts.length > 0).map((call) => (row.under ? titleWritten(read, call, row) : titleBy(read, call, row, takes)));
-        push(row, state[open], titles.find((title) => title !== null) ?? null);
+        push(row, state[open], titles.find((title) => title !== null) ?? null, open);
       }
     });
     if (rows.length > from) titled.set(open, rows.slice(from).map(({ title }) => title));

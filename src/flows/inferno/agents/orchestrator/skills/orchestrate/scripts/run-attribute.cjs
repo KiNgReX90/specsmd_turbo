@@ -16,7 +16,7 @@ const { readLines } = require('./run-dispatch-log.cjs');
 const { foldReader, foldedAlone } = require('./run-fold.cjs');
 const { resolvedByHand } = require('./run-fold-hand.cjs');
 const { grantedPaths, inherited } = require('./run-grant.cjs');
-const { changedSinceAccept, outsideLines } = require('./run-outside.cjs');
+const { besides, changedSinceAccept, outsideLines } = require('./run-outside.cjs');
 const { claimedBeyond, ownershipOverlaps, unexplainedChanges } = require('./run-peers.cjs');
 const { integratedBefore, siblingCommits, siblingLines } = require('./run-sibling.cjs');
 
@@ -110,10 +110,11 @@ function readHistory(tree, record, own, specEditable, snapshot, options) {
   }
   if (moved.length > 0) {
     // The bytes a person left in a fold are no builder's correction: the refusal names the fold.
-    const byHand = resolvedByHand(tree, own, options.base, moved, snapshot);
+    const beside = (files) => besides(tree, own, files, editable, snapshot, options.base);
+    const byHand = resolvedByHand(tree, own, options.base, moved, snapshot, beside);
     const other = moved.filter((file) => !byHand.files.includes(file));
     if (other.length === 0) throw refuse(byHand.text);
-    throw changedSinceAccept(tree, own, other, byHand.text);
+    throw changedSinceAccept(tree, own, other, snapshot, options.base, beside(other), byHand.text);
   }
   const after = (run, file) => run.start > record.acceptedSnapshot.seq &&
     siblings.some((entry) => entry.file === file && entry.items.some((id) => dispatch.itemsOf(run.peer).includes(id)));

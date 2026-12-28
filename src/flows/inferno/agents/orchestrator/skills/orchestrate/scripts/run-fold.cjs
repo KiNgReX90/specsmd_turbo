@@ -333,7 +333,8 @@ function heldAgainst(changes, before, after, file) {
  * fast-forwarded), and only at a path the range it took changed, or one git's own merge carries the
  * change into, a file the intent moved. That commit's bytes are read as they stand, so a
  * conflict resolved by hand is the fold's. An edit a fold makes to any other path, any other
- * commit's change, and a change after the last fold are not the fold's.
+ * commit's change, and a change after the last fold are not the fold's. With `committed` it tells that
+ * of what the later head holds, whatever the later snapshot has there.
  *
  * It asks git once: for the ranges of a step, and for a blob, whose digest it keeps by the key of `digestsOf`.
  * The paths of a step are asked one after the other, so a first ask reads ahead what the next ones are held against.
@@ -369,7 +370,7 @@ function foldReader(tree, base) {
     const others = held.filter(({ mode, id, sha }) => mode !== '120000' && sha !== null && ![undefined, null, sha].includes(digests.get(`${id} `)));
     read(others.filter((entry) => !entry.file.includes('\n')).map((entry) => `${entry.id} ${entry.file}`), true);
   };
-  return (before, after, file) => {
+  return (before, after, file, committed = false) => {
     const [from, to] = [before.head_sha, after.head_sha];
     const key = `${from} ${to}`;
     if (!known.has(key)) known.set(key, steps(from, to));
@@ -389,7 +390,7 @@ function foldReader(tree, base) {
       if (!takes(step, file) || !stands(was)) return false;
       state = is;
     }
-    return state !== null && holds(tree, state, file, identity(after, file), digest);
+    return state !== null && (committed || holds(tree, state, file, identity(after, file), digest));
   };
 }
 

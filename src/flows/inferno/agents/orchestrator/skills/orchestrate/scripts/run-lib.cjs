@@ -307,12 +307,21 @@ function findIntent(ledger, id) {
 /** A glob as every reader takes it: a trailing slash is `/**`, a leading one is dropped, and any slash ties it to the root. */
 const readGlob = (pattern) => ({ source: pattern.replace(/\/+$/, '/**').replace(/^\/+/, ''), anchored: pattern.includes('/') });
 
+/** Each glob as it was compiled first. One call asks the same few globs of every path of the tree, for every command. */
+const compiled = new Map();
+
 /**
  * gitignore-style glob to RegExp: `**` spans path segments, `*` and `?` stay inside one,
  * and a pattern with no slash matches a name at any depth. A leading slash ties the rest to
  * the root, so `/package.json` is the root's file alone and `/src/**` reads as `src/**`.
+ * It carries no `g` or `y` flag, so one RegExp serves every caller.
  */
 function globToRegExp(pattern) {
+  if (!compiled.has(pattern)) compiled.set(pattern, compileGlob(pattern));
+  return compiled.get(pattern);
+}
+
+function compileGlob(pattern) {
   const { source, anchored } = readGlob(pattern);
   let out = '';
   for (let i = 0; i < source.length; i += 1) {

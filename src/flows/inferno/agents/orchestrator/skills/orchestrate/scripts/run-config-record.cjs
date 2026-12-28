@@ -16,22 +16,42 @@
  * primary checkout on the base branch, and a record there would hand one session's config to
  * the next. The config is kept as given, so a relative path resolves against each step's own
  * tree, as readConfig resolves it.
+ *
+ * A branch no call ever named a config for has no record, and ran on the repo config without a word. A host whose
+ * runs all read another one names it once: `verification.run_config`, a path in the run's tree. A call that names
+ * none, on a run branch without a record, reads that file, and is refused where the tree has none.
+ *
+ * On such a host every step that reads a config in a run's tree reads that one, and so does each in a tree that
+ * works for the run and stands on no run branch (`runOf`): an item's own branch, a proof tree, a reviewer's copy.
+ * Those read the run's record, and a file git ignores where the run's tree has it. The key is read from the
+ * project's own config alone, never from the file a run names, so no file sends a run on to another one.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { branchDir } = require('./run-state-dir.cjs');
+const { branchDir, homeOf } = require('./run-state-dir.cjs');
 const { LANES } = require('./run-lane-config.cjs');
-const { intentOf, worktreeFor } = require('./run-worktrees.cjs');
+const { runConfig } = require('./run-config-gates.cjs');
+const { intentOf, worktreeEntries, worktreeFor } = require('./run-worktrees.cjs');
 const { onTheirBases } = require('./run-base.cjs');
+const { ITEM_BRANCH } = require('./run-landing.cjs');
+const { loadOwnership } = require('./run-processes.cjs');
+const { copiedTree } = require('./run-review-copy.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 
 const VERSION = 1;
 
 /** The steps whose calls name the config that becomes the branch's record. */
 const WRITERS = new Set(['claim', 'worktree', 'integrate', 'gate']);
+
+/**
+ * The steps a run calls before its first landing. On a host that names a config for its runs, one they name instead is the
+ * record while the branch has none, so the landing that follows reads what the proof was made under; it never takes the
+ * place of one a step above left. On any other host they leave none, and a call reads the config it read before.
+ */
+const FIRST = new Set(['verify-item', 'review']);
 
 /**
  * The steps that run or prove configured commands, so a call without `--config` reads the record. A
@@ -41,6 +61,14 @@ const WRITERS = new Set(['claim', 'worktree', 'integrate', 'gate']);
  */
 const READERS = new Set(['worktree', 'integrate', 'gate', 'green', 'ship', ...LANES,
   'review', 'mutate', 'verify-item',
+]);
+
+/**
+ * The other steps that read a config in a run's tree. They read the repo's when a call names none, unless the host names
+ * one for its runs: a frontier, a scan or a teardown there reads what the integrate beside it does.
+ */
+const HOSTED = new Set([...READERS, 'frontier', 'plan-lint', 'probes', 'scan', 'doubles', 'real-app', 'cases', 'slot', 'teardown',
+  'dispatch-log', 'accept-dispatch',
 ]);
 
 function recordFile(tree, branch) {
@@ -93,19 +121,75 @@ function recall(tree, branch) {
   return record.config;
 }
 
+/** What the project's own config in `tree` names for its runs, or null, as where there is no tree yet. One that does not read, or whose key has another form, is refused by the step that reads it. */
+function hostKey(tree) {
+  try {
+    return runConfig(lib.parseYaml(fs.readFileSync(path.join(tree, lib.SPECS_DIR, 'config.yaml'), 'utf8')));
+  } catch {
+    return null;
+  }
+}
+
+const isFile = (file) => fs.existsSync(file) && fs.statSync(file).isFile();
+
 /** The branch of a git tree, or null when the dir is no repository (the step itself reports that). */
 function branchOf(dir) {
   const branch = lib.git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'], { tolerate: true });
   return branch || null;
 }
 
-/** The tree a step resolves its config against and the run branch it works on, or null. */
+/** The run the ledger of `tree` has `intent` claimed by, or null. */
+function claimOf(tree, intent) {
+  try {
+    return lib.findIntent(lib.readLedger(tree), intent).claimed_by || null;
+  } catch {
+    return null; // the step refuses a ledger it needs itself
+  }
+}
+
+/**
+ * The run the tree `dir` on `branch` works for: its `branch`, which keeps the record, or null when nobody knows it, `home`, the
+ * tree that holds its files, and `tree`, the one a step asks for. Null for a tree of no run, as the base branch's is. Off a run
+ * branch stand the tree beside an intent's or the copy a reviewer has (each by its note), the run's own tree in a rebase, by the
+ * note `worktree` left there, and an item's branch, checked out in the run's tree or in one of its own.
+ */
+function runOf(dir, branch, tree = dir) {
+  if (intentOf(branch)) return { tree, branch, home: dir };
+  if (branch === 'HEAD') {
+    const home = [homeOf(dir), copiedTree(dir)].find((other) => other !== dir);
+    if (home) return runOf(home, branchOf(home), tree);
+    const { branch: opened } = loadOwnership(dir) || {};
+    return intentOf(opened) ? { tree, branch: opened, home: dir } : null;
+  }
+  if (!branch || !branch.startsWith(ITEM_BRANCH)) return null;
+  const intent = branch.slice(ITEM_BRANCH.length).split('/')[0];
+  const claimed = claimOf(dir, intent);
+  const open = worktreeEntries(dir).filter((entry) => intentOf(entry.branch) === intent && fs.existsSync(entry.path));
+  const own = open.find((entry) => entry.branch === claimed) || open[0];
+  return own ? { tree, branch: own.branch, home: own.path } : { tree, branch: claimed, home: dir };
+}
+
+/**
+ * The config a step of `run` reads on a host that names `key` for its runs: the record's, else `key`. A path the step's own
+ * tree lacks is read where the run's tree has it, as a file git ignores is in no other checkout.
+ */
+function runsOn({ tree, branch, home }, key) {
+  const record = branch && readRecord(recordFile(tree, branch), branch);
+  const config = record ? record.config : key;
+  if (!config) return null;
+  if (isFile(path.resolve(tree, config))) return config;
+  if (isFile(path.resolve(home, config))) return path.resolve(home, config);
+  throw new lib.RunError(record ? `the run config ${config} recorded for ${branch} is gone: pass --config <file>`
+    : `verification.run_config names ${config} for the runs of this host, and ${home} has no such file: make it there, or pass --config <file>`, 'BAD_CONFIG');
+}
+
+/** The tree a step resolves its config against and the run branch it works on, or null; for `worktree` also `home`, that branch's tree once it stands. */
 function target(command, args, options) {
   if (command === 'worktree') {
     const root = lib.git(options.cwd, ['rev-parse', '--show-toplevel'], { tolerate: true }) && lib.primaryRoot(options.cwd);
     if (!root || !args[0]) return null;
     const open = worktreeFor(root, args[0]);
-    if (open) return { tree: root, branch: open.branch };
+    if (open) return { tree: root, branch: open.branch, home: open.path };
     let intent = null;
     try {
       // The claim of an intent on another base than the primary stands on is in that base's ledger (run-base.cjs).
@@ -120,24 +204,51 @@ function target(command, args, options) {
   return branch ? { tree, branch } : null;
 }
 
-/** Before the step: a reading step that names no `--config` takes the branch's recorded one. */
+/** The config `command` reads in `at` when its call names none, or null for the repo's own. `worktree` asks for the record alone: the tree that holds the host's file may not be there yet. */
+function readIn(command, at) {
+  const run = command === 'worktree' ? at : runOf(at.tree, at.branch);
+  const key = run && hostKey(run.home);
+  if (key) return runsOn(run, command === 'worktree' ? null : key);
+  return READERS.has(command) ? recall(at.tree, at.branch) : null;
+}
+
+/** Before the step: one that names no `--config` takes the branch's recorded one, else the one the host names for its runs. */
 function recallInto(command, args, options) {
-  if (options.config || !READERS.has(command)) return;
+  if (options.config || !HOSTED.has(command)) return;
   const at = target(command, args, options);
-  const config = at ? recall(at.tree, at.branch) : null;
+  const config = at && readIn(command, at);
   if (config) options.config = config;
 }
 
-/** After a step that returned: the `--config` its own call named becomes the branch's record. */
+/** The config a ledger call reads in `tree` when it names none: on a host that names one for its runs, what the steps there read. */
+const ledgerConfig = (tree) => readIn('state', { tree, branch: branchOf(tree) }) || undefined;
+
+/** What `worktree` says of a tree whose run reads a file the host names and nobody made there yet: every step after it is refused until then. */
+function toMake(tree) {
+  const key = hostKey(tree);
+  if (!key || isFile(path.resolve(tree, key))) return [];
+  return [`verification.run_config names ${key} for this run, and ${tree} has no such file yet: make it there before the run's next step, or name --config <file> on it`];
+}
+
+/** Whether the branch has no record. One that cannot be read is there: the next step that reads it says so. */
+function unrecorded(tree, branch) {
+  try {
+    return readRecord(recordFile(tree, branch), branch) === null;
+  } catch {
+    return false;
+  }
+}
+
+/** After a step that returned: the `--config` its own call named becomes the branch's record, that of a `FIRST` step only while there is none, on a host that names one for its runs. */
 function rememberFrom(command, options, named, result) {
-  if (!named || !WRITERS.has(command)) return;
+  if (!named || !(WRITERS.has(command) || FIRST.has(command))) return;
   const payload = (result && result.payload) || {};
   const tree = options.tree || options.cwd;
   let branch = null;
   if (command === 'claim') branch = payload.run;
   else if (command === 'worktree') branch = payload.branch;
   else branch = branchOf(tree);
-  if (branch) remember(tree, branch, named, command);
+  if (branch && (WRITERS.has(command) || (hostKey(tree) && unrecorded(tree, branch)))) remember(tree, branch, named, command);
 }
 
-module.exports = { recall, recallInto, recordFile, remember, rememberFrom };
+module.exports = { ledgerConfig, recall, recallInto, recordFile, remember, rememberFrom, toMake };

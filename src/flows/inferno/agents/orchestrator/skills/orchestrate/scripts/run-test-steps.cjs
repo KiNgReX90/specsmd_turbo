@@ -6,7 +6,7 @@
  * A step is a statement, read into tokens: the calls it makes and the names and values it says, without what only waits for it,
  * hands it back, gives it a name or looks at it (`await`, `return`, `const card =`, `expect(...)`). Each has with it what it waits
  * for inside its test: the head of every block around it, every statement before it that may end the test, and what gives a name
- * that it calls, or that one of those asks for, something there. A test has the steps of its body and of the hooks around it, and
+ * that it calls, or that one of those asks for, something there, and it is said in `full` where a name in it has one value. A test has the steps of its body and of the hooks around it, and
  * its gates: all that stands around it and before it in its file but tests, hooks, imports, functions and plain values. What is not
  * known is a gate, and a step with a condition or a function is not sure.
  *
@@ -16,8 +16,10 @@
 const { bodiesIn, bodyOf } = require('./run-test-bodies.cjs');
 const { namedIn } = require('./run-test-gone.cjs');
 const { FUNCTION, before } = require('./run-test-rows.cjs');
-const { NAME, WORD, isBlock, pairsOf, saidIn, statementsIn, tokensIn, wordsIn } = require('./run-test-tokens.cjs');
+const { NAME, WORD, codeOf, isBlock, namesIn, pairsOf, saidIn, statementsIn, tokensIn, wordsIn } = require('./run-test-tokens.cjs');
 
+/** The `tokens` of a step without those that only wait for it, hand it back or say it is there. */
+const bareOf = (tokens) => tokens.filter((token, at) => !/^(?:await|return|void)$/.test(token) && !(token === '!' && /[\w$)\]]$/.test(tokens[at - 1] || '')));
 /** What makes it unsure that a statement does all it says. */
 const UNSURE = new Set(['=>', 'function', 'if', 'for', 'while', '?', '?.', '??', '&&', '||']);
 /** A call that skips the test it stands in or is glad when it fails, what skips or fails the one that calls it, and what may end a test there and then. */
@@ -35,7 +37,8 @@ const HOOK = new RegExp(`${OF_RUNNER}(?:before|after)(?:Each|All)?$`);
 
 /**
  * The step that is `tokens`, which waits for `waits` in its test: `key`, what tells it from another, `sure`, whether it does all it says,
- * `awaited`, whether the test waits for it, as it does for no list or object, and what it says, as `saidIn` gives it.
+ * `awaited`, whether the test waits for it, as it does for no list or object, `said`, the tokens of it, `gives`, those of what it is given
+ * to, and what it says, as `saidIn` gives it.
  */
 function stepOf(tokens, waits) {
   const pairs = pairsOf(tokens);
@@ -47,13 +50,12 @@ function stepOf(tokens, waits) {
   // The name a call is given to is no part of it: `const card: Card = pays()` is `pays()`.
   const value = tokens.slice(given + 1);
   const said = saidIn(value).calls.length > 0 && !tokens.slice(0, given).includes('(') ? value : tokens;
-  const bare = said.filter((token, at) => !/^(?:await|return|void)$/.test(token) && !(token === '!' && /[\w$)\]]$/.test(said[at - 1] || '')));
   const awaited = tokens.some((token, at) => /^(?:await|return)$/.test(token) && !/^[[{]$/.test(tokens[at + 1] || ''));
-  return { key: bare.join(' '), waits, awaited, sure: !tokens.some((token) => UNSURE.has(token)), ...saidIn(said) };
+  return { key: bareOf(said).join(' '), waits, awaited, sure: !tokens.some((token) => UNSURE.has(token)), said, gives: said === tokens ? [] : tokens.slice(0, given), ...saidIn(said) };
 }
 
-/** As much as is judged in one go, in characters read, with `HEAVY` for each thing that a test or a step stands behind: that takes some ten seconds. */
-const [MOST, HEAVY] = [1e7, 4];
+/** As much as is judged in one go, in characters read, with `HEAVY` for each thing that a test or a step stands behind: a thousand commits over a whole suite, which takes a minute or two. */
+const [MOST, HEAVY] = [25e6, 4];
 
 /** Adds to the `weight` of `load`, and fails where that is more than is judged. */
 function weigh(load, more) {
@@ -76,7 +78,17 @@ const lastCall = ({ text, open, calls }, from, to) => (text[to - 1] === ')' && o
 /** The names a step calls by themselves: `opens` of `opens(shop)` and not `sells` of `desk.sells(one)`. */
 const calledBy = ({ calls }) => calls.filter(({ name, text }) => text === null || text.startsWith(`${name} `)).map(({ name }) => name);
 
-/** What `statements` give the names of a test, beside what stands around them, `made`: by each name `said`, the text of those that do, and `means`, the tokens it stands for. */
+/** As many tokens as a value may have that is read in the place of its name. */
+const LONG = 40;
+/** The `tokens` of a step with each name that `given`, or else its file, gives one value as that value. */
+const fullOf = (tokens, given, values = new Map()) => tokens.flatMap((token, at) => (tokens[at - 1] !== '.' && tokens[at + 1] !== ':' && (given.has(token) ? given.get(token).value : values.get(token))) || [token]);
+/** The value that `tokens`, a statement that gives one name something, gives it, in the tokens of `fullOf`, or null where it is a function or long. */
+function valueOf(tokens, given, values) {
+  const value = givenBy(tokens).length === 1 && !onlyMakes(tokens) ? fullOf(bareOf(tokens.slice(tokens.indexOf('=') + 1)), given, values) : [];
+  return value.length > 0 && value.length <= LONG ? value : null;
+}
+
+/** What `statements` give the names of a test, beside what stands around them, `made`: by each name `said`, the text of those that do, with its `tokens`, and its `value`, as `valueOf` gives it, where it gets one. */
 function givenIn(read, statements, made) {
   const given = new Map(made);
   for (const part of statements) {
@@ -86,22 +98,18 @@ function givenIn(read, statements, made) {
     // `on = true` gives `on` that as well.
     const own = head[1] ? [head[1]] : givenBy(tokens);
     for (const name of own) {
-      const was = head[1] ? given.get(name) : { said: '', means: [] };
-      given.set(name, { said: [was.said, tokens.join(' ')].filter(Boolean).join(' ; '), means: new Set([...was.means, ...(onlyMakes(tokens) ? [name] : meansOf(stepOf(tokens, []).tokens, given, own))]) });
+      given.set(name, head[1] ? { said: `${given.get(name).said} ; ${tokens.join(' ')}`, tokens: [...given.get(name).tokens, ...tokens], value: null } : { said: tokens.join(' '), tokens, value: valueOf(tokens, given, read.values) });
     }
   }
   return given;
 }
 
-/** The `tokens` of a step, but `own`, each name a test gives something as what that is. */
-const meansOf = (tokens, given, own = []) => [...tokens].flatMap((token) => (own.includes(token) ? [] : given.has(token) ? [...given.get(token).means] : [token]));
-
 /** The text of `tokens` that a step waits for, then what gives the names in it something in the test, and those in turn, but what the test is handed and the names it gives itself. */
 function askedBy(tokens, given) {
   const own = givenBy(tokens);
-  const all = new Set([tokens.join(' ')]);
-  for (const text of all) for (const word of given.size > 0 ? wordsIn(text) : []) if (given.has(word) && !given.get(word).handed && !own.includes(word)) all.add(given.get(word).said);
-  return [...all];
+  const all = new Map([[tokens.join(' '), tokens]]);
+  for (const [, said] of all) for (const name of given.size > 0 ? namesIn(codeOf(said)) : []) if (given.has(name) && !given.get(name).handed && !own.includes(name)) all.set(given.get(name).said, given.get(name).tokens);
+  return [...all.keys()];
 }
 
 /** The steps of `[from, to]` of a file, each with what it waits for beside `waits`, those of a test within it left out. `made` holds what the test around it gives its names, as `givenIn` does. */
@@ -123,14 +131,22 @@ function stepsIn(read, from, to, waits = [], found = [], made = new Map()) {
     }
     said = said.concat(tokensIn(read, at, end));
     // A name that gets no value yet is no step, nor is what says no word or value.
-    const step = stepOf(said, before);
+    const step = Object.assign(stepOf(said, before), { from: start });
     step.waits = [...before, ...(step.sure ? [] : askedBy(said, given).slice(1)), ...calledBy(step).flatMap((name) => (given.has(name) ? [given.get(name).said] : []))];
-    step.means = new Set(meansOf(step.tokens, given));
+    step.mean = (tokens) => fullOf(tokens, given, read.values);
+    step.full = step.mean(bareOf(step.said)).join(' ');
     weigh(read, step.waits.length * HEAVY);
     if (step.tokens.size > 0 && (!/^(?:let|var)$/.test(said[0]) || said.includes('='))) found.push(step);
     if (ends(read, start, end)) before = [...before, ...askedBy(tokensIn(read, start, end), given)];
   }
   return found;
+}
+
+/** The one value that each const of the statements `parts` of a file gives its name, as `valueOf` gives it. */
+function valuesOf(parts) {
+  const values = new Map();
+  for (const { tokens, names, taken } of parts) if (tokens[0] === 'const' && names.length === 1 && !taken) values.set(names[0], valueOf(tokens, new Map(), values));
+  return values;
 }
 
 /** The steps of the function, or of what stands in its place, at `[from, to]` of a file. */
@@ -139,9 +155,9 @@ function stepsOfPart(read, part) {
   if (!FUNCTION.test(read.text.slice(...part))) {
     const step = stepOf(tokensIn(read, from, to), []);
     // A name in the place of a function is called.
-    return [step.calls.length > 0 ? step : { ...step, calls: [...step.names].slice(-1).map((name) => ({ name, text: null })) }];
+    return [{ ...step, from, ...(step.calls.length > 0 ? {} : { calls: [...step.names].slice(-1).map((name) => ({ name, text: null })) }) }];
   }
-  const given = new Map(tokensIn(read, part[0], from).filter((token) => NAME.test(token) && !WORD.test(token)).map((name) => [name, { said: `${name} it is given`, means: [name], handed: true }]));
+  const given = new Map(tokensIn(read, part[0], from).filter((token) => NAME.test(token) && !WORD.test(token)).map((name) => [name, { said: `${name} it is given`, tokens: [], value: null, handed: true }]));
   if (read.text[from] === '{') return stepsIn(read, from + 1, to - 1, [], [], given);
   const steps = stepsIn(read, from, to, [], [], given);
   // What stands behind an arrow is handed back, and may be waited for.
@@ -304,8 +320,9 @@ function meantBy(read, parts) {
   const [given, held] = [new Map(), new Map()];
   const add = (name, said) => given.set(name, [...(given.get(name) || []), said]);
   for (const { key, names, taken } of parts) {
-    for (const name of names) add(name, key);
-    for (const local of taken ? taken.locals : []) add(local, `${local} from ${taken.spec}${takeOf(read, taken).now}`);
+    for (const name of taken ? [] : names) add(name, key);
+    const own = new Map(taken ? taken.aliases : []);
+    for (const local of taken ? taken.locals : []) add(local, `${own.has(local) ? `${own.get(local)} as ` : ''}${local} from ${taken.spec}${takeOf(read, taken).now}`);
   }
   const meant = (gate) => {
     if (!held.has(gate)) held.set(gate, wordsIn(gate).flatMap((word) => given.get(word) || []));
@@ -329,6 +346,7 @@ function stepsOfFile(read, tellOf = () => ({ skips: false, hooks: false, now: ''
   if (read.stepped && [...read.takes].every(([spec, told]) => JSON.stringify(told) === JSON.stringify(tellOf(spec)))) return read.stepped;
   Object.assign(read, { takes: new Map(), tellOf, blocks: new Map(), weight: read.raw.length });
   read.enders = endersOf(read);
+  read.values = valuesOf(statementsOf(read, -1, /^const\b/));
   const { all } = namedIn(read);
   const bodies = new Map();
   for (const { open, from, to, made } of bodiesIn(read)) bodies.set(open, [...(bodies.get(open) || []), { part: [from, to], made }]);
@@ -347,7 +365,7 @@ function stepsOfFile(read, tellOf = () => ({ skips: false, hooks: false, now: ''
     tests.push({
       title, path, state: read.state[call.open], open: call.open, made: held.length === 0 || held.some(({ made }) => made), hooks: block.hooks,
       gates: extras.length > 0 ? [...block.gates[index], ...extras] : block.gates[index], steps: held.flatMap((one) => stepsOfPart(read, one.part)),
-      head: stepOf(tokensIn(read, part.call === call ? part.from : call.start, call.open).filter((token) => !RUNNER.test(token) && !MARKS.test(token)).concat(more), []),
+      head: { ...stepOf(tokensIn(read, part.call === call ? part.from : call.start, call.open).filter((token) => !RUNNER.test(token) && !MARKS.test(token)).concat(more), []), from: call.start },
     });
   }
   const parts = [...blocks].flatMap((block) => block.parts.filter(({ call }) => !call));
@@ -357,4 +375,4 @@ function stepsOfFile(read, tellOf = () => ({ skips: false, hooks: false, now: ''
   return read.stepped;
 }
 
-module.exports = { SKIPPED, statementsOf, stepsIn, stepsOfFile, weigh };
+module.exports = { SKIPPED, SKIPS, UNSURE, bareOf, calledBy, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh };

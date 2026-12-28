@@ -17,6 +17,7 @@ const processes = require('./run-processes.cjs');
 const { LANES } = require('./run-lane-config.cjs');
 const { RUNNER, RUNNER_PATH, gateStartCall } = require('./run-call.cjs');
 const { jobEnv } = require('./run-journal.cjs');
+const { alive: lives, ownerOf } = require('./run-mutate-journal.cjs');
 
 /** The option of a step called for its refusals alone: it stops before its first command (run-step-job.cjs). */
 const PREFLIGHT = Symbol('preflight');
@@ -45,9 +46,15 @@ function readJson(file) {
   }
 }
 
-/** Is the job's process still the runner we started, and still running. */
+/**
+ * Is the job's process still the runner we started, and still running. Its pid and the runner's name do not
+ * say so: pids go round, and the number of a job that ended is another tree's runner by then. So a job
+ * holds the start time of its process. One written before it did has ended once its result stands.
+ */
 function alive(job) {
   if (!job || !job.pid) return false;
+  if (job.start) return lives(job);
+  if (job.result && readJson(job.result)) return false;
   try {
     if (!fs.readFileSync(`/proc/${job.pid}/cmdline`, 'utf8').includes(RUNNER)) return false;
   } catch (error) {
@@ -110,7 +117,7 @@ function detach(tree, args, paths, fields) {
   const identity = processes.processIdentity(child.pid);
   if (owner && identity) processes.registerProcess(home, child.pid, owner.run_id, { inspect: () => identity });
   const files = { job: paths.job, result: paths.result, log: paths.log };
-  const job = { pid: child.pid, ...fields, started, tree, branch: lib.currentBranch(home), ...(home === tree ? {} : { home }), ...files };
+  const job = { ...ownerOf(child.pid), ...fields, started, tree, branch: lib.currentBranch(home), ...(home === tree ? {} : { home }), ...files };
   fs.writeFileSync(paths.job, `${JSON.stringify(job)}\n`, 'utf8');
   return job;
 }

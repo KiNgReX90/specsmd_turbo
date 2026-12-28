@@ -396,3 +396,12 @@ test("a glob that starts with a slash names the root file alone", () => {
   // The root itself is every file, never a scope that binds none.
   assert.deepEqual(named("/"), ["package.json", "site/package.json"]);
 });
+
+test("a glob is compiled once, however many paths are asked of it", () => {
+  const first = lib.globToRegExp("src/**/*.ts");
+  for (const file of ["src/a.ts", "src/b/c.ts", "web/a.ts"]) lib.matchesAny(file, ["src/**/*.ts"]);
+  assert.equal(lib.globToRegExp("src/**/*.ts"), first);
+  assert.notEqual(lib.globToRegExp("/src/**/*.ts"), first);
+  // Asked twice, it answers the same: a RegExp that kept its place would miss the second time.
+  assert.deepEqual([first.test("src/a.ts"), first.test("src/a.ts"), first.test("web/a.ts")], [true, true, false]);
+});

@@ -50,9 +50,12 @@ const flag = (name, value) => (value ? ` --${name} ${/^<[^<>]*>$/.test(value) ? 
 /** How a line calls the runner by its own path, from anywhere. */
 const NODE_RUNNER = `node ${shellPath(RUNNER_PATH)}`;
 
-/** The steps that fold or read the `--base` a call names, so the next call of one names it too; an item's review reads its own base. */
+/**
+ * The steps that fold or read the `--base` a call names, so the next call of one names it too; an item's review reads its
+ * own base, and a job started again names the one it read among its `flags`.
+ */
 const FOLDS = new Set(['gate', 'integrate', 'review', 'scan']);
-const baseFlag = (step, flags) => (FOLDS.has(step) && !(step === 'review' && ['--item', '--items'].some((name) => flags.includes(name))) ? flag('base', called.base) : '');
+const baseFlag = (step, flags) => (FOLDS.has(step) && !flags.includes('--base') && !(step === 'review' && ['--item', '--items'].some((name) => flags.includes(name))) ? flag('base', called.base) : '');
 
 /**
  * A runner call: the step, its own flags, the tree it names, then the intent and the host

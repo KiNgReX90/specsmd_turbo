@@ -296,6 +296,17 @@ test('an integrate without an item is the tree\'s own job, and killed it reads a
   assert.match(waited.out, /^1 of 1 integrate command\(s\) failed; /m);
 });
 
+test('the call that starts a died job again names the base that job read, and not a second one', (t) => {
+  const { fixture, hold, integrate, detach } = landing(t);
+  const pinned = git(fixture.root, ['rev-parse', 'main']);
+  const pid = detach('--since', 'HEAD~1', '--base', pinned);
+  for (let i = 0; i < 400 && hold.ran().length === 0; i += 1) jobs.sleepSync(25);
+  stop(pid);
+  const died = integrate('--wait', '--base', 'main~0');
+  assert.equal(died.code, 5, shown(died));
+  assert.deepEqual(/^start it again with: .*$/m.exec(died.out)[0].match(/--base \S+/g), [`--base ${pinned}`]);
+});
+
 /** The start call a died job's wait prints, run as printed. */
 const asPrintedAgain = (fixture, text) => asPrinted(fixture, /^start it again with: (.*)$/m.exec(text)[1], 'integrate')[0];
 

@@ -30,8 +30,7 @@ const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
-const { RUNNER } = require('./run-call.cjs');
-const { everyJob } = require('./run-jobs.cjs');
+const { alive, everyJob } = require('./run-jobs.cjs');
 
 /** The kernel's start tick for a pid, or null when it is gone. Field 22 of /proc/pid/stat. */
 function processStart(pid) {
@@ -213,14 +212,7 @@ function ownerAlive(owner) {
 
 /** The detached gate job or lane job still running for this tree's branch, whoever started it, or null. */
 function gateJobAlive(tree) {
-  for (const job of everyJob(tree)) {
-    try {
-      if (fs.readFileSync(`/proc/${job.pid}/cmdline`, 'utf8').includes(RUNNER)) return job;
-    } catch (error) {
-      continue;
-    }
-  }
-  return null;
+  return everyJob(tree).find((job) => alive(job)) || null;
 }
 
 /** What `select` says about a tree: a live owner, a live gate, or nothing. */
