@@ -24,11 +24,16 @@ const labelsIn = (text) => held(labels, text, () => [...text.matchAll(/(?:const|
 /** The tokens of a step, each name with one value as that. */
 const meanOf = (step) => held(meant, step, () => (step.mean ? step.mean(step.said) : step.said || []));
 
-/** The tokens of a step without what each call is given that `made` tells of by its text: a running test gives it that as well. */
+/** The tokens of a step without each call that `made` tells of by its text, and its await: a running test makes that as well. */
 function besides(step, made) {
   const tokens = meanOf(step);
-  const spans = saidIn(tokens).calls.filter(({ text }) => text !== null && made(text)).map(({ at }) => [tokens.indexOf('(', at), pairsOf(tokens).get(tokens.indexOf('(', at))]);
-  return spans.length === 0 ? null : tokens.filter((_, at) => !spans.some(([from, to]) => from < at && at < to));
+  const spans = saidIn(tokens).calls.filter(({ text }) => text !== null && made(text)).map(({ at, text }) => {
+    const to = pairsOf(tokens).get(tokens.indexOf('(', at));
+    let from = to;
+    for (let left = text.length - tokens[to].length; left > 0; left -= tokens[from].length + 1) from -= 1;
+    return [tokens[from - 1] === 'await' ? from - 1 : from, to];
+  });
+  return spans.length === 0 ? null : tokens.filter((_, at) => !spans.some(([from, to]) => from <= at && at <= to));
 }
 
 /** The signs of a step, as the head of this file says. */
