@@ -18,7 +18,7 @@ const VALUE = /^(?:['`\d]|\/.|(?:true|false|null|undefined)$)/;
 /** A sign that is no value and no name: `await`, and how a value is looked at, `. toBe`. */
 const MANNER = /^(?:await$|\. )/;
 
-const [signs, meant, places, labels] = [new WeakMap(), new WeakMap(), new WeakMap(), new Map()];
+const [signs, meant, places, labels, tolds, owns, fars] = [new WeakMap(), new WeakMap(), new WeakMap(), new Map(), new WeakMap(), new WeakMap(), new WeakMap()];
 /** The names that the text of a step or of what stands around it makes for itself, in a loop or as what a function is given. */
 const labelsIn = (text) => held(labels, text, () => [...text.matchAll(/(?:const|let|var) ([^=]*?) (?:=|of|in) |\(([^()]*)\) (?::[^=]*)?=>|([\w$]+) =>|function (?:[\w$]+ )?\(([^()]*)\)/g)].flatMap((found) => wordsIn(found.slice(1).join(' '))));
 /** The tokens of a step, each name with one value as that. */
@@ -59,10 +59,10 @@ function signsIn(step, tokens) {
 /** The words of a step, also of what its names mean. */
 const saysOf = (step) => held(places, step, () => new Set([...wordsOf(step), ...wordsOf(saidIn(meanOf(step)))]));
 /** The names a lost step is told by: `some` of what it or a name in it calls, or else `all` it says. */
-function toldBy(step) {
+const toldBy = (step) => held(tolds, step, () => {
   const calls = [step, saidIn(meanOf(step))].flatMap((said) => said.calls.map(({ name }) => name));
   return calls.length > 0 ? { names: [...new Set(calls)], by: 'some' } : { names: [...step.names], by: 'every' };
-}
+});
 
 /** The `steps` that say a name, by that, and what one of them says with all that looks at what it gives, `still`. `waited` are the names whose value the test waits for. */
 function saidAmong(steps, waited) {
@@ -96,16 +96,24 @@ function wentOf(step, then, now) {
   return [...new Set(rests.filter(({ length }) => length === least).flat())];
 }
 
+/** The signs of what is `said`, one of `texts` of run-test-muted.cjs, beside what a running test says as well. */
+const ownOf = (said) => held(owns, said, () => {
+  const left = besides(said.step, said.made);
+  return left === null ? signsOf(said.step) : signsIn(said.step, left);
+});
+/** The `words` and the `signs` of a list of steps: many a lost step is held against each. */
+const farOf = (steps) => held(fars, steps, () => ({ words: new Set(steps.flatMap((one) => [...saysOf(one)])), signs: new Set(steps.flatMap((one) => [...signsOf(one)])) }));
+
 /**
  * Tells of a step that may not run, one of `texts` of run-test-muted.cjs, whether it says a name of the lost `step` with one of the signs
  * `went` of it, a name that did not stand there where `fresh` is set. `behind` gives the steps that what a step of a file calls does, and
  * those in turn: `checks(5)` says 5 to all that `checks` does.
  */
-const tellsOf = (step, went, behind, fresh) => ({ step: each, place, stood, made }) => {
-  const [{ names: all, by }, left] = [toldBy(step), besides(each, made)];
-  const own = left === null ? signsOf(each) : signsIn(each, left);
-  const names = fresh ? all.filter((name) => !stood(name)) : all;
+const tellsOf = (step, went, behind, fresh) => (entry) => {
+  const [{ names: all, by }, own, { step: each, place, stood }] = [toldBy(step), ownOf(entry), entry];
   const found = went.filter((sign) => own.has(sign));
+  if (found.length === 0) return false;
+  const names = fresh ? all.filter((name) => !stood(name)) : all;
   /** Whether that is so by the names in `words` and `some` of what went, `more` being all signs there. */
   const tells = (some, words, more) => {
     const said = names.filter((name) => words.has(name));
@@ -116,9 +124,8 @@ const tellsOf = (step, went, behind, fresh) => ({ step: each, place, stood, made
       || (some.some((sign) => COMMON.test(sign)) && [...signsOf(step)].every((sign) => COMMON.test(sign) || MANNER.test(sign) || more.has(sign)));
   };
   if (tells(found, saysOf(each), signsOf(each))) return true;
-  if (found.length === 0) return false;
-  const far = behind(each, place.file);
-  return tells(found, new Set(far.flatMap((one) => [...saysOf(one)])), new Set([...signsOf(each), ...far.flatMap((one) => [...signsOf(one)])]));
+  const far = farOf(behind(each, place.file));
+  return tells(found, far.words, { has: (sign) => signsOf(each).has(sign) || far.signs.has(sign) });
 };
 
 module.exports = { signsOf, tellsOf, wentOf };

@@ -1,13 +1,15 @@
 'use strict';
 
-// A test put back under the base's skip that drives the harness of the tests beside it, on an item over a whole suite, as
-// verify-item reads it (run-test-went.cjs): said in other words is not muted, and one step that goes under the skip is.
+// A test put back under the base's skip beside tests that drive a harness (run-test-went.cjs), on an item over a whole suite, as
+// verify-item reads it, and on one of a few files: said in other words is not muted, nor is what a harness that says more or a loop
+// over a table runs as it did, and one step that goes under the skip is.
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { fixture, git, write } = require('./run-attribution-fixture.cjs');
 const { baseTree, fold, onBase } = require('./run-fold-fixture.cjs');
+const { offOver } = require('./run-test-changes-fixture.cjs');
 const suite = require('./run-test-went-fixture.cjs');
 
 const text = (rows) => `${rows.join('\n')}\n`;
@@ -74,3 +76,166 @@ test('that item stops once one step of a running test goes under the skip there,
   const { out } = f.human('verify-item', 'a', '--tree', f.root);
   assert.ok(out.includes(told), out);
 });
+
+const [DESK, LIST, HELP] = ['web/desk.test.js', 'web/list.test.js', 'web/helpers.js'];
+const PLAIN = "test('plain', () => { plain(); });";
+const [HELD, BACK] = [["test.skip('the Dutch list', async () => { read(); });"], ["test.skip('the Dutch list', async () => {", "  const page = await opens('list');", "  await page.click('Answer');", '});']];
+/** What is said of an item that finds `start` in a file of tests, leaves `now` there and puts `back` in another, each commit `since` of `[rows, ...trailers]`, with `more` files of its own. */
+const saidOf = ({ start, now, since = [], back = BACK, more = {} }) => {
+  const held = (rows, under, others) => ({ [DESK]: rows, [LIST]: [PLAIN, ...under], [HELP]: HELPERS, ...others });
+  const { off, said } = offOver({ main: held(now, HELD), start: held(start, []), since: since.map(([rows, ...trailers]) => [held(rows, []), ...trailers]), now: held(now, back, more) });
+  assert.equal(off.length > 0, said.length > 0);
+  return said;
+};
+
+const SCANS = '\tconst steps={...desk.steps,scan:async(_,folder,options)=>{scans.push([folder,options])}}})';
+const SCRIPTED = ['function openDesk(){t={driver:{execute(){}}}}test(context=>{const desk=openDesk', SCANS];
+const scripted = (harness) => [harness, "test('scans one and sends nothing',context=>{const desk=openDesk()", SCANS];
+for (const [what, harness, stops] of [
+  ['says more', 'function openDesk(){(script=[])(()=>{});t={driver:{execute(){}}}}(async=>{([].filter(includes()))})', false],
+  ['may hand it back sooner', 'function openDesk(){if(!till)return;(script=[])(()=>{});t={driver:{execute(){}}}}(async=>{([].filter(includes()))})', true],
+  ['hands it back where a value is so', 'function openDesk(){(script=[])(()=>{});if(till){t={driver:{execute(){}}}}}(async=>{([].filter(includes()))})', true],
+]) {
+  test(`a renamed test in few words opens with a function that ${what}`, () => {
+    const said = saidOf({ start: SCRIPTED, now: scripted(harness), back: ["test.skip('the Dutch list', async () => { await nothing(); });"] });
+    assert.equal(said.length > 0, stops, said.join('\n'));
+    if (stops) assert.match(said[1], /^ {2}gone: web\/desk\.test\.js: a test with no plain title: its step "/);
+  });
+}
+
+const HELPERS = ['async function runCase(steps, name) {', '  for (const step of Object.values(steps)) await step(name);', '}', 'const settle = (log) => log.length;', 'module.exports = { runCase, settle };'];
+const TAKES = ["const assert = require('node:assert/strict');", "const { runCase, settle } = require('./helpers');"];
+/** The harness, with other rows for its `head`, before what it makes, for that, behind it and for what it hands back. */
+const harness = ({ head = 'function openDesk(script = []) {', first = [], close = 'close: () => settle(log),', session = ['  const session = {', '    log,', '    send: (one) => { log.push(one); },', `    ${close}`, '  };'], more = [], back = ['  return { session, log };'], tail = '}' } = {}) => [head, '  const log = [];', ...first, ...session, ...more, ...back, tail];
+/** The test that scans a folder and the one that owns its product, by the names `titles`, with other rows for how they call the harness, before their steps, for those and for the `last` ones. */
+const scans = (title, { call = 'test', open = 'openDesk()', first = [], spread = ['...desk.session,'], as = '', does = ['scans.push([folder, options]);'], beside = [], last = [] } = {}) => [`${call}('${title}', async () => {`, '  const scans = [];', `  const desk = ${open};`, ...first,
+  '  const steps = {', ...spread.map((row) => `    ${row}`), `    scan: ${as}async (_, folder, options) => {`, ...does.map((row) => `      ${row}`), "      return 'done';", '    },', ...beside.map((row) => `    ${row}`), '  };',
+  "  await runCase(steps, 'scan');", "  assert.deepEqual(scans, [['shop', { deep: true }]]);", ...last, '});'];
+const owns = (title, { open = "openDesk(['list'])", lang = "document.documentElement.lang = 'nl';", last = [] } = {}) => [`test('${title}', async () => {`, `  const desk = ${open};`, `  await runCase({ ...desk.session, open: () => { ${lang} } });`, '  assert.equal(desk.log.length, 1);', ...last, '});'];
+const MORE = '  counts(desk.log);';
+/** An item that renames both, says more in each, and leaves the harness as `made` says. `one` and `two` are other rows of theirs, of `one.start` those it found. */
+const renamed = (made, one = {}, two = {}, { start = {}, found = {}, ...rest } = {}) => ({
+  start: [...TAKES, ...harness(start), ...scans('case 12 scans a folder', found), ...owns('case 13 owns its product', found.open ? { open: found.open } : {}), PLAIN],
+  now: [...TAKES, ...harness(made), ...scans('the folder scan reads one project', { ...one, last: [...(one.last || []), MORE] }), ...owns('the desk owns its product', { ...two, last: [MORE] }), PLAIN], ...rest,
+});
+const ROW = { more: ["  log.unshift('opened');"] };
+const [ARROW, WAITED] = [{ head: 'const openDesk = (script = []) => {', tail: '};' }, { head: 'async function openDesk(script = []) {' }];
+const LOOP = ['  for (const line of desk.log) {', '    pins(line);', '  }'];
+const SHORT = { does: ['scans.push(folder);'] };
+const TILES = LOOP.map((row) => row.replace('(line)', '(line, tile)'));
+/** A loop over what a function that the test makes itself hands back. */
+const LOCAL = (given, back) => [`  const linesOf = (${given}) => ${back};`, '  for (const line of linesOf(desk.log)) {', '    pins(line);', '  }'];
+const file = (rows, item) => ({ ...item, now: [...item.now.slice(0, 2), ...rows, ...item.now.slice(2)] });
+
+for (const [what, item] of [
+  ['says a row more', renamed(ROW)],
+  ['says a row more of what it is given', renamed({ more: ['  if (script.length > 0) script[0](log);'] })],
+  ['makes one thing more', renamed({ session: ['  const session = {', '    log,', "    open: () => log.push('open'),", '    send: (one) => { log.push(one); },', '    close: () => settle(log),', '  };'] })],
+  ['hands one thing more back', renamed({ back: ['  return { session, log, script };'] })],
+  ['is given one thing more', renamed({ ...ROW, head: "function openDesk(script = [], shop = 'one') {" })],
+  ['is waited for', renamed({ ...ROW, ...WAITED }, { open: 'await openDesk()' }, { open: 'await openDesk()' }, { start: WAITED, found: { open: 'await openDesk()' } })],
+  ['is an arrow', renamed({ ...ROW, ...ARROW }, {}, {}, { start: ARROW })],
+  ['calls one more of its file', file(['function fills(log) {', "  log.unshift('opened');", '}', "const DONE = { send: 'done' };"], renamed({ more: ['  fills(log, DONE.send);'] }))],
+  ['calls one more of another file', file(["const { settleAll } = require('./more');"], renamed({ more: ['  settleAll(log);'] }, {}, {}, { more: { 'web/more.js': ['const settleAll = (log) => log.map((one) => one.done);', 'module.exports = { settleAll };'] } }))],
+  ['is a loop asked of', renamed(ROW, { last: LOOP }, {}, { found: { last: LOOP } })],
+  ['is a loop asked of, and is given one thing more', renamed({ head: "function openDesk(script = [], shop = 'one') {" }, { last: LOOP }, {}, { found: { last: LOOP } })],
+  ['is given another script', renamed(ROW, { open: "openDesk(['scan'])" }, { open: "openDesk(['list', 'more'])" })],
+  ['is taken more of', renamed(ROW, { open: 'openDesk()', first: ['  const { log } = desk;'] })],
+  ['is handed on with one step more', renamed(ROW, { spread: ['...desk.session,', "open: () => desk.log.push('open'),"] })],
+  ['is handed on with a step that does more', renamed(ROW, { does: ['scans.push([folder, options]);', "desk.log.push('scan');"] })],
+  ['is handed on with one step more, and the test put back hands on what it did', renamed(ROW, { ...SHORT, spread: ['...desk.session,', 'on: till,'] }, {}, { found: SHORT, back: scans('the Dutch list', { ...SHORT, call: 'test.skip' }).filter((row) => !/runCase|assert/.test(row)) })],
+  ['says a row more, and a name of a step that is gone stands in one that stays', renamed(ROW, { last: TILES }, {}, { found: { last: [...TILES, '  settles(tile);'] }, back: ["test.skip('the Dutch list', async () => {", '  shows(tile);', '});'] })],
+]) test(`a renamed test runs as it did where its harness ${what}`, () => assert.deepEqual(saidOf(item), []));
+
+const SCAN = /"scans \. push \( \[ folder , options \] \)" (?:came back at|runs no more)/;
+for (const [what, item, told = SCAN] of [
+  ['may end sooner', renamed({ first: ['  if (!script.length) return { session: {}, log };'] })],
+  ['may throw', renamed({ first: ["  if (!till) throw new Error('no till');"] })],
+  ['hands it back in a condition', renamed({ back: ['  if (till) {', '    return { session, log };', '  }'] })],
+  ['hands one of two things back', renamed({ back: ['  return till ? { session, log } : { session: {}, log };'] })],
+  ['makes nothing of it', renamed({ session: ['  const session = { };'] })],
+  ['hands another over it', renamed({ back: ['  return { session, log, ...stub };'] })],
+  ['hands two back by one name', renamed({ back: ['  return { session, log, session: stub };'] })],
+  ['has another value where it is given none', renamed({ ...ROW, head: 'function openDesk(script = null) {' })],
+  ['is given less', renamed({ ...ROW, head: 'function openDesk() {' })],
+  ['calls what is seen nowhere', renamed({ more: ['  needsTill(session);'] })],
+  ['calls one more that may throw', file(['function fills(log) {', "  if (!till) throw new Error('no till');", '}'], renamed({ more: ['  fills(log);'] }))],
+  ['is another', file(['function stubDesk() {', '  return { session: {}, log: [1] };', '}'], renamed(ROW, { open: 'stubDesk()' }))],
+  ['is one of two', renamed(ROW, { open: 'till ? openDesk() : stub()' }), /"openDesk \( \)" came back at/],
+  ['is handed to another', renamed(ROW, { open: 'stub(openDesk())' })],
+  ['is emptied where a loop asks', renamed({ more: ['  log.length = 0;'] }, { last: LOOP }, {}, { found: { last: LOOP } }), /"pins \( line \)"/],
+  ['is cut where a loop asks', renamed({ more: ['  log.splice(0);'] }, { last: LOOP }, {}, { found: { last: LOOP } }), /"pins \( line \)"/],
+  ['says a row more, and a loop asks a function of the test that gives nothing now', renamed(ROW, { last: LOCAL('log, on', '[]') }, {}, { found: { last: LOCAL('log', 'log') } }), /"pins \( line \)"/],
+  ['says a row more, and the step stands behind a condition', renamed(ROW, { does: ['if (options) scans.push([folder, options]);'] })],
+  ['says a row more, and the function with the step is one of two', renamed(ROW, { as: 'till ? stub : ' })],
+  ['says a row more, and the step stands behind a way out', renamed(ROW, { first: ['  if (!desk.log) return;'] })],
+  ['says a row more, and a value by its name is another', renamed(ROW, { last: ['  const count = 6;', '  settles(count);'] }, {}, { found: { last: ['  const count = 5;', '  settles(count);'] }, back: ["test.skip('the Dutch list', () => {", '  settles(5);', '});'] }), /"settles \( count \)" came back at/],
+  ['says a row more, and the test may not run', renamed(ROW, { call: 'if (till) test' }), /came back at/],
+  ['says a row more, and the step goes under the skip', renamed(ROW, { does: ['scans.push(folder);'] }, {}, { back: ["test.skip('the Dutch list', async () => {", '  scans.push([folder, options]);', '});'] })],
+]) {
+  test(`a renamed test runs no more as it did where its harness ${what}`, () => {
+    const said = saidOf(item);
+    assert.match(said.join('\n'), told);
+  });
+}
+
+const [TABLE, OVER] = [['const MARKS = [', "  ['a tile', (hand) => [hand.tile, hand.badge]],", "  ['a list', (hand) => [hand.row]],", '];'], ['for (const [name, tagsOf] of MARKS) {']];
+const PINS = 'assert.deepEqual(tones([...tagsOf(hand), badge, button]), []);';
+/** Tests in a loop over a table, with other rows for that, for its head and for what each test does. */
+const looped = ({ table = TABLE, head = OVER, call = 'test', does = [PINS, 'counts(hand);'], foot = ['}'] } = {}) => [...table, ...head, `  ${call}(\`\${name} is pinned on its tag\`, () => {`, '    const hand = handed(name);', ...does.map((row) => `    ${row}`), '  });', ...foot];
+const TILE = ["test('a tile tone is pinned on the tag its parent hands on', () => {", "  const hand = handed('a tile');", `  ${PINS}`, '  shows(hand);', '});'];
+/** An item that leaves `now` where others took the tile's test out in the commit that brought `came`. */
+const taken = (was, came, now = came, trailers = ['Item: b', 'Item: c', 'Item: d'], more = {}) => ({ start: [...was, ...TILE, PLAIN], since: [[[...came, PLAIN], ...trailers]], now: [...now, PLAIN], ...more });
+/** The same with the test that stays before all that, which stands behind no loop then. */
+const lost = (was, came, now = came, trailers = ['Item: b', 'Item: c'], more = {}) => ({ start: [PLAIN, ...was, ...TILE], since: [[[PLAIN, ...came], ...trailers]], now: [PLAIN, ...now], ...more });
+const EACH = { head: ['MARKS.forEach(([name, tagsOf]) => {'], foot: ['});'] };
+const gated = (rows) => ['if (till) {', ...rows, '}'];
+const EACH_ROW = [...TABLE, "test.each(MARKS)('%s is pinned on its tag', (name, tagsOf) => {", '  const hand = handed(name);', `  ${PINS}`, '});'];
+const CELLS = [TABLE[0], "  ['one', (each) => [each.row]],", "  ['two', (each) => [each.cell]],", '];'];
+/** A test in few words, and one in a loop over a table that says nothing of its rows. */
+const short = (head, step = 'pins(5);') => [`${head}, () => { ${step} });`];
+const FIVES = ['for (const each of MARKS) {', ...short('  test(each[0]', 'pins(5); lasts(1);'), '}'];
+/** Tests by the names `more` that others brought, the first behind the condition that the loop in its place stands behind, and each more behind another. */
+const inTwo = (one, ...more) => ({ start: [PLAIN, ...short("test('a tile tone is pinned on the tag its parent hands on'", 'sold(1);')], since: [
+  [[PLAIN, ...gated(short(`test('${one}'`)), ...more.flatMap((each) => ['if (land) {', ...short(`test('${each}'`), '}'])], 'Item: b'], [[PLAIN, ...gated([...CELLS, ...FIVES])], 'Item: b']], now: [PLAIN, ...gated([...CELLS, ...FIVES])] });
+const [LESS, NONE] = [{ does: ['counts(tones(tagsOf(hand)));'] }, { table: ['const MARKS = [];'] }];
+
+for (const [what, item] of [
+  ['came with the loss', taken([], looped())],
+  ['was there, and got the step with the loss', taken(looped(LESS), looped())],
+  ['says more now', taken([], looped(), looped({ does: [PINS, 'counts(hand);', 'lasts(hand);'] }))],
+  ['stands in another loop', taken([], looped(EACH))],
+  ['loops over what its table holds', taken([], looped({ table: ["const MARKS = { 'a tile': tile, 'a list': list };"], head: ['for (const [name, tagsOf] of Object.entries(MARKS)) {'] }))],
+  ['loops over a list in its place', taken([], looped({ table: [], head: ["for (const [name, tagsOf] of [['a tile', tile], ['a list', list]]) {"] }))],
+  ['is one for each row', taken([], EACH_ROW)],
+  ['stands behind the condition it stood behind', inTwo('one')],
+  ['has its rows from the file', taken([], looped({ table: ['const tile = (hand) => [hand.tile, hand.badge];', ...TABLE.slice(0, 1), "  ['a tile', tile],", '];'] }))],
+]) test(`what others took out runs on in a test that loops over a table and ${what}`, () => assert.deepEqual(saidOf(item), []));
+
+for (const [what, item] of [
+  ['whose table is cut now', lost([], looped(), looped({ table: [...TABLE.slice(0, -1), '].filter(() => !OFF);'] }))],
+  ['whose table lost its rows', lost([], looped(), looped(NONE))],
+  ['whose table lost one row', lost([], looped(), looped({ table: [TABLE[0], ...TABLE.slice(2)] }))],
+  ['whose table lost one row that no step of it says', taken(short("test('a tile tone is pinned on the tag its parent hands on'"), [...CELLS, ...FIVES], [...CELLS.slice(0, 2), '];', ...FIVES], ['Item: b'], { start: [PLAIN, ...short("test('a tile tone is pinned on the tag its parent hands on'")] })],
+  ['whose table never had a row', lost([], looped(NONE))],
+  ['whose table is worked out', lost([], looped({ table: ['const MARKS = rows.filter((one) => one.on);'] }))],
+  ['whose loop has a condition now', lost([], looped(), looped({ head: ['if (till) for (const [name, tagsOf] of MARKS) {'] }))],
+  ['whose loop has a way on now', lost([], looped(), looped({ head: [...OVER, '  if (!tagsOf) continue;'] }))],
+  ['whose loop had a condition', lost([], gated(looped()))],
+  ['which may not run now', lost([], looped(), looped({ call: 'if (till) test' }))],
+  ['which is skipped now', lost([], looped(), looped({ call: 'test.skip' }))],
+  ['which has a test for each row and is skipped now', lost([], EACH_ROW, EACH_ROW.map((row) => row.replace('test.each', 'test.skip.each')))],
+  ['which the item brought', lost([], [], looped())],
+  ['which the item brought, and which says a name of it alone', { ...lost([], []), now: [PLAIN, ...looped({ table: ["const MARKS = ['one', 'two'];"], head: ['for (const name of MARKS) {'], does: ['tones(name);'] })] }],
+  ['which got the step from the item', lost(looped(LESS), looped(LESS), looped())],
+  ['which nobody says they brought', lost([], looped(), looped(), [])],
+  ['which has the step no more, and the skip has it', lost([], looped(LESS), looped(LESS), ['Item: b'], { back: ["test.skip('the Dutch list', async () => {", `  ${PINS}`, '});'] })],
+  ['which was skipped until now', lost([], looped({ call: 'test.skip' }), looped())],
+  ['which this item brought in a commit before', ((one) => ({ ...one, since: [...one.since, [one.now, 'Item: a']] }))(lost([], [], looped()))],
+  ['behind a condition that another test they took out stood behind', inTwo('one', 'two')],
+]) {
+  test(`what others took out is muted in a loop ${what}`, () => {
+    const said = saidOf(item);
+    assert.match(said.join('\n'), /gone: web\/desk\.test\.js: "a tile tone is pinned on the tag its parent hands on": /);
+  });
+}
