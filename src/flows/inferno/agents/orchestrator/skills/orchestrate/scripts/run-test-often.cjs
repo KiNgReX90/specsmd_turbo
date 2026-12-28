@@ -45,8 +45,19 @@ const readingOf = (text) => held(readings, text, () => {
   return { names: namesIn(text.replace(/(?<![\w$])'[^']*'(?![\w$])/g, '')), gives: given === undefined ? null : wordsIn(given), takes: TAKES.test(text), taken: TAKEN.exec(text)?.[1] };
 });
 
+const [sets, joins, asks, givers] = [new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap()];
+/** The texts of a list, to look one up in: a long test asks it of each of its steps. */
+const setOf = (texts) => held(sets, texts, () => new Set(texts));
+/** Those of the texts that give something, by what each gives it to. */
+const givenAmong = (texts) => held(givers, texts, () => {
+  const by = new Map();
+  for (const text of texts) held(by, GIVES.exec(text)?.[1], () => []).push(text);
+  return by;
+});
+const textOf = (texts) => held(joins, texts, () => texts.join('\n'));
 /** The names `own`, those that a condition or a loop among the texts `now` asks for, and those that what gives them something asks for in turn. */
-function askedOf(now, own = []) {
+const askedOf = (now, own = []) => held(held(asks, now, () => new Map()), own.join(' '), () => askedAmong(now, own));
+function askedAmong(now, own) {
   // What neither gives a name something nor takes one is a condition.
   const asked = new Set([...own, ...now.filter((text) => !readingOf(text).takes && !readingOf(text).gives).flatMap((text) => readingOf(text).names)]);
   const gives = now.filter((text) => readingOf(text).gives);
@@ -70,19 +81,19 @@ const askedBy = (step) => askedOf(step.waits, askedIn(step, true));
  * whether that is the `same`, does what it did in other `words`, or null, and `own` are the names the step itself asks for.
  */
 function noMore(now, then, still = () => null, own = []) {
-  const more = now.filter((text) => !then.includes(text));
-  if (more.length === 0) return true;
-  // A condition was waited for before.
-  if (more.some((text) => { const { gives, taken } = readingOf(text); return taken ? !then.includes(text.slice(0, -' changed'.length)) : gives === null; })) return false;
-  const [asked, gives] = [askedOf(now, own), now.filter((text) => readingOf(text).gives)];
-  return more.every((text) => {
-    const { taken, gives: given } = readingOf(text);
+  const stood = setOf(then);
+  const isMore = (text) => {
+    const { taken, gives } = readingOf(text);
     if (taken) {
+      if (!stood.has(text.slice(0, -' changed'.length))) return true;
       const how = still(taken);
-      return how === 'same' || (how === 'words' && !asked.has(taken) && gives.every((each) => !readingOf(each).names.includes(taken) || each.includes(`${taken} (`)));
+      return how !== 'same' && !(how === 'words' && !askedOf(now, own).has(taken) && now.every((each) => !readingOf(each).gives || !readingOf(each).names.includes(taken) || each.includes(`${taken} (`)));
     }
-    return !given.some((name) => asked.has(name)) && then.some((was) => !now.includes(was) && givesAlike(text, was));
-  });
+    // A condition was waited for before.
+    return gives?.some((name) => askedOf(now, own).has(name)) || !(givenAmong(then).get(GIVES.exec(text)?.[1]) || []).some((was) => !setOf(now).has(was) && givesAlike(text, was));
+  };
+  // What a test further down waits for beside this one stands last.
+  return !now.some((_, at) => !stood.has(now[now.length - 1 - at]) && isMore(now[now.length - 1 - at]));
 }
 
 /** Whether a step says nothing of a call that fails, `clicks(shop).catch(later)`. */
@@ -95,7 +106,8 @@ function placesOf(steps, name, call) {
     const found = call ? calls : step.said.flatMap((token, at) => ((token === name || token === `'${name}'`) && !calls.includes(at) ? [at] : []));
     return found.map((at) => {
       const before = at === undefined ? null : bareOf(step.said.slice(0, at));
-      return { step, lead: before && before.join(' '), unsure: before === null || step.said[at + 1] === '?.' || before.some((token) => UNSURE.has(token) || token === 'break') };
+      // A list by its name is another where that is given another.
+      return { step, loops: before !== null && LOOP.test(before.join(' ')), lead: before && (step.mean ? step.mean(before) : before).join(' '), unsure: before === null || step.said[at + 1] === '?.' || before.some((token) => UNSURE.has(token) || token === 'break') };
     });
   });
 }
@@ -109,14 +121,14 @@ function asOften(then, now, name, call, still = () => null) {
   const standsFor = (place, was) => {
     const [to, from] = [place.step.waits, was.step.waits];
     // A loop it stood in is around it still.
-    if ((hushes(place.step) && !hushes(was.step)) || !noMore(to, from, still, askedIn(place.step)) || !from.every((text) => !loops(text) || to.includes(text))) return false;
-    return place.lead !== null && ((!place.unsure && was.lead !== null && !LOOP.test(was.lead)) || (place.lead === was.lead && place.unsure === was.unsure));
+    if ((hushes(place.step) && !hushes(was.step)) || !noMore(to, from, still, askedIn(place.step)) || !from.every((text) => !loops(text) || setOf(to).has(text))) return false;
+    return place.lead !== null && ((!place.unsure && was.lead !== null && !was.loops) || (place.lead === was.lead && place.unsure === was.unsure));
   };
   const left = placesOf(now, name, call);
   let open = placesOf(then, name, call);
   // First what stands where it stood, then what is most like it.
   const same = (place, was) => place.lead === was.lead;
-  for (const near of [(place, was) => same(place, was) && place.step.waits.join('\n') === was.step.waits.join('\n'), same, () => true]) {
+  for (const near of [(place, was) => same(place, was) && textOf(place.step.waits) === textOf(was.step.waits), same, () => true]) {
     open = open.filter((was) => {
       const at = left.findIndex((place) => near(place, was) && standsFor(place, was));
       if (at >= 0) left.splice(at, 1);

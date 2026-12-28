@@ -133,7 +133,8 @@ function stepsIn(read, from, to, waits = [], found = [], made = new Map()) {
     // A name that gets no value yet is no step, nor is what says no word or value.
     const step = Object.assign(stepOf(said, before), { from: start });
     step.waits = [...before, ...(step.sure ? [] : askedBy(said, given).slice(1)), ...calledBy(step).flatMap((name) => (given.has(name) ? [given.get(name).said] : []))];
-    step.full = fullOf(bareOf(step.said), given, read.values).join(' ');
+    step.mean = (tokens) => fullOf(tokens, given, read.values);
+    step.full = step.mean(bareOf(step.said)).join(' ');
     weigh(read, step.waits.length * HEAVY);
     if (step.tokens.size > 0 && (!/^(?:let|var)$/.test(said[0]) || said.includes('='))) found.push(step);
     if (ends(read, start, end)) before = [...before, ...askedBy(tokensIn(read, start, end), given)];

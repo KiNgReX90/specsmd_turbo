@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { readTests } = require('./run-test-calls.cjs');
-const { asOften, givesAnew, noMore } = require('./run-test-often.cjs');
+const { asOften, askedBy, givesAnew, noMore } = require('./run-test-often.cjs');
 const { stepsOfFile } = require('./run-test-steps.cjs');
 
 const stepsOf = (rows) => stepsOfFile(readTests(`${["test('sells', async (t) => {", ...rows, '});'].join('\n')}\n`)).tests[0].steps;
@@ -102,3 +102,42 @@ for (const [what, then, now, anew] of [
   ['to the same call that gives it', ["const { clicks } = opens('shop');"], ['const { clicks } = opens(clicks);'], true],
   ['by the same call, in the place of the one it had', ["const { clicks } = opens('shop');", 'clicks(1);'], ["let { clicks } = opens('shop');", "clicks = opens('till');"], true],
 ]) test(`a name is given something anew: ${what}`, () => assert.equal(givesAnew(stepsOf(then), stepsOf(now), 'clicks'), anew));
+
+/** A list like `texts` that counts in `asked` how often one of them is read. */
+const counting = (texts, asked) => new Proxy(texts, { get: (all, key) => { if (typeof key === 'string' && /^\d+$/.test(key)) asked.times += 1; return Reflect.get(all, key); } });
+/** A test of so many steps, each behind a way out of its own and all by one name. */
+const guarded = (many, more) => Array.from({ length: many }, (_, at) => `clicks(${at}${more}); if (tills.at(${at})) return;`);
+
+test('what a long test waits for is read once, however many of its steps ask for it', () => {
+  const [few, many] = [10, 40].map((count) => {
+    const asked = { times: 0 };
+    const [then, now] = ['', ', 1'].map((more) => stepsOf([...guarded(count, more), 'counts(1);']));
+    const all = counting(then.at(-1).waits, asked);
+    for (const { waits } of [...then, ...now]) noMore(waits, all, () => 'words', ['tills']);
+    return asked.times / all.length;
+  });
+  assert.ok(few >= 1);
+  assert.equal(many, few);
+});
+
+test('what a step asks for is read once, however often that is asked', () => {
+  const asked = { times: 0 };
+  const last = stepsOf([...guarded(10, ''), 'counts(1);']).at(-1);
+  const step = { ...last, waits: counting(last.waits, asked) };
+  const first = askedBy(step);
+  const { times } = asked;
+  assert.ok(first.has('tills') && times >= 10);
+  assert.deepEqual([askedBy(step), asked.times], [first, times]);
+});
+
+test('a test of more steps by one name is asked for no more than they say', () => {
+  const [few, many] = [10, 40].map((count) => {
+    const asked = { times: 0 };
+    const [then, now] = ['', ', 1'].map((more) => stepsOf(guarded(count, more)).map((step) => ({ ...step, waits: counting(step.waits, asked) })));
+    const said = [...then, ...now].reduce((sum, { waits }) => sum + waits.length, 0);
+    // The step that is most like the first one is the last that is looked at.
+    assert.equal(asOften(then, now.reverse(), 'clicks', true), true);
+    return asked.times / said;
+  });
+  assert.ok(many <= few * 1.5, `${few} times each, and then ${many}`);
+});

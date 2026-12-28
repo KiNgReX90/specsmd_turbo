@@ -69,7 +69,7 @@ test('that item stops once one step of a running test goes under the skip there,
     const { step: said, at, of } = gone[0];
     assert.deepEqual([said, of], ["wait ( page , 'Shop 3-4' )", 'page 3 does 4 as asked'], what);
     assert.deepEqual(gone, [[suite.SETUP, suite.NAMED[0]], [suite.SETUP, suite.NAMED[1]], [suite.MARKS, 'a tone is pinned on its tile']].map(([path, title]) => ({ file: path, title, by: 'step', step: said, at, of })), what);
-    told = `switched off: ${file}:${line.line}: ${line.text}\n  gone: ${suite.SETUP}: ${suite.NAMED[0]}: a step of ${of}, ${said} came back at ${at.file}:${at.line}\n`;
+    told = `switched off: ${file}:${line.line}: ${line.text}\n  gone: ${suite.SETUP}: "${suite.NAMED[0]}": a step of "${of}", "${said}" came back at ${at.file}:${at.line}\n`;
   }
   const { out } = f.human('verify-item', 'a', '--tree', f.root);
   assert.ok(out.includes(told), out);
