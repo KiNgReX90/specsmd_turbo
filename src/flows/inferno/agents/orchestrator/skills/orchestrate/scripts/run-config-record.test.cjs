@@ -137,6 +137,32 @@ test('a recorded config that is gone is refused, never replaced by the repo conf
   assert.deepEqual(ran(f), ['outside-integrate']);
 });
 
+test('a run no call named a config for reads the one the host names for its runs, and is refused where the tree has none', (t) => {
+  const f = fixture(t);
+  write(f.tree, DEFAULT, `${config('repo')}  run_config: .cache/run.yaml\n`);
+  write(f.tree, '.gitignore', '.runs\n.cache/\n');
+  git(f.tree, 'commit', '-qam', 'the host names it');
+  const bare = run(f, 'integrate', '--tree', f.tree);
+  assert.equal(bare.code, 2, bare.out + bare.err);
+  assert.match(bare.err, /\[BAD_CONFIG\] verification\.run_config names \.cache\/run\.yaml for the runs of this host, and \S+ has no such file/);
+  assert.deepEqual(ran(f), []);
+  write(f.tree, '.cache/run.yaml', config('run'));
+  passed(run(f, 'integrate', '--tree', f.tree));
+  assert.deepEqual(ran(f), ['run-integrate']);
+  // A config a call names goes before it, and so does the record that call leaves.
+  write(f.tree, 'src/input.txt', 'two\n');
+  git(f.tree, 'commit', '-qam', 'more');
+  passed(run(f, 'integrate', '--tree', f.tree, '--config', RUN_CONFIG));
+  assert.equal(run(f, 'green', '--tree', f.tree).out.includes('--config .cache/run.yaml'), false);
+  // The base branch keeps the repo config, as it keeps no record.
+  git(f.tree, 'checkout', '-q', 'main');
+  git(f.tree, 'merge', '-q', BRANCH);
+  write(f.tree, 'src/input.txt', 'three\n');
+  git(f.tree, 'commit', '-qam', 'on the base');
+  passed(run(f, 'integrate', '--tree', f.tree));
+  assert.equal(ran(f).at(-1), 'repo-integrate');
+});
+
 test('the base branch records nothing', (t) => {
   const f = fixture(t);
   git(f.tree, 'checkout', '-q', 'main');

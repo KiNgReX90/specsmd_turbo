@@ -16,6 +16,10 @@
  * primary checkout on the base branch, and a record there would hand one session's config to
  * the next. The config is kept as given, so a relative path resolves against each step's own
  * tree, as readConfig resolves it.
+ *
+ * A branch no call ever named a config for has no record, and ran on the repo config without a word. A host whose
+ * runs all read another one names it once: `verification.run_config`, a path in the run's tree. A call that names
+ * none, on a run branch without a record, reads that file, and is refused where the tree has none.
  */
 
 const fs = require('fs');
@@ -93,6 +97,14 @@ function recall(tree, branch) {
   return record.config;
 }
 
+/** The config the host names for its runs, for a tree without a record, or null when it names none. */
+function hostNamed(tree) {
+  const named = (lib.readConfig(tree).verification || {}).run_config;
+  if (!named) return null;
+  if (fs.existsSync(path.resolve(tree, named))) return named;
+  throw new lib.RunError(`verification.run_config names ${named} for the runs of this host, and ${tree} has no such file: make it, or pass --config <file>`, 'BAD_CONFIG');
+}
+
 /** The branch of a git tree, or null when the dir is no repository (the step itself reports that). */
 function branchOf(dir) {
   const branch = lib.git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'], { tolerate: true });
@@ -120,11 +132,14 @@ function target(command, args, options) {
   return branch ? { tree, branch } : null;
 }
 
-/** Before the step: a reading step that names no `--config` takes the branch's recorded one. */
+/**
+ * Before the step: a reading step that names no `--config` takes the branch's recorded one, else the one the host names for
+ * its runs. `worktree` asks for the record alone, since the tree that holds the host's file is not there yet.
+ */
 function recallInto(command, args, options) {
   if (options.config || !READERS.has(command)) return;
   const at = target(command, args, options);
-  const config = at ? recall(at.tree, at.branch) : null;
+  const config = at ? recall(at.tree, at.branch) || (command !== 'worktree' && intentOf(at.branch) ? hostNamed(at.tree) : null) : null;
   if (config) options.config = config;
 }
 
