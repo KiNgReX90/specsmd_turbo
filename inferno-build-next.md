@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-One row is open, 0fz. The rows before them, 0fq to 0fy, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show e56653e7:inferno-build-next.md`. The rows before them, 0ff to 0fp, are at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Two rows are open, 0fz and 0ga. The rows before them, 0fq to 0fy, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show e56653e7:inferno-build-next.md`. The rows before them, 0ff to 0fp, are at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0ga.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gb.
 
 ## BUILD NOW: the rows from 0fz on
 
@@ -12,6 +12,7 @@ Read at main `9a4f7c39`, which the rows call the tip. No row holds an install ba
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
+| 0ga | Beside a test put back under the base's skip, a step that stands word for word is no lost one because the harness function of its file says one row more. The item that 0fg and 0fr were written for still stops on it | `inferno-put-back-test-still-stops-on-an-unchanged-step-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, read on its commits with both versions, 2026-12-28 |
 | 0fz | An intent review printed again asks its reader for the range it read, and the record binds that print, as an item's review does. Now it binds the first print, says nothing of it, and refuses the reader it sent to the new head | `inferno-intent-review-printed-again-binds-the-first-print-handoff.md` | One whole intent review read twice, 7 minutes and a reader's tokens each time. | a-finding-carries-nvds-own-score, 2026-12-28T06:37Z |
 
 ## Seen while judging the tip, not built
