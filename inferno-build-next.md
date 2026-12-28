@@ -1,23 +1,10 @@
 # INFERNO: what to build next
 
-Six rows are open, 0fq to 0fv. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
+Nothing is open here. The last rows, 0fq to 0fv, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 5f663099:inferno-build-next.md`. The rows before them, 0ff to 0fp, are at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
 A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fw.
-
-## BUILD NOW: the rows from 0fq on
-
-Read at main `09172333`. Its `src` is that of `15b3e6ef`, and the rows call it the tip. No row holds an install back.
-
-| Row | What | Handoff | Hours on the first host | Counted by |
-| --- | --- | --- | --- | --- |
-| 0fq | A walk stands when a fold moves a case that only folds had changed since the item's start, where now each case a fold brought before the walk counts as the item's own | `inferno-case-only-a-fold-brought-counts-as-the-items-own-handoff.md` | Not counted. An intent of two weeks holds its walks back until the landings before it are in, since each one that writes a case would void them. | real-app-tests-wait-on-one-readiness-contract, 2026-12-27T19:00Z; replayed on its commits by both versions |
-| 0fr | On the commits that row 0fg was written for, a test put back under the base's skip still counts as switched off. A title the base had all along, a reworded step and the size of the files each do it, and the print says none of it | `inferno-put-back-test-still-stops-on-the-commits-of-0fg-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z. | real-app-tests, item `rtc-the-answering-cases-are-repaired`; read again on both its states, 2026-12-27T19:53Z |
-| 0fs | `integrate` refuses a base that is the branch's own, where now every scoped check is skipped and the item lands. And it folds a base that moved over the checks a session ran ahead, so they run again: whether that stays is the flow's to judge | `inferno-integrate-runs-twice-and-a-wrong-base-skips-its-checks-handoff.md` | 64 minutes of checks for one landing, and its place in the line. Every session makes the same pair of runs. | a-product-added-late-to-maintain, 2026-12-27T19:52Z; the skip tried in the flow's fixture |
-| 0ft | A file an item takes on later without changing it is held against the item that changed it, beside whose work an old attempt of the first ran. The only way on is to make them one chain | `inferno-carried-path-overlaps-the-item-that-changed-it-handoff.md` | Not timed. Ten items are one chain, where two were split off on purpose, so they prove and land together. | real-app-tests-wait-on-one-readiness-contract, 2026-12-27T09:08Z |
-| 0fu | `verify-item` says to put a late edit back, and `dispatch-log` refuses exactly that once another dispatch ran after the edit | `inferno-late-edit-put-back-is-refused-by-dispatch-log-handoff.md` | Not timed. The session had to find the way that works by itself. | what-the-maker-types-survives-a-save, 2026-12-27, its item 6 |
-| 0fv | `matchesAny` compiles every glob again for every path, so a review print over five items takes 367 seconds, 346 of them in that. Nine lines take it to under a second a round | `inferno-glob-compiled-again-for-every-path-handoff.md` | 268 minutes of review prints in three days on two machines, and 30 seconds in each round of `integrate` and the gate over their commands. | the-record-names-a-full-or-read-only-disk, 2026-12-27T19:57Z, 562 seconds |
 
 ## Seen while judging the tip, not built
 
@@ -28,6 +15,8 @@ They have no handoff, so they are not to be built until a host meets one.
 - One reader may sign the contract file of one item and the quality file of another. No print makes such a reader.
 - `gate --detach --lane <name>` reads the tree's gate job, starts the lane, and writes that job back with the lane added (`startOneLane` in `S/run-lanes-only.cjs`). A `gate --detach` that starts in the same tree in between has its new job replaced by the old one, and `gate --wait` then reads a gate that is gone. Read in the code on 2026-12-27 and met by nobody. The write would read the job again and add the lane to what stands there.
 - `verify-item --items` stops at the first item whose accepted bytes changed and names that item's files alone (`DISPATCH_PROOF`). A host with eleven such files under nine items took them in with three dispatches, minutes each.
+- With no base branch named in the config or the intent, and no `origin/HEAD`, the doubles count, the case check and the browser selection of an intent's branch read only its unpushed commits. `integrate` runs every scoped check there and says to set `delivery.base_branch`, which ends it for all of them. Read in the code while row 0fs was built.
+- git 2.54 starts its own maintenance after a commit, in the background, and that can take a worktree which is being added at that moment for a dead one: `git worktree add` then ends with `could not open '.git/worktrees/<name>/locked'`. It met two test fixtures on a busy machine, which now switch it off. A `claim` or a `gate` that commits and adds a worktree right after could meet it too, and passes when it runs again.
 
 What was seen before them and not built stands in `git show 9410da96:inferno-build-next.md`, under "Seen while building, not built" and "Found by a cold review".
 
