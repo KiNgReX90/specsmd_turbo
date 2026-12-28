@@ -18,12 +18,20 @@ const { saidIn, wordsIn } = require('./run-test-tokens.cjs');
 
 /** The words of what a step or a statement says. */
 const wordsOf = ({ calls, names }) => [...calls.map(({ name }) => name), ...names];
-const stepsOf = ({ hooks, steps }) => [...hooks, ...steps];
 /** What `map` holds for `key`, which `make` gives where it holds none. */
 function held(map, key, make) {
   if (!map.has(key)) map.set(key, make());
   return map.get(key);
 }
+/** Those of a list by what `keyOf` gives of each. */
+function groupBy(some, keyOf) {
+  const by = new Map();
+  for (const each of some) held(by, keyOf(each), () => []).push(each);
+  return by;
+}
+const wholes = new WeakMap();
+/** The steps of a test, those of its hooks first. */
+const stepsOf = (one) => held(wholes, one, () => [...one.hooks, ...one.steps]);
 
 /** The same for `file` in a state, which is asked for time and again. */
 const heldIn = (map, state, file, make) => held(held(map, file, () => new Map()), state, make);
@@ -217,4 +225,4 @@ function statesOver({ at, git, files, every }) {
   return { load, readAll, filesBy, isProduct, textAt, sayingAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt };
 }
 
-module.exports = { givesOf, hands, held, heldIn, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };
+module.exports = { givesOf, groupBy, hands, held, heldIn, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };

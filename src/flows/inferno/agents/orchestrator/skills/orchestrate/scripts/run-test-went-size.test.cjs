@@ -47,6 +47,15 @@ for (const [what, step, off] of [['that stays as sure', 'waits(1);', 0], ['of wh
   });
 }
 
+test('a function that calls one name in many steps is asked once whether it does so as often', () => {
+  /** A line that nobody wrote by hand, which the test names. */
+  const packed = (many, more = '') => `const lib = function () { ${Array.from({ length: many }, (_, at) => `a${at}.forEach((one) => { calls(one, ${at}${more}); });`).join(' ')} return a0; }();`;
+  const sells = (title, look) => [`test('${title}', () => {`, '  opens(shop);', '  if (lib.on) sells(lib);', `  waits(${look});`, '  ends(1);', '});'];
+  const [few, many] = [10, 40].map((count) => askedOf([packed(count), ...sells('sells', 1)], [packed(count, ', 1'), ...sells('sells two', 2)], 'settles(9);'));
+  assert.ok(few[0] > 0);
+  assert.deepEqual(many, few);
+});
+
 test('four times the tests of a file are asked four times as much', () => {
   const [few, many] = [10, 40].map((count) => askedOf(beside(count, 'sells'), beside(count, 'sells two', ', 1'), 'waits(1);'));
   assert.ok(few[0] > 0);

@@ -5,7 +5,7 @@
  * looks at one, the names in it that its test gives nothing, what it calls something on, and that it is waited for, each read with
  * what a name in it is given. What a lost step said and nothing in its place says any more is what went. Where a step that may not
  * run says that with a name of the lost one, that step came back, though in other words. What only stands in its place now is no sign.
- * A name in the hole of a template is one that the step says.
+ * A name in the hole of a template is one that the step says, but for a name that the lost step said outside one: a message is no check.
  *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
@@ -19,7 +19,7 @@ const VALUE = /^(?:['`\d]|\/.|(?:true|false|null|undefined)$)/;
 /** A sign that is no value and no name: `await`, and how a value is looked at, `. toBe`. */
 const MANNER = /^(?:await$|\. )/;
 
-const [signs, meant, places, labels, tolds, owns, fars, handed, given] = [new WeakMap(), new WeakMap(), new WeakMap(), new Map(), ...Array.from({ length: 5 }, () => new WeakMap())];
+const [signs, meant, places, labels, tolds, owns, fars, handed, given, solids] = [new WeakMap(), new WeakMap(), new WeakMap(), new Map(), ...Array.from({ length: 6 }, () => new WeakMap())];
 /** The names that the text of a step or of what stands around it makes for itself, in a loop or as what a function is given. */
 const labelsIn = (text) => held(labels, text, () => [...text.matchAll(/(?:const|let|var) ([^=]*?) (?:=|of|in) |\(([^()]*)\) (?::[^=]*)?=>|([\w$]+) =>|function (?:[\w$]+ )?\(([^()]*)\)/g)].flatMap((found) => wordsIn(found.slice(1).join(' '))));
 /** The tokens of a step, each name with one value as that. */
@@ -39,8 +39,12 @@ function besides(step, made) {
 
 /** The signs of a step, as the head of this file says. */
 const signsOf = (step) => held(signs, step, () => signsIn(step, meanOf(step)));
-/** Those that `tokens` of it say. */
-function signsIn(step, tokens) {
+/** Those that it says itself, and not in the hole of a template alone. */
+const solidOf = (step) => held(solids, step, () => (meanOf(step).some((token) => token[0] === '`') ? signsIn(step, meanOf(step), false) : signsOf(step)));
+/** What tells of another step whether it says `sign` as `step` did: a message that names what a check looked for does not look for it. */
+const saysAs = (step, sign) => (solidOf(step).has(sign) ? solidOf : signsOf);
+/** Those that `tokens` of a step say, what stands in the hole of a template by its name as well where `holes` is set. */
+function signsIn(step, tokens, holes = true) {
   const pairs = pairsOf(tokens);
   const looks = looksIn(tokens, pairs);
   const own = new Set([tokens.join(' '), ...(step.head ? [step.head] : []), ...(step.waits || [])].flatMap(labelsIn));
@@ -48,8 +52,7 @@ function signsIn(step, tokens) {
   tokens.forEach((token, at) => {
     if (VALUE.test(token) || token === 'await') {
       found.add(token);
-      // What stands in the hole of a template is said by its name as well.
-      if (token[0] === '`') wordsIn(codeOf([token])).filter((name) => !WORD.test(name) && !own.has(name)).forEach((name) => found.add(name));
+      if (holes && token[0] === '`') wordsIn(codeOf([token])).filter((name) => !WORD.test(name) && !own.has(name)).forEach((name) => found.add(name));
     }
     else if (!NAME.test(token) || WORD.test(token) || WAITS.test(token) || LOOKS.test(token)) return;
     else if (looks.has(at)) found.add(`. ${token}`);
@@ -74,10 +77,10 @@ function saidAmong(steps, waited) {
   const [by, stills] = [new Map(), new Map()];
   for (const step of steps) for (const name of saysOf(step)) held(by, name, () => new Set()).add(step);
   const near = (names) => [...new Set(names.flatMap((name) => [...(by.get(name) || [])]))];
-  const still = (like) => held(stills, like, () => {
+  const still = (like, signsBy) => held(held(stills, signsBy, () => new Map()), like, () => {
     const all = new Set([like]);
     for (const each of all) near(each.gives).forEach((other) => all.add(other));
-    return new Set([...all].flatMap((each) => [...signsOf(each), ...(each.awaited || each.handed || wordsOf(each).some((name) => waited.has(name)) ? ['await'] : [])]));
+    return new Set([...all].flatMap((each) => [...signsBy(each), ...(each.awaited || each.handed || wordsOf(each).some((name) => waited.has(name)) ? ['await'] : [])]));
   });
   return { near, still };
 }
@@ -94,8 +97,8 @@ function wentOf(step, then, now) {
   const [said, { names }, { every, fresh }] = [[...signsOf(step)], toldBy(step), placeFor(then, now)];
   const near = fresh.near(names);
   // Where all that says a name of it stood before, each of those may stand for it.
-  if (near.length === 0) return said.filter((sign) => !every.near(names).some((each) => signsOf(each).has(sign)));
-  const rests = near.map((like) => said.filter((sign) => !fresh.still(like).has(sign)));
+  if (near.length === 0) return said.filter((sign) => !every.near(names).some((each) => saysAs(step, sign)(each).has(sign)));
+  const rests = near.map((like) => said.filter((sign) => !fresh.still(like, saysAs(step, sign)).has(sign)));
   // Which of two that are as like it is meant does not show.
   const least = Math.min(...rests.map(({ length }) => length));
   return [...new Set(rests.filter(({ length }) => length === least).flat())];
@@ -174,5 +177,18 @@ const handsOf = (step, went, alone, fresh) => ({ name, file, calls }) => {
   return some.length === 0 ? undefined : calls.find(({ said, words }) => handedBy(step)
     .some((told) => tellsBy({ step, went, fresh, told }, said, { some, words, more: (sign) => signsOf(said.step).has(sign) || does.has(sign), itself: false })))?.said;
 };
+/**
+ * Those of the signs `went` of `step`, one of the steps `then`, that no running test hands to a function which says them: neither what is
+ * most like it among the steps `now` in its place, nor `more`, what tests do since. `surely` gives the steps that a function surely does.
+ */
+function unhanded(step, went, { then, now, more }, surely) {
+  const [{ names }, { every, fresh }] = [toldBy(step), placeFor(then, now)];
+  const near = (fresh.near(names).length > 0 ? fresh : every).near(names).filter(({ sure, waits }) => sure && waits.length === 0);
+  const calls = [...near, ...more].flatMap((each) => callsIn(each).map(({ name, words }) => ({ each, name, words })));
+  return went.filter((sign) => !calls.some(({ each, name, words }) => {
+    const { signs: does } = farOf(surely(name));
+    return does.has(sign) && handedBy(step).some((told) => tellsBy({ step, went: [sign], told }, { step: each }, { some: [sign], words, more: (other) => signsOf(each).has(other) || does.has(other), itself: false }));
+  }));
+}
 
-module.exports = { callsIn, handsOf, saysOne, signsOf, tellsOf, wentOf };
+module.exports = { callsIn, handsOf, saysAs, saysOne, signsOf, tellsOf, unhanded, wentOf };

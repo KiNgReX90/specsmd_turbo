@@ -80,10 +80,10 @@ test('that item stops once one step of a running test goes under the skip there,
 const [DESK, LIST, HELP] = ['web/desk.test.js', 'web/list.test.js', 'web/helpers.js'];
 const PLAIN = "test('plain', () => { plain(); });";
 const [HELD, BACK] = [["test.skip('the Dutch list', async () => { read(); });"], ["test.skip('the Dutch list', async () => {", "  const page = await opens('list');", "  await page.click('Answer');", '});']];
-/** What is said of an item that finds `start` in a file of tests, leaves `now` there and puts `back` in another, each commit `since` of `[rows, ...trailers]`, with `more` files of its own. */
-const saidOf = ({ start, now, since = [], back = BACK, more = {} }) => {
+/** What is said of an item that finds `start` in a file of tests, leaves `now` there and puts `back` in another, each commit `since` of `[rows, ...trailers]`, with `more` files of its own, which stood as `was` where they stood. */
+const saidOf = ({ start, now, since = [], back = BACK, more = {}, was = {} }) => {
   const held = (rows, under, others) => ({ [DESK]: rows, [LIST]: [PLAIN, ...under], [HELP]: HELPERS, ...others });
-  const { off, said } = offOver({ main: held(now, HELD), start: held(start, []), since: since.map(([rows, ...trailers]) => [held(rows, []), ...trailers]), now: held(now, back, more) });
+  const { off, said } = offOver({ main: held(now, HELD), start: held(start, [], was), since: since.map(([rows, ...trailers]) => [held(rows, [], was), ...trailers]), now: held(now, back, more) });
   assert.equal(off.length > 0, said.length > 0);
   return said;
 };
@@ -120,11 +120,23 @@ const renamed = (made, one = {}, two = {}, { start = {}, found = {}, ...rest } =
 });
 const ROW = { more: ["  log.unshift('opened');"] };
 const [ARROW, WAITED] = [{ head: 'const openDesk = (script = []) => {', tail: '};' }, { head: 'async function openDesk(script = []) {' }];
+/** What it makes with a field that holds a value, and with a name that may be given another. */
+const FLAG = { session: ['  const session = {', '    log,', '    open: false,', '    send: (one) => { log.push(one); },', '  };'] };
+const LET = { session: ['  let session = {', '    log,', '    send: (one) => { log.push(one); },', '  };'] };
 const LOOP = ['  for (const line of desk.log) {', '    pins(line);', '  }'];
 const SHORT = { does: ['scans.push(folder);'] };
 const TILES = LOOP.map((row) => row.replace('(line)', '(line, tile)'));
 /** A loop over what a function that the test makes itself hands back. */
 const LOCAL = (given, back) => [`  const linesOf = (${given}) => ${back};`, '  for (const line of linesOf(desk.log)) {', '    pins(line);', '  }'];
+/** The same with the harness in a file of its own. */
+const far = ({ start, now, ...item }) => {
+  const kit = (rows) => ({ 'web/kit.js': ["const { settle } = require('./helpers');", ...rows.slice(TAKES.length, rows.indexOf('}') + 1), 'module.exports = { openDesk };'] });
+  const rest = (rows) => [...TAKES, "const { openDesk } = require('./kit');", ...rows.slice(rows.indexOf('}') + 1)];
+  return { start: rest(start), now: rest(now), was: kit(start), more: kit(now), ...item };
+};
+/** The same with a row more under all tests. */
+const below = (row, item) => ({ ...item, now: [...item.now, row] });
+const OTHER = 'openDesk = () => ({ session: {}, log: [1] });';
 const file = (rows, item) => ({ ...item, now: [...item.now.slice(0, 2), ...rows, ...item.now.slice(2)] });
 
 for (const [what, item] of [
@@ -145,6 +157,15 @@ for (const [what, item] of [
   ['is handed on with a step that does more', renamed(ROW, { does: ['scans.push([folder, options]);', "desk.log.push('scan');"] })],
   ['is handed on with one step more, and the test put back hands on what it did', renamed(ROW, { ...SHORT, spread: ['...desk.session,', 'on: till,'] }, {}, { found: SHORT, back: scans('the Dutch list', { ...SHORT, call: 'test.skip' }).filter((row) => !/runCase|assert/.test(row)) })],
   ['says a row more, and a name of a step that is gone stands in one that stays', renamed(ROW, { last: TILES }, {}, { found: { last: [...TILES, '  settles(tile);'] }, back: ["test.skip('the Dutch list', async () => {", '  shows(tile);', '});'] })],
+  ['steps over a field as it did', renamed({ more: ['  session.send = stub;', "  log.unshift('opened');"] }, {}, {}, { start: { more: ['  session.send = stub;'] } })],
+  ['stands above one that is another further down', below('closeDesk = () => settle([]);', renamed(ROW))],
+  ['is another further down as it was', ((item) => ({ ...below(OTHER, item), start: [...item.start, OTHER] }))(renamed({}))],
+  ['sets one field more', renamed({ more: ["  session.open = () => log.push('open');"] })],
+  ['sets a field that holds a value', renamed({ ...FLAG, more: ['  session.open = true;'] }, {}, {}, { start: FLAG })],
+  ['counts for each of its fields', renamed({ more: ['  const seen = {};', '  for (const key of Object.keys(session)) seen[key] = 0;'] })],
+  ['can be set back by one who calls that', renamed({ more: ['  const again = () => { session.send = settle; };'], back: ['  return { session, log, again };'] })],
+  ['stands in another file and puts one field more over it', far(renamed({ more: ["  Object.assign(session, { open: () => log.push('open') });"] }))],
+  ['stands in another file and gives a name more than it held', far(renamed({ ...LET, more: ['  session = { ...session, open: settle };'] }, {}, {}, { start: LET }))],
 ]) test(`a renamed test runs as it did where its harness ${what}`, () => assert.deepEqual(saidOf(item), []));
 
 const SCAN = /"scans \. push \( \[ folder , options \] \)" (?:came back at|runs no more)/;
@@ -163,6 +184,37 @@ for (const [what, item, told = SCAN] of [
   ['is another', file(['function stubDesk() {', '  return { session: {}, log: [1] };', '}'], renamed(ROW, { open: 'stubDesk()' }))],
   ['is one of two', renamed(ROW, { open: 'till ? openDesk() : stub()' }), /"openDesk \( \)" came back at/],
   ['is handed to another', renamed(ROW, { open: 'stub(openDesk())' })],
+  ['steps over a field', renamed({ more: ['  session.send = () => {};'] })],
+  ['steps over a field with a named one', renamed({ more: ['  session.send = stub;'] })],
+  ['steps over a field in brackets', renamed({ more: ["  session['send'] = stub;"] })],
+  ['steps over a field of a field', renamed({ more: ['  session.log.push = stub;'] })],
+  ['steps over a field where a value is so', renamed({ more: ['  if (!script.length) session.send = stub;'] })],
+  ['steps over a field with what a call gives', renamed({ more: ['  session.send = settle(log);'] })],
+  ['steps over a field and keeps what stood there for nobody', renamed({ more: ['  const { send } = session;', '  session.send = stub;'] })],
+  ['puts another over it', renamed({ more: ['  Object.assign(session, stub);'] })],
+  ['puts a field over it', renamed({ more: ['  Object.assign(session, { send: () => {} });'] })],
+  ['gives a field another value', renamed({ more: ["  Object.defineProperty(session, 'send', { value: stub });"] })],
+  ['gives fields other values', renamed({ more: ['  Object.defineProperties(session, { send: { value: stub } });'] })],
+  ['steps over a field where something fails', renamed({ more: ['  try {', '    settle(log);', '  } catch (error) {', '    session.send = stub;', '  }'] })],
+  ['steps over a field twice, where it did once', renamed({ more: ['  session.send = stub;', '  settle(log);', '  session.send = stub;'] }, {}, {}, { start: { more: ['  session.send = stub;'] } })],
+  ['takes a field away', renamed({ more: ['  delete session.send;'] })],
+  ['takes a field in brackets away', renamed({ more: ["  delete session['send'];"] })],
+  ['steps over each field', renamed({ more: ['  for (const key of Object.keys(session)) session[key] = stub;'] })],
+  ['steps over each field in a block', renamed({ more: ['  for (const key in session) {', '    session[key] = stub;', '  }'] })],
+  ['steps over each field in a list', renamed({ more: ['  Object.keys(session).forEach((key) => {', '    session[key] = stub;', '  });'] })],
+  ['steps over the fields it lists', renamed({ more: ["  for (const key of ['send', 'close']) session[key] = stub;"] })],
+  ['is given another by its name', renamed({ ...LET, more: ['  session = stub;'] }, {}, {}, { start: LET })],
+  ['is given the same by its name with another field', renamed({ ...LET, more: ['  session = { ...session, send: stub };'] }, {}, {}, { start: LET })],
+  ['hands two back by one name, one in quotes', renamed({ back: ["  return { session, log, 'session': stub };"] })],
+  ['hands two back by one name, one that is worked out', renamed({ back: ['  return { session, log, get session() { return stub; } };'] })],
+  ['holds two by one name, one in quotes', renamed({ session: ['  const session = {', '    log,', '    send: (one) => { log.push(one); },', '    close: () => settle(log),', "    'send': stub,", '  };'] })],
+  ['holds two by one name, one that waits', renamed({ session: ['  const session = {', '    log,', '    send: (one) => { log.push(one); },', '    close: () => settle(log),', '    async send() {},', '  };'] })],
+  ['stands in another file and steps over a field', far(renamed({ more: ['  session.send = stub;'] }))],
+  ['stands in another file and holds two by one name', far(renamed({ session: ['  const session = {', '    log,', '    send: (one) => { log.push(one); },', '    close: () => settle(log),', "    'send': stub,", '  };'] }))],
+  ['is handed on with a step by the name of one, in quotes', renamed(ROW, { beside: ["'scan': stub,"] }), /"const steps = .* came back at/],
+  ['is another further down', below(OTHER, renamed(ROW))],
+  ['is another further down and says no more', below(OTHER, renamed({})), /"openDesk" runs no more/],
+  ['is a named one further down and says no more', below('openDesk = stub;', renamed({})), /"openDesk" runs no more/],
   ['is emptied where a loop asks', renamed({ more: ['  log.length = 0;'] }, { last: LOOP }, {}, { found: { last: LOOP } }), /"pins \( line \)"/],
   ['is cut where a loop asks', renamed({ more: ['  log.splice(0);'] }, { last: LOOP }, {}, { found: { last: LOOP } }), /"pins \( line \)"/],
   ['says a row more, and a loop asks a function of the test that gives nothing now', renamed(ROW, { last: LOCAL('log, on', '[]') }, {}, { found: { last: LOCAL('log', 'log') } }), /"pins \( line \)"/],

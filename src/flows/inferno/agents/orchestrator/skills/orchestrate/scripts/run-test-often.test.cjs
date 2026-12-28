@@ -147,9 +147,12 @@ for (const [what, row, names] of [
   ['what stands beside that', 'const steps = { ...desk.session, on: till, scan: () => scans.push(1) };', ['till']],
   ['what is spread into another object', 'later({ ...desk }, () => scans.push(1));', ['desk']],
   ['what is spread into a list', 'later(...desk, () => scans.push(1));', ['desk']],
+  ['nothing of a condition that no call stands behind', 'const on = desk.lists(1) && 1;', []],
 ]) test(`whether a function is run asks for ${what}`, () => assert.deepEqual([...askedBy(stepsOf([row])[0])].filter((name) => /desk|till/.test(name)), names));
 
-const FUNCS = [["{ send : ( one ) => 1 }", "{ send : ( one ) => 1 , open : 2 }", true], ["{ send : ( one ) => 1 }", "{ send : ( one ) => 2 , open : 2 }", false], ['desk ( { on : 1 } )', 'desk ( { on : 1 , off : 2 } )', false], ['{ on : 1 }', '{ on : 1 , ... desk }'.replace('...', '. . .'), false]];
+const FUNCS = [["{ send : ( one ) => 1 }", "{ send : ( one ) => 1 , open : 2 }", true], ["{ send : ( one ) => 1 }", "{ send : ( one ) => 2 , open : 2 }", false], ['desk ( { on : 1 } )', 'desk ( { on : 1 , off : 2 } )', false],
+  ...[["'on' : 2"], ['get on ( ) { }'], ['async on ( ) { }'], ["[ 'on' ] : 2"], ['[ key ] : 2'], ['get : 2', true], ["'off' : 2", true], ["[ 'off' ] : 2", true], ['get off ( ) { }', true]].map(([more, all = false]) => ['{ on : 1 }', `{ on : 1 , ${more} }`, all]),
+  ['{ get : 1 }', '{ get : 1 , set : 2 }', true], ['{ on : 1 }', '{ on : 1 , ... desk }'.replace('...', '. . .'), false]];
 for (const [was, now, all] of FUNCS) test(`${now} says ${all ? 'all' : 'not all'} that ${was} does`, () => assert.equal(saysAll({ key: was, full: was }, { key: now, full: now }), all));
 
 const [ROWS, OVER] = ["const ROWS = [ [ 'a tile' , ( hand ) => [ hand . tile ] ] ]", 'for ( const [ name , tagsOf ] of ROWS ) {'];
