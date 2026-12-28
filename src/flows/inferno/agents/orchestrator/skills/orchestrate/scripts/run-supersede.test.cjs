@@ -6,6 +6,9 @@ const { spawn } = require('node:child_process');
 
 const { BRANCH, cacheOf, commit, config, fixture, git, passed, run, touch, whole, write } = require('./run-lanes-fixture.cjs');
 const jobs = require('./run-jobs.cjs');
+const lib = require('./run-lib.cjs');
+const { ownerOf } = require('./run-mutate-journal.cjs');
+const { supersede } = require('./run-supersede.cjs');
 const slot = require('./run-slot.cjs');
 const { writeFile } = require('./test-write.cjs');
 
@@ -128,6 +131,50 @@ test("a supersede stops no other tree's runner that has the pid of this tree's e
   assert.equal(result.code, 0, result.out + result.err);
   assert.match(result.out, new RegExp(`superseded smoke lane pid ${lane.pid}: stopped, proven by its stop check`));
 });
+
+test('a supersede stops a lane that the version before started, whose job file holds no start time', { skip: !LINUX }, (t) => {
+  const { f, lane: { start, ...older } } = walking(t);
+  writeFile(path.join(cacheOf(f), 'lane-smoke-job.json'), JSON.stringify(older));
+  touch(f);
+  const result = run(f, 'gate', '--detach', '--supersede');
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.ok(gone(older.pid), 'the old lane is dead');
+});
+
+// No test can have the kernel give a number out again, so from one call of the supersede on /proc names another start time for it here.
+const TAKEN = [
+  ['between the read that found it running and the first signal', '', lib, 'gitLines', ([, args]) => args[0] === 'diff'],
+  ['while the supersede waits for it to end', "process.on('SIGTERM', () => {});", jobs, 'sleepSync', () => true],
+];
+for (const [when, deaf, module, call, from] of TAKEN) {
+  test(`a supersede signals no process that got the pid of a lane ${when}`, { skip: !LINUX }, (t) => {
+    const f = fixture(t, withStop(0));
+    write(f.tree, 'stop.cjs', STOP);
+    touch(f);
+    slotCache(t, f);
+    const up = path.join(path.dirname(f.tree), 'up');
+    const other = spawn(process.execPath, ['-e', `${deaf}require(${JSON.stringify(path.join(__dirname, 'test-write.cjs'))}).writeFile(${JSON.stringify(up)}, ''); setInterval(() => {}, 1000)`, 'run.cjs'],
+      { detached: true, stdio: 'ignore' });
+    t.after(() => other.kill('SIGKILL'));
+    until(() => fs.existsSync(up), 'the other process is up', 60);
+    const { pid, start } = ownerOf(other.pid);
+    fs.mkdirSync(cacheOf(f), { recursive: true });
+    writeFile(path.join(cacheOf(f), 'lane-smoke-job.json'), JSON.stringify({ pid, start, lane: 'smoke', head: git(f.tree, 'rev-parse', 'HEAD'), started: new Date().toISOString() }));
+    touch(f);
+    let taken = false;
+    const [read, called] = [fs.readFileSync, module[call]];
+    t.mock.method(fs, 'readFileSync', (file, ...rest) => (taken && file === `/proc/${pid}/stat` ? read(file, ...rest).replace(` ${start} `, ' 1 ') : read(file, ...rest)));
+    t.mock.method(module, call, (...args) => {
+      taken = taken || from(args);
+      return called(...args);
+    });
+    // The stop check reads its lane from this process's environment.
+    t.after(() => Object.keys(process.env).filter((key) => key.startsWith('INFERNO_')).forEach((key) => delete process.env[key]));
+    assert.deepEqual(supersede(f.tree, lib.readConfig(f.tree)), [`superseded smoke lane pid ${pid}: stopped, proven by its stop check`]);
+    assert.ok(taken);
+    assert.equal(gone(pid), false, 'the other process works on');
+  });
+}
 
 test("a fix outside every running lane's scope is refused and the lane walks on", { skip: !LINUX }, (t) => {
   const { f, lane } = walking(t);

@@ -139,6 +139,23 @@ test("a live gate job is ownership too, and a finished one is not", { skip: !LIN
   });
 });
 
+test("a gate job that ended owns no tree, whatever runner has its pid by now", { skip: !LINUX }, (t) => {
+  const fixture = tree();
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "run.cjs"], { stdio: "ignore" });
+  t.after(() => other.kill("SIGKILL"));
+  withCache(fixture, () => {
+    const folder = path.join(fixture.cache, "specsmd-inferno", "app", "inferno-intent/x-20260910T000000Z");
+    const result = path.join(folder, "gate-job.result.json");
+    fs.mkdirSync(folder, { recursive: true });
+    writeFile(result, '{"ok":true}\n');
+    const start = String(owner.processStart(other.pid));
+    for (const [left, kind] of [[{ start }, "gate"], [{ start: "1" }, undefined], [{ result }, undefined]]) {
+      writeFile(path.join(folder, "gate-job.json"), JSON.stringify({ pid: other.pid, ...left, started: "2026-09-10T12:47:11Z" }));
+      assert.equal((owner.ownership(fixture.root) || {}).kind, kind, JSON.stringify(left));
+    }
+  });
+});
+
 // --- what a tree without an owner shows ------------------------------------
 
 /** The fixture's tree with `files` committed, its tip commit three hours old, and an editor that stamps a file's age. */

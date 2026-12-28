@@ -20,6 +20,7 @@ const { execFileSync } = require('child_process');
 const lib = require('./run-lib.cjs');
 const jobs = require('./run-jobs.cjs');
 const slot = require('./run-slot.cjs');
+const { ownerOf } = require('./run-mutate-journal.cjs');
 const { configuredLanes } = require('./run-lane-config.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
 const { gateSupersedeCall, gateWaitCall } = require('./run-call.cjs');
@@ -86,11 +87,13 @@ function targets(tree, config, live) {
   };
 }
 
+/** The tree's jobs that run now, each with the start time of the process that leads it, also where its job file holds none. */
+const liveJobs = (tree) => jobs.everyJob(tree).filter((job) => jobs.alive(job)).map((job) => ({ ...job, start: job.start || ownerOf(job.pid).start }));
+
 /**
- * Signal a recorded process group: on the pass that writes the pending file, a group whose
- * leader a job file of this tree names as a live runner. Linux keeps that number allocated while
- * any member of the group lives, so the signal reaches no stranger. A rerun may find the number
- * free and reused, so it signals only what a job file still names (see `strangers`).
+ * Signal a recorded process group: one whose leader a job file of this tree names as a live runner,
+ * and whose number is that leader's still (see `stopGroups`). A rerun signals only what a job file
+ * still names (see `strangers`).
  */
 function signal(group, name) {
   try {
@@ -112,24 +115,24 @@ function hasMember(group) {
 
 const recorded = (groups) => groups.filter((group) => Number.isSafeInteger(group) && group > 1 && group !== process.pid);
 
-/** The recorded groups that still have a member, polled until none has or the grace period ends. */
-function membersAfter(groups, ms) {
+/** The recorded groups that `stands` still holds for, polled until none is left or the grace period ends. */
+function membersAfter(groups, stands, ms) {
   const deadline = Date.now() + ms;
-  let left = groups.filter(hasMember);
+  let left = groups.filter(stands);
   while (left.length > 0 && Date.now() < deadline) {
     jobs.sleepSync(POLL_MS);
-    left = left.filter(hasMember);
+    left = left.filter(stands);
   }
   return left;
 }
 
 /**
  * The recorded groups a rerun finds with members that no job file of this tree names as a live
- * runner. Once a first pass emptied a group its number is free, so a member there may be a
+ * runner, `live`. Once a first pass emptied a group its number is free, so a member there may be a
  * process the flow never started: a rerun refuses rather than signal it.
  */
-function strangers(tree, groups) {
-  const named = jobs.everyJob(tree).filter((job) => jobs.alive(job)).map((job) => job.pid);
+function strangers(live, groups) {
+  const named = live.map((job) => job.pid);
   return groups.filter((group) => hasMember(group) && !named.includes(group));
 }
 
@@ -147,14 +150,17 @@ function members(group) {
 /**
  * SIGTERM every recorded group, then SIGKILL each group with a member left after the grace
  * period, which reaches a child that ignores SIGTERM after its runner died. Returns the groups
- * that still have a member after both.
+ * that still have a member after both. The number of a group is its own while a member lives, and free
+ * once none does: so a group stands as long as it has a member and no process that started at another
+ * time than its leader in `live` has the number, and each look, before a signal too, asks both.
  */
-function stopGroups(groups) {
-  const own = recorded(groups);
-  for (const group of own.filter(hasMember)) signal(group, 'SIGTERM');
-  const stubborn = membersAfter(own, GRACE_MS);
+function stopGroups(groups, live) {
+  const starts = new Map(live.map((job) => [job.pid, job.start]));
+  const stands = (group) => hasMember(group) && [null, starts.get(group)].includes(ownerOf(group).start);
+  for (const group of groups) if (stands(group)) signal(group, 'SIGTERM');
+  const stubborn = membersAfter(groups, stands, GRACE_MS);
   for (const group of stubborn) signal(group, 'SIGKILL');
-  return membersAfter(stubborn, GRACE_MS);
+  return membersAfter(stubborn, stands, GRACE_MS);
 }
 
 /** Run one lane's stop in the tree it walks; returns null when it proved the walk gone, else its failing lines. */
@@ -179,13 +185,14 @@ function supersede(tree, config, selected, { lanesOnly = false } = {}) {
   const file = pendingPath(tree);
   let record = jobs.readJson(file);
   const fresh = !record;
+  const live = liveJobs(tree);
   if (fresh) {
-    record = { ...targets(tree, config, jobs.everyJob(tree).filter((job) => jobs.alive(job))), started: new Date().toISOString() };
+    record = { ...targets(tree, config, live), started: new Date().toISOString() };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${JSON.stringify(record)}\n`, 'utf8');
   }
   const groups = recorded(record.groups || []);
-  const unknown = fresh ? [] : strangers(tree, groups);
+  const unknown = fresh ? [] : strangers(live, groups);
   if (unknown.length > 0) {
     throw new RunError(unknown.map((group) => {
       const pids = members(group);
@@ -194,7 +201,7 @@ function supersede(tree, config, selected, { lanesOnly = false } = {}) {
         `Stop them, then run: ${gateSupersedeCall(tree)}`;
     }).join('\n'), 'SUPERSEDE_UNPROVEN');
   }
-  const left = stopGroups(groups);
+  const left = stopGroups(groups, live);
   const configured = configuredLanes(config);
   const failed = [];
   for (const entry of record.lanes || []) {
