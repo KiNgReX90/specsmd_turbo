@@ -21,11 +21,13 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { commitHolding, foldReader } = require('./run-fold.cjs');
+const { commitHolding, foldReader, heldAt } = require('./run-fold.cjs');
 const { exactPath, grantCalls } = require('./run-grant.cjs');
 const { besideAt, claimsOf, ownershipOverlaps } = require('./run-peers.cjs');
 const { joinCall } = require('./run-peer-refusals.cjs');
+const { commitsSince } = require('./run-review-commits.cjs');
 const { integratedBefore } = require('./run-sibling.cjs');
+const { namePaths } = require('./run-tree-read.cjs');
 const { acceptDispatchCall, chainDispatchCall, shellPath, verifyItemCall } = require('./run-call.cjs');
 
 const ID = '<dispatch_id>';
@@ -119,10 +121,14 @@ const bitCall = (file, entry, mode) => (Boolean(mode & 0o111) === entry.executab
 
 /**
  * How to put each of `files` back to what the snapshot `held` has there: from a commit on HEAD's own line that holds the
- * bytes, or by their hash, and its executable bit where that leaves another.
+ * bytes, or by their hash, and its executable bit where that leaves another. A path that folds of `base` alone changed on
+ * that line since goes back to what HEAD holds, so what the base brought in stands: `folded` (`foldReader`) tells, of the tree `now`.
  */
-function putBack(tree, held, files) {
+function putBack(tree, held, files, now = null, folded = null) {
   return files.map((file) => {
+    if (folded && folded(held, now, file, true)) {
+      return lib.git(tree, ['ls-tree', 'HEAD', '--', file]) ? `git checkout ${lib.git(tree, ['rev-parse', 'HEAD'])} -- ${shellPath(file)}` : `delete ${shellPath(file)}`;
+    }
     const entry = dispatch.entryIn(dispatch.listed(tree, held), file);
     if (!entry) return `delete ${shellPath(file)}`;
     if (entry.kind !== 'file') return `put the ${entry.kind === 'symlink' ? 'link' : 'submodule'} ${file} back as it was`;
@@ -136,54 +142,113 @@ function putBack(tree, held, files) {
   }).join(' and ');
 }
 
-/** What changed in the tree `now` since `last`, the newest snapshot of its dispatches, but for the ledger and what a fold of `base` made: what dispatch-log refuses. */
-function undispatched(tree, last, now, base) {
-  const folded = foldReader(tree, base);
+/** What changed in the tree `now` since `last`, the newest snapshot of its dispatches, but for the ledger and what a fold made, as `folded` tells: what dispatch-log refuses. */
+function undispatched(last, now, folded) {
   return dispatch.snapshotDelta(last, now).filter((file) => !lib.inLedger(file) && !folded(last, now, file));
 }
 
 /** The snapshot a late edit of the item `own` describes goes back to: the one dispatch-log holds the tree to, or the item's accept once it holds the tree to none. */
 const lastBefore = (tree, own) => dispatch.lastSnapshot(tree, dispatch.currentRecords(tree)) || dispatch.listed(tree, own.record.acceptedSnapshot);
 
-/** The line of what dispatch-log refuses beside `files`, or nothing: each path is another item's late edit or nobody's, and dispatch-log says whose. */
-function besideLine(tree, files, now, base) {
+/**
+ * The paths among `files` that came in since the snapshot `last` with a commit that names an item of the ledger in its
+ * `Item:` trailer, and `text`, those commits and the carry of the items' intents. A dispatch another machine ran may hold
+ * that work. A commit that holds a path as `last` does brought nothing in: it landed what a dispatch here made. An id that
+ * two intents hold is read as one of `intent`.
+ */
+function cameIn(tree, intent, files, last) {
+  if (files.length === 0) return { files, text: '' };
+  const { intents } = lib.readLedger(tree);
+  const holds = (entry, id) => entry.items.some((item) => item.id === id);
+  const intentOf = (id) => (intents.filter((entry) => holds(entry, id)).sort((one, other) => Number(other.id === intent) - Number(one.id === intent))[0] || {}).id;
+  const landed = commitsSince(tree, last.head_sha).reverse()
+    .map(({ commit, sha, items, files: changed }) => ({ commit, sha, items: items.filter(intentOf), changed: changed.filter((file) => files.includes(file)) }))
+    .filter(({ items }) => items.length > 0)
+    .map((entry) => ({ ...entry, changed: entry.changed.filter((file) => !heldAt(tree, entry.commit, file, dispatch.identity(last, file))) }))
+    .filter(({ changed }) => changed.length > 0);
+  const brought = [...new Set(landed.flatMap(({ changed }) => changed))].sort();
+  const theirs = [...new Set(landed.flatMap(({ items }) => items.map(intentOf)))];
+  return {
+    files: brought,
+    text: brought.length === 0 ? '' : `${namePaths(brought)} came in with ${namePaths(landed.map(({ sha, items }) => `commit ${sha} of ${items.join(' and ')}`))}. ` +
+      theirs.map((id) => dispatch.carryOver(tree, id)).join('; '),
+  };
+}
+
+/**
+ * What the calls of a refusal over `files`, changed accepted paths of `own`'s record, meet in the tree `now`, while no
+ * dispatch is open. `along` are the paths no other item owns or claims in `editable`, what a dispatch of the item logged now
+ * owns, that changed since its accept: one dispatch carries them with `files`, where a second would cost a second walk.
+ * `lines` name the rest dispatch-log refuses. What came in with an item goes by the carry first, and dispatch-log says
+ * what to do when there is none: put back here, it would no longer be refused, and that dispatch-log shuts the carry out.
+ * Any other path is another item's late edit or nobody's, set aside until the calls are through.
+ */
+function besides(tree, own, files, editable, now, base) {
   const records = dispatch.currentRecords(tree);
   const last = dispatch.lastSnapshot(tree, records);
-  if (!last || records.some((record) => record.phase !== 'accepted')) return '';
-  const beside = undispatched(tree, last, now, base).filter((file) => !files.includes(file));
-  return beside.length === 0 ? '' : `dispatch-log refuses ${beside.join(', ')} as well, changed since the last dispatch of this tree (seq ${last.seq}): ` +
-    `set ${them(beside)} aside until these calls are through: ${putBack(tree, last, beside)}`;
+  if (!last || records.some((record) => record.phase !== 'accepted')) return { along: [], lines: [] };
+  const folded = foldReader(tree, base);
+  const since = undispatched(last, now, folded);
+  const carried = cameIn(tree, own.record.assignment.intent, since, last);
+  const accepted = dispatch.listed(tree, own.record.acceptedSnapshot);
+  const others = records.filter((record) => !own.ids.has(record.dispatchId))
+    .flatMap((record) => [...record.assignment.ownership.editable, ...dispatch.effective(tree, record).claimed]);
+  const along = undispatched(accepted, now, folded)
+    .filter((file) => !own.claimed.includes(file) && !carried.files.includes(file) && lib.ownedBy(file, editable, tree) && !lib.ownedBy(file, others, tree));
+  const refused = since.filter((file) => !files.includes(file) && !along.includes(file));
+  const [theirs, aside] = [refused.filter((file) => carried.files.includes(file)), refused.filter((file) => !carried.files.includes(file))];
+  const none = [...(carried.files.some((file) => files.includes(file)) ? ['the calls here hold'] : []),
+    ...(theirs.length > 0 ? [`dispatch-log refuses ${theirs.join(', ')} and says how to set ${them(theirs)} aside`] : [])].join(', and ');
+  return {
+    along,
+    lines: [
+      ...(carried.text ? [`${carried.text}; that goes before any dispatch-log here, which refuses the carry once it is recorded, and verify-item again after it. ` +
+        `When none did, ${none}`] : []),
+      ...(aside.length > 0 ? [`dispatch-log refuses ${aside.join(', ')} as well, changed since the last dispatch of this tree (seq ${last.seq}): ` +
+        `keep a copy and set ${them(aside)} aside until these calls are through: ${putBack(tree, last, aside, now, folded)}`] : []),
+    ],
+  };
 }
+
+/** What the refusal says of the paths `along` of `besides`. */
+const alongWords = (own, along) => `${along.join(', ')}, which ${dispatch.itemsOf(own.record).join(', ')} owns and no accept of it lists, changed too and ` +
+  `${along.length > 1 ? 'go' : 'goes'} along`;
 
 /**
  * The refusal of accepted bytes that changed at `files` since the accept of `own`'s record, with no
  * dispatch, fold or sibling to explain them. A dispatch-log run now would take a correction already
  * made into its baseline, where no record can claim it, so the way back puts the bytes back first, to what
  * the last dispatch of the tree left, which is what dispatch-log holds the tree to. A change that dispatch
- * left there itself is not put back, or dispatch-log refuses that: a dispatch no builder takes carries it.
- * `now` is the tree as verify-item reads it, `base` the branch whose fold is the base's, and `more` says what
- * else changed since, on a line of its own.
+ * left there itself is not put back, nor is one a fold alone made since, or dispatch-log refuses that: a dispatch no
+ * builder takes carries it. A put-back over a commit may take out what a fold brought in as well, so a copy is kept.
+ * `now` is the tree as verify-item reads it, `base` the branch whose fold is the base's, `along` and `lines` what
+ * `besides` told of `files`, and `more` says what else changed since, on a line of its own.
  */
-function changedSinceAccept(tree, own, files, now, base, more = '') {
+function changedSinceAccept(tree, own, changed, now, base, { along, lines }, more = '') {
   const mine = dispatch.itemsOf(own.record);
   const last = lastBefore(tree, own);
-  const late = files.filter((file) => !dispatch.same(last, now, file));
+  const folded = foldReader(tree, base);
+  const files = [...changed, ...along];
+  const late = files.filter((file) => !dispatch.same(last, now, file) && !folded(last, now, file));
   const left = files.filter((file) => !late.includes(file));
+  const brought = left.filter((file) => !dispatch.same(last, now, file));
   const log = chainDispatchCall(tree, own.record.assignment.intent, mine, false);
   const ends = `${acceptDispatchCall(tree, ID, JSON.stringify(files))}; then ${verifyItemCall(tree, mine)}${more && `\n${more}`}`;
-  const beside = besideLine(tree, files, now, base);
-  const leftSo = (some) => `The last dispatch of this tree (seq ${last.seq}) left ${some} so, and`;
+  const leftSo = (some) => `The last dispatch of this tree (seq ${last.seq}) left ${some} so` +
+    `${brought.length > 0 ? ` but for what a fold brought into ${brought.join(', ')} since` : ''}, and`;
   const way = late.length > 0
-    ? `${left.length > 0 ? `${leftSo(left.join(', '))} that stays. ` : ''}A correction already made is set aside first: ${putBack(tree, last, late)}, then run ${log}; ` +
-      `then make the correction again and, with the dispatch_id it prints, ${ends}`
+    ? `${left.length > 0 ? `${leftSo(left.join(', '))} that stays. ` : ''}Keep a copy of ${late.join(', ')}. A correction already made is set aside first: ` +
+      `${putBack(tree, last, late, now, folded)}, then run ${log}; then put the copy back and, with the dispatch_id it prints, ${ends}`
     : `${leftSo(them(left))} nothing is put back. When the change is right, a dispatch no builder takes carries ${them(files)}: run ${log}; ` +
       `then, with the dispatch_id it prints, ${ends}`;
-  return dispatch.refuse(`accepted dispatch bytes changed at ${files.join(', ')}: run dispatch-log before a correction resumes the builder, ` +
-    `then accept-dispatch its result\n${beside && `${beside}\n`}${way}`);
+  return dispatch.refuse([`accepted dispatch bytes changed at ${changed.join(', ')}: run dispatch-log before a correction resumes the builder, ` +
+    'then accept-dispatch its result', ...lines, `${along.length > 0 ? `${alongWords(own, along)}. ` : ''}${way}`].join('\n'));
 }
 
 module.exports = {
-  besideLine,
+  alongWords,
+  besides,
+  cameIn,
   changedSinceAccept, outsideLines, putBack,
   lastBefore,
   undispatched,

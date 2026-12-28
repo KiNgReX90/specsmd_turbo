@@ -11,7 +11,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { fixture, printedCalls } = require('./run-attribution-fixture.cjs');
+const { fixture, printedCalls, spec } = require('./run-attribution-fixture.cjs');
+const { builtItem, carriedOut, first, landItem, second } = require('./run-carry-fixture.cjs');
 const { INTENT_TREE, git, repo, reviewed, run, worktree, write } = require('./review-fixture.cjs');
 
 const log = (f, item) => f.call('dispatch-log', 'alpha', '--item', item, '--tier', 'strong', '--agent', 'builder', '--tree', f.root);
@@ -52,7 +53,7 @@ test('a line no item owns comes in by a fold of the base as the refusal says, an
   for (const [file, landed] of [['other.cjs', false], ['other.cjs', true], ['notes.md', false], ['notes.md', true]]) {
     const f = withLine(t, file, landed);
     const out = refused(f, 'b');
-    const said = `No item owns ${file}, so no dispatch has to make that change: ${landed ? 'commit the put-back, ' : ''}log this dispatch, ` +
+    const said = `No item of an open intent owns ${file}, so no dispatch has to make that change: ${landed ? 'commit the put-back, ' : ''}log this dispatch, ` +
       'then commit that change on main and fold main in, or write it here after the last verify-item of alpha';
     assert.ok(out.includes(said), out);
     assert.deepEqual(printedCalls(out), []);
@@ -102,10 +103,10 @@ test('the sentence names only the paths no item owns, by a spec, a dispatch on r
   f.write('granted.cjs', 'granted\n');
   f.accepted(dispatch, ['granted.cjs']);
   for (const file of ['a.cjs', 'b.cjs', 'granted.cjs', 'lib/new.cjs']) f.write(file, 'by hand\n');
-  assert.doesNotMatch(refused(f, 'b'), /No item owns/);
+  assert.doesNotMatch(refused(f, 'b'), /No item of an open intent owns/);
   f.write('other.cjs', 'by hand\n');
   f.write('notes.md', 'by hand\n');
-  assert.match(refused(f, 'b'), /No item owns notes\.md, other\.cjs, so no dispatch/);
+  assert.match(refused(f, 'b'), /No item of an open intent owns notes\.md, other\.cjs, so no dispatch/);
 });
 
 test('on the base itself there is no fold to bring the line in, so only the other way is named', (t) => {
@@ -113,5 +114,77 @@ test('on the base itself there is no fold to bring the line in, so only the othe
   f.git('checkout', '-q', 'main');
   built(f, 'a', { 'a.cjs': 'a\n' });
   f.write('other.cjs', 'by hand\n');
-  assert.match(refused(f, 'b'), /No item owns other\.cjs, so no dispatch has to make that change: write it here after the last verify-item of alpha/);
+  assert.match(refused(f, 'b'), /No item of an open intent owns other\.cjs, so no dispatch has to make that change: write it here after the last verify-item of alpha/);
+});
+
+test('a path of an item of another intent is not nobody\'s while that intent is open, and one of a completed intent is', (t) => {
+  for (const [status, said] of [['in_progress', false], ['pending', false], ['completed', true]]) {
+    const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+    f.write('.specs-inferno/state.yaml', `${fs.readFileSync(path.join(f.root, '.specs-inferno/state.yaml'), 'utf8')}  - id: beta\n` +
+      `    status: ${status}\n    work_items:\n      - id: z\n        status: pending\n`);
+    f.write('.specs-inferno/intents/beta/work-items/z.md', spec('z', ['z.cjs']).replace('intent: alpha', 'intent: beta'));
+    f.git('add', '-A');
+    f.git('commit', '-qm', 'two intents');
+    built(f, 'a', { 'a.cjs': 'a\n' });
+    f.write('z.cjs', 'by hand\n');
+    assert.equal(/No item of an open intent owns z\.cjs/.test(refused(f, 'b')), said, status);
+  }
+});
+
+test('a path that came in with an item another machine landed is not called nobody\'s beside its carry', (t) => {
+  const one = first(t, { a: ['a.cjs'], b: ['b.cjs'], c: ['c.cjs'] });
+  builtItem(one, 'a', { 'a.cjs': 'a\n' });
+  const { file, digest } = carriedOut(one);
+  const two = second(t, one);
+  assert.equal(two.take(file, digest).code, 0);
+  const id = two.start('--item', 'c');
+  assert.equal(two.call('grant', id, '--path', 'granted.cjs', '--reason', 'the item needs it', '--tree', two.root).code, 0);
+  two.write('c.cjs', 'c\n');
+  two.write('granted.cjs', 'granted\n');
+  two.accepted(id, ['c.cjs', 'granted.cjs']);
+  landItem(two, 'c', 'c.cjs', 'granted.cjs');
+  one.git('pull', '-q', '--ff-only', two.root, 'intent');
+  const alone = refused(one, 'b');
+  assert.match(alone, /c\.cjs, granted\.cjs came in with commit [0-9a-f]+ of c\. When another machine dispatched it/);
+  assert.doesNotMatch(alone, /No item of an open intent owns/);
+  one.write('notes.md', 'by hand\n');
+  assert.match(refused(one, 'b'), /No item of an open intent owns notes\.md, so/);
+});
+
+/** `other.cjs`, which no item owns, with the base's change of its last line folded in, and a line by hand, committed when `landed`. */
+function overFold(t, landed) {
+  const lines = (one, nine) => `${one}\n2\n3\n4\n5\n6\n7\n8\n${nine}\n`;
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  f.moveBase('other.cjs', lines('one', 'nine'));
+  f.git('merge', '-q', '--no-edit', 'main');
+  built(f, 'a', { 'a.cjs': 'a\n' });
+  f.moveBase('other.cjs', lines('one', 'by the base'));
+  f.git('merge', '-q', '--no-edit', 'main');
+  f.write('other.cjs', lines('by hand', 'by the base'));
+  if (landed) f.land('other.cjs');
+  return { f, lines };
+}
+
+test('a line written over a fold goes back to what the fold left, and comes in by the base with the base\'s own line standing', (t) => {
+  const { f, lines } = overFold(t, false);
+  const out = refused(f, 'b');
+  const head = f.git('rev-parse', 'HEAD');
+  assert.ok(out.includes(` and put it back: git checkout ${head} -- other.cjs. Then log the dispatch, make the change again while it is open, from a copy kept before that put-back, and list`), out);
+  assert.match(out, /owns other\.cjs, so no dispatch has to make that change: log this dispatch, then commit that change on main and fold main in, or write it here/);
+  f.git('checkout', head, '--', 'other.cjs');
+  const dispatch = f.start('--item', 'b');
+  f.moveBase('other.cjs', lines('by hand', 'by the base'));
+  f.git('merge', '-q', '--no-edit', 'main');
+  f.write('b.cjs', 'b\n');
+  f.accepted(dispatch, ['b.cjs']);
+  f.land('b.cjs');
+  verified(f, 'a', 'b');
+  assert.equal(fs.readFileSync(path.join(f.root, 'other.cjs'), 'utf8'), lines('by hand', 'by the base'));
+});
+
+test('no put-back that would take a line of the base off the branch is to be committed, so only the other way is named', (t) => {
+  const { f } = overFold(t, true);
+  const out = refused(f, 'b');
+  assert.match(out, /owns other\.cjs, so no dispatch has to make that change: write it here after the last verify-item of alpha/);
+  assert.doesNotMatch(out, /commit the put-back/);
 });

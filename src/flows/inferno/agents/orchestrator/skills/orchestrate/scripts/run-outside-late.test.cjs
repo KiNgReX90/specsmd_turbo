@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { fixture, printedCalls } = require('./run-attribution-fixture.cjs');
+const { fixture, printedCalls, spec } = require('./run-attribution-fixture.cjs');
 const { builtItem, carriedOut, first, second } = require('./run-carry-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 
@@ -67,20 +67,24 @@ function follow(f, item, { bytes = [], call = f.asPrinted } = {}) {
   const text = refused.out;
   const mine = /DISPATCH_PROOF\] accepted dispatch bytes changed at (.+?): /.exec(text)[1].split(', ');
   const others = / refuses (.+) as well, changed since/.exec(text);
-  const edits = [...mine, ...(others ? others[1].split(', ') : [])].map((file) => [file, read(f, file)]);
+  const listed = JSON.parse(/accept-dispatch <dispatch_id> --changed-paths '(.+?)' --tree/.exec(text)[1].replaceAll("'\\''", "'"));
+  assert.deepEqual(listed.slice(0, mine.length), mine);
+  const edits = [...listed, ...(others ? others[1].split(', ') : [])].map((file) => [file, read(f, file)]);
   for (const list of [/set (?:it|them) aside first, (.+?)\. A dispatch no builder/, /set aside first: (.+?), then run/, /until these calls are through: (.+)$/m]) {
     const found = list.exec(text);
-    if (found) putBack(f, found[1], bytes);
+    if (!found) continue;
+    assert.match(text, /[Kk]eep a copy/);
+    putBack(f, found[1], bytes);
   }
   let id = null;
   let result = null;
-  for (const line of printedCalls(text).filter((entry) => !entry.startsWith('review '))) {
-    if (line.startsWith('accept-dispatch')) for (const [file, was] of edits) if (mine.includes(file)) leave(f, file, was);
+  for (const line of printedCalls(text).filter((entry) => !/^(review|carry) /.test(entry))) {
+    if (line.startsWith('accept-dispatch')) for (const [file, was] of edits) if (listed.includes(file)) leave(f, file, was);
     result = call(line.replace('<dispatch_id>', id));
     assert.equal(result.code, 0, `${line}\n${result.out}`);
     if (line.startsWith('dispatch-log')) id = result.data.dispatch_id;
   }
-  assert.deepEqual(mine.map((file) => [file, read(f, file)]), edits.filter(([file]) => mine.includes(file)));
+  assert.deepEqual(listed.map((file) => [file, read(f, file)]), edits.filter(([file]) => listed.includes(file)));
   for (const [file, was] of edits) leave(f, file, was);
   return text;
 }
@@ -90,7 +94,7 @@ test('of two late edits only the one after the last dispatch is put back, and th
   round(f, 'b', { 'b.cjs': 'b\n' }, () => f.write('a.cjs', 'edited while b ran\n'));
   f.write('x.cjs', 'edited after b\n');
   const text = follow(f, 'a');
-  assert.match(text, /The last dispatch of this tree \(seq \d+\) left a\.cjs so, and that stays\. A correction already made is set aside first: git checkout [0-9a-f]{40} -- x\.cjs, then run/);
+  assert.match(text, /The last dispatch of this tree \(seq \d+\) left a\.cjs so, and that stays\. Keep a copy of x\.cjs\. A correction already made is set aside first: git checkout [0-9a-f]{40} -- x\.cjs, then run/);
 });
 
 test('an edit the last dispatch left and one more edit after it: the first bytes come back, and both are carried', (t) => {
@@ -109,8 +113,8 @@ test('what dispatch-log would refuse beside the item is named with its own put-b
   f.write('b.cjs', 'late b\n');
   f.write('new one.cjs', 'of nobody\n');
   const text = follow(f, 'a');
-  assert.match(text, /dispatch-log refuses b\.cjs, new one\.cjs as well, changed since the last dispatch of this tree \(seq \d+\): set them aside until these calls are through: git checkout [0-9a-f]{40} -- b\.cjs and delete 'new one\.cjs'\n/);
-  assert.match(follow(f, 'b'), /dispatch-log refuses new one\.cjs as well, .*: set it aside until/);
+  assert.match(text, /dispatch-log refuses b\.cjs, new one\.cjs as well, changed since the last dispatch of this tree \(seq \d+\): keep a copy and set them aside until these calls are through: git checkout [0-9a-f]{40} -- b\.cjs and delete 'new one\.cjs'\n/);
+  assert.match(follow(f, 'b'), /dispatch-log refuses new one\.cjs as well, .*: keep a copy and set it aside until/);
 });
 
 test('nothing is named beside the item where dispatch-log refuses nothing: a fold of the base, the ledger, an open dispatch', (t) => {
@@ -165,10 +169,16 @@ test('a file resolved by hand and edited again goes back to what the last dispat
   assert.match(both, /\ndispatch-log refuses other\.cjs as well, changed since .*: git checkout [0-9a-f]{40} -- other\.cjs\n/);
   assert.match(both, /a\.cjs changed again after that: keep a copy and set it aside first, git checkout [0-9a-f]{40} -- a\.cjs\. A dispatch no builder/);
 
+  // Over a fold no dispatch followed yet it goes back to the resolution, which holds the base's side.
+  const over = resolved();
+  over.write('a.cjs', 'edited over the fold\n');
+  const head = over.git('rev-parse', 'HEAD');
+  assert.ok(follow(over, 'a').includes(`a.cjs changed again after that: keep a copy and set it aside first, git checkout ${head} -- a.cjs. `));
+
   const during = resolved();
   round(during, 'b', { 'b.cjs': 'b\n' }, () => during.write('a.cjs', 'edited while b ran\n'));
   const text = follow(during, 'a');
-  assert.match(text, /a\.cjs changed again after that, and the last dispatch of this tree \(seq \d+\) left it so\. A dispatch no builder/);
+  assert.match(text, /a\.cjs changed outside that fold too, and the last dispatch of this tree \(seq \d+\) left that change in\. A dispatch no builder/);
   assert.doesNotMatch(text, /set it aside|git checkout/);
 });
 
@@ -227,4 +237,132 @@ test('on another machine, with the records carried there, the same calls clear a
   assert.match(follow(two, 'a', { call }), /The last dispatch of this tree \(seq \d+\) left it so, and nothing is put back/);
   two.write('a.cjs', 'edited here\n');
   assert.match(follow(two, 'a', { call }), /set aside first: /);
+});
+
+const TEN = (one, nine) => `${one}\n2\n3\n4\n5\n6\n7\n8\n${nine}\n`;
+
+/** Items a and b over an `a.cjs` of nine lines, with a accepted and landed on the first. */
+function nineLines(t) {
+  const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  f.moveBase('a.cjs', TEN('one', 'nine'));
+  f.git('merge', '-q', '--no-edit', 'main');
+  round(f, 'a', { 'a.cjs': TEN('by a', 'nine') });
+  f.land('a.cjs');
+  return f;
+}
+
+/** The base changes the last line of `a.cjs`, and that is folded in cleanly. */
+function foldNine(f) {
+  f.moveBase('a.cjs', TEN('one', 'by the base'));
+  f.git('merge', '-q', '--no-edit', 'main');
+}
+
+test('a clean fold over an edit the last dispatch left puts nothing back, and the text says what the fold brought', (t) => {
+  const f = nineLines(t);
+  round(f, 'b', { 'b.cjs': 'b\n' }, () => f.write('a.cjs', TEN('edited while b ran', 'nine')));
+  commit(f, 'b, and the edit beside it');
+  foldNine(f);
+  const text = follow(f, 'a');
+  assert.match(text, /The last dispatch of this tree \(seq \d+\) left it so but for what a fold brought into a\.cjs since, and nothing is put back\./);
+  assert.equal(f.git('status', '--porcelain'), '');
+  assert.equal(read(f, 'a.cjs').body, TEN('edited while b ran', 'by the base'));
+});
+
+test('an edit made over a fold goes back to what the fold left, so the line of the base stands without a copy', (t) => {
+  const f = nineLines(t);
+  round(f, 'b', { 'b.cjs': 'b\n' });
+  f.land('b.cjs');
+  foldNine(f);
+  f.write('a.cjs', TEN('edited after the fold', 'by the base'));
+  f.moveBase('other.cjs', 'by the base\n');
+  f.git('merge', '-q', '--no-edit', 'main');
+  f.write('other.cjs', 'by the base\nby hand\n');
+  const head = f.git('rev-parse', 'HEAD');
+  const text = follow(f, 'a');
+  assert.ok(text.includes(`set aside first: git checkout ${head} -- a.cjs, then run`), text);
+  assert.ok(text.includes(`aside until these calls are through: git checkout ${head} -- other.cjs\n`), text);
+
+  // The same of a file the base took away and a hand wrote again.
+  const gone = nineLines(t);
+  round(gone, 'a', { 'a.cjs': TEN('one', 'nine') });
+  gone.land('a.cjs');
+  const base = path.join(path.dirname(gone.root), 'base');
+  gone.git('-C', base, 'rm', '-q', 'a.cjs');
+  gone.git('-C', base, 'commit', '-qm', 'the base drops it');
+  gone.git('merge', '-q', '--no-edit', 'main');
+  gone.write('a.cjs', 'written again\n');
+  assert.match(follow(gone, 'a'), /set aside first: delete a\.cjs, then run/);
+});
+
+test('an edit committed before a fold or after it is put back with a copy kept, and the line of the base is in that copy', (t) => {
+  for (const before of [true, false]) {
+    const f = nineLines(t);
+    round(f, 'b', { 'b.cjs': 'b\n' });
+    f.land('b.cjs');
+    if (!before) foldNine(f);
+    f.write('a.cjs', TEN('edited after b', before ? 'nine' : 'by the base'));
+    f.land('a.cjs');
+    if (before) foldNine(f);
+    assert.match(follow(f, 'a'), /Keep a copy of a\.cjs\. A correction already made is set aside first: git checkout [0-9a-f]{40} -- a\.cjs, then run .+; then put the copy back and, with the dispatch_id it prints, /);
+    assert.equal(read(f, 'a.cjs').body, TEN('edited after b', 'by the base'));
+  }
+});
+
+test('a hand edit from before a fold somebody resolved is not said to have come after it', (t) => {
+  const f = landedA(t);
+  round(f, 'b', { 'b.cjs': 'b\n' }, () => f.write('a.cjs', 'edited while b ran\n'));
+  commit(f, 'b, and the edit beside it');
+  f.moveBase('a.cjs', 'the base\n');
+  assert.throws(() => f.git('merge', '-q', '--no-edit', 'main'));
+  f.write('a.cjs', 'the edit and the base\n');
+  commit(f, 'a fold by hand');
+  const text = follow(f, 'a');
+  assert.match(text, /a\.cjs changed outside that fold too, and the last dispatch of this tree \(seq \d+\) left that change in\. A dispatch no builder/);
+  assert.doesNotMatch(text, /changed again after that/);
+});
+
+test('a file the item alone owns and never reported goes along in the same dispatch, before and after the last one', (t) => {
+  const own = ['a.cjs', 'late.cjs', 'left.cjs'];
+  const f = fixture(t, { a: [...own, 'shared.cjs'], b: ['b.cjs', 'shared.cjs'] });
+  round(f, 'a', { 'a.cjs': 'a\n' });
+  f.land('a.cjs');
+  round(f, 'b', { 'b.cjs': 'b\n' }, () => f.write('left.cjs', 'edited while b ran\n'));
+  for (const file of ['a.cjs', 'late.cjs', 'shared.cjs']) f.write(file, 'late\n');
+  const text = follow(f, 'a');
+  assert.match(text, /late\.cjs, left\.cjs, which a owns and no accept of it lists, changed too and go along\./);
+  assert.match(text, /dispatch-log refuses shared\.cjs as well, /);
+  f.git('checkout', '--', 'shared.cjs');
+  assert.equal(f.verify('a').code, 0, 'one dispatch cleared every path of the item');
+
+  // One another item's dispatch claims is that item's to answer for, and one the spec gained since is the item's.
+  const claimed = landedA(t);
+  claimed.write('.specs-inferno/intents/alpha/work-items/a.md', spec('a', own));
+  round(claimed, 'b', { 'b.cjs': 'b\n', 'left.cjs': 'written by b\n' });
+  for (const file of ['a.cjs', 'late.cjs']) claimed.write(file, 'late\n');
+  assert.match(claimed.verify('a').out, /\nlate\.cjs, which a owns and no accept of it lists, changed too and goes along\./);
+
+  // Beside a file resolved by hand alone they go along with that one.
+  const kept = fixture(t, { a: own, b: ['b.cjs'] });
+  round(kept, 'a', { 'a.cjs': 'a\n' });
+  kept.land('a.cjs');
+  kept.moveBase('a.cjs', 'the base\n');
+  assert.throws(() => kept.git('merge', '-q', '--no-edit', 'main'));
+  kept.write('a.cjs', 'a and the base\n');
+  commit(kept, 'a fold by hand');
+  kept.write('late.cjs', 'late\n');
+  const hand = follow(kept, 'a');
+  assert.match(hand, /accept-dispatch <dispatch_id> --changed-paths '\["a\.cjs","late\.cjs"\]'/);
+  assert.match(hand, /late\.cjs, which a owns and no accept of it lists, changed too and goes along\. late\.cjs changed since the last dispatch of this tree \(seq \d+\): keep a copy and set it aside first, git checkout [0-9a-f]{40} -- late\.cjs\. A dispatch no builder/);
+  assert.equal(kept.verify('a').code, 0);
+
+  // Beside a late edit of another claimed file they go along with that one, and not once more with the resolution.
+  const mixed = fixture(t, { a: [...own, 'x.cjs'], b: ['b.cjs'] });
+  round(mixed, 'a', { 'a.cjs': 'a\n', 'x.cjs': 'x\n' });
+  mixed.land('a.cjs', 'x.cjs');
+  mixed.moveBase('a.cjs', 'the base\n');
+  assert.throws(() => mixed.git('merge', '-q', '--no-edit', 'main'));
+  mixed.write('a.cjs', 'a and the base\n');
+  commit(mixed, 'a fold by hand');
+  for (const file of ['x.cjs', 'late.cjs']) mixed.write(file, 'late\n');
+  assert.deepEqual([...follow(mixed, 'a').matchAll(/--changed-paths '(.+?)'/g)].map(([, list]) => list), ['["x.cjs","late.cjs"]', '["a.cjs"]']);
 });
