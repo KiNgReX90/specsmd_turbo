@@ -115,6 +115,20 @@ test('supersede stops a walking lane whose scope the fix touched and starts the 
   assert.equal(fs.existsSync(pending(f)), false);
 });
 
+test("a supersede stops no other tree's runner that has the pid of this tree's ended gate by now", { skip: !LINUX }, (t) => {
+  const { f, lane, gateJob } = walking(t);
+  // It leads its own group, as every job does that a session detached.
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'run.cjs'], { detached: true, stdio: 'ignore' });
+  t.after(() => other.kill('SIGKILL'));
+  until(() => jobs.alive({ pid: other.pid }), 'the other runner runs');
+  writeFile(path.join(cacheOf(f), 'gate-job.json'), JSON.stringify({ ...gateJob, pid: other.pid }));
+  touch(f);
+  const result = run(f, 'gate', '--detach', '--supersede');
+  assert.equal(gone(other.pid), false, 'the other runner works on');
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.match(result.out, new RegExp(`superseded smoke lane pid ${lane.pid}: stopped, proven by its stop check`));
+});
+
 test("a fix outside every running lane's scope is refused and the lane walks on", { skip: !LINUX }, (t) => {
   const { f, lane } = walking(t);
   touch(f, 'docs/readme.txt');

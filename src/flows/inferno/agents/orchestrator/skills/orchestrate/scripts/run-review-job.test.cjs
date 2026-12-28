@@ -1,10 +1,12 @@
 const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const { asPrintedByPath, git, run, write } = require("./review-fixture.cjs");
 const { CAUGHT_ONE, REVIEW, SURVIVES_TWO, itemReview, mutantRepo, read, record, runs, withMutants } = require("./run-review-mutants-fixture.cjs");
+const { writeFile } = require("./test-write.cjs");
 
 // A review's record runs the review's mutants before it writes anything, and on a cold machine
 // that batch outlives the cap a host puts on one tool call. `review ... --detach` starts the
@@ -72,6 +74,30 @@ test("a record with nothing to run starts and waits the same way, on the tree th
   assert.deepEqual(runs(fixture), []);
   assert.equal(git(fixture.root, ["status", "--porcelain"]), "");
 });
+
+// Pids go round. On a machine many sessions share, the number of a job that ended is another tree's runner by then.
+const OVER = [
+  ["a killed record reads as ended by the start time in its job file", (job) => writeFile(job.result, "") || job, 2, /^record of item a-one ended without a result, so it did not finish: /m],
+  ["a record whose job file holds no start time reads as ended by its result", ({ start, ...job }) => job, 0, /^review a-one clean, recorded at /m],
+];
+for (const [what, left, code, told] of OVER) {
+  test(`${what}, once another runner has its pid`, { skip: !fs.existsSync("/proc/self/stat") }, (t) => {
+    const fixture = mutantRepo();
+    write(fixture.root, REVIEW, withMutants(CAUGHT_ONE));
+    const started = start(fixture, fixture.root, ["--json"]);
+    assert.equal(started.code, 0, shown(started));
+    const ended = wait(fixture);
+    assert.equal(ended.code, 0, shown(ended));
+    const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "run.cjs", "review", "--wait"], { stdio: "ignore" });
+    t.after(() => other.kill("SIGKILL"));
+    const { job } = JSON.parse(started.out);
+    writeFile(job, JSON.stringify({ ...left(JSON.parse(fs.readFileSync(job, "utf8"))), pid: other.pid }));
+    assert.doesNotMatch(shown(run(fixture, ["verify-item", "a-one", "--tree", fixture.root])), /RECORD_RUNNING/);
+    const waited = run(fixture, ["review", "--item", "a-one", "--tree", fixture.root, "--wait", "--minutes", "0"]);
+    assert.equal(waited.code, code, shown(waited));
+    assert.match(waited.out, told);
+  });
+}
 
 test("a refusal inside the job comes back through the wait as the call itself prints it, with its own exit code, and nothing is recorded", () => {
   const [foreground, detached] = [mutantRepo(), mutantRepo()];
