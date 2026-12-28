@@ -29,7 +29,7 @@ const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
-const { foldedOn } = require('./run-base.cjs');
+const { baseNow, foldedOn } = require('./run-base.cjs');
 const busy = require('./run-busy.cjs');
 
 const { RunError } = lib;
@@ -88,12 +88,8 @@ function mergeBase(tree, base) {
 function foldBase(tree, base, { beside = false } = {}) {
   const branch = lib.currentBranch(tree);
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
-  if (lib.git(tree, ['remote'], { tolerate: true })) lib.git(tree, ['fetch', '--quiet', 'origin', base], { tolerate: true });
-  const refs = [base, `origin/${base}`].filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }));
-  // Neither here nor on origin: git's own refusal of the name, as FOLD_FAILED below.
-  if (refs.length === 0) refs.push(base);
-  const moves = (ref) => lib.git(tree, ['merge-base', '--is-ancestor', ref, 'HEAD'], { tolerate: true }) === null;
-  if (!beside && refs.some(moves)) busy.refuseFold(tree, base);
+  const { refs, ahead } = baseNow(tree, base);
+  if (!beside && ahead.length > 0) busy.refuseFold(tree, base);
   for (const ref of refs) {
     const open = openMerge(tree);
     const run = runMerge(tree, ['--no-edit', ref]);

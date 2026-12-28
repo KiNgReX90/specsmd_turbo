@@ -17,8 +17,8 @@ const REVIEW = ".specs-inferno/intents/alpha/review.yaml";
 // Room between the head and the tail, so the intent's edit of one and the base's of the other fold cleanly.
 const SPLIT = "export const a = 1;\n\n\n\n\nexport const tail = 0;\n";
 
-function opened(config = BOUND) {
-  const fixture = repo({ config, files: { "src/a.ts": SPLIT } });
+function opened(config = BOUND, files = {}) {
+  const fixture = repo({ config, files: { "src/a.ts": SPLIT, ...files } });
   const tree = worktree(fixture, INTENT_TREE);
   write(tree, "src/a.ts", SPLIT.replace("a = 1", "a = 3"));
   git(tree, ["commit", "-qam", "the work"]);
@@ -86,7 +86,7 @@ test("with review.outside ** a delta dispatch after a fold that touched no file 
   write(tree, "src/b.ts", "export const b = 7;\n");
   git(tree, ["commit", "-qam", "own change"]);
   baseCommits(fixture, { "docs/added.md": "a page the base added\n" });
-  const sent = run(fixture, ["review", "--tree", tree]);
+  const sent = run(fixture, ["review", "--fold", "--tree", tree]);
   assert.equal(sent.code, 3, sent.out + sent.err);
   assert.match(sent.out, /changed no file the review binds: read the intent's own commits \(git log -p --first-parent --no-merges \w+\.\.HEAD\) and none of the base delta/);
 });
@@ -146,6 +146,16 @@ test("with review.outside ** a ledger file the intent changed and the fold chang
   assert.ok(line, sent.out);
   assert.ok(line.includes(" -- src/a.ts)"), line);
   assert.doesNotMatch(line, /notes\.md/);
+});
+
+test("with review.outside ** a file the intent changed only after its review, and the fold too, is named", () => {
+  const { fixture, tree } = opened(BOUND, { "src/c.ts": SPLIT });
+  write(tree, "src/c.ts", SPLIT.replace("a = 1", "a = 3"));
+  git(tree, ["commit", "-qam", "own change"]);
+  baseCommits(fixture, { ...UNRELATED, "src/c.ts": SPLIT.replace("tail = 0", "tail = 9") });
+  const sent = run(fixture, ["review", "--fold", "--tree", tree]);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  assert.match(sent.out, /changed src\/c\.ts, which the review binds/);
 });
 
 test("with review.outside ** a file the intent changed when reviewed that the fold made the base's own is still named", () => {

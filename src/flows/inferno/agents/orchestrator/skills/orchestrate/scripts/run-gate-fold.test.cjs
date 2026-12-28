@@ -55,7 +55,7 @@ function ended(f) {
 
 const head = (f) => git(f.tree, 'rev-parse', 'HEAD');
 
-for (const [args, origin] of [[['gate', '--detach']], [['gate', '--detach', '--early'], true], [['gate']], [['review']]]) {
+for (const [args, origin] of [[['gate', '--detach']], [['gate', '--detach', '--early'], true], [['gate']], [['review', '--fold']]]) {
   test(`${args.join(' ')} beside a running integrate puts no base that moved${origin ? ' on origin' : ''} under its checks, and folds it once they ended`, async (t) => {
     const f = landed(t);
     const job = await integrating(f);

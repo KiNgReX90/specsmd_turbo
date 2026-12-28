@@ -192,8 +192,27 @@ function wait(options) {
   return ended(tree, job);
 }
 
+/**
+ * What `--fold` cannot stand beside, each with why: it folds the base before the intent review's dispatch is printed, so a call
+ * that prints no such dispatch, or that names what to fold itself, would drop one of the two in silence.
+ */
+const NO_FOLD = {
+  item: 'an item review folds nothing', items: 'an item review folds nothing',
+  base: 'a call that names a base folds that one',
+  reviewer: 'a record binds the tree its reviewer read', quality_reviewer: 'a record binds the tree its reviewer read',
+  rerun: 'the survivors run on the tree the review read',
+  green: 'it prints what is proven and folds nothing',
+  wait: 'it waits on a record', detach: 'it starts a record', job: 'it runs a record',
+};
+
+function refuseFoldBeside(options) {
+  const beside = options.fold && Object.keys(NO_FOLD).find((name) => options[name] !== undefined);
+  if (beside) throw new RunError(`review takes --fold without --${beside.replace(/_/g, '-')}: ${NO_FOLD[beside]}`, 'BAD_ARGS', 1);
+}
+
 /** `run.cjs review`: misuse refused first, then the job's own run, the wait, the start, or the call as it always ran. */
 function reviewCall(options) {
+  refuseFoldBeside(options);
   // One reader over several deltas is a print alone: each item is recorded by its own call.
   if (options.items !== undefined) return reviewItems(options);
   // A reviewer's read, which runs beside a live record: answered before anything puts a mutant back or notes a print (run-green.cjs).

@@ -183,6 +183,10 @@ const integrateCauseCall = (tree, ids, since = null) => integrateAgainCall(tree,
 /** The cold review of the whole intent. */
 const intentReviewCall = (tree) => runCall('review', tree, null);
 
+/** The same, with the base folded in first, or for the head as it stands on `fork`, the commit it shares with that base. */
+const intentReviewFoldCall = (tree) => runCall('review', tree, null, ['--fold']);
+const intentReviewAtCall = (tree, fork) => runCall('review', tree, null, ['--base', fork]);
+
 /** Record the intent review its reviewer wrote, under that reviewer's agent id. */
 const intentRecordCall = (tree) => runCall('review', tree, null, ['--reviewer', '<agent-id>']);
 
@@ -310,4 +314,6 @@ module.exports = {
   carryInCall,
   carryOutCall,
   itemsReviewCall,
+  intentReviewAtCall,
+  intentReviewFoldCall,
 };
