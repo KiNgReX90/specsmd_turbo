@@ -73,6 +73,8 @@ function fixture(t, items, { linked = false } = {}) {
   let root = repo;
   fs.mkdirSync(root);
   git(root, 'init', '-q', '-b', 'main');
+  // A commit starts git's own maintenance in the background, which takes a worktree that is being added for a dead one.
+  git(root, 'config', 'maintenance.auto', 'false');
   git(root, 'config', 'user.name', 'Fixture');
   git(root, 'config', 'user.email', 'fixture@example.test');
   const states = Object.keys(items).map((id) => `      - id: ${id}\n        status: pending\n`).join('');

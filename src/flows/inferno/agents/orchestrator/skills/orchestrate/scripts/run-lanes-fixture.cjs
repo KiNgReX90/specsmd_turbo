@@ -132,6 +132,8 @@ function fixture(t, source = config()) {
   const release = path.join(dir, 'release');
   fs.mkdirSync(tree);
   git(tree, 'init', '-q', '-b', 'main');
+  // A commit starts git's own maintenance in the background, which takes a worktree that is being added for a dead one.
+  git(tree, 'config', 'maintenance.auto', 'false');
   git(tree, 'config', 'user.email', 'test@example.com');
   git(tree, 'config', 'user.name', 'Test');
   write(tree, '.gitignore', '.runs\n.lane-runs\n');
