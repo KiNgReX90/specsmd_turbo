@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-Nothing is open here. The last rows, 0fq to 0fw, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 62937b94:inferno-build-next.md`. The rows before them, 0ff to 0fp, are at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Nothing is open here. The last rows, 0fq to 0fy, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show e56653e7:inferno-build-next.md`. The rows before them, 0ff to 0fp, are at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fx.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fz.
 
 ## Seen while judging the tip, not built
 
