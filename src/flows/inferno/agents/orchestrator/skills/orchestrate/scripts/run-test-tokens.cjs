@@ -201,4 +201,4 @@ const codeOf = (tokens) => tokens.map((token) => (/^['/]./.test(token) ? "''" : 
 /** The names in a text of tokens that a file or a test may give something: that of no field, `desk.on`, but of `this`. */
 const namesIn = (code) => wordsIn(code.replace(/(?<![\w$])this \. /g, '').replace(/(?<!\. ?)\. ?[A-Za-z_$][\w$]*/g, ' '));
 
-module.exports = { codeOf, isBlock, NAME, namesIn, pairsOf, saidIn, statementsIn, tokensIn, WORD, wordsIn };
+module.exports = { LOOKS, WAITS, chainOf, codeOf, isBlock, looksIn, NAME, namesIn, pairsOf, saidIn, statementsIn, tokensIn, WORD, wordsIn };

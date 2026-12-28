@@ -101,7 +101,8 @@ function baseRuns({ at, tips, ran }, one, skip, now) {
 }
 
 /**
- * The tests that ran and that `skip` may mute, each with its `title`, its `file` and `why` it may be (run-test-went.cjs): one of
+ * The tests that ran and that `skip` may mute, each with its `title`, `path`, `file` and `state`, the bracket `open` of its call, where its
+ * `row` stands, null where it is no row, and `why` it may be (run-test-went.cjs): one of
  * `under`, those it stands over, `own` the one it is written on, by the name and with the steps a sibling gave it. No line tells
  * so, so any test or row that is gone may be it, but a test that went elsewhere, and one the base runs beside `own`, where that
  * has the steps of one of `theirs`, what the base has for it.
@@ -112,7 +113,7 @@ function overLive(item, now, skip, under, own, theirs) {
   item.ran.went ??= wentOver(item);
   return item.ran.gone({ file: item.file, from: skip.from, to: skip.to, titles })
     .filter((one) => !(one.call && mutedAs(one, skip, now)) && !(asHeld && baseRuns(item, one, skip, now)))
-    .map((one) => ({ file: one.file, title: one.title, why: one.call ? item.ran.went(one) : { by: 'unread' } })).filter(({ why }) => why);
+    .map((one) => ({ file: one.file, title: one.title, state: one.state, path: one.path ?? one.code, open: one.call ? one.call.open : one.open, row: one.call ? null : one.place, why: one.call ? item.ran.went(one) : { by: 'unread' } })).filter(({ why }) => why);
 }
 
 /** The base's words for the skip of its test `one`: from where that call begins to where it says so. */
@@ -167,22 +168,52 @@ function broughtBack(item, lines) {
 
 /** As many of the tests that are gone as a line is told with. */
 const TOLD = 5;
+/** The most of a title or a step that is printed. */
+const LONG = 80;
+/** A text of the host's as it is printed: on one line, not longer than LONG, and with nothing in it that a terminal acts on. */
+function shown(text) {
+  const all = [...text];
+  return JSON.stringify(all.length > LONG ? `${all.slice(0, LONG - 3).join('')}...` : text)
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (one) => one.split('').map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''));
+}
 /** What stopped a test that is gone, in words. */
 const STOPPED = {
   half: () => 'no test of its file runs on with more than half of its steps',
   size: () => 'its files are too large to judge',
   unread: () => 'its steps could not be read',
-  step: ({ step, at, of }) => `${of === undefined ? 'its step' : `a step of ${of ?? 'another test'},`} ${step.length > 80 ? `${step.slice(0, 77)}...` : step} ${at ? `came back at ${at.file}:${at.line}` : 'runs no more as it did'}`,
+  step: ({ step, at, of }) => `${of === undefined ? 'its step' : `a step of ${of === null ? 'another test' : shown(of)},`} ${shown(step)} ${at ? `came back at ${at.file}:${at.line}` : 'runs no more as it did'}`,
 };
 
-/** What a line that is switched off is told with for `live`, as `overLive` gives it: `gone`, a handful of those tests, each with the `file` and what stopped it, and `more`, how many more there are. */
+/**
+ * The tests of `live`, as `overLive` gives it, each once: one that ran in two states is one, and as many go by one path as did in the
+ * state that had the most. A table is its rows, each stopped by what stopped the call that runs them.
+ */
+function eachOf(live) {
+  const callOf = ({ state, file, open }) => JSON.stringify([state, file, open]);
+  const calls = new Map(live.filter(({ row }) => row === null).map((one) => [callOf(one), one]));
+  const tables = new Set(live.filter(({ row }) => row !== null).map(callOf));
+  const by = new Map();
+  for (const one of live) {
+    const call = calls.get(callOf(one));
+    if (one.row === null && tables.has(callOf(one))) continue;
+    const { file, state, path, title, why } = one.row === null || !call ? one : { ...one, title: one.title ?? call.title, why: call.why };
+    const key = JSON.stringify([file, title, path]);
+    if (!by.has(key)) by.set(key, new Map());
+    // More than one skip of a line may mute it.
+    if (!by.get(key).has(state)) by.get(key).set(state, new Map());
+    by.get(key).get(state).set(`${one.open} ${one.row}`, { file, title, ...why });
+  }
+  return [...by.values()].flatMap((states) => [...[...states.values()].reduce((most, some) => (some.size > most.size ? some : most)).values()]);
+}
+
+/** What a line that is switched off is told with for `live`: `gone`, a handful of those tests, each with the `file` and what stopped it, and `more`, how many more there are. */
 function goneOf(live = []) {
-  const each = new Map(live.map(({ file, title, why }) => [`${file}\n${title}`, { file, title, ...why }]));
-  return each.size === 0 ? {} : { gone: [...each.values()].slice(0, TOLD), ...(each.size > TOLD ? { more: each.size - TOLD } : {}) };
+  const each = eachOf(live);
+  return each.length === 0 ? {} : { gone: each.slice(0, TOLD), ...(each.length > TOLD ? { more: each.length - TOLD } : {}) };
 }
 
 /** The lines verify-item prints of a line that is `switched_off`. */
 const offLines = ({ file, line, text, gone = [], more = 0 }) => [`switched off: ${file}:${line}: ${text}`,
-  ...gone.map((one) => `  gone: ${one.file}: ${one.title ?? 'a test with no plain title'}: ${STOPPED[one.by](one)}`), ...(more > 0 ? [`  and ${more} more`] : [])];
+  ...gone.map((one) => `  gone: ${one.file}: ${one.title === null ? 'a test with no plain title' : shown(one.title)}: ${STOPPED[one.by](one)}`), ...(more > 0 ? [`  and ${more} more`] : [])];
 
 module.exports = { baseTips, broughtBack, goneOf, offLines };

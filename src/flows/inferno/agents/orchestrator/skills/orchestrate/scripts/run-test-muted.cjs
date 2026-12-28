@@ -9,22 +9,34 @@
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
+const { signsOf } = require('./run-test-signs.cjs');
 const { held, opens, saidBy, stepsOf, wordsOf } = require('./run-test-states.cjs');
 
 const [ALL, NOT] = [() => true, () => false];
 
 /** What is said there: `names`, those a step may be told by, each with where it stands, `fresh`, those that the item put there, and `texts`, each step. */
 class Muted {
-  constructor() { Object.assign(this, { names: new Map(), fresh: new Map(), texts: [], words: null }); }
+  constructor() { Object.assign(this, { names: new Map(), fresh: new Map(), texts: [], words: null, signs: null }); }
 
   /** Adds what a step says that stands at `place`, `stood` telling of a name whether it was said there before the item, but the calls that `made` tells of by their text. */
-  add({ calls, names, key, full = key }, place, stood, made = NOT) {
+  add(step, place, stood, made = NOT) {
+    const { calls, names, key, full = key } = step;
     for (const name of [...calls.filter(({ text }) => text === null || !made(text)).map((call) => call.name), ...names]) {
       held(this.names, name, () => place);
       if (!stood(name)) held(this.fresh, name, () => place);
     }
     // `function pays(card)` pays nothing.
-    if (!opens({ key }, [])) this.texts.push({ text: ` ${key} ; ${full} `, place });
+    if (!opens({ key }, [])) this.texts.push({ text: ` ${key} ; ${full} `, place, step, stood, made });
+  }
+
+  /** Where the first of its steps stands that `tells`, asked of those that say one of the `signs` (run-test-signs.cjs) of a lost step, or null. */
+  whereSaid(signs, tells) {
+    if (this.signs === null) {
+      this.signs = new Map();
+      for (const said of this.texts) for (const sign of signsOf(said.step)) held(this.signs, sign, () => []).push(said);
+    }
+    const some = new Set(signs.flatMap((sign) => this.signs.get(sign) || []));
+    return [...some].find(tells)?.place ?? null;
   }
 
   /** Where one of `texts`, a step in its very words, stands, or null, once all is said: only what has its rarest word is read for it. */
@@ -102,11 +114,11 @@ function mutedIn({ sayingAt, fileAt, filesBy }, { every, files, from, near }, { 
         else if (!before) muted.add(step, place(step), NOT, (text) => does(file, 'texts', text));
       }
     }
-    const before = fileAt(from, file).keys;
+    const then = fileAt(from, file);
     for (const part of parts) {
       if (part.taken) taken.push({ ...part.taken, by: file, place: place(part) });
-      else if (part.names.length > 0 && (before.has(part.key) || part.names.some((each) => does(file, 'names', each)))) makers.push({ part, read, place, before: before.has(part.key) ? ALL : NOT });
-      else if (!before.has(part.key)) {
+      else if (part.names.length > 0 && (then.keys.has(part.key) || part.names.some((each) => does(file, 'names', each)))) makers.push({ part, read, place, before: then.keys.has(part.key) ? ALL : NOT });
+      else if (!then.keys.has(part.key)) {
         for (const said of saidBy(read, part)) {
           name(said);
           muted.add(said, place(said), NOT);

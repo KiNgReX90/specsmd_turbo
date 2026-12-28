@@ -77,7 +77,7 @@ function madeOf(read, parts) {
   for (const { from, to, names, taken } of parts) {
     if (taken) continue;
     const steps = stepsIn(read, from, to);
-    for (const name of names) made.set(name, [...(made.get(name) || []), ...steps.map((step) => ({ ...step, waits: step.waits.slice(1) }))]);
+    for (const name of names) made.set(name, [...(made.get(name) || []), ...steps.map((step) => ({ ...step, head: step.waits[0], waits: step.waits.slice(1) }))]);
     if (names.length === 0) made.set('', [...(made.get('') || []), ...steps]);
   }
   return made;
@@ -91,14 +91,37 @@ function filesOf(some, spec, by) {
   return some.filter((file) => names.includes(bare(file)) || (bare(file) === 'index' && file.split('/').some((folder) => names.includes(folder))));
 }
 
+/** A file that is there for the tests, by its path, a test file with them. */
+const HELPS = /(?:^|[/._-])(?:tests?|specs?|e2e|setup|support|helpers?|fixtures?|mocks?|stubs?|fakes?|harness)(?=[/._A-Z-]|$)|(?:Tests?|Specs?|Helpers?|Fixtures?|Mocks?|Stubs?|Fakes?|Harness)(?=[/._A-Z-]|$)/;
+const bareName = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
+
 /** Reads the states of an item's tree through `git` and `at` of `codeOver` (run-test-changes.cjs): `files` are those the item changed, `every` the test files among them. */
 function statesOver({ at, git, files, every }) {
-  const [units, stepped, owns, mades, taken, indexes, saids, texts, sayings, named, once] = Array.from({ length: 11 }, () => new Map());
+  const [units, stepped, owns, mades, taken, indexes, saids, texts, sayings, named, takers, once] = Array.from({ length: 12 }, () => new Map());
   // How much was read, `weight`.
   const load = {};
   // With those the item took out.
   const tracked = () => held(once, 'tracked', () => [...new Set([...git(['ls-files', '-z']).split('\0'), ...files])].filter((file) => holdsTests(file) || file.endsWith('.json')));
   const filesBy = (spec, by) => held(named, `${by}\n${spec}`, () => filesOf(tracked(), spec, by));
+  /** The files of the tree that say the name of `file` as one they take something of, but the test that is named for it, `cart.test.ts` of `cart.ts`. */
+  const takersOf = (file) => held(takers, file, () => {
+    const last = bareName(file) === 'index' ? path.posix.basename(path.posix.dirname(file)) : bareName(file);
+    let said = '';
+    try {
+      said = git(['grep', '--cached', '--no-color', '--full-name', '-l', '-z', '-I', '-E', '-e', `['"][^'"]*[/@~#]${last.replace(/[^\w-]/g, '.')}(\\.[a-z]+)?['"]`]);
+    } catch (error) {
+      // No file says it.
+    }
+    return said.split('\0').filter((each) => each !== file && holdsTests(each) && bareName(each).replace(/[-_.](?:test|spec)$/, '') !== last);
+  });
+  /**
+   * Whether `file` is the product's and not there for the tests: its path says nothing of those, and another such file takes something
+   * of it, but one that tests alone take something of, or nobody does: there the product begins.
+   */
+  const isProduct = (file) => {
+    const alone = (each) => takersOf(each).length > 0 && takersOf(each).every((by) => HELPS.test(by));
+    return !HELPS.test(file) && (takersOf(file).length === 0 || takersOf(file).some((by) => !HELPS.test(by) && !alone(by)));
+  };
   const textAt = (state, file) => held(texts, `${state}:${file}`, () => blobAt(git, state || ':0', file));
   /** Reads the files `some` in one call, as the tree holds them or as each of the commits `revs` does: an item may change many. One that this does not show is read by itself. */
   const readAll = (some, revs = []) => {
@@ -188,7 +211,7 @@ function statesOver({ at, git, files, every }) {
     }
     return { names, texts: calls };
   });
-  return { load, readAll, filesBy, textAt, sayingAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt };
+  return { load, readAll, filesBy, isProduct, textAt, sayingAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt };
 }
 
 module.exports = { givesOf, hands, held, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };
