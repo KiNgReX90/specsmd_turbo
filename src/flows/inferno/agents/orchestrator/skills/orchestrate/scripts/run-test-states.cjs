@@ -25,6 +25,9 @@ function held(map, key, make) {
   return map.get(key);
 }
 
+/** The same for `file` in a state, which is asked for time and again. */
+const heldIn = (map, state, file, make) => held(held(map, file, () => new Map()), state, make);
+
 /** Whether a statement or a step only lists what its file hands on: it calls nothing. */
 const hands = ({ key }) => /^(?:export|module \. exports =) \{[\w$\s,]*\}$/.test(key);
 
@@ -147,7 +150,7 @@ function statesOver({ at, git, files, every }) {
   const sayingAt = (state, file) => held(sayings, textAt(state, file), () => sayingOf(textAt(state, file), load));
 
   /** What `file` holds in a state of the tree: `tests`, each with that `file`, `parts`, all else, with their `keys`, and `by`, the tests by their paths. */
-  const fileAt = (state, file) => held(units, `${state}:${file}`, () => {
+  const fileAt = (state, file) => heldIn(units, state, file, () => {
     const read = at(state, file);
     const home = { read, tests: [], parts: [], keys: new Set(), by: new Map() };
     if (!read.whole) return home;
@@ -168,9 +171,9 @@ function statesOver({ at, git, files, every }) {
     return Object.assign(home, { parts, keys: new Set(parts.map(({ key }) => key)) });
   });
   /** The steps by each name that a file itself gives something in a state, a test file beside its tests, and by '' what it runs. */
-  const ownAt = (state, file) => held(owns, `${state}:${file}`, () => (every.includes(file) ? madeOf(fileAt(state, file).read, fileAt(state, file).parts) : sayingAt(state, file).made()));
+  const ownAt = (state, file) => heldIn(owns, state, file, () => (every.includes(file) ? madeOf(fileAt(state, file).read, fileAt(state, file).parts) : sayingAt(state, file).made()));
   /** What a file takes of others in a state, by the name it has here, '' where it has none: each the `spec` of the other and the name it has there, `own`. */
-  const takesAt = (state, file) => held(taken, `${state}:${file}`, () => {
+  const takesAt = (state, file) => heldIn(taken, state, file, () => {
     const by = new Map();
     for (const { spec, locals, aliases } of every.includes(file) ? fileAt(state, file).parts.flatMap((part) => part.taken || []) : sayingAt(state, file).takes()) {
       const own = new Map(aliases);
@@ -179,7 +182,7 @@ function statesOver({ at, git, files, every }) {
     return by;
   });
   /** The steps by each name that what a file makes, or takes of another file, gives it in a state. */
-  const madeAt = (state, file) => held(mades, `${state}:${file}`, () => {
+  const madeAt = (state, file) => heldIn(mades, state, file, () => {
     const made = new Map(ownAt(state, file));
     const add = (name, steps) => made.set(name, [...(made.get(name) || []), ...steps]);
     for (const { taken: from } of fileAt(state, file).parts) {
@@ -195,7 +198,7 @@ function statesOver({ at, git, files, every }) {
   });
   const testsAt = (state) => held(once, state, () => every.flatMap((file) => fileAt(state, file).tests));
   /** The steps of the tests of a state, or of those of its file `file` alone, by their keys, each with the test, `one`, that has it. */
-  const indexAt = (state, file = '') => held(indexes, `${state}:${file}`, () => {
+  const indexAt = (state, file = '') => heldIn(indexes, state, file, () => {
     const index = new Map();
     for (const one of file === '' ? testsAt(state) : fileAt(state, file).tests) for (const step of stepsOf(one)) held(index, step.key, () => []).push({ one, step });
     return index;
@@ -214,4 +217,4 @@ function statesOver({ at, git, files, every }) {
   return { load, readAll, filesBy, isProduct, textAt, sayingAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt };
 }
 
-module.exports = { givesOf, hands, held, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };
+module.exports = { givesOf, hands, held, heldIn, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };

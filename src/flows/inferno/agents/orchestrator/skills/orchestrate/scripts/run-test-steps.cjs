@@ -25,7 +25,7 @@ const UNSURE = new Set(['=>', 'function', 'if', 'for', 'while', '?', '?.', '??',
 /** A call that skips the test it stands in or is glad when it fails, what skips or fails the one that calls it, and what may end a test there and then. */
 const SKIPPED = /(?:(?<![\w$])skip|[a-z]Skip)\w*\s*\(|(?<![\w$])(?:pending|todo|fixme)\s*\(|(?<![\w$])(?:it|test)\s*\.\s*(?:info\s*\(\s*\)\s*\.\s*)?fail\s*\(/;
 const SKIPS = new RegExp(`(?<![\\w$.])throw(?![\\w$])|(?<![\\w$])(?:exit|abort|bail)\\s*\\(|${SKIPPED.source}`);
-const ENDS = new RegExp(`(?<![\\w$.])(?:return|break|continue)(?![\\w$])|${SKIPS.source}`);
+const LEAVES = /(?<![\w$.])(?:return|break|continue)(?![\w$])/;
 /** A name the runner gives. */
 const RUNNER = /^(?:[xf]?(?:it|test|describe|context|suite|specify)|(?:before|after)(?:Each|All)?)$/;
 /** What a name of the runner is followed by: how it runs a test. */
@@ -69,8 +69,8 @@ function takeOf({ takes, tellOf }, { spec }) {
   return takes.get(spec);
 }
 
-/** Whether what stands at `[from, to]` of a file may end or skip the test it is in, also by a name that skips or throws, `enders`. */
-const ends = ({ text, enders }, from, to) => ENDS.test(text.slice(from, to)) || (enders.size > 0 && wordsIn(text.slice(from, to)).some((word) => enders.has(word)));
+/** Whether what stands at `[from, to]` of a file may end or skip the test it is in, also by a name that skips or throws, `enders`. `own` is what of it no function in it holds. */
+const ends = ({ text, enders }, from, to, own = text.slice(from, to)) => LEAVES.test(own) || SKIPS.test(text.slice(from, to)) || (enders.size > 0 && wordsIn(text.slice(from, to)).some((word) => enders.has(word)));
 
 /** The call the statement `[from, to]` of a file ends with, if it does. */
 const lastCall = ({ text, open, calls }, from, to) => (text[to - 1] === ')' && open.get(to - 1) > from ? calls.get(open.get(to - 1)) : undefined);
@@ -121,11 +121,13 @@ function stepsIn(read, from, to, waits = [], found = [], made = new Map()) {
   for (const [start, end] of statements) {
     const call = lastCall(read, start, end);
     if (call && tests.has(call.open) && tests.get(call.open).own) continue;
-    let [said, at] = [[], start];
+    let [said, at, own, last] = [[], start, '', start];
     for (let open = text.indexOf('{', start); open >= 0 && open < end; open = text.indexOf('{', open + 1)) {
       if (!close.has(open) || !isBlock(text, open)) continue;
       said = said.concat(tokensIn(read, at, open + 1));
       stepsIn(read, open + 1, close.get(open), [...before, ...askedBy(said, given)], found, given);
+      // What a function in it hands back ends that function alone.
+      if (/(?:=>|(?<![\w$.])function(?: ?\*)?[\w$ ]*\([^()]*\))\s*$/.test(text.slice(start, open))) [own, last] = [own + text.slice(last, open), close.get(open)];
       open = close.get(open);
       at = open;
     }
@@ -137,7 +139,7 @@ function stepsIn(read, from, to, waits = [], found = [], made = new Map()) {
     step.full = step.mean(bareOf(step.said)).join(' ');
     weigh(read, step.waits.length * HEAVY);
     if (step.tokens.size > 0 && (!/^(?:let|var)$/.test(said[0]) || said.includes('='))) found.push(step);
-    if (ends(read, start, end)) before = [...before, ...askedBy(tokensIn(read, start, end), given)];
+    if (ends(read, start, end, own + text.slice(last, end))) before = [...before, ...askedBy(tokensIn(read, start, end), given)];
   }
   return found;
 }

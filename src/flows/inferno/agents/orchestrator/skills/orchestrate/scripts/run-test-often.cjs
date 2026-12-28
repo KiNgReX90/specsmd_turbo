@@ -21,46 +21,112 @@ const LOOP = /(?:^| )(?:=>|function|for|while|do)(?: |$)/;
 /** What gives one or more names something, what a file takes of another, and one that the item changed. */
 const GIVES = /^(?:const|let|var) (.+?) = (.+)$/;
 const TAKES = /^(?:(?:[\w$]+ as )?[\w$]+ )?from \S+(?: changed)?$/;
-const TAKEN = /^(?:[\w$]+ as )?([\w$]+) from \S+ changed$/;
+const TAKEN = /^(?:[\w$]+ as )?([\w$]+) from \S+?( changed)?$/;
+/** What makes a name a function or a class. */
+const MAKES = /^(?:(?:export|default|async) )*(?:(?:function(?: \*)?|class) ([\w$]+) |(?:const|let|var) ([\w$]+) = (?:async )?(?:function |[\w$]+ =>|\((?=.*?\) =>)))/;
 /** What the language itself makes of what it is given: nothing of nothing. */
 const LANGUAGE = /(?<![.\w$] ?)(?:Array|Object|String|Number|Boolean|Math|JSON|Map|Set|new|Promise)(?![\w$])/;
 
+const [calling, heads, objects] = [new Map(), new Map(), new Map()];
 /** The text of a value with `@` for what each call in it is given, or null where it calls the language. */
-function callsOf(value) {
+const callsOf = (value) => held(calling, value, () => {
   let said = value.replace(/'[^']*'|`[^`]*`/g, (text) => text.replace(/[\s()]/g, '_'));
   for (let last = ''; last !== said;) [last, said] = [said, said.replace(/([\w$)\]@]) \([^()]*\)/g, '$1@')];
   return LANGUAGE.test(value) ? null : said;
-}
-
-/** Whether the text `now` gives the same names what another call of the same functions hands back. */
-function givesAlike(now, then) {
-  const [to, was] = [now, then].map((text) => (text.includes(' ; ') ? null : GIVES.exec(text)));
-  return Boolean(to && was) && to[1] === was[1] && callsOf(to[2]) !== null && callsOf(to[2]) === callsOf(was[2]);
-}
-
-/** What a text says that a step waits for: the names in it, none that a text in it says, and those it `gives` something, `takes` of another file, or takes so of one that changed, `taken`. */
-const readings = new Map();
-const readingOf = (text) => held(readings, text, () => {
-  const [, given] = GIVES.exec(text) || [];
-  return { names: namesIn(text.replace(/(?<![\w$])'[^']*'(?![\w$])/g, '')), gives: given === undefined ? null : wordsIn(given), takes: TAKES.test(text), taken: TAKEN.exec(text)?.[1] };
 });
 
-const [sets, joins, asks, givers] = [new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap()];
+/** What stands between the bracket that opens `tokens` and its end, up to each comma, and what follows it, `rest`. */
+function partsIn(tokens) {
+  const [pairs, parts] = [pairsOf(tokens), []];
+  const end = pairs.get(0) ?? tokens.length;
+  for (let [from, at] = [1, 1]; at <= end; at += 1) {
+    if (tokens[at] === ',' || at === end) {
+      if (at > from) parts.push(tokens.slice(from, at));
+      from = at + 1;
+    } else if (pairs.get(at) > at) at = pairs.get(at);
+  }
+  return { parts, rest: tokens.slice(end + 1).join(' ') };
+}
+/** Whether the list or object that begins the tokens `now` holds all that `then` does, in that order, and beside it only what goes by names of its own. */
+function grows(now, then) {
+  if (now.join(' ') === then.join(' ')) return true;
+  if (now[0] !== then[0] || !/^[{(]$/.test(now[0])) return false;
+  const [to, was] = [now, then].map(partsIn);
+  const names = new Set(was.parts.map(([name]) => name));
+  let at = 0;
+  const more = to.parts.filter((part) => at === was.parts.length || !grows(part, was.parts[at]) || (at += 1) === 0);
+  return at === was.parts.length && to.rest === was.rest && more.every(([name]) => name !== '.' && !names.has(name));
+}
+/** The tokens of what a function is given, or of all the head of one that shows none in brackets, and of a class. */
+const givenTo = (text) => held(heads, text, () => {
+  const [made] = MAKES.exec(text);
+  const tokens = text.slice(made.length).split(' ');
+  return { made, given: tokens[0] === '(' ? tokens.slice(0, (pairsOf(tokens).get(0) ?? 0) + 1) : tokens.slice(0, tokens.indexOf('{') + 1) };
+});
+/** Whether the function or class of the text `now` has the head it had in `then`, and is given no less. */
+function headsAlike(now, then) {
+  const [to, was] = [now, then].map(givenTo);
+  return to.made === was.made && grows(to.given, was.given);
+}
+
+/** The tokens of the object that a text says or gives something, or null where it does neither. */
+const objectIn = (text) => held(objects, text, () => { const said = (GIVES.exec(text)?.[2] ?? text); return said[0] === '{' ? said.split(' ') : null; });
+/** Whether the text `now` holds the object that `then` did, or one with more in it. */
+const holdsAll = (now, then) => objectIn(then) !== null && objectIn(now) !== null && grows(objectIn(now), objectIn(then));
+
+/**
+ * Whether the text `now` gives the names that `then` did, or more beside them, what another call of the same functions hands back, or an
+ * object that holds more. Where `near` is set a function that was named there may be called now.
+ */
+function givesAlike(now, then, near = false) {
+  const [to, was] = [now, then].map((text) => (text.includes(' ; ') ? null : GIVES.exec(text)));
+  if (!to || !was || (to[1] !== was[1] && !(was[1][0] === '{' && grows(...[to, was].map(([, names]) => names.split(' ')))))) return false;
+  const [is, had] = [to, was].map(([, , value]) => (near ? callsOf(value)?.replace(/@/g, '') : callsOf(value)) ?? null);
+  return (is !== null && is === had) || holdsAll(now, then);
+}
+
+/** The tokens of a head without what is spread into the object that its function stands in, `{ ...desk.session, open: () => {`: that has it whatever those say. */
+function headOf(tokens) {
+  const [pairs, around, left] = [pairsOf(tokens), [], []];
+  for (let at = 0; at < tokens.length; at += 1) {
+    const last = around[around.length - 1];
+    if (tokens[last] === '{' && !pairs.has(last) && tokens.slice(at, at + 3).join('') === '...') {
+      while (at < tokens.length && tokens[at] !== ',') at = (pairs.get(at) > at ? pairs.get(at) : at) + 1;
+      continue;
+    }
+    if (/^[([{]$/.test(tokens[at])) around.push(at);
+    else if (/^[)\]}]$/.test(tokens[at])) around.pop();
+    left.push(tokens[at]);
+  }
+  return left;
+}
+
+const readings = new Map();
+/** What a text says that a step waits for: the names in it, none that a text in it says, those it `gives` something, also a function or class that it `makes`, and what it `takes` of another file, in one that `changed`. */
+const readingOf = (text) => held(readings, text, () => {
+  const code = text.replace(/(?<![\w$])'[^']*'(?![\w$])/g, '');
+  // What stands in a function is behind its head, `function later() {`.
+  const [[, given], [, one, makes = one], [, takes, changed]] = [GIVES, MAKES, TAKEN].map((said) => (said === MAKES && text.endsWith('{') ? null : said.exec(text)) || []);
+  const gives = given === undefined ? [makes || takes].filter(Boolean) : wordsIn(given);
+  return { names: namesIn(gives.length > 0 ? code : headOf(code.split(' ')).join(' ')), gives, makes, takes: TAKES.test(text), taken: changed && takes };
+});
+
+const [sets, joins, asks, givers, askers, tables] = [new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap()];
 /** The texts of a list, to look one up in: a long test asks it of each of its steps. */
 const setOf = (texts) => held(sets, texts, () => new Set(texts));
-/** Those of the texts that give something, by what each gives it to. */
+/** Those of the texts that give something, by each name they give it. */
 const givenAmong = (texts) => held(givers, texts, () => {
   const by = new Map();
-  for (const text of texts) held(by, GIVES.exec(text)?.[1], () => []).push(text);
+  for (const text of texts) for (const name of readingOf(text).gives) held(by, name, () => []).push(text);
   return by;
 });
 const textOf = (texts) => held(joins, texts, () => texts.join('\n'));
 /** The names `own`, those that a condition or a loop among the texts `now` asks for, and those that what gives them something asks for in turn. */
 const askedOf = (now, own = []) => held(held(asks, now, () => new Map()), own.join(' '), () => askedAmong(now, own));
 function askedAmong(now, own) {
-  // What neither gives a name something nor takes one is a condition.
-  const asked = new Set([...own, ...now.filter((text) => !readingOf(text).takes && !readingOf(text).gives).flatMap((text) => readingOf(text).names)]);
-  const gives = now.filter((text) => readingOf(text).gives);
+  // What neither gives a name something nor takes one is a condition. A function of the file gives its own: what stands in it is asked for where that is.
+  const asked = new Set([...own, ...now.filter((text) => !readingOf(text).takes && readingOf(text).gives.length === 0).flatMap((text) => readingOf(text).names)]);
+  const gives = now.filter((text) => !readingOf(text).takes && readingOf(text).gives.length > 0);
   for (let size = -1; size !== asked.size;) {
     size = asked.size;
     for (const text of gives) if (readingOf(text).gives.some((name) => asked.has(name))) readingOf(text).names.forEach((name) => asked.add(name));
@@ -71,30 +137,65 @@ function askedAmong(now, own) {
 /** The names in a condition of a step that a call stands behind and, where `lists` is set, those before a function in it, which a list may run. */
 const askedIn = ({ said, calls }, lists = false) => said.flatMap((token, at) => {
   if (!UNSURE.has(token) || (!lists && /^(?:=>|function)$/.test(token)) || !calls.some((each) => each.at > at)) return [];
-  return namesIn(codeOf(/^(?:if|for|while)$/.test(token) ? said.slice(at, pairsOf(said).get(said.indexOf('(', at))) : said.slice(0, at)));
+  return namesIn(codeOf(/^(?:if|for|while)$/.test(token) ? said.slice(at, pairsOf(said).get(said.indexOf('(', at))) : headOf(said.slice(0, at))));
 });
 /** The names that whether a step does what it calls asks for. */
-const askedBy = (step) => askedOf(step.waits, askedIn(step, true));
+const askedBy = (step) => held(askers, step, () => askedOf(step.waits, askedIn(step, true)));
 
 /**
- * Whether the texts `now` that a step or a test waits for say no more than `then` did. `still` tells of what a file takes of another
- * whether that is the `same`, does what it did in other `words`, or null, and `own` are the names the step itself asks for.
+ * Whether the texts `now` that a step or a test waits for say no more than `then` did. `still` tells of what a file takes of another,
+ * or makes itself, whether that is the `same`, does what it did in other `words`, or null, and `own` are the names the step itself asks
+ * for. `near` is set where the step stands in the place it stood in: a condition may then ask for what a function hands back beside more.
  */
-function noMore(now, then, still = () => null, own = []) {
+function noMore(now, then, still = () => null, own = [], near = false) {
   const stood = setOf(then);
+  const isAsked = (names) => names.some((name) => askedOf(now, own).has(name));
+  const namesMore = ({ gives, takes, names }, some) => !takes && gives.length > 0 && !gives.some((name) => some.includes(name)) && names.some((name) => some.includes(name));
   const isMore = (text) => {
-    const { taken, gives } = readingOf(text);
+    const { gives, makes, taken } = readingOf(text);
+    const was = gives.flatMap((name) => givenAmong(then).get(name) || []);
+    // What a function or a call names more is told by that.
+    if (gives.length > 0 && was.length === 0 && !text.endsWith('{') && !isAsked(gives) && now.some((each) => !stood.has(each) && namesMore(readingOf(each), gives))) return false;
     if (taken) {
       if (!stood.has(text.slice(0, -' changed'.length))) return true;
-      const how = still(taken);
-      return how !== 'same' && !(how === 'words' && !askedOf(now, own).has(taken) && now.every((each) => !readingOf(each).gives || !readingOf(each).names.includes(taken) || each.includes(`${taken} (`)));
+      const how = still(taken, { near, asked: isAsked(gives) });
+      return how !== 'same' && !(near && how === 'words') && !(how === 'words' && !askedOf(now, own).has(taken) && now.every((each) => readingOf(each).takes || !readingOf(each).names.includes(taken) || each.includes(`${taken} (`)));
     }
+    if (makes && (near || !isAsked(gives))) return !was.some((each) => readingOf(each).makes && headsAlike(text, each) && still(makes, { was: each, now: text, near, asked: isAsked(gives) }) !== null);
     // A condition was waited for before.
-    return gives?.some((name) => askedOf(now, own).has(name)) || !(givenAmong(then).get(GIVES.exec(text)?.[1]) || []).some((was) => !setOf(now).has(was) && givesAlike(text, was));
+    if (isAsked(gives)) return true;
+    return !was.some((each) => !setOf(now).has(each) && givesAlike(text, each, near));
   };
   // What a test further down waits for beside this one stands last.
   return !now.some((_, at) => !stood.has(now[now.length - 1 - at]) && isMore(now[now.length - 1 - at]));
 }
+
+/** Whether `tokens` are a list or an object that is written out, with a row that shows. */
+const isTable = (tokens) => /^[[{]$/.test(tokens[0]) && partsIn(tokens).rest === '' && partsIn(tokens).parts.some(([first]) => first !== '.');
+/** What a loop runs over, `for (const row of ROWS) {`, or a test or group for each row, or null. It holds the test, or tests alone stand in it. */
+const overOf = (text) => /^for \( (?:const|let|var) .+? of (.+) \) \{(?:(?: ;)* \})?$|^((?:(?! (?:=>|\?|&&|\|\||\?\?) ).)+?) \. forEach \( .*=> \{(?:(?: ;)* \} \))?$|^(?:test|it|describe) \. each \( (.+) \) \($/.exec(text)?.slice(1).find(Boolean) ?? null;
+/** What of `gates` stands beside each loop over a table that is written out there: the conditions, and what gives something that those ask for. Null where that is all of them. */
+const besideTables = (gates) => held(tables, gates, () => {
+  const left = gates.filter((text) => {
+    const over = (overOf(text) ?? '').replace(/^Object \. (?:entries|values|keys) \( (.+) \)$/, '$1').split(' ');
+    return !isTable(over) && !(over.length === 1 && (givenAmong(gates).get(over[0]) || []).some((given) => isTable((GIVES.exec(given)?.[2] ?? '').split(' '))));
+  });
+  const [asked, gives] = [askedOf(left), (text) => readingOf(text).gives];
+  const rest = left.filter((text) => (gives(text).length === 0 ? !readingOf(text).takes : gives(text).some((name) => asked.has(name))));
+  return rest.length === gates.length ? null : rest;
+});
+
+/** Whether the step `now` says what `was` did, or the same object with more in it. */
+const saysAll = (was, now) => was.key === now.key || (holdsAll(now.key, was.key) && holdsAll(now.full, was.full));
+
+/** The text of a step without the name it gives something, or the head of the function it makes, `(rows = [])`. */
+function bodyOf({ key }) {
+  if (!MAKES.test(key)) return key.replace(GIVES, '$2');
+  const { made, given } = givenTo(key);
+  return key.slice(made.length).split(' ').slice(given.length).join(' ');
+}
+/** Whether a step takes something away, or gives anew what one of the names `some` holds: `rows.length = 0`. */
+const lessens = (step, some) => /(?:^| )(?:splice|pop|shift|clear|delete|reset)(?: |$)/.test(step.key) || [...bodyOf(step).matchAll(/([\w$]+)(?: \])? = /g)].some(([, name]) => name === 'length' || some.has(name));
 
 /** Whether a step says nothing of a call that fails, `clicks(shop).catch(later)`. */
 const hushes = ({ said }) => said.some((token, at) => /^(?:catch|allSettled|any|race)$/.test(token) && said[at - 1] === '.');
@@ -150,7 +251,7 @@ const givenIn = ({ said, gives, calls }) => [...gives, ...said.filter((token, at
 function givesAnew(then, now, name) {
   const keys = new Set(then.map(({ key }) => key));
   const said = ({ gives, key }) => `${gives.join(' ')} = ${key}`;
-  return now.some((step) => !keys.has(step.key) && givenIn(step).includes(name) && (givenIn({ ...step, gives: [] }).includes(name) || !then.some((was) => givesAlike(said(step), said(was)))));
+  return now.some((step) => !keys.has(step.key) && givenIn(step).includes(name) && (givenIn({ ...step, gives: [] }).includes(name) || !then.some((was) => was.gives.includes(name) && givesAlike(said(step), said(was)))));
 }
 
-module.exports = { asOften, askedBy, askedIn, givenIn, givesAnew, noMore, surelyIn };
+module.exports = { asOften, askedBy, askedIn, besideTables, givenIn, givesAnew, lessens, noMore, saysAll, surelyIn };
