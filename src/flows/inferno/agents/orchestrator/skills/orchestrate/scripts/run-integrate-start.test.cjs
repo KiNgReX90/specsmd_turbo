@@ -295,6 +295,8 @@ test("a tree that lost its base fetches it before it judges a branch, and one wi
   git(fixture.root, ["push", "-q", "origin", "main", "ahead", branch, `${work}:refs/heads/copy`]);
   const clone = path.join(fixture.dir, "clone");
   git(fixture.dir, ["clone", "-q", "--branch", branch, `file://${fixture.remote}`, clone]);
+  // The fold commits in this clone, which takes no author from the repository it came from.
+  for (const [key, value] of [["user.email", "test@example.com"], ["user.name", "Test"]]) git(clone, ["config", key, value]);
   for (const ref of ["origin/HEAD", "origin/main"]) git(clone, ["update-ref", "--no-deref", "-d", `refs/remotes/${ref}`]);
   read(fixture, clone, ["--base", "ahead"]);
   refused(fixture, clone, ["--base", "copy"], online(tree, work));
