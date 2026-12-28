@@ -224,6 +224,32 @@ test("a base named by its branch stays in the calls, also where the intent's own
   assert.equal(git(h.tree, ["merge-base", "HEAD", "ahead"]), tip, "a named base keeps its fold");
 });
 
+/** A host where nothing names a base: no config key, no ledger, no `origin/HEAD`. So the intent's own base is the branch it stands on. */
+const unnamed = (config = BOUND) => started({ config: config.replace(/delivery:\n[^]*/, ""), state: STATE.replace("    base_branch: main\n", "") });
+
+test("where nothing names a base, the commit a stacked call names stays in every call and in the record, and its gate walks the lane of the intent's own change", () => {
+  const h = unnamed(BOUND.replace("delivery:", '  smoke:\n    command: "echo walked > ../walked"\n    scope: ["src/**"]\ndelivery:'));
+  const other = path.join(path.dirname(h.fixture.root), "ahead");
+  git(h.fixture.root, ["worktree", "add", "-q", "-b", "ahead", other]);
+  const tip = commits(other, { "docs/b.md": "the intent ahead\n" });
+  const named = (argv) => assert.equal(argv[argv.indexOf("--base") + 1], tip, argv.join(" "));
+
+  const sent = asks(h, ["--base", tip]);
+  assert.equal(sent.code, 3, shown(sent));
+  printed(sent.out, "review").forEach(named);
+  const recorded = records(h, "verdict: clean\n", ["--base", tip]);
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.match(fs.readFileSync(path.join(h.tree, REVIEW), "utf8"), new RegExp(`^base_commit: ${tip}$`, "m"));
+
+  const [gate] = asPrinted(h.fixture, recorded.out, "gate");
+  named(gate.argv);
+  assert.equal(gate.code, 0, shown(gate));
+  const [ended] = asPrinted(h.fixture, gate.out, "gate");
+  assert.equal(ended.code, 0, shown(ended));
+  assert.match(ended.out, /^GREEN lane smoke /m);
+  assert.ok(fs.existsSync(path.join(path.dirname(h.tree), "walked")));
+});
+
 test("--fold takes no flag beside it that names another review, another base, a record or a wait", () => {
   const h = started();
   commits(h.fixture.root, PAGE);
@@ -238,8 +264,7 @@ test("--fold takes no flag beside it that names another review, another base, a 
 });
 
 /** The fixture's main on a remote of its own, with the intent's tree. */
-function remoted(options) {
-  const h = started(options);
+function remoted(h = started()) {
   const bare = path.join(path.dirname(h.fixture.root), "origin.git");
   git(path.dirname(h.fixture.root), ["init", "-q", "--bare", "-b", "main", bare]);
   git(h.fixture.root, ["remote", "add", "origin", bare]);
@@ -276,7 +301,7 @@ test("a local base that shares nothing with the branch is counted by what differ
 });
 
 test("a base that moved here and on origin alike is counted once, and past ten files a line names ten and counts the rest", () => {
-  const h = remoted({ config: GATED });
+  const h = remoted(started({ config: GATED }));
   commits(h.fixture.root, Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`docs/p${String(at).padStart(2, "0")}.md`, `page ${at}\n`])));
   git(h.fixture.root, ["push", "-q", "origin", "main"]);
   const asked = asks(h);
@@ -284,16 +309,22 @@ test("a base that moved here and on origin alike is counted once, and past ten f
   assert.equal(JSON.parse(asks(h, ["--json"]).out).files.length, 12);
 });
 
-test("on the base branch itself, where no diff tells the intent's files, every file origin's copy changed counts", () => {
-  const h = remoted();
-  commits(h.fixture.root, { [SCAN]: "lines: []\n" });
-  const local = head(h.fixture.root);
-  commits(h.fixture.root, PAGE);
-  git(h.fixture.root, ["push", "-q", "origin", "main"]);
-  git(h.fixture.root, ["reset", "-q", "--hard", local]);
-  const asked = run(h.fixture, ["review", "--tree", h.fixture.root, "--intent", "alpha"]);
-  assert.equal(asked.code, 3, shown(asked));
-  assert.match(asked.out, /^main has moved by 1 commit, which changes 1 file the review binds: docs\/page\.md\. /m);
+test("on a branch that is its own base, where no diff tells the intent's files, every file origin's copy changed counts and the fold alone is offered", () => {
+  for (const [h, branch] of [[remoted(), "main"], [remoted(unnamed()), `inferno-intent/${INTENT_TREE}`]]) {
+    const tree = branch === "main" ? h.fixture.root : h.tree;
+    if (branch === "main") commits(tree, { [SCAN]: "lines: []\n" });
+    const local = head(tree);
+    const pushed = commits(tree, PAGE);
+    git(tree, ["push", "-q", "origin", branch]);
+    git(tree, ["reset", "-q", "--hard", local]);
+    const asked = run(h.fixture, ["review", "--tree", tree, "--intent", "alpha"]);
+    assert.equal(asked.code, 3, shown(asked));
+    assert.ok(asked.out.includes(`\n${branch} has moved by 1 commit, which changes 1 file the review binds: docs/page.md. `), asked.out);
+    assert.deepEqual(printed(asked.out, "review").map((argv) => argv[1]), ["--fold"], "a gate that is handed the head it stands on folds nothing");
+    const [folded] = asPrinted(h.fixture, asked.out, "review");
+    assert.match(folded.out, /^dispatch /m, shown(folded));
+    assert.equal(head(tree), pushed);
+  }
 });
 
 test("a mutant a killed run left is put back and named, also where no dispatch is printed", async () => {

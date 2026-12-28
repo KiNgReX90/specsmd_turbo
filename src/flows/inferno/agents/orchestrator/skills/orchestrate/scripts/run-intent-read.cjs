@@ -9,11 +9,11 @@
  * never recorded as read. A dispatch printed again before the record replaced that tree with the
  * newer one, and the record of a reviewer that answered the first print then bound a commit nobody
  * read. The note now keeps the commit and tree of every print since the last record, and the file
- * says under `read` which one its reviewer read (`printRead`). A file without the line may answer
- * either, so the first one binds, which costs at most one dispatch too many and never hides a commit.
- * A refusal of a moved tree drops that first print, so the fresh dispatch it asks for binds the tree as
- * it stands. A later print of that tree stays for its own reader, whose file has to name it, since the
- * refused one was another reader's (`dropMoved`). The record binds the tree outside
+ * says under `read` which one its reviewer read (`printRead`). Every print beside an open one asks for
+ * that line, so a file without it answers the first one, which binds then: that costs at most one
+ * mended file too many and never hides a commit. A refusal of a moved tree leaves the prints as they
+ * are, since each other one's reader may still answer; only a print alone is dropped by it, so the
+ * fresh dispatch is a first one again (`dropMoved`). The record binds the tree outside
  * the ledger: a commit that changes only `.specs-inferno/` outside its
  * standards (the state file, the review files, the briefs and specs) moves nothing it binds. Under
  * `review.outside` neither does a fold of the base that touches none of the intent's files
@@ -52,13 +52,17 @@ const dispatchedTree = (tree, config, base = null) => ({
 });
 
 /**
- * Whether the tree still reads as the dispatch `sent` noted it: unmoved, or moved only in paths the
+ * What says whether the tree still reads as a dispatch `sent` noted it: unmoved, or moved only in paths the
  * base synced and the intent never touched, the rule reviewCurrent holds a recorded review to. A
  * note without that hash, as the released flow wrote one or as `review.outside` unset leaves it, holds
- * for the unmoved tree alone.
+ * for the unmoved tree alone. The tree is hashed once, however many dispatches are asked about.
  */
-const dispatchHolds = (tree, config, sent) => sent.hash === proofs.scopeHash(tree) ||
-  (typeof sent.outside === 'string' && sent.outside === owed.outsideHash(tree, onItsBase(config, sent.base)));
+function holdsOn(tree, config) {
+  const hash = proofs.scopeHash(tree);
+  return (sent) => sent.hash === hash || (typeof sent.outside === 'string' && sent.outside === owed.outsideHash(tree, onItsBase(config, sent.base)));
+}
+
+const dispatchHolds = (tree, config, sent) => holdsOn(tree, config)(sent);
 
 /** The commit the intent review on record read, or null: a note taken after it is a print since that record. */
 function recordedAt(tree, rel) {
@@ -75,7 +79,7 @@ function basesRead(tree, a, b, head) {
 
 /**
  * Note the intent review dispatch that prints `range`, `held` the note on record: the first print since the last record, or
- * since the refusal that dropped it, stands at the top, and every print stands under `ranges` with the tree it was made over.
+ * since the refusal that dropped one alone, stands at the top, and every print stands under `ranges` with the tree it was made over.
  * Written on every print, so the merge slot reads the dispatch as open (run-slot.cjs). `given` is what the
  * print was given: the `--base`, the commit of it the range starts at, and whether the range is the whole intent.
  */
@@ -83,7 +87,7 @@ function noteIntentDispatch(tree, context, range, held, given = {}) {
   const open = openPrint(tree, context.rel, held);
   const after = recordedAt(tree, context.rel);
   const own = dispatchedTree(tree, context.config, given.base);
-  const at = open && open.head ? open : own;
+  const at = open || own;
   const read = { whole: Boolean(given.whole || at.whole), base_commit: basesRead(tree, at.base_commit, given.base_commit, at.head) };
   const ranges = [...(open ? open.ranges : []), { range: fullRange(tree, range), printed: range, ...own, whole: Boolean(given.whole), base_commit: given.base_commit || null }];
   fs.mkdirSync(path.dirname(dispatchPath(tree)), { recursive: true });
@@ -95,15 +99,15 @@ const openPrint = (tree, rel, held) => (held && held.after === recordedAt(tree, 
 
 /**
  * What the file at `rel` was read over: the print its `read` line names, with the tree that print was made over, and `sent`, the
- * note, whose top is the first print, for a file without the line, which may be the answer to either, and for a print noted before
- * each kept its tree. Prints that share the range share its commit too, and the line tells none of them apart, so the record
- * answers for what the one given a base left out (`basesRead`), as the first print does for all of them.
+ * note, whose top is the first print, for a file without the line, and for a print noted before each kept its tree. Prints that
+ * share the range share its commit too, and the line tells none of them apart, so the one that `holds` (`holdsOn`) stands for them
+ * and the record answers for what the one given a base left out (`basesRead`), as the first print does for all of them.
  */
-function printRead(tree, config, rel, sent) {
+function printRead(tree, rel, sent, holds) {
   const named = holdIntentRead(tree, rel, sent);
   const same = readDoc(tree, rel)[READ_KEY] === undefined ? [] : (sent.ranges || []).filter((one) => one.head && one.range === named.range);
   if (same.length === 0) return sent;
-  const at = same.find((one) => dispatchHolds(tree, config, one)) || same[0];
+  const at = same.find(holds) || same[0];
   const base_commit = same.map((one) => one.base_commit).reduce((a, b) => basesRead(tree, a, b, at.head));
   return { ...sent, ...at, base_commit };
 }
@@ -112,15 +116,20 @@ function printRead(tree, config, rel, sent) {
 const newRound = (tree, rel, sent) => Boolean(sent) && sent.after === recordedAt(tree, rel);
 
 /**
- * Drop the note `sent` after a refusal of a moved tree, so the fresh dispatch is the first print again and binds the tree as it
- * stands. While a print of that tree is among its ranges they stay, without a first print, each for the file that names it: that
- * one's reader still reads. Returns the prints that hold for the tree.
+ * After a refusal of a moved tree, drop the note `sent` of one print, so the fresh dispatch is the first print again and binds the
+ * tree as it stands. Of more prints the note stays as it is, also where none is of that tree: the refused file was one reader's,
+ * and a fresh dispatch that asked for no line would take the late file of another, which names none, for its own. Returns the
+ * prints that hold for the tree; while there is one its reader reads on, so the merge slot counts its dispatch from now.
  */
-function dropMoved(tree, config, sent) {
+function dropMoved(tree, sent, holds) {
   const ranges = (sent && sent.ranges) || [];
-  const holding = ranges.filter((one) => one.head && dispatchHolds(tree, config, one));
-  if (holding.length === 0) fs.rmSync(dispatchPath(tree), { force: true });
-  else fs.writeFileSync(dispatchPath(tree), `${JSON.stringify({ intent: sent.intent, after: sent.after, ranges })}\n`);
+  if (ranges.length < 2) {
+    fs.rmSync(dispatchPath(tree), { force: true });
+    return [];
+  }
+  const holding = ranges.filter(holds);
+  const now = new Date();
+  if (holding.length > 0) fs.utimesSync(dispatchPath(tree), now, now);
   return holding;
 }
 
@@ -128,6 +137,6 @@ function dropMoved(tree, config, sent) {
 const holdIntentRead = (tree, rel, held) => holdRead(tree, rel, Array.isArray(held.ranges) ? held.ranges : []);
 
 module.exports = {
-  dispatchHolds, dispatchedTree, dropMoved, noteIntentDispatch, onItsBase, openPrint, printRead,
+  dispatchHolds, dispatchedTree, dropMoved, holdsOn, noteIntentDispatch, onItsBase, openPrint, printRead,
   newRound,
 };

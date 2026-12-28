@@ -35,7 +35,7 @@ const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { nameDirt } = require('./state-halt-notes.cjs');
 const { intentMutants, reopenIntentReview } = require('./run-review-mutants.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
-const { baseRefs, foldLines } = require('./run-intent-fold.cjs');
+const { foldLines } = require('./run-intent-fold.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
 const slot = require('./run-slot.cjs');
@@ -43,7 +43,7 @@ const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
 const { rewrittenNames } = require('./run-mutant-coverage.cjs');
 const { strayedNames } = require('./run-mutant-strayed.cjs');
-const { dispatchHolds, dropMoved, newRound, noteIntentDispatch, onItsBase, openPrint, printRead } = require('./run-intent-read.cjs');
+const { dropMoved, holdsOn, newRound, noteIntentDispatch, onItsBase, openPrint, printRead } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
@@ -51,7 +51,7 @@ const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
 const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
 const { heldFrom } = require('./run-review-span.cjs');
-const { aheadLine, baseAhead, foldOwed, ownNamed } = require('./run-intent-ahead.cjs');
+const { aheadLine, baseAhead, foldOwed, ownHolds, ownNamed } = require('./run-intent-ahead.cjs');
 
 const { RunError } = lib;
 
@@ -155,9 +155,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
 /** The commit of the `--base` a review reads from, for its record to hold, or null once the intent's own base holds it too. */
 function readFrom(tree, config, intent, base) {
   const commit = lib.git(tree, ['rev-parse', gate.mergeBase(tree, base)]);
-  const held = baseRefs(tree, resolveBase(config, intent, tree))
-    .some((ref) => lib.git(tree, ['merge-base', '--is-ancestor', commit, ref], { tolerate: true }) !== null);
-  return held ? null : commit;
+  return ownHolds(tree, resolveBase(config, intent, tree), commit) ? null : commit;
 }
 
 function verdict(tree, context, review, head) {
@@ -275,11 +273,12 @@ function reviewIntent(options) {
     }
     if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, restored);
     const noted = readDispatch(tree, intent);
-    const sent = noted && printRead(tree, config, rel, noted);
-    if (!sent || !dispatchHolds(tree, config, sent)) {
+    const holds = holdsOn(tree, config);
+    const sent = noted && printRead(tree, rel, noted, holds);
+    if (!sent || !holds(sent)) {
       const dispatched = (sent && sent.head) || null;
       const since = dispatched ? `moved since the dispatch at ${dispatched.slice(0, 7)}` : 'has no dispatch on record';
-      const open = [...new Set(dropMoved(tree, config, noted).map((one) => one.printed))].join(' or ');
+      const open = [...new Set(dropMoved(tree, noted, holds).map((one) => one.printed))].join(' or ');
       return {
         exit: 3,
         payload: { ok: false, intent, owed: 'dispatch', dispatched },
