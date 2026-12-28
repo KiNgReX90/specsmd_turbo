@@ -47,8 +47,9 @@ const VERSION = 1;
 const WRITERS = new Set(['claim', 'worktree', 'integrate', 'gate']);
 
 /**
- * The steps a run calls before its first landing. A config one of them names is the record while the branch has none, so
- * the landing that follows reads what the proof was made under; it never takes the place of one a step above left.
+ * The steps a run calls before its first landing. On a host that names a config for its runs, one they name instead is the
+ * record while the branch has none, so the landing that follows reads what the proof was made under; it never takes the
+ * place of one a step above left. On any other host they leave none, and a call reads the config it read before.
  */
 const FIRST = new Set(['verify-item', 'review']);
 
@@ -238,7 +239,7 @@ function unrecorded(tree, branch) {
   }
 }
 
-/** After a step that returned: the `--config` its own call named becomes the branch's record, that of a `FIRST` step only while there is none. */
+/** After a step that returned: the `--config` its own call named becomes the branch's record, that of a `FIRST` step only while there is none, on a host that names one for its runs. */
 function rememberFrom(command, options, named, result) {
   if (!named || !(WRITERS.has(command) || FIRST.has(command))) return;
   const payload = (result && result.payload) || {};
@@ -247,7 +248,7 @@ function rememberFrom(command, options, named, result) {
   if (command === 'claim') branch = payload.run;
   else if (command === 'worktree') branch = payload.branch;
   else branch = branchOf(tree);
-  if (branch && (WRITERS.has(command) || unrecorded(tree, branch))) remember(tree, branch, named, command);
+  if (branch && (WRITERS.has(command) || (hostKey(tree) && unrecorded(tree, branch)))) remember(tree, branch, named, command);
 }
 
 module.exports = { ledgerConfig, recall, recallInto, recordFile, remember, rememberFrom, toMake };

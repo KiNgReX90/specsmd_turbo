@@ -346,13 +346,15 @@ test("the early checks of a bare call run in the tree beside the run's on the na
   assert.ok(checked);
 });
 
-/** An item with work to verify and review on a run branch, whose two configs each log the proof they ran. */
-function reviewable(t) {
+/** An item with work to verify and review on a run branch, whose two configs each log the proof they ran, on a host that names one for its runs unless `key` is ''. */
+function reviewable(t, key = KEY) {
   const f = attributed.fixture(t, { a: { editable: ['a.cjs', 'integration/a.journey.mjs'], check: 'node -e "0"' } });
   const ledger = path.join(path.dirname(f.root), 'proved.txt');
   const proving = (name) => `delivery:\n  base_branch: main\nreal_app:\n  paths: ["integration/**"]\n  prove: "echo ${name} >> ${ledger}"\n`;
-  f.write(DEFAULT, proving('repo'));
+  f.write(DEFAULT, `${proving('repo')}${key && `verification:\n${key}`}`);
   f.write(RUN_CONFIG, proving('run'));
+  writeFile(path.join(f.root, '.git', 'info', 'exclude'), '.cache/\n');
+  if (key) f.write(NAMED, proving('named'));
   f.write('.specsmd/inferno/flow.lock', require('./review-fixture.cjs').hostLock());
   f.land('.specs-inferno', '.specsmd');
   f.git('branch', '-m', 'inferno-intent/alpha-00000000T000000Z');
@@ -366,7 +368,7 @@ function reviewable(t) {
   return { f, record, held, proved: () => fs.readFileSync(ledger, 'utf8').trim().split('\n') };
 }
 
-test('a verify-item or a review that names a config records it while the branch has none, and never replaces one', (t) => {
+test('on such a host a verify-item or a review that names a config records it while the branch has none, and never replaces one', (t) => {
   const { f, record, held, proved } = reviewable(t);
   const verify = (...flags) => f.human('verify-item', 'a', '--tree', f.root, ...flags);
   const refused = verify('--config', '.specs-inferno/missing.yaml');
@@ -389,4 +391,13 @@ test('a verify-item or a review that names a config records it while the branch 
   writeFile(record, '{"version": 1');
   assert.equal(review('--config', DEFAULT).code, 3);
   assert.equal(fs.readFileSync(record, 'utf8'), '{"version": 1');
+});
+
+test('on a host that names no config for its runs a verify-item or a review records none', (t) => {
+  const { f, held, proved } = reviewable(t, '');
+  assert.equal(f.human('verify-item', 'a', '--tree', f.root, '--config', RUN_CONFIG).code, 0);
+  assert.equal(f.human('review', '--item', 'a', '--tree', f.root, '--config', RUN_CONFIG).code, 3);
+  assert.equal(held(), null);
+  assert.equal(f.human('verify-item', 'a', '--tree', f.root).code, 0);
+  assert.deepEqual(proved(), ['run', 'repo']);
 });
