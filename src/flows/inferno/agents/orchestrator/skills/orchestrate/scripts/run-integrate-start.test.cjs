@@ -6,60 +6,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { CONFIG, STATE, git, opened, repo, run, write } = require("./run-fixture.cjs");
+const { STATE, git, opened, repo, run } = require("./run-fixture.cjs");
 const { reviewed } = require("./review-fixture.cjs");
-
-const CHECKED = CONFIG.replace(
-  '  finalize_scopes:\n    "echo scoped": ["docs/**"]',
-  '  integrate:\n    - echo scoped\n  finalize_scopes:\n    "echo scoped": ["src/**"]',
-);
-const LAND = ["--item", "a-one"];
-const shown = (result) => result.out + result.err;
-const sha = (tree, ref = "HEAD") => git(tree, ["rev-parse", ref]).trim();
-const short = (tree, ref) => git(tree, ["rev-parse", "--short", ref]).trim();
-
-function commit(tree, rel, body, message = `change ${rel}`) {
-  write(tree, rel, body);
-  git(tree, ["add", "-A"]);
-  git(tree, ["commit", "-qm", message]);
-  return sha(tree);
-}
-
-/** An intent's worktree with one commit of its own to src/a.ts, in the scope of `echo scoped`. */
-function working(options = {}, before = () => {}) {
-  const fixture = repo({ config: CHECKED, ...options });
-  before(fixture);
-  const { tree, branch } = opened(fixture);
-  return { fixture, tree, branch, work: commit(tree, "src/a.ts", "export const a = 4;\n") };
-}
-const integrate = (fixture, tree, ...args) => run(fixture, ["integrate", "--tree", tree, ...args]);
-
-function refused(fixture, tree, args, line) {
-  const before = sha(tree);
-  const result = integrate(fixture, tree, ...args);
-  assert.equal(result.code, 1, `${args.join(" ")}: ${shown(result)}`);
-  assert.match(shown(result), line);
-  assert.doesNotMatch(result.out, /echo scoped/);
-  assert.equal(sha(tree), before, "refused before the fold");
-  return shown(result);
-}
-
-function read(fixture, tree, args) {
-  const result = integrate(fixture, tree, ...args);
-  assert.equal(result.code, 0, `${args.join(" ")}: ${shown(result)}`);
-  assert.match(result.out, /^(PASS|GREEN) \d+s echo scoped/m, `${args.join(" ")} hid the work: ${result.out}`);
-  return result.out;
-}
-
-/** A tree of its own on a new branch `name` at `at`, where a sibling session works. */
-function branchTree(fixture, name, at = "main") {
-  const tree = path.join(fixture.dir, name);
-  git(fixture.root, ["worktree", "add", "-q", "-b", name, tree, at]);
-  return tree;
-}
-
-const NONE_OF_MAIN = /is no commit of main\. Read against it this branch changed nothing/;
-const holding = (tree, commitSha) => new RegExp(`holds ${short(tree, commitSha)}, work of this branch that main lacks`);
+const { CHECKED, LAND, NONE_OF_MAIN, branchTree, build, commit, holding, integrate, online, read, refused, sha, short, shown, waited, working } = require("./run-integrate-start-fixture.cjs");
 
 test("no spelling of the branch itself is a base, in a clone whose origin names a HEAD too", () => {
   const { fixture, tree, branch, work } = working();
@@ -96,7 +45,7 @@ test("a branch at a commit of this one is no base, whoever made it and wherever 
   git(fixture.root, ["branch", "-qD", "next"]);
   git(fixture.root, ["update-ref", "-d", "refs/remotes/origin/next"]);
   const said = refused(fixture, tree, ["--base", "next"], holding(tree, work));
-  assert.match(said, /Leave --base out to read all this branch changed since main/);
+  assert.match(said, /Leave --base out to read all this branch holds beyond main/);
   refused(fixture, tree, ["--detach", "--base", "backup"], holding(tree, work));
 });
 
@@ -125,7 +74,7 @@ test("a branch taken over from origin says nothing of what it was born with, so 
   git(fixture.root, ["branch", "-qD", branch]);
   git(fixture.root, ["fetch", "-q", "origin"]);
   git(fixture.root, ["worktree", "add", "-q", "-b", branch, tree, `origin/${branch}`]);
-  refused(fixture, tree, ["--base", "copy"], holding(tree, work));
+  refused(fixture, tree, ["--base", "copy"], online(tree, work));
   read(fixture, tree, []);
 });
 
@@ -135,7 +84,7 @@ test("a detached tree reads against a base, and against no branch or commit that
   git(tree, ["remote", "set-head", "origin", "main"]);
   refused(fixture, tree, ["--base", "HEAD"], NONE_OF_MAIN);
   refused(fixture, tree, ["--base", work], NONE_OF_MAIN);
-  refused(fixture, tree, ["--base", branch], holding(tree, work));
+  refused(fixture, tree, ["--base", branch], online(tree, work));
   read(fixture, tree, ["--base", "main"]);
 });
 
@@ -146,10 +95,7 @@ test("the branch of an intent ahead is a base, before and after its fold, in the
   assert.match(read(fixture, tree, ["--base", "ahead"]), /^folded ahead into /m);
   commit(ahead, "docs/ahead.md", "ahead again\n");
   assert.match(read(fixture, tree, ["--base", "ahead"]), /^folded ahead into /m);
-  const started = integrate(fixture, tree, "--base", "ahead", "--detach");
-  assert.equal(started.code, 0, shown(started));
-  const waited = integrate(fixture, tree, "--wait", "--minutes", "2");
-  assert.equal(waited.code, 0, shown(waited));
+  waited(fixture, tree, ["--base", "ahead"]);
   git(ahead, ["push", "-q", "origin", "ahead"]);
   read(fixture, tree, ["--base", "origin/ahead"]);
 
@@ -193,10 +139,7 @@ test("the job of a detach that took the branch ahead by a fast-forward reads wha
   git(fixture.root, ["config", "core.logAllRefUpdates", "false"]);
   commit(branchTree(fixture, "ahead"), "src/b.ts", "export const b = 5;\n");
   const fast = branchTree(fixture, "fast");
-  const started = integrate(fixture, fast, "--base", "ahead", "--detach");
-  assert.equal(started.code, 0, shown(started));
-  const waited = integrate(fixture, fast, "--wait", "--minutes", "2");
-  assert.equal(waited.code, 0, shown(waited));
+  waited(fixture, fast, ["--base", "ahead"]);
 });
 
 test("an intent with a base branch of its own is held to that one", () => {
@@ -209,7 +152,7 @@ test("an intent with a base branch of its own is held to that one", () => {
   read(fixture, tree, ["--base", "main"]);
 });
 
-test("a base no ref here stands for says so, and a name git does not know is left to git", () => {
+test("a base no ref here stands for says so, and a name git does not know is refused", () => {
   const { fixture, tree } = working();
   for (const file of ["config.yaml", "state.yaml"]) {
     const held = fs.readFileSync(path.join(tree, ".specs-inferno", file), "utf8");
@@ -217,8 +160,8 @@ test("a base no ref here stands for says so, and a name git does not know is lef
   }
   refused(fixture, tree, ["--base", sha(tree, "main")], /is no commit of trunk\..*This tree knows no trunk: git fetch origin trunk/s);
   const wrong = integrate(fixture, tree, "--base", "nosuch");
-  assert.notEqual(wrong.code, 0);
-  assert.doesNotMatch(shown(wrong), /is no commit of/);
+  assert.equal(wrong.code, 2, shown(wrong));
+  assert.match(wrong.err, /BAD_REF.*--base nosuch names no branch and no commit in /);
 });
 
 test("a shallow clone that lacks the commits between says that it may hold too little of the base", () => {
@@ -232,18 +175,6 @@ test("a shallow clone that lacks the commits between says that it may hold too l
 });
 
 // --- --since -------------------------------------------------------------
-
-/** One build of `item` in `tree`: its dispatch, a commit to `rel`, and the accept. Returns where the dispatch started. */
-function build(fixture, tree, item, rel, body, message) {
-  const start = sha(tree);
-  const sent = run(fixture, ["dispatch-log", "alpha", "--item", item, "--tier", "strong", "--agent", "builder", "--tree", tree, "--json"]);
-  assert.equal(sent.code, 0, shown(sent));
-  write(tree, rel, body);
-  const accepted = run(fixture, ["accept-dispatch", JSON.parse(sent.out).dispatch_id, "--changed-paths", JSON.stringify([rel]), "--tree", tree]);
-  assert.equal(accepted.code, 0, shown(accepted));
-  git(tree, ["commit", "-qm", message || `build ${item}`, "--", rel]);
-  return start;
-}
 
 /** An intent's worktree with a commit of its own, then a build of a-one in two commits, reviewed. */
 function built() {
@@ -366,12 +297,12 @@ test("a tree that lost its base fetches it before it judges a branch, and one wi
   git(fixture.dir, ["clone", "-q", "--branch", branch, `file://${fixture.remote}`, clone]);
   for (const ref of ["origin/HEAD", "origin/main"]) git(clone, ["update-ref", "--no-deref", "-d", `refs/remotes/${ref}`]);
   read(fixture, clone, ["--base", "ahead"]);
-  refused(fixture, clone, ["--base", "copy"], holding(tree, work));
+  refused(fixture, clone, ["--base", "copy"], online(tree, work));
 
   const single = path.join(fixture.dir, "single");
   git(fixture.dir, ["clone", "-q", "--single-branch", "--branch", branch, `file://${fixture.remote}`, single]);
   git(single, ["fetch", "-q", "origin", "copy:copy"]);
-  refused(fixture, single, ["--base", "copy"], /work of this branch that main lacks.*This tree knows no main: git fetch origin main:refs\/remotes\/origin\/main/s);
+  refused(fixture, single, ["--base", "copy"], /a commit on this branch's own line, and no reflog here .*This tree knows no main: git fetch origin main:refs\/remotes\/origin\/main/s);
 });
 
 test("a commit that names the item before the first dispatch on record is work of it all the same", () => {

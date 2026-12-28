@@ -127,7 +127,7 @@ Options
   --since <ref>     verify-item: compare against this ref instead of the item's accepted dispatch;
                     gate --detach --lanes-only: pick the lanes from the diff since this ref (default the merge base,
                     or origin/<base> on the base branch);
-                    integrate: diff the landing from this ref (on the base branch the default is origin/<base>; with neither, every scoped check runs);
+                    integrate: diff the landing from this ref (on the base branch the default is origin/<base>; with neither, every scoped check runs, as it does where nothing names a base);
                     to land an item on an intent's branch it hides no commit of the branch, or lies before the first dispatch of each item;
                     doubles: on the base branch, count against this ref
   --lanes-only      gate --detach: start only the lanes, for a driver that holds its own slot ticket

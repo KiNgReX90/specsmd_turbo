@@ -15,11 +15,13 @@ const { fetchBase, resolveBase } = require('./run-base.cjs');
 const { integrateAgainCall } = require('./run-call.cjs');
 const { shallowEnd } = require('./run-fold.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
+const { branchNamed, commitsPast, intentHere, ownIn, ownLine, ownWork } = require('./run-own-work.cjs');
 const { specOwned } = require('./run-review-span.cjs');
 const { landingSince, sinceCommit } = require('./run-since.cjs');
-const { intentOf } = require('./run-worktrees.cjs');
 
 const { RunError } = lib;
+/** Why a run branch that stands in for its base tells no landing. */
+const NO_BASE = 'no config names a base branch and origin names no HEAD';
 
 const told = (tree, ...args) => lib.git(tree, args, { tolerate: true });
 const commitAt = (tree, ref) => told(tree, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
@@ -30,91 +32,14 @@ const refuse = (line) => new RunError(line, 'BAD_ARGS', 1);
 /** `name` and origin's branch of that name, where the tree knows them. */
 const refsOf = (tree, name) => [name, `origin/${name}`].filter((ref) => commitAt(tree, ref) !== null);
 
-/** Whether the base `own` is none: no config names one, and the run branch of an intent stands in for it. */
-const unnamed = (tree, own) => own === lib.currentBranch(tree) && intentOf(own) !== null;
+/** Whether the base `own` is none: no config names one, and the branch of an intent or of an item stands in for it. */
+const unnamed = (tree, own) => own === lib.currentBranch(tree) && /^inferno-(?:intent|item)\//.test(own);
 
 /** The refs of the base `own`, fetched where the tree knows none of them, and none where no config names a base. */
 function baseRefsOf(tree, own) {
   if (unnamed(tree, own)) return [];
   if (refsOf(tree, own).length === 0) fetchBase(tree, own);
   return refsOf(tree, own);
-}
-
-/** The branch `named` is, origin's read by its own name, or null for a commit, a tag and a name git does not know. */
-function branchNamed(tree, named) {
-  const full = told(tree, 'rev-parse', '--symbolic-full-name', named) || '';
-  const [, branch] = /^refs\/(?:heads|remotes\/[^/]+)\/(.+)$/.exec(full) || [];
-  if (branch) return branch;
-  return !full && told(tree, 'show-ref', '--verify', '--quiet', `refs/remotes/origin/${named}`) !== null ? named : null;
-}
-
-/** The commits `tips` hold and `refs` lack, each with the items its `Item:` trailers name. */
-function commitsPast(tree, tips, refs) {
-  const format = '--format=%H %(trailers:key=Item,valueonly,separator=%x20)';
-  return lib.gitLines(tree, ['log', format, ...tips, '--not', ...refs]).map((line) => {
-    const [commit, ...items] = line.split(/\s+/).filter(Boolean);
-    return { commit, items };
-  });
-}
-
-/** The branch's own line from `head`, the newest first: its commits and folds since `refs`, and no commit a fold brought in. */
-const ownLine = (tree, head, refs) => lib.gitLines(tree, ['rev-list', '--ignore-missing', '--first-parent', head, '--not', ...refs]);
-
-/**
- * What the reflog of `branch` says of where its commits came from: those `made` on it, and the commits it took over
- * whole, at its birth, by a fast-forward or as what a rebase went onto. A branch born from its own copy on origin,
- * and one whose log no longer reaches its birth, says nothing about what it was born with.
- */
-function originsOf(tree, branch) {
-  const entries = lib.gitLines(tree, ['log', '-g', '--format=%H %gs', `refs/heads/${branch}`], { tolerate: true })
-    .map((line) => ({ commit: line.slice(0, line.indexOf(' ')), how: line.slice(line.indexOf(' ') + 1) }));
-  const made = new Set();
-  const taken = [];
-  for (const { commit, how } of entries) {
-    const [, onto] = /^(?:rebase|pull) .* onto ([0-9a-f]+)$/.exec(how) || [];
-    if (onto) taken.push(onto);
-    if (/^(?:merge|pull)\b.*: Fast-forward$/.test(how)) taken.push(commit);
-    else if (commit !== onto && !/^(?:branch|reset|clone|fetch)\b/i.test(how)) made.add(commit);
-  }
-  const birth = entries[entries.length - 1];
-  const [, from] = /^branch: Created from (.+)$/.exec(birth ? birth.how : '') || [];
-  if (from && from !== branch && !from.endsWith(`/${branch}`)) taken.push(birth.commit);
-  return { made, taken };
-}
-
-/** The intent this call lands items of, or its tree belongs to, as the ledger has it beside the `others`, or null. */
-function intentHere(tree, ids, options) {
-  try {
-    const { intents } = lib.readLedger(tree);
-    const named = options.intent || intentOf(lib.currentBranch(tree));
-    const here = intents.find((intent) => (named ? intent.id === named : intent.items.some((item) => ids.includes(item.id))));
-    return here ? { ...here, others: intents.filter((intent) => intent !== here) } : null;
-  } catch (error) {
-    if (error instanceof RunError) return null;
-    throw error;
-  }
-}
-
-/** The ids of that intent that name no item of another one: whom an `Item:` trailer speaks of. */
-function itemsHere(tree, ids, options) {
-  const { items, others } = intentHere(tree, ids, options) || { items: [], others: [] };
-  const theirs = new Set(others.flatMap((intent) => intent.items.map((item) => item.id)));
-  return new Set(items.map((item) => item.id).filter((id) => !theirs.has(id)));
-}
-
-/**
- * The newest commit of this branch the branch at `tips` holds and the base at `refs` lacks, or null. The branch of an
- * intent ahead holds none: what a fold of it brought in lies off this branch's own line. One that shares commits of
- * that line is a copy of this branch, but for those this branch took over from it. Without a base to say which commits
- * landed, those that name an item say nothing.
- */
-function ownIn(tree, tips, refs, head, ids, options) {
-  const { made, taken } = originsOf(tree, lib.currentBranch(tree));
-  const theirs = commitsPast(tree, tips, refs);
-  const items = refs.length > 0 ? itemsHere(tree, ids, options) : new Set();
-  const line = new Set(ownLine(tree, head, [...refs, ...taken]));
-  const own = theirs.find(({ commit, items: named }) => made.has(commit) || line.has(commit) || named.some((id) => items.has(id)));
-  return own ? own.commit : null;
 }
 
 /** Whether the base `own` holds the commit `named`, asked again over a fresh fetch: a base left behind its origin knows less than origin does. */
@@ -125,36 +50,53 @@ function heldByBase(tree, own, named) {
   return held();
 }
 
-/** Why `own` may hold a commit all the same: this tree knows the base in part, or not at all. */
+/** What to do where this tree cannot say what `own` holds: it knows that base in part, or not at all. */
 function unknown(tree, own) {
   if (unnamed(tree, own)) return '. No config names a base branch here: set delivery.base_branch';
   if (baseRefsOf(tree, own).length === 0) return `. This tree knows no ${own}: git fetch origin ${own}:refs/remotes/origin/${own}, or set delivery.base_branch to the base there is`;
   return shallowEnd(tree);
 }
 
+/** The refusal of a commit the base `own` does not hold, or, without a `commit`, of this branch by a name of its own. */
+function noBase(tree, own, named, commit) {
+  const none = unnamed(tree, own);
+  const what = none ? `is ${commit ? 'a commit' : 'this branch itself'}, and nothing here names a base branch that holds it` : `is no commit of ${own}`;
+  const hidden = holds(tree, commit || refsOf(tree, named)[0], 'HEAD') ? 'this branch changed nothing, so its scoped checks would not run'
+    : `what it holds${none ? '' : ` beyond ${own}`} is no change, so the scoped checks of that would not run`;
+  return refuse(`--base ${named} ${what}. Read against it ${hidden}. Name ${none ? 'another branch' : `${own}, another branch, or a commit ${own} holds`}${unknown(tree, own)}`);
+}
+
+/** The refusal of a branch that holds the work of this one ownIn found, in words that hold for how it is known. */
+function holdsOwn(tree, own, named, { commit, as }) {
+  const lacks = baseRefsOf(tree, own).length > 0 ? ` that ${own} lacks` : '';
+  const which = as === 'line' ? `${short(tree, commit)}, a commit on this branch's own line${lacks}, and no reflog here says that it came from another branch`
+    : `${as === 'copy' ? 'a copy of ' : ''}${short(tree, commit)}, work of this branch${lacks}`;
+  return refuse(`--base ${named} holds ${which}. Read against it ${as === 'line' ? 'such' : 'that'} work is no change, so its scoped checks would not run. ` +
+    `Leave --base out to ${unnamed(tree, own) ? 'run every scoped check' : `read all this branch holds beyond ${own}`}, or name a branch without it${unknown(tree, own)}`);
+}
+
 /**
  * The base a landing is read against: the configured one, or what `--base` names, a branch or a commit of the configured base.
  * This branch, a commit of its own and a branch that holds one are refused: read against them its work is no change, so no scoped
- * check of it would run. `head` is where the branch stood before this call folded anything.
+ * check of it would run. `head` is where the branch stood before this call folded anything. A name that is no branch is
+ * read once, as the commit it stands for when the call is made: a fetch moves FETCH_HEAD, and the fold itself ORIG_HEAD.
  */
 function baseOf(tree, config, options, ids, head) {
   const own = resolveBase(config, options.intent, tree);
   const { base: named } = options;
   if (!named || named === own) return own;
-  if (branchNamed(tree, named) !== null || commitAt(tree, named) === null) fetchBase(tree, named);
+  const pinned = commitAt(tree, named);
+  fetchBase(tree, named);
   const branch = branchNamed(tree, named);
-  const current = lib.currentBranch(tree);
-  if ((branch === own && !unnamed(tree, own)) || (branch === null && commitAt(tree, named) === null)) return named;
-  if (branch === null ? !heldByBase(tree, own, named) : branch === current) {
-    throw refuse(`--base ${named} is no commit of ${own}. Read against it this branch changed nothing, so its scoped checks would not run. ` +
-      `Name ${own}, another branch, or a commit ${own} holds${branch === null ? unknown(tree, own) : ''}`);
+  if (branch === null) {
+    if (pinned === null) throw new RunError(`--base ${named} names no branch and no commit in ${tree}`, 'BAD_REF');
+    if (!heldByBase(tree, own, pinned)) throw noBase(tree, own, named, pinned);
+    return pinned;
   }
-  if (branch === null) return named;
+  if (branch === own && !unnamed(tree, own)) return named;
+  if (branch === lib.currentBranch(tree)) throw noBase(tree, own, named);
   const mine = ownIn(tree, refsOf(tree, named), baseRefsOf(tree, own), head, ids, options);
-  if (mine) {
-    throw refuse(`--base ${named} holds ${short(tree, mine)}, work of this branch that ${own} lacks. Read against it that work is no change, so its scoped checks ` +
-      `would not run. Leave --base out to read all this branch changed since ${own}, or name a branch without it${unknown(tree, own)}`);
-  }
+  if (mine) throw holdsOwn(tree, own, named, mine);
   return named;
 }
 
@@ -180,23 +122,26 @@ function touches(tree, id, refs, commit, ids, options) {
 }
 
 /**
- * The commit `--since` names, or null without it. A call that lands items on an intent's branch is refused where the
- * start hides work of the branch, unless it lies before the first dispatch of each item it lands: what those built is then read.
- * An item without a dispatch on record is held to the paths it owns: the start hides no change to one. The base holds every
- * commit a direct build on it can start from.
+ * Where a landing starts to read, `since`, the commit its `--since` names, or null without one. A call that lands items on an
+ * intent's branch is refused where the start hides work of the branch, unless it lies before the first dispatch of each item it
+ * lands: what those built is then read. An item without a dispatch on record is held to the paths it owns: the start hides no
+ * change to one. What a fold brought in hides none, but for the work of an item, which merge-request mode merges from a branch
+ * of its own. The base holds every commit a direct build on it can start from.
  */
-function sinceOf(tree, config, base, ids, options) {
-  if (!options.since) return null;
-  const since = sinceCommit(tree, options.since);
+function sinceOf(tree, config, base, ids, options, since) {
+  if (!since) return null;
   const own = resolveBase(config, options.intent, tree);
   const refs = [...new Set([...(base === own ? [] : refsOf(tree, base)), ...baseRefsOf(tree, own)])];
   if (refs.some((ref) => holds(tree, ref, since))) return since;
-  const inPast = new Set(commitsPast(tree, [since], refs).map(({ commit }) => commit));
-  if (refs.length > 0 && holds(tree, 'HEAD', since) && !ownLine(tree, 'HEAD', refs).some((commit) => inPast.has(commit))) return since;
+  const { built } = ownWork(tree, refs, 'HEAD', ids, options);
+  /** Whether what `commit` holds beyond the base is work on the item `id` by its own word: an `Item:` trailer, or the item's branch. */
+  const named = (id, commit) => commitsPast(tree, [commit], refs).some((one) => one.items.includes(id) || (built.has(id) && built.get(id).has(one.commit)));
+  const line = new Set([...ownLine(tree, 'HEAD', refs), ...[...built.values()].flatMap((commits) => [...commits])]);
+  const folded = refs.length > 0 && holds(tree, 'HEAD', since) && !commitsPast(tree, [since], refs).some(({ commit }) => line.has(commit));
+  if (folded && !ids.some((id) => named(id, since) || touches(tree, id, refs, since, ids, options))) return since;
   const starts = new Map(ids.map((id) => [id, startsOf(tree, id)]));
   /** The first item whose work `commit` may lie in or after, or undefined when it lies before that of each. */
-  const late = (commit) => ids.find((id) => (starts.get(id) ? !starts.get(id).every((head) => holds(tree, head, commit)) : touches(tree, id, refs, commit, ids, options)) ||
-    commitsPast(tree, [commit], refs).some(({ items }) => items.includes(id)));
+  const late = (commit) => ids.find((id) => (starts.get(id) ? !starts.get(id).every((head) => holds(tree, head, commit)) : touches(tree, id, refs, commit, ids, options)) || named(id, commit));
   const id = late(since);
   if (!id) return since;
   const earliest = (heads) => heads.find((head) => heads.every((other) => holds(tree, other, head)));
@@ -215,15 +160,19 @@ function sinceOf(tree, config, base, ids, options) {
  * A command with a `finalize_scopes` entry runs only when the branch touched one of its globs. Without it the cargo tree was
  * left out of this list for cost, and an item merged eight broken Rust cases through a green integrate that the next builder
  * found (2026-09-10). On the base branch the merge base is HEAD, so a direct build skipped every scoped check after a commit
- * inside its scope (2026-11-09); with no diff to read there every scoped command runs. Only committed paths count, so a
- * sibling's uncommitted file never selects a check.
+ * inside its scope (2026-11-09); with no diff to read there every scoped command runs, as with one git cannot make. So it does
+ * where the branch of an intent stands in for a base nobody named: what it pushed is no landing of its own yet.
+ * Only committed paths count, so a sibling's uncommitted file never selects a check.
  */
 function landingRuns(tree, config, base, named) {
-  const landing = landingSince(tree, base, named);
+  const start = landingSince(tree, base, named);
+  const landing = !named && unnamed(tree, base) ? { ...start, all: true, why: NO_BASE,
+    out: [`${NO_BASE}, so nothing tells what this branch changed: every scoped check runs. Set delivery.base_branch`] } : start;
   const since = landing ? landing.ref : told(tree, 'merge-base', 'HEAD', newestBase(tree, base)) || base;
   const scopes = (config.verification && config.verification.finalize_scopes) || {};
-  const changed = landing && landing.all ? null : lib.gitLines(tree, ['diff', '--name-only', '--no-renames', since, 'HEAD'], { tolerate: true });
+  const diff = landing && landing.all ? null : lib.git(tree, ['diff', '--name-only', '--no-renames', since, 'HEAD'], { tolerate: true, names: true });
+  const changed = diff === null ? null : diff.split('\n').filter(Boolean);
   return { landing, since, runs: (command) => !scopes[command] || !changed || changed.some((file) => lib.matchesAny(file, scopes[command])) };
 }
 
-module.exports = { baseOf, landingRuns, sinceOf };
+module.exports = { baseOf, landingRuns, sinceCommit, sinceOf };

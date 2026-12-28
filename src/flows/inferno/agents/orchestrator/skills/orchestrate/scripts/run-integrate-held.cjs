@@ -182,8 +182,9 @@ function heldBase(tree, config, options, { ids, base: read, named }) {
   const tips = baseRefs(tree, read).filter((ref) => told(tree, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`) !== null &&
     told(tree, 'merge-base', '--is-ancestor', ref, 'HEAD') === null);
   const merges = tips.map((tip) => autoMerge(tree, 'HEAD', tip));
-  const voided = new Map([...greens].filter(([command]) => merges.some((merge) => !merge ||
-    !greensIn(tree, config, options.config, [command], readFolded(tree, config, merge.merged, tips)).has(command))));
+  // The folded tree is read once for all of them: in a large one that listing is most of what this question costs.
+  const kept = merges.map((merge) => (merge ? greensIn(tree, config, options.config, [...greens.keys()], readFolded(tree, config, merge.merged, tips)) : new Map()));
+  const voided = new Map([...greens].filter(([command]) => kept.some((standing) => !standing.has(command))));
   if (voided.size === 0) return folds;
   const ahead = Number(lib.git(tree, ['rev-list', '--count', ...tips, '--not', 'HEAD']));
   const own = resolveBase(config, options.intent, tree);

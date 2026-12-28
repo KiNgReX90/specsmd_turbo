@@ -398,6 +398,18 @@ test("a git that does not tell what a fold leaves folds, and says which greens t
   assert.equal(holds(tree, moved), true);
 });
 
+test("the folded tree is listed once, however many greens the fold is held against", () => {
+  const listed = (more) => {
+    const { fixture, tree } = ahead({ change: (config) => config.replaceAll('    - "echo whole', `${more}    - "echo whole`) });
+    lands(fixture);
+    const calls = path.join(fixture.dir, "calls");
+    const landed = run(fixture, ["integrate", "--tree", tree, ...LAND], { env: gitThat(fixture, `case "$*" in *"ls-tree -rz "[0-9a-f]*) echo "$*" >> '${calls}';; esac`) });
+    assert.match(landed.out, KEPT("1 commit"), shown(landed));
+    return lines(fs.readFileSync(calls, "utf8")).length;
+  };
+  assert.equal(listed(["one", "two", "three", "four"].map((name) => `    - echo ${name}\n`).join("")), listed(""));
+});
+
 test("the slowest five greens are named with their time, and the rest counted", () => {
   const more = ["one", "two", "three", "four"].map((name) => `    - echo ${name}\n`).join("");
   const { fixture, tree } = ahead({ change: (config) => config.replace("  integrate:\n", `  integrate:\n${more}`) });
