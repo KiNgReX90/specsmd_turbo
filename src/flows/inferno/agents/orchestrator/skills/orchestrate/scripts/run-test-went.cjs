@@ -338,7 +338,7 @@ function wentOver({ at, from, ran, git, files, items }) {
   const lessBy = (name, { one, state }, view, away) => held(view.less, `${state}:${name}:${away}`, () => {
     const now = view.reached().has(name) ? madeAt('', one.file).get(name) || [] : [];
     const inner = (madeAt(state, one.file).get(name) || []).filter((step) => !opens(step, now));
-    const gone = inner.filter((step) => !now.some((each) => does(step, each, state, one.file) || (each.full === step.full && does({ ...step, key: each.key }, each, state, one.file))));
+    const gone = inner.filter((step) => !now.some((each) => does(step, each, state, one.file) || (each.full === step.full && does({ ...step, key: each.key }, each, state, one.file) && wentOf(step, inner, now).length === 0)));
     const homes = [one.file, ...new Set([...takesAt('', one.file).values()].flat().flatMap(({ spec }) => filesBy(spec, one.file)))];
     const turned = turnedIn(state, homes, inner, now, gone.flatMap((step) => givesOf(step, now)));
     if (turned) return { step: turned, place: null };
