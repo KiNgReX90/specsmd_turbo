@@ -21,7 +21,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { commitHolding, foldReader, heldAt } = require('./run-fold.cjs');
+const { commitHolding, foldRanges, foldReader, heldAt } = require('./run-fold.cjs');
 const { exactPath, grantCalls } = require('./run-grant.cjs');
 const { besideAt, claimsOf, ownershipOverlaps } = require('./run-peers.cjs');
 const { joinCall } = require('./run-peer-refusals.cjs');
@@ -142,9 +142,9 @@ function putBack(tree, held, files, now = null, folded = null) {
   }).join(' and ');
 }
 
-/** What changed in the tree `now` since `last`, the newest snapshot of its dispatches, but for the ledger and what a fold made, as `folded` tells: what dispatch-log refuses. */
-function undispatched(last, now, folded) {
-  return dispatch.snapshotDelta(last, now).filter((file) => !lib.inLedger(file) && !folded(last, now, file));
+/** What changed in the tree `now` since `last`, the newest snapshot of its dispatches, but for the ledger and what a fold made, as `folded` tells: what dispatch-log refuses. Of the paths `only` takes, asked first, since `folded` reads each commit that changed its path. */
+function undispatched(last, now, folded, only = () => true) {
+  return dispatch.snapshotDelta(last, now).filter((file) => !lib.inLedger(file) && only(file) && !folded(last, now, file));
 }
 
 /** The snapshot a late edit of the item `own` describes goes back to: the one dispatch-log holds the tree to, or the item's accept once it holds the tree to none. */
@@ -153,15 +153,17 @@ const lastBefore = (tree, own) => dispatch.lastSnapshot(tree, dispatch.currentRe
 /**
  * The paths among `files` that came in since the snapshot `last` with a commit that names an item of the ledger in its
  * `Item:` trailer, and `text`, those commits and the carry of the items' intents. A dispatch another machine ran may hold
- * that work. A commit that holds a path as `last` does brought nothing in: it landed what a dispatch here made. An id that
- * two intents hold is read as one of `intent`.
+ * that work. A commit that holds a path as `last` does brought nothing in: it landed what a dispatch here made. One a fold
+ * of `base` brought in is the base's, whoever dispatched it. An id that two intents hold is read as one of `intent`.
  */
-function cameIn(tree, intent, files, last) {
+function cameIn(tree, intent, files, last, base) {
   if (files.length === 0) return { files, text: '' };
   const { intents } = lib.readLedger(tree);
   const holds = (entry, id) => entry.items.some((item) => item.id === id);
   const intentOf = (id) => (intents.filter((entry) => holds(entry, id)).sort((one, other) => Number(other.id === intent) - Number(one.id === intent))[0] || {}).id;
-  const landed = commitsSince(tree, last.head_sha).reverse()
+  const tips = foldRanges(tree, last.head_sha, base).map(({ tip }) => tip);
+  const folded = new Set(tips.length > 0 ? lib.gitLines(tree, ['rev-list', ...tips, '--not', last.head_sha]) : []);
+  const landed = commitsSince(tree, last.head_sha).reverse().filter(({ commit }) => !folded.has(commit))
     .map(({ commit, sha, items, files: changed }) => ({ commit, sha, items: items.filter(intentOf), changed: changed.filter((file) => files.includes(file)) }))
     .filter(({ items }) => items.length > 0)
     .map((entry) => ({ ...entry, changed: entry.changed.filter((file) => !heldAt(tree, entry.commit, file, dispatch.identity(last, file))) }))
@@ -179,6 +181,7 @@ function cameIn(tree, intent, files, last) {
  * What the calls of a refusal over `files`, changed accepted paths of `own`'s record, meet in the tree `now`, while no
  * dispatch is open. `along` are the paths no other item owns or claims in `editable`, what a dispatch of the item logged now
  * owns, that changed since its accept: one dispatch carries them with `files`, where a second would cost a second walk.
+ * One the last dispatch left on the bytes the item first found stays out, since accept-dispatch finds no change there to take.
  * `lines` name the rest dispatch-log refuses. What came in with an item goes by the carry first, and dispatch-log says
  * what to do when there is none: put back here, it would no longer be refused, and that dispatch-log shuts the carry out.
  * Any other path is another item's late edit or nobody's, set aside until the calls are through.
@@ -189,12 +192,13 @@ function besides(tree, own, files, editable, now, base) {
   if (!last || records.some((record) => record.phase !== 'accepted')) return { along: [], lines: [] };
   const folded = foldReader(tree, base);
   const since = undispatched(last, now, folded);
-  const carried = cameIn(tree, own.record.assignment.intent, since, last);
+  const carried = cameIn(tree, own.record.assignment.intent, since, last, base);
   const accepted = dispatch.listed(tree, own.record.acceptedSnapshot);
   const others = records.filter((record) => !own.ids.has(record.dispatchId))
     .flatMap((record) => [...record.assignment.ownership.editable, ...dispatch.effective(tree, record).claimed]);
-  const along = undispatched(accepted, now, folded)
-    .filter((file) => !own.claimed.includes(file) && !carried.files.includes(file) && lib.ownedBy(file, editable, tree) && !lib.ownedBy(file, others, tree));
+  const found = dispatch.listed(tree, own.before);
+  const along = undispatched(accepted, now, folded, (file) => !own.claimed.includes(file) && !carried.files.includes(file) &&
+    lib.ownedBy(file, editable, tree) && !lib.ownedBy(file, others, tree) && (since.includes(file) || !dispatch.same(found, now, file)));
   const refused = since.filter((file) => !files.includes(file) && !along.includes(file));
   const [theirs, aside] = [refused.filter((file) => carried.files.includes(file)), refused.filter((file) => !carried.files.includes(file))];
   const none = [...(carried.files.some((file) => files.includes(file)) ? ['the calls here hold'] : []),
@@ -211,8 +215,8 @@ function besides(tree, own, files, editable, now, base) {
 }
 
 /** What the refusal says of the paths `along` of `besides`. */
-const alongWords = (own, along) => `${along.join(', ')}, which ${dispatch.itemsOf(own.record).join(', ')} owns and no accept of it lists, changed too and ` +
-  `${along.length > 1 ? 'go' : 'goes'} along`;
+const alongWords = (own, along) => `${along.join(', ')}, which ${dispatch.itemsOf(own.record).join(', ')} owns and no accept of it lists, changed too. ` +
+  `If this item wrote ${them(along)}, ${along.length > 1 ? 'they go' : 'it goes'} along`;
 
 /**
  * The refusal of accepted bytes that changed at `files` since the accept of `own`'s record, with no

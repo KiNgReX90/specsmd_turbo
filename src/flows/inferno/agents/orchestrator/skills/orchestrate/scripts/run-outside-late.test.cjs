@@ -14,6 +14,7 @@ const test = require('node:test');
 
 const { fixture, printedCalls, spec } = require('./run-attribution-fixture.cjs');
 const { builtItem, carriedOut, first, second } = require('./run-carry-fixture.cjs');
+const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
@@ -329,7 +330,7 @@ test('a file the item alone owns and never reported goes along in the same dispa
   round(f, 'b', { 'b.cjs': 'b\n' }, () => f.write('left.cjs', 'edited while b ran\n'));
   for (const file of ['a.cjs', 'late.cjs', 'shared.cjs']) f.write(file, 'late\n');
   const text = follow(f, 'a');
-  assert.match(text, /late\.cjs, left\.cjs, which a owns and no accept of it lists, changed too and go along\./);
+  assert.match(text, /late\.cjs, left\.cjs, which a owns and no accept of it lists, changed too\. If this item wrote them, they go along\./);
   assert.match(text, /dispatch-log refuses shared\.cjs as well, /);
   f.git('checkout', '--', 'shared.cjs');
   assert.equal(f.verify('a').code, 0, 'one dispatch cleared every path of the item');
@@ -339,7 +340,7 @@ test('a file the item alone owns and never reported goes along in the same dispa
   claimed.write('.specs-inferno/intents/alpha/work-items/a.md', spec('a', own));
   round(claimed, 'b', { 'b.cjs': 'b\n', 'left.cjs': 'written by b\n' });
   for (const file of ['a.cjs', 'late.cjs']) claimed.write(file, 'late\n');
-  assert.match(claimed.verify('a').out, /\nlate\.cjs, which a owns and no accept of it lists, changed too and goes along\./);
+  assert.match(claimed.verify('a').out, /\nlate\.cjs, which a owns and no accept of it lists, changed too\. If this item wrote it, it goes along\./);
 
   // Beside a file resolved by hand alone they go along with that one.
   const kept = fixture(t, { a: own, b: ['b.cjs'] });
@@ -352,7 +353,7 @@ test('a file the item alone owns and never reported goes along in the same dispa
   kept.write('late.cjs', 'late\n');
   const hand = follow(kept, 'a');
   assert.match(hand, /accept-dispatch <dispatch_id> --changed-paths '\["a\.cjs","late\.cjs"\]'/);
-  assert.match(hand, /late\.cjs, which a owns and no accept of it lists, changed too and goes along\. late\.cjs changed since the last dispatch of this tree \(seq \d+\): keep a copy and set it aside first, git checkout [0-9a-f]{40} -- late\.cjs\. A dispatch no builder/);
+  assert.match(hand, /late\.cjs, which a owns and no accept of it lists, changed too\. If this item wrote it, it goes along\. late\.cjs changed since the last dispatch of this tree \(seq \d+\): keep a copy and set it aside first, git checkout [0-9a-f]{40} -- late\.cjs\. A dispatch no builder/);
   assert.equal(kept.verify('a').code, 0);
 
   // Beside a late edit of another claimed file they go along with that one, and not once more with the resolution.
@@ -365,4 +366,51 @@ test('a file the item alone owns and never reported goes along in the same dispa
   commit(mixed, 'a fold by hand');
   for (const file of ['x.cjs', 'late.cjs']) mixed.write(file, 'late\n');
   assert.deepEqual([...follow(mixed, 'a').matchAll(/--changed-paths '(.+?)'/g)].map(([, list]) => list), ['["x.cjs","late.cjs"]', '["a.cjs"]']);
+});
+
+test('an own file that stands again as the item found it is in no accept list, since no dispatch could claim it', (t) => {
+  const own = { a: ['a.cjs', 'late.cjs'], b: ['b.cjs'] };
+  const f = fixture(t, own);
+  const found = read(f, 'late.cjs').body;
+  round(f, 'a', { 'a.cjs': 'a\n' });
+  round(f, 'b', { 'b.cjs': 'b\n' }, () => f.write('late.cjs', 'edited while b ran\n'));
+  round(f, 'a', { 'a.cjs': 'a again\n' });
+  f.land('a.cjs');
+  f.write('a.cjs', 'late\n');
+  // Put back after the last dispatch it is a change the next one makes, so that one claims it.
+  f.write('late.cjs', found);
+  assert.match(f.verify('a').out, /--changed-paths '\["a\.cjs","late\.cjs"\]'/);
+  f.write('late.cjs', 'edited while b ran\n');
+  round(f, 'b', { 'b.cjs': 'b again\n' }, () => { f.write('late.cjs', found); f.write('a.cjs', 'a again\n'); });
+  f.write('a.cjs', 'late\n');
+  assert.doesNotMatch(follow(f, 'a'), /late\.cjs/);
+
+  // The same through a fold: the base changed the file while a ran, and somebody undid that while b did.
+  const folded = fixture(t, own);
+  round(folded, 'a', { 'a.cjs': 'a\n' }, () => { folded.moveBase('late.cjs', 'by the base\n'); folded.git('merge', '-q', '--no-edit', 'main'); });
+  folded.land('a.cjs');
+  round(folded, 'b', { 'b.cjs': 'b\n' }, () => folded.write('late.cjs', found));
+  folded.write('a.cjs', 'late\n');
+  assert.doesNotMatch(follow(folded, 'a'), /late\.cjs/);
+});
+
+test('what others landed since the accept costs the refusal no reading of their folds', (t) => {
+  const asked = (commits) => {
+    const f = fixture(t, { a: ['a.cjs', 'late.cjs'], b: ['b.cjs'], c: ['src/'] });
+    round(f, 'a', { 'a.cjs': 'a\n' });
+    f.land('a.cjs');
+    f.moveBase('other.cjs', 'by the base\n');
+    f.git('merge', '-q', '--no-edit', 'main');
+    for (let turn = 0; turn < commits; turn += 1) {
+      f.write(`src/${turn}.cjs`, 'c\n');
+      commit(f, `part ${turn} of c`);
+    }
+    round(f, 'b', { 'b.cjs': 'b\n' });
+    f.write('a.cjs', 'late\n');
+    const trace = path.join(tempDir('inferno-outside-trace-'), 'trace.json');
+    process.env.GIT_TRACE2_EVENT = trace;
+    try { assert.equal(f.verify('a').code, 2); } finally { delete process.env.GIT_TRACE2_EVENT; }
+    return fs.readFileSync(trace, 'utf8').split('\n').filter((line) => line.includes('"event":"start"')).length;
+  };
+  assert.equal(asked(6), asked(1));
 });
