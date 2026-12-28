@@ -177,6 +177,7 @@ const REWORDED = [
   ...both('a call in a loop that stays as it was', ['for (const each of [1, 2]) {', '  clicks(each);', '}'], ['for (const each of [1, 2]) {', '  clicks(each, desk);', '}'], ['clicks(till);']),
   ...both('a call behind the same words of a list', ["expect(rows.some((row) => row.includes('one'))).toBe(true);"], ["expect(rows.some((row) => row.includes('two'))).toBe(true);"], ["lands.includes('three');"]),
   ...both('a look at a value', ['expect(desk.total).toBe(5);'], ['expect(desk.total).toBe(6);'], ['expect(desk.total).toBe(7);']),
+  ['a call of a function that another one hands on behind a condition as it did', ((held) => ({ start: [...held, ...sells(...STEPS, 'dutch();'), ...ships('later();'), PLAIN], now: [...held, ...two(...STEPS), ...ships('later();'), PLAIN, ...back('pins(5);')] }))(['const dutch = () => { pins(5); };', 'const later = () => { if (till) runs(dutch); };'])],
   ['a call of what a helper gives that says it in other words', onIt(LANDS, helper('lands(3);', 'return lands(2);'))],
   ['one of two calls behind a condition, which a running test makes behind it still', kept(['if (till) {', '  clicks(shop);', '  clicks(one);', '}'], ['if (till) {', '  clicks(desk);', '}'], [])],
   ['a call by the words of the head of its function', { start: { [JS]: [needs, ...sells(...STEPS), ...ships('dutch(one);'), PLAIN], [HELP]: TAKES }, now: { [JS]: [needs, ...two(...NEXT), ...ships('dutch(desk);'), PLAIN, ...back('dutch(3);')], [HELP]: TAKES } }],
