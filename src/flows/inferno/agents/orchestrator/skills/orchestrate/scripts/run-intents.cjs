@@ -40,6 +40,7 @@ const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-d
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
+const { toMake } = require('./run-config-record.cjs');
 const { heldItems } = require('./state-holds.cjs');
 const { allWaiting, holdsText, rounds, toReach, waitingLine } = require('./run-intent-waits.cjs');
 
@@ -359,6 +360,8 @@ function worktree(intentId, options) {
     out.push(`dirty after bootstrap: ${result.dirty.slice(0, 5).join(', ')}`);
     return { exit: 2, payload: { ...payload, dirty: result.dirty }, out };
   }
+  // Read here, once the bootstrap ran, since that may make the file.
+  if (!options.config) out.push(...toMake(target));
   return { exit: 0, payload, out };
 }
 
