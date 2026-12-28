@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-Seven rows are open, 0fq to 0fw. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
+Eight rows are open, 0fq to 0fx. The rows before them, up to 0fp, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 8202d3ed:inferno-build-next.md`. The older ones are at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fx.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0fy.
 
 ## BUILD NOW: the rows from 0fq on
 
@@ -19,6 +19,7 @@ Read at main `09172333`. Its `src` is that of `15b3e6ef`, and the rows call it t
 | 0fu | `verify-item` says to put a late edit back, and `dispatch-log` refuses exactly that once another dispatch ran after the edit | `inferno-late-edit-put-back-is-refused-by-dispatch-log-handoff.md` | Not timed. The session had to find the way that works by itself. | what-the-maker-types-survives-a-save, 2026-12-27, its item 6 |
 | 0fv | `matchesAny` compiles every glob again for every path, so a review print over five items takes 367 seconds, 346 of them in that. Nine lines take it to under a second a round | `inferno-glob-compiled-again-for-every-path-handoff.md` | 268 minutes of review prints in three days on two machines, and 30 seconds in each round of `integrate` and the gate over their commands. | the-record-names-a-full-or-read-only-disk, 2026-12-27T19:57Z, 562 seconds |
 | 0fw | A host names the config its runs read with one key, where now a run that never names one runs on the repository's without a word | `inferno-run-without-a-named-config-runs-bare-handoff.md` | 157 minutes of checks in two integrates of one run, all outside the queue of the test machine. | a-finding-carries-nvds-own-score, 2026-12-27T05:11Z and 20:26Z |
+| 0fx | A job runs only while its own process does, by its pid and its start time. Now a job that ended weeks ago runs again once any other runner has its pid: steps are refused for it, and `gate --supersede` stops that other runner | `inferno-ended-job-reads-as-running-on-a-reused-pid-handoff.md` | 9 minutes, once. | real-app-tests-wait-on-one-readiness-contract, 2026-12-28T01:00Z; the stopped runner tried in the flow's fixture |
 
 ## Seen while judging the tip, not built
 
