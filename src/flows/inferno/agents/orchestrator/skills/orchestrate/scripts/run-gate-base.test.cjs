@@ -189,13 +189,13 @@ for (const [name, config] of [["with review.outside", OUTSIDE], ["without it", G
   });
 }
 
-/** A host where nothing names a base, so the intent's own base is the branch it stands on, with its review recorded on the head ahead. */
-function unnamed() {
+/** A host where nothing names a base, so the intent's own base is the branch it stands on, with its review `body` recorded on the head ahead. */
+function unnamed(body = "verdict: clean\n", code = 0) {
   const made = follower(OUTSIDE.replace(/delivery:\n[^]*/, ""), {}, "", STATE.replace("    base_branch: main\n", ""));
   const other = ahead(made.fixture);
   const tip = head(other);
   assert.equal(at(made.fixture, made.tree, ["review", "--base", "ahead"]).code, 3);
-  assert.equal(records(made.fixture, made.tree).code, 0);
+  assert.equal(records(made.fixture, made.tree, [], body).code, code);
   assert.match(recorded(made.tree), new RegExp(`^base_commit: ${tip}$`, "m"));
   return { ...made, tip };
 }
@@ -219,6 +219,19 @@ test("on a branch that is its own base, a review whose base commit a rebase rewr
   assert.notEqual(git(tree, ["rev-parse", range.split("..")[0]]), head(tree), `not over the empty range, but from what was read at ${read}`);
   assert.equal(records(fixture, tree, [], `verdict: clean\nread: ${range}\n`).code, 0);
   assert.equal(at(fixture, tree, ["gate"]).code, 0);
+});
+
+test("on a branch that is its own base, a review that says fix stays one after a rebase that changed no content, and asks no reader", () => {
+  const fix = "verdict: fix\nfindings:\n  - criterion: a-one AC1\n    file: src/a.ts\n    line: 1\n    evidence: e\n    fix: f\n    severity: major\n    owner: a-one\n";
+  const { fixture, tree, tip } = unnamed(fix, 2);
+  const other = path.join(path.dirname(fixture.root), "ahead");
+  git(other, ["commit", "-q", "--amend", "-m", "the intent ahead, in other words"]);
+  git(tree, ["rebase", "-q", "--onto", "ahead", tip]);
+
+  const asked = at(fixture, tree, ["review"]);
+  assert.equal(asked.code, 2, shown(asked));
+  assert.doesNotMatch(asked.out, /^ {2}range /m);
+  assert.equal(at(fixture, tree, ["gate"]).code, 3);
 });
 
 test("a branch that is its own base holds no review of another base, whatever the tree reads, and neither does another base a call names", () => {
