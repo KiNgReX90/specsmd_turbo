@@ -45,9 +45,9 @@ function deltaReview(fixture, tree) {
   return record(fixture, ['--quality-reviewer', `rev-q-${git(tree, ['rev-list', '--count', 'HEAD'])}`], tree);
 }
 
-/** The intent review dispatched, its file written and recorded; `sent` is the dispatch. */
-function intentReview(fixture, tree, body = 'verdict: clean\n') {
-  const sent = run(fixture, ['review', '--tree', tree]);
+/** The intent review dispatched with the flags `args`, its file written and recorded; `sent` is the dispatch. */
+function intentReview(fixture, tree, body = 'verdict: clean\n', args = []) {
+  const sent = run(fixture, ['review', '--tree', tree, ...args]);
   assert.equal(sent.code, 3, shown(sent));
   write(tree, INTENT_REVIEW, body);
   return { sent, due: mutantsDue(tree, {}), result: run(fixture, ['review', '--tree', tree, '--reviewer', nextReviewer(tree)]) };
@@ -138,7 +138,7 @@ function ownCaught() {
 test('after a fold of the base that changed the test, the intent review\'s own mutant and an item\'s run again, once', () => {
   for (const { fixture, tree } of [ownCaught(), caughtTree()]) {
     commit(fixture.root, { [ONE]: 'src/a.ts const a = 1;\n' }, 'main rewrites the test');
-    const { sent, result } = intentReview(fixture, tree);
+    const { sent, result } = intentReview(fixture, tree, undefined, ['--fold']);
     assert.match(sent.out, /^folded main into /m);
     assert.match(sent.out, /^ {2}caught a-one:1 src\/a\.ts:1 by checks\/one\.expect, /m);
     assert.equal(result.code, 0, shown(result));

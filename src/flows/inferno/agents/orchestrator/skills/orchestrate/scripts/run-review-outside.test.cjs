@@ -160,7 +160,10 @@ test("run.cjs review records tree_outside", () => {
   baseCommits(fixture, "grok/notes.md");
   const again = run(fixture, ["review", "--tree", tree, "--reviewer", "rev-1"]);
   assert.equal(again.code, 0, again.out + again.err);
-  assert.match(again.out, /folded main into .*intent review clean for the current tree/);
+  assert.match(again.out, /^main has moved by 1 commit; the gate folds it\nintent review clean for the current tree/);
+  const folded = run(fixture, ["review", "--fold", "--tree", tree]);
+  assert.equal(folded.code, 0, folded.out + folded.err);
+  assert.match(folded.out, /folded main into .*intent review clean for the current tree/);
 });
 
 test("review.outside must be a list of globs and merge_slot a boolean, and a --config file inherits both", () => {

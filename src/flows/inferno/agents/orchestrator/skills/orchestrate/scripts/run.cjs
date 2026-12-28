@@ -72,6 +72,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs scan [--collect] --item <id> [--tree <dir>] the slice check of one item before its dispatch, once and only after a predecessor: 3 spawn, then 0 the lines for the dispatch, 2 a conflict for the planner
   node run.cjs scan [--collect] --plan <intent-id>       the plan-time cross-check, a pass and at most two fix rounds: 3 spawn, wait on an unmerged intent or, its rounds spent, resume the planner, then 0 no finding, 2 every finding for the planner
   node run.cjs review --tree <dir> [--intent <id>] [--base <branch>] [--reviewer <agent-id>] the intent's cold review before the gate: 3 dispatch or owed, 0 clean, 2 fix
+  node run.cjs review --fold --tree <dir> [--intent <id>] the same with the base folded in first; without it, or a --base, the call changes nothing, and while the base has moved it prints no dispatch but the calls to choose from
   node run.cjs review [--item <id>] --tree <dir> --reviewer <agent-id> [--quality-reviewer <agent-id>] --detach start that record, its mutants first, as its own process, after the record of another item that runs in the tree: 2 while one of the same item or of the intent runs there
   node run.cjs review [--item <id>] --tree <dir> --wait [--minutes <n>] block on the record started for the item, or for the intent without --item: its exit code and output, 4 still running (default 9 min)
   node run.cjs review [--item <id>] --green --tree <dir> [--intent <id>] the green lines of the open dispatch as they stand now, and nothing else: each integrate command proven on the commit it reads, with its log
@@ -161,6 +162,7 @@ Options
   --job             review: record in this process as review --detach starts it, and print its exit code, lines and payload as one JSON line
                     verify-item and integrate: the same for the step --detach starts
   --green           review: print what is proven of the open dispatch's range, and neither dispatch nor record
+  --fold            review: fold the intent's own base in before the intent review's dispatch is printed
   --mark <agent-id> wait-agent: print the line to start from instead of waiting
   --plan <id>       scan: cross-check the captured plan of this intent instead of scanning its diff
   --lane <name>     gate: run one configured lane in this process, as gate --detach starts it; with --detach, start that lane alone as its own job
@@ -241,6 +243,7 @@ const FLAGS = new Set([
   '--no-builder',
   '--accept-outside',
   '--green',
+  '--fold',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */
 const REPEATED = new Set(['--test']);
