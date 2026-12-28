@@ -9,6 +9,7 @@ const test = require('node:test');
 const { JS, asked, offOver } = require('./run-test-changes-fixture.cjs');
 
 const HELP = 'web/helpers.js';
+const LAND = 'web/land.js';
 const MARKS = 'web/marks.test.js';
 const over = (head, ...rows) => [`${head} => {`, ...rows.map((row) => `  ${row}`), '});'];
 const sells = (...rows) => over("test('sells', ()", ...rows);
@@ -86,6 +87,12 @@ const onDesk = (...more) => {
   const [head, file] = ["const { desk } = require('./helpers');", ['const desk = opens(1);', 'module.exports = { desk };']];
   return { start: { [JS]: [head, ...sells(...STEPS), ...ships('desk.clicks(shop);'), PLAIN], [HELP]: file }, now: { [JS]: [head, ...two(...NEXT), ...ships('desk.clicks(one);'), PLAIN, ...back('desk.clicks(till);')], [HELP]: [...file, ...more] } };
 };
+/** The renamed test beside one that calls something of the file it takes `then`, and of `since` now, which gives another function or, for `same`, that one. */
+const elsewhere = (then, since, call = 'clicks', same = false) => {
+  const gives = (does) => [`const clicks = (land) => { ${does} };`, 'const stub = { clicks };', 'module.exports = { clicks, stub };'];
+  const [files, takes] = [{ [HELP]: gives('lands(land);'), [LAND]: gives(same ? 'lands(land);' : '') }, (spec, name) => `const { ${name} } = require('./${spec}');`];
+  return { start: { ...files, [JS]: [takes(then, 'clicks'), ...sells(...STEPS), ...ships('clicks(shop);'), PLAIN] }, now: { ...files, [JS]: [...(call === 'clicks' ? [] : [takes(then, 'clicks')]), takes(since, call.split('.')[0]), ...two(...NEXT), ...ships(`${call}(desk);`), PLAIN, ...back('clicks(till);')] } };
+};
 const NEW = 'web/later.test.js';
 /** The renamed test beside one of a file that `came` tells came since the start, by a fold or by another item, and calls a helper in a loop alone, over `list` now. */
 const brought = (came, list) => {
@@ -108,7 +115,6 @@ const onIt = (was, is, ...between) => {
 const LANDS = helper('return lands(1);');
 /** The same that is given something. */
 const TAKES = LANDS.map((row) => row.replace('dutch()', 'dutch(one)'));
-const LAND = 'web/land.js';
 /** The same where the helper takes what it calls of a third file, by `from` or `to`, which held `was` and holds `is`. */
 const inThird = (was, is, from = './land', to = from) => {
   const files = (spec, land) => [`const { lands } = require('${spec}');`, ...helper(`return lands(${land});`)];
@@ -163,6 +169,10 @@ const REWORDED = [
   ['a call of what a helper gives that says it in other words', onIt(LANDS, helper('lands(3);', 'return lands(2);'))],
   ['one of two calls behind a condition, which a running test makes behind it still', kept(['if (till) {', '  clicks(shop);', '  clicks(one);', '}'], ['if (till) {', '  clicks(desk);', '}'], [])],
   ['a call by the words of the head of its function', { start: { [JS]: [needs, ...sells(...STEPS), ...ships('dutch(one);'), PLAIN], [HELP]: TAKES }, now: { [JS]: [needs, ...two(...NEXT), ...ships('dutch(desk);'), PLAIN, ...back('dutch(3);')], [HELP]: TAKES } }],
+  ...both('a call whose failure is caught as it was', ['clicks(shop).catch(later);'], ['clicks(desk).catch(later);'], ['clicks(till);']),
+  ['a call of a helper that says one itself in other words', beside(['dutch(1);'], ['dutch(2);'], helper('lands(1);'), helper('lands(2);'))],
+  ['a call beside one on what another file gives', { start: [...sells(...STEPS), ...ships('clicks(shop);'), PLAIN], now: ["const { stub } = require('./land');", ...two(...NEXT), ...ships('clicks(desk);', 'stub.pins(1);'), PLAIN, ...back('clicks(till);')] }],
+  ['a call of what another file gives now as it was', elsewhere('helpers', 'land', 'clicks', true)],
   ['a call on what another file gives, which does something more', onDesk('settles(1);')],
   ['a call of what a file that this one does not take gives something now', (() => { const one = kept(['clicks(shop);'], ['clicks(desk);'], ['clicks(till);']); return { ...one, now: { [JS]: one.now, [HELP]: ['const clicks = later(1);'] } }; })()],
   ['what a helper is given by itself, by another value now', headed('one = 1', 'one = 2')],
@@ -211,6 +221,11 @@ const MUTED = [
   ...both('a call that stood in a loop and does no more', ['for (const each of [1, 2]) {', '  clicks(each);', '}'], ['clicks(desk);'], ['clicks(till);']),
   ...both('a call in a loop of another list', ['for (const each of [1, 2]) {', '  clicks(each);', '}'], ['for (const each of []) {', '  clicks(each, desk);', '}'], ['clicks(till);']),
   ...both('a call in a list of other things', ["rows.some((row) => row.includes('one'));"], ["[].some((row) => row.includes('two'));"], ["lands.includes('three');"]),
+  ...both('a call of what may be nothing now', ['clicks(shop);'], ['clicks?.(desk);'], ['clicks(till);']),
+  ...both('a call whose failure is caught now', ['clicks(shop);'], ['clicks(desk).catch(later);'], ['clicks(till);']),
+  ...both('a call behind a way out now', ['clicks(shop);'], ['out: { break out; clicks(desk); }'], ['clicks(till);']),
+  ['a call of what another file gives by that name now', elsewhere('helpers', 'land')],
+  ['a call on what another file gives now', elsewhere('helpers', 'land', 'stub.clicks')],
   ...both('a call that is handed on by its name now', ['clicks(shop);'], ['later(clicks);'], ['clicks(till);']),
   ...both('a call of what is another thing now', ['desk.clicks(shop);'], ['const desk = { clicks() { } };', 'desk.clicks(one);'], ['desk.clicks(till);']),
   ...both('a call of what is given to it now', ['desk.clicks(shop);'], ['desk.clicks = later(1);', 'desk.clicks(one);'], ['desk.clicks(till);']),
@@ -249,6 +264,7 @@ const MUTED = [
   ['a condition of a helper on what it makes of a value that is another now', asks('const ON = 1;', 'const ON = 0;', 'const on = ON > 0; if (on) pins(1);')],
   ['a condition of a helper on what a call gives it, which is given another value', beside(['dutch();'], ['dutch();'], helper('const on = lands(1);', 'if (on) pins(1);'), helper('const on = lands(2);', 'if (on) pins(1);'))],
   ['a condition of the renamed test on what a call gives it, which is given another value', { start: [...sells(...STEPS, 'const on = lands(1);', 'if (on) pins(1);'), PLAIN], now: [...two(...NEXT, 'const on = lands(2);', 'if (on) pins(1);'), PLAIN, ...back('lands(3);')] }],
+  ['a condition of the renamed test on what a call gives it, which is given another value, with another call behind it', renamed(['const on = lands(1);', 'if (on) pins(1);'], ['const on = lands(2);', 'if (on) pins(2);'], ['pins(3);'])],
   ['a condition of a class on a field of its own that is another now', beside(['dutch();'], ['dutch();'], ...[1, 0].map((on) => [`class Desk { on = ${on}; pays() { if (this.on) pins(1); } }`, ...helper('new Desk().pays();')]))],
   ['a condition of a helper on what a function gives that calls nothing', asks('const on = () => true;', 'const on = () => false;', 'if (on()) pins(1);')],
   ['what a helper is given by itself, by a call it does no more', headed('one = lands(1)', 'one', 'lands(3);')],

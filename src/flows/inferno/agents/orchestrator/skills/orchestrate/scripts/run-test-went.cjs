@@ -154,6 +154,16 @@ function wentOver({ at, from, ran, git, files, items }) {
     const [keys, given] = [new Set(then.map(({ key }) => key)), new Set(then.flatMap(givenIn))];
     return new Set(now.filter(({ key }) => !keys.has(key)).flatMap(givenIn).filter((name) => !given.has(name)));
   });
+  /** What gives a name of a file something in a state: another file, or itself. */
+  const sourceAt = (state, file, name) => JSON.stringify(takesAt(state, file).get(name) || ownAt(state, file).has(name));
+  /** Whether the steps `now` of a test or a function of `file` call by `name` what another file gives than in a state and does something else, or call it on what the file gives and the steps `then` did not say. */
+  const fromAnew = (state, file, then, now, name) => {
+    const [was, is] = [state, ''].map((each) => (takesAt(each, file).get(name) || []).flatMap(({ spec, own }) => filesBy(spec, file).flatMap((other) => ownAt(each, other).get(own) || [])).map(({ key }) => key).join('\n'));
+    if (sourceAt(state, file, name) !== sourceAt('', file, name) && was !== is) return true;
+    const said = new Set(then.flatMap((step) => step.said));
+    const isNew = (token) => !said.has(token) && (ownAt('', file).has(token) || takesAt('', file).has(token));
+    return now.some((step) => step.calls.some((call) => call.name === name && step.said[call.at - 1] === '.' && isNew(step.said[call.at - 2])));
+  };
   /** Whether the step `now` is `was` of a state, a test or a function of `file` does it, and waits for no more than that did, though in other words. */
   const does = (was, now, state, file) => was.key === now.key && noMore(now.waits, was.waits, stillAt(state, file), askedIn(now));
 
@@ -273,14 +283,12 @@ function wentOver({ at, from, ran, git, files, items }) {
     const there = whereIs(step);
     if (there) return there;
     const calls = [...new Set(step.calls.map(({ name }) => name))];
-    const kept = (name, call) => nows.some((now) => asOften(then, now, name, call, stillAt(state, file)) && !(call && (givesAnew(then, now, name) || anewAt(state, file).has(name))));
+    const kept = (name, call) => nows.some((now) => asOften(then, now, name, call, stillAt(state, file)) && !(call && (givesAnew(then, now, name) || anewAt(state, file).has(name) || fromAnew(state, file, then, now, name))));
     const own = [...step.names].filter((name) => !known(step)(name));
     const less = calls.filter((name) => !kept(name, true) && !(lost && shared(name)));
     if (calls.length > 0) return less.length === 0 ? null : named(step, [...less, ...own], lost);
     return named(step, own.filter((name) => !kept(name, false)), lost);
   };
-  /** What gives a name of a file something in a state: another file, or itself. */
-  const sourceAt = (state, file, name) => JSON.stringify(takesAt(state, file).get(name) || ownAt(state, file).has(name));
   /** What a function by `name`, as the file of the test `one` of `state` names it, does no more where that came back, as `comesBack` gives it. */
   const lessBy = (name, { one, state }, view, away) => held(view.less, `${state}:${name}:${away}`, () => {
     const now = view.reached().has(name) ? madeAt('', one.file).get(name) || [] : [];

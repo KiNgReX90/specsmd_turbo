@@ -85,6 +85,9 @@ function noMore(now, then, still = () => null, own = []) {
   });
 }
 
+/** Whether a step says nothing of a call that fails, `clicks(shop).catch(later)`. */
+const hushes = ({ said }) => said.some((token, at) => /^(?:catch|allSettled|any|race)$/.test(token) && said[at - 1] === '.');
+
 /** Where the steps `steps` say `name`, as what they call or, where `call` is not set, as any other word: each with the `step`, and what stands before it there, `lead`. */
 function placesOf(steps, name, call) {
   return steps.flatMap((step) => {
@@ -92,7 +95,7 @@ function placesOf(steps, name, call) {
     const found = call ? calls : step.said.flatMap((token, at) => ((token === name || token === `'${name}'`) && !calls.includes(at) ? [at] : []));
     return found.map((at) => {
       const before = at === undefined ? null : bareOf(step.said.slice(0, at));
-      return { step, lead: before && before.join(' '), unsure: before === null || before.some((token) => UNSURE.has(token)) };
+      return { step, lead: before && before.join(' '), unsure: before === null || step.said[at + 1] === '?.' || before.some((token) => UNSURE.has(token) || token === 'break') };
     });
   });
 }
@@ -106,8 +109,8 @@ function asOften(then, now, name, call, still = () => null) {
   const standsFor = (place, was) => {
     const [to, from] = [place.step.waits, was.step.waits];
     // A loop it stood in is around it still.
-    if (!noMore(to, from, still, askedIn(place.step)) || !from.every((text) => !loops(text) || to.includes(text))) return false;
-    return place.lead !== null && ((!place.unsure && was.lead !== null && !LOOP.test(was.lead)) || place.lead === was.lead);
+    if ((hushes(place.step) && !hushes(was.step)) || !noMore(to, from, still, askedIn(place.step)) || !from.every((text) => !loops(text) || to.includes(text))) return false;
+    return place.lead !== null && ((!place.unsure && was.lead !== null && !LOOP.test(was.lead)) || (place.lead === was.lead && place.unsure === was.unsure));
   };
   const left = placesOf(now, name, call);
   let open = placesOf(then, name, call);
