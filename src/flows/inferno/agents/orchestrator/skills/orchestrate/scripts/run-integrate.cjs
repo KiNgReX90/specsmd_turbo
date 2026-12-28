@@ -37,7 +37,7 @@ const { refuseUnproven } = require('./run-prove-owed.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { namingWayOn } = require('./run-fold-hand.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
-const { baseOf, landingRuns, sinceOf } = require('./run-integrate-start.cjs');
+const { baseOf, landingRuns, sinceCommit, sinceOf } = require('./run-integrate-start.cjs');
 const { heldBase, heldLine } = require('./run-integrate-held.cjs');
 const dirt = require('./run-dirt.cjs');
 const { runChecks } = require('./run-check-groups.cjs');
@@ -45,7 +45,7 @@ const { closeLeft } = require('./run-check-session.cjs');
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
-const { integrateAgainCall } = require('./run-call.cjs');
+const { caller, integrateAgainCall } = require('./run-call.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
 const { readTree } = require('./run-tree-read.cjs');
 const busy = require('./run-busy.cjs');
@@ -283,13 +283,15 @@ function checkAndLand(tree, options, initial, lands) {
   const ids = itemIds(options);
   const from = options.job ? options.from : undefined;
   const before = from || lib.git(tree, ['rev-parse', 'HEAD']);
+  // Both names are read before anything fetches or folds: FETCH_HEAD and `HEAD~1` name another commit after it.
+  const asked = options.since ? sinceCommit(tree, options.since) : null;
   const base = baseOf(tree, initial, options, ids, before);
+  if (options.base) caller({ ...options, base });
   refuseUnreviewed(tree, ids, options);
   refuseEarly(tree, ids, (id) => intentOf(lib.readLedger(tree), id, options));
   const past = refuseUnproven(tree, ids, options, initial);
-  // A --since is read before the fold moves HEAD, so `HEAD~1` names the commit before the edit
-  // and a typo, or a start that hides work of the branch, is refused before anything merges.
-  const named = sinceOf(tree, initial, base, ids, options);
+  // A start that hides work of the branch is refused before anything merges.
+  const named = sinceOf(tree, initial, base, ids, options, asked);
   // Preserve the branch position before folding the base. Only the browser selection reads it,
   // so a project that configures none reads no git history for it.
   const anchor = impact.section(initial) ? impact.anchorFor(tree, base, before) : null;
@@ -327,7 +329,7 @@ function checkAndLand(tree, options, initial, lands) {
     `refusing to integrate over uncommitted files a check this landing runs reads${at.apart ? `, in ${at.dir}, where it runs them` : ''}`,
     at.apart ? 'No builder writes there: see what does, as a hook of git or an install, and keep it from writing there, then run integrate again.'
       : 'Commit or discard them, or wait until the work that writes them is committed, then run integrate again.');
-  if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0 }, out: [...kept.out, ...folded, ...at.out], carried: { from: before, ...(named ? { since: named } : {}), ...(kept.ahead > 0 ? { held: String(kept.ahead) } : {}) } };
+  if (options[PREFLIGHT]) return { exit: 0, payload: { folded: folded.length > 0 }, out: [...kept.out, ...folded, ...at.out], carried: { from: before, ...(options.base ? { base } : {}), ...(named ? { since: named } : {}), ...(kept.ahead > 0 ? { held: String(kept.ahead) } : {}) } };
   const reading = readTree(at.dir, config);
   const started = proofs.scopeHash(at.dir, read, { reading });
 
@@ -338,7 +340,7 @@ function checkAndLand(tree, options, initial, lands) {
   // command spends time proving it. On the base with no landing there is nothing to count, so
   // it skips and says why, never a PASS that held HEAD to itself.
   const doubles = config.doubles === undefined ? null
-    : landing && landing.all ? { exit: 0, out: [`SKIP doubles (on ${base} with no unpushed commit and no --since: no landing to count)`] }
+    : landing && !landing.ref ? { exit: 0, out: [`SKIP doubles (${landing.why}: no landing to count)`] }
       : checkDoubles({ ...options, tree, base, since: landing ? landing.ref : undefined }, config);
   if (doubles && doubles.exit !== 0) return red([...lead, ...doubles.out]);
   // The tester cases the branch changes the truth of are edited or answered before any command runs.

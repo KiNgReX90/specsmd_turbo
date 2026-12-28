@@ -107,4 +107,4 @@ function heldBefore(tree, tip, others) {
 /** `ours` with what a fold changed from `held` to `tip` in it, as a tree, or null with a git too old to answer. */
 const withRange = (tree, ours, { held, tip }) => (ours === held ? tip : mergedTree(tree, ours, tip, held));
 
-module.exports = { heldBefore, landedCommits, landingsSince, onLanding, ownMerges, withRange };
+module.exports = { ITEM_BRANCH, heldBefore, landedCommits, landingsSince, onLanding, ownMerges, withRange };
