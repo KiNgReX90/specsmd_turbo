@@ -151,8 +151,8 @@ function wentOver({ at, from, ran, git, files, items }) {
       const { read, parts } = fileAt(each, file);
       return [...parts.filter(({ taken }) => !taken).flatMap((part) => saidBy(read, part)), ...changed.flatMap((one) => sayingAt(each, one).says())];
     });
-    const [keys, given] = [new Set(then.map(({ key }) => key)), new Set(then.flatMap(givenIn))];
-    return new Set(now.filter(({ key }) => !keys.has(key)).flatMap(givenIn).filter((name) => !given.has(name)));
+    const given = new Set(then.flatMap(givenIn));
+    return new Set(now.flatMap(givenIn).filter((name) => !given.has(name)));
   });
   /** What gives a name of a file something in a state: another file, or itself. */
   const sourceAt = (state, file, name) => JSON.stringify(takesAt(state, file).get(name) || ownAt(state, file).has(name));
@@ -252,7 +252,7 @@ function wentOver({ at, from, ran, git, files, items }) {
       if (at) return at;
       for (const { waits, said } of unsaid().waiting) {
         const place = find(said);
-        if (place && !noMore(waits, step.waits, stillAt(from, file))) return place;
+        if (place && !within(waits, step.waits)) return place;
       }
       return null;
     };

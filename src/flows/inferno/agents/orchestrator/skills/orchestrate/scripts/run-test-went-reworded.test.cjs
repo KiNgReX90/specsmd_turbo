@@ -81,7 +81,7 @@ const asksIt = (then, since, does, own = false) => {
   return { start: state(then, sells(...STEPS, does)), now: state(since, two(...NEXT, does), ...back('pins(4);')) };
 };
 /** The renamed test beside one that calls a function of its file, which calls another so, `then` and `since`. */
-const inFile = (then, since) => ({ start: ['const pins = (one) => { lands(one, 1); };', `const later = () => { ${then} };`, ...sells(...STEPS), ...ships('later();'), PLAIN], now: ['const pins = (one) => { lands(one, 2); };', `const later = () => { ${since} };`, ...two(...NEXT), ...ships('later();'), PLAIN, ...back('lands(3);')] });
+const inFile = (then, since, ...others) => ({ start: ['const pins = (one) => { lands(one, 1); };', `const later = () => { ${then} };`, ...sells(...STEPS), ...ships('later();'), ...others, PLAIN], now: ['const pins = (one) => { lands(one, 2); };', `const later = () => { ${since} };`, ...two(...NEXT), ...ships('later();'), ...others, PLAIN, ...back('lands(3);')] });
 /** The renamed test beside one that calls something on what a helper's file gives, which that file does `more` with now. */
 const onDesk = (...more) => {
   const [head, file] = ["const { desk } = require('./helpers');", ['const desk = opens(1);', 'module.exports = { desk };']];
@@ -170,6 +170,14 @@ const REWORDED = [
   ['one of two calls behind a condition, which a running test makes behind it still', kept(['if (till) {', '  clicks(shop);', '  clicks(one);', '}'], ['if (till) {', '  clicks(desk);', '}'], [])],
   ['a call by the words of the head of its function', { start: { [JS]: [needs, ...sells(...STEPS), ...ships('dutch(one);'), PLAIN], [HELP]: TAKES }, now: { [JS]: [needs, ...two(...NEXT), ...ships('dutch(desk);'), PLAIN, ...back('dutch(3);')], [HELP]: TAKES } }],
   ...both('a call whose failure is caught as it was', ['clicks(shop).catch(later);'], ['clicks(desk).catch(later);'], ['clicks(till);']),
+  ['a call of what the file gives another value', { start: ['const clicks = lands(1);', ...sells(...STEPS), ...ships('clicks(shop);'), PLAIN], now: ['const clicks = lands(2);', ...two(...NEXT), ...ships('clicks(desk);'), PLAIN, ...back('clicks(till);')] }],
+  ['a call in a helper of what a call gives there, which is given another value', helped(['const found = lands(1);', 'found(5);'], ['const found = lands(2);', 'found(5);'], ['lands(3);'])],
+  ['a test behind a condition on a helper that is the same, in a file that is not', ((held) => ({ start: { [JS]: [needs, ...sells(...STEPS), ...held, PLAIN], [HELP]: LANDS }, now: { [JS]: [needs, ...two(...NEXT), ...held, PLAIN, ...back('clicks(1);')], [HELP]: ['const later = 1;', ...LANDS] } }))(['if (dutch()) {', ...ships('clicks(1);'), '}'])],
+  ['a call that the test put back makes as well, of what a call gives that is given another value', renamed(['const { clicks } = lands(1);', 'clicks(one);'], ['const { clicks } = lands(2);', 'clicks(one);'], ['clicks(one);'])],
+  ['a call that went to a test of another file, of what a call gives that is given another value', ((marks) => ({ start: { [JS]: [...sells(...STEPS, 'const { clicks } = lands(1);', 'clicks(one);'), PLAIN], [MARKS]: marks() }, now: { [JS]: [...two(...STEPS), PLAIN, ...back()], [MARKS]: marks('const { clicks } = lands(2);', 'clicks(one);') } }))((...rows) => over("test('a mark stands', ()", 'counts(1);', ...rows))],
+  ['a call of a test that is in a group now', { start: [...sells(...STEPS), ...ships('clicks(shop);'), PLAIN], now: [...two(...NEXT), ...over("describe('desk', ()", ...ships('clicks(desk);')), PLAIN, ...back('clicks(till);')] }],
+  ['a call that is put nowhere, by the list of what another file hands on', ((file) => ({ start: { [JS]: [needs, ...sells(...STEPS), ...ships('clicks(1);'), PLAIN], [HELP]: file }, now: { [JS]: [needs, ...two(...NEXT), ...ships('counts(1);'), PLAIN, ...back('dutch();')], [HELP]: file } }))([...helper('settle();').slice(0, -1), 'module.exports = { dutch, clicks };'])],
+  ['a look a test another item took out had, at what a helper says as it did', takenOver(['counts(desk.total);'], ['counts(desk.total);'], ['expect(desk.total).toBe(5);', 'clicks(1);'], 'clicks(2);', 'clicks(3);')],
   ['a call of a helper that says one itself in other words', beside(['dutch(1);'], ['dutch(2);'], helper('lands(1);'), helper('lands(2);'))],
   ['a call beside one on what another file gives', { start: [...sells(...STEPS), ...ships('clicks(shop);'), PLAIN], now: ["const { stub } = require('./land');", ...two(...NEXT), ...ships('clicks(desk);', 'stub.pins(1);'), PLAIN, ...back('clicks(till);')] }],
   ['a call of what another file gives now as it was', elsewhere('helpers', 'land', 'clicks', true)],
@@ -250,6 +258,12 @@ const MUTED = [
   ['what a value of a helper calls, which that says behind a condition now', valued('LANDS.one', 'till || LANDS.one')],
   ['a call in a helper that another calls in a loop over nothing now', { ...inTurn('[]'), now: { ...inTurn('[]').now, [JS]: [needs, ...two(...NEXT), ...ships('dutch();'), PLAIN, ...back('lands(3);')] } }],
   ['a call in a function that another calls behind a condition now', inFile('pins(5);', 'if (till) pins(6);')],
+  ['a call in a function that another calls behind a condition now, and that a test calls which was off', inFile('pins(5);', 'if (till) pins(6);', ...over("test.skip('off', ()", 'pins(1);'))],
+  ['a call on what the file gives another thing now', ((one) => ({ ...one, now: [...one.now, 'desk.clicks = later(1);'] }))(kept(['desk.clicks(shop);'], ['desk.clicks(one);'], ['desk.clicks(till);']))],
+  ['a call that a test like it makes as it did', { start: [...sells(...STEPS, 'clicks(shop);'), ...over("test('one', ()", ...STEPS, 'clicks(one);'), PLAIN], now: [...two(...STEPS), ...over("test('one', ()", ...STEPS, 'clicks(one);'), PLAIN, ...back('clicks(till);')] }],
+  ['a call of a test with no plain title that another such test makes', ((called) => ({ start: [...called('sells', ...STEPS, 'clicks(shop);'), ...called('looks', 'clicks(one);', 'counts(9);'), PLAIN], now: [...two(...STEPS), ...called('looks', 'clicks(one);', 'counts(9);'), PLAIN, ...back('clicks(till);')] }))((what, ...rows) => over(`test(\`\${land} ${what}\`, ()`, ...rows))],
+  ['a call of one of two tests that have one title', ((called) => ({ start: [...sells(...STEPS), ...called('shop'), PLAIN], now: [...two(...NEXT), ...called('desk'), PLAIN, ...back('clicks(till);')] }))((land) => [...ships(`clicks(${land});`), ...ships('counts(1);')])],
+  ['a call of a test with no plain title that is in a group now', ((called) => ({ start: [...sells(...STEPS), ...called('shop'), PLAIN], now: [...two(...NEXT), ...over("describe('desk', ()", ...called('desk')), PLAIN, ...back('clicks(till);')] }))((land) => over('test(`${land} sells`, ()', 'ships(1);', `clicks(${land});`))],
   ['a call in a function that another calls in part behind a condition, and behind one more now', inFile('pins(5);', 'if (till) return; pins(6 || one);')],
   ['a call on what another file gives another thing now', onDesk('desk.clicks = later(1);')],
   ['a condition on what a helper is given by itself, by another value now', headed('on = true', 'on = false', 'lands(1);', 'if (on) pins(1);')],
