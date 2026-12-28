@@ -40,7 +40,7 @@ const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
 const { rewrittenNames } = require('./run-mutant-coverage.cjs');
 const { strayedNames } = require('./run-mutant-strayed.cjs');
-const { dispatchHolds, dropIntentDispatch, holdIntentRead, newRound, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
+const { dispatchHolds, dropIntentDispatch, newRound, noteIntentDispatch, onItsBase, openPrint, printRead } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
@@ -105,7 +105,9 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const rewritten = rewrittenNames(tree, intent, items);
   // The caught mutants whose find stands on a line their run never read, or whose test changed since, which this review's record runs again.
   const { strayed, changed } = strayedNames(tree, intent, items);
-  noteIntentDispatch(tree, context, range, readDispatch(tree, intent), {
+  const held = readDispatch(tree, intent);
+  const again = Boolean(openPrint(tree, rel, held));
+  noteIntentDispatch(tree, context, range, held, {
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
   const copy = reviewerCopy(tree, config, 'intent', { read: readBy(tree, config, from) });
@@ -140,7 +142,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         copy.line,
         `  write ${path.join(tree, rel)}`,
         ...explain,
-      ]),
+      ], 'reviewer', again),
       `then ${recordStartCall(tree)} records it as its own process, and ${recordWaitCall(tree)} blocks on it`,
     ],
   };
@@ -264,7 +266,8 @@ function reviewIntent(options) {
           nameDirt(tree, dirty, ': commit or discard it, then run this command again.')), 'DIRTY');
     }
     if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, restored);
-    const sent = readDispatch(tree, intent);
+    const noted = readDispatch(tree, intent);
+    const sent = noted && printRead(tree, rel, noted);
     if (!sent || !dispatchHolds(tree, config, sent)) {
       const since = sent ? `moved since the dispatch at ${sent.head.slice(0, 7)}` : 'has no dispatch on record';
       dropIntentDispatch(tree);
@@ -275,7 +278,6 @@ function reviewIntent(options) {
           `discard the unrecorded ${rel}, then run ${intentReviewCall(tree)} for a fresh dispatch of the delta`],
       };
     }
-    holdIntentRead(tree, rel, sent);
     // The record binds what its dispatch read, so the base is the one that dispatch was given, whatever this call names.
     const read = { config: onItsBase(config, sent.base), base_commit: sent.base_commit, whole: sent.whole };
     return record(tree, { ...context, ...read }, sent.head, restored, !newRound(tree, rel, sent));

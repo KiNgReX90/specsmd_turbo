@@ -31,6 +31,7 @@ const proofs = require('./run-proofs.cjs');
 const slot = require('./run-slot.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { fullRange } = require('./run-review-quality.cjs');
+const { READ_KEY, readDoc } = require('./run-review-file.cjs');
 const { holdRead } = require('./run-review-read.cjs');
 const { foldedOn } = require('./run-base.cjs');
 
@@ -76,13 +77,26 @@ function basesRead(tree, a, b, head) {
  * print was given: the `--base`, the commit of it the range starts at, and whether the range is the whole intent.
  */
 function noteIntentDispatch(tree, context, range, held, given = {}) {
+  const open = openPrint(tree, context.rel, held);
   const after = recordedAt(tree, context.rel);
-  const open = held && held.after === after ? held : null;
-  const at = open || dispatchedTree(tree, context.config, given.base);
+  const own = dispatchedTree(tree, context.config, given.base);
+  const at = open || own;
   const read = { whole: Boolean(given.whole || at.whole), base_commit: basesRead(tree, at.base_commit, given.base_commit, at.head) };
-  const ranges = [...(open ? open.ranges : []), { range: fullRange(tree, range), printed: range }];
+  const ranges = [...(open ? open.ranges : []), { range: fullRange(tree, range), printed: range, ...own, whole: Boolean(given.whole), base_commit: given.base_commit || null }];
   fs.mkdirSync(path.dirname(dispatchPath(tree)), { recursive: true });
   fs.writeFileSync(dispatchPath(tree), `${JSON.stringify({ intent: context.intent, head: at.head, hash: at.hash, outside: at.outside, base: at.base, ...read, after, ranges })}\n`);
+}
+
+/** `held`, the note of the last dispatch, where no record followed it yet: a print now is its reader's second one, or that of another reader beside it. */
+const openPrint = (tree, rel, held) => (held && held.after === recordedAt(tree, rel) ? held : null);
+
+/**
+ * What the file at `rel` was read over: the print its `read` line names, with the tree that print was made over, and the first since
+ * the last record for a file without the line, which may be the answer to either. One noted before each print kept its tree is `sent`.
+ */
+function printRead(tree, rel, sent) {
+  const named = holdIntentRead(tree, rel, sent);
+  return named && named.head && readDoc(tree, rel)[READ_KEY] !== undefined ? { ...sent, ...named } : sent;
 }
 
 /** Whether `sent`, the note of the last dispatch, follows the review on record, so the file being recorded is a new round. */
@@ -95,6 +109,6 @@ const dropIntentDispatch = (tree) => fs.rmSync(dispatchPath(tree), { force: true
 const holdIntentRead = (tree, rel, held) => holdRead(tree, rel, Array.isArray(held.ranges) ? held.ranges : []);
 
 module.exports = {
-  dispatchHolds, dispatchedTree, dropIntentDispatch, holdIntentRead, noteIntentDispatch, onItsBase,
+  dispatchHolds, dispatchedTree, dropIntentDispatch, noteIntentDispatch, onItsBase, openPrint, printRead,
   newRound,
 };

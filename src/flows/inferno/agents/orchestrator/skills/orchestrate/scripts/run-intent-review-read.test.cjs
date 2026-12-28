@@ -75,6 +75,38 @@ test("an intent dispatch printed again over a later commit keeps the first print
   assert.match(read(tree, REVIEW), new RegExp(`^commit: ${later}$`, "m"));
 });
 
+test("a first intent review printed again over a later commit asks for the range it read, and a file that names the second print is recorded at its commit", () => {
+  const { fixture, tree } = started();
+  const first = intentReview(fixture, tree);
+  assert.equal(readLine(first.out), undefined, "the first print has one range alone");
+  const later = commitOnly(tree, "src/a.ts", "export const a = 5;\n", "landed after the dispatch");
+  const again = intentReview(fixture, tree);
+  const range = rangeOf(again.out);
+  assert.equal(readLine(again.out), `  read ${range}: write read: ${range} into the file, also when the earlier verdict still holds`);
+  write(tree, REVIEW, `verdict: clean\nread: ${range}\n`);
+
+  const recorded = record(fixture, tree);
+
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.match(read(tree, REVIEW), new RegExp(`^commit: ${later}$`, "m"));
+  assert.match(intentReview(fixture, tree).out, /^intent review clean for the current tree/m);
+});
+
+test("a file that names the first of two intent prints is refused, since the code moved after the tree its reader read", () => {
+  const { fixture, tree } = started();
+  const range = rangeOf(intentReview(fixture, tree).out);
+  const first = head(tree);
+  const later = commitOnly(tree, "src/a.ts", "export const a = 5;\n", "landed after the dispatch");
+  intentReview(fixture, tree);
+  write(tree, REVIEW, `verdict: clean\nread: ${range}\n`);
+
+  const refused = record(fixture, tree);
+
+  assert.equal(refused.code, 3, shown(refused));
+  assert.match(refused.out, new RegExp(`the code moved since the dispatch at ${first.slice(0, 7)}`));
+  assert.equal(head(tree), later, "nothing recorded");
+});
+
 test("a commit between two prints that changes only the ledger moves nothing the record binds, and the record stamps the first print", () => {
   const { fixture, tree } = started();
   const firstRange = rangeOf(intentReview(fixture, tree).out);
