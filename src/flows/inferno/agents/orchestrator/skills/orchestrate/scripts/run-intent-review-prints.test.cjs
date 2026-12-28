@@ -2,7 +2,8 @@
  * An intent review printed more than once before its record. Each print keeps the tree it was made
  * over, the file's `read` line says which one its reader read, and a file refused for an older print
  * leaves the print of the tree as it stands to its own reader. A file without the line answers for
- * the first print, and one print that another shares its range with never records more than both read.
+ * the first print, the one that asked for no line, however many were refused since. One print that
+ * another shares its range with never records more than both read.
  */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -51,12 +52,20 @@ function records(h, range = null, body = "verdict: clean\n") {
 }
 const discards = (h) => fs.rmSync(path.join(h.tree, REVIEW));
 const moves = (h, value) => commits(h.tree, "src/a.ts", `export const a = ${value};\n`, `a is ${value}`);
-/** The file that keeps the prints, as `change` leaves it. */
-function noted(h, change) {
+/** What `body` answers in this process with the cache the host's calls write to. */
+function cached(h, body) {
   const saved = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = h.fixture.cache;
-  const file = require("./run-slot.cjs").reviewDispatchPath(h.tree);
-  process.env.XDG_CACHE_HOME = saved;
+  try {
+    return body();
+  } finally {
+    if (saved === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = saved;
+  }
+}
+/** The file that keeps the prints, as `change` leaves it. */
+function noted(h, change) {
+  const file = cached(h, () => require("./run-slot.cjs").reviewDispatchPath(h.tree));
   const note = JSON.parse(fs.readFileSync(file, "utf8"));
   if (change) writeFile(file, `${JSON.stringify(change(note))}\n`);
   return note;
@@ -90,21 +99,94 @@ test("of three prints each file is held to the one it names, and an older one re
   assert.match(asks(h).out, /^intent review clean for the current tree/m);
 });
 
-test("a refused file that names no print is no answer to the later one either, until it names it or a fresh dispatch is printed", () => {
+test("a file that names no print answers the first one, also after a refusal and a fresh dispatch, so the first reader's late file is no read of the later tree", () => {
   const h = started();
   const first = head(h.tree);
   prints(h);
   const later = moves(h, 5);
   const range = prints(h);
   moved(h, records(h), first);
-  const again = records(h);
-  assert.equal(again.code, 3, shown(again));
-  assert.match(again.out, /the code has no dispatch on record/);
+  moved(h, records(h), first);
+  discards(h);
+  assert.equal(prints(h), range);
+  moved(h, records(h), first);
   assert.equal(head(h.tree), later, "nothing recorded");
 
   const mended = records(h, range);
   assert.equal(mended.code, 0, shown(mended));
   assert.equal(stamped(h.tree), later);
+});
+
+test("a print alone that is refused is dropped, so the fresh dispatch asks for no line and a file without one answers it", () => {
+  const h = started();
+  const first = head(h.tree);
+  prints(h);
+  const later = moves(h, 5);
+  moved(h, records(h), first);
+  discards(h);
+  const fresh = asks(h);
+  assert.doesNotMatch(fresh.out, /^ {2}read /m);
+  const recorded = records(h);
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.equal(stamped(h.tree), later);
+});
+
+test("a refusal beside a later print leaves the note as the prints wrote it, with the commit the flow before reads from it", () => {
+  for (const holds of [true, false]) {
+    const h = started();
+    const first = head(h.tree);
+    prints(h);
+    moves(h, 5);
+    prints(h);
+    if (!holds) moves(h, 7);
+    const before = noted(h);
+    moved(h, records(h), first);
+    assert.deepEqual(noted(h), before);
+    assert.equal(before.head, first);
+  }
+});
+
+test("the merge slot holds the ticket of a refused file's tree as an open review's only while another print of that tree is read", () => {
+  for (const holds of [true, false]) {
+    const h = started(GATED.replace("  finalize:", "  merge_slot: true\n  finalize:"));
+    const slot = require("./run-slot.cjs");
+    slot.take(h.tree);
+    prints(h);
+    moves(h, 5);
+    prints(h);
+    if (!holds) moves(h, 7);
+    assert.equal(records(h).code, 3);
+    const tickets = cached(h, () => slot.queue(h.tree, Date.now() + 31 * 60 * 1000).tickets);
+    assert.equal(tickets.length, holds ? 1 : 0);
+  }
+});
+
+test("however many prints are open, a refusal hashes the tree once", () => {
+  const h = started();
+  for (const value of [3, 5, 7, 9]) {
+    if (value > 3) moves(h, value);
+    prints(h);
+  }
+  moves(h, 11);
+  const proofs = require("./run-proofs.cjs");
+  const lib = require("./run-lib.cjs");
+  const { dropMoved, holdsOn, printRead } = require("./run-intent-read.cjs");
+  const { scopeHash } = proofs;
+  let hashed = 0;
+  proofs.scopeHash = (...args) => {
+    hashed += 1;
+    return scopeHash(...args);
+  };
+  try {
+    write(h.tree, REVIEW, "verdict: clean\n");
+    const note = noted(h);
+    const holds = holdsOn(h.tree, lib.readConfig(h.tree));
+    assert.equal(holds(printRead(h.tree, REVIEW, note, holds)), false);
+    assert.deepEqual(cached(h, () => dropMoved(h.tree, note, holds)), []);
+  } finally {
+    proofs.scopeHash = scopeHash;
+  }
+  assert.equal(hashed, 1);
 });
 
 test("a fresh dispatch beside the print a refusal left asks for its range, and either reader's file is recorded at its own commit", () => {
@@ -125,22 +207,27 @@ test("a fresh dispatch beside the print a refusal left asks for its range, and e
   }
 });
 
-test("the second print named after the code moved again is refused at that print's commit, and nothing of it is kept", () => {
+test("the second print named after the code moved again is refused at that print's commit, and the fresh dispatch asks for its range beside both", () => {
   const h = started();
+  const first = head(h.tree);
   prints(h);
   const second = moves(h, 5);
   const range = prints(h);
-  moves(h, 7);
+  const third = moves(h, 7);
 
   const refused = records(h, range);
 
   moved(h, refused, second);
-  assert.equal(JSON.parse(run(h.fixture, ["review", "--tree", h.tree, "--reviewer", nextReviewer(h.tree), "--json"]).out).dispatched, null);
+  assert.equal(JSON.parse(run(h.fixture, ["review", "--tree", h.tree, "--reviewer", nextReviewer(h.tree), "--json"]).out).dispatched, second);
   assert.doesNotMatch(refused.out, /reads the tree as it stands/);
   discards(h);
   const fresh = asks(h);
-  assert.equal(fresh.code, 3, shown(fresh));
-  assert.doesNotMatch(fresh.out, /^ {2}read /m, "the first print again");
+  const asked = rangeOf(fresh.out);
+  assert.ok(fresh.out.includes(`\n  read ${asked}: write read: ${asked} into the file`), fresh.out);
+  moved(h, records(h), first);
+  const recorded = records(h, asked);
+  assert.equal(recorded.code, 0, shown(recorded));
+  assert.equal(stamped(h.tree), third);
 });
 
 test("a commit of the ledger alone between two prints: the file is stamped at the print it names, and at the first when it names none", () => {

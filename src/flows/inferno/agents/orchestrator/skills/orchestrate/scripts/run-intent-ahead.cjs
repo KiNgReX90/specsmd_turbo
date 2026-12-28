@@ -51,8 +51,9 @@ const aheadLine = (moved) => (moved ? [`${movedBy(moved)}; the gate folds it`] :
 
 /**
  * The review owed for `reasons` while its base `moved`: no dispatch, and the two calls that print one, the second
- * for the head as it stands only where this clone holds the commit the branch starts from. `restored` are the lines
- * of what the call put back first.
+ * for the head as it stands only where this clone holds the commit the branch starts from and the base is another branch.
+ * On a branch that is its own base the gate takes in what origin's copy holds more, and one that is handed the head it
+ * stands on takes in nothing. `restored` are the lines of what the call put back first.
  */
 function foldOwed(tree, { intent, config }, reasons, moved, restored) {
   const { base, refs, commits } = moved;
@@ -70,18 +71,24 @@ function foldOwed(tree, { intent, config }, reasons, moved, restored) {
       ...reasons.map((reason) => `intent review owed for ${intent}: ${reason}`),
       `${movedBy(moved)}, ${says}. No dispatch is printed until you choose the tree it is of:`,
       `${intentReviewFoldCall(tree)} folds ${base} in first, then prints it`,
-      ...(fork ? [`${intentReviewAtCall(tree, fork)} prints it for the head as it stands, and ${files.length === 0
+      ...(fork && base !== lib.currentBranch(tree) ? [`${intentReviewAtCall(tree, fork)} prints it for the head as it stands, and ${files.length === 0
         ? 'that read outlives the gate\'s fold of these commits' : 'the gate\'s fold then owes a delta review'}`] : []),
     ],
   };
 }
 
 /**
+ * Whether `own`, the intent's own base, holds `commit`. A branch that is its own base, as where nothing names one, holds every
+ * commit it stands on, a stacked intent's fork too, so there it says nothing and the answer is no (as in `ownFiles`).
+ */
+const ownHolds = (tree, own, commit) => own !== lib.currentBranch(tree) &&
+  baseRefs(tree, own).some((ref) => lib.git(tree, ['merge-base', '--is-ancestor', commit, ref], { tolerate: true }) !== null);
+
+/**
  * Whether `named`, the `--base` a call gave, is a commit by its id that `own`, the intent's own base, holds: the merge base above
  * all. A review read on it counts for that base, so it stays out of the next calls. A name of a branch stays in them, also one
  * the base holds, such as an older release line: its caller means that branch, and a gate without it would fold the other.
  */
-const ownNamed = (tree, own, named) => lib.git(tree, ['rev-parse', '--verify', '--quiet', '--symbolic-full-name', named], { tolerate: true }) === '' &&
-  baseRefs(tree, own).some((ref) => lib.git(tree, ['merge-base', '--is-ancestor', named, ref], { tolerate: true }) !== null);
+const ownNamed = (tree, own, named) => lib.git(tree, ['rev-parse', '--verify', '--quiet', '--symbolic-full-name', named], { tolerate: true }) === '' && ownHolds(tree, own, named);
 
-module.exports = { aheadLine, baseAhead, foldOwed, ownNamed };
+module.exports = { aheadLine, baseAhead, foldOwed, ownHolds, ownNamed };

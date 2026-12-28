@@ -64,12 +64,14 @@ test("an intent dispatch printed again over a later commit keeps the first print
   assert.equal(gated.code, 3, shown(gated));
   assert.match(gated.out, /intent review owed/);
 
-  // The refusal dropped the dispatch: the fresh one reads the commit, and its record is taken.
+  // The fresh dispatch reads the commit and asks for its range, and the record of a file that names it is taken.
   const fresh = intentReview(fixture, tree);
   assert.equal(fresh.code, 3, shown(fresh));
-  const [from, to] = rangeOf(fresh.out).split("..");
+  const range = rangeOf(fresh.out);
+  const [from, to] = range.split("..");
   assert.ok(git(tree, ["rev-list", `${from}..${to}`]).split("\n").includes(later), "the fresh range holds the later commit");
-  write(tree, REVIEW, "verdict: clean\n");
+  assert.equal(readLine(fresh.out), `  read ${range}: write read: ${range} into the file, also when the earlier verdict still holds`);
+  write(tree, REVIEW, `verdict: clean\nread: ${range}\n`);
   const recorded = record(fixture, tree);
   assert.equal(recorded.code, 0, shown(recorded));
   assert.match(read(tree, REVIEW), new RegExp(`^commit: ${later}$`, "m"));
