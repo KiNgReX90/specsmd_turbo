@@ -1,22 +1,10 @@
 # INFERNO: what to build next
 
-Five rows are open, 0fz to 0gd. The rows before them, 0fq to 0fy, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show e56653e7:inferno-build-next.md`. The rows before them, 0ff to 0fp, are at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Nothing is open here. The last rows, 0fz to 0gd, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 568083bf:inferno-build-next.md`. The rows before them, 0fq to 0fy, are at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
 A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0ge.
-
-## BUILD NOW: the rows from 0fz on
-
-Read at main `9a4f7c39`, which the rows call the tip. No row holds an install back.
-
-| Row | What | Handoff | Hours on the first host | Counted by |
-| --- | --- | --- | --- | --- |
-| 0ga | Beside a test put back under the base's skip, a step that stands word for word is no lost one because the harness function of its file says one row more. The item that 0fg and 0fr were written for still stops on it | `inferno-put-back-test-still-stops-on-an-unchanged-step-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, read on its commits with both versions, 2026-12-28 |
-| 0gc | The test "a tree that lost its base fetches it" names an author in its clone, as its siblings do. Now the suite is red on every machine whose git has no global author | `inferno-a-landing-test-is-red-on-a-machine-without-a-git-author-handoff.md` | None yet, since it was found before the install. Every gate on such a machine would be red. | The version read before its install, on a test machine without an author, 2026-12-28 |
-| 0fz | An intent review printed again asks its reader for the range it read, and the record binds that print, as an item's review does. Now it binds the first print, says nothing of it, and refuses the reader it sent to the new head | `inferno-intent-review-printed-again-binds-the-first-print-handoff.md` | One whole intent review read twice, 7 minutes and a reader's tokens each time. | a-finding-carries-nvds-own-score, 2026-12-28T06:37Z |
-| 0gd | Asking for the intent review folds nothing: it says that the base has moved, and prints for the head as it stands or folds first, as the call says. Now the print merges the base into the branch and says so afterwards, also when it only answers that the scan is owed or that the review is clean | `inferno-asking-for-the-intent-review-folds-the-base-handoff.md` | Not counted. Three of about 130 answers in twelve days folded main. The last one cost a round of mail, on a head that was being walked for its ship. | an-import-says-what-it-replaced, 2026-12-28T15:26Z, and the journals of two machines, 16 to 28 December |
-| 0gb | A check that goes under a put-back skip through a helper that is given what it looks at is `switched off` again, where the tip only shows it | `inferno-check-that-goes-under-a-put-back-skip-by-a-helper-is-only-shown-handoff.md` | None. Found by reading the version before its install, met by no session. | 1,016 shapes on both versions, 2026-12-28 |
 
 ## Seen while judging the tip, not built
 
@@ -30,6 +18,8 @@ They have no handoff, so they are not to be built until a host meets one.
 - With no base branch named in the config or the intent, and no `origin/HEAD`, the doubles count, the case check and the browser selection of an intent's branch read only its unpushed commits. `integrate` runs every scoped check there and says to set `delivery.base_branch`, which ends it for all of them. Read in the code while row 0fs was built.
 - git 2.54 starts its own maintenance after a commit, in the background, and that can take a worktree which is being added at that moment for a dead one: `git worktree add` then ends with `could not open '.git/worktrees/<name>/locked'`. It met two test fixtures on a busy machine, which now switch it off. A `claim` or a `gate` that commits and adds a worktree right after could meet it too, and passes when it runs again.
 - `ship` on an intent whose tree is gone ends in a bare `ENOENT` stack (`linkedTree` in `S/run-processes.cjs`), and `teardown` of a merged one in `[GIT] git status failed`. Neither does any work, and neither says what to do. Seen while row 0fw was built, on a tree a test took away.
+- A late file of an intent review can still be recorded at a commit its reader did not read, in one order: a reader is sent at A, a second one's review is recorded at B, a fix lands, one delta is printed at D, and only then the first reader's file comes in without a `read` line. To close it every delta file without the line would be refused, and those are recorded today. Seen while row 0fz was built, `9a4f7c39` does the same.
+- `review` without `--base` prints an empty range (`X..X`) where neither the config, nor the ledger, nor `origin/HEAD` names a base, so its reader sees none of the work. `delivery.base_branch` ends it. Seen while row 0gd was built, `9a4f7c39` does the same.
 
 What was seen before them and not built stands in `git show 9410da96:inferno-build-next.md`, under "Seen while building, not built" and "Found by a cold review".
 
