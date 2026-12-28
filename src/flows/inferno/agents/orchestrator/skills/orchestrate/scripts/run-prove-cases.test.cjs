@@ -174,6 +174,22 @@ test('what only a fold brought in between the item\'s start and its walk is the 
   owed(f, to(quit(planned, 'TC-2')), 'the case it names, which no commit of its line changed');
   owed(f, to(quit(planned, 'TC-40')), 'a case the fold brought and a commit behind it changed');
   owed(f, to(quit(planned, 'TC-30', 'TC-40')), 'that one beside a case of others');
+  after(f, to(quit(recased(planned, 'TC-10', '1. Open.', '1. Start.'), 'TC-30')), () => {
+    assert.equal(calls(f, 'merge-tree', () => assert.equal(owes(f), null)), 2, 'a case the registry always held and one it did not read each fold once between them');
+  });
+});
+
+test('the case an item changed before the base renamed the registry is the item\'s under the new name too', (t) => {
+  const f = walked(t, { between: (run) => {
+    baseGit(run, 'mv', REGISTRY, LATER);
+    baseGit(run, 'commit', '-qm', 'the registry moved');
+    run.git('merge', '-q', '--no-edit', 'main');
+    configure(run, `${HOST}${PATHS}  ${run.prove(0)}${registries([LATER, OPENER])}`);
+    run.accepted(run.call('dispatch-log', 'alpha', '--items', 'a', '--no-builder', '--tree', run.root).data.dispatch_id, [REGISTRY, LATER]);
+  } });
+  stands(f, () => fold(f, { [LATER]: quit(PLAN, 'TC-3', 'TC-20') }), 'cases nobody here changed');
+  owed(f, () => fold(f, { [LATER]: quit(PLAN, 'TC-1') }), 'the case it changed under the old name');
+  owed(f, () => fold(f, { [LATER]: quit(PLAN, 'TC-2') }), 'the case it names');
 });
 
 test('two items walked as one unit hold what the line changed since the first of them started, read once for both', (t) => {
