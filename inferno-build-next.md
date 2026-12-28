@@ -17,6 +17,7 @@ They have no handoff, so they are not to be built until a host meets one.
 - `verify-item --items` stops at the first item whose accepted bytes changed and names that item's files alone (`DISPATCH_PROOF`). A host with eleven such files under nine items took them in with three dispatches, minutes each.
 - With no base branch named in the config or the intent, and no `origin/HEAD`, the doubles count, the case check and the browser selection of an intent's branch read only its unpushed commits. `integrate` runs every scoped check there and says to set `delivery.base_branch`, which ends it for all of them. Read in the code while row 0fs was built.
 - git 2.54 starts its own maintenance after a commit, in the background, and that can take a worktree which is being added at that moment for a dead one: `git worktree add` then ends with `could not open '.git/worktrees/<name>/locked'`. It met two test fixtures on a busy machine, which now switch it off. A `claim` or a `gate` that commits and adds a worktree right after could meet it too, and passes when it runs again.
+- `ship` on an intent whose tree is gone ends in a bare `ENOENT` stack (`linkedTree` in `S/run-processes.cjs`), and `teardown` of a merged one in `[GIT] git status failed`. Neither does any work, and neither says what to do. Seen while row 0fw was built, on a tree a test took away.
 
 What was seen before them and not built stands in `git show 9410da96:inferno-build-next.md`, under "Seen while building, not built" and "Found by a cold review".
 
