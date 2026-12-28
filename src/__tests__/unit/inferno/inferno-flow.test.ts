@@ -371,6 +371,15 @@ describe('inferno flow', () => {
     expect(text).toMatch(/^ {2}set: .*each value from outside with the place you read it/m);
   });
 
+  // A set drawn from where the rule already looks lacks what comes from elsewhere, and whoever no call or line brings to the rule.
+  it.each(['agents/oracle/agent.md', 'commands/inferno-oracle.md'])('%s has the set name every source the rule picks from and the way in for each event', (file) => {
+    const text = readFileSync(path.join(INFERNO, file), 'utf8');
+    expect(text).toMatch(/^- \*\*Every source\.\*\* .*also one the rule cannot see from where it looks\./m);
+    expect(text).toMatch(/^- \*\*The way in\.\*\* .*An event with no way in is a hole\./m);
+    expect(text).toMatch(/That the rule does not see a case is no reason to leave it out\./);
+    expect(text).toMatch(/^ {2}set: .*the search that found its sources/m);
+  });
+
   // It never edits: a fix-now block goes to the builder tier, after the oracle's
   // decision when the block says hard (2026-09-10). No editing tool is on the
   // list, and the constraint fences the rest.
