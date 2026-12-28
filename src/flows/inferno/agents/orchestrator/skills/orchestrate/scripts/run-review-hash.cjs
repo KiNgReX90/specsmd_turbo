@@ -39,7 +39,7 @@ const { dependentsWork } = require('./run-review-dependents.cjs');
 
 /** The largest text read from history. A larger registry reads as unreadable, which re-owes. */
 const MAX_TEXT = 64 * 1024 * 1024;
-/** The most text a line is read for a case that stood in another file. A line with more owes the walk. */
+/** The most text read at once of a line, or of a fold of it, for a case that may have stood in another file. More owes the walk. */
 const MAX_LINE = 256 * 1024 * 1024;
 
 /** The hash a review is recorded under: every file it lists, whole, as the tree holds it, or as commit `ref` holds it. */
@@ -145,23 +145,35 @@ const partOf = (view, id) => (id === '' ? view.outside : view.blocks.has(id) ? v
 const partsMoved = (one, other) => ['', ...new Set([...one.blocks.keys(), ...other.blocks.keys()])].filter((id) => partOf(one, id) !== partOf(other, id));
 
 /**
- * The parts of the registry `file` under `openers` that a commit changed itself: all but what took the base's side where only the
- * base had changed it. `base` is the merge base of a fold's two sides, null for any other commit. With `kept` also what the base
- * had changed and the commit holds otherwise, as where a hand took the line's side, and a side that is not there holds no part;
- * without it that answers null, as one that reads as no text does.
+ * The parts of the registry `file` that a commit changed itself: all but what took the base's side where only the base had changed
+ * it. `base` is the merge base of a fold's two sides, null for any other commit. Null where one of them has no such text.
  */
-function partsBy(tree, { path: file, openers }, commit, [ours, theirs], base, kept = false) {
+function partsBy(tree, { path: file, opener }, commit, [ours, theirs], base) {
   const texts = textsAt(tree, base ? [ours, commit, theirs, base] : [ours, commit], file);
-  if (!kept && texts.includes(null)) return null;
-  const [before, after, side, common] = texts.map((text) => registryView(text || '', ...openers));
+  if (texts.includes(null)) return null;
+  const [before, after, side, common] = texts.map((text) => registryView(text, opener));
   const brought = (id) => base !== null && partOf(before, id) === partOf(common, id) && partOf(after, id) === partOf(side, id);
-  const own = partsMoved(before, after).filter((id) => !brought(id));
-  return kept && base ? [...own, ...partsMoved(common, side).filter((id) => partOf(after, id) !== partOf(side, id))] : own;
+  return partsMoved(before, after).filter((id) => !brought(id));
+}
+
+/**
+ * Whether a fold holds a part otherwise than the base gave it, so that it is the line's own: its text on the line's side, `ours`, on
+ * the base's, `theirs`, in the `base` of the two and as the fold `left` it, '' where it is not there. What a hand had no part in is
+ * `clean`: that is the base's too where it reads as the base's side whole, or holds each line as often as the changes of both sides
+ * make it. A part the line had not changed that reads otherwise than the base's side is another one under its id: the base numbered
+ * its cases anew, and the line had changed that one.
+ */
+function keptInFold({ ours, theirs, base, left }, clean) {
+  if (left === theirs) return !clean && ours !== base && left !== ours;
+  if (left === ours) return theirs !== base;
+  const times = (text, line) => text.split('\n').filter((one) => one === line).length;
+  return !clean || ours === base || [left, ours, theirs, base].flatMap((text) => text.split('\n'))
+    .some((line) => times(left, line) - times(ours, line) !== times(theirs, line) - times(base, line));
 }
 
 /** Whether a commit's change to one registry leaves the item's cases alone: each part it changed itself is a case block that a sibling names and the item does not. */
-function registryForeign(scope, { path: file, opener }, commit, parents, base) {
-  const parts = partsBy(scope.tree, { path: file, openers: [opener] }, commit, parents, base);
+function registryForeign(scope, registry, commit, parents, base) {
+  const parts = partsBy(scope.tree, registry, commit, parents, base);
   if (parts === null || parts.includes('')) return false;
   if (parts.length === 0) return true;
   const names = namers(scope, [parents[0], commit]);
@@ -255,7 +267,7 @@ function standsSince(tree, context) {
  * each `file` with the ids of its blobs, `was` and `is`, null where there is none. One read of git, whatever the length of the line.
  * Null when git cannot read one of them. `--always` has the answer name a commit that changed none of them too.
  */
-function changedBy(tree, chain, files = []) {
+function changedBy(tree, chain, files) {
   const input = chain.map(([commit, first]) => `${commit} ${first}\n`).join('');
   const result = spawnSync('git', ['--literal-pathspecs', 'diff-tree', '--stdin', '--always', '-r', '-z', '--raw', '--no-renames', '--', ...files],
     { cwd: tree, encoding: 'utf8', input, maxBuffer: 256 * 1024 * 1024 });
@@ -283,26 +295,23 @@ function entriesIn(raw) {
 }
 
 /**
- * What the hand that made the fold `commit` had before it: every file in which its two sides, their merge base, git's own merge of
- * them (`merged`) and the commit are not all the same, as the blobs each of the five holds. None where the commit is that merge, and
- * null where git writes none or cannot read the base.
+ * What the fold `commit` brought together: each of `files`, or of all with none, that both of its sides had a part in, as the blobs it
+ * has in the two, in their merge base, in the commit, `left`, and in git's own merge of them, `merged`, which is missing where git
+ * writes none. A file that only one side had changed and that reads as that side has it tells nothing of a part. Null when git
+ * cannot read a side or tell the base.
  */
-function sidesOf(tree, commit, [ours, theirs], { merge, base }) {
-  const raw = merge && gitOut(tree, ['diff-tree', '-r', '-z', '--raw', '--no-renames', merge.merged, commit]);
-  if (raw === null) return null;
-  const left = entriesIn(raw).get(null);
-  if (left.length === 0) return [];
-  const since = changedBy(tree, [ours, theirs, commit].map((side) => [side, base]));
+function sidesOf(tree, commit, [ours, theirs], { merge, base }, files) {
+  const since = base && changedBy(tree, [ours, theirs, commit].map((side) => [side, base]), files);
   if (!since) return null;
-  // A file that only git's merge holds otherwise is in the commit as in the base.
-  const files = new Map([...left.map(({ file, is }) => ({ file, was: is })), ...[...since.values()].flat()].map(({ file, was }) => [file, { file, base: was }]));
-  for (const [name, side] of Object.entries({ ours, theirs, commit })) {
-    for (const one of files.values()) one[name] = one.base;
-    for (const { file, is } of since.get(side)) files.get(file)[name] = is;
+  const held = new Map([...since.values()].flat().map(({ file, was }) => [file, { file, base: was, ours: was, theirs: was, left: was }]));
+  for (const [name, side] of Object.entries({ ours, theirs, left: commit })) {
+    for (const { file, is } of since.get(side)) held.get(file)[name] = is;
   }
-  for (const one of files.values()) one.merged = one.commit;
-  for (const { file, was } of left) files.get(file).merged = was;
-  return [...files.values()];
+  const both = [...held.values()].filter((one) => !(one.left === one.ours && one.theirs === one.base) && !(one.left === one.theirs && one.ours === one.base));
+  const raw = both.length > 0 && merge ? gitOut(tree, ['diff-tree', '-r', '-z', '--raw', '--no-renames', commit, merge.merged]) : null;
+  if (raw === null) return both;
+  const merged = new Map(entriesIn(raw).get(null).map(({ file, is }) => [file, is]));
+  return both.map((one) => ({ ...one, merged: merged.has(one.file) ? merged.get(one.file) : one.left }));
 }
 
 /**
@@ -363,71 +372,70 @@ function itemReviewCurrent(tree, context) {
 }
 
 /**
- * Whether a commit of `line`, `changesSince` over every file, changed one of `parts` of a registry itself, in whatever file it stood
- * then. A file is read under the openers of the registry, and under those the config listed that file with at `from`, since a base that
- * renames a registry may open its cases otherwise too. A commit that only moved a case holds the same text of it in the files it
- * changed as before, and a case the line itself made that is `gone` by its end is as it was. Of a fold it is what the hand left
- * otherwise than git merged it, but for what it left as the base has it where the base alone had changed it. What cannot be read says yes.
+ * Whether a commit of `line`, `changesSince` over `files` or over every file with none, changed one of `parts` of a registry itself, in
+ * whatever of those files it stood then, each read under the openers that one of `readings` has for it, and of every file only those
+ * that hold a case. A commit that only moved a case holds the same text of it in the files it changed as before, and a case the line
+ * itself made that is `gone` by its end is as it was. Of a fold it is what `keptInFold` says. What cannot be read says yes. `texts` are
+ * those already read, by blob.
  */
-function changedAnywhere(scope, registry, from, line, parts, gone) {
+function changedIn(scope, line, files, parts, readings, { gone = () => false, texts = new Map() } = {}) {
   const { tree } = scope;
-  const own = line.filter(({ commit, parents }) => !foldOf(scope, commit, parents));
-  const texts = textsOf(tree, own.flatMap(({ entries }) => entries.flatMap(({ was, is }) => [was, is])));
-  if (!texts) return true;
-  const then = blobs(tree, [`${from}:${lib.SPECS_DIR}/config.yaml`]).flatMap(({ text }) => registriesOf(() => lib.parseYaml(text)));
-  const readings = [() => registry.openers, (file) => then.filter((entry) => entry.path === file).map(({ opener }) => opener)];
+  const read = (ids) => {
+    const wanted = ids.filter((id) => id && !texts.has(id));
+    const found = wanted.length > 0 ? textsOf(tree, wanted) : new Map();
+    for (const [id, text] of found || []) texts.set(id, text);
+    return found !== null;
+  };
+  const own = line && line.filter(({ commit, parents }) => !foldOf(scope, commit, parents));
+  if (!own || !read(own.flatMap(({ entries }) => entries.flatMap(({ was, is }) => [was, is])))) return true;
   const holdsCase = (text, openers) => openers.some((opener) => new RegExp(opener.source, 'm').test(text));
   const views = new Map();
+  const viewOf = (reading, file, id) => {
+    const [key, text, openers] = [`${readings.indexOf(reading)} ${id} ${file}`, texts.get(id), reading(file)];
+    if (!views.has(key)) views.set(key, text && (files.length > 0 || holdsCase(text, openers)) ? registryView(text, ...openers) : null);
+    return views.get(key);
+  };
   /** The text of a part in each of `entries` that holds it, their blobs named by `side`. */
   const held = (reading, entries, side, part) => entries.map((entry) => viewOf(reading, entry.file, entry[side])).filter(Boolean)
     .map((view) => partOf(view, part)).filter((text) => text !== null).join('\0');
-  const viewOf = (reading, file, id) => {
-    const [key, text, openers] = [`${readings.indexOf(reading)} ${id} ${file}`, texts.get(id), reading(file)];
-    if (!views.has(key)) views.set(key, text && holdsCase(text, openers) ? registryView(text, ...openers) : null);
-    return views.get(key);
-  };
   const byItself = (reading) => parts.some((part) => {
     const first = own.find(({ entries }) => held(reading, entries, 'was', part) !== held(reading, entries, 'is', part));
     return Boolean(first) && (held(reading, first.entries, 'was', part) !== '' || !gone(part));
   });
-  const byHand = ({ commit, parents }) => {
+  return readings.some(byItself) || line.some(({ commit, parents }) => {
     const fold = foldOf(scope, commit, parents);
-    if (!fold) return false;
-    const sides = sidesOf(tree, commit, parents, fold);
-    const more = sides && textsOf(tree, sides.flatMap(({ file, ...blobsOf }) => Object.values(blobsOf)));
-    if (!more) return true;
-    for (const [id, text] of more) texts.set(id, text);
+    const sides = fold ? sidesOf(tree, commit, parents, fold, files) : [];
+    if (!sides || !read(sides.flatMap(({ file, ...blobsOf }) => Object.values(blobsOf)))) return true;
     return readings.some((reading) => parts.some((part) => {
-      const [ours, theirs, base, merged, left] = ['ours', 'theirs', 'base', 'merged', 'commit'].map((side) => held(reading, sides, side, part));
-      return left !== merged && !(ours === base && left === theirs);
+      const text = Object.fromEntries(['ours', 'theirs', 'base', 'left', 'merged'].map((side) => [side, held(reading, sides, side, part)]));
+      return keptInFold(text, text.left === text.merged);
     }));
-  };
-  return readings.some(byItself) || line.some(byHand);
+  });
 }
 
 /**
  * Whether a commit of the first-parent line from `from` to `at` changed one of `parts` of a registry itself, whoever made it, or
- * kept one against the base (`partsBy`), so that it is not what a fold brought in. A part the registry did not hold all along may
- * have stood in another file, where the base renamed, split or merged it, and is asked of every file. A line that cannot be read says yes.
+ * kept one against the base, so that it is not what a fold brought in (`changedIn`). A part the registry did not hold all along may
+ * have stood in another file, where the base renamed, split or merged it, and is asked of every file: under the openers of the registry,
+ * and under those the config listed that file with at `from`, since a base that renames a registry may open its cases otherwise too.
  */
 function changedOnLine(tree, context, registry, from, at, parts) {
-  const changes = changesSince(tree, from, [registry.path], { to: at, merges: true });
-  if (!changes) return true;
-  const steps = changes.flatMap(({ entries }) => entries);
-  const ids = [steps[0].was, ...steps.map(({ is }) => is)];
-  const texts = textsOf(tree, ids);
+  const span = { to: at, merges: true };
+  const changes = changesSince(tree, from, [registry.path], span);
+  const steps = changes && changes.flatMap(({ entries }) => entries);
+  const ids = steps && [steps[0].was, ...steps.map(({ is }) => is)];
+  const texts = ids && textsOf(tree, ids);
   if (!texts) return true;
   const views = ids.map((id) => id && registryView(texts.get(id) || '', ...registry.openers));
   const strayed = parts.filter((part) => views.some((view) => !view || partOf(view, part) === null));
   const stayed = parts.filter((part) => !strayed.includes(part));
   const scope = scopeOf(tree, context);
-  return changes.some(({ commit, parents, changed }) => {
-    const { rest, base } = restOf(scope, commit, parents, [registry.path]);
-    // Any other merge than a fold keeps nothing against the base, and may be from before the registry.
-    if (rest.length === 0 || (changed.length === 0 && !base)) return false;
-    return partsBy(tree, registry, commit, parents, base, true).some((id) => stayed.includes(id));
-  }) || (strayed.length > 0 && changedAnywhere(scope, registry, from, changesSince(tree, from, [], { to: at, merges: true }), strayed,
-    (part) => partOf(views[views.length - 1], part) === null));
+  const now = () => registry.openers;
+  if (stayed.length > 0 && changedIn(scope, changes, [registry.path], stayed, [now], { texts })) return true;
+  if (strayed.length === 0) return false;
+  const listed = blobs(tree, [`${from}:${lib.SPECS_DIR}/config.yaml`]).flatMap(({ text }) => registriesOf(() => lib.parseYaml(text)));
+  const then = (file) => listed.filter((entry) => entry.path === file).map(({ opener }) => opener);
+  return changedIn(scope, changesSince(tree, from, [], span), [], strayed, [now, then], { gone: (part) => partOf(views[views.length - 1], part) === null, texts });
 }
 
 /**

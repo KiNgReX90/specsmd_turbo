@@ -174,10 +174,12 @@ test('what only a fold brought in between the item\'s start and its walk is the 
   owed(f, to(quit(planned, 'TC-2')), 'the case it names, which no commit of its line changed');
   owed(f, to(quit(planned, 'TC-40')), 'a case the fold brought and a commit behind it changed');
   owed(f, to(quit(planned, 'TC-30', 'TC-40')), 'that one beside a case of others');
+  after(f, to(quit(planned, 'TC-30')), () => assert.equal(calls(f, 'diff-tree', () => owes(f)), 5, 'the fold once, for the case the registry did not always hold'));
   after(f, to(quit(recased(planned, 'TC-10', '1. Open.', '1. Start.'), 'TC-30')), () => {
     const asked = () => assert.equal(owes(f), null);
     assert.equal(calls(f, 'merge-tree', asked), 2, 'a case the registry always held and one it did not read each fold once between them');
-    assert.equal(calls(f, 'diff-tree', asked), 4, 'and no side of a fold that is as git merged it');
+    // The line behind the walk, the one before it for the registry and for every file, and the fold in each of those two: its sides, and git's own merge.
+    assert.deepEqual(['diff-tree', 'cat-file'].map((word) => calls(f, word, asked)), [7, 12]);
   });
 });
 
@@ -210,8 +212,8 @@ test('two items walked as one unit hold what the line changed since the first of
   after(f, to(recased(planned, 'TC-10', '1. Open.', '1. Start.')), () => {
     assert.deepEqual(both(), [null, null], 'a case only the base changed');
     const config = lib.readConfig(f.root);
-    // The line behind the walk once for each item, and the one before it once for the unit.
-    assert.equal(calls(f, 'diff-tree', () => refuseUnproven(f.root, ['a', 'b'], {}, config)), 3);
+    // The line behind the walk once for each item, and once for the unit the one before it, the sides of its fold and git's own merge of those.
+    assert.equal(calls(f, 'diff-tree', () => refuseUnproven(f.root, ['a', 'b'], {}, config)), 5);
   });
   after(f, to(quit(planned, 'TC-3')), () => assert.equal(calls(f, 'diff-tree', both), 4, 'and that one not at all where no part of their diff moved'));
 });
