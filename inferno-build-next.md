@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-Three rows are open, 0fz to 0gb. The rows before them, 0fq to 0fy, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show e56653e7:inferno-build-next.md`. The rows before them, 0ff to 0fp, are at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Four rows are open, 0fz to 0gc. The rows before them, 0fq to 0fy, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show e56653e7:inferno-build-next.md`. The rows before them, 0ff to 0fp, are at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gc.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gd.
 
 ## BUILD NOW: the rows from 0fz on
 
@@ -12,6 +12,7 @@ Read at main `9a4f7c39`, which the rows call the tip. No row holds an install ba
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
+| 0gc | The test "a tree that lost its base fetches it" names an author in its clone, as its siblings do. Now the suite is red on every machine whose git has no global author | `inferno-a-landing-test-is-red-on-a-machine-without-a-git-author-handoff.md` | None yet, since it was found before the install. Every gate on such a machine would be red. | The version read before its install, on a test machine without an author, 2026-12-28 |
 | 0ga | Beside a test put back under the base's skip, a step that stands word for word is no lost one because the harness function of its file says one row more. The item that 0fg and 0fr were written for still stops on it | `inferno-put-back-test-still-stops-on-an-unchanged-step-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, read on its commits with both versions, 2026-12-28 |
 | 0fz | An intent review printed again asks its reader for the range it read, and the record binds that print, as an item's review does. Now it binds the first print, says nothing of it, and refuses the reader it sent to the new head | `inferno-intent-review-printed-again-binds-the-first-print-handoff.md` | One whole intent review read twice, 7 minutes and a reader's tokens each time. | a-finding-carries-nvds-own-score, 2026-12-28T06:37Z |
 | 0gb | A check that goes under a put-back skip through a helper that is given what it looks at is `switched off` again, where the tip only shows it | `inferno-check-that-goes-under-a-put-back-skip-by-a-helper-is-only-shown-handoff.md` | None. Found by reading the version before its install, met by no session. | 1,016 shapes on both versions, 2026-12-28 |
