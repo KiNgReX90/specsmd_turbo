@@ -6,10 +6,12 @@
 // it then and says what to do. A commit that landed what a dispatch here holds brought nothing in.
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 
 const { printedCalls } = require('./run-attribution-fixture.cjs');
-const { builtItem, carriedOut, first, second } = require('./run-carry-fixture.cjs');
+const { builtItem, carriedOut, first, landItem, second } = require('./run-carry-fixture.cjs');
 
 /** Item a landed on machine one and carried to machine two, which builds `item` with `files`, pulled back to one without its records. */
 function away(t, item, files) {
@@ -94,4 +96,29 @@ test('an item landed here from the bytes its dispatch holds is no work of anothe
   const log = f.call('dispatch-log', 'alpha', '--item', 'c', '--tier', 'strong', '--agent', 'builder', '--tree', f.root);
   assert.equal(log.code, 2, log.out);
   assert.doesNotMatch(log.out, /came in with|carry /);
+});
+
+test('what another intent shipped to the base and a fold brought in is named with no carry, and work beside it still is', (t) => {
+  const f = first(t, { a: ['a.cjs'], b: ['b.cjs'] });
+  const state = '.specs-inferno/state.yaml';
+  f.write(state, `${fs.readFileSync(path.join(f.root, state), 'utf8')}  - id: beta\n    status: completed\n    work_items:\n      - id: z\n        status: completed\n`);
+  f.git('commit', '-qam', 'beta');
+  builtItem(f, 'a', { 'a.cjs': 'a\n' });
+  f.moveBase('other.cjs', 'one\n2\n3\nby z\n');
+  f.git('-C', path.join(f.dir, 'base'), 'commit', '-q', '--amend', '-m', 'z landed', '-m', 'Item: z');
+  f.moveBase('more.cjs', 'by the base\n');
+  f.git('merge', '-q', '--no-edit', 'main');
+  f.write('other.cjs', 'by hand\n2\n3\nby z\n');
+  const log = () => f.call('dispatch-log', 'alpha', '--item', 'b', '--tier', 'strong', '--agent', 'builder', '--tree', f.root).out;
+  const door = log();
+  assert.doesNotMatch(door, /came in with|carry /);
+  assert.match(door, /\. No item of an open intent owns other\.cjs, so no dispatch has to make that change: log this dispatch, then commit that change on main and fold main in/);
+  f.write('a.cjs', 'late\n');
+  assert.doesNotMatch(refused(f, 'a'), /came in with|carry /);
+
+  f.write('b.cjs', 'b, from another machine\n');
+  landItem(f, 'b', 'b.cjs');
+  const sha = f.git('rev-parse', '--short', 'HEAD');
+  for (const text of [refused(f, 'a'), log()]) assert.match(text, new RegExp(`b\\.cjs came in with commit ${sha} of b\\. `));
+  for (const text of [refused(f, 'a'), log()]) assert.doesNotMatch(text, /of z\b/);
 });

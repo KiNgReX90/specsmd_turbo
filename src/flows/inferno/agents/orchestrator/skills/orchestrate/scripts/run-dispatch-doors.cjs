@@ -90,7 +90,7 @@ function refuseUndispatched(tree, items, { intent, ownership }, base) {
       chainDispatchCall(tree, owner.assignment.intent, ids, false);
   });
   const them = files.length > 1 ? 'them' : 'it';
-  const carried = cameIn(tree, intent, files, last);
+  const carried = cameIn(tree, intent, files, last, base);
   const carry = carried.text && `${carried.text}; that goes before this dispatch-log, which refuses the carry once it is recorded. `;
   throw dispatch.refuse(`dispatch-log ${items.join(', ')}: ${files.join(', ')} changed since the last dispatch of this tree (seq ${last.seq}) ` +
     'and no dispatch made the change. In this baseline no record could ever claim it, and a late correction of an older item would answer ' +
