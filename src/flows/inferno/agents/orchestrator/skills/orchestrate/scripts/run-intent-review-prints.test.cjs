@@ -107,6 +107,24 @@ test("a refused file that names no print is no answer to the later one either, u
   assert.equal(stamped(h.tree), later);
 });
 
+test("a fresh dispatch beside the print a refusal left asks for its range, and either reader's file is recorded at its own commit", () => {
+  for (const older of [true, false]) {
+    const h = started();
+    prints(h);
+    const commit = [moves(h, 5)];
+    const ranges = [prints(h)];
+    assert.equal(records(h).code, 3);
+    discards(h);
+    commit.push(commits(h.tree, ".specs-inferno/intents/alpha/notes.md", "the orchestrator's notes\n", "a ledger file only"));
+    const fresh = asks(h);
+    ranges.push(rangeOf(fresh.out));
+    assert.ok(fresh.out.includes(`\n  read ${ranges[1]}: write read: ${ranges[1]} into the file`), fresh.out);
+    const recorded = records(h, ranges[older ? 0 : 1]);
+    assert.equal(recorded.code, 0, shown(recorded));
+    assert.equal(stamped(h.tree), commit[older ? 0 : 1]);
+  }
+});
+
 test("the second print named after the code moved again is refused at that print's commit, and nothing of it is kept", () => {
   const h = started();
   prints(h);
