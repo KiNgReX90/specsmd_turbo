@@ -18,7 +18,8 @@
  *   the fix, and `repeat` is a marker, not part of the finding.
  * - A new one: a `blocker` or a `major`, on a file the range lists, or on the brief or an item spec
  *   of the intent (planFile): what the spec says of the lines the fix changed is the delta's to
- *   judge, whether the range changed the spec or not. Never a new `minor`, and never one on any
+ *   judge, whether the range changed the spec or not. So is a test the print gives with an answer, to be
+ *   compared with what stands now (run-answer-read.cjs). Never a new `minor`, and never one on any
  *   other file the fix did not change.
  *
  * Only a file being recorded is held to this. A review already on record, of the released flow
@@ -115,9 +116,12 @@ function deltaProblem(tree, rel, findings, same) {
     if (range === undefined) range = rangeFiles(tree, previous.commit.trim());
     if (range === null) continue;
     const named = path.posix.normalize(finding.file);
-    if (!range.includes(named) && !planFile(rel, named)) {
+    if (range.includes(named) || planFile(rel, named)) continue;
+    // Required here, not at the top: it loads the review files, which load this one.
+    const compared = require('./run-answer-read.cjs').comparedFiles(tree, rel);
+    if (!compared.includes(named)) {
       const span = `${previous.commit.trim().slice(0, 7)}..${lib.git(tree, ['rev-parse', '--short', 'HEAD'])}`;
-      const listed = range.filter((file) => !lib.inLedger(file));
+      const listed = [...range, ...compared].filter((file) => !lib.inLedger(file));
       return `${at} names ${finding.file}, which the range ${span} did not change: a new finding sits on a line the fix ` +
         `changed, in ${listed.join(', ') || 'no file outside the ledger'}. ${verbatim}, or drop it`;
     }

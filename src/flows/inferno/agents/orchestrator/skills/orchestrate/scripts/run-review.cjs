@@ -54,7 +54,7 @@ const { asksAnswer, itemCopy, recordedCopies } = require('./run-review-copy.cjs'
 const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
-const { guardLines } = require('./run-test-changes.cjs');
+const { afterAnswers, givenBy, toldKeys, toldLines, unreadAnswer } = require('./run-answer-read.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
@@ -121,7 +121,7 @@ function owed(tree, context, reason, from, paths) {
   if (refused) return refused;
   const lenses = lens.lensesOwed(tree, context, startOf(tree, context));
   const [contract, quality] = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
-  lens.noteDispatched(tree, intent.id, item.id, lenses, lenses.map((one, at) => [one, [contract, quality][at].payload.range, [contract, quality][at].payload.standards]));
+  lens.noteDispatched(tree, intent.id, item.id, lenses, [contract, quality].filter(Boolean).map(({ note }) => note));
   const named = contract.payload.proof;
   const beside = besideReview(tree, context.config);
   return {
@@ -185,16 +185,17 @@ function lensDispatch(tree, context, which, span, proof) {
   const proven = greenLines(tree, config, start, copy.dir, item.id, context.proven);
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
   const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
+  const note = (standards) => [which, range, standards, toldKeys(proof), !previous && !again];
   if (quality) {
-    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...guardLines(proof, true), ...proven.lines, ...last] });
-    return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
+    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...toldLines(proof, start, true), ...proven.lines, ...last] });
+    return { note: note(body.standards), payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
   }
   return {
-    payload: { ...payload, proof: named },
+    note: note(), payload: { ...payload, proof: named },
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
       ...(named ? [`  proof ${named}`, ...excusedLine(proof), ...redPast(tree, context).map((line) => `  ${line}`)] : []),
-      ...guardLines(proof),
+      ...toldLines(proof, start),
       ...proven.lines,
       ...realAppLine(copy.dir || tree, config, range, item.id),
       ...caseWordsLines(tree, resolveBase(config, intent, tree), start),
@@ -264,6 +265,7 @@ async function record(tree, context, ledger) {
   refuseWarmItem(tree, context, signed);
   // The ranges the lenses read, each file's read line held to them before anything runs (run-review-read.cjs).
   const ranges = heldRanges(tree, context, signed.map(([file]) => file));
+  const given = givenBy(tree, context, signed.map(([file]) => file));
   // A clean verdict records only over the prove its item owes, asked before a mutant runs.
   const clean = written.verdict === 'clean' && (!quality || quality.verdict === 'clean');
   const refused = clean ? recordRefusal(tree, context, both) : null;
@@ -291,13 +293,13 @@ async function record(tree, context, ledger) {
   const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file), ...found];
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent.id}): review ${item.id} ${review.verdict}`, '--', ...paths]);
-  lens.noteDispatched(tree, intent.id, item.id, null, [], true);
+  lens.noteDispatched(tree, intent.id, item.id, null, [], given);
   ran.push(...recordedCopies(tree, intent.id, item.id, asksAnswer(ran)));
   const updated = itemOf(lib.readLedger(tree), item.id, { intent: intent.id }).item;
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
     `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})`;
   const verdict = verdictResult(tree, { ...context, item: updated }, review, head);
-  return afterRecord(tree, { ...context, item: updated }, stamp, review, { ...verdict, out: [...ran, ...past, ...verdict.out] });
+  return afterAnswers(tree, { ...context, item: updated }, afterRecord(tree, { ...context, item: updated }, stamp, review, { ...verdict, out: [...ran, ...past, ...verdict.out] }));
 }
 
 /**
@@ -344,7 +346,7 @@ function review(options) {
     ...reviewClaims(tree, { intent, item, config }),
     reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config, gather: options.gather, proven: new Map(),
   };
-  if (lens.qualityStands(tree, context)) context.dispatched = ['contract'];
+  if (lens.qualityStands(tree, context) && !unreadAnswer(tree, context)) context.dispatched = ['contract'];
 
   const exists = fs.existsSync(path.join(tree, rel)) || isPending(qualityRel);
   const pending = isPending(rel) || isPending(qualityRel);
@@ -387,7 +389,8 @@ function step(tree, context, { ledger, exists, pending, current }) {
   const since = (from) => withoutDependents(tree, context, from, changedSince(tree, context, from, listed));
   const holds = Boolean(item.review) && binds(tree, context, current);
   const late = reviewLands(item.review) ? unreadFiles(tree, context, bound(item, current)) : [];
-  const unread = holds && late.length > 0 ? unreadWhy(late, 'the last review') : null;
+  const unseen = unreadAnswer(tree, context);
+  const unread = holds && late.length > 0 ? unreadWhy(late, 'the last review') : holds && reviewLands(item.review) ? unseen : null;
   if (item.review === 'settled') {
     if (holds && !unread) return settledResult(tree, context, `review ${item.id} settled for the current files (settled at ${short(tree, item.review_commit)})`);
     // The delta reads from the commit the settled review read, so the correction nobody re-read is in it.
@@ -402,9 +405,8 @@ function step(tree, context, { ledger, exists, pending, current }) {
     return verdictResult(tree, context, current, `review ${item.id} ${current.verdict}, read at ${short(tree, item.review_commit)}: ` +
       'no correction of its findings since');
   }
-  if (holds && touched.length === 0) {
-    const head = `review ${item.id} ${current.verdict} for the current files (read at ${short(tree, item.review_commit)})`;
-    return verdictResult(tree, context, current, head);
+  if (holds && touched.length === 0 && !unread) {
+    return verdictResult(tree, context, current, `review ${item.id} ${current.verdict} for the current files (read at ${short(tree, item.review_commit)})`);
   }
   const paths = [...new Set([...current.files, ...touched])];
   const from = item.review_commit || startOf(tree, context);
@@ -414,7 +416,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
     }
     if (!answered.commit) return owed(tree, context, 'the item changed since the last review, and its correction round changed nothing', from, paths);
     const unlisted = touched.filter((file) => !listed.includes(file));
-    const other = otherItemCommit(tree, item.id, item.review_commit, touched) || decidedWhy(tree, context, touched);
+    const other = otherItemCommit(tree, item.id, item.review_commit, touched) || decidedWhy(tree, context, touched) || unseen;
     if (other) return owed(tree, context, other, from, paths);
     if (unlisted.length === 0) return settle(tree, context, ledger, current, touched);
     return owed(tree, context, `the correction of the minor findings touches ${unlisted.join(', ')}, which the review does not list`, from, paths);
@@ -422,9 +424,8 @@ function step(tree, context, { ledger, exists, pending, current }) {
   return owed(tree, context, unread || 'the item changed since the last review', from, paths);
 }
 
-function settledResult(tree, context, head) {
-  const { item } = context;
-  return { exit: 0, payload: { ok: true, item: item.id, verdict: 'settled' }, out: [head, landLine(tree, context.intent, item.id)] };
+function settledResult(tree, { intent, item }, head) {
+  return { exit: 0, payload: { ok: true, item: item.id, verdict: 'settled' }, out: [head, landLine(tree, intent, item.id)] };
 }
 
 /**
@@ -487,10 +488,10 @@ function owedReviews(tree, ledger, ids, options) {
       continue;
     }
     const context = {
-      intent, item, config: lib.readConfig(tree, options.config), editable: specOwned(tree, intent.id, id),
+      intent, item, config: lib.readConfig(tree, options.config), editable: specOwned(tree, intent.id, id), qualityRel: lens.qualityPath(intent.id, id),
       get claimed() { return reviewClaims(tree, this).claimed; },
     };
-    const why = owedWhy(tree, context, reviewed);
+    const why = owedWhy(tree, context, reviewed) || unreadAnswer(tree, context);
     if (why) lines.push(`${id}: ${why}, run ${command}`);
   }
   return lines;

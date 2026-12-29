@@ -79,7 +79,7 @@ const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { baseTips, offLines } = require('./run-test-put-back.cjs');
-const { answeredLines, answersOver, refuseUnknown, unansweredLines } = require('./run-test-answer.cjs');
+const { answerFlags, answeredLines, answersOver, refuseUnknown, unansweredLines } = require('./run-test-answer.cjs');
 const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readItemProof, sha256 } = require('./run-item-proof-head.cjs');
 const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
@@ -87,7 +87,7 @@ const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-ite
 const { noVerdictLine } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { withoutCargo } = require('./run-mutate-verdict.cjs');
-const { verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
+const { verifyItemCall } = require('./run-call.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
 const { movedPaths, namePaths, readTree, rewriteLine } = require('./run-tree-read.cjs');
@@ -297,7 +297,7 @@ function verified(tree, itemId, options) {
   }));
   const label = items.map((entry) => entry.id).join(', ');
   const verify = verifyItemCall(tree, items.map((entry) => entry.id));
-  const again = options.no_prove ? verifyItemCheapCall(tree, items.map((entry) => entry.id)) : verify;
+  const again = verifyItemCall(tree, items.map((entry) => entry.id), [...answerFlags(options), ...(options.no_prove ? [['--no-prove']] : [])]);
   refuseOpenFold(tree, again);
   // Items whose checks wait for no machine are proven before those that queue there, each part by a call of its own.
   const parts = partsOf(tree, ledger, items, options);

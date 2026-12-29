@@ -159,16 +159,19 @@ function readNote(tree, intentId, itemId) {
 
 /**
  * Note the lenses a review dispatch printed, so the record step waits for each of them, and under
- * `ranges` each `[lens, range, standards]` of `printed`, the rule files a quality dispatch named, after
- * the ranges noted since the last record (run-review-read.cjs). `lenses` null keeps the lenses noted;
- * `forget`, the record's, drops the ranges.
+ * `ranges` each `[lens, range, standards, answers, bare]` of `printed`, the rule files a quality dispatch named, the
+ * answers it gave (run-answer-read.cjs) and whether it asked for no read line, after the ranges noted since the
+ * last record (run-review-read.cjs). `lenses` null keeps the lenses noted; `given`, the record's, drops the
+ * ranges and holds per lens the answers its file was written with, noted under `answers` beside those of earlier records.
  */
-function noteDispatched(tree, intentId, itemId, lenses, printed = [], forget = false) {
-  const ranges = [...(forget ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range, standards]) =>
-    ({ lens, range: fullRange(tree, range), printed: range, standards }))];
+function noteDispatched(tree, intentId, itemId, lenses, printed = [], given = null) {
+  const ranges = [...(given ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range, standards, answers = [], bare = false]) =>
+    ({ lens, range: fullRange(tree, range), printed: range, standards, ...(answers.length > 0 ? { answers } : {}), ...(bare ? { bare } : {}) }))];
+  const { answers: read = {} } = readNote(tree, intentId, itemId);
+  for (const [lens, keys] of Object.entries(given || {})) read[lens] = [...new Set([...(read[lens] || []), ...keys])];
   const file = dispatchRecord(tree, intentId, itemId);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify({ lenses: lenses || readNote(tree, intentId, itemId).lenses, ranges })}\n`, 'utf8');
+  fs.writeFileSync(file, `${JSON.stringify({ lenses: lenses || readNote(tree, intentId, itemId).lenses, ranges, answers: read })}\n`, 'utf8');
 }
 
 /** A range as the full commits it names, an end this history does not hold kept as written. */
@@ -212,7 +215,7 @@ function lensesWaiting(tree, context, { start, dispatch }) {
   }
   const files = missing.map(fileOf);
   const sent = missing.map((lens) => [lens, dispatch(lens, span)]);
-  noteDispatched(tree, context.intent.id, item.id, null, sent.map(([lens, one]) => [lens, one.payload.range, one.payload.standards]));
+  noteDispatched(tree, context.intent.id, item.id, null, sent.map(([, one]) => one.note));
   return {
     exit: 3,
     whole: true,
@@ -365,4 +368,5 @@ module.exports = {
   fullRange,
   lensesOwed,
   notedRanges,
+  readNote,
 };
