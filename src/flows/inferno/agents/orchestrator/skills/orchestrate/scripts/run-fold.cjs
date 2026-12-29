@@ -22,8 +22,9 @@ const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { identity } = require('./run-snapshot.cjs');
-const { asCommit, heldBefore, heldOfBase, landingsSince, onLanding, ownMerges, withRange } = require('./run-landing.cjs');
+const { heldBefore, heldOfBase, landingsSince, onLanding, ownMerges, withRange } = require('./run-landing.cjs');
 const { parseAddedLines } = require('./run-test-files.cjs');
+const { gitsOwn, ownRanges } = require('./run-fold-several.cjs');
 
 const DIFF_FLAGS = ['--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '-U0'];
 const literal = (file) => `:(literal)${file}`;
@@ -56,8 +57,8 @@ function foldRanges(tree, head, base, at = 'HEAD') {
     if (asked.has(tip)) return;
     asked.add(tip);
     const held = heldOfBase(tree, tip, holds);
-    if (!held || held === tip || (how.merge && !refs.some((ref) => samePatches(tree, ref, tip)))) return;
-    ranges.push({ held, tip, ...how });
+    if (held.length === 0 || held[0] === tip || (how.merge && !refs.some((ref) => samePatches(tree, ref, tip)))) return;
+    ranges.push(...held.map((from) => ({ held: from, tip, ...how })));
     holds.push(tip);
   };
   for (const ref of [base, `origin/${base}`]) {
@@ -323,22 +324,6 @@ function mergeOf(tree, ours, tip) {
 }
 
 /**
- * The paths the merge `commit` of `tips` holds otherwise than git's own merge of them into its first parent, one after the
- * other, wrote them without a conflict: somebody edited these. Every path it changed with a git that cannot tell (`autoMerge`).
- */
-function editedIn(tree, commit, tips) {
-  const conflicted = new Set();
-  let ours = lib.git(tree, ['rev-parse', `${commit}^`]);
-  for (const tip of tips) {
-    const merge = autoMerge(tree, ours, tip);
-    if (!merge) return new Set(changesOf(tree, `${commit}^`, commit).keys());
-    for (const file of merge.conflicted) conflicted.add(file);
-    ours = asCommit(tree, merge.merged, [ours, tip]);
-  }
-  return new Set([...changesOf(tree, ours, commit).keys()].filter((file) => !conflicted.has(file)));
-}
-
-/**
  * The blobs the question whether a fold changed `file` between two snapshots holds them against, as `{ mode, id, file, sha }`
  * with the digest the snapshot names there: both sides of the first of its `changes`, and at the end what the last one left.
  */
@@ -357,8 +342,8 @@ function heldAgainst(changes, before, after, file) {
  * heads only at a commit that takes the base or a landing in (`foldRanges` up to that commit, merged or
  * fast-forwarded), and only at a path the range it took changed, or one git's own merge carries the
  * change into, a file the intent moved. That commit's bytes are read as they stand, so a
- * conflict resolved by hand is the fold's, and where it took in several tips of the base an edit beside what git's
- * own merge of them wrote is not (`editedIn`). An edit a fold makes to any other path, any other
+ * conflict resolved by hand is the fold's, and where a branch beside the run brought one of several tips of the base
+ * an edit is not (run-fold-several.cjs). An edit a fold makes to any other path, any other
  * commit's change, and a change after the last fold are not the fold's. With `committed` it tells that
  * of what the later head holds, whatever the later snapshot has there.
  *
@@ -370,23 +355,25 @@ function foldReader(tree, base) {
   const digests = new Map();
   const steps = (from, to) => {
     if (foldRanges(tree, from, base, to).length === 0) return [];
-    return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', `${from}..${to}`])
-      .map((commit) => ({ commit, changes: changesOf(tree, `${commit}^`, commit), ranges: null, taken: null, merges: null, ahead: new Set() }));
+    return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', '--parents', `${from}..${to}`])
+      .map((row) => row.split(' '))
+      .map(([commit, ...parents]) => ({ commit, parents, changes: changesOf(tree, `${commit}^`, commit), ranges: null, taken: null, merges: null, ahead: new Set() }));
   };
   // Read at the first path that asks: a commit whose paths nobody asks for costs one diff.
   const takes = (step, file) => {
-    step.ranges = step.ranges || foldRanges(tree, `${step.commit}^`, base, step.commit);
-    // Several tips of the base mostly come by a branch beside the run, and no reader shows the merges of that branch
-    // (`handFolds`): there the fold's is what git's own merge of the tips wrote or left in conflict, and an edit is not.
-    if (step.ranges.some(({ several }) => several)) {
-      step.edited = step.edited || editedIn(tree, step.commit, step.ranges.map(({ tip }) => tip));
-      return !step.edited.has(file);
+    if (step.ranges === null) {
+      step.ranges = foldRanges(tree, `${step.commit}^`, base, step.commit);
+      step.own = ownRanges(tree, step);
+    }
+    if (step.own === null) {
+      step.gitsOwn = step.gitsOwn || gitsOwn(tree, step);
+      return step.gitsOwn(file);
     }
     // A path whose bytes at the tip already stood here is not among them: there the fold had nothing to bring.
-    step.taken = step.taken || new Set(step.ranges.flatMap(({ held, tip }) => [...changesOf(tree, held, tip)])
+    step.taken = step.taken || new Set(step.own.flatMap(({ held, tip }) => [...changesOf(tree, held, tip)])
       .filter(([changed, { is }]) => step.changes.has(changed) && String(is) !== String(step.changes.get(changed).was)).map(([changed]) => changed));
     if (step.taken.has(file)) return true;
-    step.merges = step.merges || step.ranges.map(({ tip }) => mergeOf(tree, `${step.commit}^`, tip));
+    step.merges = step.merges || step.own.map(({ tip }) => mergeOf(tree, `${step.commit}^`, tip));
     return step.merges.some((left) => left(file, step.changes.get(file).is));
   };
   const read = (keys, filtered) => {
@@ -457,10 +444,11 @@ function handFolds(tree, from, base = null, read = decidedByHand) {
 }
 
 module.exports = {
-  autoMerge, baseLines, carried, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf,
+  autoMerge, baseLines, bytesOf, carried, changesOf, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf,
   decidedByHand,
   digestsOf,
   handFolds, ownPart,
+  mergeBytes,
   resolvedIn,
   shallowEnd,
 };

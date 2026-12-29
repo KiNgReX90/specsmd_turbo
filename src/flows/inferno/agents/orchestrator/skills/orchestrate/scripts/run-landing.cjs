@@ -118,11 +118,15 @@ function heldBefore(tree, tip, others, refs = []) {
 }
 
 /**
- * What of `tip`, a commit of the base, stood in `others`: the last commit it shares with them, or where an earlier merge
- * brought several, the tree those make, merged one after the other. One of them alone would name what the others had
- * brought. Null when git cannot tell.
+ * What of `tip`, a commit of the base, stood in `others`, as the one start its change is read from: the last commit it shares
+ * with them, or where an earlier merge brought several, the tree those make, merged one after the other. One of them alone would
+ * name what the others had brought. With a git that cannot tell each of them is a start, which misses nothing the base changed.
  */
-const heldOfBase = (tree, tip, others) => treeOf(tree, lib.gitLines(tree, ['merge-base', '--all', tip, ...others], { tolerate: true }));
+function heldOfBase(tree, tip, others) {
+  const shared = lib.gitLines(tree, ['merge-base', '--all', tip, ...others], { tolerate: true });
+  const held = treeOf(tree, shared);
+  return held ? [held] : shared;
+}
 
 /** `ours` with what a fold changed from `held` to `tip` in it, as a tree, or null with a git too old to answer. */
 const withRange = (tree, ours, { held, tip }) => (ours === held ? tip : mergedTree(tree, ours, tip, held));
