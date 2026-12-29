@@ -1,10 +1,18 @@
 # INFERNO: what to build next
 
-Nothing is open here. The last rows, 0fz to 0gd, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 568083bf:inferno-build-next.md`. The rows before them, 0fq to 0fy, are at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+One row is open, 0ge. The rows before it, 0fz to 0gd, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 568083bf:inferno-build-next.md`. The rows before them, 0fq to 0fy, are at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0ge.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gf.
+
+## BUILD NOW: the rows from 0ge on
+
+Read at main `9a4f7c39` and at this branch's `3ba08e73`. No row holds an install back.
+
+| Row | What | Handoff | Hours on the first host | Counted by |
+| --- | --- | --- | --- | --- |
+| 0ge | A batch gives its session on to the next record also when one of its tests ran by itself until now: an optional `mutate.session.joins` marks the tests the open session can run as well. Now one light test of a minute closes the session, and the next record joins the line of the long runs at its end | `inferno-batch-closes-the-session-the-next-record-waits-for-handoff.md` | 4.3 hours of waiting in one night: 142 and 118 minutes. | a-scan-reads-every-lock-and-member and a-check-tells-every-product-what-it-found, the batch logs on Delta, 2026-12-28T21:53Z to 2026-12-29T01:25Z |
 
 ## Seen while judging the tip, not built
 
