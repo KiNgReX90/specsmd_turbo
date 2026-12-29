@@ -16,7 +16,7 @@ const test = require('node:test');
 const lib = require('./run-lib.cjs');
 const { landings } = require('./run-config-gates.cjs');
 const { fixture } = require('./run-attribution-fixture.cjs');
-const { fold, reword, side } = require('./run-fold-fixture.cjs');
+const { fold, onBase, reword, side } = require('./run-fold-fixture.cjs');
 const { foldRanges } = require('./run-fold.cjs');
 const { heldBefore, landedCommits, onLanding } = require('./run-landing.cjs');
 const { ITEMS, SHARED, build, commit } = require('./run-sibling-fixture.cjs');
@@ -180,6 +180,26 @@ test('a landing cut from the run that took main in, as the run did too, holds it
   const [base, landing, ...more] = foldRanges(f.root, from, 'main');
   assert.deepEqual([base.tip, landing.tip, more], [f.git('rev-parse', 'main'), f.git('rev-parse', 'direct/x'), []]);
   assert.equal(f.git('diff', '--name-only', landing.held, landing.tip), 'p.cjs');
+});
+
+test('a landing cut from the run that took several tips of main in holds its own change alone', (t) => {
+  const f = built(t);
+  const from = f.git('rev-parse', 'HEAD');
+  for (const name of ['one', 'two']) side(f, name, [`${name}.cjs`, `${name} landed\n`]);
+  f.git('checkout', '-q', '-b', 'direct/x');
+  f.write('p.cjs', 'the landing\n');
+  f.land('p.cjs');
+  for (const name of ['one', 'two']) {
+    fold(f, name);
+    onBase(f, 'merge', '-q', '--no-edit', name);
+  }
+  f.git('checkout', '-q', 'intent');
+  f.write('o.cjs', 'the run\n');
+  f.land('o.cjs');
+  f.git('merge', '-q', '--no-ff', '-m', 'the landing rides', 'direct/x');
+  const { held, tip } = foldRanges(f.root, from, 'main').find(({ landing }) => landing);
+  assert.equal(f.git('diff', '--name-only', held, tip), 'p.cjs');
+  outside(f, ['o.cjs']);
 });
 
 test('what a landing holds of the base is the base\'s: a main newer than the run held, and one rewritten since the run folded it', (t) => {
