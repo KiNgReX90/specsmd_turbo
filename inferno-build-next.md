@@ -1,10 +1,10 @@
 # INFERNO: what to build next
 
-Three rows are open, 0ge to 0gg. The rows before them, 0fz to 0gd, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 568083bf:inferno-build-next.md`. The rows before them, 0fq to 0fy, are at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Four rows are open, 0ge to 0gh. The rows before them, 0fz to 0gd, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 568083bf:inferno-build-next.md`. The rows before them, 0fq to 0fy, are at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gh.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gi.
 
 ## BUILD NOW: the rows from 0ge on
 
@@ -15,6 +15,7 @@ Read at main `9a4f7c39` and at this branch's `3ba08e73`. No row holds an install
 | 0gg | `verify-item` takes an answer for a test put back under the base's skip where it cannot prove that the tests beside it run on: the answer stands in the proof, and both readers get it. Now the item of 0fg, 0fr and 0ga still stops at `3ba08e73`, 27 of its tests are read as coming back, and nothing anybody says ends that | `inferno-verify-item-takes-no-answer-for-a-put-back-test-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, read on its commits with both versions, 2026-12-29 |
 | 0ge | A batch gives its session on to the next record also when one of its tests ran by itself until now: an optional `mutate.session.joins` marks the tests the open session can run as well. Now one light test of a minute closes the session, and the next record joins the line of the long runs at its end | `inferno-batch-closes-the-session-the-next-record-waits-for-handoff.md` | 4.3 hours of waiting in one night: 142 and 118 minutes. | a-scan-reads-every-lock-and-member and a-check-tells-every-product-what-it-found, the batch logs on Delta, 2026-12-28T21:53Z to 2026-12-29T01:25Z |
 | 0gf | A merge that brings several tips of the base is the fold of each of them, and the fold behind it starts from all of them. Now git's one answer of several counts, and what the other tips brought stands outside every item | `inferno-fold-of-several-base-tips-reads-one-handoff.md` | 5 minutes, once. | a-check-tells-every-product-what-it-found, 2026-12-29T01:32Z, and read on its commits |
+| 0gh | The contract reviewer writes the five minute cache, as the quality reviewer does. Now it pays for an hour, and only 2% of its calls come after a wait that needs one | `inferno-contract-reviewer-pays-for-an-hour-of-cache-handoff.md` | No hours. 543 dollars in a week at API prices, 20% of this role. | Every call of the role on two machines, 2026-12-22 to 2026-12-29 |
 
 ## Seen while judging the tip, not built
 
