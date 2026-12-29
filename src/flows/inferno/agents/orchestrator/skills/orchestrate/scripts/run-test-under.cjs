@@ -26,16 +26,18 @@ const NONE = [];
 /** A path to a file as a step names it, `await import('./helpers')`. */
 const SPEC = /^'(?:\.{1,2}|[@~#]\w*)\//;
 const LITERAL = /^['`/\d]/;
+/** Whether the token at `at` is the key of an option, `{ exact: true }`, or the flags of a pattern, `/kilo/i`: neither stands for a value. */
+const labels = (tokens, at) => (tokens[at + 1] === ':' && /^[{,]$/.test(tokens[at - 1] || '')) || (/^[a-z]+$/.test(tokens[at]) && /^\/.+\/$/.test(tokens[at - 1] || ''));
 /** The names among `tokens` that stand for something: none only looks at a value, is a field or a key, or is a word of a loop. */
 const namesOf = (tokens) => {
   const looks = looksIn(tokens, pairsOf(tokens));
-  return tokens.filter((token, at) => NAME.test(token) && !WORD.test(token) && !looks.has(at) && tokens[at - 1] !== '.' && !(tokens[at + 1] === ':' && /^[{,]$/.test(tokens[at - 1] || '')));
+  return tokens.filter((token, at) => NAME.test(token) && !WORD.test(token) && !looks.has(at) && tokens[at - 1] !== '.' && !labels(tokens, at));
 };
 /** The names that a step says and that have no one value in its test. */
 const openIn = (step) => {
   const [tokens, said] = [meanOf(step), new Set(step.said)];
   const looks = looksIn(tokens, pairsOf(tokens));
-  return [...new Set(tokens.filter((token, at) => NAME.test(token) && !WORD.test(token) && !looks.has(at) && said.has(token)))];
+  return [...new Set(tokens.filter((token, at) => NAME.test(token) && !WORD.test(token) && !looks.has(at) && !labels(tokens, at) && said.has(token)))];
 };
 /** What reads a number out of a text, or makes a text of it. */
 const TURNS = /^(?:Number|parseInt|parseFloat|BigInt|String|\+)$/;
@@ -67,17 +69,17 @@ const sumsIn = (tokens) => tokens.join(' ').match(/'[^']*'(?: \+ '[^']*')+/g)?.m
 /** The texts and numbers of a step, also by what its names mean. */
 const textsIn = (step) => [...new Set([step.said || NONE, meanOf(step)].flatMap((tokens) => [...tokens.filter((token) => /^(?:['`\d]|\/.)/.test(token)), ...sumsIn(tokens)]))];
 /** A word that stands in most texts, and a value that most checks have. */
-const [FILLER, COMMON] = [/^(?:the|and|for|een|het|der|die|das|und|les|des|los|las|una)$/, /^(?:[01]|'')$/];
+const [FILLER, COMMON] = [/^(?:the|and|for|der|die|das|und|les|des|los|las|una)$/, /^(?:[01]|'')$/];
 /** What a text says beside the holes in it, `all` its words and numbers, and those that tell it from another, `own`: none is short, or stands in most, where it has another. */
 const spokenIn = (text) => {
   const all = text.toLowerCase().replace(/\$\{[^{}]*\}/g, ' ').match(/\p{L}+|\p{N}+/gu) || NONE;
   const own = all.filter((word) => /^(?:\p{L}{3,}|\p{N}+)$/u.test(word) && !FILLER.test(word) && !COMMON.test(word));
   return { all, own: own.length > 0 ? own : all };
 };
-/** Whether two texts may be of one step: one says what tells the other, as a part of it or worked out, or both say a word that is none of the `common` ones. */
+/** Whether two texts may be of one step: one says what tells the other, as a part of it, also of a word, `/^Hot/`, or worked out, or both say a word that is none of the `common` ones. */
 function isLike(one, other, common) {
   const [mine, theirs] = [one, other].map(spokenIn);
-  const within = (some, all, text) => (some.length > 0 ? some.every((word) => all.includes(word)) : text.includes('${') || one === other);
+  const within = (some, all, text) => (some.length > 0 ? some.every((word) => all.some((each) => each === word || (/^\p{L}{3,}$/u.test(word) && each.includes(word)))) : text.includes('${') || one === other);
   return within(mine.own, theirs.all, one) || within(theirs.own, mine.all, other) || mine.own.some((word) => !common.has(word) && theirs.own.includes(word));
 }
 /** What stands around a test and not before it: the head of a loop, of a condition or of a table. */

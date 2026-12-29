@@ -206,6 +206,7 @@ for (const [what, say] of Object.entries(CHECKS)) {
   for (const [how, lost, ...rows] of [
     ['in its very words', 'Hotel', say('Hotel')], ['with more of its text', 'Hotel', say('Hotel 12')], ['with a part of its text', 'Hotel 12', say('the hotel')],
     ['with a word that no running test says there', 'Hotel ready', say('Desk ready')], ['with a short text', 'Go', say('Go on')], ['with a text that is worked out', 'Hotel', say('${desk}').replace(/'(\$.*?)'/, '`$1`')],
+    ['with the first part of its word', 'Hotel', say('Hot')], ['with a pattern of the first part of its word', 'Hotel', say('X').replace("'X'", '/^Hot/')], ['with a pattern of any case', 'Hotel', say('X').replace("'X'", '/hotel/i')],
     ['with a text in parts of a word', 'Hotel', say('X').replace("'X'", "'Ho' + 'tel'")],
     ['with a text that is made of another', 'Hotel', say('X').replace("'X'", "'letoh'.split('').reverse().join('')")], ['with a text that is made of a list', 'Hotel', say('X').replace("'X'", "['Ho', 'tel'].join('')")],
     ['with more of its text, each word of which a running test says', 'Save the card', say('Save the card in time')], ['with a part of its text, each word of which a running test says', 'Save the card in time', say('Save the card')],
@@ -222,6 +223,15 @@ test('an answer frees a line where the test put back looks for another text on a
   assert.deepEqual(answered(checked(say, 'Hotel', say('Kilo').replace('page', 'desk'))).off, []);
   assert.deepEqual(answered(checked(say, 'Move the card in time', say('Move the card').replace('page', 'desk'))).off, [], 'a text that a running test hands to it as well');
   assert.match(answered(checked(say, 'Hotel', say('Hotel').replace('page', 'desk'))).off[0]?.unanswered ?? '', /stands under that very skip/);
+});
+
+test('an answer frees a line where the test put back finds another text by a pattern with a flag, or with an option', () => {
+  const shows = (what) => `await expect(page.getByText(${what})).toBeVisible();`;
+  const freed = (...rows) => answered(checked(CHECKS['a check of what shows'], 'Hotel', ...rows)).off;
+  for (const what of ["'Kilo', { exact: true }", "'Kilo', { deep: true, exact: true }", '/kilo/i']) assert.deepEqual(freed(shows(what)), [], what);
+  for (const what of ["'Hotel', { exact: true }", 'desk, { exact: true }', "'Kilo', { exact }", '/desk/i, desk']) assert.match(freed(shows(what))[0]?.unanswered ?? '', /stands under that very skip/, what);
+  assert.deepEqual(answered(checked(CHECKS['a click by role'], 'Hotel', "await page.getByRole('button', { name: /kilo/i }).click();")).off, []);
+  assert.deepEqual(answered(checked(CHECKS['a check of what shows'], 'Go', shows("'Cargo'"))).off, [], 'a short text is no part of a word');
 });
 
 test('an answer frees a line where the test put back clicks the first of what has another name', () => {
