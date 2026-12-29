@@ -160,6 +160,14 @@ const inTwo = (startCall, waitCall) => `${startCall}, then ${waitCall}`;
 /** The check and the proof of one item, or of the batch `ids` names, as verify-item checks it. */
 const verifyItemCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids), verifyItemWaitCall(tree, ids));
 
+/**
+ * The same with an answer for each test put back in `names`, each `<file>: <title>`, that the check holds and cannot prove, what was
+ * compared left to its caller, and with the flags the call had in `own`.
+ */
+const verifyItemAnswerCall = (tree, ids, names, own = []) => inTwo(
+  runCall('verify-item', tree, null, [...verifyNames(ids), ...names.flatMap((name) => ['--put-back', shellWord(name), '--because', '"<what was compared>"']), ...ownFlags(own), '--detach']),
+  verifyItemWaitCall(tree, ids));
+
 /** The same with every check but the real-app prove, the half an item's first review goes out on. */
 const verifyItemCheapCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids, [['--no-prove']]), verifyItemWaitCall(tree, ids));
 
@@ -291,6 +299,7 @@ module.exports = {
   intentReviewCall, itemRecordCall, itemReviewCall, itemScanCall, laneAcceptCall, laneIntermittentCall, planOracleCall, realAppCall, scanCall, slotCall, teardownCall, unclaimIntentCall,
   verifyItemCall,
   verifyItemCheapCall,
+  verifyItemAnswerCall,
   acceptDispatchCall,
   archiveOwnCall,
   gateCauseCall,

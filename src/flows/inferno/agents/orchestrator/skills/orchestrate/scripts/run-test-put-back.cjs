@@ -123,46 +123,58 @@ function wordsOf({ read, call }) {
   return read.lines.slice(first - 1, last).map((row) => row.trim()).join(' ');
 }
 
-/** What the base says of the test that `skip` of `now` is written on, where that puts back what the base has, else null, with what `overLive` gives in `item.live`. */
+/** Where the tests of the base stand that `under` goes by, in each of the `tips`. */
+const placesOf = (tips, under) => tips.flatMap(({ tip, paths, reads }) => reads.map((read, at) => ({
+  state: tip, file: paths[at], ranges: under.flatMap((one) => alikeIn(reads, one)).filter((each) => each.read === read && reads.indexOf(read) === at).map(({ call }) => [call.start, call.end]),
+})).filter(({ ranges }) => ranges.length > 0));
+
+/**
+ * What the base says of the test that `skip` of `now` is written on, its `own`: its `words`, where that puts back what the base has, with those `live` that
+ * `overLive` gives, and where it stands `now` and in the `bases`. Else why it does not, `no`: the `base` has no such skip, or a test by that title `ran`.
+ */
 function putBack(item, now, skip, tips) {
   const { all, starts } = namedIn(now);
   const under = all.slice(before(starts, skip.from), before(starts, skip.to));
   const own = under.find(({ call }) => (skip.call === undefined ? call.start === skip.from : call.open === skip.call));
-  if (skip.state === 0 || !own) return null;
-  const held = tips.filter((reads) => alikeIn(reads, own).length > 0);
-  if (held.length === 0 || !held.every((reads) => heldBy(reads, own, under, skip, now))) return null;
-  const theirs = alikeIn(held[0], own);
+  if (skip.state === 0 || !own) return { no: 'base', own };
+  const held = tips.filter(({ reads }) => alikeIn(reads, own).length > 0);
+  if (held.length === 0 || !held.every(({ reads }) => heldBy(reads, own, under, skip, now))) return { no: 'base', own };
+  const theirs = alikeIn(held[0].reads, own);
   const place = { file: item.file, from: skip.from, to: skip.to };
-  if (under.some(({ title }) => title !== null && item.ran.titleLess(title, place))) return null;
-  const live = overLive(item, now, skip, under, own, theirs);
-  if (live.length > 0) {
-    item.live.push(...live);
-    return null;
-  }
-  return wordsOf(theirs.find((one) => mutedAs(one, skip, now)));
+  if (under.some(({ title }) => title !== null && item.ran.titleLess(title, place))) return { no: 'ran', own };
+  const [live, by] = [overLive(item, now, skip, under, own, theirs), theirs.find((one) => mutedAs(one, skip, now))];
+  // Where its title is no plain one, the base may have it and not under that skip.
+  if (!by) return { no: 'base', own, live };
+  return {
+    own, words: wordsOf(by), live,
+    now: { state: '', file: item.file, ranges: [[skip.from, skip.to]] }, bases: placesOf(held, under),
+  };
 }
 
 /**
  * The lines among `lines` of a test file on which the item puts back a skip the base has, `back`, by their number, each with the
  * base's words for it, and by theirs, `gone`, what `overLive` gives of those that would but for a test that is gone. `item` holds `at` of `codeOver` (run-test-changes.cjs), the `file`, `was`, where it stood at `from`,
  * the item's start, `ran`, what ran in the files the item changed (run-test-gone.cjs), `tips`, as `baseTips` gives them, and
- * `git`, `files` and `items` as run-test-went.cjs reads them.
+ * `git`, `files` and `items` as run-test-went.cjs reads them, and `answers`, those given for such a line (run-test-answer.cjs), or none.
  */
 function broughtBack(item, lines) {
-  const { at, from, file, was, tips } = item;
+  const { at, from, file, was, tips, answers } = item;
   const now = at('', file);
-  const held = tips.map((tip) => [...new Set([file, was])].map((path) => at(tip, path)));
-  if (![now, at(from, was), ...held.flat()].every(({ whole }) => whole)) return { back: new Map(), gone: new Map() };
+  const paths = [...new Set([file, was])];
+  const held = tips.map((tip) => ({ tip, paths, reads: paths.map((path) => at(tip, path)) }));
+  if (![now, at(from, was), ...held.flatMap(({ reads }) => reads)].every(({ whole }) => whole)) return { back: new Map(), gone: new Map() };
   const on = new Map(lines.map((line) => [line, []]));
   for (const skip of now.skips) if (on.has(now.lineOf(skip.mark))) on.get(now.lineOf(skip.mark)).push(skip);
-  const [back, gone] = [new Map(), new Map()];
+  const [back, gone, asks] = [new Map(), new Map(), []];
   for (const line of lines) {
     if (ALONE.test(now.text.slice(now.starts[line - 1], now.starts[line]))) continue;
-    item.live = [];
     const said = on.get(line).map((skip) => putBack(item, now, skip, held));
-    if (said.length > 0 && said.every((words) => words !== null)) back.set(line, said[0]);
-    else if (item.live.length > 0) gone.set(line, item.live);
+    const live = said.flatMap((one) => one.live || []);
+    if (live.length > 0) gone.set(line, live);
+    else if (said.length > 0 && said.every(({ no }) => !no)) back.set(line, said[0].words);
+    asks.push({ line, said, live });
   }
+  for (const line of answers?.take(item, asks) ?? []) back.set(line, asks.find((ask) => ask.line === line).said[0].words);
   return { back, gone };
 }
 
@@ -170,10 +182,10 @@ function broughtBack(item, lines) {
 const TOLD = 5;
 /** The most of a title or a step that is printed. */
 const LONG = 80;
-/** A text of the host's as it is printed: on one line, not longer than LONG, and with nothing in it that a terminal acts on. */
-function shown(text) {
+/** A text of the host's as it is printed: on one line, not longer than `most`, and with nothing in it that a terminal acts on. */
+function shown(text, most = LONG) {
   const all = [...text];
-  return JSON.stringify(all.length > LONG ? `${all.slice(0, LONG - 3).join('')}...` : text)
+  return JSON.stringify(all.length > most ? `${all.slice(0, most - 3).join('')}...` : text)
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (one) => one.split('').map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''));
 }
 /** What stopped a test that is gone, in words. */
@@ -181,14 +193,14 @@ const STOPPED = {
   half: () => 'no test of its file runs on with more than half of its steps',
   size: () => 'its files are too large to judge',
   unread: () => 'its steps could not be read',
-  step: ({ step, at, of }) => `${of === undefined ? 'its step' : `a step of ${of === null ? 'another test' : shown(of)},`} ${shown(step)} ${at ? `came back at ${at.file}:${at.line}` : 'runs no more as it did'}`,
+  step: ({ step, at, of }, most) => `${of === undefined ? 'its step' : `a step of ${of === null ? 'another test' : shown(of, most)},`} ${shown(step, most)} ${at ? `came back at ${at.file}:${at.line}` : 'runs no more as it did'}`,
 };
 
 /**
  * The tests of `live`, as `overLive` gives it, each once: one that ran in two states is one, and as many go by one path as did in the
- * state that had the most. A table is its rows, each stopped by what stopped the call that runs them.
+ * state that had the most. A table is its rows, each stopped by what stopped the call that runs them. `more` gives what else is told of one.
  */
-function eachOf(live) {
+function eachOf(live, more = () => null) {
   const callOf = ({ state, file, open }) => JSON.stringify([state, file, open]);
   const calls = new Map(live.filter(({ row }) => row === null).map((one) => [callOf(one), one]));
   const tables = new Set(live.filter(({ row }) => row !== null).map(callOf));
@@ -201,7 +213,7 @@ function eachOf(live) {
     if (!by.has(key)) by.set(key, new Map());
     // More than one skip of a line may mute it.
     if (!by.get(key).has(state)) by.get(key).set(state, new Map());
-    by.get(key).get(state).set(`${one.open} ${one.row}`, { file, title, ...why });
+    by.get(key).get(state).set(`${one.open} ${one.row}`, { file, title, ...why, ...more(one) });
   }
   return [...by.values()].flatMap((states) => [...[...states.values()].reduce((most, some) => (some.size > most.size ? some : most)).values()]);
 }
@@ -212,8 +224,11 @@ function goneOf(live = []) {
   return each.length === 0 ? {} : { gone: each.slice(0, TOLD), ...(each.length > TOLD ? { more: each.length - TOLD } : {}) };
 }
 
+/** The line of a test that is gone, no text in it longer than `most`. */
+const goneLine = (one, most = LONG) => `  gone: ${one.file}: ${one.title === null ? 'a test with no plain title' : shown(one.title, most)}: ${STOPPED[one.by](one, most)}`;
+
 /** The lines verify-item prints of a line that is `switched_off`. */
 const offLines = ({ file, line, text, gone = [], more = 0 }) => [`switched off: ${file}:${line}: ${text}`,
-  ...gone.map((one) => `  gone: ${one.file}: ${one.title === null ? 'a test with no plain title' : shown(one.title)}: ${STOPPED[one.by](one)}`), ...(more > 0 ? [`  and ${more} more`] : [])];
+  ...gone.map((one) => goneLine(one)), ...(more > 0 ? [`  and ${more} more`] : [])];
 
-module.exports = { baseTips, broughtBack, goneOf, offLines };
+module.exports = { TOLD, baseTips, broughtBack, eachOf, goneLine, goneOf, offLines, shown };

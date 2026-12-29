@@ -42,6 +42,7 @@ const { givenOver } = require('./run-test-overs.cjs');
 const { handsOf, saysAs, saysOne, signsOf, tellsOf, unhanded, wentOf } = require('./run-test-signs.cjs');
 const { givesOf, groupBy, held, heldIn, idles, opens, statesOver, stepsOf, wordsOf } = require('./run-test-states.cjs');
 const { stillOver } = require('./run-test-still.cjs');
+const { weighOver } = require('./run-test-under.cjs');
 
 /** Whether a test that runs does all of a step. */
 const sureOf = ({ sure, waits }) => sure && waits.length === 0;
@@ -143,6 +144,12 @@ function wentOver({ at, from, ran, git, files, items }) {
     return [...(kept.length === 1 ? kept : []), ...tests.filter((other) => !kept.includes(other) && other.title !== null && !ran.stood(other.title) && carries(other, one))];
   });
 
+  /** Those, or where none has that much of it each under a title nobody had that has one of its steps: the test it was held against may be one of those. */
+  const likeOf = (one) => {
+    const some = heirsOf(one);
+    return some.length > 0 ? some : fileAt('', one.file).tests.filter((other) => other.title !== null && !ran.stood(other.title) && stepsOf(other).some(({ key }) => stepsOf(one).some((step) => step.key === key)));
+  };
+
   /** Whether a step of the test `one` stood there at the item's start, in it or in one that is gone and that it runs on for. */
   const staysIn = (one, step) => held(lasts, one, () => {
     const [{ tests, by }, now] = [from, ''].map((state) => fileAt(state, one.file));
@@ -191,7 +198,9 @@ function wentOver({ at, from, ran, git, files, items }) {
       const all = held(heldIn(wholes, '', file, () => new Map()), name, () => walkFrom(file, [name]).steps);
       return !saysOne(all, signs) ? [] : held(held(found, `alone ${file}`, () => new Map()), name, () => walkFrom(file, [name], calledOn()).steps);
     };
-    return { stoodAt, unsaid, alone };
+    /** What the running tests surely run, and what that surely does in turn, each as a line of its file and its name. */
+    const surelyRun = () => held(found, 'surely', () => new Set(ran.every.flatMap((file) => [...walkFrom(file, new Set(fileAt('', file).tests.filter(runs).flatMap(stepsOf).filter(sureOf).flatMap(wordsOf)), new Set(), isDone).reached])));
+    return { stoodAt, unsaid, alone, surelyRun, sureIn };
   };
   /** What a function by `name` that `file` makes, or takes of another, says as surely as it did. */
   const surelyBy = (file, name) => held(heldIn(surely, '', file, () => new Map()), name, () => {
@@ -204,7 +213,7 @@ function wentOver({ at, from, ran, git, files, items }) {
     });
   });
   /** What the tests of `file` say that run, as `runs` tells: `says`, whether one says a name, and what is said where that is not so. */
-  const seenFrom = (file, runs, { stoodAt, unsaid, alone }) => {
+  const seenFrom = (file, runs, { stoodAt, unsaid, alone, surelyRun, sureIn }) => {
     const [spoke, found] = [new Map(), new Map()];
     /** The names that a running test says for sure, or that a function does which one of them names, as surely as it did. */
     const reached = () => held(found, 'reached', () => {
@@ -234,13 +243,15 @@ function wentOver({ at, from, ran, git, files, items }) {
     const named = (step, names, fresh = false) => beside(step, (said) => said.whereNamed(names, fresh));
     /** What the running tests of the file surely do and did not at the item's start. */
     const gained = () => held(found, 'gained', () => fileAt('', file).tests.filter(runs).flatMap(stepsOf).filter((step) => sureOf(step) && !stoodAt(step)));
+    /** Those of the signs `went` of `step`, one of the steps `then`, that no running test hands on. */
+    const left = (step, went, { then, now = NONE }) => unhanded(step, went, { then, now, more: gained() }, (name) => doneBy(file, name));
     /** Where a step stands there that says a name of `step`, one of the steps `then`, with one of the signs `went` of it, or null. */
-    const inPart = (step, went, { fresh = false, then, now = NONE }) => {
+    const inPart = (step, went, { fresh = false, ...more }) => {
       // Read only where something there is called that says a part of it.
-      const left = () => unhanded(step, went, { then, now, more: gained() }, (name) => doneBy(file, name));
-      return beside(step, (said) => said.whereSaid(went, tellsOf(step, went, behind, fresh), (each) => handsOf(step, went, alone, fresh)(each) && handsOf(step, left(), alone, fresh)(each)));
+      const rest = () => left(step, went, more);
+      return beside(step, (said) => said.whereSaid(went, tellsOf(step, went, behind, fresh), (each) => handsOf(step, went, alone, fresh)(each) && handsOf(step, rest(), alone, fresh)(each)));
     };
-    return { says, reached, known, whereIs, other, named, inPart, less: new Map() };
+    return { says, reached, known, whereIs, other, named, inPart, left, surelyRun, sureIn, less: new Map() };
   };
   const seen = (one) => held(classes, `${one.file}\n${kindOf(one)}`, () => {
     const { runs, loops, times } = besideOf(one);
@@ -252,6 +263,11 @@ function wentOver({ at, from, ran, git, files, items }) {
   /** Whether more than one test calls `name` as often as it did: it is what the tests drive, and tells none from another. One that runs no more is told by itself. */
   const shared = (name) => held(once, `shared ${name}`, () => testsAt('').filter((one) => one.state < OFF && stillCalls(one, name)).length > 1);
 
+  /** The signs of what the running tests say with `name`, by `signsBy`. */
+  const driven = (name, signsBy) => held(held(drives, signsBy, () => new Map()), name, () => new Set(testsAt('').filter((one) => one.state < OFF).flatMap(stepsOf).filter((step) => sureOf(step) && wordsOf(step).includes(name)).flatMap((step) => [...signsBy(step)])));
+  /** Those of the signs `some` of a step that no running test says with a name of it, of those that `tells` of. */
+  const apart = (step, some, tells = () => true) => some.filter((sign) => !wordsOf(step).some((name) => tells(name) && driven(name, saysAs(step, sign)).has(sign)));
+
   /** Whether one of `nows` says `name`, as a `call` or as any other word, as often as the steps `then` of what `home` names by its file and state, and means the same by it. */
   const keeps = (then, nows, name, call, { state, file }) => held(held(kept, then, () => new Map()), `${call} ${name}`, () => nows.some((now) => asOften(then, now, name, call, stillAt(state, file))
     && !(call && (givesAnew(then, now, name) || anewAt(state, file).has(name) || fromAnew(state, file, then, now, name)))));
@@ -259,14 +275,12 @@ function wentOver({ at, from, ran, git, files, items }) {
   const lessOf = (step, then, nows, { named }, home) => named(step, nows.length === 0 ? [] : step.calls.map(({ name }) => name).filter((name) => !keeps(then, nows, name, true, home)));
   /** Where a part of `step`, one of the steps `then`, that none of `nows` says any more stands in code that may not run, or null. */
   const partOf = (step, then, nows, inPart) => {
-    if (nows.length === 0) return inPart(step, [...signsOf(step)].filter((sign) => !wordsOf(step).some((name) => driven(name, saysAs(step, sign)).has(sign))), { fresh: true, then });
+    if (nows.length === 0) return inPart(step, apart(step, [...signsOf(step)]), { fresh: true, then });
     const found = nows.map((now) => inPart(step, wentOf(step, then, now), { then, now }));
     return found.every(Boolean) ? found[0] : null;
   };
   /** The same of `step` as a whole, which stands in the same words and means something else now. */
   const elseOf = (step, then, nows, view, home) => view.whereIs(step, true) || partOf(step, then, nows, view.inPart) || lessOf(step, then, nows, view, home);
-  /** The signs of what the running tests say with `name`, by `signsBy`. */
-  const driven = (name, signsBy) => held(held(drives, signsBy, () => new Map()), name, () => new Set(testsAt('').filter((one) => one.state < OFF).flatMap(stepsOf).filter((step) => sureOf(step) && wordsOf(step).includes(name)).flatMap((step) => [...signsBy(step)])));
   /**
    * Where `step`, one of the steps `then` that no test surely runs any more, came back in code that may not run, or null: its very words
    * always, and a name of it where none of `nows`, each the steps of what does it now, calls as often what it calls. Where nothing is in
@@ -294,6 +308,28 @@ function wentOver({ at, from, ran, git, files, items }) {
     const other = inner.filter(({ key, full }) => byKey.has(key) && !byFull.has(full));
     return { inner, gone, other, turned: turnedIn(state, homes, inner, now, gone.flatMap((step) => givesOf(step, now))) };
   });
+  /**
+   * The same where `view` reads one skip alone (run-test-under.cjs): what may be done no more, though no line tells where it went, is looked for
+   * there, beside what surely is done still, and is nothing where it does not stand there.
+   */
+  const lessUnder = (name, { one, state }, view, away) => {
+    const home = { state, file: one.file };
+    const now = view.reached().has(name) ? madeAt('', one.file).get(name) || [] : [];
+    const { inner, gone, other, turned } = madeFrom(state, one.file, name, now);
+    const over = givenOver(...[state, ''].map((each) => ownAt(each, one.file).get('') || NONE), name);
+    const lost = over ? inner : [...gone, ...(turned ? inner.filter((step) => !gone.includes(step) && !sureOf(step)) : [])];
+    for (const step of lost) {
+      const rest = over ? [] : now.filter((each) => each.key !== step.key && (!turned || sureOf(each)));
+      const place = view.times('', step) === 0 && placeOf(step, [...inner], rest.length > 0 ? [rest] : [], view, home, away);
+      if (place) return { step, place };
+    }
+    for (const step of other) {
+      const place = elseOf(step, inner, [now], view, home);
+      if (place) return { step, place };
+    }
+    const place = inner.length === 0 && sourceAt(state, one.file, name) !== sourceAt('', one.file, name) ? view.named(null, [name]) : null;
+    return place && { step: { key: name }, place };
+  };
   /** What a function by `name`, as the file of the test `one` of `state` names it, does no more where that came back, as `comesBack` gives it. */
   const lessBy = (name, { one, state }, view, away) => held(view.less, `${state}:${name}:${away}`, () => {
     const now = view.reached().has(name) ? madeAt('', one.file).get(name) || [] : [];
@@ -316,19 +352,22 @@ function wentOver({ at, from, ran, git, files, items }) {
     return isOther ? { step: { key: name }, place: null } : null;
   });
   /** The `step` that the test `one` of `state` ran and that comes back where it may not run, its own or one of what it names in its file, with its `place`, or null. */
-  const comesBack = ({ one, state }) => {
-    const view = seen(one);
+  const comesBack = ({ one, state }, view = seen(one)) => {
     const { runs, times, whereIs, other } = view;
     const [steps, home] = [stepsOf(one), { state, file: one.file }];
-    const nows = heirsOf(one).filter(runs).map(stepsOf);
+    // Under one skip alone, a test that was there beside it by its title is in no place but its own.
+    const nows = heirsOf(one).filter((other) => runs(other) && !(view.under && other.path !== one.path && fileAt(state, one.file).by.has(other.path))).map(stepsOf);
     const away = nows.length === 0 && theirs(one);
     const turned = nows.map((now) => turnedIn(state, [one.file], steps, now)).find(Boolean);
-    if (turned) return { step: turned, place: null };
-    const found = (some) => some.map((step) => ({ step, place: placeOf(step, steps, nows, view, home, away) })).find(({ place }) => place);
+    if (turned && !view.under) return { step: turned, place: null };
+    const found = (some, by = nows, then = steps) => some.map((step) => ({ step, place: placeOf(step, then, by, view, home, away) })).find(({ place }) => place);
     /** Whether what is in its place still does a step, and, for `more`, in an object with more in it. */
     const stays = (step, more) => nows.some((now) => now.some((each) => !(more && each.key === step.key) && saysAll(step, each) && standsIn(step, each, state, one.file)));
     const lost = found(steps.filter((step) => !idles(step) && times('', step) === 0 && !stays(step)));
     if (lost) return lost;
+    // What stands behind a condition that is another now is not surely done any more.
+    const unsure = turned && found(steps.filter((step) => !sureOf(step)), nows.map((now) => now.filter(sureOf)), [...steps]);
+    if (unsure) return unsure;
     for (const step of steps.filter((each) => other(each) && !stays(each, true))) {
       const place = elseOf(step, steps, nows, view, home);
       if (place) return { step, place };
@@ -343,7 +382,7 @@ function wentOver({ at, from, ran, git, files, items }) {
     const open = new Set(steps.flatMap(wordsOf));
     for (const name of open) {
       if (away && shared(name)) continue;
-      const less = lessBy(name, { one, state }, view, away);
+      const less = (view.under ? lessUnder : lessBy)(name, { one, state }, view, away);
       if (less) return less;
       for (const word of (madeAt(state, one.file).get(name) || []).flatMap(wordsOf)) open.add(word);
     }
@@ -358,19 +397,32 @@ function wentOver({ at, from, ran, git, files, items }) {
     });
     return JSON.stringify([file, title, path, home, kindOf(one), stepsOf(one).map(({ key, waits }) => [key, waits, indexAt(state, file).get(key).length])]);
   };
-  /** The first that comes back, seen from each test that ran, or null. */
-  const anyBack = () => held(once, 'back', () => {
+  /** Each test that ran, one after the other, once where a later state has it as it was. */
+  const allRan = () => held(once, 'ran', () => {
     if (near.length > 1) readAll(near);
-    const told = new Set();
-    for (const each of ranBefore()) {
-      const same = sameAs(each);
-      if (told.has(same)) continue;
-      told.add(same);
-      const back = comesBack(each);
-      if (back) return { ...back, one: each.one };
-    }
-    return null;
+    const told = new Map();
+    for (const each of ranBefore()) held(told, sameAs(each), () => each);
+    return [...told.values()];
   });
+  /** Each of them a step of which comes back, with that. */
+  function* backs() {
+    for (const each of allRan()) {
+      const back = comesBack(each);
+      if (back) yield { ...back, ...each };
+    }
+  }
+  const [back, came] = [backs(), []];
+  /** That many of them, or as many as there are: none is read for a second time. */
+  const cameBack = (most) => {
+    while (came.length < most) {
+      const { value, done } = back.next();
+      if (done) break;
+      came.push(value);
+    }
+    return came;
+  };
+  /** The first that comes back, seen from each test that ran, or null. */
+  const anyBack = () => cameBack(1)[0] ?? null;
 
   /** Whether `one` runs on under another title. */
   const runsOn = (one) => fileAt('', one.file).tests.some((other) => other.title !== null && !ran.stood(other.title) && carries(other, one, true) && broughtBy(one, other.title));
@@ -383,15 +435,17 @@ function wentOver({ at, from, ran, git, files, items }) {
     const back = anyBack() && (comesBack({ one, state }) || anyBack());
     return back && { by: 'step', step: back.step.key, ...(back.place && { at: back.place }), ...(back.one && back.one.title !== one.title && { of: back.one.title }) };
   };
-  return (gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => {
+  const read = (ask) => {
     try {
-      return load.failed ? { by: load.failed } : judged(gone);
+      return load.failed ? { by: load.failed } : ask();
     } catch (error) {
       // What fails to be judged is not proven, and what else is gone is judged by the same files.
       load.failed = error instanceof RangeError ? 'size' : 'unread';
       return { by: load.failed };
     }
-  });
+  };
+  const weigh = weighOver(states, { near, seen, comesBack, allRan, cameBack, shared, apart, likeOf });
+  return Object.assign((gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => read(() => judged(gone))), { weigh: (ask) => read(() => weigh(ask)) });
 }
 
 module.exports = { wentOver };

@@ -178,6 +178,17 @@ const handsOf = (step, went, alone, fresh) => ({ name, file, calls }) => {
     .some((told) => tellsBy({ step, went, fresh, told }, said, { some, words, more: (sign) => signsOf(said.step).has(sign) || does.has(sign), itself: false })))?.said;
 };
 /**
+ * Those of the signs `went` of the lost `step` that what is `said` under a skip (run-test-under.cjs) tells of it, itself or by what it runs, `far`,
+ * or null where it tells nothing. A sign counts there that it says itself, or that is one of `left` and that what only it runs says, `near`.
+ */
+function toldIn(step, went, said, { near, far }, left) {
+  const [own, only, all] = [ownOf(said), farOf(near).signs, farOf(far)];
+  const some = went.filter((sign) => own.has(sign) || (only.has(sign) && left().includes(sign)));
+  const more = (sign) => signsOf(said.step).has(sign) || all.signs.has(sign);
+  const words = new Set([...saysOf(said.step), ...all.words]);
+  return some.length > 0 && [toldBy(step), ...handedBy(step)].some((told) => tellsBy({ step, went, told }, said, { some, words, more, itself: true })) ? some : null;
+}
+/**
  * Those of the signs `went` of `step`, one of the steps `then`, that no running test hands to a function which says them: neither what is
  * most like it among the steps `now` in its place, nor `more`, what tests do since. `surely` gives the steps that a function surely does.
  */
@@ -191,4 +202,4 @@ function unhanded(step, went, { then, now, more }, surely) {
   }));
 }
 
-module.exports = { callsIn, handsOf, saysAs, saysOne, signsOf, tellsOf, unhanded, wentOf };
+module.exports = { callsIn, handsOf, labelsIn, meanOf, saysAs, saysOne, signsOf, tellsOf, toldIn, unhanded, wentOf };
