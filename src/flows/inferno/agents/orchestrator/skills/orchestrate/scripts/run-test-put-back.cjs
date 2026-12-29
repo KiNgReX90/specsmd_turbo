@@ -15,6 +15,10 @@
  *   it covers no more    a group holds no test the base's does not, but new ones under a guard, and beside its tests nothing
  *                        else than the base's
  *
+ * A test whose title is no plain text is proven by none of that. It goes by its title as the code writes it, and is freed by an
+ * answer alone (run-test-answer.cjs), where one test is written so, in the file and in the base, and no name in that title
+ * means another text there.
+ *
  * The base is read as the item's tree holds it (`baseTips`), so what it did since is no reason, and where the tree holds
  * two lines of it, both have to say so. A file that does not read as code to its end (run-test-calls.cjs) puts nothing back.
  *
@@ -24,7 +28,7 @@
 const lib = require('./run-lib.cjs');
 const { MAY_RUN, OFF, bareAt } = require('./run-test-calls.cjs');
 const { namedIn, stepsOf } = require('./run-test-gone.cjs');
-const { before } = require('./run-test-rows.cjs');
+const { FUNCTION, before } = require('./run-test-rows.cjs');
 const { wentOver } = require('./run-test-went.cjs');
 
 /** A call that mutes every other test. */
@@ -78,6 +82,11 @@ function alikeIn(reads, { path, title }) {
   return there.length > 0 ? there : named(title);
 }
 
+/** The tests in `reads` that go by the path of `one`, whose title is no plain text, as their code writes it. */
+const codedIn = (reads, one) => reads.flatMap((read) => namedIn(read).all.filter((each) => each.title === null && each.path === one.path));
+/** `alikeIn`, and `codedIn` for a test whose title is no plain text. */
+const writtenIn = (reads, one) => (one.title === null ? codedIn(reads, one) : alikeIn(reads, one));
+
 /** Whether the base's file, as `reads` has it, skips each test of `under`, those `skip` stands over in `now`, as much, `own` the one it is written on. */
 function heldBy(reads, own, under, skip, now) {
   return under.filter(({ title }) => title !== null).every((one) => {
@@ -124,22 +133,44 @@ function wordsOf({ read, call }) {
 }
 
 /** Where the tests of the base stand that `under` goes by, in each of the `tips`. */
-const placesOf = (tips, under) => tips.flatMap(({ tip, paths, reads }) => reads.map((read, at) => ({
-  state: tip, file: paths[at], ranges: under.flatMap((one) => alikeIn(reads, one)).filter((each) => each.read === read && reads.indexOf(read) === at).map(({ call }) => [call.start, call.end]),
+const placesOf = (tips, under, alike) => tips.flatMap(({ tip, paths, reads }) => reads.map((read, at) => ({
+  state: tip, file: paths[at], ranges: under.flatMap((one) => alike(reads, one)).filter((each) => each.read === read && reads.indexOf(read) === at).map(({ call }) => [call.start, call.end]),
 })).filter(({ ranges }) => ranges.length > 0));
+
+/**
+ * Why the base does not tell that it skips the test `own` of the file `now` as `skip` does, by its title as the code writes it, or null where each of the
+ * `tips` that `held` it does: one test alone is written so, here and there, its names mean the same, a group runs the same beside its tests, and none ran.
+ */
+function notCoded(item, now, skip, own, held) {
+  // `test.skip(() => slow, 'why')` skips what stands around it.
+  if (own.call.parts.length === 2 && FUNCTION.test(now.text.slice(...own.call.parts[0]))) return 'around';
+  if ([[now], ...held.map(({ reads }) => reads)].some((reads) => codedIn(reads, own).length !== 1)) return 'many';
+  const theirs = held.map(({ tip, paths, reads }) => ({ tip, one: codedIn(reads, own)[0], paths, reads })).map((each) => ({ ...each, file: each.paths[each.reads.indexOf(each.one.read)] }));
+  if (!theirs.every(({ one }) => mutedAs(one, skip, now) && (!own.group || besideTests(one) === besideTests(own)))) return 'base';
+  if (codedIn([item.at(item.from, item.was)], own).some((one) => !mutedAs(one, skip, now))) return 'ran';
+  item.ran.went ??= wentOver(item);
+  /** The test and the groups around it whose title is no plain text either, the test first. */
+  const titled = ({ read, call }) => namedIn(read).all.filter((each) => each.title === null && each.call.start <= call.start && call.end <= each.call.end).reverse();
+  const { meant } = item.ran.went;
+  return theirs.every(({ tip, file, one }) => meant(tip, file, titled(one)) === meant('', item.file, titled(own))) ? null : 'means';
+}
 
 /**
  * What the base says of the test that `skip` of `now` is written on, its `own`: its `words`, where that puts back what the base has, with those `live` that
  * `overLive` gives, and where it stands `now` and in the `bases`. Else why it does not, `no`: the `base` has no such skip, or a test by that title `ran`.
+ * One whose title is no plain text is told by that as its code writes it where `coded` is set, and why it is not by `notCoded`.
  */
-function putBack(item, now, skip, tips) {
+function putBack(item, now, skip, tips, coded = false) {
   const { all, starts } = namedIn(now);
   const under = all.slice(before(starts, skip.from), before(starts, skip.to));
   const own = under.find(({ call }) => (skip.call === undefined ? call.start === skip.from : call.open === skip.call));
   if (skip.state === 0 || !own) return { no: 'base', own };
-  const held = tips.filter(({ reads }) => alikeIn(reads, own).length > 0);
+  const alike = coded ? writtenIn : alikeIn;
+  const held = tips.filter(({ reads }) => alike(reads, own).length > 0);
   if (held.length === 0 || !held.every(({ reads }) => heldBy(reads, own, under, skip, now))) return { no: 'base', own };
-  const theirs = alikeIn(held[0].reads, own);
+  const no = coded && own.title === null ? notCoded(item, now, skip, own, held) : null;
+  if (no) return { no, own };
+  const theirs = alike(held[0].reads, own);
   const place = { file: item.file, from: skip.from, to: skip.to };
   if (under.some(({ title }) => title !== null && item.ran.titleLess(title, place))) return { no: 'ran', own };
   const [live, by] = [overLive(item, now, skip, under, own, theirs), theirs.find((one) => mutedAs(one, skip, now))];
@@ -147,7 +178,7 @@ function putBack(item, now, skip, tips) {
   if (!by) return { no: 'base', own, live };
   return {
     own, words: wordsOf(by), live,
-    now: { state: '', file: item.file, ranges: [[skip.from, skip.to]] }, bases: placesOf(held, under),
+    now: { state: '', file: item.file, ranges: [[skip.from, skip.to]] }, bases: placesOf(held, under, alike),
   };
 }
 
@@ -168,11 +199,14 @@ function broughtBack(item, lines) {
   const [back, gone, asks] = [new Map(), new Map(), []];
   for (const line of lines) {
     if (ALONE.test(now.text.slice(now.starts[line - 1], now.starts[line]))) continue;
-    const said = on.get(line).map((skip) => putBack(item, now, skip, held));
+    const plain = on.get(line).map((skip) => putBack(item, now, skip, held));
+    // That a title is written as in the base proves nothing by itself: such a line is freed by an answer alone.
+    const coded = plain[0]?.no !== undefined && plain[0].own?.title === null;
+    const said = coded ? on.get(line).map((skip) => putBack(item, now, skip, held, true)) : plain;
     const live = said.flatMap((one) => one.live || []);
     if (live.length > 0) gone.set(line, live);
-    else if (said.length > 0 && said.every(({ no }) => !no)) back.set(line, said[0].words);
-    asks.push({ line, said, live });
+    else if (!coded && said.length > 0 && said.every(({ no }) => !no)) back.set(line, said[0].words);
+    asks.push({ line, said, live, coded });
   }
   for (const line of answers?.take(item, asks) ?? []) back.set(line, asks.find((ask) => ask.line === line).said[0].words);
   return { back, gone };
