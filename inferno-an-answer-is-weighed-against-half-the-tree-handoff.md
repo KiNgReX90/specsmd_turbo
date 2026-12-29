@@ -43,6 +43,8 @@ The first host, item `rtc-the-answering-cases-are-repaired`, 29 December 2026, r
 6. **What the base's own test runs in the same words, as often, is paired off before anything is asked.**
 7. **`readsOf` follows names as in 2**, and reads each test and each function once.
 8. **The readers get what they have to compare, and that first.** The tests that are gone, each by name, under a line that says to compare them. A test that runs on under its own title is told only where a step of it is lost by point 4, and then by that step. The rest of them is one number, and it stands in the proof alone. On the first host that has to give 14 tests to compare, and not 146.
+   - **Each of them can be found.** 8 of those 14 print as `a test with no plain title` and nothing more (`goneLine` in `S/run-test-put-back.cjs`, `titled` in `S/run-test-answer.cjs`), so a reader has no way to them. Every test that is gone is printed with its file, its line and the commit it stood in, and one with no plain title also with its title as the code writes it. The line and the commit are only for the reader: they are no part of what a kept answer is held against, or a line that moves would ask for the answer again.
+9. **What fails in the read says what failed.** The `catch` in `read` of `S/run-test-went.cjs` (line 450 at `06d960a5`) turns every error into `unread` and drops the error. A fault in the code of the flow is then told as `its files could not be read`. Print the message of the error behind those words, in the held line and in the refusal of an answer. The line stays held as it is now.
 
 The entry of 0gg in `CHANGELOG.md` and the call's help say what is refused and what is told as it is after this row.
 
@@ -51,6 +53,10 @@ The entry of 0gg in `CHANGELOG.md` and the call's help say what is refused and w
 ## The tests
 
 The rule of point 8: an item with two tests that are gone and thirty that run on beside a shared harness prints the two, and the thirty as a number.
+
+The same rule for a test with no plain title: two such tests of one file that are gone print two lines that differ, each with a line number and a commit where that test really stands. An answer given for them still holds after lines are added above them.
+
+The rule of point 9: a read that throws an error with a message of its own prints that message, and the line stays held.
 
 **Seven mutes, each held with an answer given, and refused at the place where the step stands now:**
 
