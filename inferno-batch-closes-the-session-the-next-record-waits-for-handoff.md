@@ -50,7 +50,7 @@ An optional key, `mutate.session.joins`: a regex of the tests that run by themse
 
 **Does any check run on less.** No. Each mutant is judged by the same command against the same bytes, in the copy the session holds. Only the place differs, and the host says by the regex which tests can run there.
 
-**Tried.** With the diff below `run-mutate-session.test.cjs` gives 32 of 32 and `run-mutate-session-paths.test.cjs` 13 of 13, on git 2.43.0 without a global git config. The three new tests are red on the tip. Four breaks of the change were tried, and each turns at least one of them red. With the key, both batches above have nothing left in place: 6 and 1 in the first, 3 and 9 in the second.
+**Tried.** With the diff below `run-mutate-session.test.cjs` gives 32 of 32 and `run-mutate-session-paths.test.cjs` 13 of 13, on git 2.43.0 without a global git config. With this diff and that of row 0gf together, the 92 script suites that read a fold, the session key or a config are green. The three new tests are red on the tip. Four breaks of the change were tried, and each turns at least one of them red. With the key, both batches above have nothing left in place: 6 and 1 in the first, 3 and 9 in the second.
 
 **What a host does until then.** In a review that holds one long test every other test is written bare, and its record starts with a config whose `mutate.wrapped` lets no bare test run in place. Then all of them run in the one session.
 

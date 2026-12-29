@@ -39,7 +39,7 @@ The first host, Delta, intent `a-check-tells-every-product-what-it-found`, 29 De
 - An edit in the fold behind such a merge, at the paths each tip had brought, is outside. Green on the tip, and red with point 1 alone.
 - A path that the item claims and somebody resolved by hand on that branch still asks for the dispatch. Green on the tip, and it must stay so.
 
-**Tried.** With the diff below `run-attribution-fold.test.cjs` gives 20 of 20, `run-fold-rewritten.test.cjs` 4 of 4 and `run-landing.test.cjs` 20 of 20, on git 2.43.0 without a global git config.
+**Tried.** With the diff below `run-attribution-fold.test.cjs` gives 20 of 20, `run-fold-rewritten.test.cjs` 4 of 4 and `run-landing.test.cjs` 20 of 20, on git 2.43.0 without a global git config. With this diff and that of row 0ge together, the 92 script suites that read a fold, the session key or a config are green.
 
 **What stays.** `handFolds` names no fold that a side branch finished, as `run-fold-hand.test.cjs` pins. In the case above three files had been resolved by hand on that branch, and no line named them. What still catches such a resolution is the intent review, which reads every byte that differs from the base, and the last test above.
 
