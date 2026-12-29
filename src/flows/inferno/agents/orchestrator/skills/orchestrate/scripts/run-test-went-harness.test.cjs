@@ -105,8 +105,8 @@ for (const [what, harness, stops] of [
 
 const HELPERS = ['async function runCase(steps, name) {', '  for (const step of Object.values(steps)) await step(name);', '}', 'const settle = (log) => log.length;', 'module.exports = { runCase, settle };'];
 const TAKES = ["const assert = require('node:assert/strict');", "const { runCase, settle } = require('./helpers');"];
-/** The harness, with other rows for its `head`, before what it makes, for that, behind it and for what it hands back. */
-const harness = ({ head = 'function openDesk(script = []) {', first = [], close = 'close: () => settle(log),', session = ['  const session = {', '    log,', '    send: (one) => { log.push(one); },', `    ${close}`, '  };'], more = [], back = ['  return { session, log };'], tail = '}' } = {}) => [head, '  const log = [];', ...first, ...session, ...more, ...back, tail];
+/** The harness, with other rows for its `head`, for its `log`, before what it makes, for that, behind it and for what it hands back. */
+const harness = ({ head = 'function openDesk(script = []) {', log = ['  const log = [];'], first = [], close = 'close: () => settle(log),', session = ['  const session = {', '    log,', '    send: (one) => { log.push(one); },', `    ${close}`, '  };'], more = [], back = ['  return { session, log };'], tail = '}' } = {}) => [head, ...log, ...first, ...session, ...more, ...back, tail];
 /** The test that scans a folder and the one that owns its product, by the names `titles`, with other rows for how they call the harness, before their steps, for those and for the `last` ones. */
 const scans = (title, { call = 'test', open = 'openDesk()', first = [], spread = ['...desk.session,'], as = '', does = ['scans.push([folder, options]);'], beside = [], last = [] } = {}) => [`${call}('${title}', async () => {`, '  const scans = [];', `  const desk = ${open};`, ...first,
   '  const steps = {', ...spread.map((row) => `    ${row}`), `    scan: ${as}async (_, folder, options) => {`, ...does.map((row) => `      ${row}`), "      return 'done';", '    },', ...beside.map((row) => `    ${row}`), '  };',
@@ -128,16 +128,23 @@ const SHORT = { does: ['scans.push(folder);'] };
 const TILES = LOOP.map((row) => row.replace('(line)', '(line, tile)'));
 /** A loop over what a function that the test makes itself hands back. */
 const LOCAL = (given, back) => [`  const linesOf = (${given}) => ${back};`, '  for (const line of linesOf(desk.log)) {', '    pins(line);', '  }'];
-/** The same with the harness in a file of its own. */
-const far = ({ start, now, ...item }) => {
-  const kit = (rows) => ({ 'web/kit.js': ["const { settle } = require('./helpers');", ...rows.slice(TAKES.length, rows.indexOf('}') + 1), 'module.exports = { openDesk };'] });
-  const rest = (rows) => [...TAKES, "const { openDesk } = require('./kit');", ...rows.slice(rows.indexOf('}') + 1)];
+/** The same with the harness in a file of its own, which hands `names` on. */
+const far = ({ start, now, ...item }, names = 'openDesk') => {
+  const kit = (rows) => ({ 'web/kit.js': ["const { settle } = require('./helpers');", ...rows.slice(TAKES.length, rows.indexOf('}') + 1), `module.exports = { ${names} };`] });
+  const rest = (rows) => [...TAKES, `const { ${names} } = require('./kit');`, ...rows.slice(rows.indexOf('}') + 1)];
   return { start: rest(start), now: rest(now), was: kit(start), more: kit(now), ...item };
 };
 /** The same with a row more under all tests. */
 const below = (row, item) => ({ ...item, now: [...item.now, row] });
 const OTHER = 'openDesk = () => ({ session: {}, log: [1] });';
 const file = (rows, item) => ({ ...item, now: [...item.now.slice(0, 2), ...rows, ...item.now.slice(2)] });
+/** The harness `made` where it was `start`, in a file that gave those `rows` as well then, and in one of its own. */
+const since = (start, made, rows = [], ...tests) => ((item) => ({ ...file(rows, item), start: [...item.start.slice(0, 2), ...rows, ...item.start.slice(2)] }))(renamed({ ...start, ...made }, tests[0], {}, { start, found: tests[0] }));
+const apart = (...all) => far(since(...all));
+const SERVER = { first: ['  const server = starts(1);', '  counts(server);'] };
+const served = (...rows) => apart(SERVER, { first: [...rows, '  counts(server);'] });
+/** One that keeps its log in the file, and one that opens with no timer. */
+const [KEPT, TIMED] = [{ log: [] }, { session: ['  const session = {', '    log, timer: null,', '    send: (one) => { log.push(one); },', '  };'] }];
 
 for (const [what, item] of [
   ['says a row more', renamed(ROW)],
@@ -165,6 +172,22 @@ for (const [what, item] of [
   ['counts for each of its fields', renamed({ more: ['  const seen = {};', '  for (const key of Object.keys(session)) seen[key] = 0;'] })],
   ['can be set back by one who calls that', renamed({ more: ['  const again = () => { session.send = settle; };'], back: ['  return { session, log, again };'] })],
   ['stands in another file and puts one field more over it', far(renamed({ more: ["  Object.assign(session, { open: () => log.push('open') });"] }))],
+  ['stands in another file and makes a name before it gives it what it did', served('  let server;', '  server = starts(1);')],
+  ['stands in another file and makes a name of a kind before it gives it what it did', apart({ first: ['  const server: Server = starts(1);', '  counts(server);'] }, { first: ['  let server: Server | null = null;', '  server = starts(1);', '  counts(server);'] })],
+  ['opens with a new list', since(KEPT, { log: ['  log = [];'] }, ['let log = [];'])],
+  ['stands in another file and opens with a new list', apart(KEPT, { log: ['  log = [];'] }, ['let log = [];'])],
+  ['stands in another file and opens with a new map', apart({ more: ['  seen.set(1, log);'] }, { first: ['  seen = new Map();'] }, ['let seen: Map<number, string> = new Map();'])],
+  ['stands in another file and opens with nothing by a name', apart({ more: ['  last = log;', '  counts(last);'] }, { first: ['  last = null;'] }, ['let last = null;'])],
+  ['stands in another file and gives what it is not given', apart({}, { first: ['  if (!script) script = [];'] })],
+  ['stands in another file and gives what it is not given in a block', apart({ head: 'function openDesk(script?: Step[]) {', more: ['  for (const step of script) step(log);'] }, { first: ['  if (!script) {', '    script = [];', '  }'] })],
+  ['stands in another file and asks once more for what it gives where that is not given', apart({ first: ['  if (!script) script = [];'] }, { more: ['  if (!script) settle(log);'] })],
+  ['stands in another file and has a value for what it is not told', apart({ head: 'function openDesk(options = {}) {', more: ['  counts(options.deep);'] }, { first: ['  options = { deep: true, ...options };'] })],
+  ['stands in another file and fills a field that held nothing', apart(TIMED, { more: ['  session.timer = setTimeout(settle, 5);'] })],
+  ['stands in another file and fills a field that held nothing and that it stops on close', apart({ session: ['  const session = {', '    log, timer: null,', '    send: (one) => { log.push(one); },', '    close: () => { clearTimeout(session.timer); },', '  };'] }, { more: ['  session.timer = setTimeout(settle, 5);'] })],
+  ['stands in another file and fills two that held nothing', apart({ session: TIMED.session.map((row) => row.replace('timer: null', 'timer: null, done: undefined')) }, { more: ['  session.timer = setTimeout(settle, 5);', '  session.done = () => settle(log);'] })],
+  ['is looked at by a spy', renamed({ more: ["  vi.spyOn(session, 'send');", "  mock.method(session, 'send');"] })],
+  ['stands in another file and is looked at by a spy', far(renamed({ more: ["  vi.spyOn(session, 'send');", "  mock.method(session, 'send');"] }))],
+  ['makes a function that may mock a field', renamed({ more: ["  const quiets = () => vi.spyOn(session, 'send').mockReturnValue(1);"], back: ['  return { session, log, quiets };'] })],
   ['stands in another file and gives a name more than it held', far(renamed({ ...LET, more: ['  session = { ...session, open: settle };'] }, {}, {}, { start: LET }))],
 ]) test(`a renamed test runs as it did where its harness ${what}`, () => assert.deepEqual(saidOf(item), []));
 
@@ -210,6 +233,60 @@ for (const [what, item, told = SCAN] of [
   ['holds two by one name, one in quotes', renamed({ session: ['  const session = {', '    log,', '    send: (one) => { log.push(one); },', '    close: () => settle(log),', "    'send': stub,", '  };'] })],
   ['holds two by one name, one that waits', renamed({ session: ['  const session = {', '    log,', '    send: (one) => { log.push(one); },', '    close: () => settle(log),', '    async send() {},', '  };'] })],
   ['stands in another file and steps over a field', far(renamed({ more: ['  session.send = stub;'] }))],
+  ['mocks a field', renamed({ more: ["  vi.spyOn(session, 'send').mockImplementation(() => {});"] })],
+  ['stands in another file and mocks a field', far(renamed({ more: ["  vi.spyOn(session, 'send').mockImplementation(() => {});"] }))],
+  ['stands in another file and mocks a field for what it hands back', far(renamed({ more: ["  const spy = vi.spyOn(session, 'send').mockReturnValue(1);"] }))],
+  ['stands in another file and mocks a field where a value is so', far(renamed({ more: ["  if (!script.length) t.mock.method(session, 'send', () => {});"] }))],
+  ['stands in another file and stubs a field', far(renamed({ more: ["  sinon.stub(session, 'send');"] }))],
+  ['steps over a check', renamed({ more: ['  assert.deepEqual = stub;'] })],
+  ['puts another over the checks', renamed({ more: ['  Object.assign(assert, stub);'] })],
+  ['mocks a check', renamed({ more: ["  mock.method(assert, 'deepEqual', () => {});"] })],
+  ['stands in another file and skips where it can', apart({ head: 'function openDesk(script = [], context) {' }, { first: ['  context?.skip?.();'] })],
+  ['stands in another file and makes a name before it gives it two things', apart({}, { session: ['  let session;', ...LET.session.map((row) => row.replace('let ', '')), '  session = stub;'] })],
+  ['stands in another file and makes a name before it gives it another thing', served('  let server;', '  server = settle(starts(1));')],
+  ['stands in another file and gives a name what it did and then nothing', served('  let server;', '  server = starts(1);', '  server = null;')],
+  ['stands in another file and gives a name what it did twice', served('  let server = starts(1);', '  server = starts(1);')],
+  ['stands in another file and gives a name what it did, and another thing where a value is so', served('  let server;', '  server = starts(1);', '  if (till) server = stub;')],
+  ['steps over all that checks', renamed({ more: ['  expect = stub;'] })],
+  ['stands in another file and is given the same by its name with another field', apart(LET, { more: ['  session = { ...session, send: stub };'] })],
+  ['stands in another file and is given the same by its name with another over it', apart(LET, { more: ['  session = { ...session, ...stub };'] })],
+  ['stands in another file and has another value over what it is told', apart({ head: 'function openDesk(options = {}) {', more: ['  counts(options.deep);'] }, { first: ['  options = { ...options, deep: stub };'] })],
+  ['stands in another file and empties its checks once they came', apart({ more: ['  checks.push(settle);', '  for (const check of checks) check(log);'] }, { more: ['  checks.push(settle);', '  checks = [];', '  for (const check of checks) check(log);'] }, ['let checks = [];'])],
+  ['stands in another file and empties its checks before they run', apart({ more: ['  for (const check of checks) check(log);'] }, { first: ['  checks = [];'] }, ['let checks = [settle];'])],
+  ['stands in another file and empties what it ran through the last time', apart({ more: ['  for (const line of lines) settle(line);', '  lines.push(log);'] }, { first: ['  lines = [];'] }, ['let lines = [];'])],
+  ['stands in another file and empties what it is given', apart({ more: ['  for (const check of script) check(log);'] }, { first: ['  script = [];'] })],
+  ['stands in another file and empties what it is given in the other case', apart({ more: ['  for (const check of script) check(log);'] }, { first: ['  if (!script) {', '    settle([]);', '  } else {', '    script = [];', '  }'] })],
+  ['stands in another file and empties what it is given, which it waits for', apart({ first: ['  if (!script) return null;'], more: ['  for (const check of script) check(log);'] }, { first: ['  if (!script) return null;', '  script = [];'] })],
+  ['stands in another file and gives what it is not given, and asks for that', apart({ head: 'function openDesk(script = [], on = false) {', more: ['  if (!on) settle(log);'] }, { first: ['  if (!on) on = stub;'] })],
+  ['stands in another file and forgets what it asks for the next time', apart({ more: ['  last && settle(last);', '  last = log;'] }, { first: ['  last = null;'] }, ['let last = null;'])],
+  ['stands in another file and makes a check of the file do nothing', apart({ more: ['  check(log);'] }, { first: ['  check = (lines) => {};'] }, ['let check = (lines) => { settle(lines); };'])],
+  ['stands in another file and lists what it ran through the last time anew', apart({ more: ['  lines.forEach((line) => settle(line));', '  lines.push(log);'] }, { first: ['  lines = [];'] }, ['let lines = [];'])],
+  ['stands in another file and opens with a new list twice', apart({ more: ['  lines.push(log);', '  settle(lines);'] }, { first: ['  lines = [];'], more: ['  lines.push(log);', '  lines = [];', '  settle(lines);'] }, ['let lines = [];'])],
+  ['stands in another file and fills a field that it asks for', apart({ ...TIMED, more: ['  session.timer ? log.push(one) : settle(log);'] }, { more: ['  session.timer = stub;', '  session.timer ? log.push(one) : settle(log);'] })],
+  ['stands in another file and fills a field that it asks for by another name', apart({ ...TIMED, more: ['  const quiet = session.timer && till;', '  if (!quiet) settle(log);'] }, { more: ['  session.timer = stub;', '  const quiet = session.timer && till;', '  if (!quiet) settle(log);'] })],
+  ['stands in another file and steps over a field before and behind what fills it', apart({ ...TIMED, more: ['  session.timer = settle;'] }, { more: ['  session.timer = stub;', '  session.timer = settle;', '  session.timer = stub;'] })],
+  ['stands in another file and steps over a field that a function filled', apart({ ...TIMED, more: ['  const opens = () => { session.timer = settle; };', '  opens();'] }, { more: ['  const opens = () => { session.timer = settle; };', '  opens();', '  session.timer = stub;'] })],
+  ['stands in another file and empties what it is given before it fills that', apart({ more: ['  for (const check of script) check(log);'] }, { first: ['  script = 0;', '  if (!script) script = [];'] })],
+  ['stands in another file and gives what it is not given, and asks for that beside another', apart({ head: 'function openDesk(script = [], on = false) {', more: ['  const quiet = till && on;', '  if (!quiet) settle(log);'] }, { first: ['  if (!on) on = stub;'] })],
+  ['stands in another file and gives what it is not given, and checks where it was not', apart({ head: 'function openDesk(script = [], on = false) {', more: ['  if (on) log.push(on);', '  else settle(log);'] }, { first: ['  if (!on) on = stub;'] })],
+  ['stands in another file and gives what it is not given, and then another thing', apart({ more: ['  for (const check of script) check(log);'] }, { first: ['  if (!script) script = [];', '  script = stub;'] })],
+  ['stands in another file and gives what it is not given, and has another for that', apart({ more: ['  for (const check of script ?? [settle]) check(log);'] }, { first: ['  if (!script) script = [];'] })],
+  ['stands in another file and makes a new list for each row', apart({ more: ['  for (const each of script) {', '    lines.push(each);', '  }', '  settle(lines);'] }, { more: ['  for (const each of script) {', '    lines = [];', '    lines.push(each);', '  }', '  settle(lines);'] }, ['let lines = [];'])],
+  ['stands in another file and makes a new list behind a function that does', apart({ ...KEPT, first: ['  const again = () => { log = []; };', '  log.push(again);'] }, { first: ['  const again = () => { log = []; };', '  log.push(again);', '  log = [];'] }, ['let log = [];'])],
+  ['stands in another file and opens with a new list where a function there tells of the old one', apart(KEPT, { log: ['  log = [];'] }, ['let log = [];', 'const linesOf = () => log;'])],
+  ['stands in another file and opens with another list', apart(KEPT, { log: ['  log = [1];'] }, ['let log = [];'])],
+  ['stands in another file and opens with a new list where the test has the old one', far(since(KEPT, { log: ['  log = [];'] }, ['let log = [];'], { last: ['  for (const line of log) pins(line);'] }), 'openDesk, log')],
+  ['opens with a new list where the test asks the old one', since(KEPT, { log: ['  log = [];'] }, ['let log = [];'], { last: ['  for (const line of log) pins(line);'] })],
+  ['stands in another file and opens with a new list where that holds the old one', apart({ log: [], session: ["  const session = { ...kept, close: () => settle(log) };"] }, { log: ['  log = [];'] }, ['let log = [];', 'const kept = { log, send: (one) => { log.push(one); } };'])],
+  ['stands in another file and steps over a field beside one that held nothing', apart(TIMED, { more: ['  session.send = stub;'] })],
+  ['stands in another file and steps over a field that it filled', apart({ ...TIMED, more: ['  session.timer = setTimeout(settle, 5);'] }, { more: ['  session.timer = setTimeout(settle, 5);', '  session.timer = stub;'] })],
+  ['stands in another file and steps over a field that it filled by all', apart({ ...TIMED, more: ['  Object.assign(session, script);'] }, { more: ['  Object.assign(session, script);', '  session.timer = stub;'] })],
+  ['stands in another file and steps over a field that a function it was handed to filled', apart({ ...TIMED, first: ['  const fills = (one) => { one.timer = settle; };'], more: ['  fills(session);'] }, { more: ['  fills(session);', '  session.timer = stub;'] })],
+  ['stands in another file and steps over a field that it filled by another name', apart({ ...TIMED, more: ['  const kept = session;', '  kept.timer = settle;'] }, { more: ['  const kept = session;', '  kept.timer = settle;', '  session.timer = stub;'] })],
+  ['stands in another file and steps over a field that it filled in brackets', apart({ ...TIMED, more: ["  session['timer'] = settle;"] }, { more: ["  session['timer'] = settle;", '  session.timer = stub;'] })],
+  ['stands in another file and fills one with nothing that had something', ((given) => apart(given('settle'), { ...given('null'), more: ['  session.send = stub;'] }))((send) => ({ session: ['  const session = {', `    log, send: ${send}, server: starts(1),`, '  };'] }))],
+  ['stands in another file and steps over a field that another held nothing in', apart({ first: ['  const other = { send: null };', '  counts(other);'] }, { more: ['  session.send = stub;'] })],
+  ['stands in another file and steps over a field that one in it held nothing in', apart({ session: ['  const session = {', '    log, till: { send: null },', '    send: (one) => { log.push(one); },', '  };'] }, { more: ['  session.send = stub;'] })],
   ['stands in another file and holds two by one name', far(renamed({ session: ['  const session = {', '    log,', '    send: (one) => { log.push(one); },', '    close: () => settle(log),', "    'send': stub,", '  };'] }))],
   ['is handed on with a step by the name of one, in quotes', renamed(ROW, { beside: ["'scan': stub,"] }), /"const steps = .* came back at/],
   ['is another further down', below(OTHER, renamed(ROW))],

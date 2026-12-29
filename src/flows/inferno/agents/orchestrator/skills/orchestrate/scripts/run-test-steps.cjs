@@ -23,7 +23,7 @@ const bareOf = (tokens) => tokens.filter((token, at) => !/^(?:await|return|void)
 /** What makes it unsure that a statement does all it says. */
 const UNSURE = new Set(['=>', 'function', 'if', 'for', 'while', '?', '?.', '??', '&&', '||']);
 /** A call that skips the test it stands in or is glad when it fails, what skips or fails the one that calls it, and what may end a test there and then. */
-const SKIPPED = /(?:(?<![\w$])skip|[a-z]Skip)\w*\s*\(|(?<![\w$])(?:pending|todo|fixme)\s*\(|(?<![\w$])(?:it|test)\s*\.\s*(?:info\s*\(\s*\)\s*\.\s*)?fail\s*\(/;
+const SKIPPED = /(?:(?<![\w$])skip|[a-z]Skip)\w*\s*(?:\?\.\s*)?\(|(?<![\w$])(?:pending|todo|fixme)\s*\(|(?<![\w$])(?:it|test)\s*\.\s*(?:info\s*\(\s*\)\s*\.\s*)?fail\s*\(/;
 const SKIPS = new RegExp(`(?<![\\w$.])throw(?![\\w$])|(?<![\\w$])(?:exit|abort|bail)\\s*\\(|${SKIPPED.source}`);
 const LEAVES = /(?<![\w$.])(?:return|break|continue)(?![\w$])/;
 /** A name the runner gives. */
