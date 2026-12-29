@@ -10,37 +10,14 @@ const path = require("node:path");
 // A fake wrapper (run-mutate-session-fixture.cjs) logs every call and keeps a remote copy, so a
 // test counts the opens and sees which copy each run was judged on.
 
-const { spawnSync } = require("node:child_process");
-
 const {
-  LINES, calls, checks, journalOf, mutated, outsideConfig, readIn, sessionBatch, sessionBlock, sessionEnv, sessionTree, wrapped,
+  CONFIG, FROM, HELD, LINES, SHARED, THREE, assertWhole, behind, calls, checks, count, mutated, outsideConfig, readIn, sessionBatch, sessionBlock,
+  sessionTree, through, wrapped,
 } = require("./run-mutate-session-fixture.cjs");
 const { builds, fakeTest, git, runs } = require("./run-mutate-fixture.cjs");
-const { recordsOf } = require("./run-check-session.cjs");
 const { readConfig } = require("./run-lib.cjs");
-const { batch } = require("./run-mutate-batch.cjs");
-const { owner } = require("./run-mutate-journal.cjs");
 const turn = require("./run-record-turn.cjs");
 const { writeFile } = require("./test-write.cjs");
-
-const CONFIG = `mutate:\n${sessionBlock()}`;
-/** The shared test: green while lines 1 and 3 hold, so a mutant of line 2 survives it. */
-const SHARED = wrapped(checks("alpha = 1", "gamma = 3"));
-const THREE = [
-  { criterion: "AC1", file: "src/m.txt", line: 1, find: "1", replace: "7", test: SHARED },
-  { criterion: "AC2", file: "src/m.txt", line: 2, find: "2", replace: "8", test: SHARED },
-  { criterion: "AC3", file: "src/m.txt", line: 3, find: "3", replace: "9", test: SHARED },
-];
-const HELD = [mutated(1, "1", "7"), mutated(2, "2", "8"), mutated(3, "3", "9")];
-
-const count = (f, mode) => calls(f, mode).length;
-
-/** The tree, the remote copy and the journal are as they were before the batch. */
-function assertWhole(f) {
-  assert.equal(readIn(f, "src/m.txt"), LINES);
-  assert.equal(git(f.tree, "status", "--porcelain"), "");
-  assert.equal(journalOf(f), null);
-}
 
 test("three mutants that share one test command pay for one session: one open, three runs, three verdicts in order", (t) => {
   const f = sessionTree(t);
@@ -267,8 +244,6 @@ test("a Rust entry whose test reaches cargo through the wrapper is switched, and
 
 // A session waits in the machine's line for its slot and says nothing of its length, so one break waited there behind
 // every long run. Under `mutate.session.from` entries a batch opens none, and each goes through the wrapper by itself.
-const FROM = `${CONFIG}    from: 4\n`;
-
 test("a batch of fewer entries than mutate.session.from opens no session and reads as without the key, and one of as many opens one", (t) => {
   const f = sessionTree(t);
   const config = outsideConfig(f, FROM);
@@ -295,10 +270,6 @@ test("without mutate.session.from a batch of one opens a session, as it always d
   assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["session", true]]);
   assert.deepEqual([count(f, "open"), count(f, "run"), count(f, "direct"), count(f, "close")], [1, 1, 0, 1]);
 });
-
-/** A host whose tests go through `mutate.run`, with a session from `from` entries, and `more` lines under `mutate`. */
-const through = (from, more = "") => 'mutate:\n  run: "node remote.cjs direct env TREE={tree} bash -c {test}"\n' +
-  `${more}${sessionBlock({ match: "^node remote\\.cjs direct env \\S+ bash -c " })}    from: ${from}\n`;
 
 test("a check the host sends through its wrapper is counted, and under mutate.session.from its run on the tree as it is opens no session either", (t) => {
   const f = sessionTree(t);
@@ -331,34 +302,6 @@ test("under mutate.session.from the shared Rust build stays one build, its contr
     assertWhole(f);
   }
 });
-
-/**
- * Run a batch of one entry under `from: 4` in this process, as the record that waited behind another in the tree: that
- * one left it the session `left`, opened on the tree as it stood before `moved` changed it. `act` counts from there.
- */
-async function behind(t, f, { moved = () => {}, act = "", more = [], own = THREE[0], body = FROM } = {}) {
-  const before = { ...process.env };
-  t.after(() => {
-    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
-    Object.assign(process.env, before);
-  });
-  Object.assign(process.env, sessionEnv(f, { FAKE_ACT: act }));
-  const left = path.join(f.dir, "left");
-  fs.mkdirSync(left);
-  const config = outsideConfig(f, body);
-  const { session } = readConfig(f.tree, config).mutate;
-  assert.equal(spawnSync("bash", ["-c", session.open], { cwd: f.tree, env: { ...process.env, INFERNO_TREE: f.tree, INFERNO_SESSION: left } }).status, 0);
-  const head = git(f.tree, "rev-parse", "HEAD");
-  fs.mkdirSync(recordsOf(f.tree), { recursive: true });
-  const commands = { open: session.open, send: session.send, run: session.run, close: session.close };
-  writeFile(path.join(recordsOf(f.tree), `record-${process.pid}.json`), JSON.stringify({ ...owner(), dir: left, head, commands, close: session.close }));
-  moved();
-  const file = path.join(f.dir, "one.json");
-  writeFile(file, JSON.stringify([...more, own]));
-  const result = await batch({ tree: f.tree, batch: file, config });
-  assert.deepEqual(fs.readdirSync(recordsOf(f.tree)), [], "the session waits for nobody any more");
-  return { left, head, result };
-}
 
 /** Commit `rel` to the tree, as a record before this one or another item does. */
 const lands = (f, rel) => () => {
@@ -417,62 +360,6 @@ test("a session goes to nobody while an entry in place goes through the wrapper,
     assert.equal(handed.length, goes);
     t.mock.restoreAll();
     assertWhole(f);
-  }
-});
-
-// A test written behind the wrapper by hand runs by itself, and so does one the host lets run in place. Beside an entry of the
-// session it ran after the close, and the record that waited behind the batch then joined the machine's line at its end.
-const byHand = (inner) => `node ./remote.cjs direct ${inner}`;
-const JOINS = "    joins: '^node \\./remote\\.cjs direct |^(?=node check\\.cjs )'\n";
-const beta = (test) => ({ criterion: "AC2", file: "src/m.txt", line: 2, find: "2", replace: "8", test });
-
-test("a test mutate.session.joins marks runs in the session another entry opens, and by itself in a batch that opens none", (t) => {
-  for (const test of [byHand(checks("beta = 2")), checks("beta = 2")]) {
-    const f = sessionTree(t);
-    const config = outsideConfig(f, `${CONFIG}${JOINS}`);
-    const both = sessionBatch(f, [beta(test), THREE[0]], { config, json: true });
-    assert.equal(both.code, 0, both.out + both.err);
-    assert.deepEqual(both.payload.entries.map((e) => [e.criterion, e.form, e.caught]), [["AC2", "session", true], ["AC1", "session", true]]);
-    assert.deepEqual([count(f, "open"), count(f, "run"), count(f, "direct"), count(f, "close")], [1, 2, 0, 1]);
-    const alone = sessionBatch(f, [beta(test)], { config, json: true });
-    assert.deepEqual(alone.payload.entries.map((e) => [e.form, e.caught]), [["classic", true]]);
-    assert.equal(count(f, "open"), 1, "the light one opens none");
-    // Three that may join make no batch of four: they wait in no line, so they are no reason to open one.
-    const few = sessionBatch(f, [THREE[0], beta(test), { ...beta(test), criterion: "AC3" }, { ...beta(test), criterion: "AC4" }],
-      { config: outsideConfig(f, `${FROM}${JOINS}`), json: true });
-    assert.deepEqual(few.payload.entries.map((e) => e.form), ["classic", "classic", "classic", "classic"]);
-    assert.equal(count(f, "open"), 1);
-    assertWhole(f);
-  }
-});
-
-test("a session goes on to the next record from a batch whose other tests joined it, one it was left too", async (t) => {
-  const named = "  wrapped: '^node \\./remote\\.cjs direct |^node check\\.cjs beta'\n";
-  for (const [joins, ran, goes] of [[JOINS, ["open", "run", "run", "run", "run"], 1], ["", ["open", "run", "run", "close", "direct", "direct"], 0]]) {
-    const f = sessionTree(t);
-    const handed = [];
-    t.mock.method(turn, "handOn", (...args) => handed.push(args) > 0);
-    const { result } = await behind(t, f, { more: [beta(byHand(checks("beta = 2")))], own: { ...THREE[0], test: checks("alpha = 1") }, body: `${through(4, named)}${joins}` });
-    assert.deepEqual(result.payload.entries.map((e) => e.caught), [true, true], result.out.join("\n"));
-    assert.deepEqual(calls(f, null, null).map((call) => call.call).filter((call) => call !== "send"), ran);
-    assert.equal(handed.length, goes);
-    t.mock.restoreAll();
-    assertWhole(f);
-  }
-});
-
-test("mutate.session.joins is a regex no empty test matches, refused by name otherwise, and a --config file inherits it", (t) => {
-  const f = sessionTree(t);
-  const own = path.join(f.tree, ".specs-inferno", "config.yaml");
-  fs.mkdirSync(path.dirname(own), { recursive: true });
-  const selected = outsideConfig(f, "worker:\n  model: x\n", "selected.yaml");
-  const reads = (joins) => {
-    writeFile(own, `${CONFIG}    joins: ${joins}\n`);
-    return readConfig(f.tree, selected);
-  };
-  assert.equal(reads("'^bare '").mutate.session.joins, "^bare ");
-  for (const [joins, what] of [["''", "a non-empty regex"], ["'('", "a regex \\(.+\\)"], ["'^(?:bare )?'", "a regex that an empty test does not match, .+"]]) {
-    assert.throws(() => reads(joins), { code: "BAD_CONFIG", message: new RegExp(`^mutate\\.session\\.joins in \\S+ must be ${what}\\.$`) }, joins);
   }
 });
 

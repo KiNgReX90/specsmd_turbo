@@ -41,7 +41,7 @@ async function inTurn(t, fixture, { tree = fixture.root, at = tree, items = ['a-
     // A start time counts in hundredths of a second.
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  return (match) => handOn(at, { close: 'c', match }, { dir: 'there', head: 'h' });
+  return (match, more = {}) => handOn(at, { close: 'c', match, ...more }, { dir: 'there', head: 'h' });
 }
 
 const WRAPPED = /^bash tools\/remote\.sh /;
@@ -60,6 +60,14 @@ test('a check that runs in place is no run for the session, though the wrapper w
     assert.equal((await inTurn(t, fixture))(WRAPPED), handed, `${config}${entry}`);
     t.mock.restoreAll();
   }
+});
+
+test('a record whose tests may only join a session is left none, since it opens none and waits in no line', async (t) => {
+  const fixture = mutantRepo();
+  write(fixture.root, REVIEW, withMutants(byHand(proposal(1))));
+  const handed = await inTurn(t, fixture);
+  assert.equal(handed(/^npm run far /, { joins: WRAPPED }), false);
+  assert.equal(handed(WRAPPED, { joins: /^npm run far / }), true);
 });
 
 test('a caught check, which a record reads again by itself, is no run for the session, and one whose test changed since is', async (t) => {
