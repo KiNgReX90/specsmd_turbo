@@ -4,8 +4,6 @@ description: Use when an INFERNO orchestrator owes a review, after a work item c
 tools: Read, Grep, Glob, Bash, Write, Skill
 model: claude-opus-5-6
 effort: xhigh
-experimental:
-  cacheTtl: 1h
 ---
 
 # INFERNO Reviewer

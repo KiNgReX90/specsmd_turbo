@@ -40,9 +40,9 @@ function pins(rel: string) {
 }
 
 // Subagents write the 5 minute cache by default. The roles that wait on a warm resume ask for 1 hour.
-// The quality reviewer reads a diff and writes one file, and 98% of its calls follow the last within five minutes.
-const CACHE_1H_ROLES = ['builder', 'builder-cheap', 'builder-escalate', 'reviewer'];
-const CACHE_5M_ROLES = ['config', 'oracle', 'planner', 'reviewer-quality', 'scanner'];
+// Both reviewers start cold, read and write one file, and 98% of their calls follow the last within five minutes.
+const CACHE_1H_ROLES = ['builder', 'builder-cheap', 'builder-escalate'];
+const CACHE_5M_ROLES = ['config', 'oracle', 'planner', 'reviewer', 'reviewer-quality', 'scanner'];
 
 function cacheTtl(rel: string) {
   const fm = (readFileSync(rel, 'utf8').match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
@@ -89,7 +89,7 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
     }
   });
 
-  it('asks for the 1 hour cache on the builders and the contract reviewer only', async () => {
+  it('asks for the 1 hour cache on the builders only', async () => {
     await installFlow('inferno', ['claude']);
     for (const role of CACHE_1H_ROLES) expect(cacheTtl(installed(role)), role).toBe('1h');
     for (const role of CACHE_5M_ROLES) expect(readFileSync(installed(role), 'utf8'), role).not.toMatch(/^experimental:/m);
@@ -100,7 +100,7 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
     await installFlow('inferno', ['claude']);
     expect(pins(installed('builder'))).toEqual(['claude-test-model', 'low']);
     expect(cacheTtl(installed('builder'))).toBe('1h');
-    expect(cacheTtl(installed('reviewer'))).toBe('1h');
+    expect(cacheTtl(installed('reviewer'))).toBeUndefined();
   });
 
   it('renders a Claude role entry into every file of that role and records the rendered bytes', async () => {
