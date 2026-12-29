@@ -43,6 +43,8 @@ The first host, Delta, intent `a-check-tells-every-product-what-it-found`, 29 De
 
 **What stays.** `handFolds` names no fold that a side branch finished, as `run-fold-hand.test.cjs` pins. In the case above three files had been resolved by hand on that branch, and no line named them. What still catches such a resolution is the intent review, which reads every byte that differs from the base, and the last test above.
 
+`baseTips` (`S/run-test-put-back.cjs:40`) asks for one tip as well. With several, a skip that another tip brought is not known as the base's until the base itself is folded. Read in the code, met by nobody, and not in the diff.
+
 **Does any check run on less.** One refusal goes: a path that differs only by what another tip of the base brought. Point 2 keeps an edit made there in a later merge refused.
 
 **What a host does until then.** A run takes the base in with one plain merge of it, and never by a branch of its own that took in the base and landings beside each other. Where that merge stands already, one plain merge commit with the same tree is made on the head from before it, and the old head is joined to it:
