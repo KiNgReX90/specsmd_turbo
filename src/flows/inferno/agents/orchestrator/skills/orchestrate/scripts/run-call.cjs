@@ -157,8 +157,8 @@ const integrateWaitCall = (tree, ids, intent = null) => nodeCall('integrate', tr
  */
 const inTwo = (startCall, waitCall) => `${startCall}, then ${waitCall}`;
 
-/** The check and the proof of one item, or of the batch `ids` names, as verify-item checks it. */
-const verifyItemCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids), verifyItemWaitCall(tree, ids));
+/** The check and the proof of one item, or of the batch `ids` names, as verify-item checks it, with the flags in `own`. */
+const verifyItemCall = (tree, ids, own = []) => inTwo(verifyItemStartCall(tree, ids, own), verifyItemWaitCall(tree, ids));
 
 /**
  * The same with an answer for each test put back in `names`, each `<file>: <title>`, that the check holds and cannot prove, what was

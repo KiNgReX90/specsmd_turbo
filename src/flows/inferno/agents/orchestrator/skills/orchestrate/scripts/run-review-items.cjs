@@ -129,7 +129,7 @@ function reviewItems({ items: named, ...options }) {
   const dispatches = ['contract', 'quality'].map((which) => [which, items.filter(({ delta }) => delta.lenses.includes(which))])
     .filter(([, read]) => read.length > 0).map(([which, read]) => jointDispatch(tree, which, read, proven));
   for (const { id, delta: { context, lenses } } of items) {
-    const sent = dispatches.flatMap(({ payload: { lens: which }, sent: all }) => all.filter((one) => one.id === id).map(({ payload }) => [which, payload.range, payload.standards]));
+    const sent = dispatches.flatMap(({ sent: all }) => all.filter((one) => one.id === id).map(({ note }) => note));
     lens.noteDispatched(tree, context.intent.id, id, lenses, sent);
   }
   const beside = besideReview(tree, items[0].delta.context.config);
