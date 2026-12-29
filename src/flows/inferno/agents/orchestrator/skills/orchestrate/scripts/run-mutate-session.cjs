@@ -30,6 +30,8 @@
  * session can run as well: one behind the wrapper by hand, or one the host lets run in place. The rest of the
  * command is the test. One it marks opens no session and counts for no `from`. It runs in the one the batch
  * has for its other entries, so nothing of the batch waits elsewhere while the next record waits for that session.
+ * One the session never ran, as when it did not open, runs by itself behind it (`leaveJoined`). A test `match`
+ * reaches is the session's own, whatever `joins` says of it.
  *
  * An entry whose test command neither reaches runs in place as before. `match` reads the
  * command as `mutate.run` wrapped it (run-mutate-host.cjs), and a session of a test the key wrapped
@@ -112,10 +114,14 @@ function sessionTests(hosted, entries, plans) {
   return tests;
 }
 
-/** The entries whose test, as written, `joins` marks and `match` did not reach, each as `{ e, test }`, `test` what the session runs for it. */
+/**
+ * The entries whose test, as written, `joins` marks and `match` did not reach, each as `{ e, test }`, `test` what the
+ * session runs for it. None where that is nothing, which ends green and would read as a survivor, and none where the
+ * runner refuses every entry `match` reached, since those open no session.
+ */
 function joinTests(hosted, entries, tests) {
-  if (!hosted || !hosted.joins) return [];
-  return entries.filter((e) => !tests.has(e.k)).map((e) => ({ e, test: reach(hosted.joins, e.test) })).filter(({ test }) => test !== null);
+  if (!hosted || !hosted.joins || !entries.some((e) => tests.has(e.k) && !e.refused)) return [];
+  return entries.filter((e) => !tests.has(e.k)).map((e) => ({ e, test: reach(hosted.joins, e.test) })).filter(({ test }) => test && test.trim() !== '');
 }
 
 /**
@@ -196,6 +202,19 @@ function joinLeft(hs, plans) {
   return taken;
 }
 
+/**
+ * Behind the session: a joined test it never ran runs by itself after all, as without the key. Its verdict stands until
+ * then, so the session is handed to nobody, and what the session said of the test on the tree as it is holds there alone.
+ */
+function leaveJoined(hs, plans) {
+  for (const { e } of hs.joins) {
+    if (!hs.tests.has(e.k) || !(hs.verdicts.get(e.k) || {}).unrun) continue;
+    hs.tests.delete(e.k);
+    hs.asIs.delete(e.command);
+    if (!e.rust) plans.set(e.k, { form: 'classic' });
+  }
+}
+
 /** Whether the session's copy is the tree again and its host ran every entry, so another record may go on in it. */
 const sound = (hs) => !hs.lost && ![...hs.verdicts.values()].some((verdict) => verdict.unrun);
 
@@ -230,7 +249,7 @@ function runIn(hs, e, prefix, label, test = hs.tests.get(e.k)) {
 /** Run the check of `e` that the host names, in the session when it serves `e` and through `mutate.run` otherwise (run-check-exit.cjs). */
 function askHost(hs, e, prefix, label) {
   const { session } = hs;
-  return ask(e.test, hs.config, (text) => (hs.tests.has(e.k) ? runIn(hs, e, prefix, label, text)
+  return ask(hs.tests.get(e.k) || e.test, hs.config, (text) => (hs.tests.has(e.k) ? runIn(hs, e, prefix, label, text)
     : lib.runShell(prefix + commandOf(hostOf(hs.config), session.tree, text), session.tree, session.log(label), { wrap: false, check: prefix + e.command })));
 }
 
@@ -362,6 +381,6 @@ function closeLeft(tree, entry, journal) {
 
 module.exports = {
   askAsIs, hostVerdict,
-  closeLeft, closeOnce, hostSession, inSession, joinLeft, joinTests, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild,
+  closeLeft, closeOnce, hostSession, inSession, joinLeft, joinTests, leaveJoined, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild,
   unsealedVerdict, validateSession,
 };

@@ -57,7 +57,8 @@ const { runHere } = require('./run-mutate-oom.cjs');
 const { reseal, sealOf, unseal } = require('./run-mutate-seal.cjs');
 const {
   askAsIs, hostVerdict,
-  closeOnce, hostSession, inSession, joinLeft, joinTests, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
+  closeOnce, hostSession, inSession, joinLeft, joinTests, leaveJoined, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild,
+  unsealedVerdict,
 } = require('./run-mutate-session.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
@@ -301,9 +302,17 @@ async function runPart(hs, entries, plans, state) {
   return out.stopped ? out : runOwn(hs, entries, plans, state);
 }
 
-/** Whether `e`, which the session does not serve, goes through the host's wrapper: by `mutate.run`, or by its own words, behind an environment or not. */
-const wrapped = (hs, e) => (hs.carried && (!e.check || Boolean(e.exit))) ||
-  (Boolean(hs.hosted) && reach(hs.hosted.match, e.command.replace(/^(?:\w+=\S*\s+)+/, '')) !== null);
+/**
+ * Whether `e`, which the session does not serve, goes through the host's wrapper: by `mutate.run`, or by its own words, behind an
+ * environment or not. `joins` knows such words too, and it marks a bare test by none, so one it takes nothing off is no such test.
+ */
+function wrapped(hs, e) {
+  if (hs.carried && (!e.check || e.exit)) return true;
+  if (!hs.hosted) return false;
+  const { match, joins } = hs.hosted;
+  const text = e.command.replace(/^(?:\w+=\S*\s+)+/, '');
+  return reach(match, text) !== null || (Boolean(joins) && ![null, text].includes(reach(joins, text)));
+}
 
 /**
  * Every entry the host's one session serves, then the others. The session closes after the last entry it
@@ -322,10 +331,12 @@ async function runAll(session, sealed, entries, plans, groups) {
   let out = {};
   try {
     out = joinLeft(hs, plans);
-    const [there, here] = [true, false].map((served) => entries.filter((e) => hs.tests.has(e.k) === served));
-    if (!out.stopped) out = await runPart(hs, there, plans, state);
+    const part = (served) => entries.filter((e) => hs.tests.has(e.k) === served);
+    if (!out.stopped) out = await runPart(hs, part(true), plans, state);
     // The checks of the entries in place read the tree as it is, and a reseal for the last entry served may still stand in it.
     if (!out.stopped) out = sealBack(session);
+    if (!out.stopped) leaveJoined(hs, plans);
+    const here = part(false);
     // An open session holds its machine, so it goes before an entry that runs elsewhere. It goes to no record that waits for this
     // batch while one of those goes through the wrapper: that one may wait for the very machine, and then neither would go on.
     if (!out.stopped) out = closeOnce(hs, !here.some((e) => wrapped(hs, e)));

@@ -12,11 +12,16 @@
 // `fail` exits 3 before doing anything, `exit143` exits 143 as a shell reports a killed child,
 // `signal` ends the shell that runs it with SIGTERM, and `hold` waits for a release file beside the
 // tree. FAKE_WATCH names the paths a run records, src/m.txt by default.
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const { batchTree, journalOf } = require('./run-mutate-fixture.cjs');
+const { batchTree, git, journalOf } = require('./run-mutate-fixture.cjs');
+const { recordsOf } = require('./run-check-session.cjs');
+const { readConfig } = require('./run-lib.cjs');
+const { batch } = require('./run-mutate-batch.cjs');
+const { owner } = require('./run-mutate-journal.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 const RUN = path.join(__dirname, 'run.cjs');
@@ -153,7 +158,60 @@ function mutated(n, find, replace) {
 
 const readIn = (f, rel) => fs.readFileSync(path.join(f.tree, rel), 'utf8');
 
+const CONFIG = `mutate:\n${sessionBlock()}`;
+/** The same host, where a batch of fewer than four such entries opens no session. */
+const FROM = `${CONFIG}    from: 4\n`;
+/** A host whose tests go through `mutate.run`, with a session from `from` entries, and `more` lines under `mutate`. */
+const through = (from, more = '') => 'mutate:\n  run: "node remote.cjs direct env TREE={tree} bash -c {test}"\n' +
+  `${more}${sessionBlock({ match: '^node remote\\.cjs direct env \\S+ bash -c ' })}    from: ${from}\n`;
+
+/** The test three mutants share: green while lines 1 and 3 hold, so a mutant of line 2 survives it. */
+const SHARED = wrapped(checks('alpha = 1', 'gamma = 3'));
+const THREE = [
+  { criterion: 'AC1', file: 'src/m.txt', line: 1, find: '1', replace: '7', test: SHARED },
+  { criterion: 'AC2', file: 'src/m.txt', line: 2, find: '2', replace: '8', test: SHARED },
+  { criterion: 'AC3', file: 'src/m.txt', line: 3, find: '3', replace: '9', test: SHARED },
+];
+const HELD = [mutated(1, '1', '7'), mutated(2, '2', '8'), mutated(3, '3', '9')];
+
+const count = (f, mode) => calls(f, mode).length;
+
+/** The tree and the journal are as they were before the batch. */
+function assertWhole(f) {
+  assert.equal(readIn(f, 'src/m.txt'), LINES);
+  assert.equal(git(f.tree, 'status', '--porcelain'), '');
+  assert.equal(journalOf(f), null);
+}
+
+/**
+ * Run a batch of one entry under `from: 4` in this process, as the record that waited behind another in the tree: that
+ * one left it the session `left`, opened on the tree as it stood before `moved` changed it. `act` counts from there.
+ */
+async function behind(t, f, { moved = () => {}, act = '', more = [], own = THREE[0], body = FROM } = {}) {
+  const before = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env, before);
+  });
+  Object.assign(process.env, sessionEnv(f, { FAKE_ACT: act }));
+  const left = path.join(f.dir, 'left');
+  fs.mkdirSync(left);
+  const config = outsideConfig(f, body);
+  const { session } = readConfig(f.tree, config).mutate;
+  assert.equal(spawnSync('bash', ['-c', session.open], { cwd: f.tree, env: { ...process.env, INFERNO_TREE: f.tree, INFERNO_SESSION: left } }).status, 0);
+  const head = git(f.tree, 'rev-parse', 'HEAD');
+  fs.mkdirSync(recordsOf(f.tree), { recursive: true });
+  const commands = { open: session.open, send: session.send, run: session.run, close: session.close };
+  writeFile(path.join(recordsOf(f.tree), `record-${process.pid}.json`), JSON.stringify({ ...owner(), dir: left, head, commands, close: session.close }));
+  moved();
+  const file = path.join(f.dir, 'one.json');
+  writeFile(file, JSON.stringify([...more, own]));
+  const result = await batch({ tree: f.tree, batch: file, config });
+  assert.deepEqual(fs.readdirSync(recordsOf(f.tree)), [], 'the session waits for nobody any more');
+  return { left, head, result };
+}
+
 module.exports = {
-  CHECK, LINES, REMOTE, RUN, batchArgs, beside, calls, checks, journalOf, mutated, outsideConfig, readIn, sessionBatch, sessionBlock,
-  sessionEnv, sessionTree, until, wrapped,
+  CHECK, CONFIG, FROM, HELD, LINES, REMOTE, RUN, SHARED, THREE, assertWhole, batchArgs, behind, beside, calls, checks, count, journalOf, mutated,
+  outsideConfig, readIn, sessionBatch, sessionBlock, sessionEnv, sessionTree, through, until, wrapped,
 };
