@@ -8,10 +8,12 @@ const path = require("node:path");
 // `mutate.session.joins` it runs in the session the batch has for its other entries (run-mutate-session.cjs).
 
 const {
-  CONFIG, FROM, THREE, assertWhole, behind, calls, checks, count, outsideConfig, readIn, sessionBatch, sessionBlock, sessionTree, through, wrapped,
+  CONFIG, FROM, HELD, THREE, assertWhole, behind, calls, checks, count, outsideConfig, readIn, sessionBatch, sessionBlock, sessionTree, through, wrapped,
 } = require("./run-mutate-session-fixture.cjs");
 const { builds, fakeTest, runs } = require("./run-mutate-fixture.cjs");
 const { readConfig } = require("./run-lib.cjs");
+const { quote } = require("./run-mutate-host.cjs");
+const { joinTests } = require("./run-mutate-session.cjs");
 const turn = require("./run-record-turn.cjs");
 const { writeFile } = require("./test-write.cjs");
 
@@ -93,6 +95,53 @@ test("a joined test the session never ran runs by itself behind it, as without t
   }
 });
 
+// A wrapper that takes its command as one word gets it in quotes, the only way to hand it a `&&` or a pipe. Those are the shell's
+// that calls the wrapper, and a session that got the word with them on looked for a command of that whole name.
+test("a joined test that is one quoted word runs in the session out of its quotes, and one the shell here would fill in stays as written", (t) => {
+  const joined = (test) => (joinTests({ joins: /^w \. |^(?="\.)/ }, [{ k: 1, test: "x" }, { k: 2, test }], new Map([[1, "x"]]))[0] || {}).test;
+  for (const [test, runs] of [
+    ["w . 'cd a && b | c'", "cd a && b | c"], ['w .  "cd a && b" ', "cd a && b"], [`w . ${quote("grep 'x y' f")}`, "grep 'x y' f"],
+    ['w . "grep \\"x\\.y\\" \\$F"', 'grep "x\\.y" $F'], ["w . 'cd a '\"&& b 'c'\"", "cd a && b 'c'"], ["w . ''", undefined],
+    ['w . "cd $PWD && b"', '"cd $PWD && b"'], ['w . "cd `pwd`"', '"cd `pwd`"'], ["w . 'a b' c", "'a b' c"], ["w . 'a b' 'c d'", "'a b' 'c d'"],
+    ["w . npx vitest run 'y'", "npx vitest run 'y'"], ['"./my check"', '"./my check"'],
+  ]) assert.equal(joined(test), runs, test);
+  const f = sessionTree(t);
+  const shell = (word) => `node ./remote.cjs direct bash -c ${word}`;
+  const said = quote(`cd src && cd .. && ${checks("beta = 2")}`);
+  const entries = [beta(shell(said)), { ...beta(shell(said)), criterion: "AC3" }, { ...beta(shell("'node check.cjs alpha'")), criterion: "AC4" }, THREE[0]];
+  const result = sessionBatch(f, entries, { config: outsideConfig(f, CONFIG + JOINS.replace("direct |", "direct bash -c |")), json: true });
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["session", true], ["session", true], ["session", false], ["session", true]]);
+  assert.deepEqual([count(f, "open"), calls(f, "direct", null).length, count(f, "close")], [1, 0, 1]);
+  assertWhole(f);
+});
+
+test("a joined test whose command the session does not find runs by itself behind it, and one match reaches keeps what it read there", async (t) => {
+  // A command of this machine alone: the copy the session runs on holds no .git.
+  const only = './.git/only "beta = 2"';
+  const joins = JOINS.replace("(?=node", "(?=\\./\\.git/only |node");
+  const expands = byHand("bash -c \"cd $PWD && node check.cjs 'beta = 2'\"");
+  for (const [test, joinsOf, ran, hands] of [
+    [only, joins, ["open", "run", "run", "run", "run"], 1],
+    [expands, JOINS.replace("direct |", "direct bash -c |"), ["open", "run", "run", "run", "run", "close", "direct", "direct", "direct"], 0],
+  ]) {
+    const f = sessionTree(t);
+    writeFile(path.join(f.tree, ".git", "only"), '#!/bin/sh\nexec node check.cjs "$@"\n', { mode: 0o755 });
+    const handed = t.mock.method(turn, "handOn", () => true);
+    const more = [wrapped(only), test, test, wrapped(only)].map((one, i) => ({ ...beta(one), criterion: `B${i + 1}` }));
+    const { result } = await behind(t, f, { more, body: `${FROM}${joinsOf}` });
+    assert.equal(result.exit, 0, result.out.join("\n"));
+    const rows = result.payload.entries;
+    assert.deepEqual(rows.map((e) => [e.form, e.caught]), [["session", null], ["classic", true], ["classic", true], ["session", null], ["session", true]], test);
+    assert.match(rows[0].why, /^the test's command was not found \(exit 127\)/);
+    assert.deepEqual([rows[3].why, rows[3].skipped], ["not run, as the test of criterion B1 found no command", 1]);
+    assert.deepEqual([order(f), handed.mock.callCount()], [ran, hands], test);
+    assert.deepEqual(calls(f, "direct").map((run) => run.held["src/m.txt"]), hands ? [] : [HELD[1], HELD[1]]);
+    t.mock.restoreAll();
+    assertWhole(f);
+  }
+});
+
 test("a joined test the session ran as it is, before it was lost, runs so by itself too before its mutant", (t) => {
   const f = sessionTree(t, { "here.cjs": "process.exit(require('fs').existsSync('../remote/here.cjs') && !process.cwd().endsWith('remote') ? 1 : 0);\n" });
   // Green in the session and red in place: its red there is no catch.
@@ -160,6 +209,31 @@ test("joined Rust tests share the session's one build where a switch can hold th
   assertWhole(f);
 });
 
+test("a joined Rust test whose command the session does not find shares a build in place, and stops the batch where that finds none either, as one match reaches does", (t) => {
+  const f = sessionTree(t, { "src/lib.rs": LIB });
+  writeFile(path.join(f.tree, ".git", "cargo"), fs.readFileSync(f.cargo, "utf8"), { mode: 0o755 });
+  const mine = fakeTest({ cargo: "./.git/cargo" }, "beta", "{ 2 }");
+  const both = (test) => sessionBatch(f, [
+    { criterion: "AC2", file: "src/lib.rs", line: 2, find: "2", replace: "8", test },
+    { criterion: "AC1", file: "src/lib.rs", line: 1, find: "ONE", replace: "TWO", test: wrapped(fakeTest(f, "alpha", "ONE + TEN")) },
+  ], { config: outsideConfig(f, CONFIG + JOINS.replace("|^(?=node", '|^(?="\\S*cargo" |node')), json: true });
+  const result = both(mine);
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(result.payload.entries.map((e) => [e.form, e.caught]), [["switch", true], ["switch", true]]);
+  assert.deepEqual(order(f), ["open", "run", "run", "run", "close"]);
+  const missing = /has no verdict, the test's command was not found \(exit 127\)/;
+  for (const [test, why] of [
+    [wrapped(mine), missing], [fakeTest({ cargo: "./.git/none/cargo" }, "beta", "{ 2 }"), missing],
+    [fakeTest(f, "beta", "{ 7 }"), /is red with every switch off/],
+  ]) {
+    const stopped = both(test);
+    assert.equal(stopped.code, 2, test);
+    assert.match(stopped.payload.stopped, why);
+  }
+  assert.equal(readIn(f, "src/lib.rs"), LIB);
+  assertWhole(f);
+});
+
 test("a joined check whose exit is its verdict runs in the session, a plain one stays in place, and one the runner refuses opens no session for a joined test", (t) => {
   const f = sessionTree(t);
   const exits = "  checks:\n    - match: '^(?:node \\./remote\\.cjs direct )?grep |^node --test '\n      exit: true\n";
@@ -174,6 +248,13 @@ test("a joined check whose exit is its verdict runs in the session, a plain one 
     assert.deepEqual(order(f), ["open", "run", "run", "run", "run", "close"], "never the wrapper inside its own session");
     fs.rmSync(f.calls);
   }
+  // Only the wrapper by itself sets what its command is named by, so it is proven on the tree as it is there.
+  writeFile(path.join(f.tree, ".git", "only"), '#!/bin/sh\nexec node check.cjs "$@"\n', { mode: 0o755 });
+  const shells = outsideConfig(f, body.replace(/grep /g, () => '(?:grep |"\\$TREE)'), "shells.yaml");
+  const alone = sessionBatch(f, [check('"$TREE/.git/only" "beta = 2"'), own], { config: shells, json: true });
+  assert.deepEqual(alone.payload.entries.map((e) => [e.form, e.caught]), [["classic", true], ["session", true]], alone.out);
+  assert.deepEqual(order(f), ["open", "run", "run", "run", "close", "direct", "direct"]);
+  fs.rmSync(f.calls);
   const plain = sessionBatch(f, [check(checks("beta = 2")), own], { config, json: true });
   assert.deepEqual(plain.payload.entries.map((e) => [e.form, e.caught]), [["classic", true], ["session", true]], plain.out);
   fs.rmSync(f.calls);

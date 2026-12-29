@@ -28,10 +28,10 @@
  *
  * The optional `joins` is a regex of tests that run by themselves, as the reviewer wrote them, and that the
  * session can run as well: one behind the wrapper by hand, or one the host lets run in place. The rest of the
- * command is the test. One it marks opens no session and counts for no `from`. It runs in the one the batch
- * has for its other entries, so nothing of the batch waits elsewhere while the next record waits for that session.
- * One the session never ran, as when it did not open, runs by itself behind it (`leaveJoined`). A test `match`
- * reaches is the session's own, whatever `joins` says of it.
+ * command is the test, out of its quotes when it is one quoted word (`unquoted`). One it marks opens no session and
+ * counts for no `from`. It runs in the one the batch has for its other entries, so nothing of the batch waits elsewhere
+ * while the next record waits for that session. One the session never ran, as when it did not open, or found no command
+ * for runs by itself behind it (`leaveJoined`). A test `match` reaches is the session's own, whatever `joins` says of it.
  *
  * An entry whose test command neither reaches runs in place as before. `match` reads the
  * command as `mutate.run` wrapped it (run-mutate-host.cjs), and a session of a test the key wrapped
@@ -114,6 +114,27 @@ function sessionTests(hosted, entries, plans) {
   return tests;
 }
 
+/** One shell word in quotes throughout, with nothing in it the shell that reads it would fill in. */
+const QUOTED = /^\s*(?:'[^']*'|"(?:[^"\\$`]|\\.)*"|\\')+\s*$/;
+
+/**
+ * `rest`, what `joins` left of a test, as its wrapper gets it: one quoted word, the way to hand a wrapper a `&&` or a pipe,
+ * comes out of its quotes. Any other goes as written, and so does one this machine fills in before the wrapper has it.
+ */
+function unquoted(rest) {
+  if (!QUOTED.test(rest)) return rest;
+  return rest.trim().replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"|\\'/g, (part, single, double) => {
+    if (single !== undefined) return single;
+    return double === undefined ? "'" : double.replace(/\\([\\"$`])/g, '$1');
+  });
+}
+
+/** What the session runs for `test` when `joins` marks it, null when it does not. One it takes no word off is a command as it stands. */
+function joinedTest(joins, test) {
+  const rest = reach(joins, test);
+  return rest === null || rest === test ? rest : unquoted(rest);
+}
+
 /**
  * The entries whose test, as written, `joins` marks and `match` did not reach, each as `{ e, test }`, `test` what the
  * session runs for it. None where that is nothing, which ends green and would read as a survivor, and none where the
@@ -121,7 +142,7 @@ function sessionTests(hosted, entries, plans) {
  */
 function joinTests(hosted, entries, tests) {
   if (!hosted || !hosted.joins || !entries.some((e) => tests.has(e.k) && !e.refused)) return [];
-  return entries.filter((e) => !tests.has(e.k)).map((e) => ({ e, test: reach(hosted.joins, e.test) })).filter(({ test }) => test && test.trim() !== '');
+  return entries.filter((e) => !tests.has(e.k)).map((e) => ({ e, test: joinedTest(hosted.joins, e.test) })).filter(({ test }) => test && test.trim() !== '');
 }
 
 /**
@@ -203,14 +224,17 @@ function joinLeft(hs, plans) {
 }
 
 /**
- * Behind the session: a joined test it never ran runs by itself after all, as without the key. Its verdict stands until
- * then, so the session is handed to nobody, and what the session said of the test on the tree as it is holds there alone.
+ * Behind the session: a joined test it never ran, or found no command for, runs by itself after all, as without the key.
+ * The verdict of one it never ran stands until then, so that session is handed to nobody. What the session said of the
+ * test on the tree as it is, and of its command, holds there alone.
  */
 function leaveJoined(hs, plans) {
   for (const { e } of hs.joins) {
-    if (!hs.tests.has(e.k) || !(hs.verdicts.get(e.k) || {}).unrun) continue;
+    const read = hs.verdicts.get(e.k) || {};
+    if (!hs.tests.has(e.k) || !(read.unrun || read.missing || read.skipped)) continue;
     hs.tests.delete(e.k);
     hs.asIs.delete(e.command);
+    hs.missing.delete(e.command);
     if (!e.rust) plans.set(e.k, { form: 'classic' });
   }
 }

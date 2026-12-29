@@ -144,6 +144,11 @@ async function control(hs, switched, round) {
       continue;
     }
     if (verdict.why === 'did not build') return { text };
+    if (verdict.missing && hs.tests.has(e.k) && hs.joins.some((joined) => joined.e.k === e.k)) {
+      // A joined test still has a run of its own behind the session (`leaveJoined`), so it stops nothing here.
+      hs.asIs.set(e.command, { ...verdict, code: run.code, log: run.log });
+      continue;
+    }
     if (/^(?:killed|ended on|refused)\b/.test(verdict.why || '')) {
       return {
         killed: true,
