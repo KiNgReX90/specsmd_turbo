@@ -6,7 +6,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { CART, CONTRACT, LIST, PLAIN, QUALITY, SHOP, answering, atWork, back, finding, given, over, text } = require('./run-answer-read-fixture.cjs');
+const { CART, CONTRACT, LIST, PLAIN, QUALITY, SHOP, WHY, answering, atWork, back, finding, given, over, text } = require('./run-answer-read-fixture.cjs');
 const { BOTH, HELD, LANDS, exits, owed } = require('./run-answer-read-fixture.cjs');
 
 test('an answer given after a clean review of the held item is read by both lenses once, and then the item lands', (t) => {
@@ -208,5 +208,25 @@ test('a record that runs as a job owes the answer as the step does, and frees th
   exits(job(), 3, BOTH);
   w.wrote(owed(w));
   exits(job(), 0, LANDS);
+  exits(w.integrate(), 0);
+});
+
+test('an answer for a title that is no plain text is owed to both lenses as well, though no test is told as gone with it', (t) => {
+  const w = atWork(t);
+  const title = '`the ${kind} list`';
+  const listed = text(PLAIN, ...over(`test.skip(${title}, ()`, 'read();'));
+  w.moved({ [LIST]: listed });
+  w.f.write(LIST, text(PLAIN));
+  w.f.land('web');
+  w.leaves({ [LIST]: listed });
+  w.lands();
+  exits(w.verify(), 2, 'switched off');
+  exits(w.reviewed({ files: [LIST] }), 0, LANDS);
+  exits(w.verify(...answering(WHY, `${LIST}:2: ${title}`)), 0);
+  exits(w.integrate(), 3, 'ITEM_REVIEW_OWED');
+  const print = exits(w.review(), 3, `its proof holds an answer for "${LIST}: `);
+  assert.equal(given(print), 2, print.out);
+  w.wrote(print, { files: [LIST] });
+  exits(w.record(), 0, LANDS);
   exits(w.integrate(), 0);
 });

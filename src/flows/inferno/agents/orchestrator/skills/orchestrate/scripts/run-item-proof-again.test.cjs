@@ -1,7 +1,7 @@
 'use strict';
 
 // The call verify-item prints to run it again, where a check wrote a file of the item and where the machine gave no verdict, is the
-// call it was given: with its answers for a test put back (run-test-answer.cjs) and with --no-prove.
+// call it was given: with its answers for a test put back (run-test-answer.cjs) and with what it said of the reading.
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
@@ -24,7 +24,7 @@ for (const [name, more, code, said] of [
     w.f.land('wrap.cjs');
     w.works();
     for (const [args, flags] of [
-      [[], ''], [['--no-prove'], '--no-prove '], [answering(HELD), ANSWERS], [[...answering(HELD), '--no-prove'], `${ANSWERS}--no-prove `],
+      [[], ''], [['--no-prove'], '--no-prove '], [['--base', 'main'], '--base main '], [answering(HELD), ANSWERS], [[...answering(HELD), '--no-prove'], `${ANSWERS}--no-prove `],
     ]) {
       const { code: exit, out } = w.verify(...args);
       assert.equal(exit, code, out);

@@ -26,10 +26,10 @@ const { itemReviewCall, shellPath } = require('./run-call.cjs');
 const { guardLines } = require('./run-test-changes.cjs');
 const { shown } = require('./run-test-put-back.cjs');
 
-/** The answers among `guarded` for a file of `paths`, each with the `keys` it is known by: one for each test it was told with. */
+/** The answers among `guarded` for a file of `paths`, each with the `keys` it is known by: one for each test it was told with, or one where that is none. */
 const answersIn = (guarded, paths) => guarded.filter(({ file, answer }) => answer && paths.includes(file)).map(({ file, answer }) => ({
   file, test: answer.test, files: [...new Set([file, ...answer.gone.map((one) => one.file)])],
-  keys: answer.gone.map((one) => JSON.stringify([file, answer.test, answer.because, answer.read, one.read])),
+  keys: (answer.gone.length > 0 ? answer.gone : [{}]).map(({ read = null }) => JSON.stringify([file, answer.test, answer.because, answer.read, read])),
 }));
 
 /** The answers the item's last proof holds for the item's own files, whatever changed since, as a review over that proof prints them. */

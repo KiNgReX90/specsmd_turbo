@@ -54,7 +54,7 @@ function answerUsage(command, options) {
 /** The flags that carry the answers of a call to the job that runs it, each a name and its value. */
 const answerFlags = (options) => pairsOf(options).flatMap(({ name, because }) => [['--put-back', name], ['--because', because]]);
 
-/** The flags of a call that say what verify-item reads, which the call that answers it has as well. */
+/** The flags of a call that say what verify-item reads, which the call that answers it or runs it again has as well. */
 const ownFlags = (options) => [...['since', 'base', 'dispatch_id', 'peers'].filter((key) => options[key] !== undefined).map((key) => [`--${key.replace(/_/g, '-')}`, String(options[key])]), ...(options.no_prove ? [['--no-prove']] : [])];
 
 /** A text with each sign as it is said that ends a line or that a terminal acts on. */
@@ -198,4 +198,4 @@ function readerLines({ answer }) {
     ...answer.gone.map((one) => `  ${goneLine(one, Infinity)}`)];
 }
 
-module.exports = { answerFlags, answerUsage, answeredLines, answersOver, readerLines, refuseUnknown, unansweredLines };
+module.exports = { answerFlags, answerUsage, answeredLines, answersOver, ownFlags, readerLines, refuseUnknown, unansweredLines };
