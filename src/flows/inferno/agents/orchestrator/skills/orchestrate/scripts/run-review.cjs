@@ -54,7 +54,7 @@ const { asksAnswer, itemCopy, recordedCopies } = require('./run-review-copy.cjs'
 const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
-const { afterAnswers, givenBy, toldKeys, toldLines, unreadAnswer } = require('./run-answer-read.cjs');
+const { afterAnswers, givenBy, readBy, toldKeys, toldLines, unreadAnswer } = require('./run-answer-read.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
@@ -187,7 +187,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
   const note = (standards) => [which, range, standards, toldKeys(proof), !previous && !again];
   if (quality) {
-    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...toldLines(proof, start, true), ...proven.lines, ...last] });
+    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...toldLines(proof, start, readBy(tree, intent.id, item.id, which), true), ...proven.lines, ...last] });
     return { note: note(body.standards), payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
   }
   return {
@@ -195,7 +195,7 @@ function lensDispatch(tree, context, which, span, proof) {
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
       ...(named ? [`  proof ${named}`, ...excusedLine(proof), ...redPast(tree, context).map((line) => `  ${line}`)] : []),
-      ...toldLines(proof, start),
+      ...toldLines(proof, start, readBy(tree, intent.id, item.id, which)),
       ...proven.lines,
       ...realAppLine(copy.dir || tree, config, range, item.id),
       ...caseWordsLines(tree, resolveBase(config, intent, tree), start),

@@ -41,11 +41,22 @@ function heldAnswers(tree, intentId, itemId) {
   return answersIn(guarded, items.length > 1 ? paths.filter(lib.owner(itemOwns(tree, intentId, itemId), tree)) : paths);
 }
 
+/** Whether a review on record gave the lens `which` of the item an answer of `answersIn`, as a function of that answer. */
+function readBy(tree, intentId, itemId, which) {
+  const read = (lens.readNote(tree, intentId, itemId).answers || {})[which] || [];
+  return ({ keys }) => keys.every((key) => read.includes(key));
+}
+
 /**
  * The lines that give a lens what `proof`, as proofAtHead reads it, holds for it, over a range that starts at `start`: every guard,
  * or the answers alone. A delta's reader reads its range and nothing else, so the last line sends it past that for these tests.
+ * A delta asks nothing more of an answer its lens has `read`: that one stands there as a guard like any other.
  */
-function toldLines(proof, start, answersOnly = false) {
+function toldLines(held, start, read, answersOnly = false) {
+  const proof = held.state !== 'current' || held.from === start ? held : { ...held, guarded: held.guarded.map((entry) => {
+    const { answer, ...guard } = entry;
+    return answersIn([entry], held.paths).some(read) ? guard : entry;
+  }) };
   const answers = toldAnswers(proof);
   const files = [...new Set(answers.flatMap((one) => one.files))];
   return [...guardLines(proof, answersOnly),
@@ -79,9 +90,10 @@ function unreadAnswer(tree, context) {
   const { intent, item, config } = context;
   const held = heldAnswers(tree, intent.id, item.id);
   if (held.length === 0) return null;
-  const read = lens.readNote(tree, intent.id, item.id).answers || {};
-  const behind = ['contract', 'quality'].map((which) => [which, held.filter(({ keys }) => !keys.every((key) => (read[which] || []).includes(key)))])
-    .filter(([, some]) => some.length > 0);
+  const behind = ['contract', 'quality'].map((which) => {
+    const read = readBy(tree, intent.id, item.id, which);
+    return [which, held.filter((one) => !read(one))];
+  }).filter(([, some]) => some.length > 0);
   if (behind.length === 0) return null;
   const owed = lens.lensesOwed(tree, context, itemStart(tree, context, () => forkPoint(tree, config, intent)));
   const left = behind.filter(([which]) => owed.includes(which));
@@ -103,11 +115,13 @@ function afterAnswers(tree, context, result) {
 
 /**
  * The files a new finding of the delta review `rel` may name though the range changed none of them: those of the answers its item's proof
- * holds, which its print asks the reader to compare. None for a review of an intent.
+ * holds and its lens was not given before, which its print asks the reader to compare. None for a review of an intent.
  */
 function comparedFiles(tree, rel) {
-  const [, intentId, itemId] = /^\.specs-inferno\/intents\/([^/]+)\/reviews\/(?:quality\/)?([^/]+)\.yaml$/.exec(rel.split(path.sep).join('/')) || [];
-  return itemId ? heldAnswers(tree, intentId, itemId).flatMap(({ files }) => files) : [];
+  const [, intentId, quality, itemId] = /^\.specs-inferno\/intents\/([^/]+)\/reviews\/(quality\/)?([^/]+)\.yaml$/.exec(rel.split(path.sep).join('/')) || [];
+  if (!itemId) return [];
+  const read = readBy(tree, intentId, itemId, quality ? 'quality' : 'contract');
+  return heldAnswers(tree, intentId, itemId).filter((one) => !read(one)).flatMap(({ files }) => files);
 }
 
-module.exports = { afterAnswers, comparedFiles, givenBy, toldKeys, toldLines, unreadAnswer };
+module.exports = { afterAnswers, comparedFiles, givenBy, readBy, toldKeys, toldLines, unreadAnswer };

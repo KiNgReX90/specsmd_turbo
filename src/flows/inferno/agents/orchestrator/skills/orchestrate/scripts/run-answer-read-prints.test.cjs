@@ -179,3 +179,54 @@ test('an answer that was read stays read after a review whose prints the version
   w.wrote(print, { files: [CART, SHOP] });
   exits(w.record(), 0, LANDS);
 });
+
+test('an answer a lens has read asks nothing more of it: a later delta does not name its files, and a new finding there is refused', (t) => {
+  for (const [key, value] of [['contract', finding('criterion', 'AC1 the shop sells two', CART, 'major')], ['quality', finding('id', 'Q1', CART, 'major')]]) {
+    const w = atWork(t);
+    w.works();
+    w.lands();
+    exits(w.verify(...answering()), 0);
+    exits(w.reviewed({ files: [CART, SHOP] }), 0, LANDS);
+    w.leaves({ [SHOP]: 'module.exports = 2;\n' });
+    w.lands();
+    exits(w.verify(), 0);
+    const print = exits(w.review(), 3, 'review owed for a: the item changed since the last review');
+    assert.equal(given(print), 0, print.out);
+    assert.doesNotMatch(print.out, /compare them outside the range/);
+    w.wrote(print, { files: [CART, SHOP], [key]: value });
+    exits(w.record(), 2, `names ${CART}, which the range`);
+  }
+});
+
+test('an answer one lens has read and the other has not is given to the other alone, which may name its files', (t) => {
+  for (const [key, value, said] of [
+    ['contract', finding('criterion', 'AC1 the shop sells two', CART, 'major'), 'review a fix, recorded at'],
+    ['quality', finding('id', 'Q1', CART, 'major'), `names ${CART}, which the range`],
+  ]) {
+    const w = atWork(t);
+    w.works();
+    w.lands();
+    exits(w.verify(), 2);
+    const first = exits(w.review(), 3);
+    const [, range] = /^ {2}range (\S+)/m.exec(first.out);
+    w.wrote(first, { files: [CART, SHOP], lenses: ['contract'] });
+    fs.appendFileSync(path.join(w.f.root, CONTRACT), `read: ${range}\n`);
+    exits(w.verify(...answering()), 0);
+    w.wrote(exits(w.record(), 3, `${QUALITY} is not written`), { files: [CART, SHOP], lenses: ['quality'] });
+    exits(w.record(), 3, `${HELD} the contract lens was given`);
+    const print = exits(w.review(), 3);
+    assert.equal(given(print), 1, print.out);
+    w.wrote(print, { files: [CART, SHOP], [key]: value });
+    exits(w.record(), 2, said);
+  }
+});
+
+test('a review of the whole item gives both lenses an answer that others read before them', (t) => {
+  const w = atWork(t);
+  w.works();
+  w.lands();
+  exits(w.verify(...answering()), 0);
+  exits(w.reviewed(), 0, LANDS);
+  for (const file of [CONTRACT, QUALITY]) fs.rmSync(path.join(w.f.root, file));
+  assert.equal(given(exits(w.review(), 3, 'review owed for a')), 2);
+});
