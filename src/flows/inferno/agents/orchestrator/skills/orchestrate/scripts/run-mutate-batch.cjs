@@ -57,7 +57,7 @@ const { runHere } = require('./run-mutate-oom.cjs');
 const { reseal, sealOf, unseal } = require('./run-mutate-seal.cjs');
 const {
   askAsIs, hostVerdict,
-  closeOnce, hostSession, inSession, joinLeft, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
+  closeOnce, hostSession, inSession, joinLeft, joinTests, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
 } = require('./run-mutate-session.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
@@ -314,7 +314,7 @@ const wrapped = (hs, e) => (hs.carried && (!e.check || Boolean(e.exit))) ||
 async function runAll(session, sealed, entries, plans, groups) {
   const verdicts = new Map();
   const hs = hostSession({
-    session, sealed, hosted: groups.hosted, carried: Boolean(groups.host.run), tests: groups.tests, checks: groups.host.checks, verdicts, signalled,
+    session, sealed, hosted: groups.hosted, carried: Boolean(groups.host.run), tests: groups.tests, joins: groups.joins, checks: groups.host.checks, verdicts, signalled,
     config: groups.config, missing: new Map(), asIs: new Map(), asIsBuilds: 0,
     turn,
   });
@@ -417,7 +417,9 @@ async function batch(options) {
   const entries = readBatch(tree, file).map((e) => sendCheck(host, placed(host, e, place), place));
   const hosted = sessionOf(config);
   const plans = planAll(tree, entries, hosted);
-  const groups = { hosted, host, config, tests: sessionTests(hosted, entries.filter((e) => !e.check || e.exit), plans) };
+  const served = entries.filter((e) => !e.check || e.exit);
+  const tests = sessionTests(hosted, served, plans);
+  const groups = { hosted, host, config, tests, joins: joinTests(hosted, served, tests) };
   // What git calls changed before the first write: the batch file and the review being recorded.
   const before = snapshot(tree);
   const session = openSession(tree);

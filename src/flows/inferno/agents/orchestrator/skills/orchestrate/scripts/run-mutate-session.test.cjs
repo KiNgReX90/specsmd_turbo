@@ -420,6 +420,62 @@ test("a session goes to nobody while an entry in place goes through the wrapper,
   }
 });
 
+// A test written behind the wrapper by hand runs by itself, and so does one the host lets run in place. Beside an entry of the
+// session it ran after the close, and the record that waited behind the batch then joined the machine's line at its end.
+const byHand = (inner) => `node ./remote.cjs direct ${inner}`;
+const JOINS = "    joins: '^node \\./remote\\.cjs direct |^(?=node check\\.cjs )'\n";
+const beta = (test) => ({ criterion: "AC2", file: "src/m.txt", line: 2, find: "2", replace: "8", test });
+
+test("a test mutate.session.joins marks runs in the session another entry opens, and by itself in a batch that opens none", (t) => {
+  for (const test of [byHand(checks("beta = 2")), checks("beta = 2")]) {
+    const f = sessionTree(t);
+    const config = outsideConfig(f, `${CONFIG}${JOINS}`);
+    const both = sessionBatch(f, [beta(test), THREE[0]], { config, json: true });
+    assert.equal(both.code, 0, both.out + both.err);
+    assert.deepEqual(both.payload.entries.map((e) => [e.criterion, e.form, e.caught]), [["AC2", "session", true], ["AC1", "session", true]]);
+    assert.deepEqual([count(f, "open"), count(f, "run"), count(f, "direct"), count(f, "close")], [1, 2, 0, 1]);
+    const alone = sessionBatch(f, [beta(test)], { config, json: true });
+    assert.deepEqual(alone.payload.entries.map((e) => [e.form, e.caught]), [["classic", true]]);
+    assert.equal(count(f, "open"), 1, "the light one opens none");
+    // Three that may join make no batch of four: they wait in no line, so they are no reason to open one.
+    const few = sessionBatch(f, [THREE[0], beta(test), { ...beta(test), criterion: "AC3" }, { ...beta(test), criterion: "AC4" }],
+      { config: outsideConfig(f, `${FROM}${JOINS}`), json: true });
+    assert.deepEqual(few.payload.entries.map((e) => e.form), ["classic", "classic", "classic", "classic"]);
+    assert.equal(count(f, "open"), 1);
+    assertWhole(f);
+  }
+});
+
+test("a session goes on to the next record from a batch whose other tests joined it, one it was left too", async (t) => {
+  const named = "  wrapped: '^node \\./remote\\.cjs direct |^node check\\.cjs beta'\n";
+  for (const [joins, ran, goes] of [[JOINS, ["open", "run", "run", "run", "run"], 1], ["", ["open", "run", "run", "close", "direct", "direct"], 0]]) {
+    const f = sessionTree(t);
+    const handed = [];
+    t.mock.method(turn, "handOn", (...args) => handed.push(args) > 0);
+    const { result } = await behind(t, f, { more: [beta(byHand(checks("beta = 2")))], own: { ...THREE[0], test: checks("alpha = 1") }, body: `${through(4, named)}${joins}` });
+    assert.deepEqual(result.payload.entries.map((e) => e.caught), [true, true], result.out.join("\n"));
+    assert.deepEqual(calls(f, null, null).map((call) => call.call).filter((call) => call !== "send"), ran);
+    assert.equal(handed.length, goes);
+    t.mock.restoreAll();
+    assertWhole(f);
+  }
+});
+
+test("mutate.session.joins is a regex no empty test matches, refused by name otherwise, and a --config file inherits it", (t) => {
+  const f = sessionTree(t);
+  const own = path.join(f.tree, ".specs-inferno", "config.yaml");
+  fs.mkdirSync(path.dirname(own), { recursive: true });
+  const selected = outsideConfig(f, "worker:\n  model: x\n", "selected.yaml");
+  const reads = (joins) => {
+    writeFile(own, `${CONFIG}    joins: ${joins}\n`);
+    return readConfig(f.tree, selected);
+  };
+  assert.equal(reads("'^bare '").mutate.session.joins, "^bare ");
+  for (const [joins, what] of [["''", "a non-empty regex"], ["'('", "a regex \\(.+\\)"], ["'^(?:bare )?'", "a regex that an empty test does not match, .+"]]) {
+    assert.throws(() => reads(joins), { code: "BAD_CONFIG", message: new RegExp(`^mutate\\.session\\.joins in \\S+ must be ${what}\\.$`) }, joins);
+  }
+});
+
 for (const [why, act, rel] of [
   ["whose copy is not the tree", "", "src/other.txt"],
   ["that refuses the ledger's paths", "send@1=fail", ".specs-inferno/note.md"],

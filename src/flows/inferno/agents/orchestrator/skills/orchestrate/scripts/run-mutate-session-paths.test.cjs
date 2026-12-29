@@ -201,6 +201,8 @@ test("the mutate block config.example.yaml documents parses once it is uncomment
   const hosted = sessionOf(config);
   for (const key of ["open", "send", "run", "close"]) assert.equal(typeof hosted[key], "string", key);
   assert.equal(hosted.from, 4);
+  const byHand = "~/tools/remote-test.sh . node --test test/a.test.mjs";
+  assert.deepEqual([hosted.joins, hosted.match].map((marks) => marks.test(byHand)), [true, false], "a test behind the wrapper by hand may join it");
   const reached = hosted.match.exec("tools/remote-test.sh . node --test test/a.test.mjs");
   assert.equal(reached && reached.index, 0);
   assert.equal(hosted.match.exec("node --test test/a.test.mjs"), null);

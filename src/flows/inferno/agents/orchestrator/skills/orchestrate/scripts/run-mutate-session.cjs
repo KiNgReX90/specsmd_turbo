@@ -26,7 +26,12 @@
  * a host without a session, and Rust entries keep their one shared build. A session the record before
  * left open serves such a batch too, since it waits for nobody any more (`joinLeft`).
  *
- * An entry whose test command `match` does not reach runs in place as before. `match` reads the
+ * The optional `joins` is a regex of tests that run by themselves, as the reviewer wrote them, and that the
+ * session can run as well: one behind the wrapper by hand, or one the host lets run in place. The rest of the
+ * command is the test. One it marks opens no session and counts for no `from`. It runs in the one the batch
+ * has for its other entries, so nothing of the batch waits elsewhere while the next record waits for that session.
+ *
+ * An entry whose test command neither reaches runs in place as before. `match` reads the
  * command as `mutate.run` wrapped it (run-mutate-host.cjs), and a session of a test the key wrapped
  * runs the test as written. The session opens, on a whole tree, at the first entry it serves and
  * closes once after the last. A shared Rust build it serves sends its switched files and every path
@@ -63,17 +68,31 @@ const UNSEALED = 'the batch stopped, since a seal could not be put back';
 
 /** Refuse a `mutate.session` this runner cannot use, naming the file. */
 function validateSession(mutate, file) {
-  const { from, ...strings } = Object(mutate.session);
-  validateSessionKey(from === undefined ? mutate.session : strings, 'mutate.session', KEYS, file);
+  const { from, joins, ...strings } = Object(mutate.session);
+  validateSessionKey(from === undefined && joins === undefined ? mutate.session : strings, 'mutate.session', KEYS, file);
   if (from !== undefined && !(typeof from === 'string' && /^[1-9]\d*$/.test(from))) {
     throw new lib.RunError(`mutate.session.from in ${file} must be a whole number of 1 or more.`, 'BAD_CONFIG');
   }
+  if (joins !== undefined) validateJoins(joins, file);
 }
 
-/** The session a config names, with its regex compiled and `from` a number, 1 without the key, or null. */
+/** Refuse a `mutate.session.joins` that is no regex, or one an empty test matches: it would mark every test. */
+function validateJoins(joins, file) {
+  const bad = (what) => new lib.RunError(`mutate.session.joins in ${file} must be ${what}.`, 'BAD_CONFIG');
+  if (typeof joins !== 'string' || joins.trim() === '') throw bad('a non-empty regex');
+  let marks;
+  try {
+    marks = new RegExp(joins);
+  } catch (error) {
+    throw bad(`a regex (${error.message})`);
+  }
+  if (marks.test('')) throw bad('a regex that an empty test does not match, or every test reads as one the session may run');
+}
+
+/** The session a config names, with its regexes compiled, `joins` null without the key, and `from` a number, 1 without it, or null. */
 function sessionOf(config) {
   const session = config.mutate && config.mutate.session;
-  return session ? { ...session, match: new RegExp(session.match), from: Number(session.from || 1) } : null;
+  return session ? { ...session, match: new RegExp(session.match), joins: session.joins ? new RegExp(session.joins) : null, from: Number(session.from || 1) } : null;
 }
 
 /**
@@ -93,9 +112,15 @@ function sessionTests(hosted, entries, plans) {
   return tests;
 }
 
+/** The entries whose test, as written, `joins` marks and `match` did not reach, each as `{ e, test }`, `test` what the session runs for it. */
+function joinTests(hosted, entries, tests) {
+  if (!hosted || !hosted.joins) return [];
+  return entries.filter((e) => !tests.has(e.k)).map((e) => ({ e, test: reach(hosted.joins, e.test) })).filter(({ test }) => test !== null);
+}
+
 /**
  * The one session of a batch, not open yet. `ctx` holds the batch's journal session, the seal, the
- * session key, the tests `sessionTests` gave, the host's checks, the verdicts to fill and
+ * session key, the tests `sessionTests` gave, those `joinTests` gave, the host's checks, the verdicts to fill and
  * `signalled`, and `turn`, which hands a session on (run-record-turn.cjs). It gathers the notes to
  * print and the count of sessions opened. `lost` is the
  * verdict every entry still to run in it reads once it cannot serve one, and `missed` the one the
@@ -152,12 +177,20 @@ function openOnce(hs) {
 
 /**
  * Before anything runs: a batch of fewer entries than `from` takes over the session the record before left open, and
- * where none serves it, no entry has one, so none of them opens it. `{stopped}` when the batch must stop, `{}` otherwise.
+ * where none serves it, no entry has one, so none of them opens it. Where the batch has one, the tests that may join it do.
+ * `{stopped}` when the batch must stop, `{}` otherwise.
  */
 function joinLeft(hs, plans) {
-  if (hs.tests.size === 0 || hs.tests.size >= hs.hosted.from) return {};
-  const taken = takeLeft(hs);
-  if (hs.started) return taken;
+  if (hs.tests.size === 0) return {};
+  const enough = hs.tests.size >= hs.hosted.from;
+  const taken = enough ? {} : takeLeft(hs);
+  if (enough || hs.started) {
+    for (const { e, test } of hs.joins) {
+      hs.tests.set(e.k, test);
+      if (!e.rust) plans.set(e.k, { form: 'session' });
+    }
+    return taken;
+  }
   for (const k of hs.tests.keys()) if (plans.get(k).form === 'session') plans.set(k, { form: 'classic' });
   hs.tests = new Map();
   return taken;
@@ -329,6 +362,6 @@ function closeLeft(tree, entry, journal) {
 
 module.exports = {
   askAsIs, hostVerdict,
-  closeLeft, closeOnce, hostSession, inSession, joinLeft, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild,
+  closeLeft, closeOnce, hostSession, inSession, joinLeft, joinTests, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild,
   unsealedVerdict, validateSession,
 };
