@@ -1,19 +1,20 @@
 # INFERNO: what to build next
 
-Two rows are open, 0gi and 0gj. The rows before them, 0ge to 0gh, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 47c773a9:inferno-build-next.md`. The rows before them, 0fz to 0gd, are at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Three rows are open, 0gi, 0gj and 0gk. The rows before them, 0ge to 0gh, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 47c773a9:inferno-build-next.md`. The rows before them, 0fz to 0gd, are at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gk.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gl.
 
 ## BUILD NOW: the rows from 0gi on
 
-Read and measured at this branch's `06d960a5`. **0gi holds the merge and the install of this whole branch.**
+Read and measured at this branch's `06d960a5`. **0gi holds the merge and the install of this whole branch.** 0gk was read at `c915d56c`, comes last and holds nothing.
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
 | 0gi | An answer for a test put back (0gg) is weighed against what that test really runs, ends on a real suite, and refuses only a lost step that surely stands under the skip. What only may stand there is told to both readers by its place. Now an import is found by its bare name in any folder, a skipped test "runs" half the tree by common words, the read does not end, and nearly each test of a shared harness is refused | `inferno-an-answer-is-weighed-against-half-the-tree-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z, and a whole ship waits for it. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, measured on its commits at `06d960a5`, 2026-12-29 |
 | 0gj | The way out for paths outside an item reads the timeline once for all of them, and what takes a file is asked of git once. Now both are read again for each path and each file | `inferno-the-way-out-of-many-paths-reads-the-timeline-each-time-handoff.md` | 17 minutes a call with 38 paths. | the same item, 2026-12-29 |
+| 0gk | An item that missed three reviews is asked about with the same order as one with a repeated finding: the rule that ends the kind, the set that proves it, and for each thing left as it is the case that would break its reason. Now it is asked for a decision alone, and it gets no other ask | `inferno-the-ask-after-three-misses-owes-no-rule-handoff.md` | 3.1 hours on one item. 39 of 599 closed items got to that rung, 15 of them missed again. | item `srl-a-yarn-monorepo-leaves-its-development-packages-out`, 2026-12-29 |
 
 ## Seen while judging the tip, not built
 
