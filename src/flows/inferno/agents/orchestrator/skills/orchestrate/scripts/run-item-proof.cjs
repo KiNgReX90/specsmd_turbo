@@ -46,8 +46,10 @@
  *                    fails verify-item, and those that guard a new test or reword a switch-off of
  *                    the base, which fail nothing (run-test-changes.cjs). A line that puts a
  *                    switch-off of the base back may have `gone`, the tests that are gone beside it
- *                    and what each is held for, and `more`, how many were left out. Null when `diff`
- *                    is, and with no `guarded` in a proof of the runner that failed a guard too.
+ *                    and what each is held for, and `more`, how many were left out, with `unanswered`,
+ *                    why an answer for it was not taken. One that was answered stands in `guarded`
+ *                    with its `answer`, { test, because, read, gone } (run-test-answer.cjs). Null when
+ *                    `diff` is, and with no `guarded` in a proof of the runner that failed a guard too.
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,
  *                    whose red fails verify-item, or null when the diff changed none. Absent when
@@ -77,6 +79,7 @@ const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { baseTips, offLines } = require('./run-test-put-back.cjs');
+const { answeredLines, answersOver, refuseUnknown, unansweredLines } = require('./run-test-answer.cjs');
 const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readItemProof, sha256 } = require('./run-item-proof-head.cjs');
 const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
@@ -220,12 +223,12 @@ function diffHash(tree, from, files) {
   return withScratchIndex(tree, files, (git) => hashOf(git, from, files));
 }
 
-/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the second beside what the base `base` holds and what folds of it brought, for the ids `items`. */
-function readDiff(tree, from, files, base, items) {
+/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the second beside what the base `base` holds and what folds of it brought, for the ids `items`, with their `answers`. */
+function readDiff(tree, from, files, base, items, answers) {
   const ranges = foldRanges(tree, from, base);
   return withScratchIndex(tree, files, (git) => ({
     diff: { from, paths: files, sha256: hashOf(git, from, files) },
-    tests_changed: testsChanged(git, DIFF, from, files, ranges, baseTips(tree, base, ranges), items),
+    tests_changed: testsChanged(git, DIFF, from, files, ranges, baseTips(tree, base, ranges), items, answers),
   }));
 }
 
@@ -328,6 +331,7 @@ function verified(tree, itemId, options) {
   const files = itemFiles(tree, since, editable, claimed);
   // Asked before the checks and after them, and a check may write here: each ask reads the entries as they stand.
   const owns = (file) => claimed.has(file) || lib.ownedBy(file, editable, tree);
+  refuseUnknown(tree, options, files);
   // The prove of committed work walks its commit in a tree beside this one, taken before the first check (run-prove-beside.cjs).
   const beside = proveTree(tree, config, { selected: options.config, items: items.map((entry) => entry.id), files, owns, base, cheap: Boolean(options.no_prove) });
   if (beside) out.push(...beside.out);
@@ -367,12 +371,18 @@ function verified(tree, itemId, options) {
 
   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
-  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base, items.map((entry) => entry.id))
+  const answers = answersOver(options, items.map((entry) => readItemProof(tree, entry.intent, entry.id)));
+  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base, items.map((entry) => entry.id), answers)
     : { diff: null, tests_changed: null };
   const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
   if (switchedOff.length > 0) failed = true;
-  for (const entry of switchedOff) out.push(...offLines(entry));
-  for (const entry of guarded) out.push(guardWords(entry, ':'));
+  // How they are answered goes first: a long answer is cut at its end.
+  out.push(...answers.howTo(tree, items.map((entry) => entry.id), switchedOff));
+  for (const entry of switchedOff) out.push(...offLines(entry), ...unansweredLines(entry));
+  for (const entry of guarded) out.push(guardWords(entry, ':'), ...answeredLines(entry));
+  // An answer for nothing is a slip of its caller, who may think a line answered: the last proof stays as it was.
+  const refused = answers.refused();
+  if (refused.length > 0) return { exit: 2, payload: payloadOf({ proof: null, tests_changed: read.tests_changed, refused }), out: [...out, ...refused, 'no proof written'] };
   // On a host with real_app.prove the journeys the diff changed run here, last, and a red fails the item. A signed proof that is red already over what a builder clears walks none.
   const voided = voidedBy(attributed, outside, checks, switchedOff);
   const head = beside ? beside.head : lib.git(tree, ['rev-parse', 'HEAD']);

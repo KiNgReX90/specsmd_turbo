@@ -324,6 +324,17 @@ test('a call that names a baseline or a dispatch by hand, and one whose items al
   }
 });
 
+test('a call that answers for a test put back is one unit, so the test may be of either part', (t) => {
+  const f = host(t, { a: GREP, b: { check: CHECK, editable: ['b.test.cjs'] } });
+  const dispatch = f.start('--item', 'b');
+  f.write('b.test.cjs', "test('one', () => { one(); });\n");
+  f.accepted(dispatch, ['b.test.cjs']);
+  const shown = joint(f, 'a,b', '--put-back', 'b.test.cjs: one', '--because', 'held side by side');
+  assert.equal(shown.code, 2, shown.out);
+  assert.match(shown.out, /^--put-back "b\.test\.cjs: one" is refused: nothing is held there that an answer is for$/m);
+  assert.deepEqual(['a', 'b'].map((id) => proofText(f, id)), [null, null]);
+});
+
 test('an item goes to the machine too when a check the host adds for its paths does', (t) => {
   const added = (globs, check) => withKeys(SESSION, `  item_checks:\n    - paths: ${JSON.stringify(globs)}\n      check: ${check}\n`);
   const all = host(t, { a: GREP, b: CHECK }, added(['**'], 'echo guard ran'));

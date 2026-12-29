@@ -46,6 +46,7 @@ const { exitAfter } = require('./run-exit.cjs');
 const { slotCommand } = require('./run-slot.cjs');
 const runConfig = require('./run-config-record.cjs');
 const { causeUsage } = require('./run-gate-rerun.cjs');
+const { answerUsage } = require('./run-test-answer.cjs');
 const journal = require('./run-journal.cjs');
 
 const { RunError } = lib;
@@ -65,6 +66,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs verify-item <item-id> | --items <a,b> --no-prove [--tree <dir>] every check but real_app.prove: the proof an item's first review goes out on
   node run.cjs verify-item <item-id> | --items <a,b> --detach [--tree <dir>] start that check and its real-app prove as its own process: 2 while it already runs
   node run.cjs verify-item <item-id> | --items <a,b> --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again
+  node run.cjs verify-item <item-id> | --items <a,b> --put-back '<file>: <title>' --because "<what was compared>" [--put-back ... --because ...] [--tree <dir>] the same with an answer for a test put back under the base's skip that it holds beside tests told as gone; refused where a lost step stands under that skip
   node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
   node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the deltas these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes a first review or none
   node run.cjs scan [--tree <dir>] [--intent <id>]      the four scanner briefs before the intent review: 3 spawn the printed lines
@@ -138,6 +140,9 @@ Options
   --holder <name>   slot: the holder whose ticket is taken, renewed or released;
                     gate --detach --lanes-only: the ticket a red wait releases (default the one this tree took)
   --no-prove        verify-item: leave real_app.prove out; the proof keeps the run of the same commit and holds none else, and the item's clean record owes it
+  --put-back <test> verify-item: the test put back that a held line is about, as that line prints it; once per test, each with its own --because
+  --because <words> verify-item: what of the tests told as gone was compared with what stands now, for the readers of the item's review;
+                    the answer lasts from proof to proof while the test put back and each of those reads as it did
   --dispatch-id <id> verify-item: the accepted dispatch to check (default the item's latest)
   --peers <json>    verify-item: the dispatch ids that may explain a sibling's change (default every accepted one)
   --item <id>       integrate: the item this landing completes once the checks are green; review: the item reviewed;
@@ -246,7 +251,10 @@ const FLAGS = new Set([
   '--fold',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */
-const REPEATED = new Set(['--test']);
+const REPEATED = new Set([
+  '--test',
+  '--put-back', '--because',
+]);
 
 function parseArgs(argv) {
   const options = { cwd: process.cwd() };
@@ -278,6 +286,7 @@ function parseArgs(argv) {
 function main(argv) {
   const { command, args, options } = parseArgs(argv);
   causeUsage(command, options);
+  answerUsage(command, options);
   // The --config this call names becomes its run branch's record; a call naming none reads it.
   const named = options.config;
   runConfig.recallInto(command, args, options);

@@ -186,7 +186,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
   const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
   if (quality) {
-    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...proven.lines, ...last] });
+    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...guardLines(proof, true), ...proven.lines, ...last] });
     return { payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
   }
   return {

@@ -299,6 +299,11 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", ["a-one"]], `run.cjs verify-item a-one --no-prove --detach --tree /w${tail}, then ${path} verify-item a-one --wait --tree /w${tail}`],
       [["/w", ["a-one", "a-two"]], `run.cjs verify-item --items a-one,a-two --no-prove --detach --tree /w${tail}, then ${path} verify-item --items a-one,a-two --wait --tree /w${tail}`],
     ],
+    verifyItemAnswerCall: [
+      [["/w", ["a-one"], ["web/a.test.js: it's one"]], `run.cjs verify-item a-one --put-back 'web/a.test.js: it'\\''s one' --because "<what was compared>" --detach --tree /w${tail}, then ${path} verify-item a-one --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], ["a: 1", "a: 2"], [["--no-prove"], ["--peers", '["d 1"]']]],
+        `run.cjs verify-item --items a-one,a-two --put-back 'a: 1' --because "<what was compared>" --put-back 'a: 2' --because "<what was compared>" --no-prove --peers '["d 1"]' --detach --tree /w${tail}, then ${path} verify-item --items a-one,a-two --wait --tree /w${tail}`],
+    ],
     intentReviewCall: [[["/w"], `run.cjs review --tree /w${tail}`]],
     intentReviewFoldCall: [[["/w"], `run.cjs review --fold --tree /w${tail}`]],
     intentReviewAtCall: [[["/w", "abc1234"], `run.cjs review --base abc1234 --tree /w${tail}`]],

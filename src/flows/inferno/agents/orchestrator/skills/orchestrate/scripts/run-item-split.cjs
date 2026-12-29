@@ -19,7 +19,7 @@
  * and a red nobody read stays. A refusal of the first part ends the call before anything ran, as it did. One
  * of the second is a line behind the first part's. Under --detach either refuses the start.
  *
- * One unit as before (`partsOf`): a call that names a baseline or a dispatch by hand, one whose items all go
+ * One unit as before (`partsOf`): a call that names a baseline or a dispatch by hand or answers for a test put back, one whose items all go
  * one way, and items that only a proof of both sides can answer for (`oneUnit`).
  */
 
@@ -70,7 +70,7 @@ function oneUnit(tree, config, ledger, sides, claims) {
  * no machine first, or null where the call is one unit.
  */
 function partsOf(tree, ledger, items, options) {
-  if (items.length < 2 || options.since || options.dispatch_id) return null;
+  if (items.length < 2 || options.since || options.dispatch_id || options.put_backs) return null;
   const config = lib.readConfig(tree, options.config);
   if (!config.verification || !config.verification.run) return null;
   const claims = new Map(items.map((entry) => [entry.id, dispatchClaims(tree, entry.intent, entry.id)]));
