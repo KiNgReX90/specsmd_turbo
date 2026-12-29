@@ -267,10 +267,11 @@ test('an edit in the merge of a landing that took several tips in is the fold\'s
 });
 
 test('an edit in a fold of origin\'s base is outside at a path that base put back, though a landing the local base holds changed it', (t) => {
-  for (const day of ['01', '03']) {
+  const landing = lines('first by the base', 'last');
+  for (const [day, edit] of [['01', HAND], ['03', HAND], ['01', landing], ['03', landing]]) {
     const f = landed(t);
     origin(f);
-    side(f, 'shared', ['m.txt', lines('first by the base', 'last')]);
+    side(f, 'shared', ['m.txt', landing]);
     const cut = (name, from, file, body) => {
       const tree = path.join(path.dirname(f.root), name);
       f.git('worktree', 'add', '-q', '-b', name, tree, from);
@@ -287,7 +288,7 @@ test('an edit in a fold of origin\'s base is outside at a path that base put bac
     for (const name of ['still', 'back']) git(theirs, 'merge', '-q', '--no-ff', '--no-edit', name);
     git(theirs, 'push', '-q', 'origin', 'theirs:main');
     f.git('fetch', '-q', 'origin');
-    merged(f, 'origin/main', { 'm.txt': HAND, 'still.txt': 'by hand\n' });
+    merged(f, 'origin/main', { 'm.txt': edit, 'still.txt': 'by hand\n' });
     outside(f, ['m.txt']);
   }
 });
