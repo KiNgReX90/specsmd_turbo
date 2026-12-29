@@ -4,7 +4,8 @@
  * The answer verify-item takes for a test that an item puts back under the base's skip where the code does not prove that no test
  * was muted by that (run-test-put-back.cjs): `--put-back '<file>: <title>' --because '<what was compared>'`, one pair for each such test.
  *
- * It is taken for a line that is held by tests alone that are gone or that came back, and it frees that line. The line then stands in
+ * It is taken for a line that is held by tests alone that are gone or that came back, or for its title alone, where that is no plain text: such a
+ * test is named by its line and its title as the code writes it, and `code` is set in its answer. It frees that line. The line then stands in
  * `tests_changed.guarded` of the proof with its `answer`: the `test`, the words given, `because`, how the test reads, `read`, and `gone`, every
  * test it was told with, each with what stopped it and how that reads. It is not taken where a lost step stands under that very skip and not in
  * the base's own test (run-test-under.cjs), nor where that cannot be told.
@@ -64,12 +65,19 @@ const said = (text) => text.replace(/\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f
 /** What a test may be named by: its file and its title, or that with its line where the title stands on two. */
 const namesOf = (file, line, title) => [title, printed(title), said(title)].flatMap((each) => [`${file}: ${each}`, `${file}:${line}: ${each}`]);
 
+/** What a test may be named by whose title is no plain text, `code`: its file, its line and that on one line. */
+const codeNames = (file, line, code) => [code, printed(code)].map((each) => `${file}:${line}: ${each.replace(/\s+/g, ' ').trim()}`);
+/** The title of a test as its code writes it. */
+const codeOf = ({ read, call }) => read.raw.slice(...call.parts[0]);
+
 /** Refuses an answer that names no test of the `files` an item changed, as they stand in `tree`. */
 function refuseUnknown(tree, options, files) {
   for (const { name } of pairsOf(options)) {
     const mine = files.filter((file) => holdsTests(file) && name.startsWith(`${file}:`) && fs.existsSync(path.join(tree, file)));
-    const known = mine.some((file) => namedIn(readTests(fs.readFileSync(path.join(tree, file), 'utf8'))).all
-      .some(({ title }) => title !== null && namesOf(file, /^:(\d+): /.exec(name.slice(file.length))?.[1], title).includes(name)));
+    const known = mine.some((file) => namedIn(readTests(fs.readFileSync(path.join(tree, file), 'utf8'))).all.some((one) => {
+      const line = /^:(\d+): /.exec(name.slice(file.length))?.[1];
+      return (one.title === null ? codeNames(file, line, codeOf(one)) : namesOf(file, line, one.title)).includes(name);
+    }));
     if (!known) throw new RunError(`--put-back ${shown(name, Infinity)} names ${mine.length === 0 ? 'no test file that the item changed' : `no test of ${mine[0]}`}: give it as the line that is held prints it`, 'PUT_BACK');
   }
 }
@@ -79,6 +87,9 @@ const NOTHING = 'nothing is held there that an answer is for';
 const NOT = {
   base: 'the base has no such skip of it',
   ran: 'a test by its title ran before the item, and fewer run now',
+  many: 'more than one test is written so, in the file or in the base',
+  means: 'a name in its title means another text than in the base',
+  around: 'it skips what stands around it by a function, and what that skips cannot be told',
 };
 const FAILED = { size: 'its files are too large to judge', unread: 'its files could not be read' };
 
@@ -106,8 +117,8 @@ function answersOver(options, proofs) {
   const at = (file, line) => lines.get(`${file}\n${line}`) ?? {};
 
   /** What an answer for the line `ask` of `item` comes to: the `answer`, or why it is `unanswered`, with whether it may be `asked` again, or null where none is given. */
-  const judge = (item, { said, live, title }, pair) => {
-    const old = kept.filter(({ file, test }) => file === item.file && test === title);
+  const judge = (item, { said, live, title, coded }, pair) => {
+    const old = kept.filter(({ file, test, code = false }) => file === item.file && test === title && code === coded);
     if (!pair && old.length === 0) return null;
     const bases = item.tips.map((tip) => said.flatMap((one) => one.bases.filter(({ state }) => state === tip))).filter((some) => some.length > 0);
     const weighed = item.ran.went.weigh({ now: said.map(({ now }) => now), bases, live });
@@ -118,25 +129,28 @@ function answersOver(options, proofs) {
     }
     const [read, gone] = [sha(weighed.read), toldOf(live, weighed)];
     const by = pair ?? old.find((was) => was.read === read && gone.every((one) => was.gone.some((each) => each.read === one.read)));
-    return by ? { answer: { test: title, because: by.because, read, gone } } : { unanswered: `its answer is asked again: ${lapsed(old[0], read, gone)}`, asked: true };
+    return by ? { answer: { test: title, ...(coded && { code: true }), because: by.because, read, gone } } : { unanswered: `its answer is asked again: ${lapsed(old[0], read, gone)}`, asked: true };
   };
 
   return {
     /** Takes what is answered of the lines `asks` of one file, each with what `putBack` said of its skips and the tests `live` that hold it, and gives those lines. */
     take(item, asks) {
-      const own = asks.flatMap((ask) => ask.said.slice(0, 1).flatMap(({ own: one }) => (one && one.title !== null ? [{ ...ask, title: one.title }] : [])));
-      const named = (name) => own.filter(({ line, title }) => namesOf(item.file, line, title).includes(name));
+      const own = asks.flatMap((ask) => ask.said.slice(0, 1).flatMap(({ own: one }) => (one ? [{ ...ask, title: one.title ?? codeOf(one), written: one.title === null, path: one.path }] : [])));
+      const names = ({ line, title, written }) => (written ? codeNames : namesOf)(item.file, line, title);
+      const named = (name) => own.filter((ask) => names(ask).includes(name));
       for (const pair of pairs) {
         const mine = named(pair.name);
         if (mine.length > 1) pair.refused = `it stands on more than one line: name one as ${mine.map(({ line, title }) => shown(`${item.file}:${line}: ${title}`, Infinity)).join(' or ')}`;
         else if (mine.length === 1) pair.line = mine[0].line;
+        // One that skips its group is no test, and goes by the title of that.
+        else if (own.some(({ line, said, path: by }) => said[0].no === 'around' && namesOf(item.file, line, JSON.parse(by).at(-2) ?? '').includes(pair.name))) pair.refused = NOT.around;
       }
       return own.filter((ask) => {
-        const { line, said, live, title } = ask;
-        const [first, by] = namesOf(item.file, line, printed(title));
+        const { line, said, live, title, coded, written } = ask;
+        const [first, by] = written ? codeNames(item.file, line, title).toReversed() : namesOf(item.file, line, printed(title));
         const pair = pairs.find((one) => one.line === line && named(one.name).length === 1);
         const no = said.map((one) => one.no).find(Boolean);
-        if (no || live.length === 0) {
+        if (no || (live.length === 0 && !coded)) {
           if (pair) pair.refused = NOT[no] ?? NOTHING;
           return false;
         }
@@ -180,7 +194,7 @@ function answeredLines({ answer }) {
 /** The lines that give the readers of an item's review an answer, and each test it was told with. */
 function readerLines({ answer }) {
   if (!answer) return [];
-  return [`    not proven but answered: ${shown(answer.because, Infinity)}. Compare each test below with what stands now: what it did and nothing does any more is a finding`,
+  return [`    not proven but answered: ${shown(answer.because, Infinity)}. ${answer.gone.length === 0 ? 'No test is told as gone: its title is no plain text' : 'Compare each test below with what stands now: what it did and nothing does any more is a finding'}`,
     ...answer.gone.map((one) => `  ${goneLine(one, Infinity)}`)];
 }
 

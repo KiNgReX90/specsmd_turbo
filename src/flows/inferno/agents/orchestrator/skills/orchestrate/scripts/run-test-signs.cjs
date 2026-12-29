@@ -189,6 +189,15 @@ function toldIn(step, went, said, { near, far }, left) {
   return some.length > 0 && [toldBy(step), ...handedBy(step)].some((told) => tellsBy({ step, went, told }, said, { some, words, more, itself: true })) ? some : null;
 }
 /**
+ * The values among the signs `went` of the lost `step` that `each` may say by one of the names `open`, whose values do not show: it says what tells of
+ * the step, and fewer values. Null where it may not.
+ */
+function hiddenIn(step, went, each, open) {
+  const [gone, [mine, theirs]] = [went.filter((sign) => VALUE.test(sign)), [step, each].map((one) => [...signsOf(one)].filter((sign) => VALUE.test(sign)).length)];
+  const [{ names, by }, words] = [toldBy(step), saysOf(each)];
+  return gone.length > 0 && theirs < mine && open.length > 0 && names[by]((name) => words.has(name)) ? gone : null;
+}
+/**
  * Those of the signs `went` of `step`, one of the steps `then`, that no running test hands to a function which says them: neither what is
  * most like it among the steps `now` in its place, nor `more`, what tests do since. `surely` gives the steps that a function surely does.
  */
@@ -202,4 +211,4 @@ function unhanded(step, went, { then, now, more }, surely) {
   }));
 }
 
-module.exports = { callsIn, handsOf, labelsIn, meanOf, saysAs, saysOne, signsOf, tellsOf, toldIn, unhanded, wentOf };
+module.exports = { callsIn, handsOf, hiddenIn, labelsIn, meanOf, saysAs, saysOne, signsOf, tellsOf, toldIn, unhanded, wentOf };

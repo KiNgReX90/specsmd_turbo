@@ -14,7 +14,7 @@ const { readCode } = require('./run-test-calls.cjs');
 const { holdsTests } = require('./run-test-files.cjs');
 const { blobAt, keepBlob } = require('./run-test-moves.cjs');
 const { SKIPPED, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh } = require('./run-test-steps.cjs');
-const { saidIn, wordsIn } = require('./run-test-tokens.cjs');
+const { WORD, codeOf, isBlock, namesIn, saidIn, tokensIn, wordsIn } = require('./run-test-tokens.cjs');
 
 /** The words of what a step or a statement says. */
 const wordsOf = ({ calls, names }) => [...calls.map(({ name }) => name), ...names];
@@ -29,6 +29,10 @@ function groupBy(some, keyOf) {
   for (const each of some) held(by, keyOf(each), () => []).push(each);
   return by;
 }
+/** As many commits as a file is read in by one call. */
+const MANY = 50;
+/** What only runs with the tests, and says nothing where they are named. */
+const HOOK = /^(?:before|after)(?:Each|All)?$/;
 const wholes = new WeakMap();
 /** The steps of a test, those of its hooks first. */
 const stepsOf = (one) => held(wholes, one, () => [...one.hooks, ...one.steps]);
@@ -60,7 +64,7 @@ function saidBy(read, { tokens, names, taken, from, to }) {
 }
 
 /**
- * What the text of a file says, whether it reads as code or not: `words`, all its names, `lineOf`, and, each read when it is asked for,
+ * What the text of a file says, whether it reads as code or not: `read`, that code, `words`, all its names, `lineOf`, and, each read when it is asked for,
  * `says`, each step, `takes`, what it takes of others, and `made`, the steps of what it gives a name, by that, with those of all
  * else by ''. What is read so adds to the weight of `load`.
  */
@@ -74,6 +78,7 @@ function sayingOf(raw, load) {
     return all;
   });
   return {
+    read,
     words: wordsIn(read.text),
     lineOf: read.lineOf,
     says: () => held(found, 'says', () => parts().filter((part) => !hands(part)).flatMap((part) => saidBy(read, part))),
@@ -133,7 +138,15 @@ function statesOver({ at, git, files, every }) {
     const alone = (each) => takersOf(each).length > 0 && takersOf(each).every((by) => HELPS.test(by));
     return !HELPS.test(file) && (takersOf(file).length === 0 || takersOf(file).some((by) => !HELPS.test(by) && !alone(by)));
   };
-  const textAt = (state, file) => held(texts, `${state}:${file}`, () => blobAt(git, state || ':0', file));
+  // The commits that a file is read in at once, by an answer, which asks for most files in each.
+  const [revs, asked] = [[], new Set()];
+  const textAt = (state, file) => held(texts, `${state}:${file}`, () => {
+    if (revs.includes(state) && !asked.has(file)) {
+      asked.add(file);
+      for (let at = 0; at < revs.length; at += MANY) readAll([file], revs.slice(at, at + MANY));
+    }
+    return blobAt(git, state || ':0', file);
+  });
   /** Reads the files `some` in one call, as the tree holds them or as each of the commits `revs` does: an item may change many. One that this does not show is read by itself. */
   const readAll = (some, revs = []) => {
     let shown = '';
@@ -204,6 +217,43 @@ function statesOver({ at, git, files, every }) {
     }
     return made;
   });
+  /**
+   * What the titles of `ones`, a test of `file` and the groups around it, mean in a state, as one text: all that the file says of each name in them, and of
+   * each name in that, where the test can see it and beside what its tests and hooks do, and what another file says of one that it takes there.
+   */
+  const meant = (state, file, ones) => {
+    const said = new Map();
+    const reading = (by) => (every.includes(by) ? at(state, by) : sayingAt(state, by).read);
+    /** All that a file says, and each that it takes something of. */
+    const whole = (by) => {
+      if (said.has(by)) return;
+      said.set(by, [textAt(state, by)]);
+      for (const { taken: from } of statementsOf(reading(by))) if (from) filesBy(from.spec, by).forEach(whole);
+    };
+    /** The same of `name` in the blocks of a file that open at each of `around`, the inner one first, the last of which ends for this at `to`. */
+    const tell = (by, name, around, to) => {
+      const read = reading(by);
+      const found = held(said, `${by}\n${name}`, () => []);
+      if (found.length > 0) return found;
+      around.forEach((bracket, inner) => {
+        for (const { from, to: end, taken: other } of statementsOf(read, bracket)) {
+          const holds = [inner === 0 ? to : around[inner - 1] + 1, ...read.tests.keys()].filter((place) => from < place && place < end);
+          const tokens = tokensIn(read, from, Math.min(end, ...holds));
+          if (HOOK.test(tokens[0]) || !namesIn(codeOf(tokens)).includes(name)) continue;
+          found.push(tokens.join(' '));
+          const own = other && (new Map(other.aliases).get(name) ?? name);
+          for (const each of other ? filesBy(other.spec, by) : []) if (tell(each, own, [-1]).length === 0) whole(each);
+          for (const more of other ? [] : namesIn(codeOf(tokens))) if (!WORD.test(more) && !said.has(`${by}\n${more}`)) tell(by, more, around, to);
+        }
+      });
+      return found;
+    };
+    const read = at(state, file);
+    const around = [];
+    for (let open = read.inside[ones[0].call.start]; open >= 0; open = read.inside[open]) if (read.text[open] === '{' && isBlock(read.text, open)) around.push(open);
+    for (const { call } of ones) for (const name of namesIn(codeOf(tokensIn(read, ...call.parts[0])))) tell(file, name, [...around, -1], ones[0].call.start);
+    return JSON.stringify([...said.values()]);
+  };
   const testsAt = (state) => held(once, state, () => every.flatMap((file) => fileAt(state, file).tests));
   /** The steps of the tests of a state, or of those of its file `file` alone, by their keys, each with the test, `one`, that has it. */
   const indexAt = (state, file = '') => heldIn(indexes, state, file, () => {
@@ -222,7 +272,7 @@ function statesOver({ at, git, files, every }) {
     }
     return { names, texts: calls };
   });
-  return { load, readAll, filesBy, isProduct, textAt, sayingAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt };
+  return { load, readAll, readOver: (some) => revs.push(...some), filesBy, isProduct, meant, textAt, sayingAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt };
 }
 
 module.exports = { givesOf, groupBy, hands, held, heldIn, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };

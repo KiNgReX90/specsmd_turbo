@@ -61,7 +61,7 @@ function wentOver({ at, from, ran, git, files, items }) {
   const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once] = Array.from({ length: 20 }, () => new Map());
   const kept = new WeakMap();
   const states = statesOver({ at, git, files, every: ran.every });
-  const { load, readAll, filesBy, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
+  const { load, readAll, readOver, filesBy, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
   const { stillAt, heldAt, turnedIn, anewAt, sourceAt, fromAnew } = stillOver(states, files);
   const { commitsOf, ours, broughtBy, theirs } = commitsOver({ git, from, items });
 
@@ -163,14 +163,15 @@ function wentOver({ at, from, ran, git, files, items }) {
   }) || []).some((then) => callsStill(then, stepsOf(one), name, one.file));
   /** What `one` stands behind, as a number that tests which stand behind the same have in common: the text of it is long where much stands between the tests. */
   const kindOf = (one) => held(kinds, one, () => held(kinds, JSON.stringify([one.gates, one.hooks.map(({ key }) => key)]), () => kinds.size));
-  /** What runs beside the test `gone`: `runs`, whether a test does as surely, and `times`, how many of its file do a step so. */
-  const besideOf = (gone) => {
+  /** What runs beside the test `gone`: `runs`, whether a test does as surely, and `times`, how many of its file do a step so. For an answer, `strict`, no test does that a skip in its own body stands over. */
+  const besideOf = (gone, strict) => {
     const [sure, looped, counts, still, stood] = [new Map(), new Map(), new Map(), stillAt(from, gone.file), heldAt(from, gone.file)];
     const isBehind = (gates, hooks) => noMore(gates, gone.gates, still) && hooks.every(({ key }) => indexAt(from).has(key) || gone.hooks.some((hook) => hook.key === key));
     /** Whether `one` stands behind nothing that `gone` did not stand behind, and each hook around it did what it does before. */
-    const runs = (one) => held(sure, kindOf(one), () => isBehind(one.gates, one.hooks));
+    const [isOff, stands] = [(one) => strict && one.state >= OFF, (one) => held(sure, kindOf(one), () => isBehind(one.gates, one.hooks))];
+    const runs = (one) => !isOff(one) && stands(one);
     /** Whether that is so but for a loop over a table that is written out in its file, or such a table that nothing asks for. */
-    const loops = (one) => held(looped, kindOf(one), () => !runs(one) && besideTables(one.gates) !== null && isBehind(besideTables(one.gates), one.hooks));
+    const loops = (one) => held(looped, kindOf(one), () => !stands(one) && besideTables(one.gates) !== null && isBehind(besideTables(one.gates), one.hooks));
     /** How many tests of the file do `step` in a state, behind no more than it waited for. */
     const times = (state, was) => held(held(counts, state, () => new Map()), textOf(was), () => new Set((indexAt(state, gone.file).get(was.key) || [])
       .filter(({ one, step }) => runs(one) && noMore(step.waits, was.waits, stood, askedIn(step))).map(({ one }) => one)).size);
@@ -253,8 +254,8 @@ function wentOver({ at, from, ran, git, files, items }) {
     };
     return { says, reached, known, whereIs, other, named, inPart, left, surelyRun, sureIn, less: new Map() };
   };
-  const seen = (one) => held(classes, `${one.file}\n${kindOf(one)}`, () => {
-    const { runs, loops, times } = besideOf(one);
+  const seen = (one, strict = false) => held(classes, `${one.file}\n${kindOf(one)}\n${strict}`, () => {
+    const { runs, loops, times } = besideOf(one, strict);
     // Where the same tests run the same is said.
     const on = [from, ''].map((state) => testsAt(state).map((each) => (runs(each) ? 1 : Number(loops(each)) * 2)).join('')).join(' ');
     return { runs, times, ...held(views, `${one.file} ${on}`, () => seenFrom(one.file, runs, held(crowds, on, () => crowdOf(runs, loops)))) };
@@ -263,8 +264,14 @@ function wentOver({ at, from, ran, git, files, items }) {
   /** Whether more than one test calls `name` as often as it did: it is what the tests drive, and tells none from another. One that runs no more is told by itself. */
   const shared = (name) => held(once, `shared ${name}`, () => testsAt('').filter((one) => one.state < OFF && stillCalls(one, name)).length > 1);
 
+  /** The steps that the running tests surely do, by each name they say. */
+  const sayers = (name) => held(once, 'sayers', () => {
+    const by = new Map();
+    for (const step of testsAt('').filter((one) => one.state < OFF).flatMap(stepsOf).filter(sureOf)) for (const word of new Set(wordsOf(step))) held(by, word, () => []).push(step);
+    return by;
+  }).get(name) || [];
   /** The signs of what the running tests say with `name`, by `signsBy`. */
-  const driven = (name, signsBy) => held(held(drives, signsBy, () => new Map()), name, () => new Set(testsAt('').filter((one) => one.state < OFF).flatMap(stepsOf).filter((step) => sureOf(step) && wordsOf(step).includes(name)).flatMap((step) => [...signsBy(step)])));
+  const driven = (name, signsBy) => held(held(drives, signsBy, () => new Map()), name, () => new Set(sayers(name).flatMap((step) => [...signsBy(step)])));
   /** Those of the signs `some` of a step that no running test says with a name of it, of those that `tells` of. */
   const apart = (step, some, tells = () => true) => some.filter((sign) => !wordsOf(step).some((name) => tells(name) && driven(name, saysAs(step, sign)).has(sign)));
 
@@ -444,8 +451,13 @@ function wentOver({ at, from, ran, git, files, items }) {
       return { by: load.failed };
     }
   };
-  const weigh = weighOver(states, { near, seen, comesBack, allRan, cameBack, shared, apart, likeOf });
-  return Object.assign((gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => read(() => judged(gone))), { weigh: (ask) => read(() => weigh(ask)) });
+  const weighed = weighOver(states, { near, seen, comesBack, allRan, cameBack, shared, apart, sayers, likeOf });
+  const weigh = (ask) => {
+    // Each test that ran at a commit is held against the skip, with all that it runs there.
+    held(once, 'over', () => readOver([...new Set(ran.every.flatMap((file) => commitsOf(file).map(({ sha }) => sha)))]));
+    return weighed(ask);
+  };
+  return Object.assign((gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => read(() => judged(gone))), { weigh: (ask) => read(() => weigh(ask)), meant: states.meant });
 }
 
 module.exports = { wentOver };

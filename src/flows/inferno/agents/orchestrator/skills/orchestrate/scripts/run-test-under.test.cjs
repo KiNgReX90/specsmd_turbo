@@ -185,6 +185,135 @@ test('an answer opens no mute: a step of a harness that says no text, on another
   assert.match(answered(less).off[0]?.unanswered ?? '', /^"wait \( page \)" of "page 1" stands under that very skip/);
 });
 
+// An ordinary check and a click by role: the words of a check and a role are no sign of the step, nor is a text that a running test hands to the same call.
+const CHECKS = {
+  'a check of what shows': (text) => `await expect(page.getByText('${text}')).toBeVisible();`,
+  'an assertion': (text) => `assert.ok(sees(page, '${text}'));`,
+  'a click by role': (text) => `await page.getByRole('button', { name: '${text}' }).click();`,
+};
+const checked = (say, lost, ...rows) => {
+  const by = (title, ...texts) => over(`test('${title}', async ({ page })`, "await page.goto('/');", ...texts.map(say));
+  const keep = [...by('one', 'Alpha', 'Bravo'), ...by('two', 'Charlie', 'Save', 'Move the card')];
+  return { main: [...keep, ...back(say('Echo'))], start: [...keep, ...by('three', 'Golf', lost, 'India')], now: [...keep, ...by('three now', 'Golf'), ...over("test.skip('the Dutch list', async ({ page })", ...rows)] };
+};
+for (const [what, say] of Object.entries(CHECKS)) {
+  test(`an answer frees a line where the test put back holds another of what was lost, ${what}`, () => {
+    const { off, guarded } = answered(checked(say, 'Hotel', say('Kilo'), say('Lima 12')));
+    assert.deepEqual([off, guarded.length], [[], 1]);
+    assert.deepEqual(answered(checked(say, 'Send the card', say('Pay the card'))).off, [], 'a word that a running test says there as well');
+    assert.deepEqual(answered(checked(say, 'Move the card in time', say('Move the card'))).off, [], 'a text that a running test hands to it as well');
+  });
+  for (const [how, lost, ...rows] of [
+    ['in its very words', 'Hotel', say('Hotel')], ['with more of its text', 'Hotel', say('Hotel 12')], ['with a part of its text', 'Hotel 12', say('the hotel')],
+    ['with a word that no running test says there', 'Hotel ready', say('Desk ready')], ['with a short text', 'Go', say('Go on')], ['with a text that is worked out', 'Hotel', say('${desk}').replace(/'(\$.*?)'/, '`$1`')],
+    ['with a text in parts of a word', 'Hotel', say('X').replace("'X'", "'Ho' + 'tel'")],
+    ['with a text that is made of another', 'Hotel', say('X').replace("'X'", "'letoh'.split('').reverse().join('')")], ['with a text that is made of a list', 'Hotel', say('X').replace("'X'", "['Ho', 'tel'].join('')")],
+    ['with more of its text, each word of which a running test says', 'Save the card', say('Save the card in time')], ['with a part of its text, each word of which a running test says', 'Save the card in time', say('Save the card')],
+    ['with a text in a template', 'Hotel 12', say('Hotel ${desk}').replace(/'(Hotel \$.*?)'/, '`$1`')], ['with a name for its text', 'Hotel', say('X').replace("'X'", 'desk')],
+  ]) test(`an answer opens no mute: ${what} that was lost ${how}`, () => {
+    const { off, guarded } = answered(checked(say, lost, ...rows));
+    assert.deepEqual([off.length, guarded], [1, []]);
+    assert.match(off[0].unanswered, /^".*" of "three" stands under that very skip at web\/cart\.test\.js:\d+, /);
+  });
+}
+
+test('an answer frees a line where the test put back looks for another text on a page by another name', () => {
+  const say = CHECKS['a check of what shows'];
+  assert.deepEqual(answered(checked(say, 'Hotel', say('Kilo').replace('page', 'desk'))).off, []);
+  assert.deepEqual(answered(checked(say, 'Move the card in time', say('Move the card').replace('page', 'desk'))).off, [], 'a text that a running test hands to it as well');
+  assert.match(answered(checked(say, 'Hotel', say('Hotel').replace('page', 'desk'))).off[0]?.unanswered ?? '', /stands under that very skip/);
+});
+
+test('an answer frees a line where the test put back clicks the first of what has another name', () => {
+  assert.deepEqual(answered(checked(CHECKS['a click by role'], 'Hotel', "await page.getByRole('button', { name: 'Kilo' }).first().click();")).off, []);
+});
+
+test('an answer frees a line where the test put back counts something else, and as many of it', () => {
+  const by = (what, many) => `await expect(page.getByTestId('${what}')).toHaveCount(${many});`;
+  const item = (...rows) => ((one) => Object.fromEntries(Object.entries(one).map(([state, some]) => [state, some.map((row) => (row.trim() === 'await page.goto(\'/\');' ? `${row} ${by('desks', 3)}` : row))])))(checked((text) => text, by('cards', 1), ...rows));
+  assert.deepEqual(answered(item(by('tills', 1))).off, []);
+  assert.match(answered(item(by('cards', 2))).off[0]?.unanswered ?? '', /stands under that very skip/);
+});
+
+test('an answer opens no mute: a step each text of which another running test hands to the same call', () => {
+  const by = (role, name) => `await page.getByRole('${role}', { name: '${name}' }).click();`;
+  const item = checked((text) => text, by('button', 'Send'), by('button', 'Send').replace('page', 'desk'));
+  for (const some of ['main', 'start', 'now']) item[some] = [...over("test('four', async ({ page })", by('button', 'Read'), by('link', 'Send')), ...over("test('five', async ({ page })", by('button', 'Read')), ...item[some]];
+  assert.match(answered(item).off[0]?.unanswered ?? '', /stands under that very skip/);
+  item.now = item.now.map((row) => row.replace("desk.getByRole('button', { name: 'Send' })", "desk.getByRole('button', { name: 'Kilo' })"));
+  assert.deepEqual(answered(item).off, []);
+});
+
+// A check whose value is given by a name: the name is followed, and where its value cannot be told the answer is refused.
+const SIZE = 'assert.equal(cart.size, 10);';
+const LOOP = (list) => [`for (const what of ${list}) {`, '  assert.equal(cart.size, what);', '}'];
+/** The running tests look at the size of a cart as well, for another value. */
+const sized = (rows, { head = [], ...more } = {}) => leaves(back(...rows), { last: SIZE, start: over("test('lends', ()", 'assert.equal(cart.size, 3);'), head: [...head, ...over("test('lends', ()", 'assert.equal(cart.size, 3);')], ...more });
+for (const [what, item] of Object.entries({
+  'in a loop over a list with a name': sized(LOOP('ALL'), { head: ["const ALL = ['Desk', 10];"] }),
+  'in a loop over a list with a name in the test': sized(["const ALL = ['Desk', 10];", ...LOOP('ALL')]),
+  'in a loop over a list that is made of another': sized(LOOP('ALL'), { head: ['const TEN = 10;', "const ALL = ['Desk', TEN];"] }),
+  'in a loop over a list with a name of another file': sized(LOOP('ALL'), { head: ["const { ALL } = require('./helpers');"], [HELP]: ["export const ALL = ['Desk', 10];"] }),
+  'in a function that a list with a name is given': sized(['ALL.forEach((what) => assert.equal(cart.size, what));'], { head: ['const ALL = [10, 20];'] }),
+  'by a value taken out of a list': sized(["const [size] = [10, 'Desk'];", 'assert.equal(cart.size, size);']),
+  'by a text taken out of a list': sized(["const [text] = ['10'];", 'assert.equal(cart.size, Number(text));']),
+  'by a value taken out of a list with a name': sized(['const [size] = ALL;', 'assert.equal(cart.size, size);'], { head: ['const ALL = [10];'] }),
+  'in a loop over texts that are read as numbers': sized(["for (const text of ['10']) {", '  assert.equal(cart.size, Number(text));', '}']),
+  'by a value taken out of an object': sized(['const { size } = { size: 10 };', 'assert.equal(cart.size, size);']),
+  'in a loop over what cannot be told': sized(LOOP('till(shop)')),
+  'by a value that cannot be told, taken out of a list': sized(['const [size] = till(shop);', 'assert.equal(cart.size, size);']),
+  'by a name of nothing that shows': sized(['assert.equal(cart.size, SIZE);'], { head: ["const { SIZE } = require('./helpers');"] }),
+})) test(`an answer opens no mute: a lost check ${what}`, () => {
+  const { off, guarded } = answered(item);
+  assert.deepEqual([off.map(({ file }) => file), guarded], [[JS], []]);
+  assert.match(off[0].unanswered, /^"assert \. equal \( cart \. size , 10 \)" of "sells" stands under that very skip at web\/[\w.]+:\d+, /);
+});
+for (const [what, item] of Object.entries({
+  'a list with a name that holds other values': sized(LOOP('ALL'), { head: ["const ALL = ['Desk', 20];"] }),
+  'a list with a name in the test that holds other values': sized(["const ALL = ['Desk', 20];", ...LOOP('ALL')]),
+  'another value taken out of a list': sized(['const [size] = [20];', 'assert.equal(cart.size, size);']),
+  'another value, and something else that cannot be told': sized(['const [desk] = till(shop);', 'assert.equal(cart.size, 20, desk);']),
+  'something else that cannot be told': sized(['const [desk] = till(shop);', 'assert.equal(cart.total, desk);']),
+})) test(`an answer frees a line where the test put back checks ${what}`, () => {
+  assert.deepEqual(answered(item).off, []);
+});
+test('an answer frees a line where a name that a running test gives as well stands beside what is checked there', () => {
+  const now = (...rows) => sized(rows, { start: over("test('lends', ({ page })", 'assert.equal(cart.size, 3);', 'assert.equal(cart.size, page);'), head: over("test('lends', ({ page })", 'assert.equal(cart.size, 3);', 'assert.equal(cart.size, page);') });
+  assert.deepEqual(answered(now('assert.equal(cart.size, page);')).off, []);
+  assert.match(answered(now('assert.equal(cart.size, desk);')).off[0]?.unanswered ?? '', /stands under that very skip/);
+});
+test('an answer opens no mute: a step of a harness in a loop over a list with a name, and none that holds other texts', () => {
+  const by = (list) => driven(['for (const what of WORDS) {', '  wait(page, what);', '}'], { head: [`const WORDS = [${list}];`] });
+  assert.match(answered(by("'Answer sent', 'Shop 3-4'")).off[0]?.unanswered ?? '', /^"wait \( page , 'Shop 3-4' \)" of "page 3" stands under that very skip/);
+  assert.deepEqual(answered(by("'Answer sent', 'Read'")).off, []);
+});
+for (const [what, list, head, more] of [
+  ['of another file', 'WORDS', "const { WORDS } = require('./helpers');", { [HELP]: ["export const WORDS = ['Answer sent', 'Read'];"] }], ['of an object', 'Object.values(WORDS)', "const WORDS = { one: 'Answer sent', two: 'Read' };"],
+]) test(`an answer frees a line where the test put back drives the same harness in a loop over the values ${what}, which show`, () => {
+  const item = (from) => driven([`for (const what of ${list}) {`, '  wait(page, what);', '}'], { head: [from(head)], ...(more && { [HELP]: more[HELP].map(from) }) });
+  assert.deepEqual(answered(item((text) => text)).off, []);
+  assert.match(answered(item((text) => text.replace('Read', 'Shop 3-4'))).off[0]?.unanswered ?? '', /^"wait \( page , 'Shop 3-4' \)" of "page 3" stands under that very skip/);
+});
+test('an answer opens no mute: a step of a harness in a loop over what is worked out', () => {
+  const by = (what) => driven([`for (const what of [${what}]) {`, '  wait(page, what);', '}']);
+  assert.match(answered(by("'gone'.split('').reverse().join('')")).off[0]?.unanswered ?? '', /^"wait \( page , 'Shop 3-4' \)" of "page 3" stands under that very skip/);
+  assert.deepEqual(answered(by("'gone'")).off, []);
+});
+
+test('an answer opens no mute below a skip in the body of a test over a table of its file', () => {
+  const each = (...rows) => ["for (const row of ['one']) {", "  test('the Dutch list', () => {", "    test.skip(true, 'why');", ...rows.map((row) => `    ${row}`), '  });', '}'];
+  assert.match(answered(leaves(each('read();', 'waits(1);'), { main: each('read();') })).off[0]?.unanswered ?? '', /^"waits \( 1 \)" of "sells" stands under that very skip/);
+});
+
+// Playwright's `test.skip(true, '<reason>')` in a body is read as a test of its own, and what stands below it as what runs.
+for (const how of ["test.skip(true, 'why');", "test.fixme(true, 'why');", "it.skip(true, 'why');", 'test.skip();', 'test.skip(true);']) test(`an answer opens no mute below ${how} in the body of the test put back`, () => {
+  const put = (...rows) => over("test('the Dutch list', ()", how, ...rows);
+  const { off, guarded } = answered(leaves(put('read();', 'waits(1);'), { main: put('read();') }));
+  assert.deepEqual([off.length, guarded], [1, []]);
+  assert.match(off[0].unanswered, /^"waits \( 1 \)" of "sells" stands under that very skip at web\/cart\.test\.js:9, /);
+  assert.deepEqual(answered(leaves(put('read();', 'reads(two);'), { main: put('read();') })).off, [], 'another step there');
+});
+
 for (const [what, third] of [['is gone', ''], ['stands behind a condition', "if (till) wait(page, 'Shop 3-4');"], ['says another text', "if (till) wait(page, 'Till 3');"]])
   test(`an answer frees a line where the test put back drives the same harness, and a step of that ${what}`, () => {
     const { off, guarded } = answered(driven(["wait(page, 'Answer sent');"], { third }));
