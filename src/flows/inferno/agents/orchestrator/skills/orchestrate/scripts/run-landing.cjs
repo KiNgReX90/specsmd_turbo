@@ -92,25 +92,8 @@ function mergedTree(tree, ours, theirs, base = null) {
   return ((result.status === 0 || result.status === 1) && result.stdout.split('\n')[0]) || null;
 }
 
-/**
- * What of the landing `tip` stood in `others` before its merge: the last commit it shares with them. A
- * landing cut from the run that took the base in as the run did shares two, and one of them alone would
- * read the run's work or the base's as the landing's, so it is then the tree their merge writes. Null when
- * git cannot tell, and the merge stays the run's own.
- */
-function heldBefore(tree, tip, others) {
-  const shared = lib.gitLines(tree, ['merge-base', '--all', tip, ...others], { tolerate: true });
-  if (shared.length < 2) return shared[0] || null;
-  return shared.length === 2 ? mergedTree(tree, ...shared) : null;
-}
-
-/**
- * What of `tip`, a commit of the base, stood in `others`: the last commit it shares with them, or where an earlier merge
- * brought several, the tree those make, merged one after the other. One of them alone would name what the others had
- * brought. Null when git cannot tell.
- */
-function heldOfBase(tree, tip, others) {
-  const [first, ...rest] = lib.gitLines(tree, ['merge-base', '--all', tip, ...others], { tolerate: true });
+/** The commit of `commits` where it is one, and of several the tree they make, merged one after the other. Null for none, and when git cannot tell. */
+function treeOf(tree, [first, ...rest]) {
   let held = first || null;
   let ours = first;
   for (const [at, next] of rest.entries()) {
@@ -121,7 +104,27 @@ function heldOfBase(tree, tip, others) {
   return held;
 }
 
+/**
+ * What of the landing `tip` stood in `others` before its merge: the last commit it shares with them. A
+ * landing cut from the run that took the base in as the run did shares two, and one of them alone would
+ * read the run's work or the base's as the landing's, so it is then the tree their merge writes. It shares more
+ * where it took in several commits of the base, those a ref of `refs` holds, and all but one have to be such.
+ * Null when git cannot tell, and the merge stays the run's own.
+ */
+function heldBefore(tree, tip, others, refs = []) {
+  const shared = lib.gitLines(tree, ['merge-base', '--all', tip, ...others], { tolerate: true });
+  const ofBase = (commit) => refs.some((ref) => lib.git(tree, ['merge-base', '--is-ancestor', commit, ref], { tolerate: true }) !== null);
+  return shared.length < 3 || shared.filter((commit) => !ofBase(commit)).length < 2 ? treeOf(tree, shared) : null;
+}
+
+/**
+ * What of `tip`, a commit of the base, stood in `others`: the last commit it shares with them, or where an earlier merge
+ * brought several, the tree those make, merged one after the other. One of them alone would name what the others had
+ * brought. Null when git cannot tell.
+ */
+const heldOfBase = (tree, tip, others) => treeOf(tree, lib.gitLines(tree, ['merge-base', '--all', tip, ...others], { tolerate: true }));
+
 /** `ours` with what a fold changed from `held` to `tip` in it, as a tree, or null with a git too old to answer. */
 const withRange = (tree, ours, { held, tip }) => (ours === held ? tip : mergedTree(tree, ours, tip, held));
 
-module.exports = { ITEM_BRANCH, heldBefore, heldOfBase, landedCommits, landingsSince, onLanding, ownMerges, withRange };
+module.exports = { ITEM_BRANCH, asCommit, heldBefore, heldOfBase, landedCommits, landingsSince, onLanding, ownMerges, withRange };

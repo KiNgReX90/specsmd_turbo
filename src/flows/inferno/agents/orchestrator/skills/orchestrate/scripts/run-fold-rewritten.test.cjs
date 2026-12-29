@@ -103,6 +103,17 @@ test('the folds cost one scan of HEAD\'s merges, a same-patch test only for a ba
   assert.equal(new Set(read.calls.map((args) => JSON.stringify(args))).size, read.calls.length, 'no git call twice');
 });
 
+test('a tip that both refs of the base name is asked for once', (t) => {
+  const f = fixture(t, { a: ['a.cjs'] });
+  const head = f.git('rev-parse', 'HEAD');
+  f.moveBase('one.cjs', 'the base moved\n');
+  fold(f);
+  f.git('update-ref', 'refs/remotes/origin/main', 'main');
+  const read = gitCalls(t, () => foldRanges(f.root, head, 'main'));
+  assert.deepEqual(read.result, [{ held: head, tip: f.git('rev-parse', 'main') }]);
+  assert.deepEqual(kinds(read.calls), { 'merge-base': 3, 'rev-list': 1 });
+});
+
 test('the folds into a commit are the ones that commit holds, and a baseline that shares no history with the base, or that git no longer holds, reads none', (t) => {
   const f = fixture(t, { a: ['a.cjs'] });
   const head = f.git('rev-parse', 'HEAD');
