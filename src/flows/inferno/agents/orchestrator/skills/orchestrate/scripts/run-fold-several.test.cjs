@@ -19,12 +19,13 @@ const { writeFile } = require('./test-write.cjs');
 
 const lines = (first, last) => `${first}\n${'a line both sides hold\n'.repeat(9)}${last}\n`;
 
-/** Item a landed. Both sides hold m.txt and n.txt, which no item owns, and a config with `key`. */
-function landed(t, key = '') {
+/** Item a landed. Both sides hold m.txt and n.txt, which no item owns, and a config with `key`. `before` runs ahead of its dispatch. */
+function landed(t, key = '', before = () => {}) {
   const f = fixture(t, { a: ['a.cjs'] });
   for (const file of ['m.txt', 'n.txt']) f.moveBase(file, lines('first', 'last'));
   if (key) f.moveBase('.specs-inferno/config.yaml', `delivery:\n  base_branch: main\n${key}`);
   fold(f);
+  before(f);
   const one = f.start('--item', 'a');
   f.write('a.cjs', 'module.exports = 2;\n');
   f.accepted(one, ['a.cjs']);
@@ -229,6 +230,34 @@ test('with an older git an edit on that branch is outside, in a file two tips ch
   oldGit(t);
   outside(f, ['n.txt', 'other.cjs', 'two.txt']);
   outside(g, ['one.txt', 'two.txt']);
+});
+
+test('with an older git an edit on that branch is outside in a file the run changed too, where a tip is read from two starts', (t) => {
+  // Git names the later start first.
+  for (const [edit, date] of [[false, '2001-01-01T00:00:00Z'], [true, '2001-01-01T00:00:00Z'], [true, '2099-01-01T00:00:00Z']]) {
+    const f = landed(t, '', (run) => {
+      dated(date, () => side(run, 'one', ['one.txt', 'one landed\n']));
+      merged(run, 'one');
+      for (const file of ['m.txt', 'n.txt']) run.moveBase(file, lines('first by the base', 'last'));
+      merged(run, 'main');
+      for (const file of ['m.txt', 'n.txt']) run.write(file, lines('first by the run', 'last'));
+      run.git('commit', '-qam', 'the run changes what the base did');
+    });
+    side(f, 'two', ['two.txt', 'two landed\n']);
+    taken(f, 'one');
+    f.moveBase('m.txt', lines('first by the base', 'last by the base'));
+    f.git('checkout', '-qb', 'ahead');
+    merged(f, 'two');
+    merged(f, 'main', edit && { 'm.txt': lines('first by the run', 'last by hand'), 'n.txt': lines('first by hand', 'last') });
+    f.git('checkout', '-q', 'intent');
+    merged(f, 'ahead');
+    taken(f, 'two');
+    const rest = process.env.PATH;
+    oldGit(t);
+    outside(f, edit ? ['m.txt', 'n.txt'] : []);
+    process.env.PATH = rest;
+    outside(f, edit ? ['m.txt', 'n.txt'] : []);
+  }
 });
 
 test('an edit is outside where the run merged a branch that took several tips in: cut from the base, and at once with a tip of its own', (t) => {

@@ -43,15 +43,27 @@ function bothChanged(tree, file, [mode, id], { was, is }) {
   return [mode === was[0] ? is[0] : mode, spawnSync('git', ['hash-object', '-w', '--stdin'], { cwd: tree, encoding: 'utf8', input }).stdout.trim()];
 }
 
-/** `gitsOwn` path by path, for a git that cannot merge two commits on its own. It follows no file either side moved. */
+/** The entry git's merge writes for `file` where the step stands at `ours` and one tip brought `change`, or null where it leaves that to a person. */
+function brings(tree, file, ours, change) {
+  if (String(ours) === String(change.is)) return ours;
+  return String(ours) === String(change.was) ? change.is : bothChanged(tree, file, ours, change);
+}
+
+/**
+ * `gitsOwn` path by path, for a git that cannot merge two commits on its own. It follows no file either side moved. A tip
+ * `heldOfBase` reads from several starts brought what it changed from every one of them: the step's first parent holds them
+ * all, so an older start alone names what an earlier fold brought. Where one of them leaves no conflict there is none.
+ */
 function byPath(tree, { changes, ranges }) {
-  const brought = ranges.map(({ held, tip }) => fold().changesOf(tree, held, tip));
+  const brought = new Map();
+  for (const { held, tip } of ranges) brought.set(tip, [...(brought.get(tip) || []), fold().changesOf(tree, held, tip)]);
   return (file) => {
     const { was, is } = changes.get(file);
     let ours = was;
-    for (const change of brought.map((range) => range.get(file)).filter(Boolean)) {
-      if (String(ours) === String(change.is)) continue;
-      ours = String(ours) === String(change.was) ? change.is : bothChanged(tree, file, ours, change);
+    for (const starts of brought.values()) {
+      const changed = starts.map((range) => range.get(file));
+      if (!changed.every(Boolean)) continue;
+      ours = changed.map((change) => brings(tree, file, ours, change)).find(Boolean) || null;
       if (ours === null) return true;
     }
     return String(ours) === String(is);
