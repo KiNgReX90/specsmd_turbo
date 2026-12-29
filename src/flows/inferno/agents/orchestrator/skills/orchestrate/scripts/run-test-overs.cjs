@@ -3,15 +3,16 @@
 /**
  * Whether what a function does now steps over what it did (run-test-still.cjs): it sets anew or takes away what it had by a name. That
  * is `session.send = noop`, `Object.assign(session, stub)`, `delete session.send` and `session = stub`, the same in a loop over the
- * fields, a mock of a field, and an object with two fields by one name. A plain value is no such thing, nor is a field it did not have,
- * one that held nothing yet, or a name that is given what it had where nothing was lost by it. What stands in a function that is made
- * there is not read: nobody may call that.
+ * fields, a mock of a field, and an object with two fields by one name. A plain value is no such thing, nor is a mock of the clock, a
+ * field it did not have, one that held nothing yet, or a name that is given what it had where nothing was lost by it. What stands in a
+ * function that is made there is not read: nobody may call that.
  *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
 const { fieldOf, partsIn } = require('./run-test-often.cjs');
 const { held } = require('./run-test-states.cjs');
+const { UNSURE } = require('./run-test-steps.cjs');
 const { NAME, WORD, pairsOf } = require('./run-test-tokens.cjs');
 
 const BLOCK = /^(?:for|while|if|else|try|do)(?: |$)/;
@@ -25,6 +26,8 @@ const OVER = /(?:Object \. (?:keys|entries|getOwnPropertyNames) \( | in )([\w$]+
 const MOCKS = /^(?:(?:(?:const|let|var) )?[\w$]+ = )?(?:[\w$]+ \. )*(?:spyOn \( ([\w$]+) , '([\w$]+)' \) \. mock(?:Impl|Return|Resol|Rej)|method \( ([\w$]+) , '([\w$]+)' ,|stub \( ([\w$]+) , '([\w$]+)' [,)])/;
 /** What tells whether a test holds: another in its place is no check. */
 const CHECKS = /^(?:assert|expect)$/;
+/** Whether a name is one of the platform, `Date` and `console`, here or in a browser. */
+const PLATFORM = (name) => name in globalThis || /^(?:window|document)$/.test(name);
 const PLAIN = /^(?:true|false|\d[\w.]*|'.*'|`.*`)$/;
 const [MAKES, NOTHING] = [/^(?:const|let|var)$/, /^(?:null|undefined)$/];
 /** Any field. */
@@ -69,7 +72,8 @@ function oversOf(step) {
   }
   const told = (name, fields) => fields.map((field) => ({ name, field }));
   const [on, mocked] = (MOCKS.exec(text) || []).slice(1).filter(Boolean);
-  if (mocked) return told(on, [mocked]);
+  // The clock or the console is nothing a harness made.
+  if (mocked) return PLATFORM(on) ? [] : [{ name: on, field: mocked, lacks: true }];
   /** The fields that stand in brackets there: one by its text, and by a name all that a loop runs over, or those it lists. */
   const named = (name, field) => {
     if (field.length === 1 && /^['\d]/.test(field[0])) return [field[0].replace(/'/g, '')];
@@ -89,8 +93,12 @@ function oversOf(step) {
     if (tokens[ends] !== '=' || (value.length === 1 && PLAIN.test(value[0]))) return [];
     // `script = [...script, one]` holds what it did, and `session = { ...session, send: noop }` all but what stands behind that.
     if (field === null && value.includes(name)) {
+      if (value[0] !== '{') return [];
       const { parts } = partsIn(value);
-      return value[0] === '{' ? told(name, parts.slice(parts.findLastIndex((part) => part.join(' ') === `. . . ${name}`) + 1).map(fieldOf)) : [];
+      const at = parts.findLastIndex((part) => part.join(' ') === `. . . ${name}`);
+      // What stands before that, `{ deep: true, ...options }`, holds only where it has none.
+      const before = told(name, parts.slice(0, Math.max(0, at)).map(fieldOf)).filter((each) => each.field !== ANY);
+      return [...before.map((each) => ({ ...each, lacks: true })), ...told(name, parts.slice(at + 1).map(fieldOf))];
     }
     const without = `if ( ! ${name} )`;
     if (field === null && (all.slice(0, from).join(' ') === without || waits.includes(`${without} {`))) return [{ name, field, lacks: true }];
@@ -170,11 +178,29 @@ const lacksIn = (step, name, field) => partsIn(valueOf(step, name) ?? []).parts.
 /** Whether the steps `now` give a `field` of `name` something that held nothing until there, as in the steps `then`. */
 function fillsEmpty(then, now, name, field) {
   const to = now.findLastIndex((step) => oversIn(step).some((over) => over.name === name && over.field === field));
-  return then.some((step) => lacksIn(step, name, field)) && now.slice(0, to).every((step) => lacksIn(step, name, field) || reads(step, name, field));
+  // Only the row that names it, `session.timer = starts()`: `Object.assign(session, more)` says less of what it holds.
+  return allOf(now[to]).slice(0, 3).join(' ') === `${name} . ${field}` && then.some((step) => lacksIn(step, name, field)) && now.slice(0, to).every((step) => lacksIn(step, name, field) || reads(step, name, field));
+}
+
+/**
+ * Whether the steps `now` only hand a `field` of `name` on, `counts(options.deep)`, but for those that give it something. One that asks
+ * for it, or that gives it to another name, may go another way.
+ */
+const onlyHands = (now, name, field) => now.every((step) => {
+  const all = allOf(step);
+  if (sets(step, name) || oversIn(step).some((over) => over.name === name && over.field === field)) return true;
+  if (step.waits.some((wait) => wait.split(' ').includes(field))) return false;
+  return !all.includes(field) || (!all.some((token) => UNSURE.has(token) || token === '=') && all.every((token, at) => token !== field || (all[at - 1] === '.' && all[at - 2] === name)));
+});
+/** Whether the steps `now` give a `field` of `name` more than `then` only where it has none, `options = { deep: true, ...options }`, or mock again what was mocked, and only hand it on. */
+function givesLacking(then, now, name, field) {
+  const [was, is] = [then, now].map((steps) => tallyOf(steps).get(`${name} ${field}`) ?? { times: 0, lacking: 0 });
+  const mocks = now.some((step) => step.said.includes(`'${field}'`) && MOCKS.test(allOf(step).join(' ')));
+  return is.times - is.lacking <= was.times - was.lacking && (was.lacking > 0 || !mocks) && onlyHands(now, name, field);
 }
 
 /** Whether the steps `now` do no harm where they give `name`, or its `field`, something once more than `then`, as the functions above say. */
-const isSound = (then, now, { name, field }, startOf) => (field === null ? givesSame(then, now, name) || givesNone(then, now, name) || startsAnew(then, now, name, startOf(name)) : fillsEmpty(then, now, name, field));
+const isSound = (then, now, { name, field }, startOf) => (field === null ? givesSame(then, now, name) || givesNone(then, now, name) || startsAnew(then, now, name, startOf(name)) : fillsEmpty(then, now, name, field) || givesLacking(then, now, name, field));
 /**
  * Whether the steps `now` of a function step over what one of `had`, the words of the steps `then`, names, more often than those did,
  * or over what checks. `startOf` tells the steps that give a name something where only its file and this function say it.

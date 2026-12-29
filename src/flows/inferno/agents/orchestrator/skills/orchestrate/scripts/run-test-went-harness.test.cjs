@@ -143,6 +143,11 @@ const since = (start, made, rows = [], ...tests) => ((item) => ({ ...file(rows, 
 const apart = (...all) => far(since(...all));
 const SERVER = { first: ['  const server = starts(1);', '  counts(server);'] };
 const served = (...rows) => apart(SERVER, { first: [...rows, '  counts(server);'] });
+/** One that says the time, with what fixes that, and what mocks a field of what it is given and of what it makes. */
+const [CLOCK, FIXED] = [{ first: ['  const at = Date.now();', '  counts(at);'] }, "  vi.spyOn(Date, 'now').mockReturnValue(5);"];
+const [LOADS, MOCKED] = ["  vi.spyOn(options, 'load').mockReturnValue(1);", "  vi.spyOn(session, 'send').mockReturnValue(1);"];
+/** One that is given options and does those `rows` with them, and what it gives them where they have none. */
+const lacking = (rows, given) => [{ head: 'function openDesk(options = {}) {', more: [rows].flat() }, { first: [`  options = { ${given}, ...options };`] }];
 /** One that keeps its log in the file, and one that opens with no timer. */
 const [KEPT, TIMED] = [{ log: [] }, { session: ['  const session = {', '    log, timer: null,', '    send: (one) => { log.push(one); },', '  };'] }];
 
@@ -187,6 +192,11 @@ for (const [what, item] of [
   ['stands in another file and fills two that held nothing', apart({ session: TIMED.session.map((row) => row.replace('timer: null', 'timer: null, done: undefined')) }, { more: ['  session.timer = setTimeout(settle, 5);', '  session.done = () => settle(log);'] })],
   ['is looked at by a spy', renamed({ more: ["  vi.spyOn(session, 'send');", "  mock.method(session, 'send');"] })],
   ['stands in another file and is looked at by a spy', far(renamed({ more: ["  vi.spyOn(session, 'send');", "  mock.method(session, 'send');"] }))],
+  ['fixes the clock', since(CLOCK, { first: [FIXED, ...CLOCK.first] })],
+  ['stands in another file and fixes the clock', apart(CLOCK, { first: [FIXED, ...CLOCK.first] })],
+  ['stands in another file and fixes the clock by a mock of node', apart(CLOCK, { first: ["  mock.method(Date, 'now', () => 5);", ...CLOCK.first] })],
+  ['silences the console', since({ first: ["  console.warn('opens');"] }, { first: ["  vi.spyOn(console, 'warn').mockImplementation(() => {});", "  console.warn('opens');"] })],
+  ['stands in another file and mocks once more what it mocked of what it is given', apart({ head: 'function openDesk(options = {}) {', first: [LOADS, '  counts(options.load());'] }, { first: [LOADS, '  counts(options.load());', LOADS] })],
   ['makes a function that may mock a field', renamed({ more: ["  const quiets = () => vi.spyOn(session, 'send').mockReturnValue(1);"], back: ['  return { session, log, quiets };'] })],
   ['stands in another file and gives a name more than it held', far(renamed({ ...LET, more: ['  session = { ...session, open: settle };'] }, {}, {}, { start: LET }))],
 ]) test(`a renamed test runs as it did where its harness ${what}`, () => assert.deepEqual(saidOf(item), []));
@@ -237,6 +247,9 @@ for (const [what, item, told = SCAN] of [
   ['stands in another file and mocks a field', far(renamed({ more: ["  vi.spyOn(session, 'send').mockImplementation(() => {});"] }))],
   ['stands in another file and mocks a field for what it hands back', far(renamed({ more: ["  const spy = vi.spyOn(session, 'send').mockReturnValue(1);"] }))],
   ['stands in another file and mocks a field where a value is so', far(renamed({ more: ["  if (!script.length) t.mock.method(session, 'send', () => {});"] }))],
+  ['stands in another file and mocks what it is given', apart({ head: 'function openDesk(options = {}) {', first: ['  counts(options.load());'] }, { first: [LOADS, '  counts(options.load());'] })],
+  ['mocks a field beside the clock', since(CLOCK, { first: [FIXED, ...CLOCK.first], more: [MOCKED] })],
+  ['stands in another file and mocks a field again and another', apart({ more: [MOCKED] }, { more: [MOCKED, MOCKED, "  vi.spyOn(session, 'close').mockReturnValue(1);"] })],
   ['stands in another file and stubs a field', far(renamed({ more: ["  sinon.stub(session, 'send');"] }))],
   ['steps over a check', renamed({ more: ['  assert.deepEqual = stub;'] })],
   ['puts another over the checks', renamed({ more: ['  Object.assign(assert, stub);'] })],
@@ -251,6 +264,13 @@ for (const [what, item, told = SCAN] of [
   ['stands in another file and is given the same by its name with another field', apart(LET, { more: ['  session = { ...session, send: stub };'] })],
   ['stands in another file and is given the same by its name with another over it', apart(LET, { more: ['  session = { ...session, ...stub };'] })],
   ['stands in another file and has another value over what it is told', apart({ head: 'function openDesk(options = {}) {', more: ['  counts(options.deep);'] }, { first: ['  options = { ...options, deep: stub };'] })],
+  ['has a value for what it is not told that turns a check off', since(...lacking('  if (!options.quiet) settle(log);', 'quiet: true'))],
+  ['stands in another file and has a value for what it is not told that turns a check off', apart(...lacking('  if (!options.quiet) settle(log);', 'quiet: true'))],
+  ['stands in another file and has a value for what it is not told that turns checks in a block off', apart(...lacking(['  if (!options.quiet) {', '    settle(log);', '  }'], 'quiet: true'))],
+  ['stands in another file and has another for a check it is not told', apart(...lacking('  (options.check ?? settle)(log);', 'check: stub'))],
+  ['stands in another file and has a value for what it is not told that it asks for by another name', apart(...lacking(['  const still = options.quiet;', '  if (!still) settle(log);'], 'quiet: true'))],
+  ['stands in another file and has a value for what it is not told that a function of the file asks for', apart(...lacking(['  still = options.quiet;', '  closes(log);'], 'quiet: true'), ['let still = null;', 'const closes = (log) => { if (!still) settle(log); };'])],
+  ['stands in another file and has a value for what it is not told that it picks a case by', apart(...lacking(['  switch (options.mode) {', '    case 1: break;', '    default: settle(log);', '  }'], 'mode: 1'))],
   ['stands in another file and empties its checks once they came', apart({ more: ['  checks.push(settle);', '  for (const check of checks) check(log);'] }, { more: ['  checks.push(settle);', '  checks = [];', '  for (const check of checks) check(log);'] }, ['let checks = [];'])],
   ['stands in another file and empties its checks before they run', apart({ more: ['  for (const check of checks) check(log);'] }, { first: ['  checks = [];'] }, ['let checks = [settle];'])],
   ['stands in another file and empties what it ran through the last time', apart({ more: ['  for (const line of lines) settle(line);', '  lines.push(log);'] }, { first: ['  lines = [];'] }, ['let lines = [];'])],
@@ -284,6 +304,8 @@ for (const [what, item, told = SCAN] of [
   ['stands in another file and steps over a field that a function it was handed to filled', apart({ ...TIMED, first: ['  const fills = (one) => { one.timer = settle; };'], more: ['  fills(session);'] }, { more: ['  fills(session);', '  session.timer = stub;'] })],
   ['stands in another file and steps over a field that it filled by another name', apart({ ...TIMED, more: ['  const kept = session;', '  kept.timer = settle;'] }, { more: ['  const kept = session;', '  kept.timer = settle;', '  session.timer = stub;'] })],
   ['stands in another file and steps over a field that it filled in brackets', apart({ ...TIMED, more: ["  session['timer'] = settle;"] }, { more: ["  session['timer'] = settle;", '  session.timer = stub;'] })],
+  ['stands in another file and fills a field that held nothing by all', apart(TIMED, { more: ['  Object.assign(session, { timer: stub });'] })],
+  ['stands in another file and fills a field that held nothing in brackets', apart(TIMED, { more: ["  session['timer'] = stub;"] })],
   ['stands in another file and fills one with nothing that had something', ((given) => apart(given('settle'), { ...given('null'), more: ['  session.send = stub;'] }))((send) => ({ session: ['  const session = {', `    log, send: ${send}, server: starts(1),`, '  };'] }))],
   ['stands in another file and steps over a field that another held nothing in', apart({ first: ['  const other = { send: null };', '  counts(other);'] }, { more: ['  session.send = stub;'] })],
   ['stands in another file and steps over a field that one in it held nothing in', apart({ session: ['  const session = {', '    log, till: { send: null },', '    send: (one) => { log.push(one); },', '  };'] }, { more: ['  session.send = stub;'] })],
