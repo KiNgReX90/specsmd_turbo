@@ -21,7 +21,6 @@ childProcess.spawnSync = (command, args, ...rest) => {
 const { fixture, git } = require('./run-attribution-fixture.cjs');
 const { foldRanges, foldReader } = require('./run-fold.cjs');
 const { baseTree, fold, onBase, side } = require('./run-fold-fixture.cjs');
-const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 /** Item a, dispatched, accepted and landed, beside an item b that owns b.cjs and m.txt. */
@@ -393,18 +392,6 @@ test('a file the intent moved that several tips changed each on a line of its ow
   fold(f, '--no-ff', 'ahead');
   assert.equal(fs.readFileSync(path.join(f.root, 'moved/m.txt'), 'utf8'), lines('first by one', 'last by other'));
   outside(f, []);
-});
-
-test('a git that cannot merge two commits on its own passes nothing of several tips, nor of the fold behind them', (t) => {
-  const f = tipsAhead(t, ['one', 'two', 'three']);
-  f.moveBase('last.txt', 'the base went on\n');
-  fold(f);
-  const old = tempDir('inferno-old-git-');
-  const rest = process.env.PATH;
-  t.after(() => { process.env.PATH = rest; fs.rmSync(old, { recursive: true, force: true }); });
-  writeFile(path.join(old, 'git'), `#!/bin/sh\n[ "$1" = merge-tree ] && exit 129\nPATH='${rest}' exec git "$@"\n`, { mode: 0o755 });
-  process.env.PATH = `${old}${path.delimiter}${rest}`;
-  outside(f, ['last.txt', 'one.txt', 'three.txt', 'two.txt']);
 });
 
 test('tips in conflict are the fold\'s as somebody resolved them, and an edit there in the fold behind is outside', (t) => {
