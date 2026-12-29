@@ -4,7 +4,8 @@
  * What a fold of the base brought into an item's window, as verify-item reads it. A fold is the
  * base range HEAD took in since a baseline: from the last base commit the baseline held to the
  * base tip HEAD holds now, merged or fast-forwarded, one range per base ref, however many folds
- * it took, and one per fold of a base rewritten since, read from what HEAD merged. A landing the host
+ * it took, one more for each further tip of the base where a merge brought several that do not hold
+ * each other, and one per fold of a base rewritten since, read from what HEAD merged. A landing the host
  * orders into a run is a fold beside them, one range per merge (run-landing.cjs). In a file the
  * item also changed, a line those ranges added is the base's (`baseLines`), and a path an
  * accepted dispatch recorded that changed since by their change alone is the base's too
@@ -21,7 +22,7 @@ const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { identity } = require('./run-snapshot.cjs');
-const { heldBefore, landingsSince, onLanding, ownMerges, withRange } = require('./run-landing.cjs');
+const { heldBefore, heldOfBase, landingsSince, onLanding, ownMerges, withRange } = require('./run-landing.cjs');
 const { parseAddedLines } = require('./run-test-files.cjs');
 
 const DIFF_FLAGS = ['--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '-U0'];
@@ -33,13 +34,16 @@ const BATCH_BYTES = 64 * 1024 * 1024;
 
 /**
  * The fold ranges `{ held, tip }` since the baseline at `head`, each a part of the base `at` holds
- * that `head` did not. First per ref of `base`, the base tip `at` holds. Then per two-parent merge
+ * that `head` did not. First per ref of `base`, each base tip `at` holds: asked for one, git names one
+ * of several, and what the others brought would read as the run's own. Then per two-parent merge
  * on `at`'s own line since `head` whose second parent no base ref holds but was the base: every
  * commit it holds beyond a ref has a commit of the same patch on that ref, git's own test, so a
  * base rebased or amended since the fold (`merge` names that merge). Last, oldest first, per merge of
  * a landing (`onLanding`), what it holds beyond its first parent (`landing` names that merge). A range
  * holds no commit `head` or an earlier range holds, so no reader sees a commit twice, and one they
- * cover is dropped. On the base branch itself nothing is a fold.
+ * cover is dropped. It starts from all its tip shares with them (`heldOfBase`): from one of several it would
+ * name what an earlier fold brought, and an edit made there in this fold's merge would read as the base's.
+ * On the base branch itself nothing is a fold.
  */
 function foldRanges(tree, head, base, at = 'HEAD') {
   if (!base || !head || lib.currentBranch(tree) === base) return [];
@@ -47,16 +51,16 @@ function foldRanges(tree, head, base, at = 'HEAD') {
   const refs = [];
   const holds = [head];
   const take = (tip, merge) => {
-    const held = lib.git(tree, ['merge-base', tip, ...holds], { tolerate: true });
+    const held = heldOfBase(tree, tip, holds);
     if (!held || held === tip || (merge && !refs.some((ref) => samePatches(tree, ref, tip)))) return;
     ranges.push(merge ? { held, tip, merge } : { held, tip });
     holds.push(tip);
   };
   for (const ref of [base, `origin/${base}`]) {
-    const tip = lib.git(tree, ['merge-base', at, ref], { tolerate: true });
-    if (!tip) continue;
+    const tips = lib.git(tree, ['merge-base', '--all', at, ref], { tolerate: true });
+    if (!tips) continue;
     refs.push(ref);
-    take(tip);
+    for (const tip of tips.split('\n')) take(tip);
   }
   // An octopus merge, a merge off `at`'s own line, and a second parent a base ref holds are read as above.
   const merges = ownMerges(tree, head, at);

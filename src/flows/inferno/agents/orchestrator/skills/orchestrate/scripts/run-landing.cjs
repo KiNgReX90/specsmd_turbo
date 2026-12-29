@@ -75,12 +75,12 @@ const WRITER = 'inferno <inferno@localhost> 0 +0000';
 
 /**
  * `object` as a commit, since an older git (2.43) merges no bare tree: a tree an earlier merge wrote gets one that
- * holds it and stands on no branch. Its bytes are given whole, so no name, clock, signing or encoding of the host
- * reaches them.
+ * holds it and stands on no branch, a child of `parents` where the next merge has to find what it shares with it. Its
+ * bytes are given whole, so no name, clock, signing or encoding of the host reaches them.
  */
-function asCommit(tree, object) {
+function asCommit(tree, object, parents = []) {
   if (lib.git(tree, ['cat-file', '-t', object]) !== 'tree') return object;
-  const input = `tree ${object}\nauthor ${WRITER}\ncommitter ${WRITER}\n\na merged tree\n`;
+  const input = `tree ${object}\n${parents.map((parent) => `parent ${parent}\n`).join('')}author ${WRITER}\ncommitter ${WRITER}\n\na merged tree\n`;
   return spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: tree, encoding: 'utf8', input }).stdout.trim();
 }
 
@@ -104,7 +104,24 @@ function heldBefore(tree, tip, others) {
   return shared.length === 2 ? mergedTree(tree, ...shared) : null;
 }
 
+/**
+ * What of `tip`, a commit of the base, stood in `others`: the last commit it shares with them, or where an earlier merge
+ * brought several, the tree those make, merged one after the other. One of them alone would name what the others had
+ * brought. Null when git cannot tell.
+ */
+function heldOfBase(tree, tip, others) {
+  const [first, ...rest] = lib.gitLines(tree, ['merge-base', '--all', tip, ...others], { tolerate: true });
+  let held = first || null;
+  let ours = first;
+  for (const [at, next] of rest.entries()) {
+    held = mergedTree(tree, ours, next);
+    if (!held) return null;
+    if (at + 1 < rest.length) ours = asCommit(tree, held, [ours, next]);
+  }
+  return held;
+}
+
 /** `ours` with what a fold changed from `held` to `tip` in it, as a tree, or null with a git too old to answer. */
 const withRange = (tree, ours, { held, tip }) => (ours === held ? tip : mergedTree(tree, ours, tip, held));
 
-module.exports = { ITEM_BRANCH, heldBefore, landedCommits, landingsSince, onLanding, ownMerges, withRange };
+module.exports = { ITEM_BRANCH, heldBefore, heldOfBase, landedCommits, landingsSince, onLanding, ownMerges, withRange };

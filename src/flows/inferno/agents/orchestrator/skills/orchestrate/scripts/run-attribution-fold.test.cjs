@@ -20,7 +20,7 @@ childProcess.spawnSync = (command, args, ...rest) => {
 
 const { fixture, git } = require('./run-attribution-fixture.cjs');
 const { foldReader } = require('./run-fold.cjs');
-const { baseTree, fold, onBase } = require('./run-fold-fixture.cjs');
+const { baseTree, fold, onBase, side } = require('./run-fold-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 /** Item a, dispatched, accepted and landed, beside an item b that owns b.cjs and m.txt. */
@@ -204,6 +204,74 @@ test('a path two commits of a fast-forwarded base changed in turn is the fold\'s
   f.moveBase('other.cjs', 'moved twice\n');
   f.git('merge', '-q', '--ff-only', 'main');
   outside(f, []);
+});
+
+/**
+ * Item a landed, and then landings `names`, which the base does not hold yet: a branch cut from the intent takes each in by a
+ * merge of its own, the base takes them in after, and the intent merges that branch. Its one merge then brings that many tips
+ * of the base, and none holds another. `edit` runs before that merge is committed.
+ */
+function tipsAhead(t, names, edit = () => {}) {
+  const f = landed(t);
+  f.git('checkout', '-qb', 'ahead');
+  for (const name of names) {
+    side(f, name, [`${name}.txt`, `${name} landed\n`]);
+    fold(f, name);
+  }
+  for (const name of names) onBase(f, 'merge', '-q', '--no-edit', name);
+  f.git('checkout', '-q', 'intent');
+  f.git('merge', '-q', '--no-ff', '--no-commit', 'ahead');
+  edit(f);
+  f.git('commit', '-q', '--no-edit');
+  assert.equal(f.git('merge-base', '--all', 'HEAD', 'main').split('\n').length, names.length);
+  return f;
+}
+
+test('a merge that brings several tips of the base is the fold of each, before the base itself is folded and after', (t) => {
+  for (const names of [['one', 'two'], ['one', 'two', 'three']]) {
+    const f = tipsAhead(t, names);
+    outside(f, []);
+    f.moveBase('m.txt', 'the base went on\n');
+    fold(f);
+    outside(f, []);
+  }
+});
+
+test('an edit in a merge that brings several tips of the base is outside at a path none of them changed', (t) => {
+  outside(tipsAhead(t, ['one', 'two'], (f) => {
+    f.write('other.cjs', 'written in the merge\n');
+    f.git('add', 'other.cjs');
+  }), ['other.cjs']);
+});
+
+test('an edit in the fold behind such a merge is outside at a path that merge had brought, whichever tip did', (t) => {
+  for (const names of [['one', 'two'], ['one', 'two', 'three']]) {
+    const f = tipsAhead(t, names);
+    f.moveBase('last.txt', 'the base went on\n');
+    f.git('merge', '-q', '--no-ff', '--no-commit', 'main');
+    for (const name of names) f.write(`${name}.txt`, 'written in the later merge\n');
+    f.git('add', '-A');
+    f.git('commit', '-q', '--no-edit');
+    outside(f, names.map((name) => `${name}.txt`).sort());
+  }
+});
+
+test('a path the item claims that somebody resolved by hand on that branch still asks for the dispatch', (t) => {
+  const f = landed(t);
+  side(f, 'one', ['one.txt', 'the first landing\n']);
+  side(f, 'two', ['a.cjs', 'module.exports = 3;\n']);
+  f.git('checkout', '-qb', 'ahead');
+  fold(f, 'one');
+  assert.throws(() => fold(f, 'two'));
+  f.write('a.cjs', 'module.exports = 2 + 3;\n');
+  f.git('add', 'a.cjs');
+  f.git('commit', '-q', '--no-edit');
+  for (const name of ['one', 'two']) onBase(f, 'merge', '-q', '--no-edit', name);
+  f.git('checkout', '-q', 'intent');
+  fold(f, '--no-ff', 'ahead');
+  const result = f.verify('a');
+  assert.equal(result.code, 2, result.out);
+  assert.match(result.out, /accepted dispatch bytes changed at a\.cjs/);
 });
 
 test('an edit the merge commit makes to a path the base did not change is outside', (t) => {
