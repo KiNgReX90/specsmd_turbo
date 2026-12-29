@@ -10,8 +10,8 @@
  */
 
 const { askedBy, asOften, givenIn, grown, lessens, within } = require('./run-test-often.cjs');
-const { givenOver, stepsOver } = require('./run-test-overs.cjs');
-const { hands, held, heldIn, isValue, opens, saidBy, wordsOf } = require('./run-test-states.cjs');
+const { givenOver, says, stepsOver } = require('./run-test-overs.cjs');
+const { hands, held, heldIn, isValue, opens, saidBy, stepsOf, wordsOf } = require('./run-test-states.cjs');
 const { calledBy, SKIPS } = require('./run-test-steps.cjs');
 const { codeOf, pairsOf } = require('./run-test-tokens.cjs');
 
@@ -39,7 +39,12 @@ function stillOver({ filesBy, isProduct, sayingAt, fileAt, ownAt, takesAt }, fil
     const callsStill = (call) => held(often, call, () => asOften(then, now, call, true));
     // It may hand back more beside what it did.
     const does = (step) => (step.calls.length > 0 && step.calls.every((call) => callsStill(call.name))) || more.some((each) => grown(step, each));
-    if (stepsOver(then, now, said) || givenOver(...[state, ''].map((each) => ownAt(each, file).get('') || NONE), name)) return null;
+    // What gives `own` something in the file, or nothing where that is said by more than `name`, or by a test.
+    const startOf = (own) => {
+      const others = [...ownAt('', file)].flatMap(([by, steps]) => (by === name || by === own ? [] : steps)).concat(fileAt('', file).tests.flatMap(stepsOf));
+      return others.some((step) => says(step, own)) ? NONE : ownAt('', file).get(own) || NONE;
+    };
+    if (stepsOver(then, now, said, startOf) || givenOver(...[state, ''].map((each) => ownAt(each, file).get('') || NONE), name)) return null;
     if (more.some((step) => SKIPS.test(codeOf(step.said)) || (near && asked && lessens(step, said)) || !calledBy(step).every((call) => seen(call) || (near && inBrackets(step, call)))) || !less.every(does)) return null;
     return { how: less.length + more.length === 0 ? 'same' : 'words', words: [...said, ...more.flatMap(wordsOf)] };
   };
