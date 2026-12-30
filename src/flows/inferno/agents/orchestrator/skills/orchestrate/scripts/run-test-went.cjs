@@ -59,7 +59,7 @@ const textOf = (step) => held(texts, step, () => JSON.stringify([step.key, step.
  */
 function wentOver({ at, from, ran, git, files, items }) {
   const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once, takens, texts] = Array.from({ length: 22 }, () => new Map());
-  const kept = new WeakMap();
+  const [kept, asked] = [new WeakMap(), new Set()];
   const states = statesOver({ at, git, files, every: ran.every });
   const { load, readAll, readOver, filesBy, isProduct, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
   const { stillAt, heldAt, turnedIn, anewAt, sourceAt, fromAnew } = stillOver(states, files);
@@ -105,6 +105,10 @@ function wentOver({ at, from, ran, git, files, items }) {
     const add = (by, name) => but.has(`${by}\n${name}`) || reached.set(`${by}\n${name}`, [by, name]);
     names.forEach((name) => add(file, name));
     for (const [by, name] of reached.values()) {
+      // Each file that is reached is read, so those that are not yet are asked for in one call.
+      const fresh = asked.has(by) ? [] : [...new Set([...reached.values()].map(([each]) => each))].filter((each) => !asked.has(each));
+      fresh.forEach((each) => asked.add(each));
+      if (fresh.length > 1) readAll(fresh);
       for (const { spec, own } of takesAt('', by).get(name) || []) for (const other of filesBy(spec, by)) add(other, own);
       for (const each of (ownAt('', by).get(name) || []).filter(counts)) {
         steps.push(each);

@@ -19,13 +19,14 @@
 
 const { readCode } = require('./run-test-calls.cjs');
 const { LITERAL, eitherWay, followedOver, namesOf, tokensOf } = require('./run-test-followed.cjs');
-const { NOT, SURE } = require('./run-test-behind.cjs');
+const { MAY, NOT, SURE } = require('./run-test-behind.cjs');
 const { doneOver } = require('./run-test-done.cjs');
 const { lostOver, placeIn } = require('./run-test-lost.cjs');
 const { mayOver, openIn } = require('./run-test-may.cjs');
 const { isDone } = require('./run-test-often.cjs');
 const { hiddenIn, meanOf, signsOf, toldIn } = require('./run-test-signs.cjs');
 const { groupBy, held, idles, opens, saidBy, stepsOf, wordsOf } = require('./run-test-states.cjs');
+const { weigh } = require('./run-test-steps.cjs');
 const { saidIn, tokensIn } = require('./run-test-tokens.cjs');
 
 const NONE = [];
@@ -55,8 +56,8 @@ const saysIt = (each, was) => each.full === was.full || each.words.some((text) =
  * which hand each place to `tell`. `shared` tells whether more than one test calls a name as often as it did, and `apart` which signs none of those
  * says with such a name.
  */
-function underOver(states, { walk, valuesOf }, { doneIn, paramsAt, spread, lineOf }, { hinders }, { shared, apart, sayers }, now, bases) {
-  const { fileAt, takesAt } = states;
+function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, spread, lineOf }, { hinders }, { shared, apart, sayers }, now, bases) {
+  const { load, fileAt, takesAt } = states;
   const { mayBe, hiddenBy } = mayOver({ shared, apart, sayers });
   const [home] = now;
   /** The steps of each test at a place, with what stands around it, and those that a group there does by itself. */
@@ -77,8 +78,10 @@ function underOver(states, { walk, valuesOf }, { doneIn, paramsAt, spread, lineO
   /** What is done at a place, each step with its values, as run-test-done.cjs gives it: by the files of its state, or of another one. */
   const doneAt = (place, state = place.state) => heldAt(place).flatMap(({ one, heads, steps }) => {
     const { file } = place;
-    return [...doneIn(state, file, heads, { all: true }), ...(one ? doneIn(state, file, steps, { gates: one.gates, params: paramsAt(place.state, one), all: true }) : NONE)].flatMap((entry) => spread(state, entry)).map((entry) => ({
-      ...entry, by: inWay(entry), place: () => lineOf(entry, state),
+    const cells = new Map();
+    const run = [...doneIn(state, file, heads, { all: true, cells }), ...(one ? doneIn(state, file, steps, { gates: one.gates, params: paramsAt(place.state, one), all: true, cells }) : NONE)].flatMap((entry) => spread(state, entry));
+    return run.map((entry) => ({
+      ...entry, by: inWay(entry), place: () => lineOf(entry, state), calls: () => callsIn(run, cells, entry),
       same: JSON.stringify([entry.file === file ? home.file : entry.file, entry.key, entry.full, [...new Set(entry.behind.map(({ text }) => text.replace(/ changed$/, '')))].sort()]),
     }));
   });
@@ -131,6 +134,7 @@ function underOver(states, { walk, valuesOf }, { doneIn, paramsAt, spread, lineO
   const leftOf = (sides, tells, standsFor = (other, each) => other.done || !each.done) => {
     const telling = (some) => some.map((each) => ({ each, by: tells(each) })).filter(({ by }) => by !== null).sort((one, two) => two.by.length - one.by.length);
     return sides.flatMap(({ here, theirs }) => {
+      weigh(load, here.length);
       const found = telling(here);
       const free = found.length > 0 ? telling(theirs).reverse() : NONE;
       return found.filter(({ each, by }) => {
@@ -197,12 +201,13 @@ const sameSkip = (then, one, now, each) => {
  * `heldAt`, `turnedIn` and `backIn`, where a step that is lost may have come back, and `near`, as `followedOver` takes it.
  */
 function weighOver(states, { near, seen, allRan, cameBack, backIn, theirs, likeOf, ...went }) {
-  const { fileAt, isProduct } = states;
-  const followed = followedOver(states, near);
+  const { load, fileAt, isProduct } = states;
+  const { walk: goes, ...others } = followedOver(states, near);
+  const followed = { ...others, walk: (...asked) => { const found = goes(...asked); weigh(load, found.length); return found; } };
   const done = doneOver(states, followed);
-  const lost = lostOver(states, followed, done, went);
+  const lost = lostOver(states, followed, done, { ...went, near });
   // How much was read for an answer: files a name was followed to, the steps there, and the weight of all texts.
-  const loaded = () => ({ files: 0, steps: 0, ...states.load });
+  const loaded = () => ({ files: 0, steps: 0, ...load });
   const [digests, bounds, beside] = [new Map(), new WeakMap(), new WeakMap()];
   /** What the test `one` of a state says and stands behind, `gates`, and what it runs beside the product, as one text. */
   const readOf = ({ one, state }, gates = one.gates) => held(digests, JSON.stringify([state, one.file, one.open, gates === one.gates]), () => {
@@ -210,6 +215,16 @@ function weighOver(states, { near, seen, allRan, cameBack, backIn, theirs, likeO
     return JSON.stringify([one.state, gates, steps.map(({ key }) => key),
       followed.walk(state, one.file, steps).filter(({ file }) => file === one.file || !isProduct(file)).map(({ step: { key }, file }) => [file, key])]);
   });
+  /**
+   * Whether what stands at `found` under the skip, in the words of the lost entry `was` of a test, is that very step: one that the test says itself
+   * is, and one of a helper where it stands there by itself, or where the call that led to it is said there too.
+   */
+  const isVery = (each, was, found) => {
+    if (found.far) return false;
+    if (was.name === null || found.name === null) return true;
+    const calls = found.calls();
+    return [...done.callsOf(each, was)].some((text) => calls.has(text));
+  };
   const testAt = ({ state, file, open }) => fileAt(state, file).tests.find((one) => one.open === open);
   /** The steps in whose place the lost entry `was` of a test may stand in other words: with the steps `then` beside it, and `nows`, each the steps in the place of those. */
   const askedOf = (each, was) => {
@@ -270,7 +285,7 @@ function weighOver(states, { near, seen, allRan, cameBack, backIn, theirs, likeO
       for (const { was, sure } of rowIn(row)) {
         byRow.set(lineIn(testAt(row), was), row);
         const there = under.says(was);
-        const [place] = there.filter(({ far }) => !far);
+        const place = there.find((found) => isVery({ one: testAt(row), state: row.state }, was, found));
         if (place && sure() === SURE) return { stands: { step: { key: row.path }, place: place.place(), one: row }, load: loaded() };
         there.forEach(tellOf(row));
       }
@@ -280,24 +295,28 @@ function weighOver(states, { near, seen, allRan, cameBack, backIn, theirs, likeO
       const { one, state } = each;
       const back = [];
       for (const { was, gone, sure, fewer } of lost.lostBy(each)) {
-        const [there, by] = [under.says(was), byRow.get(lineIn(one, was)) ?? one];
+        const [all, by] = [under.says(was), byRow.get(lineIn(one, was)) ?? one];
+        const there = all.filter((found) => !lost.isBehindSame(each, was, found));
         // What a test put back did by a helper is that helper's own change where the base's test does it so too by now, and is told where no running test does it.
         if (there.length > 0 && was.name !== null && one.file === file && mine.some(({ path }) => path === one.path) && under.says(was, true).length === 0) {
           if (!seen(one, true).surelyRun().has(`${was.file}\n${was.name}`)) there.forEach(tellOf(by));
           continue;
         }
-        const [place] = there.filter(({ far }) => !far);
+        const place = there.find((found) => isVery(each, was, found));
         const stands = (at) => ({ stands: { step: { key: was.key }, place: at.place(), one: by }, load: loaded() });
         if (place && sure() === SURE) return stands(place);
         if (place && fewer() && back.push(was.step) * 2 > stepsOf(one).length) return stands(place);
         if (there.length > 0 && sure() !== NOT) there.forEach(tellOf(by));
-        if (gone !== SURE) continue;
+        // What a helper does another way since is no step of the test, unless it surely does that no more.
+        if (gone < (was.name === null ? MAY : SURE) || sure() < MAY || there.length < all.length) continue;
         const like = [];
-        const { step, then, nows } = askedOf(each, was);
+        const { step, then, nows: some } = askedOf(each, was);
+        // A step that only may be done still is asked for as if it stood there no more.
+        const nows = gone === SURE ? some : some.map((steps) => steps.filter(({ key }) => key !== was.step.key));
         backIn(step, then, nows, { ...seen(one, true), ...under.like(seen(one, true), (found) => like.push(found)) }, { state, file: was.file }, nows.length === 0 && theirs(one));
         // What runs one of them is no place of its own.
         const inner = new Set(like.map((found) => found.base));
-        if (like.length > 0 && sure() === SURE) like.filter((found) => !found.far().far.some((run) => run !== found.base && inner.has(run))).forEach(tellOf(by));
+        like.filter((found) => !found.far().far.some((run) => run !== found.base && inner.has(run))).forEach(tellOf(by));
       }
     }
     const came = [];
