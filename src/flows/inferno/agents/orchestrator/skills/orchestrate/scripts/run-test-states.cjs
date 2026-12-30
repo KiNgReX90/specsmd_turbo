@@ -206,7 +206,11 @@ function statesOver({ at, git, files, every }) {
     // A text with a space in it is most often no path, and a quote or a sign for a folder ends a name, so one with such in it is asked for by itself.
     const said = /[\s'"@~#]/.test(last) ? grepped(`['"][^'"]*[/@~#]${last.replace(/[^\w-]/g, '.')}(\\.[a-z]+)?['"]`, '-l').split('\0') : [...(sayers().get(last) || [])];
     // What a package of the tree hands on by itself is taken by the name of that.
-    for (const name of packages().own.keys()) if (filesBy(name, file).includes(file)) said.push(...grepped(`['"]${name.replace(/[^\w@/-]/g, '.')}['"]`, '-l').split('\0'));
+    const names = [...packages().own.keys()].filter((name) => filesBy(name, file).includes(file));
+    for (const name of names) said.push(...grepped(`['"]${name.replace(/[^\w@/-]/g, '.')}['"]`, '-l').split('\0'));
+    // `./pages/index.js` takes an index as `./pages` does, and one that a package hands on is where its product begins.
+    const leads = (by) => [...textAt('', by).matchAll(/(?<=['"])[^'"\n]*[/@~#]index(?:\.[a-z]+)?(?=['"])/g)].some(([spec]) => filesAt(tracked(), spec, by).includes(file));
+    if (bareName(file) === 'index' && names.length === 0) said.push(...[...(sayers().get('index') || [])].filter(leads));
     return said.filter((each) => each !== file && holdsTests(each) && bareName(each).replace(/[-_.](?:test|spec)$/, '') !== last);
   });
   /**

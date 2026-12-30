@@ -145,6 +145,25 @@ test('a file takes something of another whatever its line says before that', () 
   assert.deepEqual(sayingPart([...SAID, ...UNSAID]), SAID);
 });
 
+for (const spec of ['./pages', './pages/index', './pages/index.js']) test(`a page object that tests alone take by an index is there for them, taken as ${spec}`, () => {
+  const [INDEX, PAGE] = ['web/pages/index.js', 'web/pages/cart-page.js'];
+  const pages = { [INDEX]: "export { CartPage } from './cart-page.js';\n", [PAGE]: 'export class CartPage {}\n', 'web/cart.test.js': `// It's a page. */ '\nimport { CartPage } from '${spec}';\n` };
+  const own = (more = {}) => [INDEX, PAGE].filter(reading({ ...pages, ...more }).isProduct);
+  assert.deepEqual(own(), []);
+  // It is the product's where that takes it so.
+  assert.deepEqual(own({ 'web/run.js': `import { CartPage } from '${spec}';\n` }), [INDEX, PAGE]);
+  // An index of another folder is another file.
+  if (spec !== './pages') assert.deepEqual(own({ 'app/run.js': `import { CartPage } from '${spec}';\n`, 'app/pages/index.js': 'export {};\n' }), []);
+});
+
+test('the index that a package hands on is where its product begins, also where tests alone take it by its path', () => {
+  const files = ['src/index.js', 'src/till.js'];
+  for (const own of [{ main: './src/index.js' }, { exports: { '.': './dist/index.js' } }]) {
+    const { isProduct } = reading({ 'package.json': JSON.stringify({ name: 'till', ...own }), 'src/index.js': "export { till } from './till.js';\n", 'src/till.js': 'export const till = 1;\n', 'web/till.test.js': "import { till } from '../src/index.js';\n" });
+    assert.deepEqual(files.filter(isProduct), files);
+  }
+});
+
 test('a file that says its own path takes nothing of itself', () => {
   const { isProduct } = reading({ 'web/part.js': "/** `import { x } from './part'` */\n", 'web/box/index.js': "/** `import { x } from './box'` */\n", 'web/all.test.js': "import './part';\nimport './box';\n" });
   assert.deepEqual(['web/part.js', 'web/box/index.js'].filter(isProduct), []);
