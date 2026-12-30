@@ -248,6 +248,14 @@ test('a step that one test says in another way, and that enough of its file stil
   assert.deepEqual(answer.may.map(({ tests }) => tests.map(({ title }) => title)), [['sells', 'other 2']]);
 });
 
+test('of tests by one title those that say a step still are counted, and not one for each that did', () => {
+  const LOOKS = "const seen = await looks('stock');";
+  const twins = (...rows) => rows.flatMap((row) => runs('sells', row, 'counts(seen, 9);'));
+  const answered = (...rows) => said(item({ stands: twins(...rows.map(() => LOOKS)), all: twins(...rows), rows: [...OWN, LOOKS] }));
+  const OTHER = "const seen = await looksAt('stock');";
+  assert.deepEqual([answered(OTHER, LOOKS), answered(OTHER, OTHER, LOOKS), answered(OTHER, LOOKS, LOOKS)], [`refused: ${LOOKS}`, `refused: ${LOOKS}`, [LOOKS]]);
+});
+
 test('a step that enough of its file still say is refused where they may not say it now, and where the test that said it runs on under another title', () => {
   const LOOKS = "const seen = await looks('stock');";
   const others = (...guard) => [0, 1, 2].flatMap((at) => runs(`other ${at}`, ...guard, LOOKS, `counts(seen, ${at});`));
