@@ -37,7 +37,7 @@ test('both readers get what may stand there after the tests to compare, and are 
   const lines = print.out.split('\n');
   const at = lines.findIndex((line) => line.startsWith('    gone: '));
   assert.match(lines[at + 1], /^ {4}Each step below only may be one/);
-  assert.equal(lines[at + 2], `    may stand under that skip at ${HELP}:7: "waits ( page )", for 1 test told as gone: ${CART}: "sells"`);
+  assert.equal(lines[at + 2], `    may stand under that skip at ${HELP}:7: "waits ( page )", for 1 test that may have lost it: ${CART}: "sells"`);
   assert.ok(lines[at + 3].endsWith(`, and 2 more, told under may in the proof ${w.cached('item-proofs', 'alpha', 'a.json')}`), lines[at + 3]);
   assert.equal(lines.filter((line) => line === lines[at + 3]).length, 2, print.out);
   exits(w.review(), 0, 'review a clean for the current files');

@@ -208,7 +208,7 @@ function mayLine({ at, step, tests }, most, proof = '') {
     by.set(file, [...(by.get(file) ?? []), `${name}${times > 1 ? ` (${times} of them)` : ''}`]);
   }
   const left = tests.length - told.reduce((sum, [, times]) => sum + times, 0);
-  return `  may stand under that skip at ${at.file}:${at.line}: ${shown(step)}, for ${tests.length} ${tests.length === 1 ? 'test' : 'tests'} told as gone: ` +
+  return `  may stand under that skip at ${at.file}:${at.line}: ${shown(step)}, for ${tests.length} ${tests.length === 1 ? 'test' : 'tests'} that may have lost it: ` +
     `${[...by].map(([file, some]) => `${file}: ${some.join(', ')}`).join('; ')}${left > 0 ? `, and ${left} more, told under may in the proof${proof && ` ${proof}`}` : ''}`;
 }
 
