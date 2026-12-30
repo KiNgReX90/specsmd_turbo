@@ -303,6 +303,15 @@ function doneOver(states, followed, wholeOf) {
       const all = gates.map((text) => ({ text, step: GATE, file, given: NOTHING, rows: rowsAt(one, text, params) }));
       return held(chainsBy, JSON.stringify([file, all.map(({ text, rows }) => [text, rowsOnce(rows)])]), () => new Stand(null, all));
     };
+    /** The `tokens` of a step with the value of a list at each place that a loop which counts `given` it: `ALL[1]` for the second time of `ALL[at]`. */
+    const placedIn = ({ step, file: by, beside }, tokens, given) => {
+      const said = step.said || NONE;
+      const isPlace = (token, at) => token === '[' && said[at + 2] === ']' && /^\d+$/.test(given.get(said[at + 1])?.join(' ') ?? '');
+      if (given.size === 0 || !said.some(isPlace)) return tokens;
+      const lists = new Set(said.filter((token, at) => isPlace(said[at + 1], at + 1) && !given.has(token)));
+      const paths = [...pathsIn(tokens)].filter(([, [name, ...path]]) => lists.has(name) && path.some((each) => /^\d+$/.test(each)));
+      return putValues(tokens, new Map(paths.map(([text, path]) => [text, plainAt(state, by, path, beside)]).filter(([, value]) => value)));
+    };
     const tell = (one, tokens, mean, given, { behind, before, depth, far, on }) => {
       const { step, file: by, name, beside } = one;
       // `module.exports = { land }` calls nothing. `export { land as sail }` tells what `sail` is.
@@ -321,9 +330,9 @@ function doneOver(states, followed, wholeOf) {
         // Another state may give a name in it another value, and a file by another name the same steps.
         const shown = shownAt(state, one, depth === 0 ? gates : NONE);
         entries.push(...held(held(sharedBy, step, () => new Map()), `${idOf(behind)} ${by} ${name} ${far} ${shown.text} ${calledAt(state, by).text} ${values}`, () => {
-          const said = putIn(tokens, own);
+          const said = placedIn(one, putIn(tokens, own), own);
           const near = ofOwn(kept.length < own.size ? putIn(tokens, new Map(kept)) : said);
-          return spread({ step, file: by, name, far, behind, tokens: said, near, mean: putIn(putIn(mean, own), calledAt(state, by).names), given: own, beside }, shown);
+          return spread({ step, file: by, name, far, behind, tokens: said, near, mean: placedIn(one, putIn(putIn(mean, own), calledAt(state, by).names), own), given: own, beside }, shown);
         }));
       }
       if (depth === DEEP) return;

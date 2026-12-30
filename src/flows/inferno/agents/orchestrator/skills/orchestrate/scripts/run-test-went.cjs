@@ -46,6 +46,10 @@ const { stillOver } = require('./run-test-still.cjs');
 const { weighOver } = require('./run-test-under.cjs');
 const { weighedOver } = require('./run-test-weighed.cjs');
 
+/** A path as a file says it, wherever that stands: `await import('./desk')`. */
+const PATHS = /(?<=(['"`]))(?:\.{1,2}|[@~#$]\w*)\/[^'"`\n]*(?=\1)/g;
+/** What a file hands on of another one: `export * from './desk'`. */
+const HANDS = /(?<=\bexport\s*(?:\*|\{)[^;'"`]*\bfrom\s*(['"]))[^'"]+(?=\1)/g;
 /** The head of a function that a name of a file is given. */
 const FUNCTION = /^(?:(?:export|default|async) )*(?:function |(?:const|let|var) [\w$]+ = (?:async )?(?:function |[\w$]+ => |\( [^=]*\) (?:: [^=]*)?=> ))/;
 /** Whether a test that runs does all of a step. */
@@ -63,7 +67,7 @@ const textOf = (step) => held(texts, step, () => JSON.stringify([step.key, step.
  * is judged.
  */
 function wentOver({ at, from, ran, git, files, items, answers }) {
-  const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once, takens, texts, alls] = Array.from({ length: 23 }, () => new Map());
+  const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once, takens, texts, alls, led] = Array.from({ length: 24 }, () => new Map());
   const [kept, asked] = [new WeakMap(), new Set()];
   const states = statesOver({ at, git, files, every: ran.every });
   const { load, readAll, readOver, filesBy, isProduct, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
@@ -396,13 +400,24 @@ function wentOver({ at, from, ran, git, files, items, answers }) {
     });
     return JSON.stringify([file, title, path, home, kindOf(one), stepsOf(one).map(({ key, waits }) => [key, waits, indexAt(state, file).get(key).length])]);
   };
-  /** What a file of the product gives the names that a test takes of it, as one text, but what its functions do: that is what it tests. */
-  const givenAt = (state, file) => (file.endsWith('.json') ? textAt(state, file)
-    : JSON.stringify([...takesAt(state, file)].concat([...ownAt(state, file)].map(([name, steps]) => [name, ...(steps.every(({ head, key }) => FUNCTION.test(head ?? key)) ? NONE : steps.map(({ gives, key }) => [gives, key]))]))));
-  /** The texts of what a file takes of others in a state, and those in turn, but of the product only what it takes itself: by numbers, as one text. */
+  /** The steps by which a file of the product gives its names a value, by those, and none for a function: what that does is what a test tests. */
+  const valuesAt = (state, file) => [...ownAt(state, file)].map(([name, steps]) => [name, steps.every(({ head, key }) => FUNCTION.test(head ?? key)) ? NONE : steps]);
+  /** What it gives the names that a test takes of it, as one text. */
+  const givenAt = (state, file) => (file.endsWith('.json') ? textAt(state, file) : JSON.stringify([...takesAt(state, file), ...valuesAt(state, file).map(([name, steps]) => [name, ...steps.map(({ gives, key }) => [gives, key])])]));
+  /**
+   * Each file that something in a file may lead to in a state: what it takes, and what it says a path of in one of its functions. One of the product leads to what
+   * a value in it is made of, and to what it hands on.
+   */
+  const ledTo = (state, file) => heldIn(led, state, file, () => {
+    const says = isProduct(file) && new Set(valuesAt(state, file).flatMap(([, steps]) => steps.flatMap(({ said = NONE }) => said)));
+    const taken = [...takesAt(state, file)].filter(([name]) => !says || says.has(name)).flatMap(([, from]) => from.map(({ spec }) => spec));
+    const paths = says ? [textAt(state, file).match(HANDS), [...says].join('\n').match(PATHS)] : [textAt(state, file).match(PATHS)];
+    return new Set([...taken, ...paths.flatMap((some) => some || NONE)].flatMap((spec) => filesBy(spec, file)));
+  });
+  /** The texts of all that a file leads to in a state, and that in turn, by numbers, as one text: whatever may tell what its tests do is one of them. */
   const takenBy = (state, file) => heldIn(takens, state, file, () => {
     const all = new Set([file]);
-    for (const each of all) if (each === file || !isProduct(each)) for (const { spec } of [...takesAt(state, each).values()].flat()) filesBy(spec, each).forEach((other) => all.add(other));
+    for (const each of all) ledTo(state, each).forEach((other) => all.add(other));
     return [...all].map((each) => (each === file ? each : `${each} ${numberOf(isProduct(each) ? givenAt(state, each) : textAt(state, each))}`)).join();
   });
   /** All that a test does is told by, as one text: two states that have it by the same have the same test. */
