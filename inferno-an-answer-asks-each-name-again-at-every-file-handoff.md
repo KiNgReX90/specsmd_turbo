@@ -1,62 +1,92 @@
-# Handoff: an answer for a test put back does not end on the first host, since each name and each path is looked up again every time
+# Handoff: an answer for a test put back does not end on the first host, since the same code is looked up and walked again every time
 
-Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
+Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Rewritten on 2026-12-30 at 21:50Z, once the first host had measured what stands behind the first two causes. It takes the place of all that stood here before.
+
+**What this row asks is small: a diff that ran on the item, and a limit that one call can set.** The structure that makes the read light is row 0go, and nothing waits for that one.
 
 ## What is wrong
 
-1. **One lookup is made anew each time.** `follow` in `S/run-test-followed.cjs:333` calls `targetsOf` with `fields: said`, every name the walk has said so far, for each name that a file takes of another. Where that other file is taken as a whole (`import * as desk`), line 250 asks `sourcesOf` for each of those names. `sourcesOf` goes through every file that hands on others (`export * from`, an index of a folder), and keeps nothing of what it found. The next file taken as a whole asks the same names again, and so does the next walk, of the next test. The line came with `f434e4bf`.
-2. **Each path asked goes past every file of the tree.** `filesAt` and `filesOf` (`S/run-test-states.cjs:105-126`) run up to four tests of a pattern over all tracked files for one path. `takersOf` (`:205`) asks them by the thousand, under `takenBy` and `allRan(true)`, for the `helpers` of `S/run-test-weighed.cjs`. It comes before the first walk, so it stands in front of point 1.
-3. **Each step said under the skip gets a walk of its own.** `far` in `saidAt` (`S/run-test-under.cjs:146-149`) calls `walk(state, by, [step], does)` for each entry of that place, and `mayTell` and `inPart` ask it of nearly all of them. In each of those walks `madeIn`, `insideOf` and `mayLeadTo` are worked out again for every step it meets, and `hinders` (`S/run-test-lost.cjs:164`) walks all that only may run and then throws that away.
-4. **The limit sees the first two not at all.** `load.weight` counts the texts that are read and the steps a walk finds, and these lookups are neither. So the read neither ends nor is refused as too large, and the caller gets no word at all.
+1. **Each name is looked up anew.** `follow` in `S/run-test-followed.cjs:333` calls `targetsOf` with every name the walk has said so far. Where the other file is taken as a whole (`import * as desk`), line 250 asks `sourcesOf` for each of those, through every file that hands on others, and keeps nothing it found.
+2. **Each path is held against every file of the tree.** `filesAt` and `filesOf` (`S/run-test-states.cjs:105-126`) run up to four tests over all tracked files for one path, and `takersOf` (`:205`) asks them by the thousand.
+3. **Each step under the skip gets a walk of its own.** `far` in `saidAt` (`S/run-test-under.cjs:146-149`) calls `walk(state, by, [step], does)` for nearly each entry of that place, the base's side too.
+4. **Memory goes to texts nobody asks for again.** `readAll` (`S/run-test-states.cjs:269-270`) keeps each text by a name cut out of what git printed, and in node a piece cut from a text keeps the whole text alive. `outerOf` (`S/run-test-behind.cjs:215`) asks `opensOf` with all that stands before each brace, and that keeps each such text as a key.
+5. **The read can end without a word.** The limit counts neither a lookup nor a path that was asked, and nothing guards the memory: a quarter of an hour of silence, or a dead process.
+6. **Where the limit is too low for an item, there is no way on.** Such an item waits for a next version of the flow, though a read of an hour would answer it.
 
 ## Evidence
 
-The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with its answer on the real commits, 2026-12-30.
+The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with its answer on the real commits, 6,860 tracked files. The limit is 40 million, node's own heap limit on that machine is 4.29 GB.
 
-- `28fc8e01`: no verdict after 823 seconds, ended by hand at 700 seconds of processor time and 3.6 GB. Nothing was printed. The rule measured in the handoff of row 0gi took 195 seconds on the same item, on a busier machine.
-- A processor profile of that run: 94% of the time stands in that one line. The walk had said about 4,400 names.
-- A copy with point 1 mended alone was ended by hand at 356 seconds, still before the first walk: 97% of its time stands in point 2. The tree has 6,860 tracked files, and 18,438 paths of 93,683 pairs of file and path were asked by then.
-- With points 1 and 2 mended and the work of point 3 kept by step, the read still goes on: 4,860 steps are said at that place, each walk meets about 7,300 steps and takes 0.17 seconds. That is some 35 million of weight on top of the 24.7 million that stand before it. **With the limit at 40 million this item is then refused as too large, however fast the lookups are.**
-- That copy took 4.7 GB, 3.6 GB of it heap, where node's own limit was 4.3 GB on that machine.
-- One walk takes about 12 seconds in `28fc8e01`. The read was at the 54th of 166 tests that run on, in the first of the steps that need such a walk.
-- The weight stood at 23.4 million where the limit is 40.
-- The made trees do not show it. That of `S/run-test-size-fixture.cjs` is large, but its harness is one file and nothing in it hands on another with `export *`. That of `S/run-test-kit-fixture.cjs` has such an index, but six test files, and they take the kit by its names and not as a whole.
+| Version | How it ended |
+| --- | --- |
+| `28fc8e01` | no verdict, ended by hand at 823 s, 3.6 GB, nothing printed. 94% of the time in point 1 |
+| 1 mended | ended by hand at 356 s, before the first walk. 97% in point 2 |
+| 1 and 2 mended, the work of a walk kept by step | "too large" after 968 s |
+| **the diff below** | "too large" after 720 s, in the third of the lists under the skip. 2.1 GB alive before the first list where it was 2.9, 4.8 when it stopped |
+
+- The reading alone takes 24.2 of the 40 million, 21.0 of it texts of files. The diff takes another 15.7 for what the steps under the skip run, and is not done then.
+- **Nobody has seen yet what stands behind that.** The first host runs the diff past the limit tonight, to its end. The result comes under "What the first host found" in the pull request.
+- The made trees do not show any of it: the large one hands nothing on with `export *`, and the one with an index has six test files.
 
 ## How to fix
 
-1. **Look each name up once.** What gives a name of a file in a state never changes during a read, so `sourcesOf` can keep its answer by state, file and name, for all walks. Keep only what was asked from outside and never what a call inside the recursion found: that one leaves out the files in `seen`, so its answer is a part of the whole one. Asking the names that the other file gives, instead of all that was said, is as good. How is yours to choose.
-2. **Look a path for among the files of its last name.** A list of the files by that name, read once for the tree, and the same tests over those alone. The answer keeps the order of the tree's own list.
-3. **One walk for each step under the skip is too many.** Two parts:
-   - Keep by the step what a walk works out of it, and let `hinders` end its walk after what surely runs. The diff does both.
-   - `far` takes only what surely runs from that step. What only may run stays told all the same, since each such step is an entry of that place by itself. It never refuses anything: read in the code, `far` is asked by `mayTell`, `inPart` and the filter over `like` alone, and those lead to `may`. That filter leaves out what another place runs, so with less in `far` a place may also be told beside the one that only may run it. **The first host tries this part on the item now**, with the seven mutes behind it, and what it gives is written in the pull request. Begin with the other points, and take this part from there.
-   - Keep what a file gives by its names, and not each name that was asked: that is what the memory went to.
-4. **Whatever is counted, the read ends.** Work that reads no text counts too: a lookup that was not kept, a path that was asked, and a step the walk places. Past the limit the answer is refused with the words that stand there now, that its files are too large to judge. A read that says nothing for a quarter of an hour is the fault here, whatever caused it.
-5. **Look for the next one behind these.** Take a processor profile of an answer on the made tree of test 1 below once both are mended, and mend what stands out there in the same way.
-
-Both diffs below were tried by the first host, that of points 1 and 3 without the second part of point 3. That of point 2 gives the same answer as the code of now on 2,532 pairs of the real tree, 0 differ, and takes 0.12 seconds for them instead of 10.2. They are a start and no order: they do not hold point 4, and the comments are yours to word.
-
-What the copies find on the item is written under "What the first host found" in the pull request. **Read that again before you say that you are done.**
+1. **The diff below mends 1 to 4.** It ran on the item, and in this flow's own tests of this reading: 51 files, 3,138 tests, all green. On the made trees its answers are those of `28fc8e01`, byte for byte, `may` included. Its comments are yours to word. What it does:
+   - What gives a name of a file is found once, and only what was asked from outside is kept, never what a call inside the recursion found: that one leaves out the files in `seen`.
+   - A path is looked for among the files of its last name, in the order of the tree's own list.
+   - What a step runs is a list of parts, one for each name it says or may call, and a part is walked once for all steps of a file that lead to the same places. What is only called further in, by a name that shows no file, is in none: each such step stands at the place as an entry of its own.
+   - `outerOf` reads a brace by its tokens. So 11 of 179,234 braces of the first host are read otherwise, each one an `if` or a loop that was taken for a function.
+2. **One call can set the limit:** `verify-item ... --read-most <millions>`.
+   - It counts only where an answer is weighed, given in that call or standing in the proof. Beside anything else, or under 40, it is `BAD_ARGS`. Without it the limits stay 25 and 40.
+   - The refusal says how far the read came and prints the call that reads on, with ten times the limit: `its files are too large to judge within 40 million; to let one call read on: ... --read-most 400`. It says that such a read may take an hour, and names node's heap limit as it stands with `NODE_OPTIONS=--max-old-space-size=<MB>`.
+   - The limit that was used stands in the proof beside `load`, and a later `verify-item` of that item takes it from there, so nobody has to know it again. The readers of the review get one line with it.
+   - It decides nothing about a step. A verdict past 40 million is the same verdict.
+3. **The read always ends with a word.** Lookups, paths and parts count for the limit too. Where the heap comes within a tenth of node's limit, the read ends as too large and says that it was the memory.
 
 ## The tests, each red first
 
-1. A made tree whose harness hands on through an index of a folder, three deep, with `export * from` and `module.exports = { ...require() }`, taken as a whole by forty test files (`import * as desk`), and whose tests and helpers say some 4,000 different names. The answer ends, and the number of lookups stays within a count. Count them, since a clock tells nothing on a busy machine. The count is red on `28fc8e01`.
-2. A tree of some 7,000 tracked files, most of them empty and of no use to the tests: the files that a path is held against stay within a count. It is red on `28fc8e01` too.
-3. The same answer as before: on the made trees that stand here, `gone`, `rest`, `refused` and the held lines are to the letter those of `28fc8e01`. `may` is so too, but for what the second part of point 3 changes: name each place that is told no more, with the entry that still tells it, and how many are told beside another, in the pull request.
-4. Two files that hand on each other (`export *` both ways), asked for one name from either side and in either order: both find it. This is what goes wrong when the inside of the recursion is kept.
-5. For `filesOf` and `filesAt`: a file with two endings (`cart.svelte.ts`), an index of a folder, a path of a folder alone, a name for a folder (`$lib/cart`), a name without a file and two files of one name in two folders each give what they give now, in the same order.
-6. A read past the limit by lookups alone, with light texts, is refused as too large.
+1. A made tree whose harness hands on through an index of a folder, three deep, with `export * from` and `module.exports = { ...require() }`, taken as a whole by forty test files, and whose tests and helpers say some 4,000 different names: the lookups stay within a count. Count them, since a clock tells nothing on a busy machine.
+2. A tree of some 7,000 tracked files, most of them of no use to the tests: the files that a path is held against stay within a count.
+3. The same answer as before: on the made trees that stand here, `gone`, `may`, `rest`, `refused` and the held lines are to the letter those of `28fc8e01`.
+4. A lost step whose parts stand apart, one in the step under the skip and one in what that calls: by a method of a thing that shows no file, by a function that calls such a method, and by helpers that call each other in a circle. Each is told.
+5. Two files that hand on each other (`export *` both ways), asked for one name from either side and in either order: both find it.
+6. For `filesOf` and `filesAt`: a file with two endings (`cart.svelte.ts`), an index of a folder, a path of a folder alone, a name for a folder (`$lib/cart`), a name without a file and two files of one name in two folders each give what they give now, in the same order.
+7. An answer that is refused as too large prints the call with `--read-most`, that call is taken, its limit stands in the proof, and a later call without it reads as far. `--read-most` beside no answer is `BAD_ARGS`.
+8. A read past the limit by lookups alone, with light texts, is refused as too large.
 
-**The seven mutes of row 0gi stay the condition**, each held with an answer given: `git show aeb77360:inferno-an-answer-is-weighed-against-half-the-tree-handoff.md`.
+**The seven mutes of row 0gi stay the condition**, each held with an answer given, also with `--read-most`: `git show aeb77360:inferno-an-answer-is-weighed-against-half-the-tree-handoff.md`.
 
-**Does any check run on less.** No. The same names are asked and the same files answer. Only the second time is saved, and the files that could not match.
+**Does any check run on less.** No. The same steps are asked, and a higher limit only lets a read come to its end.
 
 **What a host does until then.** The item waits. There is no way round it.
 
-## The diff for points 1 and 3
+## The diff, on `28fc8e01`
 
 ```diff
+diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-behind.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-behind.cjs
+index 22b4435..2ee18fd 100644
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-behind.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-behind.cjs
+@@ -11,7 +11,7 @@
+  * Node builtins only: the scripts run inside projects with no node_modules.
+  */
+ 
+-const { opensOf, tokensOf } = require('./run-test-followed.cjs');
++const { nameOfHead, opensOf, tokensOf } = require('./run-test-followed.cjs');
+ const { partsIn } = require('./run-test-often.cjs');
+ const { held } = require('./run-test-states.cjs');
+ const { bareOf } = require('./run-test-steps.cjs');
+@@ -212,7 +212,8 @@ function outerOf(tokens, but = null) {
+   for (let at = 0; at < tokens.length; at += 1) {
+     found.push(tokens[at]);
+     const isArrow = tokens[at] === '=>';
+-    if (!isArrow && !(tokens[at] === '{' && opensOf(tokens.slice(0, at + 1).join(' ')) !== null)) continue;
++    // Asked by the tokens and not by `opensOf`, which would keep all that stands before each brace of a statement as a text of its own.
++    if (!isArrow && !(tokens[at] === '{' && nameOfHead(tokens.slice(0, at + 1)) !== null)) continue;
+     const before = tokens.slice(0, at);
+     if (but?.test(tokens[lastOpen(before, pairsOf(before)) - 1] ?? '')) continue;
+     // `(route) => route.abort()` goes on to the next comma, or to the end of what it is handed to.
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-followed.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-followed.cjs
-index fad3c37..7c6cfa8 100644
+index fad3c37..8e0565f 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-followed.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-followed.cjs
 @@ -203,12 +203,16 @@ const madeIn = ({ said: tokens }) => {
@@ -69,7 +99,7 @@ index fad3c37..7c6cfa8 100644
  /** Follows names over the `states` of the files of an item, of which `near` hold code beside its test files. What is followed adds to `files` and `steps` of `load`. */
  function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
 -  const [doors, edges, makers, taken, handed, read] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set()];
-+  const [doors, edges, makers, taken, handed, sources, mays, read] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Set()];
++  const [doors, edges, makers, taken, handed, sources, mays, ways, read] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Set()];
    const gives = (state, file, name) => ownAt(state, file).has(name) || (name !== '' && takesAt(state, file).has(name));
    /** What a file does by itself to hand on `name`, `exports.land = () => {}`: that has no name in it. */
 -  const handedAt = (state, file, name) => heldIn(handed, state, file, () => groupBy(ownAt(state, file).get('') || NONE, (step) => /^(?:module \. )?exports \. ([\w$]+) = /.exec(`${(step.gives || NONE).join(' ')} = ${step.key}`.replace(/^ = /, ''))?.[1] ?? /^(?:module \. )?exports \. ([\w$]+) = /.exec(step.waits[0])?.[1])).get(name) || NONE;
@@ -101,18 +131,48 @@ index fad3c37..7c6cfa8 100644
        found.push(...there);
        if (whole && alone) found.push(...(sourcesOf(state, other, own).length > 0 ? sourcesOf(state, other, own) : allOf(state, other)));
        // What does not show who gives it may be any of what the file does by itself.
-@@ -285,19 +296,19 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+@@ -255,12 +266,12 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+     }
+     return found;
+   };
+-  /** All that a step of `file` leads to, `beside` those of its test or function, each a file and a name there. A call that `made` tells of leads nowhere. */
+-  const leadsTo = (state, file, step, beside = NONE, made = null) => {
++  /** What a step of `file` leads to, `beside` those of its test or function: a list for each name that it says, each entry a file and a name there. A call that `made` tells of leads nowhere. */
++  const leadsBy = (state, file, step, beside = NONE, made = null) => {
+     const find = () => {
+       const { names, specs } = leadsOf(step);
+       const own = [...names].filter(([name]) => !made || !step.calls.some((call) => call.name === name) || step.calls.some((call) => call.name === name && (call.text === null || !made(call.text))));
+-      return [...own.flatMap(([name, how]) => targetsOf(state, file, name, how)), ...specs.flatMap(({ spec, names: some, local }) => {
++      return [...own.map(([name, how]) => targetsOf(state, file, name, how)), ...specs.map(({ spec, names: some, local }) => {
+         // `const how = await import('./desk')` is each field that the steps beside it say of `how`.
+         const said = local === undefined ? NONE : beside.filter((each) => each !== step).map((each) => leadsOf(each).names.get(local)).filter(Boolean);
+         const only = some ?? (said.length > 0 && said.every(({ alone }) => !alone) ? said.flatMap(({ fields }) => [...fields]) : null);
+@@ -269,6 +280,8 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+     };
+     return made ? find() : held(heldIn(edges, state, file, () => new Map()), step, find);
+   };
++  /** The same in one list. */
++  const leadsTo = (...asked) => leadsBy(...asked).flat();
+ 
+   /** What a file makes of the runner's own names, or takes of a file of the tree: `test` of `base.extend({ cart: async ({ page }, use) => {` hands `cart` to a test that says it. */
+   const runnersOf = (state, file) => ['test', 'it', 'specify', 'expect'].filter((name) => gives(state, file, name)).flatMap((name) => targetsOf(state, file, name, { fields: NONE, alone: true }));
+@@ -284,21 +297,23 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+     return by;
    });
    const takenBy = (state, file) => heldIn(taken, state, file, () => [...takesAt(state, file).values()].flat().flatMap(({ spec }) => filesBy(spec, file)));
-   /** What may give a step of `file` what it calls on a thing that shows no file, or by a name that no file gives: each file the item changed, or that this one takes something of. */
+-  /** What may give a step of `file` what it calls on a thing that shows no file, or by a name that no file gives: each file the item changed, or that this one takes something of. */
 -  const mayLeadTo = (state, file, step) => {
-+  const mayLeadTo = (state, file, step) => held(heldIn(mays, state, file, () => new Map()), step, () => {
++  /** What may give a step of `file` what it calls on a thing that shows no file, or by a name that no file gives, each `node` with the name `by` which that is asked: in each file the item changed, or that this one takes something of. */
++  const mayLeadBy = (state, file, step) => held(heldIn(mays, state, file, () => new Map()), step, () => {
      const { names, fields } = leadsOf(step);
      const free = [...names.keys()].filter((name) => !gives(state, file, name));
      return [...new Set([file, ...near, ...takenBy(state, file)])].flatMap((other) => [[fields, false], [free, true]]
-       .flatMap(([some, all]) => ((by) => [...some].flatMap((name) => (by.get(name) || NONE).map((maker) => [other, maker])))(makersOf(state, other, all))));
+-      .flatMap(([some, all]) => ((by) => [...some].flatMap((name) => (by.get(name) || NONE).map((maker) => [other, maker])))(makersOf(state, other, all))));
 -  };
++      .flatMap(([some, all]) => ((by) => [...some].flatMap((name) => (by.get(name) || NONE).map((maker) => ({ by: `${name} ${all}`, node: [other, maker] }))))(makersOf(state, other, all))));
 +  });
++  /** The same in one list. */
++  const mayLeadTo = (...asked) => mayLeadBy(...asked).map(({ node }) => node);
  
    /**
     * What the steps `some` of `file` run in a state, and what that does in turn: each step once, `step`, with its `file`, the `name` it is done by and those
@@ -120,11 +180,13 @@ index fad3c37..7c6cfa8 100644
     * `beside` others where they are not all that their test does: what those say of a name tells what an import in the test takes by it.
     */
 -  const walk = (state, file, some, made = null, beside = some) => {
-+  const walk = (state, file, some, made = null, beside = some, near = false) => {
-     const [found, open, said, nodes, met] = [[], [], new Set(), new Set(), new Set()];
+-    const [found, open, said, nodes, met] = [[], [], new Set(), new Set(), new Set()];
++  const walk = (state, file, some, made = null, beside = some, near = false, from = null) => {
++    const [found, open, said, nodes, met] = [[], [], new Set(from?.said), new Set(), new Set()];
      let waiting = [];
      const reach = (far) => ([by, name]) => {
-@@ -309,7 +320,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+       const key = `${by}\n${name}`;
+@@ -309,7 +324,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
      const tell = (by, step, far, beside, does = null) => {
        const { names, fields } = leadsOf(step);
        // What a class or an object only makes, `land(page) {`, is not called there.
@@ -133,7 +195,7 @@ index fad3c37..7c6cfa8 100644
        for (const name of [...names.keys(), ...fields]) if (!made.has(name)) said.add(name);
        leadsTo(state, by, step, beside, does).forEach(reach(far));
      };
-@@ -320,7 +331,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+@@ -320,7 +335,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
      const place = (one) => {
        if (met.has(one.step)) return;
        met.add(one.step);
@@ -142,15 +204,58 @@ index fad3c37..7c6cfa8 100644
        if (inside.every((each) => said.has(each))) enter(one); else waiting.push({ one, inside });
      };
      const follow = () => {
-@@ -343,6 +354,8 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+@@ -341,10 +356,12 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+       }
+     };
      some.forEach((step) => tell(file, step, false, beside, made));
-     runnersOf(state, file).forEach(reach(false));
+-    runnersOf(state, file).forEach(reach(false));
++    (from ? from.nodes : runnersOf(state, file)).forEach(reach(false));
      follow();
 +    // One that asks for what surely runs has it all now: what comes behind this is far.
 +    if (near) return found;
      // Then what may be run by a name that leads nowhere, and a method that nothing calls by its name.
-     const seeds = [...some.map((step) => ({ step, file })), ...found];
+-    const seeds = [...some.map((step) => ({ step, file })), ...found];
++    const seeds = from ? NONE : [...some.map((step) => ({ step, file })), ...found];
      waiting.splice(0).forEach(({ one }) => enter({ ...one, far: true }));
+     seeds.forEach(({ step, file: by }) => mayLeadTo(state, by, step).forEach(reach(true)));
+     follow();
+@@ -352,6 +369,26 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+     return found;
+   };
+ 
++  /**
++   * What one step of `file` runs, in parts: a list for each name it says or may call, of what all that this leads to runs. Most steps say the same few names, so each of those is walked once
++   * for a file, and a component that gives all it has is one walk and not one for each thing in it. What is only called further in, by a name that shows no file, is in none of them.
++   */
++  const partsOf = (state, file, step, made, follow) => {
++    const { names, fields } = leadsOf(step);
++    const makes = held(madeBy, step, () => new Set(madeIn(step)));
++    const said = [...new Set([...names.keys(), ...fields])].filter((name) => !makes.has(name));
++    const keyOf = ([by, name]) => `${by}\n${name}`;
++    const mayCall = [...groupBy(mayLeadBy(state, file, step), ({ by }) => by).values()].map((some) => some.map(({ node }) => node));
++    const all = new Map([...leadsBy(state, file, step, [step], made), runnersOf(state, file), ...mayCall].filter((nodes) => nodes.length > 0)
++      .map((nodes) => [[...new Set(nodes.map(keyOf))].sort().join('\n'), nodes]));
++    // What another file gives there as a whole is followed with what the step says of it.
++    const asks = ([by, name]) => (!ownAt(state, by).has(name) && wholesAt(state, by).has(name) ? takenOf(state, by, name).flatMap(({ other }) => said.filter((each) => givenAt(state, other).has(each))) : NONE);
++    return [...all].map(([key, nodes]) => {
++      const asked = [...new Set(nodes.flatMap(asks))].sort();
++      return held(heldIn(ways, state, file, () => new Map()), [key, ...asked].join('\n\n'), () => follow(state, file, NONE, null, NONE, false, { nodes, said: asked }));
++    });
++  };
++
+   /**
+    * Follows a name in a state to its values, as a step of `file` says it behind the `heads` of its loops and `beside` the other steps of its
+    * test or function: puts the values it may have, those of a whole list, in `found`, and gives whether each of them shows.
+@@ -378,7 +415,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
+     const away = takenOf(state, file, name);
+     return away.length === 1 && ownAt(state, away[0].other).has(away[0].own) ? valueAt(state, away[0].other, away[0].own) : null;
+   };
+-  return { leadsTo, runnersOf, runsAt, stepsAt, walk, valueAt, valuesOf };
++  return { leadsTo, partsOf, runnersOf, runsAt, stepsAt, walk, valueAt, valuesOf };
+ }
+ 
+-module.exports = { LITERAL, eitherWay, followedOver, insideOf, labels, leadsOf, madeIn, namesOf, opensOf, tokensOf };
++module.exports = { LITERAL, eitherWay, followedOver, insideOf, labels, leadsOf, madeIn, nameOfHead, namesOf, opensOf, tokensOf };
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-lost.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-lost.cjs
 index 5a6b2df..fe8b4a9 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-lost.cjs
@@ -177,13 +282,30 @@ index 5a6b2df..fe8b4a9 100644
      });
    };
    /** Whether a function by `name` of `file` is given another way further down in it than it was in a state: that is not what it says. */
-```
-
-## The diff for point 2
-
-```diff
+diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-signs.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-signs.cjs
+index 18e9d22..24c46bc 100644
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-signs.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-signs.cjs
+@@ -181,13 +181,12 @@ const handsOf = (step, went, alone, fresh) => ({ name, file, calls }) => {
+  * Those of the signs `went` of the lost `step` that what is `said` under a skip (run-test-under.cjs) tells of it, itself or by what it runs, `far`,
+  * or null where it tells nothing. A sign counts there that it says itself, or that is one of `left` and that what only it runs says, `near`.
+  */
+-function toldIn(step, went, said, { near, far }, left) {
++function toldIn(step, went, said, parts, left) {
+   const own = ownOf(said);
+-  const some = went.filter((sign) => own.has(sign) || (farOf(near).signs.has(sign) && left().includes(sign)));
++  const some = went.filter((sign) => own.has(sign) || (parts.some(({ near }) => farOf(near).signs.has(sign)) && left().includes(sign)));
+   if (some.length === 0) return null;
+-  const all = farOf(far);
+-  const more = (sign) => signsOf(said.step).has(sign) || all.signs.has(sign);
+-  const words = { has: (word) => saysOf(said.step).has(word) || all.words.has(word) };
++  const more = (sign) => signsOf(said.step).has(sign) || parts.some(({ far }) => farOf(far).signs.has(sign));
++  const words = { has: (word) => saysOf(said.step).has(word) || parts.some(({ far }) => farOf(far).words.has(word)) };
+   return [toldBy(step), ...handedBy(step)].some((told) => tellsBy({ step, went, told }, said, { some, words, more, itself: true })) ? some : null;
+ }
+ /** Whether `toldIn` may tell anything of `step`, whichever of its signs went: how a value was looked at tells more where no value did. */
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-states.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-states.cjs
-index 694d244..c86a882 100644
+index 694d244..eab416b 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-states.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-states.cjs
 @@ -101,14 +101,25 @@ function madeOf(read, parts) {
@@ -235,4 +357,62 @@ index 694d244..c86a882 100644
  
  /** Reads the states of an item's tree through `git` and `at` of `codeOver` (run-test-changes.cjs): `files` are those the item changed, `every` the test files among them. */
  function statesOver({ at, git, files, every }) {
+@@ -254,11 +263,14 @@ function statesOver({ at, git, files, every }) {
+       const [place, ...said] = line.split('\0');
+       if (said.length === 1) held(rows, place, () => []).push(said[0]);
+     }
++    // A name cut out of what git gave would keep all of that with it, so each goes by the name it was asked by.
++    const given = new Map([...some, ...revs].map((name) => [name, name]));
++    const nameOf = (cut) => given.get(cut) ?? Buffer.from(cut).toString();
+     for (const [place, said] of rows) {
+       const [at, text] = [place.indexOf(':'), `${said.join('\n')}\n`];
+       // What a commit holds stays so, and what the tree does not.
+-      if (revs.length === 0) texts.set(`:${place}`, text);
+-      else keepBlob(git, place.slice(0, at), place.slice(at + 1), text);
++      if (revs.length === 0) texts.set(`:${nameOf(place)}`, text);
++      else keepBlob(git, nameOf(place.slice(0, at)), nameOf(place.slice(at + 1)), text);
+     }
+   };
+   // A text that many states hold is read once.
+diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
+index 80c14e0..30346f8 100644
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
+@@ -88,7 +88,7 @@ function alikeOver(states) {
+  * which hand each place to `tell`. `shared` tells whether more than one test calls a name as often as it did, and `apart` which signs none of those
+  * says with such a name.
+  */
+-function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, lineOf }, { hinders, isDoneNow }, { shared, apart, sayers }, now, bases) {
++function underOver(states, { walk, partsOf, valuesOf }, { callsIn, doneIn, paramsAt, lineOf }, { hinders, isDoneNow }, { shared, apart, sayers }, now, bases) {
+   const { load, fileAt, takesAt } = states;
+   const { mayBe, hiddenBy } = mayOver({ shared, apart, sayers });
+   const [home] = now;
+@@ -128,7 +128,7 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+    * `place`, whether it surely is done, `done`, what it runs, `far`, and `near`, what no running test does, and `same`, what tells it from a step that is not the
+    * same. `made` tells of a call by its text whether a running test makes it, and `ran` holds the functions, by their file and name, that those surely run.
+    */
+-  const saidAt = (made, ran = new Set()) => (at) => {
++  const saidAt = (made, ran = new Set(), split = new Map()) => (at) => {
+     const { state, file } = at;
+     const isAlone = ({ step, file: by, name }) => !(ran.has(`${by}\n${name}`) && isDone(step));
+     const entry = (step, by, does, beside, around = NONE) => {
+@@ -144,8 +144,7 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+       const names = new Set([...step.calls.filter(({ text }) => text === null || !does(text)).map(({ name }) => name), ...wider.names]);
+       let all = null;
+       const far = () => {
+-        const found = all ? NONE : walk(state, by, [step], does);
+-        all ??= { far: found.map((one) => one.step), near: found.filter(isAlone).map((one) => one.step) };
++        all ??= partsOf(state, by, step, does, walk).map((part) => held(split, part, () => ({ far: part.map((one) => one.step), near: part.filter(isAlone).map((one) => one.step) })));
+         return all;
+       };
+       const hides = namesOf(meanOf(step)).filter((name) => open.includes(name) || !step.said.includes(name));
+@@ -403,7 +402,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
+         if (like.length === 0 || sure() < MAY) continue;
+         // What runs one of them is no place of its own.
+         const inner = new Set(like.map((found) => found.base));
+-        like.filter((found) => !found.far().far.some((run) => run !== found.base && inner.has(run))).forEach(tellOf(by));
++        like.filter((found) => !found.far().some(({ far }) => far.some((run) => run !== found.base && inner.has(run)))).forEach(tellOf(by));
+       }
+     }
+     const came = [];
 ```

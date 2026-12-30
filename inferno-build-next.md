@@ -1,18 +1,19 @@
 # INFERNO: what to build next
 
-One row is open, 0gn. The rows before it, 0gi to 0gm, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show aeb77360:inferno-build-next.md`. The rows before them, 0ge to 0gh, are at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Two rows are open, 0gn and 0go. The rows before it, 0gi to 0gm, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show aeb77360:inferno-build-next.md`. The rows before them, 0ge to 0gh, are at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0go.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gp.
 
-## BUILD NOW: row 0gn
+## BUILD NOW: rows 0gn and 0go
 
-Read and measured at this branch's `28fc8e01`. **It holds the merge and the install of this whole branch.**
+Read and measured at this branch's `28fc8e01`. **0gn holds the merge and the install of this whole branch.** 0go comes behind it and holds nothing.
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
-| 0gn | An answer for a test put back looks each name up once and each path among the files of its name, and what it looks up counts for the limit, so it always ends. Now every name is looked up again at each file taken as a whole, each path is held against every file of the tree, each step under the skip gets a walk of its own, and the limit does not see the first two | `inferno-an-answer-asks-each-name-again-at-every-file-handoff.md` | Not counted. No verdict in 823 seconds, and one finished item and a whole ship wait for it. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, on its commits at `28fc8e01`, 2026-12-30 |
+| 0gn | An answer for a test put back looks each name and each path up once and walks the same code once for a file, and one call can set the limit of its read. Now each is done anew for every step, the read ends after a quarter of an hour without a word or in a dead process, and an item over the limit has no way on | `inferno-an-answer-asks-each-name-again-at-every-file-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z, and a whole ship waits for it. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, on its commits at `28fc8e01`, 2026-12-30 |
+| 0go | What a step runs is asked of a graph that holds each place once. Now it is a list for each step, with two sets of words, and an app whose code all runs each other is walked again from every side | `inferno-what-a-step-runs-is-asked-of-a-graph-handoff.md` | An hour a read for such an item with 0gn, expected and not measured. | the same item, 2026-12-30 |
 
 ## Seen while judging the tip, not built
 
