@@ -31,6 +31,13 @@
  * was deferred or landed, or its delta was printed for another reader. Each record and each dispatch asks this of
  * every joint copy of the tree, by what the ledger and HEAD hold, so one cut off before it struck its item is made
  * good by the next. A copy whose list ran empty goes, and one that still serves an item stays.
+ *
+ * No copy is taken from under a process that runs in it: what that writes there would be lost, and it would go on in
+ * a folder that is gone. One no item needs any more stays then, named with the process and marked `done` in its note, and
+ * each later record and dispatch looks again. One at an older HEAD is not put back, and its dispatch has no copy. Any
+ * process counts, one of the calling session or a shell left behind there too, since nothing tells those from a run.
+ * Where no process can be read (run-owner.cjs) nothing is held. Ship and teardown take the tree itself away, and every
+ * copy with it.
  */
 
 const crypto = require('crypto');
@@ -39,6 +46,8 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { atomicWrite } = require('./state-store.cjs');
+const { sleepSync } = require('./run-jobs.cjs');
+const { processesIn } = require('./run-owner.cjs');
 const { real } = require('./run-state-dir.cjs');
 const { bootstrap, worktreeEntries } = require('./run-worktrees.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
@@ -49,6 +58,7 @@ const { isComplete, isDeferred } = require('./state-transition.cjs');
  * The note in a copy's git dir: `tree` it is a copy of, `head` once it stood there whole, `failed`, what its bootstrap
  * left to say, and `without`, the globs it was checked out without. A joint copy's holds `intent`, `lens`, `for`, the
  * items it serves, `at`, the commit they are read at, and under `since` the commit that recorded an item whose reader may still answer.
+ * `done` marks one that serves nobody and waits for the processes in it to end.
  */
 const NOTE = 'inferno-review-copy.json';
 
@@ -90,10 +100,17 @@ const gitDirOf = (dir) => lib.git(dir, ['rev-parse', '--absolute-git-dir'], { to
 /** A copy takes no submodule along, as a plain `worktree add` takes none, whatever the host's git is set to: that is its bootstrap's. */
 const ALONE = ['-c', 'submodule.recurse=false'];
 
+/** What runs in `dir`, as a line says it, or nothing where no process does or none can be read. */
+function runsIn(dir) {
+  const pids = processesIn(dir) || [];
+  return pids.length > 1 ? `processes ${pids.join(', ')} run in` : pids.map((pid) => `process ${pid} runs in`).join('');
+}
+
 /**
  * A detached worktree at `dir` on `head`, noted as `note` and without the globs it names: a new one, the copy of
- * this tree there put back as committed, or that copy as it is when it already stood at `head`. Returns its note's
- * file, and the note of a copy left as it is. The note stands before a file does, so one cut off is known as this tree's.
+ * this tree there put back as committed, unless a process runs in it, or that copy as it is when it already stood at
+ * `head`. Returns its note's file, and the note of a copy left as it is. The note stands before a file does, so one cut
+ * off is known as this tree's.
  */
 function place(tree, dir, head, note) {
   const there = fs.existsSync(dir);
@@ -104,6 +121,8 @@ function place(tree, dir, head, note) {
   if (there) {
     const file = path.join(found.gitDir, NOTE);
     if (found.note.head === head) return { file, standing: found.note };
+    const busy = runsIn(dir);
+    if (busy) throw new lib.RunError(`${busy} ${dir}, so it is not put back to HEAD`, 'COPY_IN_USE');
     const past = found.note.without || [];
     save(file, { ...note, ...(past.length > 0 ? { without: [...new Set([...past, ...(note.without || [])])] } : {}) });
     const flags = [...ALONE, ...sparseFlags(tree, dir, note.without || [], past)];
@@ -130,12 +149,14 @@ function place(tree, dir, head, note) {
 const save = (file, note) => atomicWrite(file, `${JSON.stringify(note)}\n`);
 
 /**
- * The copy for `name`, made, put back or left to its reviewer, and its bootstrap: `{ dir, line }`,
+ * The copy for `name`, made, put back or left to its reviewer, and its bootstrap: `{ dir, line, left }`,
  * `line` the dispatch's. `dir` is null when there is none, and the line then says how to make one.
+ * `left` holds the lines of the copies no item needs any more that would not go (`sweep`), for the print beside the dispatch.
  * `read` holds the paths its reviewer reads, which no copy goes without, and `joint` what the note of a joint one adds.
  */
 function reviewerCopy(tree, config, name, { read: paths = [], joint = {} } = {}) {
   const dir = copyPath(tree, name);
+  const left = sweep(tree, dir);
   const head = lib.git(tree, ['rev-parse', 'HEAD']);
   const without = leftOut(config, paths);
   const note = { tree: real(tree), ...joint, ...(without.length > 0 ? { without } : {}) };
@@ -144,22 +165,23 @@ function reviewerCopy(tree, config, name, { read: paths = [], joint = {} } = {})
     placed = place(tree, dir, head, note);
   } catch (error) {
     if (!(error instanceof lib.RunError)) throw error;
-    return { dir: null, line: `  copy none: ${error.message}. Read here, and break and run nothing in this tree: make a detached worktree beside it for that` };
+    return { dir: null, left, line: `  copy none: ${error.message}. Read here, and break and run nothing in this tree: make a detached worktree beside it for that` };
   }
   const { file, standing } = placed;
   // A copy left as it is goes without what it was made without.
-  const kept = standing ? { ...standing, ...joint } : note;
+  const kept = standing ? { ...standing, ...joint, done: undefined } : note;
   let failed = '';
   if (!standing || standing.failed) {
     const commands = (config.worktree && config.worktree.bootstrap) || [];
     const done = bootstrap(dir, `review-${name}`, commands, { root: lib.primaryRoot(tree) });
     failed = done.ok ? '' : `, though its worktree.bootstrap ${done.log ? `failed -> ${done.log}` : `left ${done.dirty.slice(0, 5).join(', ')} changed`}`;
     save(file, { ...kept, head, failed });
-  } else if (joint.for) save(file, kept);
+  } else if (joint.for || standing.done) save(file, kept);
   const files = joint.for && joint.for.length > 1 ? 'review files' : 'review file';
   // One text for every print, since a dispatch sent again is the one that went out, and it may go to a new reviewer.
   return {
     dir,
+    left,
     line: `  copy ${dir}: read, break and run in this folder alone${failed}${withoutWords(kept.without || [])}; the tree in the write line takes your ${files} and nothing else; ` +
       `to clear what a reviewer before you left there, run git checkout -qf --detach ${head} && git clean -fdq`,
   };
@@ -167,15 +189,32 @@ function reviewerCopy(tree, config, name, { read: paths = [], joint = {} } = {})
 
 const byHand = (dir) => `When it is nobody's, remove it with git worktree remove ${dir}`;
 
-/** Remove one copy of the tree, or the line that says why it stays. */
-function removeOne(tree, { dir, branch }) {
+/** How long a removal another call has under way is waited for. */
+const TAKEN_MS = 5000;
+
+/** Remove one copy of the tree, or the line that says why it stays. One that another call takes away at this moment is no longer there to name. */
+function removeOne(tree, { dir, branch, gitDir }) {
   if (branch) return [`left the reviewer's copy ${dir}: it stands on branch ${branch}. ${byHand(dir)}`];
-  return lib.git(tree, ['worktree', 'remove', '--force', dir], { tolerate: true }) === null
-    ? [`left the reviewer's copy ${dir}: remove it with git worktree remove --force ${dir}`] : [];
+  if (lib.git(tree, ['worktree', 'remove', '--force', dir], { tolerate: true }) !== null) return [];
+  const stays = () => fs.existsSync(dir) || fs.existsSync(gitDir);
+  for (const end = Date.now() + TAKEN_MS; stays() && !fs.existsSync(path.join(dir, '.git')) && Date.now() < end;) sleepSync(50);
+  return stays() ? [`left the reviewer's copy ${dir}: remove it with git worktree remove --force ${dir}`] : [];
 }
 
 const jointCopies = (tree) => worktrees(tree).filter(({ own, note }) => own && Array.isArray(note.for));
 const noteOf = ({ gitDir }) => path.join(gitDir, NOTE);
+
+/**
+ * Remove a copy no item needs any more, or mark it `done` while a process runs in it, and return the line that says so. Another
+ * call may have removed it or given it out again while this one looked, and its note tells: that copy is no longer this call's.
+ */
+function letGo(tree, copy) {
+  const busy = copy.branch ? '' : runsIn(copy.dir);
+  if (JSON.stringify(read(noteOf(copy), JSON.parse)) !== JSON.stringify(copy.note)) return [];
+  if (!busy) return removeOne(tree, copy);
+  save(noteOf(copy), { ...copy.note, done: true });
+  return [`left the reviewer's copy ${copy.dir}: ${busy} it, it goes with a later review call`];
+}
 
 /**
  * The items of a joint copy's `note` that still owe the round it was printed for: live, or `landed` before that print, and with
@@ -190,14 +229,17 @@ function owing(tree, ledger, { intent, for: ids, at, since = {}, landed = [] }) 
   return ids.filter((id) => items.some((item) => item.id === id && !isDeferred(item.status) && (landed.includes(id) || !isComplete(item.status))) && !recorded(id));
 }
 
-/** Strike from every joint copy the items that owe its round no more, and remove each that serves none. Returns the lines of those that would not go. */
-function sweepJoint(tree) {
-  const joint = jointCopies(tree);
-  if (joint.length === 0) return [];
+/**
+ * Strike from every joint copy the items that owe its round no more, and remove each that serves none, with every copy marked
+ * `done`. The one at `kept` is about to be given out, and is no longer done by then. Returns the lines of those that would not go.
+ */
+function sweep(tree, kept = null) {
+  const copies = worktrees(tree).filter(({ dir, own, note }) => own && dir !== kept && (note.done || Array.isArray(note.for)));
+  if (copies.length === 0) return [];
   const ledger = lib.readLedger(tree);
-  return joint.flatMap((copy) => {
-    const left = owing(tree, ledger, copy.note);
-    if (left.length === 0) return removeOne(tree, copy);
+  return copies.flatMap((copy) => {
+    const left = copy.note.for ? owing(tree, ledger, copy.note) : [];
+    if (left.length === 0) return letGo(tree, copy);
     if (left.length < copy.note.for.length) save(noteOf(copy), { ...copy.note, for: left });
     return [];
   });
@@ -209,7 +251,6 @@ function printedAnew(tree, intent, ids, lens, kept = null) {
     if (copy.dir === kept || copy.note.intent !== intent || copy.note.lens !== lens) continue;
     save(noteOf(copy), { ...copy.note, for: copy.note.for.filter((id) => !ids.includes(id)) });
   }
-  sweepJoint(tree);
 }
 
 /** The name of the copy the reviewer of one lens of an item gets. */
@@ -217,11 +258,14 @@ const copyName = (id, lens) => `${id}-${lens}`;
 
 /**
  * The copy for the reader of one lens of one item alone, over its `paths` from the commit `from`. A record that `waits`
- * on that lens prints it again while the first reader may be at work, so that one keeps its joint copy.
+ * on that lens prints it again while the first reader may be at work, so that one keeps its joint copy. The lines of
+ * the copies that would not go are added to `left`, which the print of every lens of the item shares.
  */
-function itemCopy(tree, { intent, item, config, waits }, lens, from, paths) {
+function itemCopy(tree, { intent, item, config, waits, left }, lens, from, paths) {
   if (!waits) printedAnew(tree, intent.id, [item.id], lens);
-  return reviewerCopy(tree, config, copyName(item.id, lens), { read: readBy(tree, config, from, paths) });
+  const copy = reviewerCopy(tree, config, copyName(item.id, lens), { read: readBy(tree, config, from, paths) });
+  for (const line of copy.left) left.add(line);
+  return copy;
 }
 
 /** The one copy for the reader of one lens over the deltas of `ids`, at a path of its own per set of them. */
@@ -249,18 +293,19 @@ function recordedCopies(tree, intent, id, asked) {
 /**
  * Remove the copies of `tree` for `names`, or every one without them. Returns a line for each that
  * would not go, and for each worktree under such a name that nothing says is a copy of this tree. With
- * `names` the joint copies that serve no item any more go too.
+ * `names` the joint copies that serve no item any more go too, and one a process runs in stays.
  */
 function removeCopies(tree, names = null) {
   const wanted = names && names.map((name) => copyPath(tree, name));
-  const swept = names ? sweepJoint(tree) : [];
-  return [...swept, ...worktrees(tree).flatMap(({ dir, branch, note, own }) => {
+  const swept = names ? sweep(tree) : [];
+  return [...new Set([...swept, ...worktrees(tree).flatMap((copy) => {
+    const { dir, branch, note, own } = copy;
     if (wanted ? !wanted.includes(dir) : !own && !dir.startsWith(stem(tree))) return [];
     // The copy of another tree, and a tree on its own branch, are known to be somebody's.
     if (!own && (note || branch)) return [];
     if (!own) return [`left ${dir}: a detached worktree under the name of a reviewer's copy, and nothing in it says it is one of ${real(tree)}. ${byHand(dir)}`];
-    return removeOne(tree, { dir, branch });
-  })];
+    return names ? letGo(tree, copy) : removeOne(tree, copy);
+  })])];
 }
 
 const ANSWER = 'the reviewer that wrote this file may answer criterion ';

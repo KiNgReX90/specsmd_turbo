@@ -129,7 +129,7 @@ function owed(tree, context, reason, from, paths) {
     payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,
-      ...beside.start,
+      ...context.left, ...beside.start,
       ...contract.lines,
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
       ...mixedLine(tree, item.id, from, itemFiles(context)),
@@ -344,7 +344,7 @@ function review(options) {
     intent, item, config, rel, qualityRel, editable, isPending, dispatched,
     // A file the item's own commits changed is read too, also where the signed claims give it to a sibling.
     ...reviewClaims(tree, { intent, item, config }),
-    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config, gather: options.gather, proven: new Map(),
+    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config, gather: options.gather, proven: new Map(), left: new Set(),
   };
   if (lens.qualityStands(tree, context) && !unreadAnswer(tree, context)) context.dispatched = ['contract'];
 

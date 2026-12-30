@@ -127,6 +127,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
     out: [
       ...folded,
       ...reasons.map((reason) => `intent review owed for ${intent}: ${reason}`),
+      ...copy.left,
       ...reviewerLines(config, `intent ${intent}`, previous, [
         `  range ${range}`,
         ...(previous ? foldLines(tree, config, from, base) : []),

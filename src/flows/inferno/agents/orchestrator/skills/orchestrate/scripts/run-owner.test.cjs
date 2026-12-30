@@ -224,3 +224,26 @@ test("a tree without an owner is busy with what it read, or recoverable with why
   assert.deepEqual(owner.activity([], null, 60), { busy: false, reason: "no process running in the worktree" });
   assert.deepEqual(owner.activity(null, null, 60), { busy: true, reason: "neither a process nor the last work in the worktree can be read here" });
 });
+
+test("a process is inside the folder it stands in, not inside another one made at its path since", { skip: !LINUX }, (t) => {
+  const copy = path.join(fs.realpathSync(tempDir("inferno-owner-cwd-")), "copy");
+  const deep = path.join(copy, "src", "deep (deleted)");
+  const make = () => fs.mkdirSync(deep, { recursive: true });
+  const stand = (cwd) => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd, stdio: "ignore" });
+    t.after(() => child.kill("SIGKILL"));
+    return child.pid;
+  };
+  const inside = (dir) => owner.processesIn(dir).sort((one, other) => one - other);
+  make();
+  const pids = [stand(copy), stand(path.join(copy, "src")), stand(deep)].sort((one, other) => one - other);
+  assert.deepEqual(inside(copy), pids);
+  fs.rmSync(path.join(copy, "src"), { recursive: true });
+  assert.deepEqual(inside(copy), pids, "one whose own folder went still stands in what is left around it");
+  fs.rmSync(copy, { recursive: true });
+  assert.deepEqual(inside(copy), []);
+  make();
+  assert.deepEqual(inside(copy), []);
+  const now = stand(deep);
+  assert.deepEqual(inside(copy), [now]);
+});
