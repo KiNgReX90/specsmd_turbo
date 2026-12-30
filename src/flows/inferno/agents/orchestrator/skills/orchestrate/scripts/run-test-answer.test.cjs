@@ -23,6 +23,8 @@ const LINE = 5;
 /** The proof of an item that says what `told` does. */
 const proofOf = ({ off, guarded }) => ({ tests_changed: { switched_off: off, guarded } });
 const answered = (item, given = [[TITLE, WHY]], ...proofs) => answeredOver(item, given, proofs);
+/** What is told of an answer but the names of its commits, which each case makes anew. */
+const unnamed = ({ gone, ...answer }) => ({ ...answer, gone: gone.map(({ commit, ...one }) => { assert.match(commit, /^[0-9a-f]{40}$/); return one; }) });
 
 test('a test put back beside a renamed one that is not proven is held without an answer, and guarded with one', () => {
   assert.deepEqual(offOver(HELD).off, [`${JS}:${LINE}`]);
@@ -31,8 +33,8 @@ test('a test put back beside a renamed one that is not proven is held without an
   const [{ answer, ...line }, ...others] = guarded;
   const row = "test.skip('the Dutch list', () => {";
   assert.deepEqual([line, others], [{ file: JS, line: LINE, text: row, was: row }, []]);
-  const [{ read, ...gone }, ...rest] = answer.gone;
-  assert.deepEqual([{ ...answer, gone, read: typeof answer.read }, rest], [{ test: 'the Dutch list', because: WHY, read: 'string', gone: { file: JS, title: 'sells', by: 'half' } }, []]);
+  const [{ read, ...gone }, ...rest] = unnamed(answer).gone;
+  assert.deepEqual([{ ...answer, gone, read: typeof answer.read }, rest], [{ test: 'the Dutch list', because: WHY, read: 'string', gone: { file: JS, title: 'sells', line: 1, by: 'half' } }, []]);
   assert.match(read, /^[0-9a-f]{16}$/);
 });
 
@@ -40,10 +42,11 @@ test('an answer names each test that is gone and each a step of which came back,
   const start = [...Array.from({ length: 7 }, (_, at) => `test('till ${at}', () => { tills(${at}); });`), ...over("test('ships', ()", 'ships(1);', 'lands(2);', 'counts(3);'), ...over("test('lends', ()", 'lends(1);', 'pins(2);', 'owes(3);'), PLAIN];
   const now = [...over("test('ships', ()", 'ships(1);', 'lands(2);', 'if (till) counts(3);'), ...over("test('lends', ()", 'lends(1);', 'pins(2);', 'if (till) owes(3);'), PLAIN, ...back('reads(desk);')];
   const [{ answer }] = answered({ main: MAIN, start, now }).guarded;
-  const tills = Array.from({ length: 7 }, (_, at) => ({ file: JS, title: `till ${at}`, by: 'half' }));
-  assert.deepEqual(answer.gone.map(({ read, ...one }) => one), [...tills, { file: JS, title: 'ships', by: 'step', step: 'counts ( 3 )', at: { file: JS, line: 4 } }, { file: JS, title: 'lends', by: 'step', step: 'owes ( 3 )', at: { file: JS, line: 9 } }]);
-  const half = (at) => `  gone: ${JS}: "till ${at}": no test of its file runs on with more than half of its steps`;
-  const steps = [`  gone: ${JS}: "ships": its step "counts ( 3 )" came back at ${JS}:4`, `  gone: ${JS}: "lends": its step "owes ( 3 )" came back at ${JS}:9`];
+  const tills = Array.from({ length: 7 }, (_, at) => ({ file: JS, title: `till ${at}`, line: at + 1, by: 'half' }));
+  assert.deepEqual(unnamed(answer).gone.map(({ read, ...one }) => one), [...tills, { file: JS, title: 'ships', line: 8, by: 'step', step: 'counts ( 3 )', at: { file: JS, line: 4 } }, { file: JS, title: 'lends', line: 13, by: 'step', step: 'owes ( 3 )', at: { file: JS, line: 9 } }]);
+  const on = (line) => `${JS}:${line} in commit ${answer.gone[0].commit.slice(0, 12)}`;
+  const half = (at) => `  gone: ${on(at + 1)}: "till ${at}": no test of its file runs on with more than half of its steps`;
+  const steps = [`  gone: ${on(8)}: "ships": its step "counts ( 3 )" came back at ${JS}:4`, `  gone: ${on(13)}: "lends": its step "owes ( 3 )" came back at ${JS}:9`];
   assert.deepEqual(answeredLines({ answer }), [`  answered: "${WHY}", for 9 tests told as gone`, ...[0, 1, 2, 3, 4].map(half), '  and 4 more, each in the proof']);
   const [head, ...rows] = readerLines({ answer });
   assert.match(head, new RegExp(`answered: "${WHY}"\\. Compare each test below with what stands now: what it did and nothing does any more is a finding$`));
@@ -54,7 +57,7 @@ test('an answer names each test that is gone and each a step of which came back,
 test('a test that is gone and a step of which came back is told once', () => {
   const steps = ['opens(shop);', 'sells(one);'];
   const [{ answer }] = answered({ main: MAIN, start: [...sells(...steps, 'waits(1);'), PLAIN], now: [...over("test('sells two', ()", ...steps, 'if (till) waits(1);'), PLAIN, ...back('reads(desk);')] }).guarded;
-  assert.deepEqual(answer.gone.map(({ read, ...one }) => one), [{ file: JS, title: 'sells', by: 'step', step: 'waits ( 1 )', at: { file: JS, line: 4 } }]);
+  assert.deepEqual(unnamed(answer).gone.map(({ read, ...one }) => one), [{ file: JS, title: 'sells', line: 1, by: 'step', step: 'waits ( 1 )', at: { file: JS, line: 4 } }]);
 });
 
 for (const [what, title, more = [], quoted = JSON.stringify(title)] of [
@@ -127,7 +130,8 @@ for (const [what, title, item = coded(skipped(title))] of [
   const { off, guarded, refused } = answered(item, [[name, WHY]]);
   assert.deepEqual([off, refused, guarded.map(({ answer: { gone, read, ...one } }) => [one, gone.length])], [[], [], [[{ test: title, code: true, because: WHY }, 1]]]);
   const again = answered(item, [], proofOf({ off, guarded }));
-  assert.deepEqual([again.off, again.guarded], [[], guarded]);
+  const [now, then] = [again.guarded, guarded].map((some) => some.map((one) => ({ ...one, answer: unnamed(one.answer) })));
+  assert.deepEqual([again.off, now], [[], then]);
 });
 
 test('a test whose title is no plain text is answered as well where nothing is told as gone, and held without that', () => {
@@ -251,20 +255,20 @@ for (const [what, item] of [['the item as it was', lasting()], ['with a line abo
   ['another test changed', lasting({ now: over("test('lands', ()", 'lands(1);') })]]) test(`the answer of the last proof is taken again: ${what}`, () => {
   const proof = first();
   const { off, guarded } = answered(item, [], proof);
-  assert.deepEqual([off, guarded.map(({ answer }) => answer)], [[], proof.tests_changed.guarded.map(({ answer }) => answer)]);
+  assert.deepEqual([off, guarded.map(({ answer }) => unnamed(answer))], [[], proof.tests_changed.guarded.map(({ answer }) => unnamed(answer))]);
   assert.equal(guarded[0].answer.because, WHY);
 });
 
 for (const [what, item, why] of [
   ['the test put back', lasting({ put: 'reads(two);' }), 'the test put back reads otherwise than it did'],
-  ['the test in the place of the one that is gone', lasting({ runs: 'dutch(); shop(); sells(2);' }), `${JS}: "sells" reads otherwise than it did`],
+  ['the test in the place of the one that is gone', lasting({ runs: 'dutch(); shop(); sells(2);' }), `${JS}:3 in commit <start>: "sells" reads otherwise than it did`],
   ['what stands around the test put back', lasting({ around: true }), 'the test put back reads otherwise than it did'],
-  ['a helper of that', lasting({ helps: 'opens(two);' }), `${JS}: "sells" reads otherwise than it did`],
-  ['one more test that is gone', lasting({ start: ["test('owes', () => { owes(1); owes(2); });"] }), `${JS}: "owes" is told as gone as well now`],
-  ['one more with no plain title', lasting({ start: ['test(owes, () => { owes(1); owes(2); });'] }), `${JS}: a test with no plain title is told as gone as well now`],
+  ['a helper of that', lasting({ helps: 'opens(two);' }), `${JS}:3 in commit <start>: "sells" reads otherwise than it did`],
+  ['one more test that is gone', lasting({ start: ["test('owes', () => { owes(1); owes(2); });"] }), `${JS}:8 in commit <start>: "owes" is told as gone as well now`],
+  ['one more with no plain title', lasting({ start: ['test(owes, () => { owes(1); owes(2); });'] }), `${JS}:8 in commit <start>: a test with no plain title, written "owes" is told as gone as well now`],
 ]) test(`the answer of the last proof is asked again, and says why: ${what}`, () => {
   const { off, guarded, how } = answered(item, [], first());
-  assert.deepEqual([off.map(({ unanswered }) => unanswered), guarded], [[`its answer is asked again: ${why}`], []]);
+  assert.deepEqual([off.map(({ unanswered }) => unanswered.replace(/(?<= in commit )[0-9a-f]{12}(?=: )/, '<start>')), guarded], [[`its answer is asked again: ${why}`], []]);
   assert.match(how[0], /--put-back 'web\/cart\.test\.js: the Dutch list' /);
   assert.deepEqual(answered(item, [[TITLE, 'held again']], first()).guarded.map(({ answer }) => answer.because), ['held again']);
 });
@@ -278,7 +282,7 @@ test('the answer of the last proof is asked again where the condition around a s
 test('the answer of the last proof is asked again where the test in the place of the one that is gone stands behind a condition', () => {
   const behind = (name) => lasting({ heads: [`if (${name}) {`], ends: ['}'] });
   const proof = proofOf(answered(behind('till')));
-  assert.deepEqual([behind('till'), behind('desk')].map((item) => answered(item, [], proof).off.map(({ unanswered }) => unanswered)), [[], [`its answer is asked again: ${JS}: "sells" reads otherwise than it did`]]);
+  assert.deepEqual([behind('till'), behind('desk')].map((item) => answered(item, [], proof).off.map(({ unanswered }) => unanswered.replace(/[0-9a-f]{12}/, '<start>'))), [[], [`its answer is asked again: ${JS}:3 in commit <start>: "sells" reads otherwise than it did`]]);
 });
 
 test('the answer of the last proof is for the file it was given for', () => {

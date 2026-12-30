@@ -8,7 +8,8 @@
  * Every print notes the answers it gave (noteDispatched in run-review-quality.cjs), and a record notes per lens those of the print its file was
  * written from. While the last proof holds one that a lens the item owes was not given, the review is owed, a minor fix does not settle
  * and integrate refuses. An answer is one by its test, its words, and how the tests it was told with read, so one that is kept
- * from proof to proof is read once, and one that is given anew is read again.
+ * from proof to proof is read once, and one that is given anew is read again. So is one that is kept and has a step more now that may
+ * stand under the skip, or that one more test may have lost: by the file and the text of that step, since its line moves.
  *
  * It fails to the side of one review more: a note that holds no answers, as the version before wrote it, gave none, and a file that
  * two prints may have been written for was given what both hold.
@@ -26,10 +27,22 @@ const { itemReviewCall, shellPath } = require('./run-call.cjs');
 const { guardLines } = require('./run-test-changes.cjs');
 const { shown } = require('./run-test-put-back.cjs');
 
-/** The answers among `guarded` for a file of `paths`, each with the `keys` it is known by: one for each test it was told with, or one where that is none. */
+/** What an answer tells by its place, one for each test that may have lost the step: that by its file and its text, the test, and how often the same was told before. */
+function mayOf({ may = [] }) {
+  const times = new Map();
+  return may.flatMap(({ at, step, tests }) => tests.map(({ file, title }) => [at.file, step, file, title])).map((one) => {
+    const key = JSON.stringify(one);
+    times.set(key, (times.get(key) ?? 0) + 1);
+    return [...one, times.get(key)];
+  });
+}
+/** The files where a reader compares an answer for a test of `file`: those of the tests it was told with, and those where a step of them stands now or may stand. */
+const filesOf = (file, { gone, may = [] }) => [...new Set([file, ...gone.flatMap((one) => [one.file, one.at?.file]), ...may.map(({ at }) => at.file)].filter(Boolean))];
+
+/** The answers among `guarded` for a file of `paths`, each with the `keys` it is known by: one for each test it was told with, or one where that is none, and those of `mayOf`. */
 const answersIn = (guarded, paths) => guarded.filter(({ file, answer }) => answer && paths.includes(file)).map(({ file, answer }) => ({
-  file, test: answer.test, files: [...new Set([file, ...answer.gone.map((one) => one.file)])],
-  keys: (answer.gone.length > 0 ? answer.gone : [{}]).map(({ read = null }) => JSON.stringify([file, answer.test, answer.because, answer.read, read])),
+  file, test: answer.test, files: filesOf(file, answer),
+  keys: [...(answer.gone.length > 0 ? answer.gone : [{}]).map(({ read = null }) => read), ...mayOf(answer)].map((one) => JSON.stringify([file, answer.test, answer.because, answer.read, one])),
 }));
 
 /** The answers the item's last proof holds for the item's own files, whatever changed since, as a review over that proof prints them. */

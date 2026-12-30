@@ -70,8 +70,9 @@ test('that item stops once one step of a running test goes under the skip there,
     assert.deepEqual([file, others, more], [suite.FIRST, [], undefined], what);
     const { step: said, at, of } = gone[0];
     assert.deepEqual([said, of], ["wait ( page , 'Shop 3-4' )", 'page 3 does 4 as asked'], what);
-    assert.deepEqual(gone, [[suite.SETUP, suite.NAMED[0]], [suite.SETUP, suite.NAMED[1]], [suite.MARKS, 'a tone is pinned on its tile']].map(([path, title]) => ({ file: path, title, by: 'step', step: said, at, of })), what);
-    told = `switched off: ${file}:${line.line}: ${line.text}\n  gone: ${suite.SETUP}: "${suite.NAMED[0]}": a step of "${of}", "${said}" came back at ${at.file}:${at.line}\n`;
+    for (const one of gone) assert.match(f.git('show', `${one.commit}:${one.file}`).split('\n')[one.line - 1], new RegExp(`^test\\('${one.title}'`), what);
+    assert.deepEqual(gone.map(({ line: stood, commit, ...one }) => one), [[suite.SETUP, suite.NAMED[0]], [suite.SETUP, suite.NAMED[1]], [suite.MARKS, 'a tone is pinned on its tile']].map(([path, title]) => ({ file: path, title, by: 'step', step: said, at, of })), what);
+    told = `switched off: ${file}:${line.line}: ${line.text}\n  gone: ${suite.SETUP}:${gone[0].line} in commit ${gone[0].commit.slice(0, 12)}: "${suite.NAMED[0]}": a step of "${of}", "${said}" came back at ${at.file}:${at.line}\n`;
   }
   const { out } = f.human('verify-item', 'a', '--tree', f.root);
   assert.ok(out.includes(told), out);
@@ -99,7 +100,7 @@ for (const [what, harness, stops] of [
   test(`a renamed test in few words opens with a function that ${what}`, () => {
     const said = saidOf({ start: SCRIPTED, now: scripted(harness), back: ["test.skip('the Dutch list', async () => { await nothing(); });"] });
     assert.equal(said.length > 0, stops, said.join('\n'));
-    if (stops) assert.match(said[1], /^ {2}gone: web\/desk\.test\.js: a test with no plain title: its step "/);
+    if (stops) assert.match(said[1], /^ {2}gone: web\/desk\.test\.js:1 in commit [0-9a-f]{12}: a test with no plain title, written "context=>\{.*\.\.\.": its step "/);
   });
 }
 
@@ -387,6 +388,6 @@ for (const [what, item] of [
 ]) {
   test(`what others took out is muted in a loop ${what}`, () => {
     const said = saidOf(item);
-    assert.match(said.join('\n'), /gone: web\/desk\.test\.js: "a tile tone is pinned on the tag its parent hands on": /);
+    assert.match(said.join('\n'), /gone: web\/desk\.test\.js:\d+ in commit [0-9a-f]{12}: "a tile tone is pinned on the tag its parent hands on": /);
   });
 }
