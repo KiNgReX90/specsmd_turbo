@@ -106,8 +106,8 @@ function standsIn(pid, cwd, dir) {
   return Boolean(there && here) && there.dev === here.dev && there.ino === here.ino;
 }
 
-/** Pids whose cwd is inside `dir`, those `skip` answers for left out, or null where /proc cannot answer. */
-function processesIn(dir, skip = () => false) {
+/** Pids `holds` answers for, those `skip` does left out, or null where /proc cannot answer. */
+function processesWhere(holds, skip) {
   let entries;
   try {
     entries = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name));
@@ -115,17 +115,37 @@ function processesIn(dir, skip = () => false) {
     return null;
   }
   const found = [];
-  for (const entry of entries) {
-    let inside;
+  for (const pid of entries.map(Number)) {
+    let held;
     try {
-      const cwd = fs.readlinkSync(path.join('/proc', entry, 'cwd'));
-      inside = (cwd === dir || cwd.startsWith(`${dir}${path.sep}`)) && standsIn(entry, cwd, dir);
+      held = holds(pid);
     } catch (error) {
       continue;
     }
-    if (inside && !skip(Number(entry))) found.push(Number(entry));
+    if (held && !skip(pid)) found.push(pid);
   }
   return found;
+}
+
+/** Pids whose cwd is inside `dir`, those `skip` answers for left out, or null where /proc cannot answer. */
+function processesIn(dir, skip = () => false) {
+  return processesWhere((pid) => {
+    const cwd = fs.readlinkSync(`/proc/${pid}/cwd`);
+    return (cwd === dir || cwd.startsWith(`${dir}${path.sep}`)) && standsIn(pid, cwd, dir);
+  }, skip);
+}
+
+/** Pids whose arguments `holds` answers for, given the pid too, with `skip` and null as in `processesIn`. */
+function processesWith(holds, skip = () => false) {
+  return processesWhere((pid) => holds(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'), pid), skip);
+}
+
+/** Pids of the calls on the tree at the real path `dir`, made with `--tree` from whatever folder, with `skip` and null as in `processesIn`. */
+function callsOn(dir, skip) {
+  return processesWith((args, pid) => {
+    const at = args.indexOf('--tree') + 1;
+    return at > 0 && `${fs.realpathSync(path.resolve(fs.readlinkSync(`/proc/${pid}/cwd`), args[at]))}${path.sep}`.startsWith(`${dir}${path.sep}`);
+  }, skip);
 }
 
 /**
@@ -240,5 +260,6 @@ function ownership(tree, now = Date.now()) {
 }
 
 module.exports = {
-  activity, askedBy, endRun, gateJobAlive, idleMinutes, idleSinceEnd, ownerAlive, ownerFile, ownership, processStart, processesIn, readOwner, recordOwner, sessionProcess,
+  activity, askedBy, callsOn, endRun, gateJobAlive, idleMinutes, idleSinceEnd, lineage, ownerAlive, ownerFile, ownership, processStart, processesIn, processesWith,
+  readOwner, recordOwner, sessionProcess,
 };

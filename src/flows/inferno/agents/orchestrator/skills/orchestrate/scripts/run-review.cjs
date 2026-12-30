@@ -50,7 +50,7 @@ const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
-const { asksAnswer, itemCopy, recordedCopies } = require('./run-review-copy.cjs');
+const { asksAnswer, itemCopy, leftLines, recordedCopies } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
@@ -129,7 +129,7 @@ function owed(tree, context, reason, from, paths) {
     payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,
-      ...context.left, ...beside.start,
+      ...leftLines(context.left), ...beside.start,
       ...contract.lines,
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
       ...mixedLine(tree, item.id, from, itemFiles(context)),
@@ -344,7 +344,7 @@ function review(options) {
     intent, item, config, rel, qualityRel, editable, isPending, dispatched,
     // A file the item's own commits changed is read too, also where the signed claims give it to a sibling.
     ...reviewClaims(tree, { intent, item, config }),
-    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config, gather: options.gather, proven: new Map(), left: new Set(),
+    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config, gather: options.gather, proven: new Map(), left: [],
   };
   if (lens.qualityStands(tree, context) && !unreadAnswer(tree, context)) context.dispatched = ['contract'];
 
