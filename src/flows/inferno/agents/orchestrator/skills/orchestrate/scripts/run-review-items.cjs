@@ -27,7 +27,7 @@ const { mixedLine } = require('./run-review-commits.cjs');
 const { itemFiles, lostCommit } = require('./run-review-span.cjs');
 const { explainLines } = require('./run-review-explain.cjs');
 const { builderHandle } = require('./run-describe.cjs');
-const { jointCopy } = require('./run-review-copy.cjs');
+const { jointCopy, leftLines } = require('./run-review-copy.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
 const { itemRecordCall, itemReviewCall, itemsReviewCall, recordStartCall, recordWaitCall } = require('./run-call.cjs');
 
@@ -143,7 +143,7 @@ function reviewItems({ items: named, ...options }) {
     out: [
       ...gathered.flatMap(({ out }) => out),
       ...items.map(({ id, delta }) => `review owed for ${id}: ${delta.reason}`),
-      ...new Set(dispatches.flatMap(({ left }) => left)),
+      ...leftLines(dispatches.flatMap(({ left }) => left)),
       ...beside.start,
       ...dispatches.flatMap(({ lines }) => lines),
       ...(dispatches.length > 1 ? [lens.ONE_MESSAGE] : []),

@@ -13,26 +13,12 @@ const test = require('node:test');
 
 const { git, run, write } = require('./review-fixture.cjs');
 const { copyPath, jointCopy, recordedCopies, reviewerCopy } = require('./run-review-copy.cjs');
-const { deltas, detached, dispatches, lensFile, noteOf } = require('./run-review-items-fixture.cjs');
+const { deltas, detached, lensFile, noteOf } = require('./run-review-items-fixture.cjs');
+const { LINUX, copiesOf, idler, left, meanwhile, shown, stays, without, worker, works } = require('./run-review-copy-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 
-const LINUX = process.platform === 'linux' && fs.existsSync('/proc/self/cwd');
-const shown = (result) => result.out + result.err;
-const copiesOf = (printed) => dispatches(printed.out).flat().filter((line) => line.startsWith('  copy ')).map((line) => /^ {2}copy (\S+): /.exec(line)[1]);
 const LENSES = ['contract', 'quality'];
 const single = (h, id) => LENSES.map((lens) => copyPath(h.tree, `${id}-${lens}`));
-
-/** A process at work in `dir`, which wrote a file there nobody committed. `end` ends it. */
-function worker(t, dir) {
-  write(dir, 'receipts.txt', 'a long run\n');
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: dir, stdio: 'ignore' });
-  t.after(() => child.kill('SIGKILL'));
-  return { pid: child.pid, end: async () => { child.kill('SIGKILL'); await once(child, 'exit'); } };
-}
-
-const works = (dir) => fs.existsSync(path.join(dir, 'receipts.txt'));
-const stays = (dir, ...pids) => `left the reviewer's copy ${dir}: ${pids.length > 1 ? `processes ${pids.join(', ')} run` : `process ${pids[0]} runs`} in it, it goes with a later review call`;
-const left = (result) => shown(result).split('\n').filter((line) => line.startsWith('left the reviewer'));
 
 test('a print for another set leaves the joint copy a process runs in and names both, and the next print after its end removes it', { skip: !LINUX }, async (t) => {
   const h = deltas({ reviewed: ['a-one', 'a-two', 'a-three'] });
@@ -98,6 +84,9 @@ test('a copy at an older HEAD is not put back under a process, its dispatch says
   assert.equal(lines[0], `  copy none: process ${busy.pid} runs in ${contract}, so it is not put back to HEAD. ` +
     'Read here, and break and run nothing in this tree: make a detached worktree beside it for that');
   assert.ok(lines[1].startsWith(`  copy ${quality}: `), lines[1]);
+  // Whoever sends the dispatch reads what to do about it, and its reader does not.
+  assert.deepEqual(left(moved), [without(contract, busy.pid)]);
+  assert.ok(moved.out.indexOf('\na dispatch below') < moved.out.indexOf('\ndispatch '));
   assert.ok(works(contract));
   assert.equal(fs.readFileSync(path.join(contract, 'src/a.ts'), 'utf8'), 'broken by its reader\n');
   assert.equal(git(contract, ['rev-parse', 'HEAD']), at);
@@ -222,20 +211,6 @@ test('a process left in a folder that is gone holds no copy, neither what git ke
   assert.deepEqual(detached(h.tree), []);
 });
 
-/** `act` done while the call that comes next looks which processes run, as a second call beside it does it. */
-function meanwhile(t, act) {
-  const { readdirSync } = fs;
-  let done = false;
-  t.mock.method(fs, 'readdirSync', (folder, ...rest) => {
-    const names = readdirSync(folder, ...rest);
-    if (folder === '/proc' && !done) {
-      done = true;
-      act();
-    }
-    return names;
-  });
-}
-
 test('of two calls at once, the one that comes late says nothing of a copy the other removed and leaves one it gave out again', { skip: !LINUX }, async (t) => {
   const h = deltas({ reviewed: ['a-one', 'a-two', 'a-three'] });
   const stray = () => fs.readdirSync(path.join(h.f.root, '.git/worktrees')).filter((name) => name.includes('-review-'));
@@ -270,8 +245,8 @@ test('a copy another call is taking away at that moment is not named as one to r
   // Git takes the files first, the one that ties them to the repository among them, and what it holds of them last.
   meanwhile(t, () => {
     fs.rmSync(path.join(dir, '.git'));
-    const rest = 'setTimeout(() => process.argv.slice(1).forEach((one) => require("fs").rmSync(one, { recursive: true })), 400)';
-    other = spawn(process.execPath, ['-e', rest, dir, gitDir], { stdio: 'ignore' });
+    const rest = 'setTimeout(() => process.argv.slice(1, 3).forEach((one) => require("fs").rmSync(one, { recursive: true })), 400)';
+    other = spawn(process.execPath, ['-e', rest, dir, gitDir, 'worktree', 'remove'], { stdio: 'ignore' });
     t.after(() => other.kill('SIGKILL'));
   });
   assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', false), []);
@@ -279,7 +254,31 @@ test('a copy another call is taking away at that moment is not named as one to r
   t.mock.restoreAll();
   if (other.exitCode === null) await once(other, 'exit');
 
+  // Nobody takes these away, so there is nothing to wait for.
+  const waits = t.mock.method(Atomics, 'wait').mock;
+  const byHand = [`left the reviewer's copy ${dir}: remove it with git worktree remove --force ${dir}`];
   assert.equal(make(), dir);
   git(h.tree, ['worktree', 'lock', dir]);
+  assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', false), byHand);
+  fs.rmSync(dir, { recursive: true });
+  assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', false), byHand, 'locked, and its folder gone');
+  git(h.tree, ['worktree', 'unlock', dir]);
+  assert.equal(make(), dir);
+  fs.rmSync(path.join(dir, '.git'));
+  assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', false), byHand, 'a removal that was killed halfway');
+  assert.equal(waits.callCount(), 0);
+});
+
+test('a removal of its own that fails halfway is not waited for', { skip: !LINUX || process.getuid() === 0 }, (t) => {
+  const h = deltas({ reviewed: ['a-one'] });
+  const { dir } = reviewerCopy(h.tree, {}, 'a-one-contract');
+  // As a container run as root leaves them: files this user may not remove.
+  const shut = path.join(dir, 'zz');
+  write(dir, 'zz/made.txt', 'x\n');
+  fs.chmodSync(shut, 0o500);
+  t.after(() => fs.existsSync(shut) && fs.chmodSync(shut, 0o700));
+  idler(t, h.f.root, ['show', dir]);
+  const waits = t.mock.method(Atomics, 'wait').mock;
   assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', false), [`left the reviewer's copy ${dir}: remove it with git worktree remove --force ${dir}`]);
+  assert.equal(waits.callCount(), 0);
 });

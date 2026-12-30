@@ -31,6 +31,7 @@ const { bad, boundFiles, entries, isMap, listOf, parseItemReview, readDoc, recor
 const { deltaProblem, listedIn, previousReview } = require('./run-review-delta.cjs');
 const { itemRecordCall } = require('./run-call.cjs');
 const { standardsFor } = require('./run-standards.cjs');
+const { leftLines } = require('./run-review-copy.cjs');
 const { changedSince, heldFrom, itemFiles } = require('./run-review-span.cjs');
 
 const { RunError } = lib;
@@ -223,7 +224,7 @@ function lensesWaiting(tree, context, { start, dispatch }) {
     out: [
       `refusing to record the review of ${item.id}: ${files.join(' and ')} ${files.length > 1 ? 'are' : 'is'} not written, and nothing is ` +
         'recorded before every lens dispatched has written its file. Send this dispatch again',
-      ...context.left,
+      ...leftLines(context.left),
       ...sent.flatMap(([, one]) => one.lines),
       `then ${itemRecordCall(tree, item.id, null, dispatched.includes('quality'))} records ${dispatched.length > 1 ? 'both files' : 'it'}`,
     ],

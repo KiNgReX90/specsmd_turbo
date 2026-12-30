@@ -45,7 +45,7 @@ const { rewrittenNames } = require('./run-mutant-coverage.cjs');
 const { strayedNames } = require('./run-mutant-strayed.cjs');
 const { dropMoved, holdsOn, newRound, noteIntentDispatch, onItsBase, openPrint, printRead } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
-const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { leftLines, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
@@ -127,7 +127,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
     out: [
       ...folded,
       ...reasons.map((reason) => `intent review owed for ${intent}: ${reason}`),
-      ...copy.left,
+      ...leftLines(copy.left),
       ...reviewerLines(config, `intent ${intent}`, previous, [
         `  range ${range}`,
         ...(previous ? foldLines(tree, config, from, base) : []),
