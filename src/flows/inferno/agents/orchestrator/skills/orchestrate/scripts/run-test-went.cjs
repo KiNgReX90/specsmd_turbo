@@ -58,10 +58,10 @@ const textOf = (step) => held(texts, step, () => JSON.stringify([step.key, step.
  * `files`, those the item changed, and `items`, the ids the proof is of.
  */
 function wentOver({ at, from, ran, git, files, items }) {
-  const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once] = Array.from({ length: 20 }, () => new Map());
+  const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once, takens, texts] = Array.from({ length: 22 }, () => new Map());
   const kept = new WeakMap();
   const states = statesOver({ at, git, files, every: ran.every });
-  const { load, readAll, readOver, filesBy, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
+  const { load, readAll, readOver, filesBy, isProduct, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
   const { stillAt, heldAt, turnedIn, anewAt, sourceAt, fromAnew } = stillOver(states, files);
   const { commitsOf, ours, broughtBy, theirs } = commitsOver({ git, from, items });
 
@@ -315,28 +315,6 @@ function wentOver({ at, from, ran, git, files, items }) {
     const other = inner.filter(({ key, full }) => byKey.has(key) && !byFull.has(full));
     return { inner, gone, other, turned: turnedIn(state, homes, inner, now, gone.flatMap((step) => givesOf(step, now))) };
   });
-  /**
-   * The same where `view` reads one skip alone (run-test-under.cjs): what may be done no more, though no line tells where it went, is looked for
-   * there, beside what surely is done still, and is nothing where it does not stand there.
-   */
-  const lessUnder = (name, { one, state }, view, away) => {
-    const home = { state, file: one.file };
-    const now = view.reached().has(name) ? madeAt('', one.file).get(name) || [] : [];
-    const { inner, gone, other, turned } = madeFrom(state, one.file, name, now);
-    const over = givenOver(...[state, ''].map((each) => ownAt(each, one.file).get('') || NONE), name);
-    const lost = over ? inner : [...gone, ...(turned ? inner.filter((step) => !gone.includes(step) && !sureOf(step)) : [])];
-    for (const step of lost) {
-      const rest = over ? [] : now.filter((each) => each.key !== step.key && (!turned || sureOf(each)));
-      const place = view.times('', step) === 0 && placeOf(step, [...inner], rest.length > 0 ? [rest] : [], view, home, away);
-      if (place) return { step, place };
-    }
-    for (const step of other) {
-      const place = elseOf(step, inner, [now], view, home);
-      if (place) return { step, place };
-    }
-    const place = inner.length === 0 && sourceAt(state, one.file, name) !== sourceAt('', one.file, name) ? view.named(null, [name]) : null;
-    return place && { step: { key: name }, place };
-  };
   /** What a function by `name`, as the file of the test `one` of `state` names it, does no more where that came back, as `comesBack` gives it. */
   const lessBy = (name, { one, state }, view, away) => held(view.less, `${state}:${name}:${away}`, () => {
     const now = view.reached().has(name) ? madeAt('', one.file).get(name) || [] : [];
@@ -359,22 +337,19 @@ function wentOver({ at, from, ran, git, files, items }) {
     return isOther ? { step: { key: name }, place: null } : null;
   });
   /** The `step` that the test `one` of `state` ran and that comes back where it may not run, its own or one of what it names in its file, with its `place`, or null. */
-  const comesBack = ({ one, state }, view = seen(one)) => {
+  const comesBack = ({ one, state }) => {
+    const view = seen(one);
     const { runs, times, whereIs, other } = view;
     const [steps, home] = [stepsOf(one), { state, file: one.file }];
-    // Under one skip alone, a test that was there beside it by its title is in no place but its own.
-    const nows = heirsOf(one).filter((other) => runs(other) && !(view.under && other.path !== one.path && fileAt(state, one.file).by.has(other.path))).map(stepsOf);
+    const nows = heirsOf(one).filter(runs).map(stepsOf);
     const away = nows.length === 0 && theirs(one);
     const turned = nows.map((now) => turnedIn(state, [one.file], steps, now)).find(Boolean);
-    if (turned && !view.under) return { step: turned, place: null };
-    const found = (some, by = nows, then = steps) => some.map((step) => ({ step, place: placeOf(step, then, by, view, home, away) })).find(({ place }) => place);
+    if (turned) return { step: turned, place: null };
+    const found = (some) => some.map((step) => ({ step, place: placeOf(step, steps, nows, view, home, away) })).find(({ place }) => place);
     /** Whether what is in its place still does a step, and, for `more`, in an object with more in it. */
     const stays = (step, more) => nows.some((now) => now.some((each) => !(more && each.key === step.key) && saysAll(step, each) && standsIn(step, each, state, one.file)));
     const lost = found(steps.filter((step) => !idles(step) && times('', step) === 0 && !stays(step)));
     if (lost) return lost;
-    // What stands behind a condition that is another now is not surely done any more.
-    const unsure = turned && found(steps.filter((step) => !sureOf(step)), nows.map((now) => now.filter(sureOf)), [...steps]);
-    if (unsure) return unsure;
     for (const step of steps.filter((each) => other(each) && !stays(each, true))) {
       const place = elseOf(step, steps, nows, view, home);
       if (place) return { step, place };
@@ -389,7 +364,7 @@ function wentOver({ at, from, ran, git, files, items }) {
     const open = new Set(steps.flatMap(wordsOf));
     for (const name of open) {
       if (away && shared(name)) continue;
-      const less = (view.under ? lessUnder : lessBy)(name, { one, state }, view, away);
+      const less = lessBy(name, { one, state }, view, away);
       if (less) return less;
       for (const word of (madeAt(state, one.file).get(name) || []).flatMap(wordsOf)) open.add(word);
     }
@@ -404,11 +379,17 @@ function wentOver({ at, from, ran, git, files, items }) {
     });
     return JSON.stringify([file, title, path, home, kindOf(one), stepsOf(one).map(({ key, waits }) => [key, waits, indexAt(state, file).get(key).length])]);
   };
-  /** Each test that ran, one after the other, once where a later state has it as it was. */
-  const allRan = () => held(once, 'ran', () => {
+  /** The texts of what a file takes of others in a state, and those in turn, but of the product only what it takes itself: by numbers, as one text. */
+  const takenBy = (state, file) => heldIn(takens, state, file, () => {
+    const all = new Set([file]);
+    for (const each of all) if (each === file || !isProduct(each)) for (const { spec } of [...takesAt(state, each).values()].flat()) filesBy(spec, each).forEach((other) => all.add(other));
+    return [...all].map((each) => (each === file ? each : held(texts, textAt(state, each), () => texts.size))).join();
+  });
+  /** Each test that ran, one after the other, once where a later state has it as it was, and where `far` is set also all that its file takes of others. */
+  const allRan = (far = false) => held(once, `ran ${far}`, () => {
     if (near.length > 1) readAll(near);
     const told = new Map();
-    for (const each of ranBefore()) held(told, sameAs(each), () => each);
+    for (const each of ranBefore()) held(told, `${sameAs(each)}${far ? takenBy(each.state, each.one.file) : ''}`, () => each);
     return [...told.values()];
   });
   /** Each of them a step of which comes back, with that. */
@@ -452,7 +433,7 @@ function wentOver({ at, from, ran, git, files, items }) {
       return load.failed;
     }
   };
-  const weighed = weighOver(states, { near, seen, comesBack, allRan, cameBack, shared, apart, sayers, likeOf });
+  const weighed = weighOver(states, { near, seen, allRan, cameBack, backIn: placeOf, theirs, shared, apart, sayers, likeOf, heirsOf, heldAt, turnedIn });
   const weigh = (ask) => {
     // Each test that ran at a commit is held against the skip, with all that it runs there.
     held(once, 'over', () => readOver([...new Set(ran.every.flatMap((file) => commitsOf(file).map(({ sha }) => sha)))]));

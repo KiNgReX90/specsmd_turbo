@@ -41,8 +41,8 @@ for (const [what, head, rows, more] of [
 });
 
 test('what the base has in the same words is the base\'s, and a lost step is told where the other one stands', () => {
-  const { off } = answered({ main: [PLAIN, ...back('waits(till);', 'lists();')], start: START, now: [...NOW, ...back('waits(2);', 'waits(till);', 'lists();')] });
-  assert.match(off[0].unanswered, /^"waits \( 1 \)" of "sells" stands under that very skip at web\/cart\.test\.js:7, /);
+  const { off, guarded: [line] } = answered({ main: [PLAIN, ...back('waits(till);', 'lists();')], start: START, now: [...NOW, ...back('waits(2);', 'waits(till);', 'lists();')] });
+  assert.deepEqual([off, line.answer.may], [[], [{ at: { file: JS, line: 7 }, step: 'waits ( 2 )', tests: [{ file: JS, title: 'sells' }] }]]);
 });
 
 test('a test put back that ran in a commit of the item is asked for what it did there, and not for what it had under that skip', () => {
