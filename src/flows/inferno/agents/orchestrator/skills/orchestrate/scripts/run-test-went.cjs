@@ -444,11 +444,12 @@ function wentOver({ at, from, ran, git, files, items }) {
   };
   const read = (ask) => {
     try {
-      return load.failed ? { by: load.failed } : ask();
+      return load.failed ?? ask();
     } catch (error) {
       // What fails to be judged is not proven, and what else is gone is judged by the same files.
-      load.failed = error instanceof RangeError ? 'size' : 'unread';
-      return { by: load.failed };
+      const why = String(error?.message ?? error);
+      load.failed = { by: error instanceof RangeError ? 'size' : 'unread', ...(why && { why }) };
+      return load.failed;
     }
   };
   const weighed = weighOver(states, { near, seen, comesBack, allRan, cameBack, shared, apart, sayers, likeOf });

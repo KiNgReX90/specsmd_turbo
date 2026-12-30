@@ -448,7 +448,7 @@ function guardWords({ file, line, text, was }, mark = '') {
  */
 function guardLines(proof, answered = false) {
   if (proof.state !== 'current') return [];
-  return proof.guarded.filter(({ file, answer }) => proof.paths.includes(file) && (answer || !answered)).flatMap((entry) => [`  ${guardWords(entry)}`, ...readerLines(entry)]);
+  return proof.guarded.filter(({ file, answer }) => proof.paths.includes(file) && (answer || !answered)).flatMap((entry) => [`  ${guardWords(entry)}`, ...readerLines(entry, proof.file)]);
 }
 
 module.exports = { guardLines, guardWords, testsChanged };

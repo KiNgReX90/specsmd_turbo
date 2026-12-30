@@ -372,26 +372,46 @@ function ranDuring(tree, own, from, to) {
 }
 
 /**
- * The record of the dispatch that stands in the way of the item owning `file`, the check
+ * The record of the dispatch that stands in the way of the item owning a path, the check
  * verify-item runs once the item claims it: an open one whose frozen ownership covers the path,
  * or one whose change to it lies in a stretch it ran beside the item and that `excused` does not
  * explain, as `{ record, open, run }`, `open` telling the first from the second and `run` naming the
- * attempt that changed it. Null when no dispatch stands in the way.
+ * attempt that changed it. Null when no dispatch stands in the way. It is a function of the path and its
+ * `excused`: the timeline and what changed in each stretch of it are read once, at the first path that needs them,
+ * so a caller with many paths asks one reader of them all, while nothing writes a record or the tree.
  */
-function besideAt(tree, own, file, peers, open, now, excused) {
-  const holder = open.find((record) => !own.ids.has(record.dispatchId) && lib.ownedBy(file, record.assignment.ownership.editable, tree));
-  if (holder) return { record: holder, open: true };
-  const { runs, attempts, timeline } = layout(tree, own, peers, open, now);
-  for (let index = 1; index < timeline.length; index += 1) {
-    const [before, after] = [timeline[index - 1], timeline[index]];
-    if (!dispatch.snapshotDelta(before, after, true).includes(file)) continue;
-    const run = runsAcross(runs, attempts, before, after, file, true).find((entry) => entry.beside && !excused(entry));
-    if (run) return { record: run.peer, open: false, run };
-  }
-  return null;
+function besideReader(tree, own, peers, open, now) {
+  const holders = open.filter((record) => !own.ids.has(record.dispatchId))
+    .map((record) => ({ record, owns: lib.owner(record.assignment.ownership.editable, tree) }));
+  let read = null;
+  const deltas = [];
+  return (file, excused) => {
+    const holder = holders.find(({ owns }) => owns(file));
+    if (holder) return { record: holder.record, open: true };
+    read = read || layout(tree, own, peers, open, now);
+    // A run may lie across several stretches that changed the path, and what explains it is one answer.
+    const answers = new Map();
+    const explained = (run) => {
+      if (!answers.has(run)) answers.set(run, excused(run));
+      return answers.get(run);
+    };
+    const { runs, attempts, timeline } = read;
+    for (let index = 1; index < timeline.length; index += 1) {
+      const [before, after] = [timeline[index - 1], timeline[index]];
+      deltas[index] = deltas[index] || new Set(dispatch.snapshotDelta(before, after, true));
+      if (!deltas[index].has(file)) continue;
+      const run = runsAcross(runs, attempts, before, after, file, true).find((entry) => entry.beside && !explained(entry));
+      if (run) return { record: run.peer, open: false, run };
+    }
+    return null;
+  };
 }
+
+/** `besideReader` asked of one path. */
+const besideAt = (tree, own, file, peers, open, now, excused) => besideReader(tree, own, peers, open, now)(file, excused);
 
 module.exports = {
   besideAt, claimedBeyond, firstShared, ownershipOverlaps, ranDuring, unexplainedChanges,
+  besideReader,
   claimsOf,
 };

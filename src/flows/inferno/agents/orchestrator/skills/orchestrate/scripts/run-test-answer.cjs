@@ -7,11 +7,14 @@
  * It is taken for a line that is held by tests alone that are gone or that came back, or for its title alone, where that is no plain text: such a
  * test is named by its line and its title as the code writes it, and `code` is set in its answer. It frees that line. The line then stands in
  * `tests_changed.guarded` of the proof with its `answer`: the `test`, the words given, `because`, how the test reads, `read`, and `gone`, every
- * test it was told with, each with what stopped it and how that reads. It is not taken where a lost step stands under that very skip and not in
- * the base's own test (run-test-under.cjs), nor where that cannot be told.
+ * test it was told with, each with where it stood, what stopped it and how that reads. It is not taken where a lost step stands under that very
+ * skip and not in the base's own test (run-test-under.cjs), nor where that cannot be told.
+ *
+ * A step there that only may be a lost one refuses nothing. It is told by its place, `may`, to the caller and to both readers of the item's
+ * review, with the tests that may have lost it. `rest` is how many tests beside those of `gone` run on and lose nothing, for the proof alone.
  *
  * It lasts from one proof to the next while the test put back reads as it did, and each test that is told as gone is one it was given for
- * that does so too. Else it is asked again.
+ * that does so too. Else it is asked again. Where those stood, by line and commit, and what is told by place are no part of that.
  *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
@@ -25,7 +28,7 @@ const { verifyItemAnswerCall } = require('./run-call.cjs');
 const { readTests } = require('./run-test-calls.cjs');
 const { holdsTests } = require('./run-test-files.cjs');
 const { namedIn } = require('./run-test-gone.cjs');
-const { TOLD, eachOf, goneLine, shown } = require('./run-test-put-back.cjs');
+const { TOLD, codeOf, eachOf, goneLine, goneLines, nameOf, shown, stoodIn, titled } = require('./run-test-put-back.cjs');
 
 const sha = (read) => createHash('sha256').update(JSON.stringify(read)).digest('hex').slice(0, 16);
 /** Whether an option says something, and not the place that a printed call leaves for it. */
@@ -67,8 +70,6 @@ const namesOf = (file, line, title) => [title, printed(title), said(title)].flat
 
 /** What a test may be named by whose title is no plain text, `code`: its file, its line and that on one line. */
 const codeNames = (file, line, code) => [code, printed(code)].map((each) => `${file}:${line}: ${each.replace(/\s+/g, ' ').trim()}`);
-/** The title of a test as its code writes it. */
-const codeOf = ({ read, call }) => read.raw.slice(...call.parts[0]);
 
 /** Refuses an answer that names no test of the `files` an item changed, as they stand in `tree`. */
 function refuseUnknown(tree, options, files) {
@@ -93,20 +94,24 @@ const NOT = {
 };
 const FAILED = { size: 'its files are too large to judge', unread: 'its files could not be read' };
 
-/** Every test an answer is told with: those that are gone, `live`, and those that `came` back, each once with how it reads. */
-function toldOf(live, { came, readsOf }) {
+/** Why the answer is not taken where `weigh` failed `by` a way it knows, with the message of what failed the read, `why`. */
+const failedBy = ({ by, why }) => `${FAILED[by]}${by === 'unread' && why ? `: ${shown(why)}` : ''}, so what stands under that skip cannot be told`;
+
+/** Every test an answer is told with: those that are gone, `live`, and those that `came` back, each once with where it stood `at` a commit and how it reads. */
+function toldOf(at, live, { came, readsOf }) {
   const own = new Set(live.map((one) => JSON.stringify([one.file, one.path])));
-  const more = new Map(came.toReversed().map(({ one, step, place }) => [JSON.stringify([one.file, one.path]), { file: one.file, title: one.title, by: 'step', step: step.key, ...(place && { at: place }), path: one.path }]));
+  const more = new Map(came.toReversed().map(({ one, state, step, place }) => [JSON.stringify([one.file, one.path]), { file: one.file, title: one.title, ...stoodIn(at(state, one.file), { ...one, state }), by: 'step', step: step.key, ...(place && { at: place }), path: one.path }]));
   return [...eachOf(live, ({ path: by }) => ({ path: by })), ...[...more].reverse().flatMap(([key, one]) => (own.has(key) ? [] : [one]))]
     .map(({ path: by, ...one }) => ({ ...one, read: sha([one.file, by, readsOf(one.file, by)]) }));
 }
 
-const titled = ({ title }) => (title === null ? 'a test with no plain title' : shown(title));
 /** Why the answer `was` holds no more for a test that reads as `read` and the tests `told`. */
 function lapsed(was, read, told) {
   if (was.read !== read) return 'the test put back reads otherwise than it did';
   const other = told.find((one) => !was.gone.some((each) => each.read === one.read));
-  return `${other.file}: ${titled(other)} ${was.gone.some(({ file, title }) => file === other.file && title === other.title) ? 'reads otherwise than it did' : 'is told as gone as well now'}`;
+  /** Whether an answer names it. One of the version before says no more of a title that is no plain text. */
+  const same = ({ file, title, written = other.written }) => file === other.file && title === other.title && written === other.written;
+  return `${nameOf(other)} ${was.gone.some(same) ? 'reads otherwise than it did' : 'is told as gone as well now'}`;
 }
 
 /** The answers for one call: those of its `options`, and those that `proofs`, the last ones of its items, hold. */
@@ -122,14 +127,15 @@ function answersOver(options, proofs) {
     if (!pair && old.length === 0) return null;
     const bases = item.tips.map((tip) => said.flatMap((one) => one.bases.filter(({ state }) => state === tip))).filter((some) => some.length > 0);
     const weighed = item.ran.went.weigh({ now: said.map(({ now }) => now), bases, live });
-    if (weighed.by) return { unanswered: `${FAILED[weighed.by]}, so what stands under that skip cannot be told` };
+    // The line is cut, and the proof has the whole message.
+    if (weighed.by) return { unanswered: failedBy(weighed), ...(weighed.why && { why: weighed.why }) };
     if (weighed.stands) {
       const { one, step, place } = weighed.stands;
-      return { unanswered: `${shown(step.key)} of ${shown(one.title ?? one.path)} stands under that very skip at ${place.file}:${place.line}, and not in the base's own test` };
+      return { unanswered: `${shown(step.key)} of ${titled({ ...(one.stood ?? (one.title === null && { written: JSON.parse(one.path).at(-1) })), title: one.title })} stands under that very skip at ${place.file}:${place.line}, and not in the base's own test` };
     }
-    const [read, gone] = [sha(weighed.read), toldOf(live, weighed)];
+    const [read, gone, { may = [], rest = 0 }] = [sha(weighed.read), toldOf(item.at, live, weighed), weighed];
     const by = pair ?? old.find((was) => was.read === read && gone.every((one) => was.gone.some((each) => each.read === one.read)));
-    return by ? { answer: { test: title, ...(coded && { code: true }), because: by.because, read, gone } } : { unanswered: `its answer is asked again: ${lapsed(old[0], read, gone)}`, asked: true };
+    return by ? { answer: { test: title, ...(coded && { code: true }), because: by.because, read, gone, ...(may.length > 0 && { may }), ...(rest > 0 && { rest }) } } : { unanswered: `its answer is asked again: ${lapsed(old[0], read, gone)}`, asked: true };
   };
 
   return {
@@ -162,8 +168,8 @@ function answersOver(options, proofs) {
     },
     /** What the proof says of a line that is switched off beside that: why an answer for it was not taken. */
     offAt(file, line) {
-      const { answer, unanswered } = at(file, line);
-      return answer ? { unanswered: 'what it does ran before the item under another name, and runs less often now' } : unanswered ? { unanswered } : {};
+      const { answer, unanswered, why } = at(file, line);
+      return answer ? { unanswered: 'what it does ran before the item under another name, and runs less often now' } : unanswered ? { unanswered, ...(why && { why }) } : {};
     },
     /** What the proof says of a line that fails nothing beside that: its answer. */
     freeAt(file, line) {
@@ -184,18 +190,42 @@ function answersOver(options, proofs) {
 /** The line verify-item prints of a line that is held though an answer was given for it. */
 const unansweredLines = ({ unanswered }) => (unanswered ? [`  not answered: ${unanswered}`] : []);
 
+/** As many of the tests that may have lost one step as a reader of the review is told with: more are read no more. */
+const READ = 10;
+/** The line of a step that only may be a lost one, by its place, with `most` of the tests that may have lost it, by their files, and where the `proof` with the others is. */
+function mayLine({ at, step, tests }, most, proof = '') {
+  const names = new Map();
+  for (const one of tests) {
+    const key = JSON.stringify([one.file, titled(one)]);
+    names.set(key, (names.get(key) ?? 0) + 1);
+  }
+  const [by, told] = [new Map(), [...names].slice(0, most)];
+  for (const [key, times] of told) {
+    const [file, name] = JSON.parse(key);
+    by.set(file, [...(by.get(file) ?? []), `${name}${times > 1 ? ` (${times} of them)` : ''}`]);
+  }
+  const left = tests.length - told.reduce((sum, [, times]) => sum + times, 0);
+  return `  may stand under that skip at ${at.file}:${at.line}: ${shown(step)}, for ${tests.length} ${tests.length === 1 ? 'test' : 'tests'} told as gone: ` +
+    `${[...by].map(([file, some]) => `${file}: ${some.join(', ')}`).join('; ')}${left > 0 ? `, and ${left} more, told under may in the proof${proof && ` ${proof}`}` : ''}`;
+}
+
 /** The lines verify-item prints of a line that is answered. */
 function answeredLines({ answer }) {
   if (!answer) return [];
-  const { because, gone } = answer;
-  return [`  answered: ${shown(because, Infinity)}, for ${gone.length} ${gone.length === 1 ? 'test' : 'tests'} told as gone`, ...gone.slice(0, TOLD).map((one) => goneLine(one)), ...(gone.length > TOLD ? [`  and ${gone.length - TOLD} more, each in the proof`] : [])];
+  const { because, gone, may = [] } = answer;
+  const left = may.length - TOLD;
+  return [`  answered: ${shown(because, Infinity)}, for ${gone.length} ${gone.length === 1 ? 'test' : 'tests'} told as gone`, ...goneLines(gone), ...may.slice(0, TOLD).map((one) => mayLine(one, TOLD)),
+    ...(left > 0 ? [`  and ${left} more ${left === 1 ? 'place' : 'places'} where a step may stand, each under may in the proof`] : [])];
 }
 
-/** The lines that give the readers of an item's review an answer, and each test it was told with. */
-function readerLines({ answer }) {
+/** The lines that give the readers of an item's review an answer of its `proof`: each test it was told with, to compare, and then each place where a step of one may stand. */
+function readerLines({ answer }, proof) {
   if (!answer) return [];
-  return [`    not proven but answered: ${shown(answer.because, Infinity)}. ${answer.gone.length === 0 ? 'No test is told as gone: its title is no plain text' : 'Compare each test below with what stands now: what it did and nothing does any more is a finding'}`,
-    ...answer.gone.map((one) => `  ${goneLine(one, Infinity)}`)];
+  const { because, gone, may = [] } = answer;
+  const [none, compare] = [may.length > 0 ? '' : '. No test is told as gone: its title is no plain text', '. Compare each test below with what stands now: what it did and nothing does any more is a finding'];
+  return [`    not proven but answered: ${shown(because, Infinity)}${gone.length === 0 ? none : compare}`,
+    ...gone.map((one) => `  ${goneLine(one, Infinity)}`),
+    ...(may.length === 0 ? [] : ['    Each step below only may be one that the tests named with it lost: where it is, and nothing does it any more, that is a finding', ...may.map((one) => `  ${mayLine(one, READ, proof)}`)])];
 }
 
 module.exports = { answerFlags, answerUsage, answeredLines, answersOver, ownFlags, readerLines, refuseUnknown, unansweredLines };

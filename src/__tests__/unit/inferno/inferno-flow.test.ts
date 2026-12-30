@@ -362,6 +362,7 @@ describe('inferno flow', () => {
     expect(section).toMatch(/The set binds the builder's proof and never the reviewer/);
     expect(agent).toMatch(/^ {2}set: only when a finding came back or the item missed its reviews: /m);
     expect(section).toMatch(/A reason nobody tried to break is a hole/);
+    expect(section).toMatch(/each finding so far is a row that is red on the code its review read/);
     expect(section).toMatch(/Word it as what is let in, read that from the program that writes the text/);
   });
 

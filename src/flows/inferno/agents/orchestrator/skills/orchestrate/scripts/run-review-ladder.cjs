@@ -147,7 +147,7 @@ function nextLine(id, item, config, at) {
     return `next ${label}: ${why}ask it about ${id} with every finding so far, for the rule that ends ${kind} and the set that proves it` +
       `${at ? askedBefore(at.tree, at.intent, id) : ''}; a clause of that rule with no row in the set or resting on a value from outside ` +
       'that was not read there, a source or a way into the rule that the set does not name, or a reason to leave something as it is that ' +
-      `no row tried to break, goes back to the same oracle, then its decision goes to ${to}, ${loop}`;
+      `no row tried to break, goes back to the same oracle as a message, which is no new ask, then its decision goes to ${to}, ${loop}`;
   }
   if (next.fresh && next.actor === 'escalate') {
     return `next ${label}: a fresh builder takes ${id} over with every finding so far, reproduces what still fails, names its root ` +
