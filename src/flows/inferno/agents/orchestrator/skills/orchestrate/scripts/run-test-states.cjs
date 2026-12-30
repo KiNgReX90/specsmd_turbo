@@ -106,7 +106,7 @@ function filesAt(some, spec, by) {
   const near = /^\.{1,2}(?:\/|$)/.test(spec);
   if (!near && !/^[@~#$]\w*\//.test(spec)) return [];
   const is = (file, named) => (near ? file === named : `/${file}`.endsWith(`/${named}`));
-  for (const named of near ? [path.posix.join(path.posix.dirname(by), spec)] : [spec.slice(1), spec.replace(/^[^/]*\//, '')].map((one) => one.replace(/^\//, ''))) {
+  for (const named of near ? [path.posix.join(path.posix.dirname(by), spec)] : [spec.slice(1), spec.replace(/^[^/]*\//, '')]) {
     for (const same of [(file) => is(file, named), (file) => is(endless(file), endless(named)), (file) => path.posix.basename(endless(file)) === 'index' && is(path.posix.dirname(file), named)]) {
       const there = some.filter(same);
       if (there.length > 0) return there;
@@ -125,6 +125,18 @@ function filesOf(some, spec, by) {
   return some.filter((file) => names.includes(bare(file)) || (bare(file) === 'index' && file.split('/').some((folder) => names.includes(folder))));
 }
 
+/** The paths in what a `package.json` says that it hands on under a path of it, `''` for itself: one, each under a condition, or `./src/*.js` for any. */
+const pathsIn = (said) => (typeof said === 'string' ? [said] : Object.values(said ?? {}).flatMap(pathsIn));
+const handedOn = (said, rest) => {
+  const ways = Object.entries(Object(said)).filter(([way]) => way.startsWith('.'));
+  if (ways.length === 0) return rest === '' ? pathsIn(said) : [];
+  return ways.flatMap(([way, to]) => {
+    const [start, end] = way.replace(/^\.\/?/, '').split('*');
+    if (end === undefined) return start === rest ? pathsIn(to) : [];
+    return rest.length >= start.length + end.length && rest.startsWith(start) && rest.endsWith(end) ? pathsIn(to).map((path) => path.replaceAll('*', rest.slice(start.length, rest.length - end.length))) : [];
+  });
+};
+
 /** A file that is there for the tests, by its path, a test file with them. */
 const HELPS = /(?:^|[/._-])(?:tests?|specs?|e2e|setup|support|helpers?|fixtures?|mocks?|stubs?|fakes?|harness)(?=[/._A-Z-]|$)|(?:Tests?|Specs?|Helpers?|Fixtures?|Mocks?|Stubs?|Fakes?|Harness)(?=[/._A-Z-]|$)/;
 /** Where git looks for what the files of a tree take of each other: in those that `holdsTests` knows by their ending. */
@@ -138,18 +150,35 @@ function statesOver({ at, git, files, every }) {
   const load = {};
   // With those the item took out.
   const tracked = () => held(once, 'tracked', () => [...new Set([...git(['ls-files', '-z']).split('\0'), ...files])].filter((file) => holdsTests(file) || file.endsWith('.json')));
-  /** The packages that a `package.json` of the tree asks for from elsewhere. */
-  const packages = () => held(once, 'packages', () => new Set(tracked().filter((file) => path.posix.basename(file) === 'package.json').flatMap((file) => {
-    try {
-      const { dependencies, devDependencies, peerDependencies, optionalDependencies } = JSON.parse(textAt('', file));
-      return Object.entries({ ...dependencies, ...devDependencies, ...peerDependencies, ...optionalDependencies }).filter(([, from]) => !/^(?:workspace|file|link):/.test(from)).map(([name]) => name);
-    } catch (error) {
-      return [];
+  /** What the `package.json` files of the tree say: `asked`, the packages from elsewhere, and `own`, each that is a folder of the tree, by its name with the files that say so and what those hand on. */
+  const packages = () => held(once, 'packages', () => {
+    const [asked, own] = [new Set(), new Map()];
+    for (const file of tracked().filter((each) => path.posix.basename(each) === 'package.json')) {
+      try {
+        const { name, main, exports, dependencies, devDependencies, peerDependencies, optionalDependencies } = JSON.parse(textAt('', file));
+        if (name) held(own, name, () => []).push({ file, main, exports });
+        for (const [each, from] of Object.entries({ ...dependencies, ...devDependencies, ...peerDependencies, ...optionalDependencies })) if (!/^(?:workspace|file|link):/.test(from)) asked.add(each);
+      } catch (error) {
+        // One that cannot be read tells of none.
+      }
     }
-  })));
-  /** Whether `spec` is a path into a package, `svelte/server`, or one of node's own: that names no file of the tree. */
-  const isPackage = (spec) => spec.startsWith('node:') || packages().has(spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/'));
-  const filesBy = (spec, by) => held(named, `${by}\n${spec}`, () => (isPackage(spec) ? [] : filesOf(tracked(), spec, by)));
+    return { asked, own };
+  });
+  /** The files that `spec` names in the file `by`: a package, `svelte/server`, or one of node's own names none, but one that is a folder of the tree, whatever asks for it, those that it hands on, or at its path there or in the `src` of it. */
+  const filesBy = (spec, by) => held(named, `${by}\n${spec}`, () => {
+    if (spec.startsWith('node:')) return [];
+    const [name, rest] = [spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/'), spec.split('/').slice(spec.startsWith('@') ? 2 : 1).join('/')];
+    const { asked, own } = packages();
+    for (const { file, main, exports } of own.get(name) ?? []) {
+      const ways = [handedOn(exports, rest), rest === '' && main ? [main] : []];
+      // `./dist/desk.js` is built from `src/desk.ts`.
+      for (const some of [...ways.flatMap((way) => [way, way.map((at) => at.replace(/^(?:\.\/)?[^/]+\//, 'src/'))]), [rest], [path.posix.join('src', rest)]]) {
+        const there = some.flatMap((at) => filesAt(tracked(), `./${path.posix.join('.', at)}`.replace(/\/$/, ''), file));
+        if (there.length > 0) return [...new Set(there)];
+      }
+    }
+    return asked.has(name) && !own.has(name) ? [] : filesOf(tracked(), spec, by);
+  });
   /** What a grep of the tree for `pattern` gives in the files that hold code, `how` it lists that. */
   const grepped = (pattern, ...how) => {
     try {
@@ -159,21 +188,25 @@ function statesOver({ at, git, files, every }) {
       return '';
     }
   };
-  /** The files that say a text in quotes which ends as a path does, by the last name in it, with its ending and without: a tree is read once for all of them. */
+  /**
+   * The files that say a text in quotes which ends as a path does, by the last name in it, with its ending and without: a tree is read once for all of them.
+   * Each line is given from its first quote to the last such end, and every end in that is one: `doesn't/won't` and `'a'/2/'./b'` tell no quote that opens from one that ends.
+   */
   const sayers = () => held(once, 'sayers', () => {
     const by = new Map();
-    for (const line of grepped(`['"][^'"[:space:]]*[/@~#][^'"/@~#[:space:]]+['"]`, '-o').split('\n').filter(Boolean)) {
+    for (const line of grepped(`['"].*[/@~#][^'"/@~#[:space:]]+['"]`, '-o').split('\n').filter(Boolean)) {
       const [file, text] = line.split('\0');
-      const [last] = /[^/@~#]+$/.exec(text.slice(0, -1));
-      for (const name of [last, last.replace(/\.[a-z]+$/, '')]) held(by, name, () => new Set()).add(file);
+      for (const [, last] of text.matchAll(/[/@~#]([^'"/@~#\s]+)(?=['"])/g)) for (const name of [last, last.replace(/\.[a-z]+$/, '')]) held(by, name, () => new Set()).add(file);
     }
     return by;
   });
   /** The files of the tree that say the name of `file` as one they take something of, but the test that is named for it, `cart.test.ts` of `cart.ts`. */
   const takersOf = (file) => held(takers, file, () => {
     const last = bareName(file) === 'index' ? path.posix.basename(path.posix.dirname(file)) : bareName(file);
-    // A text with a space in it is most often no path, so a name with one is asked for by itself.
-    const said = /\s/.test(last) ? grepped(`['"][^'"]*[/@~#]${last.replace(/[^\w-]/g, '.')}(\\.[a-z]+)?['"]`, '-l').split('\0') : [...(sayers().get(last) || [])];
+    // A text with a space in it is most often no path, and a quote or a sign for a folder ends a name, so one with such in it is asked for by itself.
+    const said = /[\s'"@~#]/.test(last) ? grepped(`['"][^'"]*[/@~#]${last.replace(/[^\w-]/g, '.')}(\\.[a-z]+)?['"]`, '-l').split('\0') : [...(sayers().get(last) || [])];
+    // What a package of the tree hands on by itself is taken by the name of that.
+    for (const name of packages().own.keys()) if (filesBy(name, file).includes(file)) said.push(...grepped(`['"]${name.replace(/[^\w@/-]/g, '.')}['"]`, '-l').split('\0'));
     return said.filter((each) => each !== file && holdsTests(each) && bareName(each).replace(/[-_.](?:test|spec)$/, '') !== last);
   });
   /**
