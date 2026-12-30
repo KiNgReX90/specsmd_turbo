@@ -142,14 +142,12 @@ function nextLine(id, item, config, at) {
       : `${id} missed ${next.misses} reviews, so `;
     const to = next.fresh ? `a fresh ${next.builder} builder with every finding so far` : `the warm ${next.builder} builder as a correction`;
     // A kind that came back ends with a rule, and only a set built from that rule shows that it does (agents/oracle/agent.md).
-    const repeat = item.review_weight === 'repeat';
-    const rule = repeat ? ', for the rule that ends the repeated kind and the set that proves it' : '';
-    const send = repeat
-      ? 'a clause of that rule with no row in the set or resting on a value from outside that was not read there, or a source or a way ' +
-        'into the rule that the set does not name, goes back to the same oracle, then its'
-      : 'its';
-    return `next ${label}: ${why}ask it about ${id} with every finding so far${rule}${at ? askedBefore(at.tree, at.intent, id) : ''}; ` +
-      `${send} decision goes to ${to}, ${loop}`;
+    // An item asked about for its misses alone owes the same: the next miss ends the ladder at the user, so this is its one ask.
+    const kind = item.review_weight === 'repeat' ? 'the repeated kind' : 'the kind behind those findings';
+    return `next ${label}: ${why}ask it about ${id} with every finding so far, for the rule that ends ${kind} and the set that proves it` +
+      `${at ? askedBefore(at.tree, at.intent, id) : ''}; a clause of that rule with no row in the set or resting on a value from outside ` +
+      'that was not read there, a source or a way into the rule that the set does not name, or a reason to leave something as it is that ' +
+      `no row tried to break, goes back to the same oracle, then its decision goes to ${to}, ${loop}`;
   }
   if (next.fresh && next.actor === 'escalate') {
     return `next ${label}: a fresh builder takes ${id} over with every finding so far, reproduces what still fails, names its root ` +

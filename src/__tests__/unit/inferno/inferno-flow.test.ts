@@ -360,7 +360,9 @@ describe('inferno flow', () => {
     expect(section).toMatch(/Build the set from the rule, never from the findings/);
     expect(section).toMatch(/A clause without a row is a hole/);
     expect(section).toMatch(/The set binds the builder's proof and never the reviewer/);
-    expect(agent).toMatch(/^ {2}set: only when a finding came back: /m);
+    expect(agent).toMatch(/^ {2}set: only when a finding came back or the item missed its reviews: /m);
+    expect(section).toMatch(/A reason nobody tried to break is a hole/);
+    expect(section).toMatch(/Word it as what is let in, read that from the program that writes the text/);
   });
 
   // A proof that rests on a guess about another system, or on a double that answers every call, proves nothing.

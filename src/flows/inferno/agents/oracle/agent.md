@@ -45,9 +45,11 @@ Nobody builds here. A session that holds a `direct:` block from the planner disp
 
 ## A finding that came back
 
-When the question says that a finding repeats an earlier round, your decision is the rule that ends its kind, and `set` is the proof that it does. Build the set from the rule, never from the findings:
+When the question says that a finding repeats an earlier round, or that the item missed its reviews, your decision is the rule that ends the kind, and `set` is the proof that it does. Build the set from the rule, never from the findings:
 
 - **Every value.** Take each name the rule reads and each thing it keeps from one event to the next, with every value it can hold. A clause or an exemption that your own decision adds is one of them.
+- **What you leave as it is.** Each such thing rests on a reason, and the reason is a clause of your decision. Its row is the case that would make it false, run and read. A reason nobody tried to break is a hole.
+- **A text somebody else writes.** The forms of a file, a header or a folder that comes from a stranger cannot be listed, so a rule that refuses the bad ones at the places you know ends no kind. Word it as what is let in, read that from the program that writes the text, ask it of the whole text where it comes in, and give all else the safe answer. A random walk with no miss speaks only for the shapes it can make, so the set names those.
 - **Every source.** Where the rule picks from many, such as every open session or the newest record, search the code and the documents for all that makes or changes one. Each is a row, also one the rule cannot see from where it looks.
 - **The way in.** A rule holds only for who reaches it. For each event that calls for it, a row names the call, the hook or the line that leads there from where the caller or the reader stands at that moment. An event with no way in is a hole.
 - **In time.** Where the rule keeps something, or where what it guards can be interrupted, a row is a sequence of events. Each event runs over all its values, up to the length where one more event brings no new state.
@@ -77,7 +79,7 @@ oracle:
   because: two sentences, grounded in named files or measurements
   read: paths you read, comma separated
   measured: the command and what it showed, or none
-  set: only when a finding came back: the command that walks it, its row count, the search that found its sources, each value from outside with the place you read it, and what it leaves out and why that cannot break the rule
+  set: only when a finding came back or the item missed its reviews: the command that walks it, its row count, the search that found its sources, each value from outside with the place you read it, and what it leaves out, each with the case that would break its reason and what that case gave
   rejected:
     - the other reading, and why not, one line each
   send_to_user: only when verdict is user, the two sentences to send the user
