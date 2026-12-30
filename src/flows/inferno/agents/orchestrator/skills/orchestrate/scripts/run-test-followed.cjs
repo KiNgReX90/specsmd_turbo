@@ -20,9 +20,11 @@ const { NAME, WORD, codeOf, looksIn, pairsOf, tokensIn } = require('./run-test-t
 
 const NONE = [];
 /** A path to a file as a step names it, `await import('./helpers')`. */
-const SPEC = /^'(?:\.{1,2}|[@~#]\w*)\//;
+const SPEC = /^'(?:\.{1,2}|[@~#$]\w*)\//;
 const LITERAL = /^['`/\d]/;
 const DOT = /^\??\.$/;
+/** Whether the token at `at` is a field of what stands before it, and no name that is spread, `...desk`. */
+const isField = (tokens, at) => DOT.test(tokens[at - 1] || '') && tokens[at - 2] !== '.';
 /** The tokens of a text of tokens. */
 const tokensOf = (text) => text.match(/'[^']*'|`[^`]*`|\S+/g) || NONE;
 /** Whether the token at `at` is the key of an option, `{ exact: true }`, or the flags of a pattern, `/kilo/i`: neither stands for a value. */
@@ -30,7 +32,26 @@ const labels = (tokens, at) => (tokens[at + 1] === ':' && /^[{,]$/.test(tokens[a
 /** The names among `tokens` that stand for something: none only looks at a value, is a field or a key, or is a word of a loop. */
 const namesOf = (tokens) => {
   const looks = looksIn(tokens, pairsOf(tokens));
-  return tokens.filter((token, at) => NAME.test(token) && !WORD.test(token) && !looks.has(at) && !DOT.test(tokens[at - 1] || '') && !labels(tokens, at));
+  return tokens.filter((token, at) => NAME.test(token) && !WORD.test(token) && !looks.has(at) && !isField(tokens, at) && !labels(tokens, at));
+};
+/** The place of the bracket that each of `tokens` stands in, or -1. */
+const holdersOf = (tokens, pairs) => {
+  const around = [-1];
+  return tokens.map((token, at) => {
+    if (pairs.get(at) < at) around.pop();
+    const holder = around[around.length - 1];
+    if (pairs.get(at) > at) around.push(at);
+    return holder;
+  });
+};
+/** The names that a step takes apart from a thing, `const { land } = cart` and `({ cart }) => {`: each is a field of that. */
+const apartIn = (tokens) => {
+  if (!tokens.includes('{')) return NONE;
+  const pairs = pairsOf(tokens);
+  const holders = holdersOf(tokens, pairs);
+  const isApart = (open) => tokens[open] === '{' && (tokens[pairs.get(open) + 1] === '=' || (tokens[open - 1] === ':' && isApart(holders[open]))
+    || (tokens[holders[open]] === '(' && tokens[pairs.get(holders[open]) + 1] === '=>'));
+  return tokens.filter((token, at) => NAME.test(token) && !WORD.test(token) && /^[{,]$/.test(tokens[at - 1] || '') && isApart(holders[at]));
 };
 
 /** What a step gives the names of its file or test, `names`, by a statement or by itself, and the `tokens` that say what. */
@@ -58,6 +79,7 @@ const eitherWay = (token) => (/^\d[\d.]*$/.test(token) ? [token, `'${token}'`] :
 const leads = new WeakMap();
 const leadsOf = (step) => held(leads, step, () => leadsIn(step.said, step.gives || NONE));
 function leadsIn(tokens, gives = NONE, found = { names: new Map(), fields: new Set(), specs: [] }) {
+  for (const name of apartIn(tokens)) found.fields.add(name);
   tokens.forEach((token, at) => {
     const last = tokens[at - 1] || '';
     if (SPEC.test(token)) found.specs.push({ spec: token.slice(1, -1), ...takenIn(gives.length > 0 ? [...gives, '=', ...tokens] : tokens, gives.length > 0 ? gives.length + 1 + at : at) });
@@ -69,7 +91,7 @@ function leadsIn(tokens, gives = NONE, found = { names: new Map(), fields: new S
     // A text may be read as code further on, `run('waits(1)')`.
     if (/^['`]/.test(token)) for (const [, name] of token.matchAll(/([\w$]+)\s*\(/g)) found.fields.add(name);
     if (!NAME.test(token) || WORD.test(token)) return;
-    if (DOT.test(last)) found.fields.add(token);
+    if (isField(tokens, at)) found.fields.add(token);
     else if (!labels(tokens, at)) {
       const own = held(found.names, token, () => ({ fields: new Set(), alone: false }));
       const next = tokens[at + 1] || '';
@@ -85,11 +107,12 @@ function takenIn(tokens, at) {
   let end = at + 1;
   while (tokens[end] === ')') end += 1;
   if (DOT.test(tokens[end] || '') && tokens[end + 1] !== 'then') return { names: [tokens[end + 1]] };
-  const given = tokens.indexOf('=');
+  // `const { till = 1, land } = `: a pattern ends where its bracket does.
+  const given = tokens[1] === '{' ? pairsOf(tokens).get(1) + 1 : tokens.indexOf('=');
   if (given < 0 || given > at || !/^(?:const|let|var)$/.test(tokens[0])) return { names: null };
   if (tokens[1] !== '{') return { names: null, ...(given === 2 && { local: tokens[1] }) };
   const inner = tokens.slice(2, given - 1);
-  return { names: inner.includes('...') ? null : inner.filter((token, index) => NAME.test(token) && inner[index - 1] !== ':') };
+  return { names: inner.includes('.') ? null : inner.filter((token, index) => NAME.test(token) && inner[index - 1] !== ':') };
 }
 
 const opened = new Map();
@@ -140,15 +163,42 @@ const insideOf = (step, own) => [...(step.head ? [step.head] : NONE), ...step.wa
 const MADE = /^(?:async )?(?:function |\( .*=>|[\w$]+ =>)/;
 /** What stands before a name that a file hands on by itself, `exports.land = () => {}`, where that is followed. */
 const HANDED = 'exports ';
-const GLOBAL = /^(?:globalThis|global|window|self)$/;
-/** The names by which a step makes a function that are no names of its file: a method and a field, or for `all` what it leaves for every file, `globalThis.dutch = () => {}`. */
-const madeIn = ({ said: tokens, key, gives }, all) => {
+const GLOBAL = '(?:globalThis|global|window|self)(?: as [\\w$ .<>]+)?';
+/** `globalThis.dutch = `, `Object.assign(globalThis, { `, and a name that is said as a text: `Object.defineProperty(globalThis, 'dutch'`, `stubGlobal('dutch'`. */
+const [GIVEN, ASSIGNED, NAMED] = [`(?<!\\. )${GLOBAL}(?: \\))? (?:\\. |\\[ ')([\\w$]+)(?:' \\])? = `, `assign \\( ${GLOBAL}(?: \\))? , \\{ `, `(?:defineProperty \\( ${GLOBAL} ,|stubGlobal \\() '([\\w$]+)'`].map((text) => new RegExp(text, 'g'));
+/** The names that a step leaves for every file, whatever it gives them. */
+const leftIn = ({ said, gives }) => {
+  const text = (gives.length > 0 ? [...gives, '=', ...said] : said).join(' ');
+  const given = [...text.matchAll(ASSIGNED)].flatMap(({ 0: head, index }) => {
+    const tokens = tokensOf(text.slice(index + head.length - 2));
+    const holders = holdersOf(tokens, pairsOf(tokens));
+    return tokens.filter((token, at) => holders[at] === 0 && NAME.test(token) && /^[{,]$/.test(tokens[at - 1]));
+  });
+  return [...given, ...[GIVEN, NAMED].flatMap((pattern) => [...text.matchAll(pattern)].map(([, name]) => name))];
+};
+/** The commands that a step gives a runner, by a text: `Cypress.Commands.add('land', () => {})`. */
+const COMMANDS = /(?:Commands \. (?:add|overwrite|addQuery)|addCommand) \( '([\w$]+)'/g;
+/** The names that a step gives what goes by a name already, each with that: `{ land }`, `land: sail`, `this.land = sail`. */
+const againIn = (tokens) => {
+  const holders = holdersOf(tokens, pairsOf(tokens));
+  return tokens.flatMap((token, at) => {
+    const [last, next, own, end] = [at - 1, at + 1, at + 2, at + 3].map((each) => tokens[each] || '');
+    if (!NAME.test(token) || WORD.test(token)) return NONE;
+    if (/^[{,]$/.test(last) && /^[,}]$/.test(next)) return tokens[holders[at]] === '{' ? [[token, token]] : NONE;
+    return /^[:=]$/.test(next) && NAME.test(own) && !WORD.test(own) && /^[,;})]?$/.test(end) ? [[token, own]] : NONE;
+  });
+};
+/** The names by which a step makes a function that are no names of its file: a method and a field. */
+const madeIn = ({ said: tokens }) => {
   const pairs = pairsOf(tokens);
-  return [...(!MADE.test(key) ? NONE : !all ? gives : GLOBAL.test(gives[0]) ? gives.slice(2, 3) : NONE), ...tokens.filter((token, at) => {
-    if (all && !(tokens[at - 1] === '.' && GLOBAL.test(tokens[at - 2]))) return false;
+  return [...[...tokens.join(' ').matchAll(COMMANDS)].map(([, name]) => name), ...tokens.filter((token, at) => {
+    // `land<T>(page) {`, `land: Step = async () => {}` and `cart: [async () => {}, { auto: true }]`.
     const next = tokens[at + 1];
-    if (next === '(') return /^[{:]$/.test(tokens[pairs.get(at + 1) + 1] || '');
-    const from = tokens[at + 2] === 'async' ? at + 3 : at + 2;
+    // `exports.land = () => {}` is a name that the file hands on.
+    if (tokens[at - 2] === 'exports') return false;
+    if (/^[(<]$/.test(next || '')) return /^[{:]$/.test(tokens[pairs.get(next === '<' ? tokens.indexOf('(', at) : at + 1) + 1] || '');
+    const typed = next === ':' && tokens[at + 3] === '=' ? at + 4 : at + 2;
+    const from = tokens[typed] === 'async' || tokens[typed] === '[' ? typed + (tokens[typed + 1] === 'async' ? 2 : 1) : typed;
     return /^[:=]$/.test(next || '') && (/^(?:function|\()$/.test(tokens[from] || '') || tokens[from + 1] === '=>');
   })];
 };
@@ -180,7 +230,8 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
     if (seen.has(file)) return NONE;
     seen.add(file);
     if (gives(state, file, name)) return [[file, name]];
-    return handedAt(state, file, name).length > 0 ? [[file, `${HANDED}${name}`]] : doorsOf(state, file).flatMap((other) => sourcesOf(state, other, name, seen));
+    if (handedAt(state, file, name).length > 0) return [[file, `${HANDED}${name}`]];
+    return name === 'default' ? defaultOf(state, file) : doorsOf(state, file).flatMap((other) => sourcesOf(state, other, name, seen));
   };
   /** All that a file gives, and those it hands on. */
   const allOf = (state, file, seen = new Set()) => {
@@ -190,7 +241,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
   };
   /** What a file gives by default: what it does by itself, and what says so in its head. */
   const defaultOf = (state, file) => (/\.(?:svelte|vue|astro)$/.test(file) ? allOf(state, file)
-    : [[file, ''], ...[...ownAt(state, file)].filter(([, steps]) => steps.some(({ head = '', key }) => /^export default /.test(head) || /^export default /.test(key))).map(([name]) => [file, name])]);
+    : [[file, ''], ...(takesAt(state, file).has('default') ? [[file, 'default']] : NONE), ...[...ownAt(state, file)].filter(([, steps]) => steps.some(({ head = '', key }) => /^export default /.test(head) || /^export default /.test(key))).map(([name]) => [file, name])]);
   /** What a name of `file` leads to, said with its `fields` and `alone`. */
   const targetsOf = (state, file, name, { fields, alone }) => {
     const found = ownAt(state, file).has(name) ? [[file, name]] : [];
@@ -211,7 +262,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
       const own = [...names].filter(([name]) => !made || !step.calls.some((call) => call.name === name) || step.calls.some((call) => call.name === name && (call.text === null || !made(call.text))));
       return [...own.flatMap(([name, how]) => targetsOf(state, file, name, how)), ...specs.flatMap(({ spec, names: some, local }) => {
         // `const how = await import('./desk')` is each field that the steps beside it say of `how`.
-        const said = local === undefined ? NONE : beside.map((each) => leadsOf(each).names.get(local)).filter(Boolean);
+        const said = local === undefined ? NONE : beside.filter((each) => each !== step).map((each) => leadsOf(each).names.get(local)).filter(Boolean);
         const only = some ?? (said.length > 0 && said.every(({ alone }) => !alone) ? said.flatMap(({ fields }) => [...fields]) : null);
         return filesBy(spec, file).flatMap((other) => (only === null ? allOf(state, other) : only.flatMap((name) => { const there = sourcesOf(state, other, name); return there.length > 0 ? there : [[other, '']]; })));
       })];
@@ -222,10 +273,14 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
   /** What a file makes of the runner's own names, or takes of a file of the tree: `test` of `base.extend({ cart: async ({ page }, use) => {` hands `cart` to a test that says it. */
   const runnersOf = (state, file) => ['test', 'it', 'specify', 'expect'].filter((name) => gives(state, file, name)).flatMap((name) => targetsOf(state, file, name, { fields: NONE, alone: true }));
 
+  /** Whether a name of a file is that of a function or a class, or one that it takes of another. */
+  const isMade = (state, file, name) => takesAt(state, file).has(name) || (ownAt(state, file).get(name) || NONE).some(({ head = '', key }) => MADE.test(key) || opensOf(head) !== null || /^(?:(?:export|default|async) )*(?:function|class) /.test(head || key));
   /** The names of a file whose steps make a function by another, by that: a method or a field, or for `all` what it leaves for every file. */
   const makersOf = (state, file, all) => heldIn(makers, `${state} ${all}`, file, () => {
     const by = new Map();
-    for (const [maker, steps] of ownAt(state, file)) for (const name of new Set(steps.flatMap((step) => madeIn(step, all)))) if (name !== maker) held(by, name, () => []).push(maker);
+    // What a file hands on goes by the name it has there: `module.exports = { land }` makes no field of it.
+    const again = (step) => (/^(?:export \{|module \. exports = \{)/.test(step.key) ? NONE : againIn(step.said).filter(([, own]) => isMade(state, file, own)).map(([name]) => name));
+    for (const [maker, steps] of ownAt(state, file)) for (const name of new Set(steps.flatMap((step) => (all ? leftIn(step) : [...madeIn(step), ...again(step)])))) if (name !== maker) held(by, name, () => []).push(maker);
     return by;
   });
   const takenBy = (state, file) => heldIn(taken, state, file, () => [...takesAt(state, file).values()].flat().flatMap(({ spec }) => filesBy(spec, file)));
@@ -239,9 +294,10 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
 
   /**
    * What the steps `some` of `file` run in a state, and what that does in turn: each step once, `step`, with its `file`, the `name` it is done by and those
-   * `beside` it, and `far`, whether nothing shows that it is run. A call that `made` tells of by its text is not followed from those steps.
+   * `beside` it, and `far`, whether nothing shows that it is run. A call that `made` tells of by its text is not followed from those steps, which stand
+   * `beside` others where they are not all that their test does: what those say of a name tells what an import in the test takes by it.
    */
-  const walk = (state, file, some, made = null) => {
+  const walk = (state, file, some, made = null, beside = some) => {
     const [found, open, said, nodes, met] = [[], [], new Set(), new Set(), new Set()];
     let waiting = [];
     const reach = (far) => ([by, name]) => {
@@ -252,7 +308,9 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
     };
     const tell = (by, step, far, beside, does = null) => {
       const { names, fields } = leadsOf(step);
-      for (const name of [...names.keys(), ...fields]) said.add(name);
+      // What a class or an object only makes, `land(page) {`, is not called there.
+      const made = new Set(madeIn(step));
+      for (const name of [...names.keys(), ...fields]) if (!made.has(name)) said.add(name);
       leadsTo(state, by, step, beside, does).forEach(reach(far));
     };
     const enter = (one) => {
@@ -282,7 +340,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
         ready.forEach(({ one }) => enter(one));
       }
     };
-    some.forEach((step) => tell(file, step, false, some, made));
+    some.forEach((step) => tell(file, step, false, beside, made));
     runnersOf(state, file).forEach(reach(false));
     follow();
     // Then what may be run by a name that leads nowhere, and a method that nothing calls by its name.
@@ -290,7 +348,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
     waiting.splice(0).forEach(({ one }) => enter({ ...one, far: true }));
     seeds.forEach(({ step, file: by }) => mayLeadTo(state, by, step).forEach(reach(true)));
     follow();
-    waiting.forEach(({ one }) => found.push({ ...one, far: true }));
+    waiting.forEach(({ one }) => found.push(one));
     return found;
   };
 
@@ -323,4 +381,4 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
   return { leadsTo, runnersOf, runsAt, stepsAt, walk, valueAt, valuesOf };
 }
 
-module.exports = { LITERAL, eitherWay, followedOver, insideOf, labels, leadsOf, namesOf, opensOf, tokensOf };
+module.exports = { LITERAL, eitherWay, followedOver, insideOf, labels, leadsOf, madeIn, namesOf, opensOf, tokensOf };
