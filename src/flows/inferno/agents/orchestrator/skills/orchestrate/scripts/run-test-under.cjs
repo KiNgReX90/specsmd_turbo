@@ -5,7 +5,7 @@
  * and not in the base's own test there, and how the tests read that it is told with.
  *
  * Under the skip stands what its tests say, their hooks and their tables with them, and what they run in turn, also in other files. A step that a test
- * lost (run-test-lost.cjs) is held against that, in two grades:
+ * lost (run-test-lost.cjs) is held against that, in two ways:
  *
  *   refused   the step stands there in its very words, or in what they mean where the value of each name in it shows, `stands`: no answer opens that
  *   told      a step there only may be it: it says a part of it, holds a name whose value does not show, says it of another thing, or nothing shows that
