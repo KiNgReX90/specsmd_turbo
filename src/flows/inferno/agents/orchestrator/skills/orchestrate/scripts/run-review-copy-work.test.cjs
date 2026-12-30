@@ -2,7 +2,7 @@
 
 // What counts as work in a reviewer's copy. A mutate or another call on the copy counts from whatever folder it
 // was made, from its start to its end. What the host's own bootstrap left there never does, nor what that starts later,
-// nor the asking call and the shells above it. No line says to end what the runner can tell is work, and many copies that
+// nor the asking call and the shells above it. No line says to end what may still be work without saying when, and many copies that
 // stay leave a record its own lines.
 
 const assert = require('node:assert/strict');
@@ -15,7 +15,7 @@ const test = require('node:test');
 const { git } = require('./review-fixture.cjs');
 const { LINUX, copiesOf, ends, idler, kept, left, shown, stays, until, without, worker, works } = require('./run-review-copy-fixture.cjs');
 const { recordedCopies, reviewerCopy, sweptLines } = require('./run-review-copy.cjs');
-const { deltas, detached, noteOf } = require('./run-review-items-fixture.cjs');
+const { deltas, detached, noteFile, noteOf } = require('./run-review-items-fixture.cjs');
 const { journalPath, ownerOf } = require('./run-mutate-journal.cjs');
 const { processesIn } = require('./run-owner.cjs');
 const { BOOTSTRAPPED } = require('./run-worktrees.cjs');
@@ -45,7 +45,7 @@ function host(t, commands) {
   return { ...h, beside };
 }
 
-/** Whether each process in the copy is a daemon that was started anew, or what it runs. */
+/** Whether a daemon that was started anew stands in the copy. */
 const renewed = (dir) => processesIn(dir).some((pid) => {
   try {
     return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('anew');
@@ -87,14 +87,48 @@ test('a bootstrap that failed and runs again under a reader leaves its daemon be
   assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', false), []);
 });
 
+test('a daemon that wrote its title over its environment holds no copy either, for as long as its number is its own', { skip: !LINUX }, (t) => {
+  // What it shows there is no variable of the bootstrap any more, as of one that never had it.
+  const h = host(t, [`env -u ${BOOTSTRAPPED} ${LEAVES}`]);
+  for (const round of ['one', 'two']) {
+    const copies = copiesOf(h.call('--item', 'a-one'));
+    assert.deepEqual(copies, detached(h.tree), round);
+    // The bootstrap has nothing to run in a copy put back, so what was noted before stays.
+    for (const text of ['fixed', 'fixed again']) {
+      h.changed(['a-one'], `${text} ${round}`);
+      const print = h.call('--item', 'a-one');
+      assert.deepEqual([copiesOf(print), left(print)], [copies, []], `${round}, ${text}`);
+    }
+    h.wrote('a-one', `# ${round}\n`);
+    const recorded = h.record('a-one', round);
+    assert.match(recorded.out, RECORDED, shown(recorded));
+    assert.deepEqual([left(recorded), detached(h.tree)], [[], []], round);
+    h.changed(['a-one'], `after ${round}`);
+  }
+  const [contract] = copiesOf(h.call('--item', 'a-one'));
+  const [{ pid }] = noteOf(contract).idle;
+  writeFile(noteFile(contract), JSON.stringify({ ...noteOf(contract), idle: [{ pid, start: 1 }] }));
+  assert.match(recordedCopies(h.tree, 'alpha', 'a-one', false).join(), new RegExp(`: kill (?:\\d+ )*${pid}\\b`));
+});
+
+test('the shell of a call made from inside a copy is not noted as one the bootstrap left', { skip: !LINUX }, (t) => {
+  const h = host(t, ['cat src/a.ts && cp "$(git rev-parse --absolute-git-dir)/inferno-review-copy.json" ../seen-${PWD##*-}.json']);
+  const [contract] = copiesOf(h.call('--item', 'a-one'));
+  const idle = [{ pid: 1, start: 1 }];
+  writeFile(noteFile(contract), JSON.stringify({ ...noteOf(contract), idle }));
+  h.changed(['a-one'], 'moved');
+  const print = from(h, contract, '--item', 'a-one');
+  assert.equal(copiesOf(print)[0], contract, shown(print));
+  assert.deepEqual(noteOf(contract).idle, []);
+  assert.deepEqual(JSON.parse(fs.readFileSync(h.beside('seen-contract.json'), 'utf8')).idle, idle, 'what was noted before stands until the bootstrap ended');
+});
+
 /** A process with the command line `args` that runs a `sleep` in `dir`, with `env` beside its own. */
 function runner(t, cwd, args, dir, env = {}) {
-  const code = `require('node:child_process').spawnSync('sleep', ['600'], { cwd: ${JSON.stringify(dir)}, env: { ...process.env, ...${JSON.stringify(env)} } }); setInterval(() => {}, 1000)`;
+  const code = `let run; process.on('SIGTERM', () => { if (run) run.kill('SIGKILL'); process.exit(); });
+    run = require('node:child_process').spawn('sleep', ['600'], { cwd: ${JSON.stringify(dir)}, env: { ...process.env, ...${JSON.stringify(env)} } }); setInterval(() => {}, 1000)`;
   const child = spawn(process.execPath, ['-e', code, ...args.slice(1)], { cwd, stdio: 'ignore', argv0: args[0] });
-  t.after(() => {
-    for (const pid of processesIn(dir)) if (fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').startsWith('sleep')) process.kill(pid, 'SIGKILL');
-    child.kill('SIGKILL');
-  });
+  t.after(() => child.kill('SIGTERM'));
   return child.pid;
 }
 
@@ -106,25 +140,49 @@ test('a bootstrap another call is at now is work, and the line waits for that ca
   assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', false), [kept(dir, processesIn(dir), `Wait for the end of the review call (${call})`)]);
 });
 
-test('no line says to end an agent, what one runs, or a server of terminals', { skip: !LINUX }, async (t) => {
+const agents = (...pids) => `An agent runs ${pids.join(', ')} there: wait until its reviewer has answered, and end what still runs then: kill ${pids.join(' ')}`;
+
+test('an agent is waited for, what it runs is ended once its reviewer has answered, and a server of terminals holds nothing', { skip: !LINUX }, async (t) => {
   const h = deltas({ reviewed: ['a-one'] });
-  const { dir } = reviewerCopy(h.tree, {}, 'a-one-contract');
+  const make = () => reviewerCopy(h.tree, {}, 'a-one-contract').dir;
+  const dir = make();
+  // Started with a mutate as its command, a process keeps that line for as long as it lives, and is no call for it.
+  const command = ['node', 'run.cjs', 'mutate', '--tree', dir];
+  const start = (cwd, ...args) => {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ...args.slice(1)], { cwd, stdio: 'ignore', argv0: args[0] });
+    t.after(() => child.kill('SIGKILL'));
+  };
+  start(h.f.root, 'timeout', '600', ...command);
+  start(dir, 'tmux', 'new-session', '-d', ...command);
+  await until(() => processesIn(dir).length === 1);
+  assert.deepEqual([recordedCopies(h.tree, 'alpha', 'a-one', false), detached(h.tree)], [[], []]);
+
+  assert.equal(make(), dir);
+  const daemon = idler(t, dir);
+  start(dir, 'SCREEN');
   const agent = runner(t, dir, ['/opt/bin/claude', 'review it'], dir);
-  await until(() => processesIn(dir).length === 2);
-  const pids = processesIn(dir);
-  const what = `claude (${agent}), what claude (${agent}) runs there`;
-  assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', false), [kept(dir, pids, `Wait for the end of ${what}`)]);
-  // Started with a mutate as its command, a server keeps that line for as long as it lives: it holds no copy by it, only by its folder.
-  const other = reviewerCopy(h.tree, {}, 'a-two-contract').dir;
-  const command = ['tmux', 'new-session', '-d', 'node', 'run.cjs', 'mutate', '--tree', other];
-  runner(t, h.f.root, command, h.f.root);
-  assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-two', false).filter((line) => line.includes(other)), []);
-  assert.equal(reviewerCopy(h.tree, {}, 'a-two-contract').dir, other);
-  const server = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ...command.slice(1)], { cwd: other, stdio: 'ignore', argv0: 'tmux' });
-  t.after(() => server.kill('SIGKILL'));
-  const daemon = idler(t, other);
-  const [, line] = recordedCopies(h.tree, 'alpha', 'a-two', false);
-  assert.equal(line, kept(other, processesIn(other), `${ends([daemon.pid])}, and wait for the end of the terminals of tmux (${server.pid})`));
+  await until(() => processesIn(dir).length === 4);
+  const [line] = recordedCopies(h.tree, 'alpha', 'a-one', false);
+  const held = line.match(/processes ([\d, ]+) run/)[1].split(', ').map(Number);
+  const [run] = held.filter((pid) => pid !== daemon.pid && pid !== agent);
+  assert.equal(held.length, 3);
+  assert.equal(line, kept(dir, held, `${ends([daemon.pid])}. ${agents(run)}. Wait for the end of claude (${agent})`));
+});
+
+test('what an agent runs is work in a terminal a bootstrap started too, and an agent that is the first process of its machine makes none of a daemon', { skip: !LINUX }, async (t) => {
+  const h = host(t, []);
+  const { dir } = reviewerCopy(h.tree, {}, 'a-one-contract');
+  runner(t, h.f.root, ['claude'], dir, { [BOOTSTRAPPED]: '1' });
+  await until(() => processesIn(dir).length === 1);
+  assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', false), [kept(dir, processesIn(dir), agents(...processesIn(dir)))]);
+
+  // As in a container it was started for: every process whose parent ended is its child there.
+  const other = reviewerCopy(h.tree, { worktree: { bootstrap: [LEAVES] } }, 'a-two-contract').dir;
+  const { readFileSync } = fs;
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => (file === '/proc/1/cmdline' ? 'claude\0' : readFileSync(file, ...rest)));
+  assert.ok(processesIn(other).length > 0);
+  recordedCopies(h.tree, 'alpha', 'a-two', false);
+  assert.ok(!detached(h.tree).includes(other));
 });
 
 test('one print, and one record, lists the processes once for all the copies it lets go', { skip: !LINUX }, (t) => {

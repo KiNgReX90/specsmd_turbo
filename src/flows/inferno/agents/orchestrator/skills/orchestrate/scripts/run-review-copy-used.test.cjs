@@ -270,6 +270,20 @@ test('a copy another call is taking away at that moment is not named as one to r
   assert.equal(waits.callCount(), 0);
 });
 
+test('a print waits for the removal of its copy that another call has under way, and makes it anew', { skip: !LINUX }, async (t) => {
+  const h = deltas({ reviewed: ['a-one'] });
+  const make = () => reviewerCopy(h.tree, {}, 'a-one-contract');
+  const { dir } = make();
+  const gitDir = git(dir, ['rev-parse', '--absolute-git-dir']);
+  fs.rmSync(path.join(dir, '.git'));
+  const other = spawn('bash', ['-c', 'sleep 1; rm -rf "$1" "$2"; true', 'bash', dir, gitDir, 'worktree', 'remove'], { stdio: 'ignore' });
+  t.after(() => other.kill('SIGKILL'));
+  while (!fs.readFileSync(`/proc/${other.pid}/cmdline`, 'utf8').includes('remove')) { /* it has yet to become that */ }
+  const { dir: again, line } = make();
+  assert.equal(again, dir, line);
+  assert.ok(fs.existsSync(path.join(dir, 'src/a.ts')));
+});
+
 test('a removal of its own that fails halfway is not waited for', { skip: !LINUX || process.getuid() === 0 }, (t) => {
   const h = deltas({ reviewed: ['a-one'] });
   const { dir } = reviewerCopy(h.tree, {}, 'a-one-contract');
