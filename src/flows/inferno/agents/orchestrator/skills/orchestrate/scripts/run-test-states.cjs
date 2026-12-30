@@ -127,11 +127,13 @@ function filesOf(some, spec, by) {
 
 /** A file that is there for the tests, by its path, a test file with them. */
 const HELPS = /(?:^|[/._-])(?:tests?|specs?|e2e|setup|support|helpers?|fixtures?|mocks?|stubs?|fakes?|harness)(?=[/._A-Z-]|$)|(?:Tests?|Specs?|Helpers?|Fixtures?|Mocks?|Stubs?|Fakes?|Harness)(?=[/._A-Z-]|$)/;
+/** Where git looks for what the files of a tree take of each other: in those that `holdsTests` knows by their ending. */
+const SCRIPTS = ['js', 'cjs', 'mjs', 'jsx', 'ts', 'cts', 'mts', 'tsx', 'svelte', 'vue', 'astro'].map((end) => `:(icase)*.${end}`);
 const bareName = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
 
 /** Reads the states of an item's tree through `git` and `at` of `codeOver` (run-test-changes.cjs): `files` are those the item changed, `every` the test files among them. */
 function statesOver({ at, git, files, every }) {
-  const [units, stepped, owns, mades, taken, indexes, saids, texts, sayings, named, takers, once] = Array.from({ length: 12 }, () => new Map());
+  const [units, stepped, owns, mades, taken, wholly, indexes, saids, texts, sayings, named, takers, once] = Array.from({ length: 13 }, () => new Map());
   // How much was read, `weight`.
   const load = {};
   // With those the item took out.
@@ -148,16 +150,31 @@ function statesOver({ at, git, files, every }) {
   /** Whether `spec` is a path into a package, `svelte/server`, or one of node's own: that names no file of the tree. */
   const isPackage = (spec) => spec.startsWith('node:') || packages().has(spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/'));
   const filesBy = (spec, by) => held(named, `${by}\n${spec}`, () => (isPackage(spec) ? [] : filesOf(tracked(), spec, by)));
+  /** What a grep of the tree for `pattern` gives in the files that hold code, `how` it lists that. */
+  const grepped = (pattern, ...how) => {
+    try {
+      return git(['grep', '--cached', '--no-color', '--full-name', '-z', '-I', ...how, '-E', '-e', pattern, '--', ...SCRIPTS]);
+    } catch (error) {
+      // No file says it.
+      return '';
+    }
+  };
+  /** The files that say a text in quotes which ends as a path does, by the last name in it, with its ending and without: a tree is read once for all of them. */
+  const sayers = () => held(once, 'sayers', () => {
+    const by = new Map();
+    for (const line of grepped(`['"][^'"[:space:]]*[/@~#][^'"/@~#[:space:]]+['"]`, '-o').split('\n').filter(Boolean)) {
+      const [file, text] = line.split('\0');
+      const [last] = /[^/@~#]+$/.exec(text.slice(0, -1));
+      for (const name of [last, last.replace(/\.[a-z]+$/, '')]) held(by, name, () => new Set()).add(file);
+    }
+    return by;
+  });
   /** The files of the tree that say the name of `file` as one they take something of, but the test that is named for it, `cart.test.ts` of `cart.ts`. */
   const takersOf = (file) => held(takers, file, () => {
     const last = bareName(file) === 'index' ? path.posix.basename(path.posix.dirname(file)) : bareName(file);
-    let said = '';
-    try {
-      said = git(['grep', '--cached', '--no-color', '--full-name', '-l', '-z', '-I', '-E', '-e', `['"][^'"]*[/@~#]${last.replace(/[^\w-]/g, '.')}(\\.[a-z]+)?['"]`]);
-    } catch (error) {
-      // No file says it.
-    }
-    return said.split('\0').filter((each) => each !== file && holdsTests(each) && bareName(each).replace(/[-_.](?:test|spec)$/, '') !== last);
+    // A text with a space in it is most often no path, so a name with one is asked for by itself.
+    const said = /\s/.test(last) ? grepped(`['"][^'"]*[/@~#]${last.replace(/[^\w-]/g, '.')}(\\.[a-z]+)?['"]`, '-l').split('\0') : [...(sayers().get(last) || [])];
+    return said.filter((each) => each !== file && holdsTests(each) && bareName(each).replace(/[-_.](?:test|spec)$/, '') !== last);
   });
   /**
    * Whether `file` is the product's and not there for the tests: its path says nothing of those, and another such file takes something
@@ -231,6 +248,8 @@ function statesOver({ at, git, files, every }) {
     }
     return by;
   });
+  /** The names that stand for all of what a file takes of another in a state, `import * as desk` and `const desk = require('./desk')`, or for its default. */
+  const wholesAt = (state, file) => heldIn(wholly, state, file, () => new Set((every.includes(file) ? fileAt(state, file).parts.flatMap((part) => part.taken || []) : sayingAt(state, file).takes()).flatMap(({ wholes = [] }) => wholes)));
   /** The steps by each name that what a file makes, or takes of another file, gives it in a state. */
   const madeAt = (state, file) => heldIn(mades, state, file, () => {
     const made = new Map(ownAt(state, file));
@@ -301,7 +320,7 @@ function statesOver({ at, git, files, every }) {
     }
     return { names, texts: calls };
   });
-  return { load, readAll, readOver: (some) => revs.push(...some), filesBy, isProduct, meant, textAt, sayingAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt };
+  return { load, readAll, readOver: (some) => revs.push(...some), filesBy, isProduct, meant, textAt, sayingAt, fileAt, ownAt, takesAt, wholesAt, madeAt, testsAt, indexAt, saidAt };
 }
 
 module.exports = { givesOf, groupBy, hands, held, heldIn, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };
