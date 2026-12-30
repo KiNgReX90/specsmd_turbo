@@ -20,7 +20,7 @@ const { askedIn, noMore, partsIn, saysAll } = require('./run-test-often.cjs');
 const { givenOver } = require('./run-test-overs.cjs');
 const { groupBy, held, heldIn, opens, wordsOf } = require('./run-test-states.cjs');
 const { weigh } = require('./run-test-steps.cjs');
-const { NAME, WORD, isBlock, pairsOf, saidIn, statementsIn, tokensIn } = require('./run-test-tokens.cjs');
+const { NAME, WORD, isBlock, nextAt, pairsOf, saidIn, statementsIn, tokensIn } = require('./run-test-tokens.cjs');
 const { allIn } = require('./run-test-values.cjs');
 
 const NONE = [];
@@ -88,18 +88,17 @@ function arrowOf(tokens) {
 }
 /** The brackets that nothing in `tokens` closes, by their places. */
 const openOf = (tokens) => ((pairs) => tokens.flatMap((token, at) => (/^[([{]$/.test(token) && !pairs.has(at) ? [at] : NONE)))(pairsOf(tokens));
-/**
- * Whether a statement surely calls the function `name` that it is given: it stands in no block there, and nothing stands around that call, no condition and
- * no function but one that a runner is handed, `test . step ( 'it' , ( ) => {`.
- */
+/** Whether what stands behind `text` is surely done: it is no condition, and no function but one that a runner is handed, `test . step ( 'it' , ( ) => {`. */
+const isDone = (text) => {
+  const head = tokensOf(text).slice(0, -1);
+  return kindOf(text) === NOT && (!/(?:=>|\)) \{$/.test(text) || head[openOf(head).pop()] === '(');
+};
+/** Whether a statement surely calls the function `name` that it is given: it stands in no block there, and what stands around that call is surely done. */
 const runsBy = (tokens, name) => tokens.some((token, at) => {
   if (token !== name || tokens[at + 1] !== '(' || /^\??\.$/.test(tokens[at - 1] || '')) return false;
   // `{ all : act ( ) }` is no block.
   if (openOf(tokens.slice(0, at)).some((open) => tokens[open] === '{' && !/^(?:[(,=:[]|return)$/.test(tokens[open - 1] || ''))) return false;
-  return aroundOf(tokens, at, pairsOf(tokens).get(at + 1) ?? tokens.length, NONE).every((text) => {
-    const head = tokensOf(text).slice(0, -1);
-    return kindOf(text) === NOT && head[openOf(head).pop()] === '(';
-  });
+  return aroundOf(tokens, at, pairsOf(tokens).get(at + 1) ?? tokens.length, NONE).every(isDone);
 });
 
 /** Gives of the `entries` of what tests do those that may say what a lost one did: they have the word of one of its forms that the fewest have. */
@@ -114,12 +113,20 @@ function mayBeSaid(entries) {
 function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { heirsOf, heldAt, near: helpers, turnedIn }) {
   const { load, sayingAt, fileAt, ownAt, takesAt, testsAt } = states;
   const [exacts, kinds, crowds, worded, theirs, counts, overs, fresh, sayings, news, waiting, turns, lists, numbers, askers, asking, texts, shuts, crowded] = Array.from({ length: 19 }, () => new Map());
-  /** What the function says that `step` of `file` is the head of, one by one: a call by a name that only waits for one, `await act()`, is no step of it. */
+  /**
+   * What the function says that `step` of `file` is the head of, one by one, since a call by a name that only waits for one, `await act()`, is no step of
+   * it, and whether it is what that function `does` itself, and not one that it hands back, `( name , act ) => async ( ) => {`.
+   */
   const bodyIn = (file, step) => {
     const { read } = sayingAt('', file);
-    let open = read.text.indexOf('{', step.from);
-    while (open >= 0 && !(read.close.has(open) && isBlock(read.text, open))) open = read.text.indexOf('{', open + 1);
-    return open < 0 || !/\{ \}$/.test(step.key) ? NONE : statementsIn(read, open + 1, read.close.get(open)).map(([from, to]) => tokensIn(read, from, to));
+    const { text, close } = read;
+    let [open, does] = [step.from, true];
+    for (; open < text.length && !(text[open] === '{' && close.has(open) && isBlock(text, open)); open = (close.get(open) ?? open) + 1) {
+      // The arrow of a type stands before the `=` of the function.
+      if (text.startsWith('=>', open)) [open, does] = [open + 1, does && text[nextAt(text, open + 2)] === '{'];
+      else if (text[open] === '=') does = true;
+    }
+    return { does, body: open >= text.length || !/\{ \}$/.test(step.key) ? NONE : statementsIn(read, open + 1, close.get(open)).map(([from, to]) => tokensIn(read, from, to)) };
   };
   /** How surely a function that a step hands to the call `name`, as `at` of what it gives that, is run no more than now: one of a package may do so later. */
   const runsNot = (file, name, at) => {
@@ -127,13 +134,16 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     const steps = leadsTo('', file, { ...saidIn(said), said, gives: NONE, waits: NONE, key: '' }, NONE, () => false).flatMap(([by, own]) => (ownAt('', by).get(own) || NONE).map((step) => ({ step, by })));
     if (steps.length === 0) return MAY;
     const [{ step: { head, said: first } }] = steps;
-    const [param] = paramsOf(head ?? first.slice(0, arrowOf(first) + 1).join(' '))[at] ?? NONE;
+    const heading = head ? tokensOf(head) : first;
+    const arrow = arrowOf(heading);
+    const [param] = paramsOf(heading.slice(0, arrow + 1).join(' '))[at] ?? NONE;
     const using = steps.filter(({ step }) => !opens(step, NONE)).map(({ step }) => ({ ...step, own: step.head ? step.said : step.said.slice(arrowOf(step.said) + 1) })).filter(({ own }) => allIn(own).includes(param));
-    if (using.some(({ own, waits }) => runsBy(own, param) && waits.every((text) => text === head || kindOf(text) === NOT))) return NOT;
-    const bodies = param && saidIn([param]).tokens.size === 0 ? steps.filter(({ step }) => !step.head).map(({ step, by }) => ({ by, body: bodyIn(by, step) })) : NONE;
-    const isRun = ({ by, body }) => {
+    // What a function that is handed back does, `( name , act ) => async ( ) => {`, is not done by the call itself.
+    if ((!head || arrow >= heading.length - 2) && using.some(({ own, waits }) => runsBy(own, param) && waits.every((text) => text === head || isDone(text)))) return NOT;
+    const bodies = param && saidIn([param]).tokens.size === 0 ? steps.filter(({ step }) => !step.head).map(({ step, by }) => ({ by, ...bodyIn(by, step) })) : NONE;
+    const isRun = ({ by, does, body }) => {
       const [at, { enders }] = [body.findIndex((tokens) => runsBy(tokens, param)), fileAt('', by).read];
-      return at >= 0 && body.slice(0, at).every((tokens) => !tokens.some((token) => enders?.has(token)) && hinders({ text: tokens.join(' '), file: by, rows: null }) === NOT);
+      return does && at >= 0 && body.slice(0, at).every((tokens) => !tokens.some((token) => enders?.has(token)) && hinders({ text: tokens.join(' '), file: by, rows: null }) === NOT);
     };
     return bodies.some(isRun) ? NOT : using.length > 0 || bodies.some(({ body }) => allIn(body.flat()).includes(param)) ? MAY : SURE;
   };

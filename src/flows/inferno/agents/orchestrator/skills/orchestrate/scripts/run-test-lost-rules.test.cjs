@@ -84,6 +84,10 @@ for (const [row, expected] of [
   ['const later = async (name, act) => act();', []], ['const later = (name, act) => name && act();', [SEND]], ['const later = (name, act) => () => act();', [SEND]], ['const later = (name, act) => opens(name);', `refused: ${SEND}`], ['const later = async (name, act) => { await act(); };', []],
   ['const later = async function (name, act) { await act(); };', []], ['async function later(name, act, { much = 1 } = {}) { await act(); }', []], ['async function later({ name }, act) { if (name) await act(); }', [SEND]],
   ['function checks(name) { if (!name) throw new Error(name); }|async function later(name, act) { checks(name); await act(); }', [SEND]], ['function checks(name) { return opens(name); }|async function later(name, act) { checks(name); await act(); }', []],
+  ['async function later(name, act = null) { await act(); }', []], ['async function later(name, act = async () => {}) { if (name) await act(); }', [SEND]], ['const later = async (name, act = async () => {}) => { await act(); };', []],
+  ['const later = (name, act) => async () => { await act(); };', [SEND]], ['function later(name, act) { return async () => { await act(); }; }', [SEND]], ['const later = async (name, act = async () => {}) => { await opens(name); };', `refused: ${SEND}`],
+  ['const later = (name, act) => { return act(); };', []], ['const later = (name, { much } = {}, act = much) => opens(name);', `refused: ${SEND}`],
+  ['async function later(name, act) { const all = async () => { await act(); }; await opens(name); }', [SEND]],
   ['async function later(name, act) { await opens({ all: await act() }); }', []], ['async function later(name, act) { await opens({ all: () => act() }); }', [SEND]],
 ]) test(`a function is read as it is written: ${row}`, () => {
   assert.deepEqual(handed([], row.split('|')), [expected, expected]);
