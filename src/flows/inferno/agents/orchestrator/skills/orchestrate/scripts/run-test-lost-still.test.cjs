@@ -232,3 +232,30 @@ test('a step is told by the value that a file of the product gave a name in it i
   };
   assert.deepEqual([['none'], ['all'], ['none', 'all'], ['all', 'none']].map((values) => answered(...values)), [0, 1, 1, 1]);
 });
+
+test('a step that one test says in another way, and that enough of its file still say, is told by its place and is not refused', () => {
+  const LOOKS = "const seen = await looks('stock');";
+  const other = (at, row = LOOKS) => runs(`other ${at}`, row, `counts(seen, ${at});`);
+  const swapped = (still, gone = 0) => {
+    const [kept, more] = [Array.from({ length: still }, (_, at) => other(at)), Array.from({ length: gone }, (_, at) => still + at)];
+    const now = [...runs('sells', "const seen = await looksAt('stock');", 'counts(seen, 9);'), ...kept.flat(), ...more.flatMap((at) => other(at, "const seen = await looksAt('stock');"))];
+    return item({ stands: [...runs('sells', LOOKS, 'counts(seen, 9);'), ...kept.flat(), ...more.flatMap((at) => other(at))], all: now, rows: [...OWN, LOOKS] });
+  };
+  const [refused, told] = [`refused: ${LOOKS}`, [LOOKS]];
+  assert.deepEqual([[0], [1], [2], [3], [2, 1], [2, 2], [3, 2]].map((given) => said(swapped(...given))), [refused, refused, told, told, told, refused, told]);
+  // The place is told with each test that says it no more, and with no other.
+  const { guarded: [{ answer }] } = answeredOver(swapped(2, 1), [[`${JS}: the Dutch list`, 'held side by side']]);
+  assert.deepEqual(answer.may.map(({ tests }) => tests.map(({ title }) => title)), [['sells', 'other 2']]);
+});
+
+test('a step that enough of its file still say is refused where they may not say it now, and where the test that said it runs on under another title', () => {
+  const LOOKS = "const seen = await looks('stock');";
+  const others = (...guard) => [0, 1, 2].flatMap((at) => runs(`other ${at}`, ...guard, LOOKS, `counts(seen, ${at});`));
+  const sells = (title, row) => runs(title, row, 'counts(seen, 9);', 'pays(9);', 'lands(9);');
+  const answered = (...all) => said(item({ stands: [...sells('sells', LOOKS), ...others()], all: all.flat(), rows: [...OWN, LOOKS] }));
+  const swapped = (title) => sells(title, "const seen = await looksAt('stock');");
+  assert.deepEqual(answered(swapped('sells'), others()), [LOOKS]);
+  const looped = [0, 1, 2].flatMap((at) => runs(`other ${at}`, 'for (const row of lists(9)) {', LOOKS, `counts(seen, ${at});`, '}'));
+  const muted = others().map((row) => row.replace(/^test\(/, 'test.skip('));
+  for (const all of [[swapped('sells'), others('if (till.closed) return;')], [swapped('sells'), looped], [swapped('sells'), muted], [swapped('sells two'), others()]]) assert.equal(answered(...all), `refused: ${LOOKS}`);
+});

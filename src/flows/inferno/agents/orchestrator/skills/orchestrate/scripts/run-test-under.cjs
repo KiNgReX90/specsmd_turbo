@@ -339,7 +339,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
     for (const each of allRan(true).filter((one) => !still.has(wholeOf(one)) && !stood(one))) {
       const { one, state } = each;
       const back = [];
-      for (const { was, stays, isLost, gone, sure, fewer } of lost.lostBy(each)) {
+      for (const { was, stays, isLost, gone, sure, fewer, isKept } of lost.lostBy(each)) {
         const all = under.says(was);
         const mayTell = () => under.mayTell(seen(one, true), boundOf(was));
         // Whether it is lost is asked only of what has to do with what stands there.
@@ -353,7 +353,8 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
         }
         const place = there.find((found) => isVery(each, was, found));
         const stands = (at) => ({ stands: { step: { key: was.key }, place: at.place(), one: by }, load: loaded() });
-        if (place && sure() === SURE) return stands(place);
+        // One test says it another way where the others of its file say it still: that is told by its place.
+        if (place && sure() === SURE && !isKept()) return stands(place);
         if (place && fewer() && back.push(was.step) * 2 > stepsOf(one).length) return stands(place);
         if (there.length > 0 && sure() !== NOT) there.forEach(tellOf(by));
         // What a helper does another way since is no step of the test, unless it surely does that no more.

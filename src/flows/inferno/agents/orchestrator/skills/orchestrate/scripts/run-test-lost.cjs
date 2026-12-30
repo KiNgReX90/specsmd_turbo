@@ -87,7 +87,7 @@ function mayBeSaid(entries) {
 /** Tells it over the states of an item's tree, by what is followed there, and by what of run-test-went.cjs tells what a test is now: `heirsOf`, `heldAt` and `turnedIn`. */
 function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { heirsOf, heldAt, near: helpers, turnedIn }) {
   const { load, fileAt, ownAt, takesAt, testsAt } = states;
-  const [exacts, kinds, crowds, worded, theirs, counts, overs, fresh, sayings, news, waiting, turns, lists, numbers, askers, asking, texts, shuts] = Array.from({ length: 18 }, () => new Map());
+  const [exacts, kinds, crowds, worded, theirs, counts, overs, fresh, sayings, news, waiting, turns, lists, numbers, askers, asking, texts, shuts, crowded] = Array.from({ length: 19 }, () => new Map());
   /** How surely a function that a step hands to the call `name`, as `at` of what it gives that, is run no more than now: one of a package may do so later. */
   const runsNot = (file, name, at) => {
     const said = [name, '(', ')'];
@@ -271,10 +271,14 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     const own = doneBy({ one, state }).filter((was) => was.name === null && tells(was));
     return { some: newBeside({ one, state }).filter((now) => own.filter((was) => isSaid(now, was)).length * 2 > own.length), many: false };
   });
+  /** The tests of a file in a state that did `was` there. */
+  const didIt = (was, file, state) => held(heldIn(crowded, state, file, () => new Map()), was, () => {
+    const { by, testsOf } = crowdAt(state, file);
+    return new Set([...was.words, was.full].flatMap((said) => by.get(said) || NONE).flatMap((entry) => testsOf.get(entry)).filter((each) => each.state < OFF));
+  });
   /** How many tests of its file do `was` of the test `one`: `then`, in its state, and `now`, as surely, which are counted up to that many. */
   const timesOf = (was, { one, state }) => held(held(counts, was, () => new Map()), JSON.stringify([state, one.file, one.state, one.gates]), () => {
-    const { by, testsOf } = crowdAt(state, one.file);
-    const then = new Set([...was.words, was.full].flatMap((said) => by.get(said) || NONE).flatMap((entry) => testsOf.get(entry)).filter((each) => each.state < OFF));
+    const then = didIt(was, one.file, state);
     const now = new Set();
     for (const entry of mayIn(one.file, was)) {
       if (now.size >= Math.max(1, then.size)) break;
@@ -283,6 +287,18 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     }
     return { then: then.size, now: now.size };
   });
+
+  /**
+   * Whether `was`, that the test `one` says no more though it runs on, is a step that its file still holds: two at least of the running tests that did it
+   * there surely do it still, each under its own title, and those are half of them.
+   */
+  const isKept = (was, { one, state }) => {
+    const { by } = fileAt('', one.file);
+    if (!(by.get(one.path) || NONE).some((now) => runsAs(now, one))) return false;
+    const then = didIt(was, one.file, state);
+    const still = [...then].filter((each) => (by.get(each.path) || NONE).some((now) => goneFrom(now, was, state) === NOT));
+    return still.length > 1 && still.length * 2 >= then.size;
+  };
 
   /** What the hooks do that stand in a file with no test, which a runner may be told to run before each. */
   const hooked = () => held(crowds, 'hooked', () => helpers.flatMap((file) => doneIn('', file, (ownAt('', file).get('') || NONE).filter((step) => step.waits.some((text) => HOOK.test(text))))));
@@ -294,7 +310,8 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
   /**
    * What the test `one` of a state may have lost: each entry of what it did, `was`, with what tells more of it where that is asked: `stays`, whether it is
    * done there as it was, `isLost`, `gone`, how surely what stands in its place says it no more, and `sure`, the same with what the other tests of its
-   * file do. A condition of a helper that asks it of another value is what the call of that says, which is lost itself.
+   * file do. `isKept` tells that enough of those do it still. A condition of a helper that asks it of another value is what the call of that says, which
+   * is lost itself.
    */
   const lostBy = (each) => doneBy(each).filter(tells).map((was) => {
     const [{ some, many }, isOwn] = [placeOf(each), was.name === null];
@@ -314,7 +331,7 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
       // Another test that says it as well by now does not stand in the place of this one.
       if (still >= then) return some.length > 0 && isOwn && gone() === SURE ? MAY : NOT;
       return some.length === 0 ? NOT : isOwn ? gone() || SURE : MAY;
-    }, fewer: () => { const { then, now: still } = timesOf(was, each); return some.length === 0 && isOwn && still < then && !away(); } };
+    }, fewer: () => { const { then, now: still } = timesOf(was, each); return some.length === 0 && isOwn && still < then && !away(); }, isKept: () => isKept(was, each) };
   });
   /**
    * Whether what stands at `found` under a skip tells nothing of the lost entry `was` of a helper: it is that same step of it, and the tests in the
