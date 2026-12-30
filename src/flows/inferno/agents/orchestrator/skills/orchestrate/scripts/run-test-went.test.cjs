@@ -416,7 +416,7 @@ test('a live test that is gone is not proven where judging it fails', () => {
   const at = (state, file) => { asked.push(file); throw new RangeError('too deep'); };
   const judged = wentOver({ at, from: 'start', ran: { every: [JS], ranges: [] }, git: () => '', files: [JS], items: ['a'] });
   // No other is read once more.
-  assert.deepEqual([1, 9].map((open) => judged({ call: { open }, file: JS, state: 'start' })), [{ by: 'size' }, { by: 'size' }]);
+  assert.deepEqual([1, 9].map((open) => judged({ call: { open }, file: JS, state: 'start' })), [{ by: 'size', why: 'too deep' }, { by: 'size', why: 'too deep' }]);
   assert.deepEqual(asked, [JS]);
 });
 

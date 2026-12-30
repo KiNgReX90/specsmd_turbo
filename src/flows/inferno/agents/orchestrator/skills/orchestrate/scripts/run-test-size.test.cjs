@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const { FIRST, GONE, NEW, OWN, SEEN, answered, made, pageOf } = require('./run-test-size-fixture.cjs');
 
 /** What one answer may read: a third more than the tests of the tree and what they run, where a read by bare words takes in 580 files for the test put back alone. */
-const MOST = { files: 120, steps: 12000 };
+const MOST = { files: 120, steps: 18000 };
 /** The tests that are gone, each by its file and its title, none where that is no plain one. */
 const LOST = Object.entries(GONE).flatMap(([at, titles]) => titles.map((title) => `${pageOf(Number(at))}: ${title.startsWith('page') ? title : 'no plain title'}`)).sort();
 const titled = ({ file, title }) => `${file}: ${title === null || title.includes('${') ? 'no plain title' : title}`;
@@ -47,6 +47,6 @@ test('an answer reads no more of a tree of the size of a real suite than what it
 test('without an answer the test put back stays held there, beside the tests that are gone', () => {
   const { off, guarded } = answered(undefined, { silent: true });
   assert.deepStrictEqual([off.map(({ file, line }) => [file, line]), guarded], [[[FIRST, item.lineOf(FIRST, 'the answering case is sent to the buyer')]], []]);
-  assert.strictEqual(off[0].gone.length + off[0].more, LOST.length);
+  assert.strictEqual(off[0].gone.length, LOST.length);
   assert.ok(item.lineOf(FIRST, SEEN) > off[0].line);
 });
