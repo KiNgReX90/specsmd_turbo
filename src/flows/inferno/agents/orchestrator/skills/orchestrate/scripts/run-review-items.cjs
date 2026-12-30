@@ -73,6 +73,7 @@ function jointDispatch(tree, which, items, proven) {
   const describe = builderHandle(ids, handles.size === 1 ? [...handles][0] : '-', agent);
   return {
     sent,
+    left: copy.left,
     payload: { lens: which, agent, model, describe, copy: copy.dir, items: sent.map(({ id, payload }) => ({ item: id, ...payload })) },
     lines: reviewerLines(config, `items ${ids.join(',')}`, null, [
       `  items ${ids.length}, a delta review each: the lines under an item line below are that item's alone, up to the next one. Review each by its own ` +
@@ -142,6 +143,7 @@ function reviewItems({ items: named, ...options }) {
     out: [
       ...gathered.flatMap(({ out }) => out),
       ...items.map(({ id, delta }) => `review owed for ${id}: ${delta.reason}`),
+      ...new Set(dispatches.flatMap(({ left }) => left)),
       ...beside.start,
       ...dispatches.flatMap(({ lines }) => lines),
       ...(dispatches.length > 1 ? [lens.ONE_MESSAGE] : []),

@@ -95,6 +95,17 @@ function askedBy(pid = process.pid) {
   return (other) => above.includes(other) || (session !== null && lineage(other).includes(session.pid));
 }
 
+/**
+ * Whether the process `pid` still stands in `dir`, by its `cwd` there. Of a folder that was removed the kernel names the old
+ * path and marks it `(deleted)`, also once another folder is made at `dir`, so the folders above it are asked which they are.
+ */
+function standsIn(pid, cwd, dir) {
+  if (!cwd.endsWith(' (deleted)')) return true;
+  const above = '/..'.repeat(path.relative(dir, cwd).split(path.sep).filter(Boolean).length);
+  const [there, here] = [`/proc/${pid}/cwd${above}`, dir].map((folder) => fs.statSync(folder, { throwIfNoEntry: false }));
+  return Boolean(there && here) && there.dev === here.dev && there.ino === here.ino;
+}
+
 /** Pids whose cwd is inside `dir`, those `skip` answers for left out, or null where /proc cannot answer. */
 function processesIn(dir, skip = () => false) {
   let entries;
@@ -105,13 +116,14 @@ function processesIn(dir, skip = () => false) {
   }
   const found = [];
   for (const entry of entries) {
-    let cwd;
+    let inside;
     try {
-      cwd = fs.readlinkSync(path.join('/proc', entry, 'cwd'));
+      const cwd = fs.readlinkSync(path.join('/proc', entry, 'cwd'));
+      inside = (cwd === dir || cwd.startsWith(`${dir}${path.sep}`)) && standsIn(entry, cwd, dir);
     } catch (error) {
       continue;
     }
-    if ((cwd === dir || cwd.startsWith(`${dir}${path.sep}`)) && !skip(Number(entry))) found.push(Number(entry));
+    if (inside && !skip(Number(entry))) found.push(Number(entry));
   }
   return found;
 }
