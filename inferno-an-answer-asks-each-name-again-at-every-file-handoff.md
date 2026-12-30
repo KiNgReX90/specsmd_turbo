@@ -1,6 +1,6 @@
 # Handoff: an answer for a test put back does not end on the first host, since the same code is looked up and walked again every time
 
-Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Rewritten on 2026-12-30 at 21:50Z, once the first host had measured what stands behind the first two causes. It takes the place of all that stood here before.
+Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Rewritten on 2026-12-30 at 22:25Z, once the first host had run the diff past the limit to its end. It takes the place of all that stood here before.
 
 **What this row asks is small: a diff that ran on the item, and a limit that one call can set.** The structure that makes the read light is row 0go, and nothing waits for that one.
 
@@ -11,7 +11,9 @@ Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orc
 3. **Each step under the skip gets a walk of its own.** `far` in `saidAt` (`S/run-test-under.cjs:146-149`) calls `walk(state, by, [step], does)` for nearly each entry of that place, the base's side too.
 4. **Memory goes to texts nobody asks for again.** `readAll` (`S/run-test-states.cjs:269-270`) keeps each text by a name cut out of what git printed, and in node a piece cut from a text keeps the whole text alive. `outerOf` (`S/run-test-behind.cjs:215`) asks `opensOf` with all that stands before each brace, and that keeps each such text as a key.
 5. **The read can end without a word.** The limit counts neither a lookup nor a path that was asked, and nothing guards the memory: a quarter of an hour of silence, or a dead process.
-6. **Where the limit is too low for an item, there is no way on.** Such an item waits for a next version of the flow, though a read of an hour would answer it.
+6. **A name that two files hand to each other is followed without end.** `open` in `doneIn` (`S/run-test-done.cjs:389-400`) calls itself for a name that a file only hands on. It stops at itself (`next !== other || name !== own`) and not at a circle of two files, and each turn does again what those files do by themselves. It ends when the stack of node is full.
+7. **That is then told as the size.** `S/run-test-went.cjs:473` takes every `RangeError` for the limit, and `Maximum call stack size exceeded` is one. So the caller hears "too large to judge", at any limit.
+8. **Where the limit is too low for an item, there is no way on.** Such an item waits for a next version of the flow, though a read of an hour would answer it.
 
 ## Evidence
 
@@ -22,25 +24,32 @@ The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with 
 | `28fc8e01` | no verdict, ended by hand at 823 s, 3.6 GB, nothing printed. 94% of the time in point 1 |
 | 1 mended | ended by hand at 356 s, before the first walk. 97% in point 2 |
 | 1 and 2 mended, the work of a walk kept by step | "too large" after 968 s |
-| **the diff below** | "too large" after 720 s, in the third of the lists under the skip. 2.1 GB alive before the first list where it was 2.9, 4.8 when it stopped |
+| the diff below without its last two parts (the lists of `far`, the circle) | "too large" after 720 s, in the third of the lists under the skip. 2.1 GB alive before the first list where it was 2.9, 4.8 when it stopped |
+| the same with no limit and 20 GB of heap | "too large" after 2,024 s on a busy machine. The proof keeps the reason: `Maximum call stack size exceeded` |
+| **the whole diff below**, no limit | runs now. It comes under "What the first host found" in the pull request |
 
-- The reading alone takes 24.2 of the 40 million, 21.0 of it texts of files. The diff takes another 15.7 for what the steps under the skip run, and is not done then.
-- **Nobody has seen yet what stands behind that.** The first host runs the diff past the limit tonight, to its end. The result comes under "What the first host found" in the pull request.
+- The reading alone takes 24.2 of the 40 million, 21.0 of it texts of files. What the steps under the skip run takes 20.5 more, in 24 lists and 7,613 parts, and the whole stood at 45.0 million behind the last list. So this item is some 12% over the limit there.
+- 9.1 GB was alive then, of which 4.6 GB were the two sets that `farOf` makes for each list. The diff makes each set when it is first asked for, and one list for all that ask. What that saves is not measured yet.
+- Behind the lists `isMet` was asked 7.5 million times in 124 s, without one new entry, and then the stack was full.
+- **That fault needs no large tree.** Three small files show it at `28fc8e01`: a test that calls `lands` of `desk.cjs`, where `desk.cjs` has `const { land } = require('./hall.cjs')` and `module.exports = { land, lands }`, and `hall.cjs` has `const { land } = require('./desk.cjs')` and `module.exports = { land }`. The answer is "its files are too large to judge". With the diff the test that is gone is told.
 - The made trees do not show any of it: the large one hands nothing on with `export *`, and the one with an index has six test files.
 
 ## How to fix
 
-1. **The diff below mends 1 to 4.** It ran on the item, and in this flow's own tests of this reading: 51 files, 3,138 tests, all green. On the made trees its answers are those of `28fc8e01`, byte for byte, `may` included. Its comments are yours to word. What it does:
+1. **The diff below mends 1 to 4 and 6.** All but its last two parts ran on the item, and the whole runs there now. It ran in this flow's own tests of this reading: 51 files, 3,138 tests, all green. On the made trees its answers are those of `28fc8e01`, byte for byte, `may` included. Its comments are yours to word. What it does:
    - What gives a name of a file is found once, and only what was asked from outside is kept, never what a call inside the recursion found: that one leaves out the files in `seen`.
    - A path is looked for among the files of its last name, in the order of the tree's own list.
    - What a step runs is a list of parts, one for each name it says or may call, and a part is walked once for all steps of a file that lead to the same places. What is only called further in, by a name that shows no file, is in none: each such step stands at the place as an entry of its own.
+   - The words and the signs of a list are each made when they are first asked for.
+   - `open` keeps what it has met on its way, and passes each name of a file once. A circle never ended before, so no answer that was given changes by it.
    - `outerOf` reads a brace by its tokens. So 11 of 179,234 braces of the first host are read otherwise, each one an `if` or a loop that was taken for a function.
 2. **One call can set the limit:** `verify-item ... --read-most <millions>`.
    - It counts only where an answer is weighed, given in that call or standing in the proof. Beside anything else, or under 40, it is `BAD_ARGS`. Without it the limits stay 25 and 40.
    - The refusal says how far the read came and prints the call that reads on, with ten times the limit: `its files are too large to judge within 40 million; to let one call read on: ... --read-most 400`. It says that such a read may take an hour, and names node's heap limit as it stands with `NODE_OPTIONS=--max-old-space-size=<MB>`.
    - The limit that was used stands in the proof beside `load`, and a later `verify-item` of that item takes it from there, so nobody has to know it again. The readers of the review get one line with it.
    - It decides nothing about a step. A verdict past 40 million is the same verdict.
-3. **The read always ends with a word.** Lookups, paths and parts count for the limit too. Where the heap comes within a tenth of node's limit, the read ends as too large and says that it was the memory.
+3. **Only the limit is called the size.** What `weigh` throws is told apart from every other error, by more than its class. Any other one is `unread`, with its own words.
+4. **The read always ends with a word.** Lookups, paths and parts count for the limit too. Where the heap comes within a tenth of node's limit, the read ends as too large and says that it was the memory.
 
 ## The tests, each red first
 
@@ -52,6 +61,8 @@ The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with 
 6. For `filesOf` and `filesAt`: a file with two endings (`cart.svelte.ts`), an index of a folder, a path of a folder alone, a name for a folder (`$lib/cart`), a name without a file and two files of one name in two folders each give what they give now, in the same order.
 7. An answer that is refused as too large prints the call with `--read-most`, that call is taken, its limit stands in the proof, and a later call without it reads as far. `--read-most` beside no answer is `BAD_ARGS`.
 8. A read past the limit by lookups alone, with light texts, is refused as too large.
+9. The three small files above, with the circle in names by `require`, by `export { land } from`, and between two components that take each other whole: each is answered, and the test that is gone is told.
+10. A read that fails by another error than the limit, a full stack among them, says that error and not the size.
 
 **The seven mutes of row 0gi stay the condition**, each held with an answer given, also with `--read-most`: `git show aeb77360:inferno-an-answer-is-weighed-against-half-the-tree-handoff.md`.
 
@@ -85,6 +96,29 @@ index 22b4435..2ee18fd 100644
      const before = tokens.slice(0, at);
      if (but?.test(tokens[lastOpen(before, pairsOf(before)) - 1] ?? '')) continue;
      // `(route) => route.abort()` goes on to the next comma, or to the end of what it is handed to.
+diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-done.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-done.cjs
+index 0924124..ecacb6a 100644
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-done.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-done.cjs
+@@ -386,13 +386,15 @@ function doneOver(states, followed, wholeOf) {
+       if (other === file || (stopsAt(other) && !all)) return;
+       doAll(other, '', held(heldIn(alone, state, other, () => new Map()), '', () => runsAt(state, other)), { ...way, far: way.far || stopsAt(other) });
+     };
+-    const open = (other, own, way) => {
+-      if (stopsAt(other) && !all) return;
++    /** Does what `own` of the file `other` stands for. Files may hand a name on in a circle, `export { land } from './desk'` in both, so on one way each of them is `met` once. */
++    const open = (other, own, way, met = new Set()) => {
++      if ((stopsAt(other) && !all) || met.has(`${other}\n${own}`)) return;
++      met.add(`${other}\n${own}`);
+       const far = way.far || stopsAt(other);
+       // `export { dutch } from './desk'`
+       if (!ownAt(state, other).has(own) && takesAt(state, other).has(own)) {
+         const said = wholesAt(state, other).has(own) ? [...calls.keys()].flatMap((field) => [own, '.', field, ';']) : [own];
+-        for (const [next, name] of leadsTo(state, other, saying(said), NONE, () => false)) if (next !== other || name !== own) open(next, name, way);
++        for (const [next, name] of leadsTo(state, other, saying(said), NONE, () => false)) open(next, name, way, met);
+       }
+       // The file it stands in runs with it.
+       doAll(other, own, stepsAt(state, other, own), { ...way, far });
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-followed.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-followed.cjs
 index fad3c37..8e0565f 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-followed.cjs
@@ -283,10 +317,25 @@ index 5a6b2df..fe8b4a9 100644
    };
    /** Whether a function by `name` of `file` is given another way further down in it than it was in a state: that is not what it says. */
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-signs.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-signs.cjs
-index 18e9d22..24c46bc 100644
+index 18e9d22..01a1eef 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-signs.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-signs.cjs
-@@ -181,13 +181,12 @@ const handsOf = (step, went, alone, fresh) => ({ name, file, calls }) => {
+@@ -109,8 +109,12 @@ const ownOf = (said) => held(owns, said, () => {
+   const left = besides(said.step, said.made);
+   return left === null ? signsOf(said.step) : signsIn(said.step, left);
+ });
+-/** The `words` and the `signs` of a list of steps: many a lost step is held against each. */
+-const farOf = (steps) => held(fars, steps, () => ({ words: new Set(steps.flatMap((one) => [...saysOf(one)])), signs: new Set(steps.flatMap((one) => [...signsOf(one)])) }));
++/** The `words` and the `signs` of a list of steps, each when it is first asked for: many a lost step is held against each, and of what no running test does the words are never asked. */
++const farOf = (steps) => held(fars, steps, () => {
++  const kept = new Map();
++  const all = (what, saidBy) => held(kept, what, () => { const some = new Set(); for (const step of steps) for (const one of saidBy(step)) some.add(one); return some; });
++  return { get words() { return all('words', saysOf); }, get signs() { return all('signs', signsOf); } };
++});
+ /** Whether a list of steps says one of `some` signs. */
+ const saysOne = (steps, some) => some.some((sign) => farOf(steps).signs.has(sign));
+ 
+@@ -181,13 +185,12 @@ const handsOf = (step, went, alone, fresh) => ({ name, file, calls }) => {
   * Those of the signs `went` of the lost `step` that what is `said` under a skip (run-test-under.cjs) tells of it, itself or by what it runs, `far`,
   * or null where it tells nothing. A sign counts there that it says itself, or that is one of `left` and that what only it runs says, `near`.
   */
@@ -375,10 +424,10 @@ index 694d244..eab416b 100644
    };
    // A text that many states hold is read once.
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
-index 80c14e0..30346f8 100644
+index 80c14e0..318e650 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
-@@ -88,7 +88,7 @@ function alikeOver(states) {
+@@ -88,11 +88,11 @@ function alikeOver(states) {
   * which hand each place to `tell`. `shared` tells whether more than one test calls a name as often as it did, and `apart` which signs none of those
   * says with such a name.
   */
@@ -387,6 +436,11 @@ index 80c14e0..30346f8 100644
    const { load, fileAt, takesAt } = states;
    const { mayBe, hiddenBy } = mayOver({ shared, apart, sayers });
    const [home] = now;
+-  const [ways, numbers, texts] = [new Map(), new Map(), new Map()];
++  const [ways, numbers, texts, lists] = [new Map(), new Map(), new Map(), new Map()];
+   /** The steps of each test at a place, with what stands around it, and those that a group there does by itself. */
+   const heldAt = ({ state, file, ranges }) => {
+     const { read, tests, parts } = fileAt(state, file);
 @@ -128,7 +128,7 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
     * `place`, whether it surely is done, `done`, what it runs, `far`, and `near`, what no running test does, and `same`, what tells it from a step that is not the
     * same. `made` tells of a call by its text whether a running test makes it, and `ran` holds the functions, by their file and name, that those surely run.
@@ -396,17 +450,21 @@ index 80c14e0..30346f8 100644
      const { state, file } = at;
      const isAlone = ({ step, file: by, name }) => !(ran.has(`${by}\n${name}`) && isDone(step));
      const entry = (step, by, does, beside, around = NONE) => {
-@@ -144,8 +144,7 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+@@ -144,8 +144,11 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
        const names = new Set([...step.calls.filter(({ text }) => text === null || !does(text)).map(({ name }) => name), ...wider.names]);
        let all = null;
        const far = () => {
 -        const found = all ? NONE : walk(state, by, [step], does);
 -        all ??= { far: found.map((one) => one.step), near: found.filter(isAlone).map((one) => one.step) };
-+        all ??= partsOf(state, by, step, does, walk).map((part) => held(split, part, () => ({ far: part.map((one) => one.step), near: part.filter(isAlone).map((one) => one.step) })));
++        all ??= partsOf(state, by, step, does, walk).map((part) => held(split, part, () => {
++          // What a part runs is one list for all that ask, and so is what no running test does of it where that is all of it.
++          const [far, alone] = [held(lists, part, () => part.map((one) => one.step)), part.filter(isAlone)];
++          return { far, near: alone.length === far.length ? far : alone.map((one) => one.step) };
++        }));
          return all;
        };
        const hides = namesOf(meanOf(step)).filter((name) => open.includes(name) || !step.said.includes(name));
-@@ -403,7 +402,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
+@@ -403,7 +406,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
          if (like.length === 0 || sure() < MAY) continue;
          // What runs one of them is no place of its own.
          const inner = new Set(like.map((found) => found.base));
