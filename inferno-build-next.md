@@ -1,19 +1,18 @@
 # INFERNO: what to build next
 
-Two rows are open, 0gn and 0go. The rows before it, 0gi to 0gm, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show aeb77360:inferno-build-next.md`. The rows before them, 0ge to 0gh, are at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+One row is open, 0gn. The rows before it, 0gi to 0gm, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show aeb77360:inferno-build-next.md`. The rows before them, 0ge to 0gh, are at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
 A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gp.
 
-## BUILD NOW: rows 0gn and 0go
+## BUILD NOW: row 0gn
 
-Read and measured at this branch's `28fc8e01`. **0gn holds the merge and the install of this whole branch.** 0go comes behind it and holds nothing.
+Read and measured at this branch's `28fc8e01`. **It holds the merge and the install of this whole branch.** Row 0go is withdrawn: it was for a load that was made of comments, and 0gn takes that away.
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
-| 0gn | An answer for a test put back looks each name and each path up once and walks the same code once for a file, and one call can set the limit of its read, and a name that two files hand to each other ends. Now each is done anew for every step, the read ends after a quarter of an hour without a word or in a dead process, and an item over the limit has no way on | `inferno-an-answer-asks-each-name-again-at-every-file-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z, and a whole ship waits for it. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, on its commits at `28fc8e01`, 2026-12-30 |
-| 0go | What a step runs is asked of a graph that holds each place once. Now it is a list for each step, with two sets of words, and an app whose code all runs each other is walked again from every side | `inferno-what-a-step-runs-is-asked-of-a-graph-handoff.md` | An hour a read for such an item with 0gn, expected and not measured. | the same item, 2026-12-30 |
+| 0gn | An answer for a test put back reads no comment as code, looks each name and each path up once, walks the same code once for a file, ends where two files hand a name to each other, and takes no prose in a file of data for a loop. One call can set the limit of its read, and only the limit is told as the size. Now the read ends after a quarter of an hour without a word, in a dead process or in a word that is not true, and an item over the limit has no way on | `inferno-an-answer-asks-each-name-again-at-every-file-handoff.md` | Not counted. One finished item cannot land since 2026-12-26T17:10Z, and a whole ship waits for it. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, on its commits at `28fc8e01`, 2026-12-30 |
 
 ## Seen while judging the tip, not built
 
@@ -49,6 +48,7 @@ They have no handoff, so they are not to be built until a host meets one.
 - An answer is refused though the step is done where `list.map((what) => { clicks(page, what); })` was rewritten as a `for` loop and the old line stands under the skip, and where a helper's steps are written out in the test while the call of the helper stands there. Seen while row 0gi was built.
 - A step in a function that a test hands to a helper in a file of its own is refused, though it is done, where the type of that helper gives an object or a function back, `): Promise<{ rows: number }> {`: its name is not read then. In the test file itself it is told. Seen while row 0gi was built, `06d960a5` does the same.
 - An answer does not tell that a test no longer takes something of a package that it did nothing with, `const { checks } = await import('checks-kit/register')`, where that package does something by being taken. A bare `import('checks-kit/register')` is held. `06d960a5` refuses both. Seen while row 0gi was built.
+- Of two steps under a skip that run each other, the filter over `like` (`S/run-test-under.cjs:406`) leaves both out as places that only may hold a lost step. In each such circle that was made on the first host another step of it was told, so nothing was silent. Read on 2026-12-30 beside row 0gn.
 - What a reader gets with an answer on a large item is long: 49 lines for an item of 81 changed paths, of which 13 were of no use, one of them the line `'use strict'` of a new file. Seen while row 0gi was built.
 
 What was seen before them and not built stands in `git show 9410da96:inferno-build-next.md`, under "Seen while building, not built" and "Found by a cold review".
