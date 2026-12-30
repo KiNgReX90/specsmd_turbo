@@ -11,7 +11,7 @@
  *                        `Item:` trailers, so the loss is told where those are proven. One without a trailer tells nobody
  *
  * And it takes that nothing comes back: no step (run-test-steps.cjs) that any test did which ran at the item's start, that a fold
- * brought or that a commit brought since, and that no test of its file surely does any more, stands in code that may not run
+ * brought or that its own branch got since, and that no test of its file surely does any more, stands in code that may not run
  * (run-test-muted.cjs). In its very words, or in what the names in them mean, it came back. By a name alone, of what it calls or of
  * its own, it came back where what is in the place of its test calls that less often than it did (run-test-often.cjs): as often is the
  * step in other words, since one harness is what many tests drive. Also then a part of it came back where a value, a look, a name or an
@@ -63,7 +63,7 @@ function wentOver({ at, from, ran, git, files, items }) {
   const states = statesOver({ at, git, files, every: ran.every });
   const { load, readAll, readOver, filesBy, isProduct, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
   const { stillAt, heldAt, turnedIn, anewAt, sourceAt, fromAnew } = stillOver(states, files);
-  const { commitsOf, ours, broughtBy, theirs } = commitsOver({ git, from, items });
+  const { commitsOf, statesOf, ours, broughtBy, theirs } = commitsOver({ git, from, items, ranges: ran.ranges });
 
   /** The steps of a test of `file`, its head with them, that one of its path had at the item's start, where that ran no more than this does. */
   const pastOf = (file, one) => held(pasts, one, () => {
@@ -78,11 +78,11 @@ function wentOver({ at, from, ran, git, files, items }) {
   /** Whether the test `one` was there and ran no more than it does, with `step` where that is given. */
   const metIn = (one, step) => held(held(mets, one, () => new Map()), step, () => isMet(one.file, (state) => (fileAt(state, one.file).by.get(one.path) || [])
     .some((each) => each.state === 0 && noMore(one.gates, each.gates, stillAt(state, one.file)) && (!step || stepsOf(each).some((was) => does(was, step, state, one.file))))));
-  /** The tests that ran, or may have, at the item's start, at the tip of a fold, and after each commit since, each with its `state`. */
+  /** The tests that ran, or may have, at the item's start, at the tip of a fold, and after each commit of the branch since, each with its `state`. */
   const ranBefore = () => {
     const live = (state, tests) => tests.filter((one) => one.state < OFF).map((one) => ({ one, state }));
     return [...[from, ...ran.ranges.map(({ tip }) => tip)].flatMap((state) => live(state, testsAt(state))), ...ran.every.flatMap((file) => {
-      const revs = commitsOf(file).map(({ sha }) => sha);
+      const revs = statesOf(file);
       if (revs.length > 1) readAll([file, ...[...takesAt('', file).values()].flat().flatMap(({ spec }) => filesBy(spec, file))], revs);
       return revs.flatMap((sha) => live(sha, fileAt(sha, file).tests));
     })];
@@ -436,7 +436,7 @@ function wentOver({ at, from, ran, git, files, items }) {
   const weighed = weighOver(states, { near, seen, allRan, cameBack, backIn: placeOf, theirs, shared, apart, sayers, likeOf, heirsOf, heldAt, turnedIn });
   const weigh = (ask) => {
     // Each test that ran at a commit is held against the skip, with all that it runs there.
-    held(once, 'over', () => readOver([...new Set(ran.every.flatMap((file) => commitsOf(file).map(({ sha }) => sha)))]));
+    held(once, 'over', () => readOver([...new Set(ran.every.flatMap(statesOf))]));
     return weighed(ask);
   };
   return Object.assign((gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => read(() => judged(gone))), { weigh: (ask) => read(() => weigh(ask)), meant: states.meant });
