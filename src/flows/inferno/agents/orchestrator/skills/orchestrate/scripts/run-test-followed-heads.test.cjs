@@ -89,6 +89,13 @@ test('a call that is made elsewhere in the same words is not followed from the t
   assert.deepEqual(ranBy((steps) => [steps, made], ['land(1);', 'land(2);'], head), [`${HELP} land`]);
 });
 
+test('the values of names that give each other are read once, beside those that do show', () => {
+  ranBy((steps) => [steps], ['let one = two;', "let two = [one, 'Till'];", 'read(one);']);
+  const { steps } = last.states.fileAt('', JS).tests.find(({ title }) => title === 'the Dutch list');
+  const found = [];
+  assert.deepEqual([last.valuesOf('', JS, 'one', [], steps, found), found], [true, ["'Till'"]]);
+});
+
 test('a method runs where something calls it by its name, and one that nothing calls is a guess', () => {
   const METHODS = ['  read() { reads(1); }', '  land() { waits(1); }'];
   for (const [call, rows] of [
