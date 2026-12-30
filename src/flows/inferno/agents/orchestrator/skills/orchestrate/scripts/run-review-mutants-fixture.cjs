@@ -127,7 +127,7 @@ function recordedByHand(tree, body, verdict = 'clean', files = ['src/a.ts']) {
   const head = git(tree, ['rev-parse', 'HEAD']);
   write(tree, REVIEW, `${body}tree: ${filesHash(tree, files)}\ncommit: ${head}\nreviewer: rev-0\n`);
   execFileSync(process.execPath, [WRITER, 'review-item', '--intent', 'alpha', '--item', 'a-one', '--file', path.join(tree, '.specs-inferno/state.yaml'),
-    '--verdict', verdict, '--files-hash', filesHash(tree, files), '--tier', 'cheap', '--commit', head]);
+    '--verdict', verdict, '--files-hash', filesHash(tree, files), '--tier', 'cheap', '--commit', head], { env: { ...process.env, SPECSMD_INFERNO_JOURNAL: 'off' } });
   git(tree, ['add', '-A']);
   git(tree, ['commit', '-qm', 'a review recorded by the released flow']);
 }

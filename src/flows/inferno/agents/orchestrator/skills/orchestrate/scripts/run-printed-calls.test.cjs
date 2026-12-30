@@ -155,7 +155,8 @@ test("on Codex select's leftover line prints the teardown that reads the Codex b
 
 /** A ledger writer call from the project root; its refusal prints on stderr. */
 function writer(fixture, args) {
-  const result = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), ...args], { cwd: fixture.root, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), ...args],
+    { cwd: fixture.root, encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   return { code: result.status, out: result.stdout || "", err: result.stderr || "" };
 }
 

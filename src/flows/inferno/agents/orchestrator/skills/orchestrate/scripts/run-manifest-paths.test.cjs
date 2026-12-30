@@ -185,7 +185,8 @@ function archived(field) {
     sources: { ...SOURCES, [PRICES]: "A card holds 25.\n" }, state: STATE() + SHIPPED,
     items: { "gift/fold-harness": folder("required"), "gift/show-balance": show },
   });
-  const said = execFileSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", "--intent", "prices"], { cwd: tree.root, encoding: "utf8" });
+  const said = execFileSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", "--intent", "prices"],
+    { cwd: tree.root, encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   return { tree, said, at: show.split("\n").flatMap((text, index) => (text.includes(PRICES) ? [index + 1] : [])) };
 }
 

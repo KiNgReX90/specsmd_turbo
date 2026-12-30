@@ -132,7 +132,7 @@ test("a rerun of the survivors adds nothing, and a deferred finding keeps its en
   const LATER = ".specs-inferno/intents/alpha/first-update.md";
   write(h.tree, LATER, `- ${BRIEF}:1 names no amount\n`);
   execFileSync(process.execPath, [WRITER, "defer-finding", "--intent", "alpha", "--entry", "1", "--to", "first-update.md", "--reason", "after the release",
-    "--file", path.join(h.tree, ".specs-inferno/state.yaml")]);
+    "--file", path.join(h.tree, ".specs-inferno/state.yaml")], { env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   write(h.tree, "docs/b.md", "the docs moved\n");
   git(h.tree, ["add", "-A"]);
   git(h.tree, ["commit", "-qm", "a deferral, and code after it"]);
@@ -156,7 +156,7 @@ test("archive-intent takes the found folder along", () => {
   const text = read(h.tree, FOUND);
   const state = path.join(h.tree, ".specs-inferno/state.yaml");
   markReviewed(state, ["a-two"]);
-  const writer = (...args) => execFileSync(process.execPath, [WRITER, ...args, "--intent", "alpha", "--file", state], { cwd: h.tree });
+  const writer = (...args) => execFileSync(process.execPath, [WRITER, ...args, "--intent", "alpha", "--file", state], { cwd: h.tree, env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   for (const id of ["a-one", "a-two"]) writer("complete-item", "--item", id, "--proof", git(h.tree, ["rev-parse", "--short", "HEAD"]));
   writer("close-intent");
   writer("archive-intent");

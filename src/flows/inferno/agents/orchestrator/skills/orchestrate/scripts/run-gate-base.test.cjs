@@ -358,7 +358,7 @@ test("a finding put aside keeps the commit the stacked review read from", () => 
   write(tree, ".specs-inferno/intents/alpha/first-update.md", "src/a.ts:1 the value is named after the release\n");
   const line = /^base_commit: \w+$/m.exec(recorded(tree))[0];
   execFileSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "defer-finding", "--intent", "alpha", "--entry", "1",
-    "--to", "first-update.md", "--reason", "after the release", "--file", path.join(tree, ".specs-inferno/state.yaml")], { cwd: tree });
+    "--to", "first-update.md", "--reason", "after the release", "--file", path.join(tree, ".specs-inferno/state.yaml")], { cwd: tree, env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   assert.match(recorded(tree), new RegExp(`^${line}$`, "m"));
 });
 

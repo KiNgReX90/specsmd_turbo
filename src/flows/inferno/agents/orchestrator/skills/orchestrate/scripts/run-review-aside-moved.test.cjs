@@ -55,7 +55,7 @@ function moved(tree, a, c, extra = {}) {
 
 function deferFinding(tree, entry) {
   const result = spawnSync(process.execPath, [WRITER, "defer-finding", "--intent", "alpha", "--entry", String(entry), "--to", "first-update.md",
-    "--reason", "the user put it after the release", "--file", path.join(tree, ".specs-inferno/state.yaml")], { encoding: "utf8" });
+    "--reason", "the user put it after the release", "--file", path.join(tree, ".specs-inferno/state.yaml")], { encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   return { code: result.status, out: result.stdout, err: result.stderr };
 }
 

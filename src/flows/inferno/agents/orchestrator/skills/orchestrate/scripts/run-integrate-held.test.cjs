@@ -131,7 +131,7 @@ test("a check green on the held base and red on the folded tree stops at the gat
   kept(fixture, tree, moved);
   const close = (command) => {
     const done = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), command, "--intent", "alpha",
-      "--file", path.join(tree, ".specs-inferno/state.yaml")], { cwd: tree, encoding: "utf8" });
+      "--file", path.join(tree, ".specs-inferno/state.yaml")], { cwd: tree, encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
     assert.equal(done.status, 0, done.stderr);
   };
   intentReviewed(tree);

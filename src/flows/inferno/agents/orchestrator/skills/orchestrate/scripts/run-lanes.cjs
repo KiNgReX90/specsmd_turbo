@@ -383,7 +383,9 @@ function waitAnswer(job, config, gate, lanes, lead) {
   const again = startAgain(job, tree, gate, lanes);
   if (gate.exit === NO_VERDICT || again.length > 0) {
     if (mergeSlot(config)) slot.release(tree, job.holder);
-    return { exit: NO_VERDICT, payload: { ...gate.payload, ok: false, ...lanePayload }, out: fit(gate.out, again) };
+    // The gate's line on a check the host's wrapper refused holds the call to make, so it stands last and no cut takes it.
+    const last = gate.payload.no_verdict ? gate.out.slice(-1) : [];
+    return { exit: NO_VERDICT, payload: { ...gate.payload, ok: false, ...lanePayload }, out: fit(gate.out.slice(0, gate.out.length - last.length), [...last, ...again]) };
   }
   const owed = lanes.filter((entry) => entry.verdict === 'unbounded').map((entry) => entry.name);
   if (owed.length > 0) return { exit: UNBOUNDED_EXIT, payload: { ...gate.payload, ok: false, owed, ...lanePayload }, out: fit(gate.out) };
