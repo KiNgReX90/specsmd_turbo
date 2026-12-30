@@ -166,7 +166,7 @@ function stepsOfPart(read, part) {
   return steps.map((step, at) => (at === steps.length - 1 ? { ...step, handed: !/^\(?\s*[[{]/.test(read.text.slice(from, to)) } : step));
 }
 
-/** What an import or a require, as `tokens`, takes: `spec`, from where, `locals`, the names it gives here, and `aliases`, those with the name they have there. Null for any other statement. */
+/** What an import or a require, as `tokens`, takes: `spec`, from where, `locals`, the names it gives here, `aliases`, those with the name they have there, and `wholes`, those that stand for all of it or for its default. Null for any other statement. */
 function takenBy(tokens) {
   const bare = /^'/.test(tokens[1] || '');
   const from = bare ? 0 : tokens.lastIndexOf('from');
@@ -176,7 +176,8 @@ function takenBy(tokens) {
   const imports = /^(?:import|export)$/.test(tokens[0]) && /^'/.test(tokens[from + 1] || '');
   if (!imports && !(required && (tokens.length === 4 || (/^(?:const|let|var)$/.test(tokens[0]) && tokens.slice(given + 1, last - 3).every((token) => token === 'await'))))) return null;
   const names = imports ? tokens.slice(1, Math.max(1, from)) : tokens.slice(1, Math.max(1, given));
-  const taken = { spec: tokens[imports ? from + 1 : last - 1].slice(1, -1), locals: [], aliases: [] };
+  const taken = { spec: tokens[imports ? from + 1 : last - 1].slice(1, -1), locals: [], aliases: [], wholes: [] };
+  const [open, end] = [names.indexOf('{'), names.lastIndexOf('}')];
   for (let at = 0; at < names.length; at += 1) {
     if (!NAME.test(names[at]) || /^(?:as|type)$/.test(names[at])) continue;
     if (/^(?:as|:)$/.test(names[at + 1] || '') && NAME.test(names[at + 2] || '')) {
@@ -184,6 +185,7 @@ function takenBy(tokens) {
       at += 2;
     }
     taken.locals.push(names[at]);
+    if (at < open || at > end) taken.wholes.push(names[at]);
   }
   return taken;
 }
