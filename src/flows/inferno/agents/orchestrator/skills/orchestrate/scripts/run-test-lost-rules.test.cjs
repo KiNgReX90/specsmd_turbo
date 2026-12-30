@@ -65,6 +65,30 @@ for (const [what, one, expected] of [
   assert.deepEqual(said(one), expected);
 });
 
+/** What is told of a step that a test does by now in a function which it hands to `later`, one that has these rows, or is `whole`. */
+const HANDED = ["await later('it', async () => {", `  ${SEND}`, '});'];
+const handed = (rows, whole = over('async function later(name, act)', ...rows)) => ['act', 'body'].map((name) => said({ now: HANDED, top: whole.map((row) => row.replace(/\bact\b/g, name)) }));
+for (const [what, expected, forms] of [
+  ['surely runs it', [], [
+    ['await act();'], ['return act();'], ['return await act();'], ['await opens(name);', 'await act();'], ['const found = await act(name);', 'return found;'], ['await Promise.all([act(), opens(name)]);'], ['if (name) await act();', 'else await opens(name);', 'await act();'],
+  ]],
+  ['may not run it', [SEND], [
+    ['if (name) await act();'], ['name && await act();'], ['return name ? act() : null;'], ['if (name) {', '  await act();', '}'], ['try { await act(); } catch {}'], ['try {', '  await act();', '} catch {', '  await opens(name);', '}'], ['await act().catch(() => {});'],
+    ['for (const one of name) await act();'], ['if (name) return;', 'await act();'], ['if (!name) throw new Error(name);', 'await act();'], ['await opens(name, act);'], ['await opens(() => act());'], ['await name.act();'], ['return () => act();'], ['const all = () => act();', 'return all;'], ['return `${act()}`;'],
+  ]],
+  ['never runs it', `refused: ${SEND}`, [['await opens(name);'], ['return name;'], ['await opens(name.all);']]],
+]) for (const rows of forms) test(`a step in a function that is handed to one that ${what} is told so: ${rows.join(' ')}`, () => {
+  assert.deepEqual(handed(rows), [expected, expected]);
+});
+for (const [row, expected] of [
+  ['const later = async (name, act) => act();', []], ['const later = (name, act) => name && act();', [SEND]], ['const later = (name, act) => () => act();', [SEND]], ['const later = (name, act) => opens(name);', `refused: ${SEND}`], ['const later = async (name, act) => { await act(); };', []],
+  ['const later = async function (name, act) { await act(); };', []], ['async function later(name, act, { much = 1 } = {}) { await act(); }', []], ['async function later({ name }, act) { if (name) await act(); }', [SEND]],
+  ['function checks(name) { if (!name) throw new Error(name); }|async function later(name, act) { checks(name); await act(); }', [SEND]], ['function checks(name) { return opens(name); }|async function later(name, act) { checks(name); await act(); }', []],
+  ['async function later(name, act) { await opens({ all: await act() }); }', []], ['async function later(name, act) { await opens({ all: () => act() }); }', [SEND]],
+]) test(`a function is read as it is written: ${row}`, () => {
+  assert.deepEqual(handed([], row.split('|')), [expected, expected]);
+});
+
 test('how a test put back reads is told of that test, and not of one that stands before it', () => {
   const readOf = (one) => answerOf(one).guarded[0].answer.read;
   const [first, other, more] = [{ now: ['await page.reload();'], there: [] }, { now: ["await clicks(page, 'Later');"], there: [] }, { now: ['await page.reload();'], there: ["await clicks(page, 'Later');"] }].map(readOf);
