@@ -12,7 +12,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { git, run, write } = require('./review-fixture.cjs');
-const { copyPath, jointCopy, recordedCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { copyPath, jointCopy, recordedCopies, reviewerCopy, sweptLines } = require('./run-review-copy.cjs');
 const { deltas, detached, lensFile, noteOf } = require('./run-review-items-fixture.cjs');
 const { LINUX, copiesOf, idler, left, meanwhile, shown, stays, without, worker, works } = require('./run-review-copy-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
@@ -229,6 +229,7 @@ test('of two calls at once, the one that comes late says nothing of a copy the o
     const busy = atWork ? worker(t, dir) : null;
     meanwhile(t, joint);
     jointCopy(h.tree, {}, 'alpha', ['a-one', 'a-two', 'a-three'], 'contract', []);
+    sweptLines(h.tree, []);
     assert.ok(fs.existsSync(dir), `at work: ${atWork}`);
     assert.deepEqual([noteOf(dir).done, noteOf(dir).for], [undefined, ['a-one', 'a-two']]);
     t.mock.restoreAll();

@@ -6,26 +6,8 @@
 // stub that go by the name of a helper or of a package, and an item of a dozen commits with a fold in it that changes some eighty
 // files. It is made by a loop, and what an item leaves of it is told by `edit`, a change of a few of its rows.
 
-const assert = require('node:assert');
-const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
+const { changed, holds, madeOf } = require('./run-test-made-fixture.cjs');
 
-const went = require('./run-test-went.cjs');
-
-const { wentOver } = went;
-// Before run-test-put-back.cjs takes it: what an answer was held against is told by nothing it prints.
-went.wentOver = (...given) => {
-  const over = wentOver(...given);
-  const { weigh } = over;
-  over.weigh = (ask) => { loads.push(weigh(ask)); return loads.at(-1); };
-  return over;
-};
-const { answersOver } = require('./run-test-answer.cjs');
-const { testsChanged } = require('./run-test-changes.cjs');
-const { tempDir } = require('./test-temp.cjs');
-
-const DIFF = ['diff', '--cached', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv'];
 const LANGUAGES = ['English', 'Dutch', 'German'];
 const FIRST = 'tests/shop/answers.test.js';
 const TITLE = 'the answering case is sent to the buyer';
@@ -183,84 +165,13 @@ const commits = () => {
   ];
 };
 
-const root = tempDir('inferno-size-');
-const git = (args, input) => execFileSync('git', args, { cwd: root, encoding: 'utf8', input, maxBuffer: 2 ** 29, stdio: ['pipe', 'pipe', 'pipe'] });
-git(['init', '-q', '-b', 'main']);
-let marks = 0;
-/** One commit for git to take in: `files` on top of the commit `from`, and `merged` with another where that is given. */
-const told = (branch, files, { from = null, merged = null, trailer = '' } = {}) => {
-  marks += 1;
-  const data = (text) => `data ${Buffer.byteLength(text)}\n${text}\n`;
-  return { mark: `:${marks}`, text: [`commit refs/heads/${branch}\nmark :${marks}\ncommitter Fixture <fixture@example.test> ${1700000000 + marks} +0000\n${data(`the shop moved${trailer && `\n\n${trailer}\n`}`)}`,
-    from ? `from ${from}\n` : '', merged ? `merge ${merged}\n` : '', ...Object.entries(files).map(([file, rows]) => (rows === null ? `D ${file}\n` : `M 100644 inline ${file}\n${data(`${rows.join('\n')}\n`)}`))].join('') };
-};
-/** The commits `some`, each as `told` gives it, taken in by one call: their hashes. */
-function taken(some) {
-  const file = path.join(root, '.git', 'made');
-  git(['fast-import', '--quiet', '--force', `--export-marks=${file}`], some.map(({ text }) => text).join(''));
-  const by = new Map(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => line.split(' ')));
-  return some.map(({ mark }) => by.get(mark));
-}
-const OURS = 'Item: the-answering-cases-are-sent';
-/** The commits of the item, with `more` behind them: the base, what it brought later, the item's start, and each since, a fold of the base after the sixth. */
-const made = (() => {
-  const main = told('main', base());
-  const tip = told('later', later(), { from: main.mark });
-  const start = told('item', { [FIRST]: first(false) }, { from: main.mark, trailer: 'Item: another-one' });
-  const all = [main, tip, start];
-  commits().forEach((files, at) => {
-    if (at === 6) all.push(told('item', later(), { from: all.at(-1).mark, merged: tip.mark }));
-    all.push(told('item', files, { from: all.at(-1).mark, trailer: OURS }));
-  });
-  const [held, brought, from, ...since] = taken(all);
-  const files = () => git(['ls-tree', '-r', '--name-only', '-z', since.at(-1)]).split('\0').filter(Boolean);
-  /** How often the test files of the item's last commit say what `sign` tells. */
-  const count = (sign) => (git(['archive', since.at(-1), 'tests/shop']).match(sign) || []).length;
-  return { held, brought, from, head: since.at(-1), files, count };
-})();
+/** The tree, with a fold of the base before the seventh commit of the item. */
+const made = madeOf({ base: base(), later: later(), start: { [FIRST]: first(false) }, commits: commits(), foldAt: 6, first: FIRST, title: TITLE });
 
-/** What `weigh` of run-test-went.cjs gave in the last call: how much it read is in its `load`. */
-const loads = [];
-
-/**
- * What verify-item reads of the item where it leaves its tree with the rows that `edit` gives for some files, a path to its rows, by those it has: the lines switched `off`
- * and those `guarded`, why an answer for the test put back was `refused` and the `load` of it. `since` are edits that the item commits first. No answer is given where `silent` is set.
- */
-function answered(edit = () => ({}), { since = [], silent = false } = {}) {
-  loads.length = 0;
-  const now = new Map();
-  const rowsOf = (file) => now.get(file) ?? git(['cat-file', 'blob', `${made.head}:${file}`]).split('\n').slice(0, -1);
-  let head = made.head;
-  const states = [...since, edit].map((change) => {
-    const files = change(rowsOf);
-    for (const [file, rows] of Object.entries(files)) now.set(file, rows ?? []);
-    [head] = taken([told('try', files, { from: head, trailer: OURS })]);
-    return head;
-  });
-  git(['update-ref', '--no-deref', 'HEAD', states.at(-2) ?? made.head]);
-  git(['read-tree', states.at(-1)]);
-  const files = [...new Set([made.from, made.brought].flatMap((state) => git(['diff', '--cached', '--name-only', '-z', '--no-renames', state]).split('\0').filter(Boolean)))];
-  const answers = silent ? null : answersOver({ put_backs: [`${FIRST}: ${TITLE}`], becauses: ['each was held against what stands now'] }, []);
-  const { switched_off: off, guarded } = testsChanged(git, DIFF, made.from, files, [{ held: made.held, tip: made.brought }], [made.brought], ['the-answering-cases-are-sent'], answers);
-  return { off, guarded, refused: answers?.refused(), files, load: loads.at(-1)?.load, lineOf: (file, row) => rowsOf(file).findLastIndex((each) => each.includes(row)) + 1 };
-}
-
-/** The `rows` of a file with the one that says `said` changed for what `by` makes of it, a list of rows. Only one does. */
-function changed(rows, said, by) {
-  const at = rows.findIndex((row) => row.includes(said));
-  if (at < 0 || rows.findLastIndex((row) => row.includes(said)) !== at) throw new Error(`not one row says ${said}`);
-  return rows.toSpliced(at, 1, ...by(rows[at]));
-}
 /** The rows of FIRST with `more` said under the skip, before the last row of the test put back, and `above` where the tests begin. */
 function skipped(rows, more, above = []) {
   const [at, from] = [rows.lastIndexOf(`  ${OWN.at(-1)}`), HEAD.length];
   return [...rows.slice(0, from), ...above, ...rows.slice(from, at), ...more.map((row) => `  ${row}`), ...rows.slice(at)];
 }
 
-/** Holds that the line of the test put back stays off with an answer given, and that this is refused where `row` stands in `file` now, the last one that says it, or where it is a list one of these. */
-function holds(read, row, file = FIRST) {
-  assert.deepStrictEqual([read.off.length, read.guarded], [1, []]);
-  assert.match(read.off[0].unanswered ?? '', new RegExp(` at ${file.replaceAll('.', '\\.')}:(?:${[row].flat().map((said) => read.lineOf(file, said)).join('|')})(?!\\d)`));
-}
-
-module.exports = { FIRST, GONE, LAST, NEW, OWN, SEEN, answered, changed, first, holds, made, makes, pageOf, putBack, skipped };
+module.exports = { FIRST, GONE, LAST, NEW, OWN, SEEN, answered: made.answered, changed, first, holds, made, makes, pageOf, putBack, skipped };
