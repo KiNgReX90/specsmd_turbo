@@ -20,9 +20,9 @@
 const { createHash } = require('node:crypto');
 const { readCode } = require('./run-test-calls.cjs');
 const { LITERAL, eitherWay, followedOver, namesOf, tokensOf } = require('./run-test-followed.cjs');
-const { MAY, NOT, SURE } = require('./run-test-behind.cjs');
+const { MAY, NOT, SURE, turnsOf } = require('./run-test-behind.cjs');
 const { doneOver } = require('./run-test-done.cjs');
-const { bare, lostOver, mayBeSaid, placeIn } = require('./run-test-lost.cjs');
+const { bare, lostOver, mayBeSaid, mayMean, placeIn } = require('./run-test-lost.cjs');
 const { mayOver, openIn } = require('./run-test-may.cjs');
 const { isDone } = require('./run-test-often.cjs');
 const { everIn, hiddenIn, meanOf, signsOf, toldIn } = require('./run-test-signs.cjs');
@@ -49,6 +49,18 @@ const nameOf = ({ file, title, path, row = null, stood = {} }) => ({
 const SKIP = /(?:^| )(?:skip|fixme|todo|skipIf|runIf)(?: |$)/;
 /** Whether an entry of what a test does says the lost one, `was`: in its words, each name that has a value there read as that, or in what those mean. */
 const saysIt = (each, was) => each.full === was.full || each.words.some((text) => was.words.some((form) => placeIn(text, form) >= 0));
+/** What a text says before what it gives a call. */
+const callOf = (text) => text.split(' ( ', 1)[0];
+/**
+ * Whether the text `open` may be that of a step that says `form`, by a name of which no value shows: `click(page, what)` of `click(page, 'Lines')`, where it
+ * `isGiven` each value that `open` does not say.
+ */
+const isOpen = (open, form, isGiven = () => true) => {
+  // What a text with a hole in it says does not show.
+  const [some, all] = [open, form].map((text) => tokensOf(text).map((token) => (/^`.*\$\{/.test(token) ? 'text' : token)));
+  const [few, more] = [some, all].map((tokens) => tokens.filter((token) => LITERAL.test(token)));
+  return few.length < more.length && few.every((token) => more.includes(token)) && more.every((token) => few.includes(token) || isGiven(token)) && mayMean(some, all);
+};
 
 /**
  * The `states` with one list for the steps that say the same in many of them, where a commit changed what stands beside them: what is told of such a step
@@ -76,7 +88,7 @@ function alikeOver(states) {
  * which hand each place to `tell`. `shared` tells whether more than one test calls a name as often as it did, and `apart` which signs none of those
  * says with such a name.
  */
-function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, lineOf }, { hinders }, { shared, apart, sayers }, now, bases) {
+function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, lineOf }, { hinders, isDoneNow }, { shared, apart, sayers }, now, bases) {
   const { load, fileAt, takesAt } = states;
   const { mayBe, hiddenBy } = mayOver({ shared, apart, sayers });
   const [home] = now;
@@ -170,7 +182,7 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
       }).map(({ each }) => each);
     });
   };
-  const [all, asked, sayings] = [new Map(), new Map(), new Map()];
+  const [all, asked, sayings, called] = [new Map(), new Map(), new Map(), new Map()];
   const sidesOf = (key, read, theirs = read) => held(all, key, () => {
     const here = now.flatMap(read);
     return bases.map((places) => besides(here, places.flatMap(theirs)));
@@ -181,6 +193,27 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
     // Nearly no step has anything to do with what stands there.
     if (!sides.some(({ here }) => held(sayings, here, () => mayBeSaid(here))(was).length > 0)) return NONE;
     return leftOf(sides, (each) => (saysIt(each, was) ? NONE : null), (other, each) => other.by.every((text) => each.by.includes(text)));
+  });
+  /**
+   * What stands there and may be the lost step `was` that a list or a table gave its values: it says a name in the place of such a value, or a value where the
+   * list shows none, unless a running test of the file `by` of that one does it. What a function does that those surely run, `surelyRun`, is told by its call,
+   * but for that step itself in a loop of that function: its list may be another there.
+   */
+  const mayBeOf = (was, by, { surelyRun }) => held(held(all, `open ${by}`, () => new Map()), was, () => {
+    const heads = was.behind.all();
+    const [shown, hidden] = [heads.filter(({ rows }) => rows?.length > 0), heads.filter(({ text, rows }) => rows === null && turnsOf(text))];
+    if (shown.length + hidden.length === 0) return NONE;
+    const names = new Set(was.step.said.flatMap((token) => (/^`/.test(token) ? token.match(/[\w$]+/g) || NONE : [token])));
+    const isBy = (lists) => lists.some(({ text }) => turnsOf(text)?.some((name) => names.has(name)));
+    // By the name that the list gives it, or, in a function that is handed that, by a value of the list.
+    const isGiven = (token) => isBy(shown) || shown.some(({ rows }) => rows.some((row) => [...row.values()].some((tokens) => tokens.includes(token))));
+    const says = (text, form) => (shown.length > 0 && isOpen(text, form, isGiven)) || (hidden.length > 0 && isOpen(form, text) && !isDoneNow(by, text));
+    const isApart = ({ step, file, name }) => name === null || !surelyRun().has(`${file}\n${name}`) || (file === was.file && step.key === was.step.key && isBy(heads));
+    const sides = sidesOf('done false', doneAt);
+    // Only what makes the same call may be it.
+    const calls = (here) => held(called, here, () => new Set(here.flatMap(({ words }) => words.map(callOf))));
+    if (!sides.some(({ here }) => was.words.some((form) => calls(here).has(callOf(form))))) return NONE;
+    return leftOf(sides, (each) => (each.words.some((text) => was.words.some((form) => says(text, form))) && isApart(each) ? NONE : null));
   });
   /** What a running test may make as well of what is said there: each call by its text, and each function that this runs. */
   const alikeAt = () => held(all, 'alike', () => {
@@ -227,7 +260,7 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
       },
     };
   };
-  return { says, like, mayTell };
+  return { says, mayBeOf, like, mayTell };
 }
 
 /** Whether the test `one` of a file `then` stands under a skip that is written as one that `each` of the file `now` stands under. */
@@ -340,10 +373,12 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
       const { one, state } = each;
       const back = [];
       for (const { was, stays, isLost, gone, sure, fewer, isKept } of lost.lostBy(each)) {
+        if (stays()) continue;
         const all = under.says(was);
+        const open = all.length > 0 || lost.placeOf(each).some.length === 0 ? NONE : under.mayBeOf(was, one.file, seen(one, true));
         const mayTell = () => under.mayTell(seen(one, true), boundOf(was));
         // Whether it is lost is asked only of what has to do with what stands there.
-        if (stays() || (all.length === 0 && !mayTell()) || !isLost()) continue;
+        if ((all.length + open.length === 0 && !mayTell()) || !isLost()) continue;
         const by = byRow.get(lineIn(one, was))?.findLast((each) => each.isLost())?.row ?? one;
         const there = all.filter((found) => !lost.isBehindSame(each, was, found));
         // What a test put back did by a helper is that helper's own change where the base's test does it so too by now, and is told where no running test does it.
@@ -356,7 +391,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
         // One test says it another way where the others of its file say it still: that is told by its place.
         if (place && sure() === SURE && !isKept()) return stands(place);
         if (place && fewer() && back.push(was.step) * 2 > stepsOf(one).length) return stands(place);
-        if (there.length > 0 && sure() !== NOT) there.forEach(tellOf(by));
+        if (there.length + open.length > 0 && sure() !== NOT) [...there, ...open].forEach(tellOf(by));
         // What a helper does another way since is no step of the test, unless it surely does that no more.
         if (there.length < all.length || gone() < (was.name === null ? MAY : SURE) || !mayTell()) continue;
         const like = [];

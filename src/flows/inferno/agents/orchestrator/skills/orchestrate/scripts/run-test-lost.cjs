@@ -276,6 +276,11 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     const { by, testsOf } = crowdAt(state, file);
     return new Set([...was.words, was.full].flatMap((said) => by.get(said) || NONE).flatMap((entry) => testsOf.get(entry)).filter((each) => each.state < OFF));
   });
+  /** Whether a running test of a file surely does now what a text says. */
+  const isDoneNow = (file, text) => {
+    const { by, testsOf } = crowdAt('', file);
+    return (by.get(text) || NONE).some((entry) => testsOf.get(entry).some((one) => one.state === 0) && entry.behind.all().every((each) => hinders(each) === NOT));
+  };
   /** How many tests of its file do `was` of the test `one`: `then`, in its state, and `now`, as surely, which are counted up to that many. */
   const timesOf = (was, { one, state }) => held(held(counts, was, () => new Map()), JSON.stringify([state, one.file, one.state, one.gates]), () => {
     const then = didIt(was, one.file, state);
@@ -290,14 +295,14 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
 
   /**
    * Whether `was`, that the test `one` says no more though it runs on, is a step that its file still holds: two at least of the running tests that did it
-   * there surely do it still, each under its own title, and those are half of them.
+   * there surely do it still, each under its own title, and those are half of them. Of two by one title that is as many as do it now.
    */
   const isKept = (was, { one, state }) => {
     const { by } = fileAt('', one.file);
     if (!(by.get(one.path) || NONE).some((now) => runsAs(now, one))) return false;
     const then = didIt(was, one.file, state);
-    const still = [...then].filter((each) => (by.get(each.path) || NONE).some((now) => goneFrom(now, was, state) === NOT));
-    return still.length > 1 && still.length * 2 >= then.size;
+    const still = [...groupBy([...then], ({ path }) => path)].reduce((many, [path, some]) => many + Math.min(some.length, (by.get(path) || NONE).filter((now) => goneFrom(now, was, state) === NOT).length), 0);
+    return still > 1 && still * 2 >= then.size;
   };
 
   /** What the hooks do that stand in a file with no test, which a runner may be told to run before each. */
@@ -343,7 +348,7 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     const heads = [...standsIn(now.behind).values()].filter((head) => !had.has(bare(head.text)) && hinders(head) !== NOT);
     return heads.length > 0 && heads.every(({ text, given }) => stands.has(bare(text)) && tokensOf(text).every((token) => given.get(token)?.join(' ') === stands.get(bare(text)).given.get(token)?.join(' ')));
   }));
-  return { hinders, isBehindSame, lostBy, placeOf };
+  return { hinders, isBehindSame, isDoneNow, lostBy, placeOf };
 }
 
-module.exports = { bare, lostOver, mayBeSaid, placeIn, tells };
+module.exports = { bare, lostOver, mayBeSaid, mayMean, placeIn, tells };

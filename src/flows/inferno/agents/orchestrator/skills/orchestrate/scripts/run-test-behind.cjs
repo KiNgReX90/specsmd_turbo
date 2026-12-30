@@ -96,29 +96,41 @@ function standsFor(value, depth = 0) {
   const next = value.valueOf(tokens.filter((token) => token !== '.'));
   return next && standsFor(next, depth + 1);
 }
+/** What `rows` are by the call `how` of their list, `entries ( )` and `slice ( 0 , 2 )`, or null where that does not show. */
+function rowsBy(rows, how) {
+  const [, name, from, to] = /^(?:(entries|keys|values|reverse|sort) \( \)|slice \( (?:((?:- )?\d+)(?: , ((?:- )?\d+))? )?\))$/.exec(how) ?? [];
+  if (name === 'keys') return rows.map((row, at) => ({ ...row, tokens: [`${at}`] }));
+  if (name === 'entries') return rows.map((row, at) => ({ ...row, tokens: row.tokens && ['[', `${at}`, ',', ...row.tokens, ']'] }));
+  if (name) return name === 'reverse' ? [...rows].reverse() : rows;
+  // How many rows one stands for that shows none is not told.
+  if (!how.startsWith('slice') || rows.some((row) => row.tokens === null)) return null;
+  return how.endsWith('( )') || from ? rows.slice(...[from, to].filter(Boolean).map((text) => Number(text.replace(' ', '')))) : null;
+}
 /**
  * The rows of the list `value`, each with its `tokens`, null where they do not show, or null where it does not show that there is one: also of the
- * names or the values of an object.
+ * names or the values of an object, and of a part of a list, `ALL.slice(1)`.
  */
 function rowsIn(value) {
   const { tokens, valueOf } = standsFor(value) ?? { tokens: NONE };
   const rowOf = (some) => ({ tokens: some, valueOf });
-  if (tokens[0] === 'Object' && tokens[3] === '(' && /^(?:keys|values|entries)$/.test(tokens[2])) {
-    const object = standsFor({ tokens: tokens.slice(4, pairsOf(tokens).get(3)), valueOf });
-    if (object?.tokens[0] !== '{' || pairsOf(tokens).get(3) !== tokens.length - 1) return null;
+  // The bracket that its last one closes.
+  const open = pairsOf(tokens).get(tokens.length - 1);
+  if (tokens[0] === 'Object' && open === 3 && /^(?:keys|values|entries)$/.test(tokens[2])) {
+    const object = standsFor({ tokens: tokens.slice(4, -1), valueOf });
+    if (object?.tokens[0] !== '{') return null;
     const fields = fieldsIn(object.tokens);
     if (fields.has('.') || fields.has('[')) return null;
     const sayOf = (name, own) => ({ keys: [`'${name}'`], values: own, entries: own && ['[', `'${name}'`, ',', ...own, ']'] })[tokens[2]];
     return [...fields].map(([name, own]) => ({ valueOf: object.valueOf, tokens: sayOf(name, own) }));
   }
-  if (tokens[0] !== '[') return null;
-  const { parts, rest } = partsIn(tokens);
+  if (open > 2 && tokens[open - 2] === '.') {
+    const rows = rowsIn({ tokens: tokens.slice(0, open - 2), valueOf });
+    return rows && rowsBy(rows, tokens.slice(open - 1).join(' '));
+  }
+  if (tokens[0] !== '[' || open !== 0) return null;
+  const { parts } = partsIn(tokens);
   const rows = parts.flatMap((part) => (part[0] === '.' ? rowsIn({ tokens: part.slice(3), valueOf }) ?? [rowOf(null)] : [rowOf(part)]));
-  if (parts.length > 0 && rows.every((row) => row.tokens === null)) return null;
-  const how = /^(?:\. (entries|keys|values|reverse|sort) \( \))?$/.exec(rest);
-  if (!how) return null;
-  if (how[1] === 'keys') return rows.map((row, at) => rowOf([`${at}`]));
-  return how[1] === 'entries' ? rows.map((row, at) => ({ ...row, tokens: row.tokens && ['[', `${at}`, ',', ...row.tokens, ']'] })) : rows;
+  return parts.length > 0 && rows.every((row) => row.tokens === null) ? null : rows;
 }
 /** The rows of a loop that counts, `for ( let at = 0 ; at < 2 ; at += 1 )`, as `rowsIn` gives them. */
 function countIn(tokens, valueOf) {
@@ -156,6 +168,8 @@ function loopOf(text, given = NONE) {
   while (from > 0 && !/^(?:[;{},=(]|=>|await|return)$/.test(tokens[from - 1])) from = pairs.get(from - 1) < from ? pairs.get(from - 1) : from - 1;
   return { over: tokens.slice(from, open - 2), names: paramsOf(text) };
 }
+/** The names that the head of a loop or a table gives a value each time that what stands in it is done, or null where a text is no such head. */
+const turnsOf = (text) => (/[({]$/.test(text) ? loopOf(text)?.names.flat().filter((token) => NAME.test(token)) ?? null : null);
 /**
  * The rows that a head stands for, each with what it gives its names, none where the value of a row does not show, or null where it is no loop or it does not
  * show that it runs. `valueOf` gives what a name stands for, by its path: `{ tokens, valueOf }`.
@@ -312,4 +326,4 @@ function aroundCall(tokens, names, beside) {
   return all.reduce((least, some) => (least === null || some.length < least.length ? some : least), null) ?? NONE;
 }
 
-module.exports = { MAY, NOT, OTHER, SURE, aroundCall, aroundOf, asksIn, bind, endsTest, fieldIn, handedTo, kindOf, paramsOf, rowsOf, skipsBy };
+module.exports = { MAY, NOT, OTHER, SURE, aroundCall, aroundOf, asksIn, bind, endsTest, fieldIn, handedTo, kindOf, paramsOf, rowsOf, skipsBy, turnsOf };
