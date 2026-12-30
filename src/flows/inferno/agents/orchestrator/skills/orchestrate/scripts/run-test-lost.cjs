@@ -101,6 +101,9 @@ const runsBy = (tokens, name) => tokens.some((token, at) => {
   return aroundOf(tokens, at, pairsOf(tokens).get(at + 1) ?? tokens.length, NONE).every(isDone);
 });
 
+/** Whether a statement gives `name` something else, `if ( CI ) act = ( ) => { }`, so that a call by it says nothing. `act ??= ...` leaves what was given. */
+const givesTo = (tokens, name) => tokens.some((token, at) => token === name && /^(?:&& ?)?=$/.test(tokens.slice(at + 1, at + (tokens[at + 1] === '&&' ? 3 : 2)).join(' ')) && !/^\??\.$/.test(tokens[at - 1] || ''));
+
 /** Gives of the `entries` of what tests do those that may say what a lost one did: they have the word of one of its forms that the fewest have. */
 function mayBeSaid(entries) {
   const by = new Map();
@@ -138,12 +141,13 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     const arrow = arrowOf(heading);
     const [param] = paramsOf(heading.slice(0, arrow + 1).join(' '))[at] ?? NONE;
     const using = steps.filter(({ step }) => !opens(step, NONE)).map(({ step }) => ({ ...step, own: step.head ? step.said : step.said.slice(arrowOf(step.said) + 1) })).filter(({ own }) => allIn(own).includes(param));
+    const isAnother = using.some(({ said: tokens }) => givesTo(tokens, param));
     // What a function that is handed back does, `( name , act ) => async ( ) => {`, is not done by the call itself.
-    if ((!head || arrow >= heading.length - 2) && using.some(({ own, waits }) => runsBy(own, param) && waits.every((text) => text === head || isDone(text)))) return NOT;
+    if (!isAnother && (!head || arrow >= heading.length - 2) && using.some(({ own, waits }) => runsBy(own, param) && waits.every((text) => text === head || isDone(text)))) return NOT;
     const bodies = param && saidIn([param]).tokens.size === 0 ? steps.filter(({ step }) => !step.head).map(({ step, by }) => ({ by, ...bodyIn(by, step) })) : NONE;
     const isRun = ({ by, does, body }) => {
       const [at, { enders }] = [body.findIndex((tokens) => runsBy(tokens, param)), fileAt('', by).read];
-      return does && at >= 0 && body.slice(0, at).every((tokens) => !tokens.some((token) => enders?.has(token)) && hinders({ text: tokens.join(' '), file: by, rows: null }) === NOT);
+      return does && !isAnother && !body.some((tokens) => givesTo(tokens, param)) && at >= 0 && body.slice(0, at).every((tokens) => !tokens.some((token) => enders?.has(token)) && hinders({ text: tokens.join(' '), file: by, rows: null }) === NOT);
     };
     return bodies.some(isRun) ? NOT : using.length > 0 || bodies.some(({ body }) => allIn(body.flat()).includes(param)) ? MAY : SURE;
   };

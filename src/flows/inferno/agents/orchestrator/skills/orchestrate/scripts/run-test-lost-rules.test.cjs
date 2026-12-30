@@ -70,11 +70,11 @@ const HANDED = ["await later('it', async () => {", `  ${SEND}`, '});'];
 const handed = (rows, whole = over('async function later(name, act)', ...rows)) => ['act', 'body'].map((name) => said({ now: HANDED, top: whole.map((row) => row.replace(/\bact\b/g, name)) }));
 for (const [what, expected, forms] of [
   ['surely runs it', [], [
-    ['await act();'], ['return act();'], ['return await act();'], ['await opens(name);', 'await act();'], ['const found = await act(name);', 'return found;'], ['await Promise.all([act(), opens(name)]);'], ['if (name) await act();', 'else await opens(name);', 'await act();'],
+    ['await act();'], ['return act();'], ['return await act();'], ['await opens(name);', 'await act();'], ['const found = await act(name);', 'return found;'], ['await Promise.all([act(), opens(name)]);'], ['if (name) await act();', 'else await opens(name);', 'await act();'], ['act ??= () => {};', 'await act();'], ['name.act = opens;', 'await act();'], ['if (act === name) await opens(name);', 'await act();'],
   ]],
   ['may not run it', [SEND], [
     ['if (name) await act();'], ['name && await act();'], ['return name ? act() : null;'], ['if (name) {', '  await act();', '}'], ['try { await act(); } catch {}'], ['try {', '  await act();', '} catch {', '  await opens(name);', '}'], ['await act().catch(() => {});'],
-    ['for (const one of name) await act();'], ['if (name) return;', 'await act();'], ['if (!name) throw new Error(name);', 'await act();'], ['await opens(name, act);'], ['await opens(() => act());'], ['await name.act();'], ['return () => act();'], ['const all = () => act();', 'return all;'], ['return `${act()}`;'],
+    ['for (const one of name) await act();'], ['if (name) return;', 'await act();'], ['if (!name) throw new Error(name);', 'await act();'], ['await opens(name, act);'], ['await opens(() => act());'], ['await name.act();'], ['return () => act();'], ['const all = () => act();', 'return all;'], ['act = () => {};', 'await act();'], ['if (name) act = () => {};', 'await act();'], ['return `${act()}`;'],
   ]],
   ['never runs it', `refused: ${SEND}`, [['await opens(name);'], ['return name;'], ['await opens(name.all);']]],
 ]) for (const rows of forms) test(`a step in a function that is handed to one that ${what} is told so: ${rows.join(' ')}`, () => {
