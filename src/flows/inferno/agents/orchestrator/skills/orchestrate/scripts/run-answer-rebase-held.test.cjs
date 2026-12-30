@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { CART, PLAIN, answering, atWork, exits, over, text } = require('./run-answer-read-fixture.cjs');
+const { CART, PLAIN, answering, atWork, back, exits, over, text } = require('./run-answer-read-fixture.cjs');
 const { foldRanges } = require('./run-fold.cjs');
 const { onBase } = require('./run-fold-fixture.cjs');
 const { commitsOver } = require('./run-test-commits.cjs');
@@ -54,6 +54,26 @@ test('of the commits that a merge of the base brought, one that names the item l
   assert.deepEqual([commitsOf(file).length, statesOf(file)], [3, [ours]]);
 });
 
+test('the state that a commit of the branch was made on counts with it, a merge by its own state, and a first commit was made on none', (t) => {
+  const { f } = atWork(t);
+  const from = f.git('rev-parse', 'HEAD');
+  const file = 'web/late.test.js';
+  const late = (at) => {
+    f.write(file, `test('late', () => { waits(${at}); });\n`);
+    f.git('add', '-A', 'web');
+    f.git('commit', '-qm', 'a change');
+    return f.git('rev-parse', 'HEAD');
+  };
+  f.git('checkout', '-q', '--orphan', 'aside');
+  const first = late(1);
+  f.git('checkout', '-q', 'intent');
+  f.git('merge', '-q', '--no-edit', '--allow-unrelated-histories', '-X', 'ours', 'aside');
+  const merge = f.git('rev-parse', 'HEAD');
+  const next = late(2);
+  const { statesOf } = commitsOver({ git: (args) => f.git(...args), from, items: ['a'], ranges: [] });
+  assert.deepEqual(statesOf(file), [next, merge, first]);
+});
+
 test('a commit from before the item that a rebase changed counts as since it began, and what the start had is held as well', (t) => {
   for (const [said, more, step, before] of [['waits(1);', null, 'waits ( 1 )', 2], ['waits(7);', ['waits(7);'], SEVEN, 0]]) {
     const w = atWork(t);
@@ -94,6 +114,45 @@ test('of two commits of one writer in one second the one from after the start st
     const { commitsOf } = commitsOver({ git: (args) => w.f.git(...args), from, items: ['a'], ranges: [] });
     assert.deepEqual(commitsOf(CART).map(({ sha }) => sha), w.f.git('rev-list', '-3', 'HEAD').split('\n'));
   }
+});
+
+test('a step of a commit from before the item that is picked again since is held where a rebase drops the first of the two', (t) => {
+  const w = atWork(t);
+  lands(w, []);
+  forAWhile(w);
+  const dispatch = w.f.start('--item', 'a');
+  w.f.git('cherry-pick', 'HEAD^');
+  w.f.write(CART, leftBy(MOST, 'waits(7);'));
+  w.f.accepted(dispatch, [CART]);
+  exits(w.verify(...answering()), 2, lost(SEVEN));
+  w.lands();
+  rebased(w, ...byHand('drop', 4, 5));
+  exits(w.verify(), 2, `its step "${SEVEN}" came back`);
+  exits(w.verify(...answering()), 2, lost(SEVEN));
+});
+
+test('a step that a fold brought and the item took out is held after a next fold, where the base dropped it too', (t) => {
+  const w = atWork(t);
+  // The base has the running test and the skipped one; the branch took the skipped one out before the item.
+  const beside = (name, steps, ...put) => text(PLAIN, '', '// the rest', '', ...over(`test('${name}', ()`, ...steps), '', '// the end', '', ...put);
+  const [HAD, LEFT] = [['opens(shop);', 'waits(1);', 'pays(1);'], ['sells two', MOST]];
+  const folds = (...more) => {
+    onMain(w, { [CART]: beside('sells', [...HAD, ...more], ...back('read();')) });
+    w.f.git('merge', '-q', '--no-edit', '-X', 'ours', 'main');
+  };
+  folds();
+  w.f.write(CART, beside('sells', HAD));
+  w.f.git('commit', '-qam', 'an item landed');
+  const dispatch = w.f.start('--item', 'a');
+  folds('waits(7);');
+  assert.equal(w.f.git('show', `HEAD:${CART}`), beside('sells', [...HAD, 'waits(7);']).trim());
+  w.f.write(CART, beside(...LEFT));
+  w.f.git('commit', '-qam', 'item a', '-m', 'Item: a');
+  folds();
+  w.f.write(CART, beside(...LEFT, ...back('read();', 'waits(7);')));
+  w.f.accepted(dispatch, [CART]);
+  exits(w.verify(), 2, `its step "${SEVEN}" came back`);
+  exits(w.verify(...answering()), 2, lost(SEVEN));
 });
 
 test('where the history from before the start is gone each commit of a rebased branch counts as since it', (t) => {
