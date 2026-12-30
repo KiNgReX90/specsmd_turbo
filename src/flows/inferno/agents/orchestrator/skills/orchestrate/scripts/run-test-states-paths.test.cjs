@@ -94,7 +94,8 @@ for (const [what, spec, found, own, more] of [
   ['by what it hands on under a condition', '@acme/testkit', ['packages/kit/lists.js', 'packages/kit/src/desk.js'], { exports: { import: './lists.js', require: { node: './src/desk.js' } } }],
   ['by what it hands on for itself', '@acme/testkit', ['packages/kit/lists.js'], { exports: { '.': { types: './dist/lists.d.ts', default: './lists.js' }, './sums': './src/desk.js' } }],
   ['by what it hands on under a path', '@acme/testkit/sums', ['packages/kit/src/desk.js'], { exports: { '.': './lists.js', './sums': ['./src/desk.js'] } }],
-  ['by what it hands on under any path', '@acme/testkit/sums/desk', ['packages/kit/src/desk.js'], { exports: { './sums/*': './src/*.js' } }],
+  ['by what it hands on under any path', '@acme/testkit/sums/desk', ['packages/kit/src/desk.js'], { exports: { './lists/*': './lists.js', './sums/*': './src/*.js' } }],
+  ['by a path into it, beside what it hands on for itself', '@acme/testkit/lists', ['packages/kit/lists.js'], { exports: './src/desk.js', main: './src/desk.js' }],
   ['by what its main file is built from', '@acme/testkit', ['packages/kit/src/desk.js'], { main: './dist/desk.js' }],
   ['by what it hands on under a path is built from', '@acme/testkit/sums', ['packages/kit/src/desk.js'], { exports: { './sums': { import: './dist/desk.mjs' } } }],
 ]) test(`a package that is a folder of the tree names its files ${what}`, () => {
