@@ -207,3 +207,11 @@ test("a log of hundreds of MB is read at its start and its end alone, and a line
   assert.deepEqual(linesOf(small, 0, 8).filter(Boolean), ["one", "four"], "the line each edge cuts is left out");
   assert.deepEqual(linesOf(small, 400, 6).filter(Boolean), [], "a log that was cut back below where the run began");
 });
+
+test("a log that is a pipe is not opened, since that waits for a writer that never comes", () => {
+  const log = path.join(tempDir("inferno-journal-pipe-"), "check.log");
+  assert.equal(spawnSync("mkfifo", [log]).status, 0);
+  const script = `console.log(JSON.stringify(require(${JSON.stringify(require.resolve("./run-journal-log.cjs"))}).kept(${JSON.stringify(log)}, 0, { wait: /^busy /, red: true })))`;
+  const read = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 10_000 });
+  assert.deepEqual([read.status, read.stdout], [0, "{}\n"], read.stderr);
+});

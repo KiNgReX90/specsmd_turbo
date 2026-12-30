@@ -141,7 +141,7 @@ function ship(intentId, options) {
   }
 
   // (2) The folded tree has to be the tree that passed the gate, or one ship proved itself (run-ship-runs.cjs).
-  const { proof, lines, results } = answerFold(base, { tree, config: options.config, intent: intentId }, before);
+  const { proof, lines, results } = answerFold(base, { tree, config: options.config, intent: intentId }, before, out.length + 1);
   if (proof.exit !== 0) {
     out.push(`${branch} is not green after folding ${base} in`, ...lines, ...proof.out);
     return { exit: 3, payload: { ok: false, step: 'green', hash: proof.payload.hash, owed: proof.payload.owed, ...(results.length > 0 ? { results } : {}) }, out };

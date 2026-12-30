@@ -118,25 +118,32 @@ function readRun(config, shell, command, cwd, log, ...rest) {
  * The last line of a step whose checks got no verdict twice: what is known of it, and the call that runs it again.
  * `said` is whether a line of the wrapper stands above; a result an older runner wrote may hold none.
  */
-function noVerdictLine(list, count, total, again, said = true) {
+function noVerdictLine(list, count, total, again, said) {
   const why = said ? 'Its own line above says why, and where that line names a command, that command goes first' : 'It left no line that says why';
   return `${count} of ${total} ${list} check(s) got no verdict: the host's wrapper ran nothing, twice, which is no fault of the code. ${why}; run the step again: ${again}`;
 }
 
 /**
- * What such a step prints: its `lines`, and `noVerdictLine` under them. `refused` holds the wrapper's own
- * line of each check it refused, or nothing for one whose result has none. An answer is cut at its end to
- * the lines the runner prints (lib.capLines), so what stands above is cut here, to leave the last line its
- * place, and one of the wrapper's stays above it.
+ * `lines` cut at their end to `room` (lib.capLines), with one of the wrapper's own among them, since the last
+ * line of the answer points at it: where the cut took every one, the first stands last here. `refused` holds
+ * that line of each check the wrapper refused, or nothing for one whose result has none.
  */
-function noVerdictOut(lines, list, refused, total, again) {
+function capAbove(lines, refused, room) {
   // Required here: run-lib.cjs loads this file.
   const { capLines } = require('./run-lib.cjs');
   const said = refused.filter(Boolean);
-  const last = noVerdictLine(list, refused.length, total, again, said.length > 0);
-  const above = capLines(lines, MAX_LINES - 1);
-  if (said.length === 0 || said.some((line) => above.includes(line))) return [...above, last];
-  return [...capLines(lines, MAX_LINES - 2), said[0], last];
+  const above = capLines(lines, room);
+  if (said.length === 0 || said.some((line) => above.includes(line))) return above;
+  return [...(room > 1 ? capLines(lines, room - 1) : []), said[0]];
 }
 
-module.exports = { logSize, noVerdictLine, noVerdictOut, readRun, refusal, validateRefused };
+/**
+ * What such a step prints: its `lines`, and `noVerdictLine` under them. An answer is cut at its end to the lines the
+ * runner prints, so what stands above is cut here, to leave the last line its place. `room` is what the
+ * step has of those lines, less than all where it prints others around these.
+ */
+function noVerdictOut(lines, list, refused, total, again, room = MAX_LINES) {
+  return [...capAbove(lines, refused, room - 1), noVerdictLine(list, refused.length, total, again, refused.some(Boolean))];
+}
+
+module.exports = { MAX_LINES, capAbove, logSize, noVerdictOut, readRun, refusal, validateRefused };
