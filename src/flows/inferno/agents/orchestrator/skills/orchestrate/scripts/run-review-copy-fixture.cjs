@@ -10,6 +10,8 @@ const path = require('node:path');
 const { write } = require('./review-fixture.cjs');
 const { dispatches } = require('./run-review-items-fixture.cjs');
 
+/** Kept, since a test may answer another call's reads of a process itself. */
+const { readFileSync } = fs;
 const LINUX = process.platform === 'linux' && fs.existsSync('/proc/self/cwd');
 const shown = (result) => result.out + result.err;
 
@@ -25,7 +27,7 @@ function idler(t, cwd, args = []) {
   const pid = Number(spawnSync('bash', ['-c', '"$@" > /dev/null 2>&1 < /dev/null & echo $!', 'bash', ...command], { cwd, encoding: 'utf8' }).stdout);
   const there = (words) => {
     try {
-      return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(words);
+      return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(words);
     } catch (error) {
       return false;
     }
