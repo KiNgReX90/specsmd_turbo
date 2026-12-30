@@ -7,8 +7,9 @@
  * It is taken for a line that is held by tests alone that are gone or that came back, or for its title alone, where that is no plain text: such a
  * test is named by its line and its title as the code writes it, and `code` is set in its answer. It frees that line. The line then stands in
  * `tests_changed.guarded` of the proof with its `answer`: the `test`, the words given, `because`, how the test reads, `read`, and `gone`, every
- * test it was told with, each with where it stood, what stopped it and how that reads. It is not taken where a lost step stands under that very
- * skip and not in the base's own test (run-test-under.cjs), nor where that cannot be told.
+ * test it was told with, each with where it stood, what stopped it and how that reads. One whose title is no plain text and that runs on as the
+ * code writes it is none of those (run-test-weighed.cjs), and is told only by a step of it that came back. It is not taken where a lost step
+ * stands under that very skip and not in the base's own test (run-test-under.cjs), nor where that cannot be told.
  *
  * A step there that only may be a lost one refuses nothing. It is told by its place, `may`, to the caller and to both readers of the item's
  * review, with the tests that may have lost it. `rest` is how many tests beside those of `gone` run on and lose nothing, for the proof alone.
@@ -107,11 +108,13 @@ function toldOf(at, live, { came, readsOf }) {
 
 /** Why the answer `was` holds no more for a test that reads as `read` and the tests `told`. */
 function lapsed(was, read, told) {
-  if (was.read !== read) return 'the test put back reads otherwise than it did';
+  // The version before told no test with its place. It read what a test runs in another way, so what differs may be that alone.
+  const old = was.gone.length > 0 && was.gone.every(({ commit }) => commit === undefined) ? ', or the version before that took its answer read it another way' : '';
+  if (was.read !== read) return `the test put back reads otherwise than it did${old}`;
   const other = told.find((one) => !was.gone.some((each) => each.read === one.read));
   /** Whether an answer names it. One of the version before says no more of a title that is no plain text. */
   const same = ({ file, title, written = other.written }) => file === other.file && title === other.title && written === other.written;
-  return `${nameOf(other)} ${was.gone.some(same) ? 'reads otherwise than it did' : 'is told as gone as well now'}`;
+  return `${nameOf(other)} ${was.gone.some(same) ? `reads otherwise than it did${old}` : 'is told as gone as well now'}`;
 }
 
 /** The answers for one call: those of its `options`, and those that `proofs`, the last ones of its items, hold. */
@@ -133,7 +136,7 @@ function answersOver(options, proofs) {
       const { one, step, place } = weighed.stands;
       return { unanswered: `${shown(step.key)} of ${titled({ ...(one.stood ?? (one.title === null && { written: JSON.parse(one.path).at(-1) })), title: one.title })} stands under that very skip at ${place.file}:${place.line}, and not in the base's own test` };
     }
-    const [read, gone, { may = [], rest = 0 }] = [sha(weighed.read), toldOf(item.at, live, weighed), weighed];
+    const [read, gone, { may = [], rest = 0 }] = [sha(weighed.read), toldOf(item.at, weighed.gone ?? live, weighed), weighed];
     const by = pair ?? old.find((was) => was.read === read && gone.every((one) => was.gone.some((each) => each.read === one.read)));
     return by ? { answer: { test: title, ...(coded && { code: true }), because: by.because, read, gone, ...(may.length > 0 && { may }), ...(rest > 0 && { rest }) } } : { unanswered: `its answer is asked again: ${lapsed(old[0], read, gone)}`, asked: true };
   };
@@ -221,8 +224,8 @@ function answeredLines({ answer }) {
 /** The lines that give the readers of an item's review an answer of its `proof`: each test it was told with, to compare, and then each place where a step of one may stand. */
 function readerLines({ answer }, proof) {
   if (!answer) return [];
-  const { because, gone, may = [] } = answer;
-  const [none, compare] = [may.length > 0 ? '' : '. No test is told as gone: its title is no plain text', '. Compare each test below with what stands now: what it did and nothing does any more is a finding'];
+  const { because, code, gone, may = [] } = answer;
+  const [none, compare] = [may.length > 0 ? '' : `. No test is told as gone${code ? ': its title is no plain text' : ''}`, '. Compare each test below with what stands now: what it did and nothing does any more is a finding'];
   return [`    not proven but answered: ${shown(because, Infinity)}${gone.length === 0 ? none : compare}`,
     ...gone.map((one) => `  ${goneLine(one, Infinity)}`),
     ...(may.length === 0 ? [] : ['    Each step below only may be one that the tests named with it lost: where it is, and nothing does it any more, that is a finding', ...may.map((one) => `  ${mayLine(one, READ, proof)}`)])];

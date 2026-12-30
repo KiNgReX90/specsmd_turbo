@@ -90,7 +90,7 @@ test('an answer that is asked again names the test it is for by its place, and o
   const [{ unanswered }] = answered(more, [], proofOf({ off: [], guarded: [{ file: JS, line: 2, answer }] })).off;
   assert.match(unanswered, /^its answer is asked again: web\/cart\.test\.js:4 in commit [0-9a-f]{12}: a test with no plain title, written "three" is told as gone as well now$/);
   const old = { ...answer, gone: answer.gone.map(({ line, commit, written, ...one }) => ({ ...one, read: 'other' })) };
-  assert.match(answered(untitled(), [], proofOf({ off: [], guarded: [{ file: JS, line: 2, answer: old }] })).off[0].unanswered, /written "one" reads otherwise than it did$/);
+  assert.match(answered(untitled(), [], proofOf({ off: [], guarded: [{ file: JS, line: 2, answer: old }] })).off[0].unanswered, /written "one" reads otherwise than it did, or the version before that took its answer read it another way$/);
 });
 
 // What a read that failed says.
@@ -197,7 +197,8 @@ test('the caller gets a handful of places and how many more there are, and a rea
 test('a reader is told of no test only where there is none, and still gets the steps that may stand there', () => {
   const { answer } = weighedAs({ may: [placed(7, 'waits ( page )', 'ships')] });
   const none = { ...answer, gone: [] };
-  assert.match(readerLines({ answer: { ...none, may: undefined } }).join('\n'), /No test is told as gone: its title is no plain text$/);
+  assert.match(readerLines({ answer: { ...none, may: undefined } }).join('\n'), /No test is told as gone$/);
+  assert.match(readerLines({ answer: { ...none, code: true, may: undefined } }).join('\n'), /No test is told as gone: its title is no plain text$/);
   const said = readerLines({ answer: none });
   assert.deepEqual([said.length, said.join('\n').includes('No test is told as gone')], [3, false], said.join('\n'));
 });
