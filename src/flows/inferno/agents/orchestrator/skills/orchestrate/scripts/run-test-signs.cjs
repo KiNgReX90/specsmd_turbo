@@ -182,12 +182,19 @@ const handsOf = (step, went, alone, fresh) => ({ name, file, calls }) => {
  * or null where it tells nothing. A sign counts there that it says itself, or that is one of `left` and that what only it runs says, `near`.
  */
 function toldIn(step, went, said, { near, far }, left) {
-  const [own, only, all] = [ownOf(said), farOf(near).signs, farOf(far)];
-  const some = went.filter((sign) => own.has(sign) || (only.has(sign) && left().includes(sign)));
+  const own = ownOf(said);
+  const some = went.filter((sign) => own.has(sign) || (farOf(near).signs.has(sign) && left().includes(sign)));
+  if (some.length === 0) return null;
+  const all = farOf(far);
   const more = (sign) => signsOf(said.step).has(sign) || all.signs.has(sign);
-  const words = new Set([...saysOf(said.step), ...all.words]);
-  return some.length > 0 && [toldBy(step), ...handedBy(step)].some((told) => tellsBy({ step, went, told }, said, { some, words, more, itself: true })) ? some : null;
+  const words = { has: (word) => saysOf(said.step).has(word) || all.words.has(word) };
+  return [toldBy(step), ...handedBy(step)].some((told) => tellsBy({ step, went, told }, said, { some, words, more, itself: true })) ? some : null;
 }
+/** Whether `toldIn` may tell anything of `step`, whichever of its signs went: how a value was looked at tells more where no value did. */
+const everIn = (step, said, far) => [() => true, (sign) => !VALUE.test(sign)].some((which) => {
+  const went = [...signsOf(step)].filter(which);
+  return toldIn(step, went, said, far, () => went) !== null;
+});
 /**
  * The values among the signs `went` of the lost `step` that `each` may say by one of the names `open`, whose values do not show: it says what tells of
  * the step, and fewer values. Null where it may not.
@@ -211,4 +218,4 @@ function unhanded(step, went, { then, now, more }, surely) {
   }));
 }
 
-module.exports = { callsIn, handsOf, hiddenIn, labelsIn, meanOf, saysAs, saysOne, signsOf, tellsOf, toldIn, unhanded, wentOf };
+module.exports = { callsIn, everIn, handsOf, hiddenIn, labelsIn, meanOf, saysAs, saysOne, signsOf, tellsOf, toldIn, unhanded, wentOf };

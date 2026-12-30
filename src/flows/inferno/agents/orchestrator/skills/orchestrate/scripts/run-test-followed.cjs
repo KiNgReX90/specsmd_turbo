@@ -289,7 +289,7 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
     const { names, fields } = leadsOf(step);
     const free = [...names.keys()].filter((name) => !gives(state, file, name));
     return [...new Set([file, ...near, ...takenBy(state, file)])].flatMap((other) => [[fields, false], [free, true]]
-      .flatMap(([some, all]) => [...some].flatMap((name) => (makersOf(state, other, all).get(name) || NONE).map((maker) => [other, maker]))));
+      .flatMap(([some, all]) => ((by) => [...some].flatMap((name) => (by.get(name) || NONE).map((maker) => [other, maker])))(makersOf(state, other, all))));
   };
 
   /**

@@ -12,6 +12,7 @@
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
+const { idOf } = require('./run-test-done.cjs');
 const { MAY, NOT, OTHER, SURE, aroundOf, asksIn, endsTest, handedTo, kindOf, paramsOf, skipsBy } = require('./run-test-behind.cjs');
 const { OFF } = require('./run-test-calls.cjs');
 const { LITERAL, tokensOf } = require('./run-test-followed.cjs');
@@ -31,7 +32,11 @@ const placeIn = (text, form) => {
   for (let at = said.indexOf(asked); at >= 0; at = said.indexOf(asked, at + 1)) if (!/ \??\.$/.test(said.slice(0, at))) return at;
   return -1;
 };
-const [LANGUAGE, shown, texts] = [new Set(Object.getOwnPropertyNames(globalThis)), new WeakMap(), new WeakMap()];
+const [LANGUAGE, shown] = [new Set(Object.getOwnPropertyNames(globalThis)), new WeakMap()];
+/** How many ways down are kept with all that stands on them. */
+const MANY = 2000;
+/** By this a pair of numbers is one. */
+const FAR = 2 ** 26;
 /** Whether tokens only give a name a list, an object or a number that says nothing by itself: `const rows = [ ]` and `let count = 0`. */
 const isBare = (tokens) => /^(?:const|let|var)$/.test(tokens[0]) && tokens.includes('=') && tokens.slice(tokens.indexOf('=') + 1).every((token) => /^(?:[-+[\](){},.]|\d.*|''|true|false|null|undefined)$/.test(token));
 /**
@@ -70,13 +75,19 @@ function mayMean(now, was, inner = false) {
   const [is, had] = [now.slice(open), was.slice(to)].map(partsIn);
   return had.parts.every((part, at) => is.parts[at] && mayMean(is.parts[at], part, true)) && (is.rest === had.rest || mayMean(tokensOf(is.rest), tokensOf(had.rest)));
 }
-/** What an entry stands behind, each text once. */
-const standsBehind = (entry) => held(texts, entry.behind, () => new Map(entry.behind.map((each) => [bare(each.text), each])));
+
+/** Gives of the `entries` of what tests do those that may say what a lost one did: they have the word of one of its forms that the fewest have. */
+function mayBeSaid(entries) {
+  const by = new Map();
+  for (const entry of entries) for (const word of new Set([...entry.words, entry.full].flatMap((said) => said.split(' ')))) held(by, word, () => []).push(entry);
+  const having = (form) => form.split(' ').map((word) => by.get(word) || NONE).reduce((least, some) => (some.length < least.length ? some : least));
+  return ({ words, full }) => [...new Set([...words, full].flatMap(having))];
+}
 
 /** Tells it over the states of an item's tree, by what is followed there, and by what of run-test-went.cjs tells what a test is now: `heirsOf`, `heldAt` and `turnedIn`. */
-function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, spread, standsAt }, { heirsOf, heldAt, near: helpers, turnedIn }) {
+function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { heirsOf, heldAt, near: helpers, turnedIn }) {
   const { load, fileAt, ownAt, takesAt, testsAt } = states;
-  const [exacts, kinds, crowds, worded, theirs, counts, overs, verdicts, fresh, sayings] = [new WeakMap(), new Map(), new Map(), new Map(), new WeakMap(), new Map(), new Map(), new WeakMap(), new WeakMap(), new WeakMap()];
+  const [exacts, kinds, crowds, worded, theirs, counts, overs, fresh, sayings, news, waiting, turns, lists, numbers, askers, asking, texts, shuts] = Array.from({ length: 18 }, () => new Map());
   /** How surely a function that a step hands to the call `name`, as `at` of what it gives that, is run no more than now: one of a package may do so later. */
   const runsNot = (file, name, at) => {
     const said = [name, '(', ')'];
@@ -104,24 +115,50 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, spread, standsAt 
   };
   /** Whether a function by `name` of `file` is given another way further down in it than it was in a state: that is not what it says. */
   const isOver = (state, file, name) => name !== null && name !== '' && held(heldIn(overs, state, file, () => new Map()), name, () => givenOver(...[state, ''].map((each) => ownAt(each, file).get('') || NONE), name));
+  /** How surely a condition `text` that stood there `before` keeps a step so by the values that are given to it now. */
+  const turned = ({ text, given }, before) => {
+    const isOther = (name) => given.get(name) !== before.given.get(name) && given.get(name)?.join(' ') !== before.given.get(name)?.join(' ');
+    const others = given === before.given || given.size + before.given.size === 0 ? NONE : tokensOf(text).filter(isOther);
+    return others.length === 0 ? NOT : others.some((name) => held(askers, text, () => asksIn(text)).has(name)) ? MAY : OTHER;
+  };
+  /** What `find` gives for two things, by a `file` of a state now, found once: most entries stand behind the same as many others. */
+  const heldBy = (all, now, was, state, file, find) => held(held(heldIn(all, state, file, () => new Map()), now, () => new Map()), was, find);
+  /** What stands in `behind` of an entry, by each text once. That is much for all of them, so it is kept for the last ones that were asked. */
+  const standsIn = (behind) => {
+    if (texts.size > MANY) texts.clear();
+    return held(texts, behind, () => new Map(behind.all().map((each) => [bare(each.text), each])));
+  };
+  /** How surely something new, or what is given another value, stands in `behind` beside what stood in `before`. */
+  const newIn = (behind, before) => {
+    const had = standsIn(before);
+    let [most, many] = [NOT, 1];
+    for (const [text, each] of standsIn(behind)) {
+      const one = had.get(text);
+      const by = one ? turned(each, one) : SURE;
+      // What stood there as it does is most of it.
+      if (by > most) [most, many] = [Math.max(most, Math.min(by, hinders(each))), many + 1];
+      if (most === SURE) break;
+    }
+    weigh(load, many);
+    return most;
+  };
+  /** What stands in `behind` and asks for something, which may be another now. */
+  const askersIn = (behind) => {
+    if (asking.size > MANY) asking.clear();
+    return held(asking, behind, () => [...standsIn(behind)].filter(([, each]) => asksWhat(each.step)));
+  };
   /** How surely the entry `now` stands behind something that `was` of a state did not. */
   const behindNew = (now, was, state) => {
-    const had = standsBehind(was);
-    weigh(load, now.behind.length + 1);
-    /** How surely a condition that stood there keeps it so by the values that are given to it now. */
-    const turned = ({ text, given }, before) => {
-      const others = tokensOf(text).filter((token) => given.get(token)?.join(' ') !== before.given.get(token)?.join(' '));
-      return others.length === 0 ? NOT : others.some((name) => asksIn(text).has(name)) ? MAY : OTHER;
-    };
-    let most = isOver(state, now.file, now.name) ? SURE : NOT;
-    for (const each of standsBehind(now).values()) {
-      const before = had.get(bare(each.text));
-      most = Math.max(most, !before ? hinders(each) : Math.min(hinders(each), each.step !== now.step && isTurned(each, before, state) ? MAY : turned(each, before)));
-      if (most === SURE) return SURE;
-    }
-    const same = now.file === was.file && now.name === was.name;
-    const waits = most < MAY && same ? asksFor(now, was, had) : NONE;
-    return most < MAY && same && (!noMore(waits, was.step.waits, heldAt(state, now.file), askedIn(now.step, true), true) || isTurned(now, was, state)) ? MAY : most;
+    if (isOver(state, now.file, now.name)) return SURE;
+    const [found, had] = [held(news, idOf(now.behind) * FAR + idOf(was.behind), () => newIn(now.behind, was.behind)), standsIn(was.behind)];
+    // What the step asks itself is told below.
+    const isMore = ([text, each]) => each.step !== now.step && had.has(text) && isTurned(each, had.get(text), state) && hinders(each) >= MAY;
+    const most = found < MAY && askersIn(now.behind).some(isMore) ? MAY : found;
+    if (most >= MAY || now.file !== was.file || now.name !== was.name) return most;
+    return heldBy(held(waiting, was.behind, () => new Map()), now.step, was.step, state, now.file, () => {
+      const waits = asksFor(now, was, had);
+      return !noMore(waits, was.step.waits, heldAt(state, now.file), askedIn(now.step, true), true) || isTurned(now, was, state) ? MAY : NOT;
+    }) === MAY ? MAY : most;
   };
   /**
    * What an entry waits for but what is new there, keeps nothing from being done, and gives no name that it asks for: `test.step('it', async () => {` and
@@ -142,26 +179,19 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, spread, standsAt 
     return texts.filter((text) => kept.has(text));
   };
   /** Whether a condition of a step asks for something that is another now. */
-  const isTurned = (now, was, state) => now.step.waits?.length + askedIn(now.step, true).length > 0 && turnedIn(state, [now.file], [was.step], [now.step]) !== null;
+  const asksWhat = (step) => step.waits?.length + askedIn(step, true).length > 0;
+  const isTurned = (now, was, state) => asksWhat(now.step)
+    && heldBy(turns, now.step, was.step, state, now.file, () => turnedIn(state, [now.file], [was.step], [now.step]) !== null);
 
   /** What the tests of a file do in a state: each entry once, since most is what many do by the same helpers, with the tests that do it, `testsOf`, and those that say a text, `by`. */
   const crowdAt = (state, file) => heldIn(crowds, state, file, () => {
     const [testsOf, by] = [new Map(), new Map()];
-    for (const one of fileAt(state, file).tests) for (const entry of doneBy({ one, state })) held(testsOf, entry, () => new Set()).add(one);
+    for (const one of fileAt(state, file).tests) for (const entry of new Set(doneBy({ one, state }))) held(testsOf, entry, () => []).push(one);
     for (const entry of testsOf.keys()) for (const said of new Set([...entry.words, entry.full])) held(by, said, () => []).push(entry);
     return { testsOf, by };
   });
-  /** The entries of the tests of a file now by each word they say. */
-  const wordsAt = (file) => held(worded, file, () => {
-    const by = new Map();
-    for (const entry of crowdAt('', file).testsOf.keys()) for (const word of new Set([...entry.words, entry.full].flatMap((said) => said.split(' ')))) held(by, word, () => []).push(entry);
-    return by;
-  });
-  /** Those entries that may say `form` of a step: they have the word of it that the fewest have. */
-  const sayingIn = (file, form) => {
-    const by = wordsAt(file);
-    return form.split(' ').map((word) => by.get(word) || NONE).reduce((least, some) => (some.length < least.length ? some : least));
-  };
+  /** Gives of the entries of the tests of a file now those that may say a form of a step. */
+  const sayingIn = (file) => held(worded, file, () => mayBeSaid([...crowdAt('', file).testsOf.keys()]));
   /** What stands around `form` in the `text` of an entry that says it from `at` on. */
   const aroundIn = (now, text, at, form) => {
     const from = tokensOf(text.slice(0, at)).length;
@@ -181,25 +211,24 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, spread, standsAt 
     }
     return least;
   };
-  /** How surely each test of `file` that says `was` of a state now does it no more. One that is not told of says it nowhere. */
-  const toldIn = (file, was, state) => held(held(verdicts, was, () => new Map()), file, () => {
-    const [{ testsOf }, told] = [crowdAt('', file), new Map()];
-    const some = was.key[0] === '{' ? [...testsOf.keys()] : new Set([...was.words, was.full].flatMap((form) => sayingIn(file, form)));
-    weigh(load, some.size ?? some.length);
-    for (const now of some) {
-      const least = lacks(now, was, state);
-      if (least !== null) for (const one of testsOf.get(now)) told.set(one, Math.min(told.get(one) ?? SURE, least));
-    }
-    return told;
-  });
-  /** How surely the test `one` of now does `was` of a state no more. Most say it as they did, so those that say just that are asked first. */
+  /** The entries of the tests of `file` now that may say `was` of a state. */
+  const mayIn = (file, was) => {
+    const some = was.key[0] === '{' ? [...crowdAt('', file).testsOf.keys()] : sayingIn(file)(was);
+    weigh(load, some.length);
+    return some;
+  };
+  const numberOf = (text) => held(numbers, text, () => numbers.size);
+  /** A number for the texts of what stands in `behind`, which lists of the same ones have in common. */
+  const textIn = (behind) => held(lists, behind, () => numberOf([...new Set(behind.all().map(({ text }) => `#${numberOf(bare(text))}`))].join(' ')));
+  const ownOf = (one) => ((all) => held(exacts, all, () => ({ by: groupBy(all, ({ key }) => key), own: new Set(all) })))(doneBy({ one, state: '' }));
+  /** Whether the test `one` of now does `was` of a state as it did, behind the same: most is so, and this is told at once. */
+  const doesStill = (one, was, state) => (ownOf(one).by.get(was.key) || NONE).some((now) => textIn(now.behind) === textIn(was.behind) && lacks(now, was, state) === NOT);
+  /** How surely it does that no more. */
   const goneFrom = (one, was, state) => {
-    const all = doneBy({ one, state: '' });
-    const by = held(exacts, all, () => groupBy(all, ({ key }) => key));
+    const { by, own } = ownOf(one);
     let least = SURE;
-    for (const some of [by.get(was.key) || NONE, all]) {
-      weigh(load, some.length);
-      for (const now of some) {
+    for (const some of [() => by.get(was.key) || NONE, () => mayIn(one.file, was).filter((now) => own.has(now))]) {
+      for (const now of some()) {
         least = Math.min(least, lacks(now, was, state) ?? SURE);
         if (least === NOT) return NOT;
       }
@@ -219,8 +248,10 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, spread, standsAt 
     return Math.min(least, Math.max(behindNew(entry, was, each.state), isSame ? OTHER : MAY));
   }, SURE) ?? SURE;
 
+  /** What surely keeps a test of now from running, each by its text. */
+  const shutBy = (now) => held(shuts, now, () => standsAt({ one: now, state: '' }).filter((each) => hinders(each) === SURE).map(({ text }) => bare(text)));
   /** Whether a test runs now as surely as `one` of a state did. */
-  const runsAs = (now, one) => now.state < OFF && (now.state === 0 || one.state !== 0) && standsAt({ one: now, state: '' }).every((each) => one.gates.some((text) => bare(text) === bare(each.text)) || hinders(each) !== SURE);
+  const runsAs = (now, one) => now.state < OFF && (now.state === 0 || one.state !== 0) && shutBy(now).every((shut) => one.gates.some((text) => bare(text) === shut));
   /** All that a running test says now, in its words and in what those mean. */
   const saidBy = (one) => held(sayings, one, () => new Set(doneBy({ one, state: '' }).flatMap(({ words, full }) => [...words, full])));
   const isSaid = (one, was) => [...was.words, was.full].some((form) => saidBy(one).has(form));
@@ -240,55 +271,62 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, spread, standsAt 
     const own = doneBy({ one, state }).filter((was) => was.name === null && tells(was));
     return { some: newBeside({ one, state }).filter((now) => own.filter((was) => isSaid(now, was)).length * 2 > own.length), many: false };
   });
-  /** How many tests of its file do `was` of the test `one`: `then`, in its state, and `now`, as surely. */
-  const timesOf = (was, { one, state }) => held(held(counts, was, () => new Map()), JSON.stringify([one.state, one.gates]), () => {
+  /** How many tests of its file do `was` of the test `one`: `then`, in its state, and `now`, as surely, which are counted up to that many. */
+  const timesOf = (was, { one, state }) => held(held(counts, was, () => new Map()), JSON.stringify([state, one.file, one.state, one.gates]), () => {
     const { by, testsOf } = crowdAt(state, one.file);
-    const then = new Set([...was.words, was.full].flatMap((said) => by.get(said) || NONE).flatMap((entry) => [...testsOf.get(entry)]).filter((each) => each.state < OFF));
-    return { then: then.size, now: [...toldIn(one.file, was, state)].filter(([each, gone]) => gone < MAY && runsAs(each, one)).length };
+    const then = new Set([...was.words, was.full].flatMap((said) => by.get(said) || NONE).flatMap((entry) => testsOf.get(entry)).filter((each) => each.state < OFF));
+    const now = new Set();
+    for (const entry of mayIn(one.file, was)) {
+      if (now.size >= Math.max(1, then.size)) break;
+      const others = crowdAt('', one.file).testsOf.get(entry).filter((each) => !now.has(each) && runsAs(each, one));
+      if (others.length > 0 && (lacks(entry, was, state) ?? SURE) < MAY) others.forEach((each) => now.add(each));
+    }
+    return { then: then.size, now: now.size };
   });
 
   /** What the hooks do that stand in a file with no test, which a runner may be told to run before each. */
-  const hooked = () => held(crowds, 'hooked', () => helpers.flatMap((file) => doneIn('', file, (ownAt('', file).get('') || NONE).filter((step) => step.waits.some((text) => HOOK.test(text)))).flatMap((entry) => spread('', entry))));
+  const hooked = () => held(crowds, 'hooked', () => helpers.flatMap((file) => doneIn('', file, (ownAt('', file).get('') || NONE).filter((step) => step.waits.some((text) => HOOK.test(text))))));
   /** Whether a test of another file stood in a third one: that moved by itself, and stands for no other test. */
   const stoodAway = ({ one, state }, now) => testsAt(state).some(({ path, file }) => path === now.path && file !== one.file);
   /** Whether `was` of a test is done where nothing shows that it stands for that: in a new test of another file, or in such a hook. */
   const isElsewhere = (was, each) => newBeside(each).some((now) => now.file !== each.one.file && isSaid(now, was) && !stoodAway(each, now) && goneFrom(now, was, each.state) !== SURE) || hooked().some((now) => lacks(now, was, each.state) !== null);
 
   /**
-   * What the test `one` of a state may have lost, each with how surely what stands in its place says it no more, `gone`, and `sure`, which tells that with
-   * what the other tests of its file do. A condition of a helper that asks it of another value is what the call of that says, which is lost itself.
+   * What the test `one` of a state may have lost: each entry of what it did, `was`, with what tells more of it where that is asked: `stays`, whether it is
+   * done there as it was, `isLost`, `gone`, how surely what stands in its place says it no more, and `sure`, the same with what the other tests of its
+   * file do. A condition of a helper that asks it of another value is what the call of that says, which is lost itself.
    */
-  const lostBy = (each) => {
-    const { some, many } = placeOf(each);
-    const isGone = (was) => {
-      const gone = Math.min(SURE, ...some.map((now) => goneFrom(now, was, each.state)));
-      return gone === SURE ? Math.min(SURE, ...some.map((now) => mayDo(now, was, each))) : gone;
+  const lostBy = (each) => doneBy(each).filter(tells).map((was) => {
+    const [{ some, many }, isOwn] = [placeOf(each), was.name === null];
+    const { gives = NONE, said = NONE } = was.step;
+    let [least, isAway] = [null, null];
+    const away = () => (isAway ??= isElsewhere(was, each));
+    const goneNow = () => {
+      const now = Math.min(SURE, ...some.map((one) => goneFrom(one, was, each.state)));
+      const most = SLIGHT.test([...gives, ...(gives.length > 0 ? ['='] : NONE), ...said].join(' ')) ? MAY : SURE;
+      const found = Math.min(most, now === SURE ? Math.min(SURE, ...some.map((one) => mayDo(one, was, each))) : now);
+      return found !== OTHER ? found : isOwn ? MAY : NOT;
     };
-    const most = ({ step: { gives = NONE, said = NONE } }) => (SLIGHT.test([...gives, ...(gives.length > 0 ? ['='] : NONE), ...said].join(' ')) ? MAY : SURE);
-    return doneBy(each).filter(tells).map((was) => ({ was, gone: Math.min(most(was), isGone(was)) })).map(({ was, gone }) => ({ was, gone: gone !== OTHER ? gone : was.name === null ? MAY : NOT })).filter(({ gone }) => gone !== NOT || many)
-      .map((lost) => {
-        let isAway = null;
-        const away = () => (isAway ??= isElsewhere(lost.was, each));
-        return { ...lost, sure: () => {
-          const { then, now: still } = timesOf(lost.was, each);
-          if (still === 0) return lost.gone === MAY || away() ? MAY : SURE;
-          // Another test that says it as well by now does not stand in the place of this one.
-          if (still >= then) return some.length > 0 && lost.was.name === null && lost.gone === SURE ? MAY : NOT;
-          return some.length === 0 ? NOT : lost.was.name === null ? lost.gone || SURE : MAY;
-        }, fewer: () => { const { then, now: still } = timesOf(lost.was, each); return some.length === 0 && lost.was.name === null && still < then && !away(); } };
-      });
-  };
+    const gone = () => (least ??= goneNow());
+    return { was, gone, stays: () => !many && some.some((one) => doesStill(one, was, each.state)), isLost: () => gone() !== NOT || many, sure: () => {
+      const { then, now: still } = timesOf(was, each);
+      if (still === 0) return gone() === MAY || away() ? MAY : SURE;
+      // Another test that says it as well by now does not stand in the place of this one.
+      if (still >= then) return some.length > 0 && isOwn && gone() === SURE ? MAY : NOT;
+      return some.length === 0 ? NOT : isOwn ? gone() || SURE : MAY;
+    }, fewer: () => { const { then, now: still } = timesOf(was, each); return some.length === 0 && isOwn && still < then && !away(); } };
+  });
   /**
    * Whether what stands at `found` under a skip tells nothing of the lost entry `was` of a helper: it is that same step of it, and the tests in the
    * place of the one that lost it do that as well, behind something new there that `found` stands behind too, by the same values.
    */
   const isBehindSame = (each, was, found) => was.name !== null && found.file === was.file && found.name === was.name && placeOf(each).some.some((one) => doneBy({ one, state: '' }).some((now) => {
     if (now.file !== was.file || now.name !== was.name || now.step.key !== found.step.key) return false;
-    const [had, stands] = [was, found].map(standsBehind);
-    const heads = [...standsBehind(now).values()].filter((head) => !had.has(bare(head.text)) && hinders(head) !== NOT);
+    const [had, stands] = [was, found].map(({ behind }) => standsIn(behind));
+    const heads = [...standsIn(now.behind).values()].filter((head) => !had.has(bare(head.text)) && hinders(head) !== NOT);
     return heads.length > 0 && heads.every(({ text, given }) => stands.has(bare(text)) && tokensOf(text).every((token) => given.get(token)?.join(' ') === stands.get(bare(text)).given.get(token)?.join(' ')));
   }));
   return { hinders, isBehindSame, lostBy, placeOf };
 }
 
-module.exports = { lostOver, placeIn, tells };
+module.exports = { bare, lostOver, mayBeSaid, placeIn, tells };

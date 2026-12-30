@@ -57,6 +57,9 @@ const worked = (...rows) => over('test(`${AREA} sells`, async ()', ...rows);
 const SOFT = "await page.getByRole('button', { name: 'Send all' }).click();";
 const moved = (file, title, ...rows) => ({ all: [], files: { [file]: [...HEAD, "describe('answers', () => {", ...runs(title, ...rows), '});'] } });
 
+/** The harness with a function that sends what the name `what` stands for, below the row `top`. */
+const sent = (top, what) => [top, ...harness(OPENS, made('sends(page)', `await clicks(page, ${what});`))];
+
 for (const [what, one, expected = []] of [
   // Nothing by itself.
   ['a list that began with nothing in it', { was: ['const rows = [];', ...OPEN], now: OPEN, rows: ['const seen = [];', ...OWN] }],
@@ -166,6 +169,7 @@ for (const [what, one, expected = []] of [
   ['by such a text of another value', says("await sends(page, 'one');", { help: harness(OPENS, made('sends(page, what)', 'await clicks(page, `Send ${what}`);')) }), REFUSED],
   ['by a text that a loop works out', { was: [...OPEN, SEND, "await clicks(page, 'Send one');"], now: [...OPEN, "for (const what of ['all', 'one']) await clicks(page, `Send ${what}`);"] }],
   ['by a text with a field of a row in it', { now: [...OPEN, "for (const row of [{ what: 'all' }]) await clicks(page, `Send ${row.what}`);"] }],
+  ['by a helper in the same words, where what its file gives a name in it is another text now', { was: [...OPEN, 'await sends(page);'], began: sent("const WHAT = 'Send all';", 'WHAT'), help: sent("const WHAT = 'Send one';", 'WHAT') }, REFUSED],
 ]) test(`${typeof expected === 'string' ? 'an answer is refused' : expected.length > 0 ? 'an answer is told' : 'an answer is taken'} for a step ${what}`, () => {
   assert.deepEqual(said(item(one)), expected);
 });
@@ -174,4 +178,57 @@ test('a page that is opened for another desk is not the one that a test opened n
   const rows = [...OWN, "await opens('seller');"];
   assert.deepEqual(said(item({ now: ["const { page } = await lands('answers');", ...OPEN.slice(1), SEND], rows })), ["await opens('seller');"]);
   assert.deepEqual(said(item({ now: ["const { page } = await lands('answers');", ...OPEN.slice(1), SEND], rows: [...OWN, "await page.goto('/desk/answers');"] })), "refused: await page.goto('/desk/answers');");
+});
+
+test('a test that runs on behind a hook that says another value is not told as gone, and is refused where the skip says what the hook did', () => {
+  const [PLAIN, SKIP] = [over("test('plain', ()", 'plain();'), (row) => over("test.skip('the Dutch list', ()", row)];
+  const [sells, counts] = [over("test('sells', ()", 'opens(shop);', 'waits(1);'), over("test('counts', ()", 'counts(9);', 'lends(9);')];
+  const hook = (value, ...tests) => over("describe('desk', ()", `beforeEach(() => { lands(${value}); });`, ...tests.flat());
+  const answered = (row, wrap = (...rows) => rows) => answeredOver({ main: [...PLAIN, ...SKIP('read();')], start: [...PLAIN, ...hook(1, sells, counts)], now: [...PLAIN, ...wrap(...hook(2, sells)), ...SKIP(row)] }, [[`${JS}: the Dutch list`, 'held side by side']]);
+  const { off, guarded: [line] } = answered('reads(desk);');
+  assert.deepEqual([off, line.answer.gone.map(({ title, by }) => [title, by]), line.answer.rest], [[], [['counts', 'half']], 1]);
+  assert.match(answered('lands(1);').off[0].unanswered, /^"lands \( 1 \)" of "sells" stands under that very skip at /);
+  // Where nothing runs in its place any more, it is told by that step.
+  assert.deepEqual(answered('reads(desk);', (...rows) => ['if (till) {', ...rows, '}']).guarded[0].answer.gone.map(({ title, step }) => [title, step]), [['counts', undefined], ['sells', 'lands ( 1 )']]);
+});
+
+test('a test whose function is given by a name or by a call runs on behind a hook that says another value', () => {
+  const hook = (value, ...tests) => ['function sells() { opens(shop); }', ...over("describe('desk', ()", `beforeEach(() => { lands(${value}); });`, ...tests.flat())];
+  const skip = (row) => over("test.skip('the Dutch list', ()", row);
+  for (const one of ["test('sells', sells);", "test('sells', sells(1));", "test('sells', wraps(() => { opens(1); }));"]) {
+    const answered = (row) => answeredOver({ main: skip('read();'), start: [...hook(1, one, over("test('counts', ()", 'counts(9);', 'lends(9);'))], now: [...skip(row), ...hook(2, one)] }, [[`${JS}: the Dutch list`, 'held side by side']]);
+    const { off, guarded: [line] } = answered('reads(desk);');
+    assert.deepEqual([off, line.answer.gone.map(({ title }) => title), line.answer.rest], [[], ['counts'], 1], one);
+    assert.match(answered('lands(1);').off[0].unanswered, /^"lands \( 1 \)" of "sells" stands under that very skip at /, one);
+  }
+});
+
+test('a step of a helper that says the same in two commits is told by what its file takes in each', () => {
+  const HANDS = { 'web/hands.js': [...made('presses(page, label)', 'page.press(label);'), ...made('waits(page, label)', 'page.waits(label);'), 'module.exports = { presses, waits };'] };
+  /** The harness with a function that sends all by what it takes of another file by that `name`. */
+  const sends = (name) => ({ ...HANDS, [HELP]: [`const { ${name}: does } = require('./hands');`, ...harness(OPENS, made('sends(page)', "await does(page, 'Send all');"))] });
+  const own = (name, rows, skip = []) => ({ ...sends(name), [JS]: [...HEAD, ...runs('sells', ...OPEN, ...rows), ...skip] });
+  const skip = (...rows) => over("test.skip('the Dutch list', async ()", ...OWN, ...rows);
+  const answered = (...names) => {
+    const [first, ...others] = names.map((name, at) => own(name, ['await sends(page);'], [...runs('counts', 'counts(9);', 'lends(9);'), ...runs(`late ${at}`, 'late(1);')]));
+    const now = own('waits', [], ["const { presses } = require('./hands');", ...skip("await presses(page, 'Send all');")]);
+    const { guarded } = answeredOver({ main: own('waits', [], skip()), start: first, since: others.map((files) => [files]), now }, [[`${JS}: the Dutch list`, 'held side by side']]);
+    return (guarded[0].answer.may ?? []).filter(({ at }) => at.file === JS).map(({ step, tests }) => [step, ...tests.map(({ title }) => title)]);
+  };
+  const LOST = ["presses ( page , 'Send all' )", 'sells'];
+  assert.deepEqual([['waits'], ['presses'], ['waits', 'presses'], ['presses', 'waits']].map((names) => answered(...names)), [[], [LOST], [LOST], [LOST]]);
+});
+
+test('a step is told by the value that a file of the product gave a name in it in each commit', () => {
+  const own = (what, rows, skip) => ({ [HELP]: harness(), 'src/labels.js': [`const LABEL = 'Send ${what}';`, ...made(`sends${what}()`, `sends('${what}');`), 'module.exports = { LABEL };'], 'src/shop.js': ["const { LABEL } = require('./labels');", 'exports.shop = () => LABEL;'],
+    [JS]: [...HEAD, "const { LABEL } = require('../src/labels');", ...runs('sells', ...OPEN, ...rows), ...skip] });
+  const skip = (...rows) => over("test.skip('the Dutch list', async ()", ...OWN, ...rows);
+  const answered = (...values) => {
+    const [first, ...others] = values.map((what, at) => {
+      const files = own(what, ['await clicks(page, LABEL);'], []);
+      return { ...files, [JS]: [...files[JS], ...runs('counts', 'counts(9);', 'lends(9);'), `// Commit ${at}.`] };
+    });
+    return answeredOver({ main: own('all', [], skip()), start: first, since: others.map((files) => [files]), now: own('none', [], skip(SEND)) }, [[`${JS}: the Dutch list`, 'held side by side']]).off.length;
+  };
+  assert.deepEqual([['none'], ['all'], ['none', 'all'], ['all', 'none']].map((values) => answered(...values)), [0, 1, 1, 1]);
 });

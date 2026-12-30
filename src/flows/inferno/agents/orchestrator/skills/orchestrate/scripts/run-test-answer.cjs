@@ -142,6 +142,8 @@ function answersOver(options, proofs) {
   };
 
   return {
+    /** Whether there is one, of this call or of an earlier one. */
+    isGiven: pairs.length > 0 || kept.length > 0,
     /** Takes what is answered of the lines `asks` of one file, each with what `putBack` said of its skips and the tests `live` that hold it, and gives those lines. */
     take(item, asks) {
       const own = asks.flatMap((ask) => ask.said.slice(0, 1).flatMap(({ own: one }) => (one ? [{ ...ask, title: one.title ?? codeOf(one), written: one.title === null, path: one.path }] : [])));

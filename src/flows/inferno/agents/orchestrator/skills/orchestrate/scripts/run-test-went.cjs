@@ -41,10 +41,13 @@ const { asOften, askedIn, besideTables, givesAnew, grown, isDone, noMore, saysAl
 const { givenOver } = require('./run-test-overs.cjs');
 const { handsOf, saysAs, saysOne, signsOf, tellsOf, unhanded, wentOf } = require('./run-test-signs.cjs');
 const { givesOf, groupBy, held, heldIn, idles, opens, statesOver, stepsOf, wordsOf } = require('./run-test-states.cjs');
+const { ANSWERED } = require('./run-test-steps.cjs');
 const { stillOver } = require('./run-test-still.cjs');
 const { weighOver } = require('./run-test-under.cjs');
 const { weighedOver } = require('./run-test-weighed.cjs');
 
+/** The head of a function that a name of a file is given. */
+const FUNCTION = /^(?:(?:export|default|async) )*(?:function |(?:const|let|var) [\w$]+ = (?:async )?(?:function |[\w$]+ => |\( [^=]*\) (?:: [^=]*)?=> ))/;
 /** Whether a test that runs does all of a step. */
 const sureOf = ({ sure, waits }) => sure && waits.length === 0;
 
@@ -56,15 +59,19 @@ const textOf = (step) => held(texts, step, () => JSON.stringify([step.key, step.
  * Tells of a test that ran and is gone, as `gone` of run-test-gone.cjs gives it, whether it is accounted for, as the head of this file
  * says: null, or what stopped it, `by`. That is `step`, one that came back, with its words, `step`, where it stands, `at`, and the title
  * of the test that did it where that is another, `of`, or `half`, nothing in its place, or `size` or `unread`. `item` holds `at` of `codeOver` (run-test-changes.cjs), `from`, the item's start, `ran`, `git`, which reads the tree,
- * `files`, those the item changed, and `items`, the ids the proof is of.
+ * `files`, those the item changed, `items`, the ids the proof is of, and `answers`, those that are given (run-test-answer.cjs), or none: with one, more
+ * is judged.
  */
-function wentOver({ at, from, ran, git, files, items }) {
-  const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once, takens, texts] = Array.from({ length: 22 }, () => new Map());
+function wentOver({ at, from, ran, git, files, items, answers }) {
+  const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once, takens, texts, alls] = Array.from({ length: 23 }, () => new Map());
   const [kept, asked] = [new WeakMap(), new Set()];
   const states = statesOver({ at, git, files, every: ran.every });
   const { load, readAll, readOver, filesBy, isProduct, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
+  if (answers?.isGiven) load.most = ANSWERED;
   const { stillAt, heldAt, turnedIn, anewAt, sourceAt, fromAnew } = stillOver(states, files);
   const { commitsOf, statesOf, ours, broughtBy, theirs } = commitsOver({ git, from, items, ranges: ran.ranges });
+  /** A number for a text that many tests have in common, or for a list of steps. */
+  const numberOf = (one) => held(texts, one, () => texts.size);
 
   /** The steps of a test of `file`, its head with them, that one of its path had at the item's start, where that ran no more than this does. */
   const pastOf = (file, one) => held(pasts, one, () => {
@@ -281,7 +288,7 @@ function wentOver({ at, from, ran, git, files, items }) {
   const apart = (step, some, tells = () => true) => some.filter((sign) => !wordsOf(step).some((name) => tells(name) && driven(name, saysAs(step, sign)).has(sign)));
 
   /** Whether one of `nows` says `name`, as a `call` or as any other word, as often as the steps `then` of what `home` names by its file and state, and means the same by it. */
-  const keeps = (then, nows, name, call, { state, file }) => held(held(kept, then, () => new Map()), `${call} ${name}`, () => nows.some((now) => asOften(then, now, name, call, stillAt(state, file))
+  const keeps = (then, nows, name, call, { state, file }) => held(held(kept, then, () => new Map()), `${nows.map(numberOf)} ${call} ${name}`, () => nows.some((now) => asOften(then, now, name, call, stillAt(state, file))
     && !(call && (givesAnew(then, now, name) || anewAt(state, file).has(name) || fromAnew(state, file, then, now, name)))));
   /** Where a call of `step` stands in code that may not run where none of `nows` makes it as often, or null. */
   const lessOf = (step, then, nows, { named }, home) => named(step, nows.length === 0 ? [] : step.calls.map(({ name }) => name).filter((name) => !keeps(then, nows, name, true, home)));
@@ -341,12 +348,14 @@ function wentOver({ at, from, ran, git, files, items }) {
     const isOther = (inner.length === 0 || gone.length > 0) && sourceAt(state, one.file, name) !== sourceAt('', one.file, name) && view.says(name);
     return isOther ? { step: { key: name }, place: null } : null;
   });
-  /** The `step` that the test `one` of `state` ran and that comes back where it may not run, its own or one of what it names in its file, with its `place`, or null. */
-  const comesBack = ({ one, state }) => {
+  /**
+   * The `step` that the test `one` of `state` ran and that comes back where it may not run, its own or one of what it names in its file, with its
+   * `place`, or null: by `nows`, the steps of each test in its place.
+   */
+  const comesBack = ({ one, state }, nows = heirsOf(one).filter(seen(one).runs).map(stepsOf)) => {
     const view = seen(one);
-    const { runs, times, whereIs, other } = view;
+    const { times, whereIs, other } = view;
     const [steps, home] = [stepsOf(one), { state, file: one.file }];
-    const nows = heirsOf(one).filter(runs).map(stepsOf);
     const away = nows.length === 0 && theirs(one);
     const turned = nows.map((now) => turnedIn(state, [one.file], steps, now)).find(Boolean);
     if (turned) return { step: turned, place: null };
@@ -375,26 +384,38 @@ function wentOver({ at, from, ran, git, files, items }) {
     }
     return null;
   };
-  /** All that `comesBack` reads of a test and of its file in a state, as one text: a commit leaves most tests of a file as they were. */
-  const sameAs = ({ one, state }) => {
+  /**
+   * All that `comesBack` reads of a test and of its file in a state, as one text, or for `far` but what others give that: a commit leaves most tests of a
+   * file as they were.
+   */
+  const sameAs = ({ one, state }, far = false) => {
     const { file, title, path } = one;
-    const home = heldIn(homes, state, file, () => {
+    const home = heldIn(homes, `${state} ${far}`, file, () => {
       const { parts } = fileAt(state, file);
-      return JSON.stringify(parts.map(({ key, taken }) => [key, taken && filesBy(taken.spec, file).map((each) => textAt(state, each))]));
+      return numberOf(JSON.stringify(parts.map(({ key, taken }) => [key, taken && !far && filesBy(taken.spec, file).map((each) => textAt(state, each))])));
     });
     return JSON.stringify([file, title, path, home, kindOf(one), stepsOf(one).map(({ key, waits }) => [key, waits, indexAt(state, file).get(key).length])]);
   };
+  /** What a file of the product gives the names that a test takes of it, as one text, but what its functions do: that is what it tests. */
+  const givenAt = (state, file) => (file.endsWith('.json') ? textAt(state, file)
+    : JSON.stringify([...takesAt(state, file)].concat([...ownAt(state, file)].map(([name, steps]) => [name, ...(steps.every(({ head, key }) => FUNCTION.test(head ?? key)) ? NONE : steps.map(({ gives, key }) => [gives, key]))]))));
   /** The texts of what a file takes of others in a state, and those in turn, but of the product only what it takes itself: by numbers, as one text. */
   const takenBy = (state, file) => heldIn(takens, state, file, () => {
     const all = new Set([file]);
     for (const each of all) if (each === file || !isProduct(each)) for (const { spec } of [...takesAt(state, each).values()].flat()) filesBy(spec, each).forEach((other) => all.add(other));
-    return [...all].map((each) => (each === file ? each : held(texts, textAt(state, each), () => texts.size))).join();
+    return [...all].map((each) => (each === file ? each : `${each} ${numberOf(isProduct(each) ? givenAt(state, each) : textAt(state, each))}`)).join();
+  });
+  /** All that a test does is told by, as one text: two states that have it by the same have the same test. */
+  const wholeOf = ({ one, state }) => held(heldIn(alls, state, one.file, () => new Map()), one, () => {
+    const { raw, close } = fileAt(state, one.file).read;
+    const own = numberOf(JSON.stringify([raw.slice(one.open, close.get(one.open)), one.path, one.gates, ...[one.head, ...stepsOf(one)].map(({ key, gives, waits }) => [key, gives, waits])]));
+    return `${one.state} ${own} ${sameAs({ one, state }, true)}${takenBy(state, one.file)}`;
   });
   /** Each test that ran, one after the other, once where a later state has it as it was, and where `far` is set also all that its file takes of others. */
   const allRan = (far = false) => held(once, `ran ${far}`, () => {
     if (near.length > 1) readAll(near);
     const told = new Map();
-    for (const each of ranBefore()) held(told, `${sameAs(each)}${far ? takenBy(each.state, each.one.file) : ''}`, () => each);
+    for (const each of ranBefore()) held(told, far ? wholeOf(each) : sameAs(each), () => each);
     return [...told.values()];
   });
   /** Each of them a step of which comes back, with that. */
@@ -442,8 +463,8 @@ function wentOver({ at, from, ran, git, files, items }) {
   const weigh = (ask) => {
     const weighed = held(once, 'weighed', () => {
       // Each test that ran at a commit is held against the skip, with all that it runs there.
-      readOver([...new Set(ran.every.flatMap(statesOf))]);
-      return weighOver(states, { near: helpers(), seen, allRan, cameBack, backIn: placeOf, theirs, shared, apart, sayers, likeOf, heirsOf, heldAt, turnedIn });
+      readOver([...new Set([from, ...ran.ranges.map(({ tip }) => tip), ...ran.every.flatMap(statesOf)])]);
+      return weighOver(states, { near: helpers(), seen, allRan, wholeOf, cameBack, comesBack, backIn: placeOf, theirs, shared, apart, sayers, likeOf, heirsOf, heldAt, turnedIn });
     });
     return goneOf(weighed(ask), ask.live);
   };

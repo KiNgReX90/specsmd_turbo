@@ -208,8 +208,10 @@ test('a skip that a group asks by a function is no test, and an answer by the ti
 });
 
 test('an answer is not taken where what stands under the skip cannot be told', () => {
-  const much = Array(2700).fill('opens();');
-  const { off } = answered({ ...HELD, start: [...HELD.start, ...much], now: [...HELD.now, ...much] });
+  const asked = (many) => ((much) => answered({ ...HELD, start: [...HELD.start, ...much], now: [...HELD.now, ...much] }))(Array(many).fill('opens();'));
+  // More is judged with an answer than without one.
+  assert.deepEqual(asked(2700).off, []);
+  const { off } = asked(3600);
   assert.match(off[0].unanswered, /^its files are too large to judge, so what stands under that skip cannot be told$/);
   assert.deepEqual(unansweredLines(off[0]), [`  not answered: ${off[0].unanswered}`]);
 });

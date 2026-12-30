@@ -146,6 +146,7 @@ const bareName = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
 /** Reads the states of an item's tree through `git` and `at` of `codeOver` (run-test-changes.cjs): `files` are those the item changed, `every` the test files among them. */
 function statesOver({ at, git, files, every }) {
   const [units, stepped, owns, mades, taken, wholly, indexes, saids, texts, sayings, named, takers, once] = Array.from({ length: 13 }, () => new Map());
+  const givers = new WeakMap();
   // How much was read, `weight`.
   const load = {};
   // With those the item took out.
@@ -285,7 +286,7 @@ function statesOver({ at, git, files, every }) {
     return Object.assign(home, { parts, keys: new Set(parts.map(({ key }) => key)) });
   });
   /** The steps by each name that a file itself gives something in a state, a test file beside its tests, and by '' what it runs. */
-  const ownAt = (state, file) => heldIn(owns, state, file, () => (every.includes(file) ? madeOf(fileAt(state, file).read, fileAt(state, file).parts) : sayingAt(state, file).made()));
+  const ownAt = (state, file) => heldIn(owns, state, file, () => (every.includes(file) ? (({ read, parts }) => held(givers, parts, () => madeOf(read, parts)))(fileAt(state, file)) : sayingAt(state, file).made()));
   /** What a file takes of others in a state, by the name it has here, '' where it has none: each the `spec` of the other and the name it has there, `own`. */
   const takesAt = (state, file) => heldIn(taken, state, file, () => {
     const by = new Map();

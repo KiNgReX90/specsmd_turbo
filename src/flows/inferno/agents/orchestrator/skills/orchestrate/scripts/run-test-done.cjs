@@ -14,7 +14,7 @@ const { aroundCall, bind, fieldIn, paramsOf, rowsOf } = require('./run-test-behi
 const { LITERAL, insideOf, labels, leadsOf, madeIn, opensOf, tokensOf } = require('./run-test-followed.cjs');
 const { partsIn } = require('./run-test-often.cjs');
 const { labelsIn } = require('./run-test-signs.cjs');
-const { hands, held, heldIn, idles, opens } = require('./run-test-states.cjs');
+const { groupBy, hands, held, heldIn, idles, opens } = require('./run-test-states.cjs');
 const { bareOf, weigh } = require('./run-test-steps.cjs');
 const { NAME, WORD, pairsOf, saidIn, tokensIn } = require('./run-test-tokens.cjs');
 const { allIn, among, isChain, joined, namesIn, ofOwn, pathsIn, putIn, putValues } = require('./run-test-values.cjs');
@@ -30,6 +30,8 @@ const [ENTRY, MET] = [100, 5];
 
 /** A step that says no more than some tokens. */
 const saying = (said) => ({ ...saidIn(said), said, gives: NONE, waits: NONE, key: '' });
+/** What stands around a test, by the text of that alone: its steps are told of by themselves. */
+const GATE = saying(NONE);
 const splits = new WeakMap();
 /**
  * A step as what it does: its `tokens`, what those `mean`, the conditions it says before that, `behind`, and, where it only makes a function by a
@@ -59,11 +61,28 @@ const splitOf = (step) => held(splits, step, () => {
   }
 });
 
-const [ids, textsBy, counted] = [new WeakMap(), new WeakMap(), { many: 0 }];
+const [ids, asks, wholly, rowTexts, counted] = [...Array.from({ length: 4 }, () => new WeakMap()), { many: 0 }];
 /** A number for a step or for what it stands behind, by which the same one is met again. */
+/**
+ * What a step stands behind: what it waits for itself, `own`, each a text with the step and the file that says it, and `up`, that of the call that led to it.
+ * A way down is long, and most of it is that of many steps.
+ */
+class Stand {
+  constructor(up, own) { Object.assign(this, { up, own }); }
+
+  /** All of it, what is asked first before what is asked behind that. */
+  all() {
+    const lists = [];
+    for (let at = this; at; at = at.up) lists.push(at.own);
+    return lists.reverse().flat();
+  }
+}
+const NOWHERE = new Stand(null, NONE);
 const idOf = (one) => held(ids, one, () => (counted.many += 1));
 /** The values that a step is met with, as one text. */
 const saidOf = (given) => (given.size === 0 ? '' : JSON.stringify([...given]));
+/** The rows that a text stands for as one text, null those of one that does not show them. */
+const rowsOnce = (rows) => (rows === null ? '' : held(rowTexts, rows, () => JSON.stringify(rows.map((row) => [...row]))));
 /** Whether tokens say a value by themselves: texts, numbers and lists of those. */
 const isValue = (tokens) => tokens.length > 0 && tokens.length <= LONG && tokens.every((token, at) => LITERAL.test(token) || /^(?:[-+[\](){},:]|true|false|null)$/.test(token) || labels(tokens, at));
 
@@ -98,16 +117,16 @@ function fieldOf(apart, name) {
   return part ? [...apart.value, '.', part[0]] : null;
 }
 
-function doneOver(states, followed) {
-  const { load, isProduct, sayingAt, fileAt, filesBy, ownAt, takesAt, wholesAt } = states;
+function doneOver(states, followed, wholeOf) {
+  const { load, isProduct, sayingAt, fileAt, filesBy, ownAt, takesAt, wholesAt, asOne } = states;
   const { leadsTo, runnersOf, runsAt, valuesOf } = followed;
-  const [tests, stops, others, reads, alone, chains, shared, data, plains, callers, spreads] = [new WeakMap(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new WeakMap(), new WeakMap()];
+  const [tests, callers, shows, sharedBy, stops, others, reads, alone, chainsBy, waitsBy, data, plains, tables, runs, owned] = Array.from({ length: 15 }, () => new Map());
   const stopsAt = (file) => held(stops, file, () => isProduct(file));
   /** The steps of what a file gives a name, which are read once for all that do them. */
   const stepsAt = (state, file, name) => held(heldIn(reads, state, file, () => new Map()), name, () => followed.stepsAt(state, file, name));
 
-  /** The names that a file takes of another under a name of its own, by that: `waits` for `land` of `import { waits as land }`. */
-  const calledAt = (state, file) => heldIn(others, state, file, () => new Map([...takesAt(state, file)].filter(([local, from]) => from.length === 1 && from[0].own !== local && from[0].own !== 'default' && local !== '').map(([local, [{ own }]]) => [local, [own]])));
+  /** The `names` that a file takes of another under one of its own, by that, also as one `text`: `waits` for `land` of `import { waits as land }`. */
+  const calledAt = (state, file) => heldIn(others, state, file, () => ((names) => ({ names, text: names.size === 0 ? '' : JSON.stringify([...names]) }))(new Map([...takesAt(state, file)].filter(([local, from]) => from.length === 1 && from[0].own !== local && from[0].own !== 'default' && local !== '').map(([local, [{ own }]]) => [local, [own]]))));
 
   /** All names by which `file` may say what another gives the name `own`. */
   const localsOf = (state, file, own) => ((self) => [self, ...[...takesAt(state, file)].filter(([, from]) => from.some((each) => each.own === self)).map(([local]) => local)])(own.replace(/^exports /, ''));
@@ -191,22 +210,21 @@ function doneOver(states, followed) {
   };
 
   /**
-   * What the steps `some` of `file` do, behind `gates`, with `params`, those of the function they stand in, for the rows of a table: `entries`, each the
-   * `step` with its `file`, `name`, the function that does it or null, its words, `tokens`, and what they `mean`, with their values, and
-   * `behind`, each text that it waits for with the step and the file that does, and the `rows` it stands for. Where `all` is set, also what the product does, `far`.
-   * `cells` is given each step by its values, with what called for it.
+   * What the steps `some` of `file` do, behind `gates`, with `params`, those of the function they stand in, for the rows of a table: one entry for each value
+   * that shows of the names in a step, the `step` with its `file`, `name`, the function that does it or null, what `spread` gives of its words, and `behind`,
+   * a `Stand` of each text that it waits for, with the step and the file that does and the `rows` it stands for. Where `all` is set, also what the product
+   * does, `far`. `cells` is given each step by its values, with what called for it.
    */
   const doneIn = (state, file, some, { gates = NONE, params = NONE, all = false, cells = null } = {}) => {
-    // A name that a step says may have another value in another state.
-    const [chainsBy, sharedBy] = [chains, shared].map((all) => held(all, state, () => new Map()));
-    const [entries, seen, pending, calls, tables] = [[], new Map(), new Map(), new Map(), new Map()];
+    const [entries, seen, textsBy, pending, calls, rowsBy] = [[], ...Array.from({ length: 5 }, () => new Map())];
     /** Whether a step was met with these values, `by` them as a text, and behind no more than now. */
     const isMet = (step, by, behind) => {
       const ways = held(held(seen, step, () => new Map()), by, () => []);
-      const texts = held(textsBy, behind, () => new Set(behind.map(({ text }) => text)));
       weigh(load, MET + ways.length);
-      if (ways.some((way) => [...way].every((text) => texts.has(text)) || (ways.length >= WAYS && way.size <= texts.size))) return true;
-      ways.push(texts);
+      for (let up = behind; up; up = up.up) if (ways.includes(up)) return true;
+      const [texts, ...others] = [behind, ...ways].map((way) => held(textsBy, way, () => new Set(way.all().map(({ text }) => text))));
+      if (others.some((way) => [...way].every((text) => texts.has(text)) || (ways.length >= WAYS && way.size <= texts.size))) return true;
+      ways.push(behind);
       return false;
     };
     /** What each call that a step makes by one of `names` gives the parameters `into` of a function of the file `by`. */
@@ -245,39 +263,51 @@ function doneOver(states, followed) {
       const { tokens, mean, behind: own } = splitOf(step);
       const waits = waitsOf(one, [...step.waits, ...own], given);
       let rows = [given];
-      for (const { rows: told } of [...(one.name === null ? stands(one) : NONE), ...waits]) {
+      for (const { rows: told } of [...(one.name === null ? stands(one).all() : NONE), ...waits]) {
         if (!told || told.length === 0) continue;
         const wider = told.flatMap((row) => rows.map((last) => new Map([...last, ...[...among(row, new Set(allIn(mean)))].filter(([name]) => !given.has(name)).map(([name, value]) => [name, putIn(value, last)])])));
         if (wider.length <= MANY) rows = [...new Map(wider.map((row) => [JSON.stringify([...row]), row])).values()];
       }
       // What a condition of the step itself asks is done without that.
-      const [all, before] = [waits, waits.slice(0, step.waits.length)].map((some) => chained(step, some.length, some, given, behind));
+      const [all, before] = [waits, waits.slice(0, step.waits.length)].map((some) => chained(one, some.length, some, given, behind));
       for (const row of rows) tell(one, tokens, mean, row, { behind: all, before, depth, far, on });
     };
     /** Each of the `texts` as what the step of `one` stands behind. */
     const waitsOf = (one, texts, given) => texts.map((text) => ({ text, step: one.step, file: one.file, given, rows: rowsAt(one, text, NONE) }));
     /** What a step, or what it calls, stands behind with its `waits`, told apart by `name`: what many tests do on the same way is one list. */
-    const chained = (step, name, waits, given, behind) => {
+    const chained = ({ step, file: by }, name, waits, given, behind) => {
       if (waits.length === 0) return behind;
-      const asked = JSON.stringify([...among(given, new Set(waits.flatMap(({ text }) => tokensOf(text))))]);
-      return held(chainsBy, `${idOf(behind)} ${idOf(step)} ${name} ${asked}`, () => [...behind, ...waits]);
+      const asked = given.size === 0 ? '' : saidOf(among(given, held(held(asks, step, () => new Map()), name, () => new Set(waits.flatMap(({ text }) => tokensOf(text))))));
+      const own = held(waitsBy, `${idOf(step)} ${by} ${name} ${asked} ${waits.map(({ rows }) => rowsOnce(rows)).join(' ')}`, () => {
+        weigh(load, waits.length);
+        return waits;
+      });
+      return held(held(chainsBy, behind, () => new Map()), own, () => {
+        weigh(load, 1);
+        return new Stand(behind, own);
+      });
     };
     /** The `way` with what stands around the call of a function, by one of `names`, in the step that calls it. */
     const inCall = (way, names) => {
       const { step, from, name, given, behind, before, beside } = way;
       if (behind !== before && !names.some((each) => splitOf(step).tokens.includes(each))) return { ...way, behind: before };
       const texts = held(held(arounds, step, () => new Map()), names.join(' '), () => aroundCall(splitOf(step).tokens, names, beside));
-      return texts.length === 0 ? way : { ...way, behind: chained(step, names[0], waitsOf({ step, file: from, name, beside }, texts, given), given, behind) };
+      const one = { step, file: from, name, beside };
+      return texts.length === 0 ? way : { ...way, behind: chained(one, names.join(' '), waitsOf(one, texts, given), given, behind) };
     };
     /** The rows of the loop or the table that a text is the head of, or null. */
-    const rowsAt = ({ file: by, name, beside }, text, into) => held(tables, `${by}\n${name}\n${text}`, () => rowsOf(text, into, valuesBy(state, by, beside)));
-    /** What the test stands behind. */
-    const stands = (one) => gates.map((text) => ({ text, step: one.step, file, given: NOTHING, rows: rowsAt(one, text, params) }));
+    const rowsAt = ({ file: by, name, beside }, text, into) => held(name === null ? rowsBy : held(heldIn(tables, state, by, () => new Map()), name, () => new Map()), text, () => rowsOf(text, into, valuesBy(state, by, beside)));
+    /** What the test stands behind: one list for all that stand behind the same. */
+    const stands = (one) => {
+      if (gates.length === 0) return NOWHERE;
+      const all = gates.map((text) => ({ text, step: GATE, file, given: NOTHING, rows: rowsAt(one, text, params) }));
+      return held(chainsBy, JSON.stringify([file, all.map(({ text, rows }) => [text, rowsOnce(rows)])]), () => new Stand(null, all));
+    };
     const tell = (one, tokens, mean, given, { behind, before, depth, far, on }) => {
       const { step, file: by, name, beside } = one;
       // `module.exports = { land }` calls nothing. `export { land as sail }` tells what `sail` is.
       if (hands(step) && !step.said.includes('as')) return;
-      const own = given.size === 0 ? given : among(given, new Set(allIn([...tokens, ...mean, ...(step.said || NONE)])));
+      const own = given.size === 0 ? given : among(given, held(wholly, step, () => new Set(allIn([...tokens, ...mean, ...(step.said || NONE)]))));
       const values = saidOf(own);
       const cell = cells && held(held(cells, step, () => new Map()), values, () => ({ step, isOwn: name === null, by: [] }));
       cell?.by.push(on);
@@ -288,11 +318,12 @@ function doneOver(states, followed) {
       if (tokens.length > 0 && !idles(step) && !isHead) {
         // `land(desk.page)` gives `page` what has that name, so `waits(page)` in it is `waits(desk.page)`, and in its own words what another says of its page.
         const kept = [...own].filter(([one, value]) => !(value.length > 1 && value.at(-1) === one && isChain(value)));
-        entries.push(held(sharedBy, `${idOf(step)} ${idOf(behind)} ${name} ${far} ${values}`, () => {
-          weigh(load, ENTRY + behind.length);
+        // Another state may give a name in it another value, and a file by another name the same steps.
+        const shown = shownAt(state, one, depth === 0 ? gates : NONE);
+        entries.push(...held(held(sharedBy, step, () => new Map()), `${idOf(behind)} ${by} ${name} ${far} ${shown.text} ${calledAt(state, by).text} ${values}`, () => {
           const said = putIn(tokens, own);
           const near = ofOwn(kept.length < own.size ? putIn(tokens, new Map(kept)) : said);
-          return { step, file: by, name, far, behind, tokens: said, near, mean: putIn(putIn(mean, own), calledAt(state, by)), given: own, beside };
+          return spread({ step, file: by, name, far, behind, tokens: said, near, mean: putIn(putIn(mean, own), calledAt(state, by).names), given: own, beside }, shown);
         }));
       }
       if (depth === DEEP) return;
@@ -370,36 +401,46 @@ function doneOver(states, followed) {
       }
     };
     for (const step of withInner(some)) place({ step, file, name: null, beside: some }, null);
-    for (const [other, own] of runnersOf(state, file)) open(other, own, { step: { said: NONE, calls: NONE }, from: file, name: null, given: NOTHING, behind: NONE, depth: 0, far: false, beside: NONE });
+    for (const [other, own] of runnersOf(state, file)) open(other, own, { step: { said: NONE, calls: NONE }, from: file, name: null, given: NOTHING, behind: NOWHERE, depth: 0, far: false, beside: NONE });
     return entries;
   };
 
   /**
+   * What shows in a state of the names that a step of `file` says behind the `gates` of its test, with it as one `text`: `names`, of each that `taken` of
+   * which it is a field, `const { page } = desk`, the one value it has, `one`, or those it may have, `some`, and `paths`, the value of each thing that is
+   * said of one.
+   */
+  const shownAt = (state, { step, file, beside }, gates) => held(held(heldIn(held(shows, beside, () => new Map()), state, file, () => new Map()), step, () => new Map()), gates.join('\n'), () => {
+    const said = step.said || NONE;
+    const heads = [...[...gates, ...step.waits, ...splitOf(step).behind].filter((text) => /[({]$/.test(text)), said.slice(0, said.lastIndexOf('=>') + 1).join(' ')];
+    const names = [...namesIn(said)].map((name) => {
+      const taken = fieldOf(apartOf(state, file, name, beside), name);
+      if (!heads.some((text) => labelsIn(text).includes(name)) && !valued(state, file, name, beside)) return { name, taken };
+      const found = [];
+      const one = apartOf(state, file, name, beside) ? valueAt(state, file, name, beside) ?? NONE : plainAt(state, file, [name], beside);
+      if (one) return { name, taken, ...(one.length > 0 && one.length <= LONG && { one }) };
+      return { name, taken, ...(valuesOf(state, file, name, heads, beside, found) && found.length > 0 && { some: found }) };
+    }).filter(({ taken, one, some }) => taken || one || some);
+    const paths = [...pathsIn(said)].filter(([, path]) => path.length > 1).map(([text, path]) => [text, path[0], plainAt(state, file, path, beside)]).filter(([, , value]) => value);
+    return { names, paths, text: names.length + paths.length === 0 ? '' : JSON.stringify([names, paths]) };
+  });
+  /**
    * Each value that shows of a name that an entry says, one entry for each: with what it says, `key`, and means, `full`, and by `words` that also as its
    * function says it of its own page.
    */
-  const spread = (state, entry) => held(spreads, entry, () => spreadOf(state, entry));
-  const spreadOf = (state, entry) => {
-    const { step, file, beside, given, behind, tokens, near, mean } = entry;
-    const heads = behind.filter(({ text, step: by }) => by === step && /[({]$/.test(text)).map(({ text }) => text).concat((step.said || NONE).slice(0, (step.said || NONE).lastIndexOf('=>') + 1).join(' '));
+  const spread = (entry, { names, paths }) => {
+    const { given, tokens, near, mean } = entry;
     let all = [new Map()];
     // `const { page } = desk` makes `waits(page)` say `waits(desk.page)` as well.
     const fields = new Map();
-    for (const name of namesIn(step.said || NONE)) {
+    for (const { name, taken, one, some } of names) {
       if (given.has(name)) continue;
-      const taken = fieldOf(apartOf(state, file, name, beside), name);
       if (taken) fields.set(name, taken);
-      if (!heads.some((text) => labelsIn(text).includes(name)) && !valued(state, file, name, beside)) continue;
-      const found = [];
-      const one = apartOf(state, file, name, beside) ? valueAt(state, file, name, beside) ?? NONE : plainAt(state, file, [name], beside);
-      if (one ? one.length === 0 || one.length > LONG : !valuesOf(state, file, name, heads, beside, found) || found.length === 0 || found.length * all.length > MANY) continue;
-      all = (one ? [one] : [...new Set(found)].map((value) => [value])).flatMap((value) => all.map((each) => new Map([...each, [name, value]])));
+      if (!one && !(some?.length * all.length <= MANY)) continue;
+      all = (one ? [one] : [...new Set(some)].map((value) => [value])).flatMap((value) => all.map((each) => new Map([...each, [name, value]])));
     }
-    weigh(load, all.length * MET);
-    for (const [said, path] of pathsIn(step.said || NONE)) {
-      const value = path.length === 1 || given.has(path[0]) ? null : plainAt(state, file, path, beside);
-      if (value) all.forEach((each) => each.set(said, value));
-    }
+    weigh(load, ENTRY + all.length * MET);
+    for (const [said, name, value] of paths) if (!given.has(name)) all.forEach((each) => each.set(said, value));
     return all.map((values) => {
       const [key, full, ...more] = [tokens, mean, near, putIn(tokens, fields)].map((some) => joined(putValues(some, values)).join(' '));
       return { ...entry, key, full, words: [...new Set([key, ...more])] };
@@ -408,19 +449,21 @@ function doneOver(states, followed) {
   /** Whether a name may have more than one value that shows: a step gives it one, or its file does. */
   const valued = (state, file, name, beside) => beside.some((step) => step.gives?.includes(name) || (step.said || NONE).some((token, at) => token === name && step.said[at + 1] === '=')) || valueAt(state, file, name, beside) !== null;
 
-  const runOf = ({ one, state }, cells) => doneIn(state, one.file, [...one.hooks, ...one.steps], { gates: one.gates, params: paramsAt(state, one), cells }).flatMap((entry) => spread(state, entry));
-  /** What the test `one` of a state does, as `doneIn` gives it, each entry with its values. */
-  const doneBy = (each) => held(held(tests, each.one, () => new Map()), each.state, () => runOf(each));
+  const runOf = ({ one, state }, cells) => doneIn(state, one.file, asOne(state, one.file, one.path, [...one.hooks, ...one.steps]), { gates: one.gates, params: paramsAt(state, one), cells });
+  /** What the test `one` of a state does, as `doneIn` gives it, with the test that it was read of, `each`: many states have that one. */
+  const doneBy = (each) => held(held(tests, each.one, () => new Map()), each.state, () => held(runs, wholeOf(each), () => Object.assign(runOf(each), { each })));
   /** What a test says itself that leads to the entry `one` of all it does, `run`, by the `cells` of that. */
   const callsIn = (run, cells, one) => {
     const [found, seen] = [new Set(), new Set([cells.get(one.step)?.get(saidOf(one.given))])];
     for (const cell of seen) if (cell?.isOwn) found.add(cell.step); else cell?.by.forEach((on) => seen.add(on?.cell));
-    return new Set(run.filter(({ name, step }) => name === null && found.has(step)).flatMap(({ full, words }) => [full, ...words]));
+    const own = held(owned, run, () => groupBy(run.filter(({ name }) => name === null), ({ step }) => step));
+    return new Set([...found].flatMap((step) => own.get(step) || NONE).flatMap(({ full, words }) => [full, ...words]));
   };
   /** The same for the test `one` of a state: few are asked for it, so it is read again for those. */
   const callsOf = (each, was) => {
-    const cells = held(held(callers, each.one, () => new Map()), each.state, () => { const all = new Map(); runOf(each, all); return all; });
-    return callsIn(doneBy(each), cells, was);
+    const run = doneBy(each);
+    const cells = held(callers, run, () => { const all = new Map(); runOf(run.each, all); return all; });
+    return callsIn(run, cells, was);
   };
   /** The parameters of the function of a test. */
   const paramsAt = (state, one) => {
@@ -434,7 +477,7 @@ function doneOver(states, followed) {
   /** What the test `one` of a state stands behind, as the entries of `doneBy` do. */
   const standsAt = ({ one, state }) => one.gates.map((text) => ({ text, step: one.head, file: one.file, given: NOTHING, rows: rowsOf(text, NONE, valuesBy(state, one.file, NONE)) }));
   const lineOf = ({ step, file }, state = '') => ({ file, line: sayingAt(state, file).lineOf(step.from) });
-  return { callsIn, callsOf, doneIn, doneBy, paramsAt, spread, standsAt, lineOf };
+  return { callsIn, callsOf, doneIn, doneBy, paramsAt, standsAt, lineOf };
 }
 
-module.exports = { doneOver };
+module.exports = { doneOver, idOf };

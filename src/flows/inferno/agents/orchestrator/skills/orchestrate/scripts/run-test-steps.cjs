@@ -56,11 +56,16 @@ function stepOf(tokens, waits) {
 
 /** As much as is judged in one go, in characters read, with `HEAVY` for each thing that a test or a step stands behind: a thousand commits over a whole suite, which takes a minute or two. */
 const [MOST, HEAVY] = [25e6, 4];
+/**
+ * The same where an answer is weighed: that is held against what each test runs as well, with some 120 for each step that is met on a way of its own.
+ * An item whose answer is not judged waits for a person, which is worse than three minutes.
+ */
+const ANSWERED = 40e6;
 
-/** Adds to the `weight` of `load`, and fails where that is more than is judged. */
+/** Adds to the `weight` of `load`, and fails where that is more than is judged, or than its own `most`. */
 function weigh(load, more) {
   load.weight = (load.weight || 0) + more;
-  if (load.weight > MOST) throw new RangeError('This is too large to judge.');
+  if (load.weight > (load.most ?? MOST)) throw new RangeError('This is too large to judge.');
 }
 
 /** What `tellOf` of `stepsOfFile` tells of the file that `taken` names, asked for once. */
@@ -157,7 +162,7 @@ function stepsOfPart(read, part) {
   if (!FUNCTION.test(read.text.slice(...part))) {
     const step = stepOf(tokensIn(read, from, to), []);
     // A name in the place of a function is called.
-    return [{ ...step, from, ...(step.calls.length > 0 ? {} : { calls: [...step.names].slice(-1).map((name) => ({ name, text: null })) }) }];
+    return [{ ...step, from, full: fullOf(bareOf(step.said), new Map(), read.values).join(' '), ...(step.calls.length > 0 ? {} : { calls: [...step.names].slice(-1).map((name) => ({ name, text: null })) }) }];
   }
   const given = new Map(tokensIn(read, part[0], from).filter((token) => NAME.test(token) && !WORD.test(token)).map((name) => [name, { said: `${name} it is given`, tokens: [], value: null, handed: true }]));
   if (read.text[from] === '{') return stepsIn(read, from + 1, to - 1, [], [], given);
@@ -379,4 +384,4 @@ function stepsOfFile(read, tellOf = () => ({ skips: false, hooks: false, now: ''
   return read.stepped;
 }
 
-module.exports = { SKIPPED, SKIPS, UNSURE, bareOf, calledBy, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh };
+module.exports = { ANSWERED, SKIPPED, SKIPS, UNSURE, bareOf, calledBy, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh };
