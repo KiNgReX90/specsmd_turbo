@@ -49,7 +49,7 @@ const ARG_CHARS = 200;
 const TEXT_CHARS = 300;
 const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/;
 /** The steps a red is the wanted answer of, a caught mutant or a probe: what it said would only fill the day file. */
-const RED_WANTED = ['mutate', 'probes', 'review'];
+const WANTS_RED = ['mutate', 'probes', 'review'];
 
 /** The detached job a process runs as, handed over by the call that started it. */
 const JOB_ENV = 'SPECSMD_INFERNO_JOB';
@@ -195,7 +195,7 @@ function holdWaited() {
 /** What stays of the log of a check that ended with `code`: its wait lines and, of a red one, what it said, each line cut. */
 function lastWords(log, from, code) {
   // A config that no longer reads costs the wait lines, and never what a red check said.
-  const found = kept(log, from, { wait: quiet(waitedLine), red: code !== 0 && !RED_WANTED.includes(open.argv[0]) });
+  const found = kept(log, from, { wait: quiet(waitedLine), red: code !== 0 && !WANTS_RED.includes(open.argv[0]) });
   return Object.fromEntries(Object.entries(found).map(([key, lines]) => [key, lines.map((line) => cut(line))]));
 }
 
