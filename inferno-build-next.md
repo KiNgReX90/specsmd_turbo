@@ -1,14 +1,14 @@
 # INFERNO: what to build next
 
-Four rows are open, 0gi to 0gl. The rows before them, 0ge to 0gh, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 47c773a9:inferno-build-next.md`. The rows before them, 0fz to 0gd, are at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Five rows are open, 0gi to 0gm. The rows before them, 0ge to 0gh, are built, and `CHANGELOG.md` says what each change does. Their table and their handoffs are in history: `git show 47c773a9:inferno-build-next.md`. The rows before them, 0fz to 0gd, are at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gm.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gn.
 
 ## BUILD NOW: the rows from 0gi on
 
-Read and measured at this branch's `06d960a5`. **0gi holds the merge and the install of this whole branch.** 0gk and 0gl were read later, come last and hold nothing.
+Read and measured at this branch's `06d960a5`. **0gi holds the merge and the install of this whole branch.** 0gk, 0gl and 0gm were read later, come last and hold nothing.
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
@@ -16,6 +16,7 @@ Read and measured at this branch's `06d960a5`. **0gi holds the merge and the ins
 | 0gj | The way out for paths outside an item reads the timeline once for all of them, and what takes a file is asked of git once. Now both are read again for each path and each file | `inferno-the-way-out-of-many-paths-reads-the-timeline-each-time-handoff.md` | 17 minutes a call with 38 paths. | the same item, 2026-12-29 |
 | 0gk | An item that missed three reviews is asked about with the same order as one with a repeated finding: the rule that ends the kind, the set that proves it, and for each thing left as it is the case that would break its reason. Now it is asked for a decision alone, and it gets no other ask | `inferno-the-ask-after-three-misses-owes-no-rule-handoff.md` | 3.1 hours on one item. 39 of 599 closed items got to that rung, 15 of them missed again. | item `srl-a-yarn-monorepo-leaves-its-development-packages-out`, 2026-12-29 |
 | 0gl | A review copy in which a process still runs is not removed and not put back, and the call says so. Now a print of a new set of items takes the folder away under it, without a word | `inferno-a-review-copy-goes-while-a-process-runs-in-it-handoff.md` | Not counted. 33 closing receipts lost at once. | real-app-tests-wait-on-one-readiness-contract, 2026-12-29 |
+| 0gm | The journal keeps how long a check waited and what failed in a red one, and a call of the ledger writer. The last line of a step without a verdict no longer sends its reader past the command that has to go first, and a plan finding carries the host's reason. Now each of these is dropped | `inferno-the-journal-drops-what-its-reader-needs-handoff.md` | Not counted. It costs whoever looks for a cause afterwards. | the journal of one machine, 299 waited checks and 65 red ones, 2026-12-26 to 2026-12-30 |
 
 ## Seen while judging the tip, not built
 
