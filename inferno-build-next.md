@@ -12,7 +12,7 @@ Read and measured at this branch's `28fc8e01`. **It holds the merge and the inst
 
 | Row | What | Handoff | Hours on the first host | Counted by |
 | --- | --- | --- | --- | --- |
-| 0gn | An answer for a test put back looks each name up once and each path among the files of its name, and what it looks up counts for the limit, so it always ends. Now every name is looked up again at each file taken as a whole, each path is held against every file of the tree, and the limit sees neither | `inferno-an-answer-asks-each-name-again-at-every-file-handoff.md` | Not counted. No verdict in 823 seconds, and one finished item and a whole ship wait for it. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, on its commits at `28fc8e01`, 2026-12-30 |
+| 0gn | An answer for a test put back looks each name up once and each path among the files of its name, and what it looks up counts for the limit, so it always ends. Now every name is looked up again at each file taken as a whole, each path is held against every file of the tree, each step under the skip gets a walk of its own, and the limit does not see the first two | `inferno-an-answer-asks-each-name-again-at-every-file-handoff.md` | Not counted. No verdict in 823 seconds, and one finished item and a whole ship wait for it. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, on its commits at `28fc8e01`, 2026-12-30 |
 
 ## Seen while judging the tip, not built
 
