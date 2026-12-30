@@ -23,7 +23,7 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { commitHolding, foldRanges, foldReader, heldAt } = require('./run-fold.cjs');
 const { exactPath, grantCalls } = require('./run-grant.cjs');
-const { besideAt, claimsOf, ownershipOverlaps } = require('./run-peers.cjs');
+const { besideReader, claimsOf, ownershipOverlaps } = require('./run-peers.cjs');
 const { joinCall } = require('./run-peer-refusals.cjs');
 const { commitsSince } = require('./run-review-commits.cjs');
 const { integratedBefore } = require('./run-sibling.cjs');
@@ -32,19 +32,25 @@ const { acceptDispatchCall, chainDispatchCall, shellPath, verifyItemCall } = req
 
 const ID = '<dispatch_id>';
 
-/** The accepted records of other items whose frozen ownership covers `file`. */
-const ownersOf = (tree, own, peers, file) => peers.filter((record) => !own.ids.has(record.dispatchId) &&
-  lib.ownedBy(file, record.assignment.ownership.editable, tree));
+/** The accepted records of other items whose frozen ownership covers a path, as a function of the path. */
+function ownersOf(tree, own, peers) {
+  const others = peers.filter((record) => !own.ids.has(record.dispatchId))
+    .map((record) => ({ record, owns: lib.owner(record.assignment.ownership.editable, tree) }));
+  return (file) => others.filter(({ owns }) => owns(file)).map(({ record }) => record);
+}
 
-/** Whether a grant of `file` on a dispatch of the item logged now would pass its check (checkBeside in run-grant.cjs). */
-function grantFree(tree, own, file, { peers, open, now }) {
-  if (!exactPath(file)) return false;
+/**
+ * Whether a grant of a path on a dispatch of the item logged now would pass its check (checkBeside in run-grant.cjs), as
+ * a function of the path: what no path changes is read once for all of them (`besideReader`).
+ */
+function grantReader(tree, own, { peers, open, now }) {
   const fresh = {
     dispatchId: ID, phase: 'started', previous: [own.record.dispatchId], assignment: { ...own.record.assignment, ownership: { editable: [] } },
     beforeSnapshot: { ...now, seq: Number.MAX_SAFE_INTEGER },
   };
   const next = { ...own, members: [fresh, ...own.members] };
-  return !besideAt(tree, next, file, peers, open, now, (run) => integratedBefore(tree, next, run, file, fresh));
+  const beside = besideReader(tree, next, peers, open, now);
+  return (file) => exactPath(file) && !beside(file, (run) => integratedBefore(tree, next, run, file, fresh));
 }
 
 const them = (files) => (files.length > 1 ? 'them' : 'it');
@@ -62,12 +68,11 @@ function claimedLine(tree, own, files) {
     `A dispatch no builder takes moves ${them(files)} into that ownership: run ${calls.join('; then ')}`;
 }
 
-/** The line of the paths in `files` that changed while `owner`'s own attempts ran and that their accepts left out. */
-function leftOutLine(tree, own, owner, files) {
+/** The line of the paths in `files` that changed while `owner`'s own attempts ran and that their accepts left out, `current` the tree's current records. */
+function leftOutLine(tree, own, owner, files, current) {
   const theirs = dispatch.itemsOf(owner);
   const { editable } = owner.assignment.ownership;
-  const beside = dispatch.currentRecords(tree)
-    .find((record) => record.phase !== 'accepted' && ownershipOverlaps(record.assignment.ownership.editable, editable, tree));
+  const beside = current.find((record) => record.phase !== 'accepted' && ownershipOverlaps(record.assignment.ownership.editable, editable, tree));
   const wait = beside ? `Once dispatch ${beside.dispatchId} for ${dispatch.itemsOf(beside).join(', ')} is accepted, which is still open and shares ` +
     'its ownership, run ' : 'Run ';
   const calls = [chainDispatchCall(tree, owner.assignment.intent, theirs, false), acceptDispatchCall(tree, ID, JSON.stringify(files)),
@@ -76,14 +81,14 @@ function leftOutLine(tree, own, owner, files) {
     `accept left ${them(files)} out. A fresh dispatch of ${theirs.join(', ')} whose accept carries ${them(files)} clears it. ${wait}${calls.join('; then ')}`;
 }
 
-/** The line of the paths in `files` that `owner` owns and that changed while the item ran and no attempt of the owner did. */
-function escapeLine(tree, own, owner, files, view) {
+/** The line of the paths in `files` that `owner` owns and that changed while the item ran and no attempt of the owner did, `free` a `grantReader`. */
+function escapeLine(tree, own, owner, files, free) {
   const { intent } = own.record.assignment;
   const mine = dispatch.itemsOf(own.record);
   const [ids, theirs, it] = [mine.join(', '), dispatch.itemsOf(owner).join(', '), them(files)];
   const taken = [acceptDispatchCall(tree, ID, JSON.stringify(files)), verifyItemCall(tree, mine)];
   const chain = [joinCall(tree, intent, mine, own.before.seq, owner, false), ...taken].join('; then ');
-  const granted = files.every((file) => grantFree(tree, own, file, view))
+  const granted = files.every(free)
     ? `; or, since ${theirs} landed ${it}, with a grant that joins nothing: run ` +
       [chainDispatchCall(tree, intent, mine, false), ...files.flatMap((file) => grantCalls(tree, ID, own.record, file)), ...taken].join('; then ')
     : '';
@@ -101,18 +106,20 @@ function escapeLine(tree, own, owner, files, view) {
 function outsideLines(tree, own, outside, flagged, view) {
   const claimed = outside.filter((file) => own.claimed.includes(file));
   const [left, escaped] = [new Map(), new Map()];
+  const [ownersAt, free, found] = [ownersOf(tree, own, view.peers), grantReader(tree, own, view), dispatch.listed(tree, own.before)];
   const add = (owners, owner, file) => owners.set(owner, [...(owners.get(owner) || []), file]);
   for (const file of outside.filter((entry) => flagged.has(entry))) {
     const changes = flagged.get(file);
-    const owners = ownersOf(tree, own, view.peers, file);
+    const owners = ownersAt(file);
     const across = owners.find((owner) => changes.every((change) => change.ran.includes(owner.dispatchId)));
     if (across) add(left, across, file);
-    else if (owners.length > 0 && changes[0].during && !dispatch.same(dispatch.listed(tree, own.before), view.now, file)) add(escaped, owners[0], file);
+    else if (owners.length > 0 && changes[0].during && !dispatch.same(found, view.now, file)) add(escaped, owners[0], file);
   }
+  const current = left.size > 0 ? dispatch.currentRecords(tree) : [];
   return [
     ...(claimed.length > 0 ? [claimedLine(tree, own, claimed)] : []),
-    ...[...left].map(([owner, files]) => leftOutLine(tree, own, owner, files)),
-    ...[...escaped].map(([owner, files]) => escapeLine(tree, own, owner, files, view)),
+    ...[...left].map(([owner, files]) => leftOutLine(tree, own, owner, files, current)),
+    ...[...escaped].map(([owner, files]) => escapeLine(tree, own, owner, files, free)),
   ];
 }
 
