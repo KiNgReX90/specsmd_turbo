@@ -51,8 +51,10 @@ const givenIn = (text) => {
 };
 /** A step that only sets a time or waits for one, `test . setTimeout ( 60000 )`. */
 const TIMES = /^(?:[\w$]+ \??\. )+(?:setTimeout|setDefaultTimeout|slow|waitForTimeout) \( [^()]*\)$/;
+/** A step that takes something of a file, `const { checks } = await import('./checks')`: what is done with it are other steps, and what that file does by itself. */
+const TAKING = /^(?:(?:const|let|var) [^=]+ = )?(?:import|require) \( '[^']*' \)(?: \. [\w$]+)*$/;
 /** Whether a step does no more than that, or hands back a thing by its name, `return page`. */
-const isIdle = ({ said = NONE, key }) => TIMES.test(key) || (said[0] === 'return' && said.slice(1).every((token) => /^(?:[\w$]+|\??\.)$/.test(token)));
+const isIdle = ({ said = NONE, key, gives = NONE }) => TIMES.test(key) || (TAKING.test(key) && (gives.length > 0 || /^(?:const|let|var) /.test(key))) || (said[0] === 'return' && said.slice(1).every((token) => /^(?:[\w$]+|\??\.)$/.test(token)));
 /** A step of which many tests have one that is as good: what takes a thing apart, and how many checks there are. */
 const SLIGHT = /^(?:const|let|var) [{[] [^=]*[}\]] = [\w$]+(?: \??\. [\w$]+)*$|^expect \. (?:assertions|hasAssertions) \(/;
 /**
