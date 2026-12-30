@@ -163,17 +163,20 @@ function onTree({ cwd, args }, dir) {
 /** The pid of the call of run.cjs the process is or runs under, or undefined. */
 const callAbove = (pid) => lineage(pid).find((above) => callOf(argsOf(above)));
 
+/** The pid of the agent the process is or runs under, or undefined. */
+const agentAbove = (pid) => lineage(pid).find((above) => isAgent(argsOf(above)));
+
+/** Whether a process of `processList` is a server of terminals. What runs in those is a process of its own, and the server stays in the folder it was started from for good. */
+const isTerminals = ({ args }) => /^(?:tmux|screen)$/i.test(path.basename(args[0]));
+
 /**
- * What the runner can tell is no stray process, for a line that says what to wait for: the call of its own or the agent it is
- * or runs under, or the server that holds other terminals. Null for one it knows nothing of.
+ * What the runner can tell of a process that is no stray one: `wait`, the call of its own it is or runs under, or the agent it
+ * is, or `agent`, the one it runs under. Nothing for one it knows nothing of.
  */
 function workOf(pid) {
-  const call = callAbove(pid);
-  if (call) return `the ${callOf(argsOf(call))[0]} call (${call})`;
-  const agent = lineage(pid).find((above) => isAgent(argsOf(above)));
-  if (agent) return `${agent === pid ? '' : 'what '}${path.basename(argsOf(agent)[0])} (${agent})${agent === pid ? '' : ' runs there'}`;
-  const program = path.basename(argsOf(pid)[0]);
-  return /^(?:tmux|screen)$/i.test(program) ? `the terminals of ${program} (${pid})` : null;
+  const [call, agent] = [callAbove(pid), agentAbove(pid)];
+  if (call) return { wait: `the ${callOf(argsOf(call))[0]} call (${call})` };
+  return agent === pid ? { wait: `${path.basename(argsOf(pid)[0])} (${pid})` } : { agent };
 }
 
 const ASKED_BY = 'SPECSMD_INFERNO_ASKED_BY';
@@ -307,6 +310,6 @@ function ownership(tree, now = Date.now()) {
 }
 
 module.exports = {
-  activity, askedBy, callAbove, endRun, gateJobAlive, handOn, idleMinutes, idleSinceEnd, inside, isAsking, onTree, ownerAlive, ownerFile, ownership, processList,
+  activity, agentAbove, askedBy, callAbove, endRun, gateJobAlive, handOn, idleMinutes, idleSinceEnd, inside, isAsking, isTerminals, lineage, onTree, ownerAlive, ownerFile, ownership, processList,
   processStart, processesIn, readOwner, recordOwner, sessionProcess, workOf,
 };
