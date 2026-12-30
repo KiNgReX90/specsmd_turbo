@@ -88,6 +88,7 @@ for (const [row, expected] of [
   ['const later = (name, act) => async () => { await act(); };', [SEND]], ['function later(name, act) { return async () => { await act(); }; }', [SEND]], ['const later = async (name, act = async () => {}) => { await opens(name); };', `refused: ${SEND}`],
   ['const later = (name, act) => { return act(); };', []], ['const later = (name, { much } = {}, act = much) => opens(name);', `refused: ${SEND}`],
   ['async function later(name, act) { const all = async () => { await act(); }; await opens(name); }', [SEND]],
+  ['function* later(name, act) { yield act(); }', [SEND]], ['async function* later(name, act) { await act(); }', [SEND]],
   ['async function later(name, act) { await opens({ all: await act() }); }', []], ['async function later(name, act) { await opens({ all: () => act() }); }', [SEND]],
 ]) test(`a function is read as it is written: ${row}`, () => {
   assert.deepEqual(handed([], row.split('|')), [expected, expected]);

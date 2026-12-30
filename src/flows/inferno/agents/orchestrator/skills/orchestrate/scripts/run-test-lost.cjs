@@ -141,7 +141,8 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     const arrow = arrowOf(heading);
     const [param] = paramsOf(heading.slice(0, arrow + 1).join(' '))[at] ?? NONE;
     const using = steps.filter(({ step }) => !opens(step, NONE)).map(({ step }) => ({ ...step, own: step.head ? step.said : step.said.slice(arrowOf(step.said) + 1) })).filter(({ own }) => allIn(own).includes(param));
-    const isAnother = using.some(({ said: tokens }) => givesTo(tokens, param));
+    // A generator does nothing by its call.
+    const isAnother = heading.some((token, place) => token === '*' && heading[place - 1] === 'function') || using.some(({ said: tokens }) => givesTo(tokens, param));
     // What a function that is handed back does, `( name , act ) => async ( ) => {`, is not done by the call itself.
     if (!isAnother && (!head || arrow >= heading.length - 2) && using.some(({ own, waits }) => runsBy(own, param) && waits.every((text) => text === head || isDone(text)))) return NOT;
     const bodies = param && saidIn([param]).tokens.size === 0 ? steps.filter(({ step }) => !step.head).map(({ step, by }) => ({ by, ...bodyIn(by, step) })) : NONE;
