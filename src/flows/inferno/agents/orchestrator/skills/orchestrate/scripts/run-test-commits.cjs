@@ -7,8 +7,8 @@
  * A rebase writes each commit of a branch anew, so git names those from before the item's start among those since. One is left out where a
  * commit from before the start is known that the same person wrote at the same time, for the same items and with the same lines in that file.
  * One that the rebase changed there counts as since the start, and so does each where the old start's history is gone. What the base holds is
- * since the start as well, and no state that the branch was ever in, unless it names an item of the proof: a step that the base had for a
- * while did not run here.
+ * since the start as well, and what it left is no state to hold the item to, unless it names an item of the proof: by decision, also where the
+ * branch stood there between two folds. But what a commit of the branch itself was made on is such a state, whoever brought that.
  *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
@@ -25,12 +25,12 @@ const quoted = (text, title) => ['\'', '"', '`'].reduce((sum, quote) => sum + te
 function commitsOver({ git, from, items, ranges }) {
   const [logs, heads, once] = [new Map(), new Map(), new Map()];
   const ours = ({ items: ids }) => ids.some((id) => items.includes(id));
-  /** The commits of `range` that changed `file`, the newest first: each the `items` it `names`, who wrote it and when, `by`, the lines it put in, `came`, and took out, `went`. */
+  /** The commits of `range` that changed `file`, the newest first: each the `items` it `names`, the commit it was made `on`, who wrote it and when, `by`, the lines it put in, `came`, and took out, `went`. */
   const logOf = (range, file) => git(['log', '-p', '-U0', '--topo-order', '--no-merges', '--no-follow', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature',
-    '--format=%x01%H%x02%at %an <%ae>%x02%(trailers:key=Item,valueonly,unfold,separator=%x20)', range, '--', `:(literal)${file}`]).split(/^(?=\x01)/m).filter(Boolean).map((said) => {
+    '--format=%x01%H%x02%P%x02%at %an <%ae>%x02%(trailers:key=Item,valueonly,unfold,separator=%x20)', range, '--', `:(literal)${file}`]).split(/^(?=\x01)/m).filter(Boolean).map((said) => {
     const [head, ...lines] = said.slice(1).split('\n');
-    const [sha, by, names] = head.split('\x02');
-    return { sha, by, names, items: names.split(/[\s,]+/).filter(Boolean), ...Object.fromEntries([['came', '+'], ['went', '-']].map(([way, sign]) => [way, spoken(lines.filter((line) => line.startsWith(sign)).join('\n'))])) };
+    const [sha, on, by, names] = head.split('\x02');
+    return { sha, on, by, names, items: names.split(/[\s,]+/).filter(Boolean), ...Object.fromEntries([['came', '+'], ['went', '-']].map(([way, sign]) => [way, spoken(lines.filter((line) => line.startsWith(sign)).join('\n'))])) };
   });
   /** The commits from before the start that changed `file` and that the branch holds no more, the oldest first: none where it was not rebased, or where they cannot be read. */
   const leftOf = (file) => {
@@ -53,8 +53,12 @@ function commitsOver({ git, from, items, ranges }) {
   });
   /** The commits that the base holds and the start did not. A landing, and a base that was rewritten since, is none of them: no base holds it. */
   const ofBase = () => held(once, 'base', () => new Set(ranges.filter(({ landing, merge }) => !landing && !merge).flatMap(({ tip }) => git(['rev-list', tip, '--not', from]).split('\n'))));
-  /** Those of `commitsOf` that left a state the branch was in, by their hashes. */
-  const statesOf = (file) => commitsOf(file).filter((commit) => ours(commit) || !ofBase().has(commit.sha)).map(({ sha }) => sha);
+  /** The commits that left a state to hold the item to, by their hashes: those of `commitsOf` that the base does not hold, each with the one it was made on, and those that name the item. */
+  const statesOf = (file) => [...new Set(commitsOf(file).flatMap((commit) => {
+    // No merge is among them, so each was made on one commit, or on none.
+    if (!ofBase().has(commit.sha)) return [commit.sha, commit.on].filter(Boolean);
+    return ours(commit) ? [commit.sha] : [];
+  }))];
   /** The last commit that put `title` in `file`, `came`, and those that took it out since, `outs`. */
   const handsOf = (file, title) => {
     const outs = [];
