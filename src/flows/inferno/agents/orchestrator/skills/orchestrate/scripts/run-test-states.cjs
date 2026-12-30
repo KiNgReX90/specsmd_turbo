@@ -99,8 +99,26 @@ function madeOf(read, parts) {
   return made;
 }
 
-/** The files among `some` that `spec` may name in the file `by`: each by the last name in it, whatever its folder, and the index of a folder of that name. */
+/** A path without the ending of a file that code or data stands in. */
+const endless = (file) => file.replace(/\.(?:[cm]?[jt]sx?|svelte|vue|astro|json)$/, '');
+/** The files among `some` that stand at the path which `spec` names in the file `by`, or at the end of one where it begins with a name for a folder, `$lib/cart`: that very file, or else one with another ending, or the index of that folder. */
+function filesAt(some, spec, by) {
+  const near = /^\.{1,2}(?:\/|$)/.test(spec);
+  if (!near && !/^[@~#$]\w*\//.test(spec)) return [];
+  const is = (file, named) => (near ? file === named : `/${file}`.endsWith(`/${named}`));
+  for (const named of near ? [path.posix.join(path.posix.dirname(by), spec)] : [spec.slice(1), spec.replace(/^[^/]*\//, '')].map((one) => one.replace(/^\//, ''))) {
+    for (const same of [(file) => is(file, named), (file) => is(endless(file), endless(named)), (file) => path.posix.basename(endless(file)) === 'index' && is(path.posix.dirname(file), named)]) {
+      const there = some.filter(same);
+      if (there.length > 0) return there;
+    }
+  }
+  return [];
+}
+
+/** The files among `some` that `spec` may name in the file `by`: those at its path, or where none is there each by the last name in it, whatever its folder, and the index of a folder of that name. */
 function filesOf(some, spec, by) {
+  const there = filesAt(some, spec, by);
+  if (there.length > 0) return there;
   const bare = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
   const last = path.posix.basename(path.posix.join(path.posix.dirname(by), spec)).replace(/^[@~#]/, '');
   const names = [last, bare(last)];
@@ -118,7 +136,18 @@ function statesOver({ at, git, files, every }) {
   const load = {};
   // With those the item took out.
   const tracked = () => held(once, 'tracked', () => [...new Set([...git(['ls-files', '-z']).split('\0'), ...files])].filter((file) => holdsTests(file) || file.endsWith('.json')));
-  const filesBy = (spec, by) => held(named, `${by}\n${spec}`, () => filesOf(tracked(), spec, by));
+  /** The packages that a `package.json` of the tree asks for from elsewhere. */
+  const packages = () => held(once, 'packages', () => new Set(tracked().filter((file) => path.posix.basename(file) === 'package.json').flatMap((file) => {
+    try {
+      const { dependencies, devDependencies, peerDependencies, optionalDependencies } = JSON.parse(textAt('', file));
+      return Object.entries({ ...dependencies, ...devDependencies, ...peerDependencies, ...optionalDependencies }).filter(([, from]) => !/^(?:workspace|file|link):/.test(from)).map(([name]) => name);
+    } catch (error) {
+      return [];
+    }
+  })));
+  /** Whether `spec` is a path into a package, `svelte/server`, or one of node's own: that names no file of the tree. */
+  const isPackage = (spec) => spec.startsWith('node:') || packages().has(spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/'));
+  const filesBy = (spec, by) => held(named, `${by}\n${spec}`, () => (isPackage(spec) ? [] : filesOf(tracked(), spec, by)));
   /** The files of the tree that say the name of `file` as one they take something of, but the test that is named for it, `cart.test.ts` of `cart.ts`. */
   const takersOf = (file) => held(takers, file, () => {
     const last = bareName(file) === 'index' ? path.posix.basename(path.posix.dirname(file)) : bareName(file);
