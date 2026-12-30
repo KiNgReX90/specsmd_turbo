@@ -50,7 +50,7 @@ const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
-const { asksAnswer, itemCopy, leftLines, recordedCopies } = require('./run-review-copy.cjs');
+const { asksAnswer, itemCopy, recordedCopies, sweptLines } = require('./run-review-copy.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
@@ -129,7 +129,7 @@ function owed(tree, context, reason, from, paths) {
     payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,
-      ...leftLines(context.left), ...beside.start,
+      ...sweptLines(tree, context.left), ...beside.start,
       ...contract.lines,
       ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
       ...mixedLine(tree, item.id, from, itemFiles(context)),

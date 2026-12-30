@@ -50,6 +50,7 @@ const { closeLeft } = require('./run-check-session.cjs');
 const { waitTurn } = require('./run-record-turn.cjs');
 const { proofTree } = require('./run-state-dir.cjs');
 const { ensure } = require('./run-proof-tree.cjs');
+const { handOn } = require('./run-owner.cjs');
 
 const { RunError } = lib;
 
@@ -103,6 +104,7 @@ function start(options) {
     return value ? [flag, value] : [];
   });
   // `config` is for the record before this one, which asks whether this one has a run for its session (run-record-turn.cjs).
+  handOn();
   const job = jobs.detach(tree, ['review', ...carried, '--job'], paths,
     { item: id, quality: Boolean(options.quality_reviewer), config: options.config, ...(at === tree ? {} : { at }) });
   return {
