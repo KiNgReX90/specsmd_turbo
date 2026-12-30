@@ -36,8 +36,9 @@ const FAILED = [
   /^\s*\d+\) \[/,
 ];
 
-/** The lines `log` holds from byte `from` on, colour codes cut and a carriage return read as a line's end; past twice `edge` bytes those of its start and its end, without the line either cut goes through. */
+/** The lines `log` holds from byte `from` on, colour codes cut and a carriage return read as a line's end; past twice `edge` bytes those of its start and its end, without the line either cut goes through. None of a pipe, since opening one waits for its writer. */
 function linesOf(log, from, edge = EDGE_BYTES) {
+  if (!fs.statSync(log).isFile()) return [];
   const handle = fs.openSync(log, 'r');
   const read = (start, end) => {
     const bytes = Buffer.alloc(Math.max(0, end - start));

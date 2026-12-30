@@ -206,6 +206,31 @@ test("a command the host's wrapper refuses twice ends ship with exit 3 and no me
   assert.doesNotMatch(gate.out, /rerun of the red/);
 });
 
+test("a red beside a refused command is the red's to answer: ship asks for its cause and says nothing of a run without a verdict", () => {
+  const { fixture, tree } = gated({ verification: "  refused: '^the wrapper refused$'\n", scoped: "kb/**" });
+  baseCommits(fixture, "kb/note.md");
+  writeFile(fixture.mode, "scan refused and scoped red");
+  const result = owesGate(fixture, tree, main(fixture));
+  assert.match(result.out, new RegExp(`^NO VERDICT ${SCAN} -> `, "m"));
+  assert.match(result.out, new RegExp(`^FAIL \\d+s ${SCOPED} -> `, "m"));
+  assert.match(result.out, /gate the same code again with its cause: /);
+  assert.doesNotMatch(result.out, /got no verdict/);
+});
+
+test("a ship with more refused commands than its answer has lines still names the call, the wrapper's line above it, and the gate to run", () => {
+  const { fixture, tree } = gated({ verification: "  refused: '^the wrapper refused$'\n  merge_slot: true\n", scans: 14 });
+  baseCommits(fixture, "kb/note.md");
+  // The line on a ticket the merge slot gave up stands above them all.
+  slot.take(fixture.root, { holder: "gone-intent" }, Date.now() - 2 * slot.IDLE_MS);
+  writeFile(fixture.mode, "scan refused");
+  const lines = owesGate(fixture, tree, main(fixture)).out.trimEnd().split("\n");
+  assert.ok(lines.length <= 30, `${lines.length} lines`);
+  assert.ok(lines.some((line) => line.startsWith("evicted gone-intent: ")));
+  assert.equal(lines.at(-1), "run gate first");
+  const last = lines.findIndex((line) => /^14 of 14 finalize check\(s\) got no verdict: .*; run the step again: run\.cjs gate --detach /.test(line));
+  assert.ok(last !== -1 && lines.slice(0, last).includes("the wrapper refused"), lines.join("\n"));
+});
+
 for (const how of ["moves the base", "sees a push"]) {
   test(`a base that moved while the commands ran is folded and answered by the next ship, never merged unread: the scan ${how}`, () => {
     const { fixture, tree, branch } = gated();

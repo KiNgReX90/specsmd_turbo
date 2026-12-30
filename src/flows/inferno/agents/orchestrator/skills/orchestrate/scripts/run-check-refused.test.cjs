@@ -6,7 +6,7 @@ const path = require('node:path');
 const lib = require('./run-lib.cjs');
 const slot = require('./run-slot.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
-const { noVerdictOut } = require('./run-check-refused.cjs');
+const { capAbove, noVerdictOut } = require('./run-check-refused.cjs');
 const { describe } = require('./run-gate.cjs');
 const {
   LOCAL, REFUSED, REMOTE_CHECKS, calls, commit, configOf, counted, hostTree, openRecords, proofs, run, write,
@@ -263,10 +263,14 @@ test('a refused check whose result holds no line of the wrapper, as in the answe
   assert.match(mixed[3], /^2 of 2 .* Its own line above says why, /);
   const many = noVerdictOut(Array.from({ length: 40 }, (_, at) => `NO VERDICT ${at}`), 'finalize', [undefined, 'no slot'], 40, again);
   assert.deepEqual([many.length, many.at(-2)], [30, 'no slot'], 'also where the cut took it');
+  assert.deepEqual(capAbove(['one', 'two'], [undefined, 'no slot'], 1), ['no slot'], 'and alone where there is room for no more');
 });
 
-for (const checks of [MANY.slice(0, 2), MANY]) {
-  test(`gate --wait ends on the call that runs the gate again, under the lines of its lanes, with ${checks.length} checks refused`, (t) => {
+// Behind 28 checks that passed the gate's own answer still holds the wrapper's line, and the wait cuts that answer once more for its lanes.
+const BEHIND = Array.from({ length: 28 }, (_, at) => `echo local ${at}`);
+for (const [passed, refused] of [[[], MANY.slice(0, 2)], [[], MANY], [BEHIND, MANY.slice(0, 1)]]) {
+  const checks = [...passed, ...refused];
+  test(`gate --wait ends on the call that runs the gate again, under the lines of its lanes and with the wrapper's above it, with ${refused.length} of ${checks.length} checks refused`, (t) => {
     const lanes = ['smoke', 'windows'].map((name) => `  ${name}:\n    command: echo ${name}\n    scope: ["src/**"]\n`).join('');
     const f = hostTree(t, configOf({ finalize: checks, refused: REFUSED }) + lanes);
     write(f.tree, 'src/input.txt', 'two\n');
@@ -277,7 +281,8 @@ for (const checks of [MANY.slice(0, 2), MANY]) {
     for (let i = 0; i < 20 && waited.code === 4; i += 1) waited = run(f, ['gate', '--wait', '--minutes', '1']);
     assert.equal(waited.code, NO_VERDICT, waited.out + waited.err);
     assert.match(waited.out, /smoke[\s\S]*windows/, 'both lanes have their line');
-    assert.match(lastOf(waited), new RegExp(`^${checks.length} of ${checks.length} finalize check\\(s\\) got no verdict: .*; run the step again: run\\.cjs gate --detach --tree \\S+$`));
+    assert.match(lastOf(waited), new RegExp(`^${refused.length} of ${checks.length} finalize check\\(s\\) got no verdict: .*; run the step again: run\\.cjs gate --detach --tree \\S+$`));
+    assert.match(waited.out, /^the wrapper refused$/m, 'the line the last one points at');
     assert.equal(waited.out.match(/got no verdict/g).length, 1, 'and says it once');
   });
 }

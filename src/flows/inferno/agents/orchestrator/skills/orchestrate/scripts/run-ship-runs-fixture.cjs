@@ -13,7 +13,7 @@ const SCAN = "node scan.cjs";
 const SCOPED = "node scoped.cjs";
 const OUTSIDE = 'review:\n  outside: ["kb/**"]\n';
 
-/** A finalize command that logs its name and folder beside the tree, then does what the mode file outside the tree says. */
+/** A finalize command that logs its name and folder beside the tree, then does what the mode file outside the tree says; " and " parts what it says of each. */
 const command = (fixture, name) => `const fs = require("node:fs");
 const { execFileSync, spawnSync } = require("node:child_process");
 const { writeFile } = require(${JSON.stringify(require.resolve("./test-write.cjs"))});
@@ -24,7 +24,7 @@ const commit = (cwd, file) => {
   execFileSync("git", ["add", file], { cwd });
   execFileSync("git", ["commit", "-qm", "late " + file], { cwd });
 };
-const fails = { "${name} red": "a secret in kb", "${name} refused": "the wrapper refused" }[mode];
+const fails = { "${name} red": "a secret in kb", "${name} refused": "the wrapper refused" }[mode.split(" and ").find((one) => one.startsWith("${name} "))];
 if (fails) { writeFile("report.txt", "left behind\\n"); console.log(fails); process.exit(1); }
 if (mode === "${name} refuses by hand" && fs.readFileSync(".specs-inferno/state.yaml", "utf8").includes("# by hand")) process.exit(1);
 if (mode === "${name} moves the base") commit(${JSON.stringify(fixture.root)}, "kb/late.md");
@@ -47,13 +47,15 @@ if (mode.startsWith("${name} mutates")) {
 /**
  * A repo whose main carries an unscoped finalize command and one that reads only src/, with
  * `ship_runs` naming kb/ and the intent review held through a fold of kb/. `verification` adds
- * lines to that section, `review` replaces the review section, `key` the ship_runs line, and `scan` gives the unscoped one a scope.
+ * lines to that section, `review` replaces the review section, `key` the ship_runs line, `scan` gives the unscoped one a scope, and `scans` is how many such commands there are.
  */
-function hosted({ verification = "", review = OUTSIDE, key = '  ship_runs: ["kb/**"]\n', scoped = "src/**", scan = null } = {}) {
-  const config = review + CONFIG.replace("    - echo always\n    - echo scoped\n", `    - ${SCAN}\n    - ${SCOPED}\n`)
+function hosted({ verification = "", review = OUTSIDE, key = '  ship_runs: ["kb/**"]\n', scoped = "src/**", scan = null, scans = 1 } = {}) {
+  const more = Array.from({ length: scans - 1 }, (_, at) => `    - ${SCAN} ${at + 1}\n`).join("");
+  const config = review + CONFIG.replace("    - echo always\n    - echo scoped\n", `    - ${SCAN}\n${more}    - ${SCOPED}\n`)
     .replace('"echo scoped": ["docs/**"]', `"${SCOPED}": ["${scoped}"]${scan ? `\n    "${SCAN}": ["${scan}"]` : ""}`)
     .replace("verification:\n", () => `verification:\n${key}${verification}`);
   const fixture = repo({ config });
+  fixture.scans = scans;
   fixture.mode = path.join(fixture.dir, "mode");
   fixture.runs = path.join(fixture.dir, "runs");
   write(fixture.root, "scan.cjs", command(fixture, "scan"));
@@ -104,7 +106,8 @@ function gated(options) {
   fixture.tree = made.tree;
   const gate = run(fixture, ["gate", "--tree", made.tree]);
   assert.equal(gate.code, 0, gate.out + gate.err);
-  assert.deepEqual(ranSince(fixture), [`scan ${fs.realpathSync(made.tree)}`, `scoped ${fs.realpathSync(made.tree)}`]);
+  const at = fs.realpathSync(made.tree);
+  assert.deepEqual(ranSince(fixture), [...Array(fixture.scans).fill(`scan ${at}`), `scoped ${at}`]);
   return { fixture, ...made };
 }
 

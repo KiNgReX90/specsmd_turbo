@@ -40,7 +40,7 @@ const { mergeSlot, shipRuns } = require('./run-config-gates.cjs');
 const { configuredLanes } = require('./run-lane-config.cjs');
 const { unwalked } = require('./run-lanes.cjs');
 const { checkRounds } = require('./run-check-session.cjs');
-const { noVerdictLine } = require('./run-check-refused.cjs');
+const { MAX_LINES, noVerdictOut } = require('./run-check-refused.cjs');
 const { gateStartCall } = require('./run-call.cjs');
 const { readBy, readCommit, takes } = require('./run-tree-read.cjs');
 const slot = require('./run-slot.cjs');
@@ -114,8 +114,11 @@ function baseMoved(tree, base) {
     .some((ref) => lib.git(tree, ['merge-base', '--is-ancestor', ref, 'HEAD'], { tolerate: true }) === null);
 }
 
-/** Run `commands` in the tree up to the first red; returns their results, the lines to print and whether each has a green verdict. */
-function runMoved(tree, config, selected, commands) {
+/**
+ * Run `commands` in the tree up to the first red; returns their results, the lines to print and whether each has a
+ * green verdict. `room` is how many lines ship has left for an answer on refused ones.
+ */
+function runMoved(tree, config, selected, commands, room) {
   const hash = lib.codeTreeHash(tree);
   const dir = path.join(stateDir(tree), `ship-${lib.stamp()}`);
   const checked = checkRounds(tree, config, dir, (check) => {
@@ -130,16 +133,19 @@ function runMoved(tree, config, selected, commands) {
   const failed = results.find((entry) => entry.result === 'fail');
   const lines = [...describe(results), ...checked.notes];
   if (failed) lines.push(...settle(tree, config, selected, {}, { hash, dir, failed, green: false }).notes);
-  else if (checked.refused.length > 0) lines.push(noVerdictLine('finalize', checked.refused.length, results.length, gateStartCall(tree)));
-  return { results, lines, passed: !failed && checked.refused.length === 0 };
+  const refused = failed ? [] : checked.refused.map((entry) => entry.line);
+  return {
+    results, passed: !failed && checked.refused.length === 0,
+    lines: refused.length > 0 ? noVerdictOut(lines, 'finalize', refused, results.length, gateStartCall(tree), room) : lines,
+  };
 }
 
 /**
  * What ship reads as its green after the fold: `proof`, green as it stands or read again once the
  * commands ran, `lines`, what ran or why nothing did, and `results`. `asked` is what ship asked
- * green, `before` what `beforeFold` returned.
+ * green, `before` what `beforeFold` returned, and `above` how many lines ship prints over these.
  */
-function answerFold(base, asked, before) {
+function answerFold(base, asked, before, above = 0) {
   const { tree, config: selected } = asked;
   const proof = green(asked);
   const asBefore = { proof, lines: [], results: [] };
@@ -163,7 +169,8 @@ function answerFold(base, asked, before) {
   let ran;
   try {
     busy.begin(tree, 'ship');
-    ran = runMoved(tree, config, selected, missing);
+    // Below them ship prints what `green` said, whose last line is the gate to run, and above them one line on why they ran.
+    ran = runMoved(tree, config, selected, missing, MAX_LINES - above - turn.out.length - 1 - proof.out.length);
   } finally {
     busy.end(tree, 'ship');
   }
