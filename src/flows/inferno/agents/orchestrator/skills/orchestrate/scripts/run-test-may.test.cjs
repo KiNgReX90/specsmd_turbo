@@ -37,7 +37,7 @@ for (const [what, lost, there] of [
 });
 for (const [what, lost, there] of [
   ['a pattern of other letters', 'Hotel', '/^[0-9]+$/'], ['a pattern of another word', 'Hotel', '/^k.lo$/i'], ['a part in the middle of its word', 'Browse', "'row'"], ['a part at the end of its word', 'Reopened', "'opened'"],
-  ['a word that the lost one begins', 'tab', "'table'"], ['a word that the lost one stands in', 'Open', "'Reopened'"],
+  ['a word that the lost one begins', 'tab', "'table'"], ['a word that the lost one stands in', 'Open', "'Reopened'"], ['a short word that both say', 'Go to India', "'Up to Kilo'"],
 ]) test(`nothing is told of what does not say the lost text: ${what}`, () => {
   assert.deepEqual(checksOf(lost, there), []);
 });
