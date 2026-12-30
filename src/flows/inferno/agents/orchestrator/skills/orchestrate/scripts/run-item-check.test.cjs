@@ -77,7 +77,7 @@ test('a check the wrapper refused twice exits 5 with the no-verdict line, and le
   assert.equal(none.code, 5, none.out);
   assert.match(none.out, new RegExp(`^NO VERDICT ${literal(placed(f.root, CHECK))} -> \\S+$`, 'm'));
   assert.match(none.out, /^wrapper: no machine free$/m);
-  assert.match(none.out, new RegExp(`^1 of 1 item check\\(s\\) got no verdict: the host's wrapper ran nothing, twice, .*; run the step again: ${literal(verifyItemCall(f.root, ['a']))}$`, 'm'));
+  assert.match(none.out, new RegExp(`^1 of 1 item check\\(s\\) got no verdict: the host's wrapper ran nothing, twice, which is no fault of the code\\. Its own line above says why, .*; run the step again: ${literal(verifyItemCall(f.root, ['a']))}$`, 'm'));
   assert.doesNotMatch(none.out, /^(FAIL|PASS) /m);
   assert.match(none.out, /^ownership clean since /m, 'the ownership still reads');
   assert.ok(!fs.existsSync(proofFile(f)), 'no proof before, none after');

@@ -221,7 +221,7 @@ function closed(t) {
   assert.equal(fx.run(['claim', 'alpha']).code, 0);
   const made = JSON.parse(fx.run(['worktree', 'alpha', '--json']).out);
   const state = path.join(made.path, '.specs-inferno/state.yaml');
-  execFileSync(process.execPath, [WRITER, 'close-intent', '--intent', 'alpha', '--file', state], { cwd: made.path });
+  execFileSync(process.execPath, [WRITER, 'close-intent', '--intent', 'alpha', '--file', state], { cwd: made.path, env: { ...process.env, SPECSMD_INFERNO_JOURNAL: 'off' } });
   write(made.path, 'src/a.ts', 'export const a = 7;\n');
   git(made.path, ['commit', '-qam', 'the work and the close']);
   const gated = fx.run(['gate', '--tree', made.path]);

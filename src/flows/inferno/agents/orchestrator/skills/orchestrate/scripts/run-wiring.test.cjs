@@ -230,7 +230,8 @@ function pair({ alpha = "pending", beta = "pending", provider = alpha, provides 
 }
 
 const archive = (tree, args) => {
-  const result = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", ...args], { cwd: tree.root, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", ...args],
+    { cwd: tree.root, encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   assert.equal(result.status, 0, result.stdout + result.stderr);
 };
 const listOf = (tree, key) => new RegExp(`- id: beta\\n[\\s\\S]*?    ${key}: (.*)`).exec(fs.readFileSync(path.join(tree.root, ".specs-inferno/state.yaml"), "utf8"));

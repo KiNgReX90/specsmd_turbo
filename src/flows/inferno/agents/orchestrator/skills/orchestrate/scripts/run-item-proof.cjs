@@ -84,7 +84,7 @@ const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readIte
 const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
-const { noVerdictLine } = require('./run-check-refused.cjs');
+const { noVerdictOut } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const { withoutCargo } = require('./run-mutate-verdict.cjs');
 const { verifyItemCall } = require('./run-call.cjs');
@@ -362,12 +362,12 @@ function verified(tree, itemId, options) {
       'for it again and accept-dispatch its full list, or each sibling\'s review names them outside');
   }
   // No verdict: the last proof stays as it was, and the step runs again (run-check-refused.cjs).
-  const noVerdict = (refused, total) => ({
+  const noVerdict = (refused, said, total) => ({
     exit: NO_VERDICT, payload: payloadOf({ proof: null, tests_changed: null, no_verdict: refused }),
-    out: [...out, noVerdictLine('item', refused.length, total, again)],
+    out: noVerdictOut(out, 'item', said, total, again),
   });
-  const unrun = ran.runs.filter((one) => one.line).map((one) => one.command);
-  if (unrun.length > 0) return noVerdict(unrun, ran.runs.length);
+  const unrun = ran.runs.filter((one) => one.line);
+  if (unrun.length > 0) return noVerdict(unrun.map((one) => one.command), unrun.map((one) => one.line), ran.runs.length);
 
   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
@@ -393,7 +393,7 @@ function verified(tree, itemId, options) {
     cheap: Boolean(options.no_prove), voided: attribution && voided, base, head, verify, beside, last: readItemProof(tree, items[0].intent, items[0].id),
   });
   if (realApp) out.push(...realApp.out);
-  if (realApp && realApp.refused) return noVerdict([realApp.refused], 1);
+  if (realApp && realApp.refused) return noVerdict([realApp.refused], realApp.out.slice(-1), 1);
   if (realApp && realApp.record && realApp.record.exit !== 0) failed = true;
   const rewrites = [...planned.map((one) => one.check), realApp && realApp.record && realApp.record.command]
     .flatMap((command) => rewritesOf(config, command));

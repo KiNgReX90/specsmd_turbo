@@ -198,8 +198,7 @@ test("a command the host's wrapper refuses twice ends ship with exit 3 and no me
   writeFile(fixture.mode, "scan refused");
   const result = owesGate(fixture, tree, main(fixture));
   assert.equal(ranSince(fixture).length, 2, "once more, as in the gate");
-  assert.match(result.out, new RegExp(`^NO VERDICT ${SCAN} -> `, "m"));
-  assert.match(result.out, /1 of 1 finalize check\(s\) got no verdict/);
+  assert.match(result.out, new RegExp(`^NO VERDICT ${SCAN} -> \\S+\nthe wrapper refused\n1 of 1 finalize check\\(s\\) got no verdict: .* no fault of the code\\. Its own line above says why, `, "m"));
   // No verdict is no red: the next gate is no rerun.
   writeFile(fixture.mode, "");
   const gate = run(fixture, ["gate", "--tree", tree]);

@@ -184,7 +184,7 @@ test("review-item is reachable through the CLI", () => {
   const result = spawnSync(process.execPath, [
     WRITER, "review-item", "--intent", "alpha", "--item", "a-one", "--verdict", "clean",
     "--files-hash", HASH, "--tier", "cheap", "--commit", "abc1234", "--file", file,
-  ], { encoding: "utf8" });
+  ], { encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /reviewed a-one clean/);
   assert.match(fs.readFileSync(file, "utf8"), /review: clean/);

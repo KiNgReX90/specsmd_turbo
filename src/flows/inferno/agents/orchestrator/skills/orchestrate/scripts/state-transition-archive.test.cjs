@@ -354,7 +354,8 @@ test("a second archive call that only finishes the move names those lines too, t
     fs.mkdirSync(path.join(dir, "intents", path.dirname(rel)), { recursive: true });
     writeFile(path.join(dir, "intents", rel), body, "utf8");
   }
-  const said = execFileSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", "--intent", "foundation", "--file", file], { encoding: "utf8" });
+  const said = execFileSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", "--intent", "foundation", "--file", file],
+    { encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   assert.match(said, /^ {2}still named by \S+still-open\/brief\.md:1$/m);
 });
 
@@ -374,7 +375,8 @@ function shippingRepo(stand, ledger = ARCHIVABLE) {
   git("add", "-A");
   git("commit", "-qm", "base");
   for (const branch of stand) git("branch", branch);
-  const sweep = (args, tree = root) => spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", ...args], { cwd: tree, encoding: "utf8" });
+  const sweep = (args, tree = root) => spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "archive-intent", ...args],
+    { cwd: tree, encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   const treeOf = (branch) => {
     const tree = path.join(tempDir("inferno-shipping-tree-"), "tree");
     git("worktree", "add", "-q", tree, branch);

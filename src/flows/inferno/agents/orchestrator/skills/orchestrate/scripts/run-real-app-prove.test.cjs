@@ -207,7 +207,7 @@ test('a real-app prove the wrapper refused twice is no verdict: exit 5, two runs
   const refused = verify();
   assert.equal(refused.code, 5, refused.out);
   assert.ok(new RegExp(`^NO VERDICT real_app\\.prove node \\S+prove\\.cjs 0 -> \\S+real-app-a-\\d{8}T\\d{6}Z\\.log\\n${escaped(REFUSAL)}$`, 'm').test(refused.out), refused.out);
-  assert.match(refused.out, new RegExp(`^1 of 1 item check\\(s\\) got no verdict: the host's wrapper ran nothing, twice, .*; run the step again: ${verifyCall(f)}$`, 'm'));
+  assert.match(refused.out, new RegExp(`^1 of 1 item check\\(s\\) got no verdict: the host's wrapper ran nothing, twice, which is no fault of the code\\. Its own line above says why, .*; run the step again: ${verifyCall(f)}$`, 'm'));
   assert.doesNotMatch(refused.out, /^FAIL |^proof /m);
   assert.equal(runs(), 3, 'the refused prove ran once more, and the green before it once');
   assert.equal(fs.readFileSync(file, 'utf8'), last, 'the proof before it is as it was');

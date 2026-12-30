@@ -68,7 +68,7 @@ function closedAndArchived(tree) {
   const state = path.join(tree, ".specs-inferno/state.yaml");
   const proof = git(tree, ["rev-parse", "--short", "HEAD"]).trim();
   markReviewed(state, ["a-two"]);
-  const writer = (args) => execFileSync(process.execPath, [WRITER, ...args, "--intent", "alpha", "--file", state], { cwd: tree });
+  const writer = (args) => execFileSync(process.execPath, [WRITER, ...args, "--intent", "alpha", "--file", state], { cwd: tree, env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   for (const id of ["a-one", "a-two"]) writer(["complete-item", "--item", id, "--proof", proof]);
   writer(["close-intent"]);
   writer(["archive-intent"]);

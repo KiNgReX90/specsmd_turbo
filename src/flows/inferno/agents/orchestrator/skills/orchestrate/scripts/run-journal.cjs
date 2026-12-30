@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * The runner's journal: what each `run.cjs` call did, and when each detached job started and ended.
+ * The runner's journal: what each `run.cjs` call did, each call of the ledger's writer that was made at
+ * state-transition.cjs itself, and when each detached job started and ended.
  *
  * Why this exists: a step prints its answer and exits, and its logs, its job files and its results
  * sit in the branch's folder, which a host's ship cleanup removes. After a ship nothing said when a
@@ -15,17 +16,21 @@
  *   {event: 'started', t, job, pid, tree, branch, head}
  *   {event: 'ended', t, job, pid, tree, branch, head, exit, ms, result}
  *
- * `t` is when the call started, or when the event happened; `head` is the commit the call started
- * on; `code` and `err` are its refusal; `next` is the call it printed to run next; `checks` holds
- * each shell command it ran, with its start, end, seconds, exit and log, and up to three lines of
- * the log `verification.waited` matches, since the log goes at ship; `job` names the detached job
- * the call ran as. A job killed outright leaves its `started` line alone.
+ * A call of the writer has `script` beside its step, `state-transition.cjs`, and one of `run.cjs` has
+ * none, so neither reads as the other's. `t` is when the call started, or when the event happened;
+ * `head` is the commit the call started on; `code` and `err` are its refusal; `next` is the call it
+ * printed to run next; `checks` holds each shell command it ran, with its start, end, seconds, exit and
+ * log, and what stays of that log, which goes at ship (run-journal-log.cjs): under `waited` the first and
+ * the last two lines `verification.waited` matches, and under `said`, of a check that did not end 0, up
+ * to three lines that say what failed. A red of `mutate`, `probes` or `review` is the answer they ask for
+ * and keeps no `said`. `job` names the detached job the call ran as. A job killed outright leaves its
+ * `started` line alone.
  *
  * It never costs a step: every read and write here is dropped in silence when it fails, a call
  * outside a repository has no cache folder and writes nothing, and SPECSMD_INFERNO_JOURNAL=off turns
- * it off. A line holds words a person typed, so a day file is the user's alone (0600) and no step
- * prints it. A day file that reached 8 MB takes one `capped` line and no more, and the first write
- * of a day drops the files older than 14 days. Nothing reads a proof from it.
+ * it off. A line holds words a person typed and lines a check printed, so a day file is the user's
+ * alone (0600) and no step prints it. A day file that reached 8 MB takes one `capped` line and no
+ * more, and the first write of a day drops the files older than 14 days. Nothing reads a proof from it.
  */
 
 const fs = require('fs');
@@ -33,6 +38,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { RUNNER } = require('./run-call.cjs');
+const { kept } = require('./run-journal-log.cjs');
 
 const { RunError } = lib;
 
@@ -41,8 +47,9 @@ const KEPT_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ARG_CHARS = 200;
 const TEXT_CHARS = 300;
-const WAITED_LINES = 3;
 const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/;
+/** The steps a red is the wanted answer of, a caught mutant or a probe: what it said would only fill the day file. */
+const RED_WANTED = ['mutate', 'probes', 'review'];
 
 /** The detached job a process runs as, handed over by the call that started it. */
 const JOB_ENV = 'SPECSMD_INFERNO_JOB';
@@ -109,17 +116,18 @@ function placeAt(dir) {
 /**
  * Open this process's journal, once, before the step runs, since a ship removes the tree it names.
  * A job writes its `started` line here. A `--tree` that is no tree is journalled where the call was made.
+ * A program other than run.cjs names itself as `script`, and `folderIn` gives the folder `argv` works in.
  */
-function begin(argv) {
+function begin(argv, { script = null, folderIn = treeIn } = {}) {
   const handed = process.env[JOB_ENV];
   // Dropped at once, so nothing this process starts reads itself as the job.
   delete process.env[JOB_ENV];
   if (process.env.SPECSMD_INFERNO_JOURNAL === 'off') return;
-  const place = quiet(() => placeAt(treeIn(argv))) || quiet(() => placeAt(process.cwd()));
+  const place = quiet(() => placeAt(folderIn(argv))) || quiet(() => placeAt(process.cwd()));
   if (!place) return;
   const { dir, ...at } = place;
   const job = handed ? quiet(() => JSON.parse(handed)) : null;
-  open = { dir, at, argv, job, began: Date.now(), clock: performance.now(), checks: [], options: {}, answer: {} };
+  open = { dir, at, script, argv, job, began: Date.now(), clock: performance.now(), checks: [], options: {}, answer: {} };
   if (job) quiet(() => append(dir, { event: 'started', t: iso(open.began), job: job.name, pid: process.pid, ...at }));
 }
 
@@ -158,13 +166,13 @@ function answered(result) {
 /** Write this call's line, and a job's `ended` line, with the exit the process ends on; `error` is its refusal or crash. */
 function end(exit, error = null) {
   if (!open) return;
-  const { dir, at, argv, job, began, clock, checks, answer } = open;
+  const { dir, at, script, argv, job, began, clock, checks, answer } = open;
   const said = error
     ? { code: error.code || null, err: cut(error.message), next: quiet(() => nextIn([error.message])) }
     : { code: answer.code || null, err: answer.err || null, next: answer.next || null };
   const ended = { exit: !error && answer.exit !== undefined ? answer.exit : exit, ms: Math.round(performance.now() - clock) };
   quiet(() => append(dir, {
-    event: 'call', t: iso(began), step: argv.length > 0 ? cut(argv[0], ARG_CHARS) : null, argv: argvOf(argv.slice(1)),
+    event: 'call', t: iso(began), step: argv.length > 0 ? cut(argv[0], ARG_CHARS) : null, argv: argvOf(argv.slice(1)), ...(script ? { script } : {}),
     ...at, ...ended, ...said, checks, job: job ? job.name : null,
   }));
   if (job) quiet(() => append(dir, { event: 'ended', t: iso(Date.now()), job: job.name, pid: process.pid, ...at, ...ended, result: job.result }));
@@ -184,11 +192,11 @@ function holdWaited() {
   if (open) quiet(waitedLine);
 }
 
-/** The wait lines of the host's wrapper in `log` from byte `from` on, at most three, or [] without the key. */
-function waitedIn(log, from) {
-  if (!waitedLine()) return [];
-  const text = fs.readFileSync(log).subarray(from).toString('utf8').replace(/\x1b\[[0-9;]*m/g, '');
-  return text.split(/[\r\n]+/).filter((line) => open.waited.test(line)).slice(0, WAITED_LINES).map((line) => cut(line));
+/** What stays of the log of a check that ended with `code`: its wait lines and, of a red one, what it said, each line cut. */
+function lastWords(log, from, code) {
+  // A config that no longer reads costs the wait lines, and never what a red check said.
+  const found = kept(log, from, { wait: quiet(waitedLine), red: code !== 0 && !RED_WANTED.includes(open.argv[0]) });
+  return Object.fromEntries(Object.entries(found).map(([key, lines]) => [key, lines.map((line) => cut(line))]));
 }
 
 /**
@@ -205,8 +213,7 @@ function watch(command, log) {
       if (!open) return run;
       const { code, seconds } = run;
       const check = { command: cut(command), start: iso(at), end: iso(at + performance.now() - started), seconds, exit: code, log };
-      const waited = quiet(() => waitedIn(log, from)) || [];
-      open.checks.push(waited.length > 0 ? { ...check, waited } : check);
+      open.checks.push({ ...check, ...quiet(() => lastWords(log, from, code)) });
       return run;
     },
   };
@@ -217,7 +224,7 @@ function watch(command, log) {
  * it writes no line of its own, and the step takes them over with `adopt`, for the line of its call.
  */
 function part(tree, options) {
-  open = { at: { tree }, options, checks: [] };
+  open = { at: { tree }, argv: [], options, checks: [] };
   return open.checks;
 }
 
