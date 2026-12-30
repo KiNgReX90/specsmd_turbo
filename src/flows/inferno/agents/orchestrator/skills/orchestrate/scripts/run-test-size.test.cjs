@@ -21,7 +21,7 @@ test('the made tree is of the size of a real suite', () => {
   const some = (start, end) => files.filter((file) => file.startsWith(start) && file.endsWith(end)).length;
   assert.deepStrictEqual([some('tests/shop/', '.test.js'), some('src/lib/area-', '.js'), some('promo/', '.json'), LOST.length], [41, 600, 6, 14]);
   assert.ok(item.files.length > 75 && item.files.length < 90, `the item changes ${item.files.length} files`);
-  const tests = made.count(/^\s*test(?:\.\w+)*\(/gm);
+  const tests = made.count(/^\s*test(?:\.\w+)*\(/gm, 'tests/shop');
   assert.ok(tests > 450 && tests < 550, `the files hold ${tests} tests`);
   // Of the steps that the test put back has, the base knows all but these.
   assert.deepStrictEqual([OWN.length, NEW.length], [28, 8]);
