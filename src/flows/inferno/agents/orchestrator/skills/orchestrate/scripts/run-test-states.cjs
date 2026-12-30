@@ -213,14 +213,24 @@ function statesOver({ at, git, files, every }) {
     if (bareName(file) === 'index' && names.length === 0) said.push(...[...(sayers().get('index') || [])].filter(leads));
     return said.filter((each) => each !== file && holdsTests(each) && bareName(each).replace(/[-_.](?:test|spec)$/, '') !== last);
   });
+  /** Those of the `takersOf` a file that name that very one, and not another of its name in some other folder. */
+  const ownTakersOf = (file) => held(takers, `own ${file}`, () => {
+    const last = bareName(file);
+    if (last === 'index' || !tracked().some((each) => each !== file && bareName(each) === last)) return takersOf(file);
+    const fresh = takersOf(file).filter((by) => !texts.has(`:${by}`));
+    if (fresh.length > 1) readAll(fresh);
+    return takersOf(file).filter((by) => [...textAt('', by).matchAll(/(?<=['"])[^'"\n]*[/@~#][^'"\n]+(?=['"])/g)].some(([spec]) => bareName(spec) === last && filesBy(spec, by).includes(file)));
+  });
   /**
    * Whether `file` is the product's and not there for the tests: its path says nothing of those, and another such file takes something
-   * of it, but one that tests alone take something of, or nobody does: there the product begins.
+   * of it, but one that tests alone take something of, or nobody does: there the product begins. `by` gives what takes a file.
    */
-  const isProduct = (file) => {
-    const alone = (each) => takersOf(each).length > 0 && takersOf(each).every((by) => HELPS.test(by));
-    return !HELPS.test(file) && (takersOf(file).length === 0 || takersOf(file).some((by) => !HELPS.test(by) && !alone(by)));
+  const productBy = (by) => (file) => {
+    const alone = (each) => by(each).length > 0 && by(each).every((one) => HELPS.test(one));
+    return !HELPS.test(file) && (by(file).length === 0 || by(file).some((one) => !HELPS.test(one) && !alone(one)));
   };
+  /** The same, by whatever takes a file of that name, and by what takes that very one, which has to be read for that. */
+  const [isProduct, isOwnProduct] = [productBy(takersOf), productBy(ownTakersOf)];
   // The commits that a file is read in at once, by an answer, which asks for most files in each.
   const [revs, asked] = [[], new Set()];
   const textAt = (state, file) => held(texts, `${state}:${file}`, () => {
@@ -357,7 +367,7 @@ function statesOver({ at, git, files, every }) {
     }
     return { names, texts: calls };
   });
-  return { load, readAll, readOver: (some) => revs.push(...some), filesBy, isProduct, meant, textAt, sayingAt, fileAt, ownAt, takesAt, wholesAt, madeAt, testsAt, indexAt, saidAt };
+  return { load, readAll, readOver: (some) => revs.push(...some), filesBy, isProduct, isOwnProduct, meant, textAt, sayingAt, fileAt, ownAt, takesAt, wholesAt, madeAt, testsAt, indexAt, saidAt };
 }
 
 module.exports = { givesOf, groupBy, hands, held, heldIn, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };

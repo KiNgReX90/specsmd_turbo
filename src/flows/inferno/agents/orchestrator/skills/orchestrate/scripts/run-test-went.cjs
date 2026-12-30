@@ -43,6 +43,7 @@ const { handsOf, saysAs, saysOne, signsOf, tellsOf, unhanded, wentOf } = require
 const { givesOf, groupBy, held, heldIn, idles, opens, statesOver, stepsOf, wordsOf } = require('./run-test-states.cjs');
 const { stillOver } = require('./run-test-still.cjs');
 const { weighOver } = require('./run-test-under.cjs');
+const { weighedOver } = require('./run-test-weighed.cjs');
 
 /** Whether a test that runs does all of a step. */
 const sureOf = ({ sure, waits }) => sure && waits.length === 0;
@@ -437,11 +438,14 @@ function wentOver({ at, from, ran, git, files, items }) {
       return load.failed;
     }
   };
-  const weighed = weighOver(states, { near, seen, allRan, cameBack, backIn: placeOf, theirs, shared, apart, sayers, likeOf, heirsOf, heldAt, turnedIn });
+  const { goneOf, helpers } = weighedOver(states, { git, from, ranges: ran.ranges, files, near, stillAt, allRan, cameBack });
   const weigh = (ask) => {
-    // Each test that ran at a commit is held against the skip, with all that it runs there.
-    held(once, 'over', () => readOver([...new Set(ran.every.flatMap(statesOf))]));
-    return weighed(ask);
+    const weighed = held(once, 'weighed', () => {
+      // Each test that ran at a commit is held against the skip, with all that it runs there.
+      readOver([...new Set(ran.every.flatMap(statesOf))]);
+      return weighOver(states, { near: helpers(), seen, allRan, cameBack, backIn: placeOf, theirs, shared, apart, sayers, likeOf, heirsOf, heldAt, turnedIn });
+    });
+    return goneOf(weighed(ask), ask.live);
   };
   return Object.assign((gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => read(() => judged(gone))), { weigh: (ask) => read(() => weigh(ask)), meant: states.meant });
 }

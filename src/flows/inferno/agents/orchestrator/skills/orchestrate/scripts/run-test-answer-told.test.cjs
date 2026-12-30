@@ -90,7 +90,7 @@ test('an answer that is asked again names the test it is for by its place, and o
   const [{ unanswered }] = answered(more, [], proofOf({ off: [], guarded: [{ file: JS, line: 2, answer }] })).off;
   assert.match(unanswered, /^its answer is asked again: web\/cart\.test\.js:4 in commit [0-9a-f]{12}: a test with no plain title, written "three" is told as gone as well now$/);
   const old = { ...answer, gone: answer.gone.map(({ line, commit, written, ...one }) => ({ ...one, read: 'other' })) };
-  assert.match(answered(untitled(), [], proofOf({ off: [], guarded: [{ file: JS, line: 2, answer: old }] })).off[0].unanswered, /written "one" reads otherwise than it did$/);
+  assert.match(answered(untitled(), [], proofOf({ off: [], guarded: [{ file: JS, line: 2, answer: old }] })).off[0].unanswered, /written "one" reads otherwise than it did, or the version before that took its answer read it another way$/);
 });
 
 // What a read that failed says.
@@ -152,7 +152,7 @@ test('the tests to compare are told by name, a step that only may be a lost one 
   const at = { commit: 'b'.repeat(40) };
   assert.deepEqual(answer.gone.map(({ read, ...one }) => one), [{ file: JS, title: null, line: 2, ...at, written: 'one', by: 'half' }, { file: JS, title: 'ships', line: 3, ...at, by: 'step', step: 'ships ( 1 )', at: { file: JS, line: 9 } }]);
   assert.deepEqual([answer.may, answer.rest], [may, 30]);
-  const places = [`  may stand under that skip at ${JS}:7: "waits ( page )", for 2 tests told as gone: ${JS}: "ships", a test with no plain title`, `  may stand under that skip at ${JS}:8: "reads ( \`a\\nb\` )", for 1 test told as gone: ${JS}: "ships"`];
+  const places = [`  may stand under that skip at ${JS}:7: "waits ( page )", for 2 tests that may have lost it: ${JS}: "ships", a test with no plain title`, `  may stand under that skip at ${JS}:8: "reads ( \`a\\nb\` )", for 1 test that may have lost it: ${JS}: "ships"`];
   const gone = [`  gone: ${JS}:2 in commit bbbbbbbbbbbb: a test with no plain title, written "one": ${HALF}`, `  gone: ${JS}:3 in commit bbbbbbbbbbbb: "ships": its step "ships ( 1 )" came back at ${JS}:9`];
   assert.deepEqual(answeredLines({ answer }), [`  answered: "${WHY}", for 2 tests told as gone`, ...gone, ...places]);
   const [head, ...rest] = readerLines({ answer }, '/proofs/a.json');
@@ -182,7 +182,7 @@ test('many tests at one place are a handful for the caller and ten for a reader,
   const titles = [...Array.from({ length: 9 }, (_, at) => `sells ${at}`), ['web/till.test.js', 'owes'], ['web/till.test.js', 'owes'], ['web/till.test.js', 'l'.repeat(90)], 'late'];
   const { answer } = weighedAs({ may: [placed(7, `waits ( '${'a'.repeat(90)}' )`, ...titles)] });
   const said = (count) => Array.from({ length: count }, (_, at) => `"sells ${at}"`).join(', ');
-  const start = `may stand under that skip at ${JS}:7: "waits ( '${'a'.repeat(68)}...", for 13 tests told as gone: ${JS}: `;
+  const start = `may stand under that skip at ${JS}:7: "waits ( '${'a'.repeat(68)}...", for 13 tests that may have lost it: ${JS}: `;
   assert.equal(answeredLines({ answer }).at(-1), `  ${start}${said(5)}, and 8 more, told under may in the proof`);
   assert.equal(readerLines({ answer }, '/proofs/a.json').at(-1), `    ${start}${said(9)}; web/till.test.js: "owes" (2 of them), and 2 more, told under may in the proof /proofs/a.json`);
 });
@@ -197,7 +197,8 @@ test('the caller gets a handful of places and how many more there are, and a rea
 test('a reader is told of no test only where there is none, and still gets the steps that may stand there', () => {
   const { answer } = weighedAs({ may: [placed(7, 'waits ( page )', 'ships')] });
   const none = { ...answer, gone: [] };
-  assert.match(readerLines({ answer: { ...none, may: undefined } }).join('\n'), /No test is told as gone: its title is no plain text$/);
+  assert.match(readerLines({ answer: { ...none, may: undefined } }).join('\n'), /No test is told as gone$/);
+  assert.match(readerLines({ answer: { ...none, code: true, may: undefined } }).join('\n'), /No test is told as gone: its title is no plain text$/);
   const said = readerLines({ answer: none });
   assert.deepEqual([said.length, said.join('\n').includes('No test is told as gone')], [3, false], said.join('\n'));
 });
