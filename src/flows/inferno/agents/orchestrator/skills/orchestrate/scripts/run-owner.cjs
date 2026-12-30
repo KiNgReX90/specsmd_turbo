@@ -29,7 +29,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
-const { stateDir } = require('./run-state-dir.cjs');
+const { RUNNER } = require('./run-call.cjs');
+const { real, stateDir } = require('./run-state-dir.cjs');
 const { alive, everyJob } = require('./run-jobs.cjs');
 
 /** The kernel's start tick for a pid, or null when it is gone. Field 22 of /proc/pid/stat. */
@@ -42,6 +43,8 @@ function processStart(pid) {
     return null;
   }
 }
+
+const isAgent = ([program]) => ['claude', 'codex'].includes(path.basename(program));
 
 /**
  * The agent session this runner serves: the nearest ancestor whose program is `claude` or
@@ -60,8 +63,7 @@ function sessionProcess(pid = process.pid) {
     } catch (error) {
       return null;
     }
-    const program = path.basename(cmdline.split('\0')[0] || '');
-    if (program === 'claude' || program === 'codex') return { pid: current, start: processStart(current) };
+    if (isAgent(cmdline.split('\0'))) return { pid: current, start: processStart(current) };
     const parent = /^PPid:\s*(\d+)/m.exec(status);
     if (!parent) return null;
     current = Number(parent[1]);
@@ -102,50 +104,95 @@ function askedBy(pid = process.pid) {
 function standsIn(pid, cwd, dir) {
   if (!cwd.endsWith(' (deleted)')) return true;
   const above = '/..'.repeat(path.relative(dir, cwd).split(path.sep).filter(Boolean).length);
-  const [there, here] = [`/proc/${pid}/cwd${above}`, dir].map((folder) => fs.statSync(folder, { throwIfNoEntry: false }));
-  return Boolean(there && here) && there.dev === here.dev && there.ino === here.ino;
+  try {
+    const [there, here] = [`/proc/${pid}/cwd${above}`, dir].map((folder) => fs.statSync(folder));
+    return there.dev === here.dev && there.ino === here.ino;
+  } catch (error) {
+    return false;
+  }
 }
 
-/** Pids `holds` answers for, those `skip` does left out, or null where /proc cannot answer. */
-function processesWhere(holds, skip) {
-  let entries;
+/** Every process there is and this user may read, as `{ pid, cwd, args }`, or null where /proc cannot answer. */
+function processList() {
+  let pids;
   try {
-    entries = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name));
+    pids = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)).map(Number);
   } catch (error) {
     return null;
   }
-  const found = [];
-  for (const pid of entries.map(Number)) {
-    let held;
+  return pids.flatMap((pid) => {
     try {
-      held = holds(pid);
+      return [{ pid, cwd: fs.readlinkSync(`/proc/${pid}/cwd`), args: argsOf(pid) }];
     } catch (error) {
-      continue;
+      return [];
     }
-    if (held && !skip(pid)) found.push(pid);
-  }
-  return found;
+  });
 }
+
+/** Whether a process of `processList` stands inside `dir`. */
+const inside = ({ pid, cwd }, dir) => (cwd === dir || cwd.startsWith(`${dir}${path.sep}`)) && standsIn(pid, cwd, dir);
 
 /** Pids whose cwd is inside `dir`, those `skip` answers for left out, or null where /proc cannot answer. */
 function processesIn(dir, skip = () => false) {
-  return processesWhere((pid) => {
-    const cwd = fs.readlinkSync(`/proc/${pid}/cwd`);
-    return (cwd === dir || cwd.startsWith(`${dir}${path.sep}`)) && standsIn(pid, cwd, dir);
-  }, skip);
+  const all = processList();
+  return all && all.filter((one) => inside(one, dir) && !skip(one.pid)).map(({ pid }) => pid);
 }
 
-/** Pids whose arguments `holds` answers for, given the pid too, with `skip` and null as in `processesIn`. */
-function processesWith(holds, skip = () => false) {
-  return processesWhere((pid) => holds(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'), pid), skip);
+/** The arguments of a process, its program first, none when it is gone. */
+function argsOf(pid) {
+  try {
+    return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+  } catch (error) {
+    return [''];
+  }
 }
 
-/** Pids of the calls on the tree at the real path `dir`, made with `--tree` from whatever folder, with `skip` and null as in `processesIn`. */
-function callsOn(dir, skip) {
-  return processesWith((args, pid) => {
-    const at = args.indexOf('--tree') + 1;
-    return at > 0 && `${fs.realpathSync(path.resolve(fs.readlinkSync(`/proc/${pid}/cwd`), args[at]))}${path.sep}`.startsWith(`${dir}${path.sep}`);
-  }, skip);
+/** The arguments of a call of run.cjs, its step first, or null for any other process, as a server of terminals that was given the call to start. */
+function callOf(args) {
+  const at = args.findIndex((arg) => path.basename(arg) === RUNNER);
+  return at > 0 && /^node/.test(path.basename(args[0])) ? args.slice(at + 1) : null;
+}
+
+/** Whether a process of `processList` is a call on the tree at the real path `dir`, made with `--tree` from whatever folder. */
+function onTree({ cwd, args }, dir) {
+  const call = callOf(args) || [];
+  const at = call.indexOf('--tree') + 1;
+  return at > 0 && `${real(path.resolve(cwd, call[at]))}${path.sep}`.startsWith(`${dir}${path.sep}`);
+}
+
+/** The pid of the call of run.cjs the process is or runs under, or undefined. */
+const callAbove = (pid) => lineage(pid).find((above) => callOf(argsOf(above)));
+
+/**
+ * What the runner can tell is no stray process, for a line that says what to wait for: the call of its own or the agent it is
+ * or runs under, or the server that holds other terminals. Null for one it knows nothing of.
+ */
+function workOf(pid) {
+  const call = callAbove(pid);
+  if (call) return `the ${callOf(argsOf(call))[0]} call (${call})`;
+  const agent = lineage(pid).find((above) => isAgent(argsOf(above)));
+  if (agent) return `${agent === pid ? '' : 'what '}${path.basename(argsOf(agent)[0])} (${agent})${agent === pid ? '' : ' runs there'}`;
+  const program = path.basename(argsOf(pid)[0]);
+  return /^(?:tmux|screen)$/i.test(program) ? `the terminals of ${program} (${pid})` : null;
+}
+
+const ASKED_BY = 'SPECSMD_INFERNO_ASKED_BY';
+const named = (pid) => `${pid}:${processStart(pid)}`;
+
+/** Hand this call and the shells above it to the job it starts next, which runs under none of them. */
+function handOn() {
+  process.env[ASKED_BY] = lineage(process.pid).map(named).join(' ');
+}
+
+/**
+ * Whether a pid only asks, as a function of the pid: this call and the shells above it, those of the call that started this
+ * job, and a wait for a record in the list `all` with the shells above that.
+ */
+function isAsking(all) {
+  const waits = all.filter(({ args }) => ['review', '--wait'].every((word) => (callOf(args) || []).includes(word)));
+  const above = [process.pid, ...waits.map(({ pid }) => pid)].flatMap(lineage);
+  const handed = (process.env[ASKED_BY] || '').split(' ');
+  return (pid) => above.includes(pid) || handed.includes(named(pid));
 }
 
 /**
@@ -260,6 +307,6 @@ function ownership(tree, now = Date.now()) {
 }
 
 module.exports = {
-  activity, askedBy, callsOn, endRun, gateJobAlive, idleMinutes, idleSinceEnd, lineage, ownerAlive, ownerFile, ownership, processStart, processesIn, processesWith,
-  readOwner, recordOwner, sessionProcess,
+  activity, askedBy, callAbove, endRun, gateJobAlive, handOn, idleMinutes, idleSinceEnd, inside, isAsking, onTree, ownerAlive, ownerFile, ownership, processList,
+  processStart, processesIn, readOwner, recordOwner, sessionProcess, workOf,
 };
