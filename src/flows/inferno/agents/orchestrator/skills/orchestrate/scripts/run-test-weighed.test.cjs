@@ -134,7 +134,7 @@ test('another file by the name of that one, which a test takes, makes it no help
 });
 
 for (const [what, then, now, line] of [
-  ['beside what it did', ['counts(page);'], ['counts(page);', MOVED], 4], ['in other words beside what it did', [OWN], [OWN, 'clicks(page, `Cart of ${two}`);'], 4], ['in the place of what it did', [OWN], [MOVED], 3], ['in a file of its own', null, [MOVED], 3],
+  ['beside what it did', ['counts(page);'], ['counts(page);', MOVED], 4], ['in the place of what it did', [OWN], [MOVED], 3], ['in a file of its own', null, [MOVED], 3],
 ]) test(`a step that the item moved into the product is told where it stands there: ${what}`, () => {
   assert.deepEqual(placesOf(product(then, now)), [[SHELF, line, ['buys']]]);
 });
@@ -151,8 +151,9 @@ const runs = (then, now, was = SOLD) => {
 const ALIKE = 'clicks(page, `Cart of ${two}`);';
 for (const [what, some] of [
   ['in its very words', runs([MOVED, 'counts(1);'], [MOVED, 'counts(2);'])], ['as a part of it', runs([ALIKE, 'counts(1);'], [ALIKE, 'counts(2);'])], ['in a file the item did not change', runs([MOVED], [MOVED])],
+  ['by a call that it made of another thing', runs(['clicks(page, one);'], ['clicks(page, one);', ALIKE])], ['in words that no test said', runs(['counts(1);'], ['counts(1);', 'sells(`Cart of ${two}`);'])],
   ['in a file that the item gave another name', runs([MOVED, ALIKE, 'counts(1);'], [MOVED, ALIKE, 'counts(1);'], 'src/bought.js')],
-]) test(`a step that the product did before the item is no place of a lost one, where the test put back runs it: ${what}`, () => {
+]) test(`what the product does for itself is no place of a lost step, where the test put back runs it: ${what}`, () => {
   assert.deepEqual(placesOf(some), []);
 });
 
