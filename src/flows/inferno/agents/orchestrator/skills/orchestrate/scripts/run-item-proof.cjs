@@ -45,10 +45,10 @@
  *                    modified or deleted, the lines it added that switch a test off, each of which
  *                    fails verify-item, and those that guard a new test or reword a switch-off of
  *                    the base, which fail nothing (run-test-changes.cjs). A line that puts a
- *                    switch-off of the base back may have `gone`, the tests that are gone beside it
- *                    and what each is held for, and `more`, how many were left out, with `unanswered`,
- *                    why an answer for it was not taken. One that was answered stands in `guarded`
- *                    with its `answer`, { test, because, read, gone } (run-test-answer.cjs). Null when
+ *                    switch-off of the base back may have `gone`, each test that is gone beside it,
+ *                    where it stood and what it is held for, with `unanswered`, why an answer for it
+ *                    was not taken, and `why`, what failed there. One that was answered stands in `guarded`
+ *                    with its `answer`, { test, because, read, gone, may, rest } (run-test-answer.cjs). Null when
  *                    `diff` is, and with no `guarded` in a proof of the runner that failed a guard too.
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,

@@ -55,7 +55,7 @@ test('verify-item holds a test put back that it cannot prove, says how to answer
   const { f, proof } = atWork(t);
   const held = f.human('verify-item', 'a', '--tree', f.root);
   assert.equal(held.code, 2, held.out);
-  assert.match(held.out, /^a skip of the base is held below: .*--put-back 'web\/cart\.test\.js: the Dutch list' --because "<what was compared>".*\nswitched off: web\/cart\.test\.js:5: .*\n {2}gone: web\/cart\.test\.js: "sells": no test of its file runs on with more than half of its steps$/m);
+  assert.match(held.out, /^a skip of the base is held below: .*--put-back 'web\/cart\.test\.js: the Dutch list' --because "<what was compared>".*\nswitched off: web\/cart\.test\.js:5: .*\n {2}gone: web\/cart\.test\.js:1 in commit [0-9a-f]{12}: "sells": no test of its file runs on with more than half of its steps$/m);
   assert.equal(proof().tests_changed.switched_off.length, 1);
 
   const taken = f.asPrinted(pasted(held.out));
@@ -69,13 +69,13 @@ test('verify-item holds a test put back that it cannot prove, says how to answer
   const print = f.human('review', '--item', 'a', '--tree', f.root).out;
   const lines = print.split('\n');
   assert.equal(lines.filter((line) => line.includes(`answered: "${WHY}"`) && line.endsWith('is a finding')).length, 2, print);
-  assert.equal(lines.filter((line) => line.trim() === `gone: ${CART}: "sells": no test of its file runs on with more than half of its steps`).length, 2, print);
+  assert.equal(lines.filter((line) => line.trim() === `gone: ${CART}:1 in commit ${answer.gone[0].commit.slice(0, 12)}: "sells": no test of its file runs on with more than half of its steps`).length, 2, print);
   const quality = lines.findIndex((line) => line.startsWith('dispatch specsmd-inferno-reviewer-quality'));
   assert.ok(quality > 0 && [lines.slice(0, quality), lines.slice(quality)].every((some) => some.some((line) => line.includes(`answered: "${WHY}"`))), print);
 
   const again = f.human('verify-item', 'a', '--tree', f.root);
   assert.equal(again.code, 0, again.out);
-  assert.match(again.out, new RegExp(`answered: "${WHY}", for 1 test told as gone\\n {2}gone: web/cart\\.test\\.js: "sells"`));
+  assert.match(again.out, new RegExp(`answered: "${WHY}", for 1 test told as gone\\n {2}gone: web/cart\\.test\\.js:1 in commit [0-9a-f]{12}: "sells"`));
 });
 
 test('an answer lasts while another file of the item changes, over a fold of the base and a landing, and is asked again where the test put back changed', (t) => {
@@ -164,7 +164,7 @@ test('a test whose title is no plain text is answered by the call that is printe
   leaves({ [CART]: now() });
   const held = f.human('verify-item', 'a', '--tree', f.root);
   assert.equal(held.code, 2, held.out);
-  assert.match(held.out, /^switched off: web\/cart\.test\.js:6: .*\n {2}gone: web\/cart\.test\.js: "sells": /m);
+  assert.match(held.out, /^switched off: web\/cart\.test\.js:6: .*\n {2}gone: web\/cart\.test\.js:1 in commit [0-9a-f]{12}: "sells": /m);
   const taken = f.asPrinted(pasted(held.out));
   assert.equal(taken.code, 0, taken.out);
   const [{ was, answer }] = proof().tests_changed.guarded;
