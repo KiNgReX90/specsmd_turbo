@@ -11,7 +11,7 @@
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
-const { opensOf, tokensOf } = require('./run-test-followed.cjs');
+const { nameOfHead, opensOf, tokensOf } = require('./run-test-followed.cjs');
 const { partsIn } = require('./run-test-often.cjs');
 const { held } = require('./run-test-states.cjs');
 const { bareOf } = require('./run-test-steps.cjs');
@@ -32,8 +32,10 @@ const lastOpen = (tokens, pairs, to = tokens.length) => {
   for (let at = to - 1; at >= 0; at -= 1) if (/^[([{]$/.test(tokens[at]) && !pairs.has(at)) return at; else if (/^[)\]}]$/.test(tokens[at])) at = pairs.get(at) ?? at;
   return -1;
 };
-/** What a head gives its function, each parameter as its tokens without their type, with `other`, what it is where nothing is given for it. */
-function paramsOf(text) {
+const heads = new Map();
+/** What a head gives its function, each parameter as its tokens without their type, with `other`, what it is where nothing is given for it. Each test that runs a harness asks it of every method there. */
+const paramsOf = (text) => held(heads, text, () => paramsIn(text));
+function paramsIn(text) {
   const tokens = tokensOf(text);
   const pairs = pairsOf(tokens);
   let end = tokens[tokens.length - 1] === '{' ? tokens.length - 1 : tokens.length;
@@ -212,7 +214,8 @@ function outerOf(tokens, but = null) {
   for (let at = 0; at < tokens.length; at += 1) {
     found.push(tokens[at]);
     const isArrow = tokens[at] === '=>';
-    if (!isArrow && !(tokens[at] === '{' && opensOf(tokens.slice(0, at + 1).join(' ')) !== null)) continue;
+    // By the tokens, since `opensOf` keeps each text it is asked by, and that would be all that stands before each brace.
+    if (!isArrow && !(tokens[at] === '{' && nameOfHead(tokens.slice(0, at + 1)) !== null)) continue;
     const before = tokens.slice(0, at);
     if (but?.test(tokens[lastOpen(before, pairsOf(before)) - 1] ?? '')) continue;
     // `(route) => route.abort()` goes on to the next comma, or to the end of what it is handed to.

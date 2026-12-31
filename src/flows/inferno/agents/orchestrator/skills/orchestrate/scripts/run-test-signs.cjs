@@ -10,6 +10,8 @@
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
+const { createHash } = require('node:crypto');
+
 const { held, wordsOf } = require('./run-test-states.cjs');
 const { LOOKS, NAME, WAITS, WORD, chainOf, codeOf, looksIn, pairsOf, saidIn, wordsIn } = require('./run-test-tokens.cjs');
 
@@ -19,7 +21,7 @@ const VALUE = /^(?:['`\d]|\/.|(?:true|false|null|undefined)$)/;
 /** A sign that is no value and no name: `await`, and how a value is looked at, `. toBe`. */
 const MANNER = /^(?:await$|\. )/;
 
-const [signs, meant, places, labels, tolds, owns, fars, handed, given, solids] = [new WeakMap(), new WeakMap(), new WeakMap(), new Map(), ...Array.from({ length: 6 }, () => new WeakMap())];
+const [signs, meant, places, labels, tolds, owns, fars, handed, given, solids, values, spots] = [new WeakMap(), new WeakMap(), new WeakMap(), new Map(), ...Array.from({ length: 8 }, () => new WeakMap())];
 /** The names that the text of a step or of what stands around it makes for itself, in a loop or as what a function is given. */
 const labelsIn = (text) => held(labels, text, () => [...text.matchAll(/(?:const|let|var) ([^=]*?) (?:=|of|in) |\(([^()]*)\) (?::[^=]*)?=>|([\w$]+) =>|function (?:[\w$]+ )?\(([^()]*)\)/g)].flatMap((found) => wordsIn(found.slice(1).join(' '))));
 /** The tokens of a step, each name with one value as that. */
@@ -109,8 +111,38 @@ const ownOf = (said) => held(owns, said, () => {
   const left = besides(said.step, said.made);
   return left === null ? signsOf(said.step) : signsIn(said.step, left);
 });
-/** The `words` and the `signs` of a list of steps: many a lost step is held against each. */
-const farOf = (steps) => held(fars, steps, () => ({ words: new Set(steps.flatMap((one) => [...saysOf(one)])), signs: new Set(steps.flatMap((one) => [...signsOf(one)])) }));
+/**
+ * Gives of a list of steps what `of` gives of all of them: whether that `has` a thing, and whether another such list `meets` it in one that is not `but`.
+ * Each thing has its number in `numbers`, so what thousands of steps say is a row of bits.
+ */
+function rowsOf(of, numbers) {
+  const kept = new WeakMap();
+  let many = 0;
+  const numbersOf = (step) => held(kept, step, () => Uint32Array.from(of(step), (one) => held(numbers, one, () => (many += 1) - 1)));
+  return (steps) => {
+    const said = steps.map(numbersOf);
+    const bits = new Uint32Array((many >> 5) + 1);
+    for (const some of said) for (const number of some) bits[number >> 5] |= 1 << (number & 31);
+    /** That row's bit for a thing in the place `at` of it, or none. */
+    const bitOf = (number, at) => (number >> 5 === at ? 1 << (number & 31) : 0);
+    return {
+      bits,
+      has: (one) => { const number = numbers.get(one) ?? -1; return number >= 0 && (bits[number >> 5] & bitOf(number, number >> 5)) !== 0; },
+      meets: (other, but) => { const number = numbers.get(but) ?? -1; return bits.some((some, at) => (some & other.bits[at] & ~bitOf(number, at)) !== 0); },
+    };
+  };
+}
+const [wordsBy, signsBy, stepsBy] = [rowsOf(saysOf, new Map()), rowsOf(signsOf, new Map()), rowsOf((step) => [step], new WeakMap())];
+const rows = new Map();
+/** The `words` and the `signs` of all of `steps`, and those `steps` themselves: one for each list of the same ones, since many a step runs what another does. */
+function allOf(steps) {
+  const own = stepsBy(steps);
+  // What was numbered since only makes the row longer.
+  const end = own.bits.findLastIndex((some) => some !== 0) + 1;
+  return held(rows, createHash('sha1').update(own.bits.subarray(0, end)).digest('base64'), () => ({ words: wordsBy(steps), signs: signsBy(steps), steps: own }));
+}
+/** The same of a list that many a lost step is held against. */
+const farOf = (steps) => held(fars, steps, () => allOf(steps));
 /** Whether a list of steps says one of `some` signs. */
 const saysOne = (steps, some) => some.some((sign) => farOf(steps).signs.has(sign));
 
@@ -178,16 +210,15 @@ const handsOf = (step, went, alone, fresh) => ({ name, file, calls }) => {
     .some((told) => tellsBy({ step, went, fresh, told }, said, { some, words, more: (sign) => signsOf(said.step).has(sign) || does.has(sign), itself: false })))?.said;
 };
 /**
- * Those of the signs `went` of the lost `step` that what is `said` under a skip (run-test-under.cjs) tells of it, itself or by what it runs, `far`,
+ * Those of the signs `went` of the lost `step` that what is `said` under a skip (run-test-under.cjs) tells of it, itself or by all that it runs, `far`,
  * or null where it tells nothing. A sign counts there that it says itself, or that is one of `left` and that what only it runs says, `near`.
  */
 function toldIn(step, went, said, { near, far }, left) {
   const own = ownOf(said);
-  const some = went.filter((sign) => own.has(sign) || (farOf(near).signs.has(sign) && left().includes(sign)));
+  const some = went.filter((sign) => own.has(sign) || (near.signs.has(sign) && left().includes(sign)));
   if (some.length === 0) return null;
-  const all = farOf(far);
-  const more = (sign) => signsOf(said.step).has(sign) || all.signs.has(sign);
-  const words = { has: (word) => saysOf(said.step).has(word) || all.words.has(word) };
+  const more = (sign) => signsOf(said.step).has(sign) || far.signs.has(sign);
+  const words = { has: (word) => saysOf(said.step).has(word) || far.words.has(word) };
   return [toldBy(step), ...handedBy(step)].some((told) => tellsBy({ step, went, told }, said, { some, words, more, itself: true })) ? some : null;
 }
 /** Whether `toldIn` may tell anything of `step`, whichever of its signs went: how a value was looked at tells more where no value did. */
@@ -200,9 +231,40 @@ const everIn = (step, said, far) => [() => true, (sign) => !VALUE.test(sign)].so
  * the step, and fewer values. Null where it may not.
  */
 function hiddenIn(step, went, each, open) {
-  const [gone, [mine, theirs]] = [went.filter((sign) => VALUE.test(sign)), [step, each].map((one) => [...signsOf(one)].filter((sign) => VALUE.test(sign)).length)];
+  if (open.length === 0) return null;
+  const [gone, [mine, theirs]] = [went.filter((sign) => VALUE.test(sign)), [step, each].map((one) => held(values, one, () => [...signsOf(one)].filter((sign) => VALUE.test(sign)).length))];
   const [{ names, by }, words] = [toldBy(step), saysOf(each)];
-  return gone.length > 0 && theirs < mine && open.length > 0 && names[by]((name) => words.has(name)) ? gone : null;
+  return gone.length > 0 && theirs < mine && names[by]((name) => words.has(name)) ? gone : null;
+}
+/** Those `found` of the list `some`, each once and in the order of that. */
+function inOrder(some, found) {
+  if (found.length < 2) return found;
+  const at = held(spots, some, () => new Map(some.map((each, index) => [each, index])));
+  return [...new Set(found)].sort((one, two) => at.get(one) - at.get(two));
+}
+/**
+ * Gives of `some` that is said under a skip what may tell of a step by the signs `went` of it, in that order: all else tells nothing by `toldIn` or `hiddenIn`,
+ * whatever `left` is there. That says such a sign, or alone runs what says one, or it says a name of the step beside one whose value does not show, by `hiddenBy`.
+ * There is much of it, and each lost step asks a few times. What is gone through for a sign is told to `looks`.
+ */
+function tellingIn(some, hiddenBy, looks) {
+  const [own, runs, words, open, ran] = [new Map(), new Map(), new Map(), [], new Map()];
+  for (const each of some) {
+    for (const sign of ownOf(each)) held(own, sign, () => []).push(each);
+    held(runs, each.far().near, () => []).push(each);
+    if (hiddenBy(each).length === 0) continue;
+    open.push(each);
+    for (const word of saysOf(each.step)) held(words, word, () => []).push(each);
+  }
+  const ranBy = (sign) => held(ran, sign, () => {
+    looks(runs.size);
+    return [...runs].flatMap(([{ signs: said }, all]) => (said.has(sign) ? all : []));
+  });
+  return (step, went) => {
+    const { names } = toldBy(step);
+    const hides = !went.some((sign) => VALUE.test(sign)) ? [] : names.length === 0 ? open : names.flatMap((name) => words.get(name) || []);
+    return inOrder(some, [...went.flatMap((sign) => [...(own.get(sign) || []), ...ranBy(sign)]), ...hides]);
+  };
 }
 /**
  * Those of the signs `went` of `step`, one of the steps `then`, that no running test hands to a function which says them: neither what is
@@ -218,4 +280,4 @@ function unhanded(step, went, { then, now, more }, surely) {
   }));
 }
 
-module.exports = { callsIn, everIn, handsOf, hiddenIn, labelsIn, meanOf, saysAs, saysOne, signsOf, tellsOf, toldIn, unhanded, wentOf };
+module.exports = { allOf, callsIn, everIn, handsOf, hiddenIn, inOrder, labelsIn, meanOf, saysAs, saysOne, signsOf, stepsBy, tellingIn, tellsOf, toldIn, unhanded, wentOf };

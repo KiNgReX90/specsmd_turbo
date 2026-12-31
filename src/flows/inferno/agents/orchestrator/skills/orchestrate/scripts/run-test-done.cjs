@@ -15,7 +15,7 @@ const { LITERAL, insideOf, labels, leadsOf, madeIn, opensOf, tokensOf } = requir
 const { partsIn } = require('./run-test-often.cjs');
 const { labelsIn } = require('./run-test-signs.cjs');
 const { groupBy, hands, held, heldIn, idles, opens } = require('./run-test-states.cjs');
-const { bareOf, weigh } = require('./run-test-steps.cjs');
+const { bareOf, counts, weigh } = require('./run-test-steps.cjs');
 const { NAME, WORD, pairsOf, saidIn, tokensIn } = require('./run-test-tokens.cjs');
 const { allIn, among, isChain, joined, namesIn, ofOwn, pathsIn, putIn, putValues } = require('./run-test-values.cjs');
 
@@ -118,10 +118,9 @@ function fieldOf(apart, name) {
 }
 
 function doneOver(states, followed, wholeOf) {
-  const { load, isProduct, sayingAt, fileAt, filesBy, ownAt, takesAt, wholesAt, asOne } = states;
-  const { leadsTo, runnersOf, runsAt, valuesOf } = followed;
-  const [tests, callers, shows, sharedBy, stops, others, reads, alone, chainsBy, waitsBy, data, plains, tables, runs, owned] = Array.from({ length: 15 }, () => new Map());
-  const stopsAt = (file) => held(stops, file, () => isProduct(file));
+  const { load, endsAt, sayingAt, fileAt, filesBy, ownAt, takesAt, wholesAt, asOne } = states;
+  const { leadsTo, newsOver, runnersOf, runsAt, wholeTo, valuesOf } = followed;
+  const [tests, callers, shows, sharedBy, others, reads, alone, chainsBy, waitsBy, data, plains, tables, runs, owned, passed] = Array.from({ length: 15 }, () => new Map());
   /** The steps of what a file gives a name, which are read once for all that do them. */
   const stepsAt = (state, file, name) => held(heldIn(reads, state, file, () => new Map()), name, () => followed.stepsAt(state, file, name));
 
@@ -172,13 +171,15 @@ function doneOver(states, followed, wholeOf) {
   };
   /** All that a file of data says, or null where that is much. */
   const dataAt = (state, file) => heldIn(data, state, file, () => (({ read }) => (read.text.length > MUCH ? null : tokensIn(read, 0, read.text.length)))(sayingAt(state, file)));
+  /** What gives a name that `file` takes of another. */
+  const passedTo = (state, file, name) => held(heldIn(passed, state, file, () => new Map()), name, () => leadsTo(state, file, saying([name]), NONE, () => false));
   /** The one file, `other`, that a name of `file` is taken of, and the name it has there, `own`, or null. */
   const awayOf = (state, file, name) => {
     const [first, more] = (takesAt(state, file).get(name) || NONE).flatMap(({ spec, own }) => filesBy(spec, file).map((other) => ({ other, own })));
     if (!first || more) return null;
     if (first.other.endsWith('.json') || [ownAt, takesAt].some((at) => at(state, first.other).has(first.own))) return first;
     // `export * from './labels'`
-    const [there, ...others] = leadsTo(state, file, saying([name]), NONE, () => false);
+    const [there, ...others] = passedTo(state, file, name);
     return there && others.length === 0 ? { other: there[0], own: there[1] } : first;
   };
   /** The tokens of that value. */
@@ -383,20 +384,26 @@ function doneOver(states, followed, wholeOf) {
     const kept = new Set();
     /** Does what a file does by itself, where something is taken of it. */
     const enterFile = (other, way) => {
-      if (other === file || (stopsAt(other) && !all)) return;
-      doAll(other, '', held(heldIn(alone, state, other, () => new Map()), '', () => runsAt(state, other)), { ...way, far: way.far || stopsAt(other) });
+      if (other === file || (endsAt(other) && !all)) return;
+      doAll(other, '', held(heldIn(alone, state, other, () => new Map()), '', () => runsAt(state, other)), { ...way, far: way.far || endsAt(other) });
     };
-    const open = (other, own, way) => {
-      if (stopsAt(other) && !all) return;
-      const far = way.far || stopsAt(other);
+    const newsOf = newsOver(state, calls);
+    /** Does what `other` gives by the name `own`. What was `met` for this step was done, unless a name by which a file is taken as a whole, or one that hands on such a name, leads to more by now. */
+    const open = (other, own, way, met = new Map()) => {
+      if (endsAt(other) && !all) return;
       // `export { dutch } from './desk'`
-      if (!ownAt(state, other).has(own) && takesAt(state, other).has(own)) {
-        const said = wholesAt(state, other).has(own) ? [...calls.keys()].flatMap((field) => [own, '.', field, ';']) : [own];
-        for (const [next, name] of leadsTo(state, other, saying(said), NONE, () => false)) if (next !== other || name !== own) open(next, name, way);
-      }
-      // The file it stands in runs with it.
-      doAll(other, own, stepsAt(state, other, own), { ...way, far });
-      enterFile(other, way);
+      const passes = !ownAt(state, other).has(own) && takesAt(state, other).has(own);
+      const isWhole = passes && wholesAt(state, other).has(own);
+      const [key, news] = [`${other}\n${own}`, passes ? newsOf(other, own) : 0];
+      counts(load, 1);
+      if (met.get(key) === news) return;
+      met.set(key, news);
+      const ways = isWhole ? wholeTo(state, other, own, calls) : passes ? passedTo(state, other, own) : NONE;
+      for (const [next, name] of ways) if (next !== other || name !== own) open(next, name, way, met);
+      doAll(other, own, stepsAt(state, other, own), { ...way, far: way.far || endsAt(other) });
+      // The file it stands in runs with it, once for this step.
+      if (!met.has(other)) enterFile(other, way);
+      met.set(other, true);
     };
     const doAll = (other, name, steps, way) => {
       for (const step of withInner(steps)) {

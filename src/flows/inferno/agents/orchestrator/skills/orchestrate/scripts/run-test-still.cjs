@@ -20,7 +20,7 @@ const NONE = [];
 const alike = (was, now) => was.key === now.key && within(now.waits, was.waits);
 
 /** Tells it over the states of an item's tree, as `statesOver` gives them, of which the item changed `files`. */
-function stillOver({ filesBy, isProduct, sayingAt, fileAt, ownAt, takesAt }, files) {
+function stillOver({ load, filesBy, isProduct, sayingAt, fileAt, ownAt, takesAt }, files) {
   const [stills, tells, holds, sames, saids] = [new Map(), new Map(), new Map(), new Map(), new WeakMap()];
 
   /**
@@ -36,7 +36,7 @@ function stillOver({ filesBy, isProduct, sayingAt, fileAt, ownAt, takesAt }, fil
     const seen = (call) => said.has(call) || call in globalThis || ownAt('', file).has(call) || takesAt('', file).has(call);
     const inBrackets = ({ said: tokens, calls }, name) => calls.every((call) => call.name !== name || call.text === null || [...pairsOf(tokens)].some(([open, end]) => open < call.at && call.at < end));
     const often = new Map();
-    const callsStill = (call) => held(often, call, () => asOften(then, now, call, true));
+    const callsStill = (call) => held(often, call, () => asOften(then, now, call, true, undefined, load));
     // It may hand back more beside what it did.
     const does = (step) => (step.calls.length > 0 && step.calls.every((call) => callsStill(call.name))) || more.some((each) => grown(step, each));
     // What gives `own` something in the file, or nothing where that is said by more than `name`, or by a test.

@@ -141,8 +141,8 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     const arrow = arrowOf(heading);
     const [param] = paramsOf(heading.slice(0, arrow + 1).join(' '))[at] ?? NONE;
     const using = steps.filter(({ step }) => !opens(step, NONE)).map(({ step }) => ({ ...step, own: step.head ? step.said : step.said.slice(arrowOf(step.said) + 1) })).filter(({ own }) => allIn(own).includes(param));
-    // A generator does nothing by its call.
-    const isAnother = heading.some((token, place) => token === '*' && heading[place - 1] === 'function') || using.some(({ said: tokens }) => givesTo(tokens, param));
+    // A generator does nothing by its call. One that stands in its head, `act = function* () {}`, makes it none.
+    const isAnother = heading.some((token, place) => token === '*' && heading[place - 1] === 'function' && openOf(heading.slice(0, place)).length === 0) || using.some(({ said: tokens }) => givesTo(tokens, param));
     // What a function that is handed back does, `( name , act ) => async ( ) => {`, is not done by the call itself.
     if (!isAnother && (!head || arrow >= heading.length - 2) && using.some(({ own, waits }) => runsBy(own, param) && waits.every((text) => text === head || isDone(text)))) return NOT;
     const bodies = param && saidIn([param]).tokens.size === 0 ? steps.filter(({ step }) => !step.head).map(({ step, by }) => ({ by, ...bodyIn(by, step) })) : NONE;
@@ -161,7 +161,7 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     return held(kinds, `${file}\n${text}`, () => {
       const tokens = tokensOf(text);
       if (/[({]$/.test(text)) return MAY;
-      const called = walk('', file, [{ ...saidIn(tokens), said: tokens, gives: NONE, waits: NONE, key: text }]).filter(({ far }) => !far);
+      const called = walk('', file, [{ ...saidIn(tokens), said: tokens, gives: NONE, waits: NONE, key: text }], null, undefined, true);
       if (called.some(({ step }) => endsTest(step.said))) return SURE;
       const isGiven = (by) => (name) => ownAt('', by).has(name) || takesAt('', by).has(name);
       return Math.max(skipsBy(tokens, isGiven(file)), ...called.map((one) => Math.min(MAY, skipsBy(one.step.said, isGiven(one.file)))));

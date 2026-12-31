@@ -28,6 +28,7 @@
 const lib = require('./run-lib.cjs');
 const { MAY_RUN, OFF, bareAt } = require('./run-test-calls.cjs');
 const { namedIn, stepsOf } = require('./run-test-gone.cjs');
+const { sizeWords } = require('./run-test-limit.cjs');
 const { FUNCTION, before } = require('./run-test-rows.cjs');
 const { wentOver } = require('./run-test-went.cjs');
 
@@ -167,8 +168,9 @@ function notCoded(item, now, skip, own, held) {
   item.ran.went ??= wentOver(item);
   /** The test and the groups around it whose title is no plain text either, the test first. */
   const titled = ({ read, call }) => namedIn(read).all.filter((each) => each.title === null && each.call.start <= call.start && call.end <= each.call.end).reverse();
-  const { meant } = item.ran.went;
-  return theirs.every(({ tip, file, one }) => meant(tip, file, titled(one)) === meant('', item.file, titled(own))) ? null : 'means';
+  const { meant, read } = item.ran.went;
+  // Where that cannot be read, what failed is told of the line, and no answer for it is taken.
+  return read(() => theirs.every(({ tip, file, one }) => meant(tip, file, titled(one)) === meant('', item.file, titled(own)))) === false ? 'means' : null;
 }
 
 /**
@@ -241,7 +243,7 @@ function shown(text, most = LONG) {
 /** What stopped a test that is gone, in words. */
 const STOPPED = {
   half: () => 'no test of its file runs on with more than half of its steps',
-  size: () => 'its files are too large to judge',
+  size: (why) => sizeWords(why),
   unread: ({ why }, most) => `its steps could not be read${why ? `: ${shown(why, most)}` : ''}`,
   step: ({ step, at, of }, most) => `${of === undefined ? 'its step' : `a step of ${of === null ? 'another test' : shown(of, most)},`} ${shown(step, most)} ${at ? `came back at ${at.file}:${at.line}` : 'runs no more as it did'}`,
 };

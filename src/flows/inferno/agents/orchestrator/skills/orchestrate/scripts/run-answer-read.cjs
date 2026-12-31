@@ -21,6 +21,7 @@ const lib = require('./run-lib.cjs');
 const lens = require('./run-review-quality.cjs');
 const { forkPoint } = require('./run-review-commits.cjs');
 const { READ_KEY, readDoc } = require('./run-review-file.cjs');
+const { pastLines } = require('./run-answer-most.cjs');
 const { itemOwns, readItemProof } = require('./run-item-proof-head.cjs');
 const { itemStart } = require('./run-review-read.cjs');
 const { itemReviewCall, shellPath } = require('./run-call.cjs');
@@ -62,7 +63,7 @@ function readBy(tree, intentId, itemId, which) {
 
 /**
  * The lines that give a lens what `proof`, as proofAtHead reads it, holds for it, over a range that starts at `start`: every guard,
- * or the answers alone. A delta's reader reads its range and nothing else, so the last line sends it past that for these tests.
+ * or the answers alone, and once how far past the usual limit was read for those. A delta's reader reads its range and nothing else, so the last line sends it past that for these tests.
  * A delta asks nothing more of an answer its lens has `read`: that one stands there as a guard like any other.
  */
 function toldLines(held, start, read, answersOnly = false) {
@@ -72,7 +73,7 @@ function toldLines(held, start, read, answersOnly = false) {
   }) };
   const answers = toldAnswers(proof);
   const files = [...new Set(answers.flatMap((one) => one.files))];
-  return [...guardLines(proof, answersOnly),
+  return [...guardLines(proof, answersOnly), ...(files.length > 0 ? pastLines(proof) : []),
     ...(files.length > 0 && proof.from !== start ? [`    compare them outside the range as well: git diff ${proof.from.slice(0, 12)}..HEAD -- ${files.map(shellPath).join(' ')} shows what stood there before the item, ` +
       'and a new finding in one of those files counts as one on a line the range changed'] : [])];
 }

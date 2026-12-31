@@ -25,9 +25,9 @@ const { doneOver } = require('./run-test-done.cjs');
 const { bare, lostOver, mayBeSaid, mayMean, placeIn } = require('./run-test-lost.cjs');
 const { mayOver, openIn } = require('./run-test-may.cjs');
 const { isDone } = require('./run-test-often.cjs');
-const { everIn, hiddenIn, meanOf, signsOf, toldIn } = require('./run-test-signs.cjs');
+const { allOf, everIn, hiddenIn, inOrder, meanOf, signsOf, stepsBy, tellingIn, toldIn } = require('./run-test-signs.cjs');
 const { groupBy, held, heldIn, idles, opens, saidBy, stepsOf, wordsOf } = require('./run-test-states.cjs');
-const { weigh } = require('./run-test-steps.cjs');
+const { counts, recalls, weigh } = require('./run-test-limit.cjs');
 const { saidIn, tokensIn } = require('./run-test-tokens.cjs');
 
 const NONE = [];
@@ -51,13 +51,16 @@ const SKIP = /(?:^| )(?:skip|fixme|todo|skipIf|runIf)(?: |$)/;
 const saysIt = (each, was) => each.full === was.full || each.words.some((text) => was.words.some((form) => placeIn(text, form) >= 0));
 /** What a text says before what it gives a call. */
 const callOf = (text) => text.split(' ( ', 1)[0];
+/** The tokens of a text, each with a hole in it as `text`: what that says does not show. */
+const holedIn = (text) => tokensOf(text).map((token) => (/^`.*\$\{/.test(token) ? 'text' : token));
+/** What it says before that as `isOpen` reads it, to which two texts that differ there are never of one step. */
+const headOf = (text) => callOf(text.includes('${') ? holedIn(text).join(' ') : text);
 /**
  * Whether the text `open` may be that of a step that says `form`, by a name of which no value shows: `click(page, what)` of `click(page, 'Lines')`, where it
  * `isGiven` each value that `open` does not say.
  */
 const isOpen = (open, form, isGiven = () => true) => {
-  // What a text with a hole in it says does not show.
-  const [some, all] = [open, form].map((text) => tokensOf(text).map((token) => (/^`.*\$\{/.test(token) ? 'text' : token)));
+  const [some, all] = [open, form].map(holedIn);
   const [few, more] = [some, all].map((tokens) => tokens.filter((token) => LITERAL.test(token)));
   return few.length < more.length && few.every((token) => more.includes(token)) && more.every((token) => few.includes(token) || isGiven(token)) && mayMean(some, all);
 };
@@ -88,7 +91,7 @@ function alikeOver(states) {
  * which hand each place to `tell`. `shared` tells whether more than one test calls a name as often as it did, and `apart` which signs none of those
  * says with such a name.
  */
-function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, lineOf }, { hinders, isDoneNow }, { shared, apart, sayers }, now, bases) {
+function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsAt, lineOf }, { hinders, isDoneNow }, { shared, apart, sayers }, now, bases) {
   const { load, fileAt, takesAt } = states;
   const { mayBe, hiddenBy } = mayOver({ shared, apart, sayers });
   const [home] = now;
@@ -144,8 +147,8 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
       const names = new Set([...step.calls.filter(({ text }) => text === null || !does(text)).map(({ name }) => name), ...wider.names]);
       let all = null;
       const far = () => {
-        const found = all ? NONE : walk(state, by, [step], does);
-        all ??= { far: found.map((one) => one.step), near: found.filter(isAlone).map((one) => one.step) };
+        const found = all ? NONE : leads(state, by, [step], does);
+        all ??= { far: allOf(found.map((one) => one.step)), near: allOf(found.filter(isAlone).map((one) => one.step)) };
         return all;
       };
       const hides = namesOf(meanOf(step)).filter((name) => open.includes(name) || !step.said.includes(name));
@@ -167,14 +170,15 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
   };
   /**
    * Those that `tells` of a lost step, by the signs of it that it gives, for which a base has none that tells as much: each stands for one,
-   * and one that may not be done for none that surely is.
+   * and one that may not be done for none that surely is. `among` gives those of a list that may tell anything, in its order: there is much of it.
    */
-  const leftOf = (sides, tells, standsFor = (other, each) => other.done || !each.done) => {
+  const leftOf = (sides, among, tells, standsFor = (other, each) => other.done || !each.done) => {
     const telling = (some) => some.map((each) => ({ each, by: tells(each) })).filter(({ by }) => by !== null).sort((one, two) => two.by.length - one.by.length);
-    return sides.flatMap(({ here, theirs }) => {
+    return sides.flatMap((side) => {
+      const here = among(side.here);
       weigh(load, here.length);
       const found = telling(here);
-      const free = found.length > 0 ? telling(theirs).reverse() : NONE;
+      const free = found.length > 0 ? telling(among(side.theirs)).reverse() : NONE;
       return found.filter(({ each, by }) => {
         const at = free.findIndex((other) => standsFor(other.each, each) && by.every((sign) => other.by.includes(sign)));
         if (at >= 0) free.splice(at, 1);
@@ -182,7 +186,17 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
       }).map(({ each }) => each);
     });
   };
-  const [all, asked, sayings, called] = [new Map(), new Map(), new Map(), new Map()];
+  const [all, asked, sayings, called, headed, naming, tellings] = Array.from({ length: 7 }, () => new Map());
+  /** Those of a list of what stands there by each of what `of` gives of them. */
+  const groupedBy = (kept, some, of) => held(kept, some, () => {
+    const by = new Map();
+    for (const each of some) for (const one of new Set(of(each))) held(by, one, () => []).push(each);
+    return by;
+  });
+  /** Those of it that may say the lost step `was` in its words, that say a name, and that may tell of the signs `went` of a lost step. */
+  const wordingOf = (some, was) => inOrder(some, held(sayings, some, () => mayBeSaid(some))(was));
+  const namingOf = (some, name) => groupedBy(naming, some, ({ names }) => names).get(name) || NONE;
+  const tellingOf = (some, step, went) => held(tellings, some, () => tellingIn(some, hiddenBy, (many) => recalls(load, many)))(step, went);
   const sidesOf = (key, read, theirs = read) => held(all, key, () => {
     const here = now.flatMap(read);
     return bases.map((places) => besides(here, places.flatMap(theirs)));
@@ -192,7 +206,7 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
     const sides = sidesOf(`done ${anew}`, (place) => doneAt(place), (place) => doneAt(place, anew ? '' : place.state));
     // Nearly no step has anything to do with what stands there.
     if (!sides.some(({ here }) => held(sayings, here, () => mayBeSaid(here))(was).length > 0)) return NONE;
-    return leftOf(sides, (each) => (saysIt(each, was) ? NONE : null), (other, each) => other.by.every((text) => each.by.includes(text)));
+    return leftOf(sides, (some) => wordingOf(some, was), (each) => (saysIt(each, was) ? NONE : null), (other, each) => other.by.every((text) => each.by.includes(text)));
   });
   /**
    * What stands there and may be the lost step `was` that a list or a table gave its values: it says a name in the place of such a value, or a value where the
@@ -211,9 +225,9 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
     const isApart = ({ step, file, name }) => name === null || !surelyRun().has(`${file}\n${name}`) || (file === was.file && step.key === was.step.key && isBy(heads));
     const sides = sidesOf('done false', doneAt);
     // Only what makes the same call may be it.
-    const calls = (here) => held(called, here, () => new Set(here.flatMap(({ words }) => words.map(callOf))));
-    if (!sides.some(({ here }) => was.words.some((form) => calls(here).has(callOf(form))))) return NONE;
-    return leftOf(sides, (each) => (each.words.some((text) => was.words.some((form) => says(text, form))) && isApart(each) ? NONE : null));
+    const making = (kept, some, of) => was.words.flatMap((form) => groupedBy(kept, some, ({ words }) => words.map(of)).get(of(form)) || NONE);
+    if (!sides.some(({ here }) => making(called, here, callOf).length > 0)) return NONE;
+    return leftOf(sides, (some) => inOrder(some, making(headed, some, headOf)), (each) => (each.words.some((text) => was.words.some((form) => says(text, form))) && isApart(each) ? NONE : null));
   });
   /** What a running test may make as well of what is said there: each call by its text, and each function that this runs. */
   const alikeAt = () => held(all, 'alike', () => {
@@ -239,24 +253,26 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
     const told = [...new Set([...step.calls.map(({ name }) => name), ...[...step.names].filter((name) => !known(step)(name))])];
     return held(held(asked, sides, () => new Map()), JSON.stringify([told, step.by, step.key, step.full, step.waits, step.head]), () => {
       const names = told.map((name) => [name, shared(name) ? mayBe(step, name) : () => true]);
-      return sides.some(({ here }) => here.some((each) => names.some(([name, may]) => each.names.has(name) && may(each)) || everIn(step, each, each.far()) || hiddenIn(step, [...signsOf(step)], each.step, hiddenBy(each))));
+      const signs = [...signsOf(step)];
+      return sides.some(({ here }) => names.some(([name, may]) => namingOf(here, name).some(may))
+        || tellingOf(here, step, signs).some((each) => everIn(step, each, each.far()) || hiddenIn(step, signs, each.step, hiddenBy(each))));
     });
   };
   const like = ({ left, ...view }, tell) => {
     // Each place is told, so nothing is found that ends the asking.
-    const ask = (tells) => { leftOf(sidesBy(view), tells).forEach(tell); return null; };
+    const ask = (among, tells) => { leftOf(sidesBy(view), among, tells).forEach(tell); return null; };
     return {
       whereIs: () => null,
       named: (step, names) => {
         for (const name of names) {
           const may = step && shared(name) ? mayBe(step, name) : () => true;
-          ask((each) => (each.names.has(name) && may(each) ? NONE : null));
+          ask((some) => namingOf(some, name), (each) => (may(each) ? NONE : null));
         }
         return null;
       },
       inPart: (step, some, more) => {
         const went = apart(step, some, shared);
-        return went.length === 0 ? null : ask((each) => toldIn(step, went, each, each.far(), () => left(step, went, more)) ?? hiddenIn(step, went, each.step, hiddenBy(each)));
+        return went.length === 0 ? null : ask((some) => tellingOf(some, step, went), (each) => toldIn(step, went, each, each.far(), () => left(step, went, more)) ?? hiddenIn(step, went, each.step, hiddenBy(each)));
       },
     };
   };
@@ -276,19 +292,20 @@ const sameSkip = (then, one, now, each) => {
  */
 function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, backIn, theirs, likeOf, ...went }) {
   const states = alikeOver(read);
-  const { load, fileAt, testsAt, isProduct } = states;
+  const { load, endsAt, fileAt, testsAt } = states;
   const { walk: goes, ...others } = followedOver(states, near);
-  const followed = { ...others, walk: (...asked) => { const found = goes(...asked); weigh(load, found.length); return found; } };
+  const over = (weighs) => (...asked) => { const found = goes(...asked); weighs(load, found.length); return found; };
+  const followed = { ...others, walk: over(weigh), leads: over(counts) };
   const done = doneOver(states, followed, wholeOf);
   const lost = lostOver(states, followed, done, { ...went, near });
   // How much was read for an answer: files a name was followed to, the steps there, and the weight of all texts.
-  const loaded = () => ({ files: load.files ?? 0, steps: load.steps ?? 0, weight: load.weight });
+  const loaded = () => ({ files: load.files ?? 0, steps: load.steps ?? 0, weight: Math.round(load.weight) });
   const [digests, bounds, beside, spots] = [new Map(), new Map(), new Map(), new Map()];
   /** What the test `one` of a state says and stands behind, `gates`, and what it runs beside the product, as one text. */
   const readOf = ({ one, state }, gates = one.gates) => held(digests, JSON.stringify([state, one.file, one.open, gates === one.gates]), () => {
     const steps = [one.head, ...stepsOf(one)];
     return JSON.stringify([one.state, gates, steps.map(({ key }) => key),
-      followed.walk(state, one.file, steps).filter(({ file }) => file === one.file || !isProduct(file)).map(({ step: { key }, file }) => [file, key])]);
+      followed.walk(state, one.file, steps).filter(({ file }) => file === one.file || !endsAt(file)).map(({ step: { key }, file }) => [file, key])]);
   });
   /**
    * Whether what stands at `found` under the skip, in the words of the lost entry `was` of a test, is that very step: one that the test says itself
@@ -402,8 +419,8 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
         // What the other tests of its file do is asked last: that is most to read.
         if (like.length === 0 || sure() < MAY) continue;
         // What runs one of them is no place of its own.
-        const inner = new Set(like.map((found) => found.base));
-        like.filter((found) => !found.far().far.some((run) => run !== found.base && inner.has(run))).forEach(tellOf(by));
+        const inner = stepsBy(like.map((found) => found.base));
+        like.filter((found) => !found.far().far.steps.meets(inner, found.base)).forEach(tellOf(by));
       }
     }
     const came = [];

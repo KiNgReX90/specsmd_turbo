@@ -19,7 +19,7 @@ function reading(files, changed = []) {
 // Each bare name stands in more than one folder, as code and as data.
 const TREE = ['app/list.js', 'app/list.json', 'app/view.ts', 'app/desk/index.js', 'app/desk.test.js', 'app/till/list.js', 'app/cart.view.ts',
   'data/list.json', 'data/view.json', 'data/desk.json', 'data/cart.view.json', 'data/index.js', 'src/lib/list.js', 'src/lib/desk/index.ts', 'src/lib/Shop.svelte', 'data/Shop.json', 'src/data/till.js', 'index.js', 'data/only.json',
-  'old/app/list.js', 'src/shop/list.js', 'data/sums.total.js', 'data/box/index.js'];
+  'old/app/list.js', 'src/shop/list.js', 'data/sums.total.js', 'data/box/index.js', 'app/shelf.svelte.ts', 'data/box.v2/index.js'];
 for (const [what, spec, found, by = 'app/cart.test.js'] of [
   ['beside it', './list', ['app/list.js', 'app/list.json']],
   ['beside it, with its ending', './list.js', ['app/list.js']],
@@ -30,6 +30,7 @@ for (const [what, spec, found, by = 'app/cart.test.js'] of [
   ['above it', '../list', ['app/list.js', 'app/list.json'], 'app/till/cart.test.js'],
   ['above it, with its ending', '../list.js', ['app/list.js'], 'app/till/cart.test.js'],
   ['in a folder beside the one above it', '../data/view', ['data/view.json']],
+  ['beside it, by one of its two endings', './shelf.svelte', ['app/shelf.svelte.ts']],
   ['as the index of a folder', './desk', ['app/desk/index.js']],
   ['as the index of a folder, by its name', './desk/index.js', ['app/desk/index.js']],
   ['as the index of its own folder', '.', ['data/index.js'], 'data/cart.test.js'],
@@ -50,6 +51,9 @@ for (const [what, spec, found] of [
   ['beside it', './only', ['data/only.json']], ['by a name for a folder', '$lib/only', ['data/only.json']], ['by a name of the host for a file', '@only', ['data/only.json']],
   ['with an ending', './only.json', ['data/only.json']], ['with a point in its name', './sums.total', ['data/sums.total.js']], ['of a folder', './box', ['data/box/index.js']],
   ['by a path from the root', 'app/till/list', ['app/list.js', 'app/list.json', 'app/till/list.js', 'data/list.json', 'old/app/list.js', 'src/lib/list.js', 'src/shop/list.js']],
+  ['by the path of a folder alone', './desk/', ['app/desk/index.js', 'data/desk.json', 'src/lib/desk/index.ts']], ['by a path from the root, of a folder', 'shop/desk', ['app/desk/index.js', 'data/desk.json', 'src/lib/desk/index.ts']],
+  ['by a folder above that of an index', './data', ['data/box.v2/index.js', 'data/box/index.js', 'data/index.js']], ['of a folder with a point in its name', './box.v2', ['data/box.v2/index.js', 'data/box/index.js']],
+  ['by one of its two names', './shelf', []], ['of no file', './none', []], ['of no file, by a name for a folder', '$lib/none', []],
 ]) test(`an import that no file stands at goes by its bare name: ${what}`, () => {
   assert.deepEqual(reading(TREE).filesBy(spec, 'app/cart.test.js'), found);
 });

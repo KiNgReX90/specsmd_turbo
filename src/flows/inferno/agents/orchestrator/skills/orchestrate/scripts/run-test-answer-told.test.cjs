@@ -96,13 +96,14 @@ test('an answer that is asked again names the test it is for by its place, and o
 // What a read that failed says.
 const OTHER = 'web/till.test.js';
 const HELD = { main: MAIN, start: [...over("test('sells', ()", 'opens(shop);', 'waits(1);'), PLAIN], now: [...over("test('sells two', ()", 'opens(shop);'), PLAIN, ...back('reads(desk);')] };
-/** What is told of an item with an answer where git fails to tell what was committed in `file`, with `message`. */
-function failing(item, file, message) {
+/** What is told of an item with an answer where git fails to tell what was committed in `file`, with `error` or an error of that message, and the call that `readsOn`. */
+function failing(item, file, error) {
   offOver(item);
   const [from, tip] = ['HEAD', 'HEAD~1'].map((ref) => git(['rev-parse', ref]).trim());
-  const broken = (args) => { if (args[0] === 'log' && args.at(-1).endsWith(file)) throw new Error(message); return git(args); };
+  const broken = (args) => { if (args[0] === 'log' && args.at(-1).endsWith(file)) throw typeof error === 'string' ? new Error(error) : error; return git(args); };
   const answers = answersOver({ put_backs: [TITLE], becauses: [WHY] }, []);
-  return testsChanged(broken, ['diff', '--cached', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv'], from, [JS, OTHER], [], [tip], ['a'], answers);
+  const told = testsChanged(broken, ['diff', '--cached', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv'], from, [JS, OTHER], [], [tip], ['a'], answers);
+  return { ...told, readsOn: answers.readsOn('/tree', ['a']), how: answers.howTo('/tree', ['a'], told.switched_off) };
 }
 const LONG = `the pipe broke\nat ${'a'.repeat(90)}`;
 
@@ -118,8 +119,22 @@ test('an answer that is not taken because its files could not be read says what 
   assert.deepEqual(unansweredLines(off[0]), [`  not answered: its files could not be read: "the pipe broke\\nat ${'a'.repeat(59)}...", so what stands under that skip cannot be told`]);
 });
 
+test('node\'s own limits, a full stack or a text too long for it, are what failed and not the size, which a higher limit would not help', () => {
+  const thrown = (run) => { try { run(); } catch (error) { return error; } return null; };
+  const deeper = () => deeper() + 1;
+  for (const [error, words] of [[thrown(deeper), 'Maximum call stack size exceeded'], [thrown(() => 'a'.repeat(2 ** 30)), 'Invalid string length'], [thrown(() => { [].length = -1; }), 'Invalid array length']]) {
+    assert.ok(error instanceof RangeError);
+    const { switched_off: [steps] } = failing(HELD, JS, error);
+    assert.deepEqual(steps.gone.map(({ by, why }) => [by, why.startsWith(words)]), [['unread', true]]);
+    assert.ok(offLines(steps)[1].includes(`"sells": its steps could not be read: "${words}`), offLines(steps)[1]);
+    const { switched_off: [files], readsOn, how } = failing({ main: { [JS]: MAIN, [OTHER]: [PLAIN] }, start: { [JS]: HELD.start, [OTHER]: [PLAIN] }, now: { [JS]: HELD.now, [OTHER]: ['// A word.', PLAIN] } }, OTHER, error);
+    assert.deepEqual([files.why.startsWith(words), readsOn, how.some((line) => line.includes('--read-most'))], [true, {}, false]);
+    assert.ok(unansweredLines(files)[0].startsWith(`  not answered: its files could not be read: "${words}`), unansweredLines(files)[0]);
+  }
+});
+
 test('what failed first is told of each test after it, and what is no error with a message is told as it is', () => {
-  for (const [thrown, said] of [[new Error('the pipe broke'), { by: 'unread', why: 'the pipe broke' }], [new RangeError('Maximum call stack size exceeded'), { by: 'size', why: 'Maximum call stack size exceeded' }], ['a word', { by: 'unread', why: 'a word' }], [new Error(''), { by: 'unread' }]]) {
+  for (const [thrown, said] of [[new Error('the pipe broke'), { by: 'unread', why: 'the pipe broke' }], [new RangeError('Maximum call stack size exceeded'), { by: 'unread', why: 'Maximum call stack size exceeded' }], ['a word', { by: 'unread', why: 'a word' }], [new Error(''), { by: 'unread' }]]) {
     let calls = 0;
     const went = wentOver({ at: () => { calls += 1; throw thrown; }, from: 'a', ran: { every: [JS], ranges: [] }, git: () => '', files: [JS], items: ['a'] });
     const asked = [1, 2].map((open) => went({ state: 'a', file: JS, call: { open } }));
@@ -127,7 +142,8 @@ test('what failed first is told of each test after it, and what is no error with
   }
   const refused = (failed) => weighedAs(failed).unanswered;
   assert.equal(refused({ by: 'unread' }), 'its files could not be read, so what stands under that skip cannot be told');
-  assert.equal(refused({ by: 'size', why: 'Maximum call stack size exceeded' }), 'its files are too large to judge, so what stands under that skip cannot be told');
+  assert.equal(refused({ by: 'unread', why: 'Maximum call stack size exceeded' }), 'its files could not be read: "Maximum call stack size exceeded", so what stands under that skip cannot be told');
+  assert.equal(refused({ by: 'size', why: 'This is too large to judge.' }), 'its files are too large to judge within 40 million, so what stands under that skip cannot be told');
   assert.ok(goneLine({ file: JS, title: 'sells', by: 'unread' }).endsWith('"sells": its steps could not be read'));
 });
 
@@ -140,7 +156,7 @@ const placed = (line, step, ...titles) => ({ at: { file: JS, line }, step, tests
 function weighedAs(weighed, { live = [GONE], given = [[TITLE, WHY]], proofs = [] } = {}) {
   const answers = answersOver({ put_backs: given.map(([name]) => name), becauses: given.map(([, because]) => because) }, proofs);
   const own = namedIn(readTests(lines(...back('read();')))).all[0];
-  const item = { file: JS, tips: ['tip'], at: () => readTests(lines(...THEN)), ran: { went: { weigh: () => ({ came: [], read: 'put', readsOf: (file, by) => by, ...weighed }) } } };
+  const item = { file: JS, tips: ['tip'], at: () => readTests(lines(...THEN)), ran: { went: { read: (ask) => ask(), weigh: () => ({ came: [], read: 'put', readsOf: (file, by) => by, ...weighed }) } } };
   answers.take(item, [{ line: 1, said: [{ own, now: {}, bases: [{ state: 'tip' }] }], live, coded: false }]);
   return { file: JS, line: 1, ...answers.offAt(JS, 1), ...answers.freeAt(JS, 1) };
 }

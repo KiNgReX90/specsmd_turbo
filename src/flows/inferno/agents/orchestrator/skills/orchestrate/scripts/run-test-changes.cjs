@@ -370,9 +370,10 @@ function codeOver(git, from, ranges, scripts, status) {
 /**
  * The tests the item changed over its `files` from `from`, read through `git`, its scratch index, by `diff`, the
  * arguments of its diff (run-item-proof.cjs), with the fold `ranges` since, the `tips` of the base the tree holds, the ids of
- * the `items` themselves and the `answers` for what they put back (run-test-answer.cjs).
+ * the `items` themselves, the `answers` for what they put back (run-test-answer.cjs), and `helps`, which tells a file that the config names as one that drives
+ * the real app for the tests.
  */
-function testsChanged(git, diff, from, files, ranges, tips = [], items = [], answers = null) {
+function testsChanged(git, diff, from, files, ranges, tips = [], items = [], answers = null, helps = undefined) {
   const changed = { modified: [], deleted: [], switched_off: [], guarded: [] };
   const read = files.filter((file) => isTestFile(file) || /\.rs$/i.test(file));
   if (read.length === 0) return changed;
@@ -421,7 +422,7 @@ function testsChanged(git, diff, from, files, ranges, tips = [], items = [], ans
     /** Whether the skips on `line` are told by the rows of a table, and only new ones have one. */
     const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()) && nothingWent() && !wentLive());
     const left = off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line) && !kept(entry.line)).map(({ line }) => line);
-    const { back, gone } = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, ran: ran(), tips, git, files, items, answers }, left) : { back: new Map(), gone: new Map() };
+    const { back, gone } = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, ran: ran(), tips, git, files, items, answers, helps }, left) : { back: new Map(), gone: new Map() };
     for (const [line, said] of back) words.set(line, said);
     const red = new Set(left.filter((line) => !back.has(line)));
     held.push({ file, now: at('', file), off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red, gone });

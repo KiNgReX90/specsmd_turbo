@@ -384,11 +384,38 @@ function bare({ raw, text }, cuts) {
   return { said: said.join(''), at };
 }
 
+/** What a component holds beside its markup, `front`, what stands between its fences, or a script or a sheet, `tag`, with what stands `inner` it, and a comment, which may name such a tag and opens none. */
+const BLOCK = /<!--[\s\S]*?-->|^---[^\S\n]*\n(?<front>[\s\S]*?)(?=\n---)|<(?<tag>script|style)\b[^>]*(?<!\/)>(?<inner>[\s\S]*?)(?=<\/\k<tag>>)/g;
+const [REMARK, SHEET_REMARK] = [/<!--[\s\S]*?-->|^[^\S\n]*\/\/[^\n]*/gm, /\/\*[\s\S]*?\*\//g];
+/**
+ * The `text` of a file that does not read as code to its end, as a component, whose markup is none. Line by line a comment would stay in it: each word a name
+ * that the file says, and each path, "`./cart.test.ts` holds this", a file that it takes. So each script is read by itself, and no comment stays.
+ * A test says such a tag in quotes, or in a template, that are still open there, and what stands behind that is no script: it stays as it is read by its lines.
+ */
+function besideMarkup({ raw, text }) {
+  const bareOf = (some, remark) => some.replace(remark, (held) => held.replace(/[^\n]/g, ' '));
+  let [said, at, quotes] = ['', 0, 0];
+  for (const { index, 0: { length }, groups: { front, tag, inner } } of text.matchAll(BLOCK)) {
+    const own = front ?? inner;
+    if (own === undefined) continue;
+    const [from, to] = [index + length - own.length, index + length];
+    const beside = bareOf(text.slice(at, from), REMARK);
+    quotes += beside.split('`').length - 1;
+    // A line with a quote by itself, `<p>Don't</p>`, stands here with all its quotes.
+    const line = beside.slice(beside.lastIndexOf('\n') + 1);
+    const isSaid = [quotes, ...['\'', '"'].map((quote) => line.split(quote).length - 1)].some((many) => many % 2 === 1);
+    const code = tag === 'style' ? bareOf(own, SHEET_REMARK) : !isSaid && codeOf(raw.slice(from, to))?.text;
+    said += `${beside}${code || own}`;
+    at = to;
+  }
+  return said + bareOf(text.slice(at), REMARK);
+}
+
 /** The text `content` of any file as code: what `view` gives of it, `whole`, whether it reads so to its end, its brackets, and `lineOf`. */
 function readCode(content) {
   const seen = view(content);
   const code = codeOf(seen.raw);
-  const read = { ...seen, whole: code !== null, text: code === null ? seen.text : code.text, lineOf: (offset) => before(seen.starts, offset + 1) };
+  const read = { ...seen, whole: code !== null, text: code === null ? besideMarkup(seen) : code.text, lineOf: (offset) => before(seen.starts, offset + 1) };
   return Object.assign(read, bracketsOf(read.text));
 }
 

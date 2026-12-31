@@ -168,6 +168,13 @@ const verifyItemAnswerCall = (tree, ids, names, own = []) => inTwo(
   runCall('verify-item', tree, null, [...verifyNames(ids), ...names.flatMap((name) => ['--put-back', shellWord(name), '--because', '"<what was compared>"']), ...ownFlags(own), '--detach']),
   verifyItemWaitCall(tree, ids));
 
+/**
+ * The same with the flags the call had in `own`, for an answer whose read came to its limit: up to `most` million, or, where the limit was node's heap
+ * and `most` is null, with more of that.
+ */
+const verifyItemReadsOnCall = (tree, ids, own, most) =>
+  `${most === null ? 'NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=<MB>" ' : ''}${verifyItemCall(tree, ids, most === null ? own : [...own, ['--read-most', String(most)]])}`;
+
 /** The same with every check but the real-app prove, the half an item's first review goes out on. */
 const verifyItemCheapCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids, [['--no-prove']]), verifyItemWaitCall(tree, ids));
 
@@ -300,6 +307,7 @@ module.exports = {
   verifyItemCall,
   verifyItemCheapCall,
   verifyItemAnswerCall,
+  verifyItemReadsOnCall,
   acceptDispatchCall,
   archiveOwnCall,
   gateCauseCall,

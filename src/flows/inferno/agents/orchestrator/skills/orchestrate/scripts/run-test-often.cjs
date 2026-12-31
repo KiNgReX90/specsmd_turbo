@@ -12,8 +12,11 @@
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
+const { createHash } = require('node:crypto');
+
+const { counts, recalls } = require('./run-test-limit.cjs');
 const { UNSURE, bareOf } = require('./run-test-steps.cjs');
-const { held } = require('./run-test-states.cjs');
+const { groupBy, held } = require('./run-test-states.cjs');
 const { NAME, WORD, codeOf, namesIn, pairsOf, wordsIn } = require('./run-test-tokens.cjs');
 
 /** What may run a call more than once, or no time at all. */
@@ -117,7 +120,7 @@ const readingOf = (text) => held(readings, text, () => {
   return { names: namesIn(gives.length > 0 ? code : headOf(code.split(' ')).join(' ')), gives, makes, takes: TAKES.test(text), taken: changed && takes };
 });
 
-const [sets, joins, asks, givers, askers, tables, conditions, listers, spots, sayers, namers] = Array.from({ length: 11 }, () => new WeakMap());
+const [sets, joins, asks, givers, askers, tables, conditions, listers, spots, sayers, namers, kinds, leads, turns, hushed] = Array.from({ length: 15 }, () => new WeakMap());
 /** The texts of a list, to look one up in: a long test asks it of each of its steps. */
 const setOf = (texts) => held(sets, texts, () => new Set(texts));
 /** Whether each of the list `some` is in the list `all`. */
@@ -218,7 +221,21 @@ function bodyOf({ key }) {
 const lessens = (step, some) => /(?:^| )(?:splice|pop|shift|clear|delete|reset)(?: |$)/.test(step.key) || [...bodyOf(step).matchAll(/([\w$]+)(?: \])? = /g)].some(([, name]) => name === 'length' || some.has(name));
 
 /** Whether a step says nothing of a call that fails, `clicks(shop).catch(later)`. */
-const hushes = ({ said }) => said.some((token, at) => /^(?:catch|allSettled|any|race)$/.test(token) && said[at - 1] === '.');
+const hushes = (step) => held(hushed, step, () => step.said.some((token, at) => /^(?:catch|allSettled|any|race)$/.test(token) && step.said[at - 1] === '.'));
+/** For each of the tokens `said` whether one before it makes it `unsure`, and whether one runs it more than once, or no time at all, `loops`: what stands in quotes does neither. */
+const turnsIn = (said) => held(turns, said, () => {
+  const found = { unsure: [], loops: [] };
+  let [unsure, loops] = [false, false];
+  for (const token of said) {
+    found.unsure.push(unsure);
+    found.loops.push(loops);
+    unsure ||= UNSURE.has(token) || token === 'break';
+    loops ||= token[0] !== '\'' && LOOP.test(token);
+  }
+  return found;
+});
+/** The `tokens` as one text, or as a digest of it where that is long: a file of data is one step, and it is kept for each name in it. */
+const leadBy = (tokens) => held(leads, tokens, () => ((text) => (text.length > 200 ? createHash('sha256').update(text).digest('base64') : text))(tokens.join(' ')));
 
 /** Those of the steps that say a word, also in quotes, by each. */
 const sayersAmong = (steps) => held(sayers, steps, () => {
@@ -227,14 +244,17 @@ const sayersAmong = (steps) => held(sayers, steps, () => {
   return by;
 });
 /** Where the steps `steps` say `name`, as what they call or, where `call` is not set, as any other word: each with the `step`, and what stands before it there, `lead`. */
-function placesOf(steps, name, call) {
+function placesOf(steps, name, call, load) {
   return (sayersAmong(steps).get(name) || []).flatMap((step) => held(held(spots, step, () => new Map()), `${call} ${name}`, () => {
     const calls = step.calls.filter((each) => each.name === name).map(({ at }) => at);
     const found = call ? calls : step.said.flatMap((token, at) => ((token === name || token === `'${name}'`) && !calls.includes(at) ? [at] : []));
     return found.map((at) => {
-      const before = at === undefined ? null : bareOf(step.said.slice(0, at));
+      if (at === undefined) return { step, loops: false, lead: null, unsure: true };
+      recalls(load, at);
+      const before = bareOf(step.said.slice(0, at));
+      const { unsure, loops } = turnsIn(step.said);
       // A list by its name is another where that is given another.
-      return { step, loops: before !== null && LOOP.test(before.join(' ')), lead: before && (step.mean ? step.mean(before) : before).join(' '), unsure: before === null || step.said[at + 1] === '?.' || before.some((token) => UNSURE.has(token) || token === 'break') };
+      return { step, loops: loops[at], lead: leadBy(step.mean ? step.mean(before) : before), unsure: unsure[at] || step.said[at + 1] === '?.' };
     });
   }));
 }
@@ -242,8 +262,14 @@ function placesOf(steps, name, call) {
 /** Whether what a step waits for stands around it, and may run it more than once, or no time at all. */
 const loops = (text) => LOOP.test(text) && (!GIVES.test(text) || text.endsWith('{'));
 
-/** Whether the steps `now` say `name` as often as `then` did, `call` as in `placesOf`, and `still` as in `noMore`. */
-function asOften(then, now, name, call, still = () => null) {
+/** All of a place that tells whether it may stand for another one, or another for it, as one text. */
+const kindOf = (place) => held(kinds, place, () => JSON.stringify([place.lead, textOf(place.step.waits), place.unsure, place.loops, hushes(place.step), askedIn(place.step)]));
+/** What a place says before the name with all that it waits for, as one text. */
+const standOf = ({ lead, step }) => JSON.stringify([lead, textOf(step.waits)]);
+
+/** Whether the steps `now` say `name` as often as `then` did, `call` as in `placesOf`, and `still` as in `noMore`. What that reads and holds against each other counts for `load`. */
+function asOften(then, now, name, call, still = () => null, load = {}) {
+  const [stood, stands] = [then, now].map((steps) => placesOf(steps, name, call, load));
   /** Whether what is said at `place` runs at least as surely, and as often, as it did at `was`. */
   const standsFor = (place, was) => {
     const [to, from] = [place.step.waits, was.step.waits];
@@ -251,18 +277,29 @@ function asOften(then, now, name, call, still = () => null) {
     if ((hushes(place.step) && !hushes(was.step)) || !noMore(to, from, still, askedIn(place.step)) || !from.every((text) => !loops(text) || setOf(to).has(text))) return false;
     return place.lead !== null && ((!place.unsure && was.lead !== null && !was.loops) || (place.lead === was.lead && place.unsure === was.unsure));
   };
-  const left = placesOf(now, name, call);
-  let open = placesOf(then, name, call);
-  // First what stands where it stood, then what is most like it.
-  const same = (place, was) => place.lead === was.lead;
-  for (const near of [(place, was) => same(place, was) && textOf(place.step.waits) === textOf(was.step.waits), same, () => true]) {
-    open = open.filter((was) => {
-      const at = left.findIndex((place) => near(place, was) && standsFor(place, was));
-      if (at >= 0) left.splice(at, 1);
-      return at < 0;
-    });
-  }
-  return open.length === 0;
+  // A helper that says a name for each row of a table does so in a hundred thousand places of a few kinds: those are held against each other, and not each place.
+  const [byKind, told] = [new Map(), new Map()];
+  stands.forEach((place, at) => held(byKind, kindOf(place), () => ({ place, at: [], next: 0 })).at.push(at));
+  const all = [...byKind.values()];
+  const [byStand, byLead] = [groupBy(all, ({ place }) => standOf(place)), groupBy(all, ({ place }) => place.lead)];
+  /** Takes the first place that is left of those of `some` kinds that stand for `was`. */
+  const take = (was, some = []) => {
+    let first = null;
+    for (const one of some) {
+      if (one.next === one.at.length || (first !== null && first.at[first.next] < one.at[one.next])) continue;
+      if (held(held(told, one, () => new Map()), kindOf(was), () => {
+        counts(load, 1);
+        return standsFor(one.place, was);
+      })) first = one;
+    }
+    if (first !== null) first.next += 1;
+    return first !== null;
+  };
+  // First what stands where it stood, then what is most like it, and then any: there the first that finds none tells it.
+  return stood
+    .filter((was) => !take(was, byStand.get(standOf(was))))
+    .filter((was) => !take(was, byLead.get(was.lead)))
+    .every((was) => take(was, all));
 }
 
 /** The names a step says for sure, whether it does all of it or not: those before a condition or a function in it. */

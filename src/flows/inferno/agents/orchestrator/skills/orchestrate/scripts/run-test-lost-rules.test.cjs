@@ -44,6 +44,7 @@ for (const [what, one, expected] of [
   ['a step by a helper that is given a name of the test', { now: ["const all = 'Send all';", 'await sends(page, all);'] }, []],
   ['a step by a helper that stands in a call of another one', { now: ["await waits(sends(page, 'Send all'), 'Later');"], ...takes('waits') }, []],
   ['a step behind a call that only sounds like a skip', { now: ['skipsNone();', SEND], ...takes('skipsNone') }, []],
+  ['a step behind a call that sounds like a skip and only may lead to one', { now: ['skipsIt(page);', SEND], top: [...over('function skipsIt(page)', 'page.berth();'), 'class Desk {', '  berth() { test.skip(); }', '}'] }, []],
   ['a step for a part of a list of which not all shows', { before: ["const WORDS = [...more(), 'Lines', 'Send all'];"], now: ['for (const what of WORDS.slice(1)) await clicks(page, what);'] }, [SEND]],
   ['a step of a helper, and one by that name in another file', { was: ['await lands(page);'], now: ['await sails(page);'], before: over('async function lands(page)', "await page.getByText('Send all').click();"), ...takes('lands: sails'), there: ["await page.getByText('Send all').click();"] }, ["await page.getByText('Send all').click();"]],
   ['a value that a helper says itself in a loop, and a name there', { before: over('async function lands(page)', SEND), was: ["for (const what of ['Lines', 'Later']) await lands(page);"], now: [], there: ['await clicks(page, late);'] }, []],
@@ -88,7 +89,7 @@ for (const [row, expected] of [
   ['const later = (name, act) => async () => { await act(); };', [SEND]], ['function later(name, act) { return async () => { await act(); }; }', [SEND]], ['const later = async (name, act = async () => {}) => { await opens(name); };', `refused: ${SEND}`],
   ['const later = (name, act) => { return act(); };', []], ['const later = (name, { much } = {}, act = much) => opens(name);', `refused: ${SEND}`],
   ['async function later(name, act) { const all = async () => { await act(); }; await opens(name); }', [SEND]],
-  ['function* later(name, act) { yield act(); }', [SEND]], ['async function* later(name, act) { await act(); }', [SEND]],
+  ['const later = async (name, act = function* () {}) => { await act(); };', []], ['function* later(name, act) { yield act(); }', [SEND]], ['async function* later(name, act) { await act(); }', [SEND]],
   ['async function later(name, act) { await opens({ all: await act() }); }', []], ['async function later(name, act) { await opens({ all: () => act() }); }', [SEND]],
 ]) test(`a function is read as it is written: ${row}`, () => {
   assert.deepEqual(handed([], row.split('|')), [expected, expected]);

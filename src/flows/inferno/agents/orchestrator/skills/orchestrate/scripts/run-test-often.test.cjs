@@ -7,6 +7,7 @@ const test = require('node:test');
 
 const { readTests } = require('./run-test-calls.cjs');
 const { asOften, askedBy, besideTables, givesAnew, lessens, noMore, saysAll } = require('./run-test-often.cjs');
+const { statesOver } = require('./run-test-states.cjs');
 const { stepsOfFile } = require('./run-test-steps.cjs');
 
 const stepsOf = (rows) => stepsOfFile(readTests(`${["test('sells', async (t) => {", ...rows, '});'].join('\n')}\n`)).tests[0].steps;
@@ -31,6 +32,7 @@ for (const [what, then, now, name, call] of [
   ['beside one in a condition, behind a way out no more', ['if (!land) return;', 'till && clicks(shop);', 'clicks(desk);'], ['clicks(one);', 'till && clicks(two);']],
   ['as a name', ['pays(card);'], ['counts(card);'], 'card', false],
   ['as a text', ["pays('card');"], ["counts('card');"], 'card', false],
+  ['behind another text that says what a loop does', ["pays('a card for each', clicks(shop));"], ["pays('one', clicks(shop));"]],
 ]) test(`a test calls as often as before: ${what}`, () => assert.equal(often(then, now, name, call), true));
 
 for (const [what, then, now, name, call] of [
@@ -47,6 +49,7 @@ for (const [what, then, now, name, call] of [
   ['in no loop any more', ['for (const row of rows) {', '  clicks(row);', '}'], ['clicks(shop);']],
   ['in no list any more', ['rows.forEach((row) => clicks(row));'], ['clicks(shop);']],
   ['in a loop over what another value gives', ["const { rows } = lists('shop');", 'for (const row of rows) {', '  clicks(row);', '}'], ["const { rows } = lists('till');", 'for (const row of rows) {', '  clicks(row);', '}']],
+  ['behind another text that holds a loop', ['pays(`${rows.map((row) => row.id)}`, clicks(shop));'], ['pays(`${rows.map((row) => row.at)}`, clicks(shop));']],
   ['no name', ['pays(card);'], ['counts(1);'], 'card', false],
   ['no text', ["pays('card');"], ['counts(1);'], 'card', false],
   ['in a function that it calls itself', ['const later = () => {', '  clicks(shop);', '};', 'later();'], ['clicks(desk);']],
@@ -216,4 +219,26 @@ test('a test of more steps by one name is asked for no more than they say', () =
     return asked.times / said;
   });
   assert.ok(many <= few * 1.5, `${few} times each, and then ${many}`);
+});
+
+test('a name that is said in a hundred thousand places of three kinds has those kinds held against each other, and not each place', () => {
+  const asked = { times: 0 };
+  const waits = [['if ( till ) {'], ['if ( desk ) {'], ['if ( land ) {']];
+  const [then, now] = ['pays', 'lends'].map((lead) => {
+    const own = waits.map((some) => counting([...some], asked));
+    return Array.from({ length: 100000 }, (_, at) => ({ said: [lead, '(', 'clicks', '(', `${at}`, ')', ')'], calls: [{ name: 'clicks', at: 2 }], waits: own[at % 3], gives: [] }));
+  });
+  assert.equal(asOften(then, now, 'clicks', true), true);
+  assert.equal(asOften(then, now.slice(1), 'clicks', true), false);
+  assert.ok(asked.times < 100, `${asked.times} times one is held against another`);
+});
+
+test('a file of data with prose in it says each of its names as often where another row changed', () => {
+  const sentence = 'is for the buyer, so do not send it while it waits';
+  const rows = (first) => Array.from({ length: 200 }, (_, at) => ({ name: `Card ${at} ${sentence}`, [`card${at}`]: at === 0 ? first : 'one', sum: at }));
+  const texts = { 'then.json': rows('one'), 'now.json': rows('two') };
+  const { ownAt } = statesOver({ at: () => ({ whole: false }), git: ([asks, , place]) => (asks === 'ls-files' ? Object.keys(texts).join('\0') : JSON.stringify(texts[place.slice(3)], null, 2)), files: [], every: [] });
+  const [then, now] = Object.keys(texts).map((file) => [...ownAt('', file).values()].flat());
+  const less = ['name', 'sum', 'one', ...Array.from({ length: 200 }, (_, at) => `card${at}`)].filter((name) => !asOften(then, now, name, false));
+  assert.deepEqual(less, ['one']);
 });

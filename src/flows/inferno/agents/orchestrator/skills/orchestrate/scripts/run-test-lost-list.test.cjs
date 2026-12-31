@@ -21,8 +21,8 @@ const count = (from, to, says = 'WORDS[at]') => `for (let at = ${from}; at < ${t
 const table = (list, title = 'sells %s') => over(`test.each(${list})('${title}', async (what) =>`, "const page = opens('sells');", 'await clicks(page, what);');
 const runs = (...rows) => over("test('sells', async () =>", "const page = opens('sells');", ...rows);
 /** What an answer comes to for an item whose running test did `was`, or stood as `then`, and does `now`, or stands as `is`, with `there` in the test put back. */
-const said = ({ words = WORDS, was = [loop('WORDS')], then = runs(...was), now = [], is = runs(...now), there }) => {
-  const tree = (own, ...back) => ({ [HELP]: helper(words), [JS]: ["const { WORDS, clicks, each } = require('./helpers');", ...own, ...['leaves', 'stays'].flatMap((title) => over(`test('${title}', async () =>`, "const page = opens('leaves');", "await clicks(page, 'Rest');", "await clicks(page, 'Sign out');")),
+const said = ({ words = WORDS, beside = [], was = [loop('WORDS')], then = runs(...was), now = [], is = runs(...now), there }) => {
+  const tree = (own, ...back) => ({ [HELP]: helper(words), [JS]: ["const { WORDS, clicks, each } = require('./helpers');", ...own, ...['leaves', 'stays'].flatMap((title) => over(`test('${title}', async () =>`, "const page = opens('leaves');", ...beside, "await clicks(page, 'Rest');", "await clicks(page, 'Sign out');")),
     ...back] });
   const back = (...rows) => over("test.skip('the Dutch list', async () =>", "const page = opens('Dutch');", ...rows);
   const item = { main: tree(then, ...back()), start: tree(then, ...over("test('counts', async () =>", 'counts(9);')), now: tree(is, ...back(...there)) };
@@ -34,6 +34,9 @@ const said = ({ words = WORDS, was = [loop('WORDS')], then = runs(...was), now =
 };
 const [KEPT, REST] = [loop('WORDS.slice(0, 1)'), loop('WORDS.slice(1)')];
 const ANY = 'const WORDS = words();';
+/** A step whose call is worked out from a name, and the same for each value of a list. */
+const named = (name, says) => `await page[\`on \${${name}}\`](${says});`;
+const nameds = (list) => `for (const what of ${list}) ${named('shop', 'what')}`;
 const ROWS = "const ROWS = [{ label: 'Lines' }, { label: 'Answer all' }];";
 
 for (const [what, one, expected] of [
@@ -67,6 +70,8 @@ for (const [what, one, expected] of [
     there: ["for (const row of [{ label: 'Lines' }, { label: 'Answer all' }].filter(second)) await clicks(page, row.label);"] }],
   ['a part of a list that does not show', { words: ANY, now: [KEPT], there: [CLICK] }],
   ['what a filter leaves of one that does not show', { words: ANY, now: [loop('WORDS.filter(first)')], there: [loop('WORDS.filter(second)')] }],
+  ['a part of one that does not show, by a call that is worked out from another name', { words: ANY, beside: [named('shop', "'Sign out'"), named('desk', "'Lines'")], was: [nameds('WORDS')], now: [nameds('WORDS.slice(0, 1)')],
+    there: [named('shop', "'Sign out'"), named('desk', "'Answer all'")] }],
   ['a part of a table that does not show', { words: ANY, then: table('WORDS'), is: table('WORDS.slice(0, 1)'), there: [CLICK] }],
 ]) test(`an answer is told of a step of a test that runs on for ${what}`, () => {
   // The list itself, and what the helper does, may be told as well.
@@ -84,4 +89,13 @@ for (const [what, one] of [
   ['a list that a helper is given no more, in a loop of its own', { was: ['await each(page, WORDS);'], now: [loop('WORDS')], there: [CLICK] }],
 ]) test(`an answer is taken where a test runs on for ${what}`, () => {
   assert.deepEqual(said(one), []);
+});
+
+test('what a step makes a call on may say another name in the hole of its text, and is told where another step there makes that very call', () => {
+  const calls = (name, what) => `\`\${${name}}/row\`.concat(${what});`;
+  // More than one running test drives the call, and gives it each of these.
+  const drives = ['one', 'two'].flatMap((title) => over(`test('${title}', async ({ kind, what }) =>`, ...['what', "'Lines'", "'Answer all'"].map((each) => calls('kind', each))));
+  const was = `for (const each of WORDS) ${calls('type', 'each')}`;
+  const [other, own] = [calls('kind', 'what'), calls('type', '')];
+  assert.deepEqual(said({ then: [...runs(was), ...drives], is: [...runs(), ...drives], there: [own, other] }), [own, other]);
 });

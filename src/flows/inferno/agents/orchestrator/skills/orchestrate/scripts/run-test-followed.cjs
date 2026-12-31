@@ -16,7 +16,9 @@
 
 const { labelsIn } = require('./run-test-signs.cjs');
 const { groupBy, held, heldIn } = require('./run-test-states.cjs');
+const { counts } = require('./run-test-steps.cjs');
 const { NAME, WORD, codeOf, looksIn, pairsOf, tokensIn } = require('./run-test-tokens.cjs');
+const { walkOver } = require('./run-test-walk.cjs');
 
 const NONE = [];
 /** A path to a file as a step names it, `await import('./helpers')`. */
@@ -204,11 +206,13 @@ const madeIn = ({ said: tokens }) => {
 };
 
 /** Follows names over the `states` of the files of an item, of which `near` hold code beside its test files. What is followed adds to `files` and `steps` of `load`. */
-function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
-  const [doors, edges, makers, taken, handed, read] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set()];
+function followedOver(states, near) {
+  const { load, ownAt, takesAt, wholesAt, filesBy } = states;
+  const [doors, edges, makers, taken, handed, sources, handing, read, asked] = [...Array.from({ length: 7 }, () => new Map()), new Set(), new WeakMap()];
   const gives = (state, file, name) => ownAt(state, file).has(name) || (name !== '' && takesAt(state, file).has(name));
   /** What a file does by itself to hand on `name`, `exports.land = () => {}`: that has no name in it. */
-  const handedAt = (state, file, name) => heldIn(handed, state, file, () => groupBy(ownAt(state, file).get('') || NONE, (step) => /^(?:module \. )?exports \. ([\w$]+) = /.exec(`${(step.gives || NONE).join(' ')} = ${step.key}`.replace(/^ = /, ''))?.[1] ?? /^(?:module \. )?exports \. ([\w$]+) = /.exec(step.waits[0])?.[1])).get(name) || NONE;
+  const handsOn = (state, file) => heldIn(handed, state, file, () => groupBy(ownAt(state, file).get('') || NONE, (step) => /^(?:module \. )?exports \. ([\w$]+) = /.exec(`${(step.gives || NONE).join(' ')} = ${step.key}`.replace(/^ = /, ''))?.[1] ?? /^(?:module \. )?exports \. ([\w$]+) = /.exec(step.waits[0])?.[1]));
+  const handedAt = (state, file, name) => handsOn(state, file).get(name) || NONE;
   /** The steps of what `file` gives `name`: what is followed is counted each time, since that is what an answer costs. */
   const stepsAt = (state, file, name) => {
     const steps = name.startsWith(HANDED) ? handedAt(state, file, name.slice(HANDED.length)) : ownAt(state, file).get(name) || NONE;
@@ -226,17 +230,37 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
       ...[...names].filter(([name, { alone }]) => alone && wholesAt(state, file).has(name)).flatMap(([name]) => takenOf(state, file, name).map(({ other }) => other))];
   })])]);
   /** What gives `name` of `file`, each a file and the name it has there: that file, or those it hands on. */
-  const sourcesOf = (state, file, name, seen = new Set()) => {
+  const sourcesOf = (state, file, name) => held(heldIn(sources, state, file, () => new Map()), name, () => sourcesIn(state, file, name, new Set()));
+  /** The same without the files that were `seen` on the way, so what this gives for a file on it is a part, and is not kept. */
+  const sourcesIn = (state, file, name, seen) => {
     if (seen.has(file)) return NONE;
     seen.add(file);
+    counts(load, 1);
     if (gives(state, file, name)) return [[file, name]];
     if (handedAt(state, file, name).length > 0) return [[file, `${HANDED}${name}`]];
-    return name === 'default' ? defaultOf(state, file) : doorsOf(state, file).flatMap((other) => sourcesOf(state, other, name, seen));
+    return name === 'default' ? defaultOf(state, file) : doorsOf(state, file).flatMap((other) => sourcesIn(state, other, name, seen));
+  };
+  /** Every name that a file gives, or one of those it hands on, in turn. */
+  const namesOn = (state, file) => heldIn(handing, state, file, () => {
+    const files = new Set([file]);
+    for (const one of files) for (const other of doorsOf(state, one)) files.add(other);
+    return new Set(['default', ...[...files].flatMap((one) => [ownAt, takesAt, handsOn].flatMap((at) => [...at(state, one).keys()]))]);
+  });
+  /** What gives each of `fields` where `file` is taken as a whole. They only grow in number, in a set or a map, and each is asked once. */
+  const allAsked = (state, file, fields) => {
+    const one = heldIn(held(asked, fields, () => new Map()), state, file, () => ({ found: [], many: 0, names: fields.keys() }));
+    if (one.many < fields.size) counts(load, fields.size - one.many);
+    for (; one.many < fields.size; one.many += 1) {
+      const name = one.names.next().value;
+      if (namesOn(state, file).has(name)) one.found.push(...sourcesOf(state, file, name));
+    }
+    return one.found;
   };
   /** All that a file gives, and those it hands on. */
   const allOf = (state, file, seen = new Set()) => {
     if (seen.has(file)) return NONE;
     seen.add(file);
+    counts(load, 1);
     return [...new Set(['', ...ownAt(state, file).keys(), ...takesAt(state, file).keys()])].map((name) => [file, name]).concat(doorsOf(state, file).flatMap((other) => allOf(state, other, seen)));
   };
   /** What a file gives by default: what it does by itself, and what says so in its head. */
@@ -247,13 +271,36 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
     const found = ownAt(state, file).has(name) ? [[file, name]] : [];
     for (const { other, own } of takenOf(state, file, name)) {
       const whole = wholesAt(state, file).has(name);
-      const there = whole ? [...fields].flatMap((field) => sourcesOf(state, other, field)) : sourcesOf(state, other, own);
+      const there = whole ? allAsked(state, other, fields) : sourcesOf(state, other, own);
       found.push(...there);
       if (whole && alone) found.push(...(sourcesOf(state, other, own).length > 0 ? sourcesOf(state, other, own) : allOf(state, other)));
       // What does not show who gives it may be any of what the file does by itself.
       if (there.length === 0) found.push(...(whole ? defaultOf(state, other) : [[other, '']]));
     }
     return found;
+  };
+  /** What a name by which `file` takes others as a whole leads to with all the `fields` that are said of it. */
+  const wholeTo = (state, file, name, fields) => (fields.size === 0 ? NONE : targetsOf(state, file, name, { fields, alone: false }));
+  /**
+   * Counts by the names that are `said`, a map that only grows, for a name that a file takes of others: that count is another than before where what a name
+   * by which a file takes others as a whole leads to may be more by now, its own or that of one that was asked for before. What is handed on by its name
+   * alone, `export { pages } from './pages'`, may be such a name there.
+   */
+  const newsOver = (state, said) => {
+    const [given, names] = [new Set(), said.keys()];
+    let [news, many] = [0, 0];
+    return (file, name) => {
+      for (const { other } of wholesAt(state, file).has(name) ? takenOf(state, file, name) : NONE) {
+        const own = namesOn(state, other);
+        if (!given.has(own)) news += 1;
+        given.add(own);
+      }
+      for (; many < said.size; many += 1) {
+        const each = names.next().value;
+        if ([...given].some((some) => some.has(each))) news += 1;
+      }
+      return news;
+    };
   };
   /** All that a step of `file` leads to, `beside` those of its test or function, each a file and a name there. A call that `made` tells of leads nowhere. */
   const leadsTo = (state, file, step, beside = NONE, made = null) => {
@@ -288,68 +335,10 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
   const mayLeadTo = (state, file, step) => {
     const { names, fields } = leadsOf(step);
     const free = [...names.keys()].filter((name) => !gives(state, file, name));
-    return [...new Set([file, ...near, ...takenBy(state, file)])].flatMap((other) => [[fields, false], [free, true]]
+    const files = new Set([file, ...near, ...takenBy(state, file)]);
+    counts(load, files.size * (fields.size + free.length));
+    return [...files].flatMap((other) => [[fields, false], [free, true]]
       .flatMap(([some, all]) => ((by) => [...some].flatMap((name) => (by.get(name) || NONE).map((maker) => [other, maker])))(makersOf(state, other, all))));
-  };
-
-  /**
-   * What the steps `some` of `file` run in a state, and what that does in turn: each step once, `step`, with its `file`, the `name` it is done by and those
-   * `beside` it, and `far`, whether nothing shows that it is run. A call that `made` tells of by its text is not followed from those steps, which stand
-   * `beside` others where they are not all that their test does: what those say of a name tells what an import in the test takes by it.
-   */
-  const walk = (state, file, some, made = null, beside = some) => {
-    const [found, open, said, nodes, met] = [[], [], new Set(), new Set(), new Set()];
-    let waiting = [];
-    const reach = (far) => ([by, name]) => {
-      const key = `${by}\n${name}`;
-      if (nodes.has(key)) return;
-      nodes.add(key);
-      open.push({ by, name, far });
-    };
-    const tell = (by, step, far, beside, does = null) => {
-      const { names, fields } = leadsOf(step);
-      // What a class or an object only makes, `land(page) {`, is not called there.
-      const made = new Set(madeIn(step));
-      for (const name of [...names.keys(), ...fields]) if (!made.has(name)) said.add(name);
-      leadsTo(state, by, step, beside, does).forEach(reach(far));
-    };
-    const enter = (one) => {
-      found.push(one);
-      tell(one.file, one.step, one.far, one.beside);
-    };
-    const place = (one) => {
-      if (met.has(one.step)) return;
-      met.add(one.step);
-      const inside = insideOf(one.step, one.name);
-      if (inside.every((each) => said.has(each))) enter(one); else waiting.push({ one, inside });
-    };
-    const follow = () => {
-      for (let size = -1; size !== found.length;) {
-        size = found.length;
-        while (open.length > 0) {
-          const { by, name, far } = open.shift();
-          const steps = stepsAt(state, by, name);
-          // What another file gives it there is followed with what is said of it here.
-          if (!ownAt(state, by).has(name)) targetsOf(state, by, name, { fields: said, alone: false }).forEach(reach(far));
-          for (const step of steps) place({ step, file: by, name, far, beside: steps });
-          // The file it stands in runs with it.
-          if (by !== file) for (const step of runsAt(state, by)) place({ step, file: by, name: '', far, beside: NONE });
-        }
-        const ready = waiting.filter(({ inside }) => inside.every((each) => said.has(each)));
-        waiting = waiting.filter((each) => !ready.includes(each));
-        ready.forEach(({ one }) => enter(one));
-      }
-    };
-    some.forEach((step) => tell(file, step, false, beside, made));
-    runnersOf(state, file).forEach(reach(false));
-    follow();
-    // Then what may be run by a name that leads nowhere, and a method that nothing calls by its name.
-    const seeds = [...some.map((step) => ({ step, file })), ...found];
-    waiting.splice(0).forEach(({ one }) => enter({ ...one, far: true }));
-    seeds.forEach(({ step, file: by }) => mayLeadTo(state, by, step).forEach(reach(true)));
-    follow();
-    waiting.forEach(({ one }) => found.push(one));
-    return found;
   };
 
   /**
@@ -378,7 +367,8 @@ function followedOver({ load, ownAt, takesAt, wholesAt, filesBy }, near) {
     const away = takenOf(state, file, name);
     return away.length === 1 && ownAt(state, away[0].other).has(away[0].own) ? valueAt(state, away[0].other, away[0].own) : null;
   };
-  return { leadsTo, runnersOf, runsAt, stepsAt, walk, valueAt, valuesOf };
+  const walk = walkOver(states, { defaultOf, insideOf, leadsOf, leadsTo, madeIn, mayLeadTo, namesOn, runnersOf, runsAt, sourcesOf, stepsAt, takenOf });
+  return { leadsTo, newsOver, runnersOf, runsAt, stepsAt, walk, wholeTo, valueAt, valuesOf };
 }
 
-module.exports = { LITERAL, eitherWay, followedOver, insideOf, labels, leadsOf, madeIn, namesOf, opensOf, tokensOf };
+module.exports = { LITERAL, eitherWay, followedOver, insideOf, labels, leadsOf, madeIn, nameOfHead, namesOf, opensOf, tokensOf };

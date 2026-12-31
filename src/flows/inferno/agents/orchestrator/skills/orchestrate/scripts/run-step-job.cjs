@@ -52,7 +52,7 @@ const CALLS = {
 
 /** The flags of the starting call the job runs with, beside its tree and its items. A printed call carries the first two by itself. */
 const PRINTED = ['--intent', '--config'];
-const CARRIED = [...PRINTED, '--since', '--base', '--dispatch-id', '--peers', '--cause', '--by'];
+const CARRIED = [...PRINTED, '--since', '--base', '--dispatch-id', '--peers', '--read-most', '--cause', '--by'];
 /** The job's own flag, in no printed call: where HEAD stood before the detach folded the base. */
 const FROM = '--from';
 /** Another of its own: how many commits the base is ahead of a landing that kept the base its branch holds (run-integrate-held.cjs). */

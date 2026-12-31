@@ -17,6 +17,9 @@
  * It lasts from one proof to the next while the test put back reads as it did, and each test that is told as gone is one it was given for
  * that does so too. Else it is asked again. Where those stood, by line and commit, and what is told by place are no part of that.
  *
+ * One that could not be weighed is told so, `unanswered`, and one of an earlier proof stands on as it was, `standing`, for the next call to weigh. Where that
+ * is for the size, the call that reads on is printed (run-answer-most.cjs).
+ *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
@@ -24,11 +27,13 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { mostOf, mostUsage, nextMost, readKeys, readsOnLine, refuseMost } = require('./run-answer-most.cjs');
 const { RunError } = require('./run-lib.cjs');
-const { verifyItemAnswerCall } = require('./run-call.cjs');
+const { verifyItemAnswerCall, verifyItemReadsOnCall } = require('./run-call.cjs');
 const { readTests } = require('./run-test-calls.cjs');
 const { holdsTests } = require('./run-test-files.cjs');
 const { namedIn } = require('./run-test-gone.cjs');
+const { sizeWords } = require('./run-test-limit.cjs');
 const { TOLD, codeOf, eachOf, goneLine, goneLines, nameOf, shown, stoodIn, titled } = require('./run-test-put-back.cjs');
 
 const sha = (read) => createHash('sha256').update(JSON.stringify(read)).digest('hex').slice(0, 16);
@@ -49,6 +54,7 @@ function pairsOf({ put_backs: names = [], becauses = [] }) {
 
 /** Refuses an answer on any other step, on a call that only waits, and one that is not whole, before anything runs. */
 function answerUsage(command, options) {
+  mostUsage(command, options);
   if (options.put_backs === undefined && options.becauses === undefined) return;
   if (command !== 'verify-item') misuse(`${command} takes no --put-back and no --because: they answer a line that verify-item holds`);
   if (options.wait) misuse('verify-item takes --put-back on the call that runs the checks, and not with --wait');
@@ -59,7 +65,7 @@ function answerUsage(command, options) {
 const answerFlags = (options) => pairsOf(options).flatMap(({ name, because }) => [['--put-back', name], ['--because', because]]);
 
 /** The flags of a call that say what verify-item reads, which the call that answers it or runs it again has as well. */
-const ownFlags = (options) => [...['since', 'base', 'dispatch_id', 'peers'].filter((key) => options[key] !== undefined).map((key) => [`--${key.replace(/_/g, '-')}`, String(options[key])]), ...(options.no_prove ? [['--no-prove']] : [])];
+const ownFlags = (options) => [...['since', 'base', 'dispatch_id', 'peers', 'read_most'].filter((key) => options[key] !== undefined).map((key) => [`--${key.replace(/_/g, '-')}`, String(options[key])]), ...(options.no_prove ? [['--no-prove']] : [])];
 
 /** A text with each sign as it is said that ends a line or that a terminal acts on. */
 const printed = (text) => shown(text, Infinity).slice(1, -1).replace(/\\(["\\])/g, '$1');
@@ -71,6 +77,13 @@ const namesOf = (file, line, title) => [title, printed(title), said(title)].flat
 
 /** What a test may be named by whose title is no plain text, `code`: its file, its line and that on one line. */
 const codeNames = (file, line, code) => [code, printed(code)].map((each) => `${file}:${line}: ${each.replace(/\s+/g, ' ').trim()}`);
+
+/** The answers that the last `proofs` of a call's items hold, those that were not weighed as well, each with the `file` of its test. */
+const keptIn = (proofs) => proofs.flatMap((proof) => [...(proof?.tests_changed?.guarded ?? []).flatMap(({ file, answer }) => (answer ? [{ file, ...answer }] : [])),
+  ...(proof?.tests_changed?.switched_off ?? []).flatMap(({ file, standing = [] }) => standing.map((answer) => ({ file, ...answer })))]);
+
+/** Refuses a limit for no answer, where the call gives none and the last `proofs` of its items `ids` hold none. */
+const refuseAlone = (options, ids, proofs) => refuseMost(options, ids, pairsOf(options).length > 0 || keptIn(proofs).length > 0);
 
 /** Refuses an answer that names no test of the `files` an item changed, as they stand in `tree`. */
 function refuseUnknown(tree, options, files) {
@@ -93,10 +106,9 @@ const NOT = {
   means: 'a name in its title means another text than in the base',
   around: 'it skips what stands around it by a function, and what that skips cannot be told',
 };
-const FAILED = { size: 'its files are too large to judge', unread: 'its files could not be read' };
 
-/** Why the answer is not taken where `weigh` failed `by` a way it knows, with the message of what failed the read, `why`. */
-const failedBy = ({ by, why }) => `${FAILED[by]}${by === 'unread' && why ? `: ${shown(why)}` : ''}, so what stands under that skip cannot be told`;
+/** Why the answer is not taken where `weigh` failed by a way it knows: at its limit of `most` million or at that of the heap, or by what failed the read, `why`. */
+const failedBy = (failed, most) => `${failed.by === 'size' ? sizeWords(failed, most) : `its files could not be read${failed.why ? `: ${shown(failed.why)}` : ''}`}, so what stands under that skip cannot be told`;
 
 /** Every test an answer is told with: those that are gone, `live`, and those that `came` back, each once with where it stood `at` a commit and how it reads. */
 function toldOf(at, live, { came, readsOf }) {
@@ -120,7 +132,10 @@ function lapsed(was, read, told) {
 /** The answers for one call: those of its `options`, and those that `proofs`, the last ones of its items, hold. */
 function answersOver(options, proofs) {
   const pairs = pairsOf(options);
-  const kept = proofs.flatMap((proof) => proof?.tests_changed?.guarded ?? []).flatMap(({ file, answer }) => (answer ? [{ file, ...answer }] : []));
+  const [kept, most] = [keptIn(proofs), mostOf(options, proofs)];
+  const isGiven = pairs.length > 0 || kept.length > 0;
+  /** What the read weighed, and what it came to where that was its limit. */
+  const read = { load: null, large: null };
   const lines = new Map();
   const at = (file, line) => lines.get(`${file}\n${line}`) ?? {};
 
@@ -129,21 +144,35 @@ function answersOver(options, proofs) {
     const old = kept.filter(({ file, test, code = false }) => file === item.file && test === title && code === coded);
     if (!pair && old.length === 0) return null;
     const bases = item.tips.map((tip) => said.flatMap((one) => one.bases.filter(({ state }) => state === tip))).filter((some) => some.length > 0);
-    const weighed = item.ran.went.weigh({ now: said.map(({ now }) => now), bases, live });
-    // The line is cut, and the proof has the whole message.
-    if (weighed.by) return { unanswered: failedBy(weighed), ...(weighed.why && { why: weighed.why }) };
+    const { went } = item.ran;
+    const weighed = went.read(() => {
+      const found = went.weigh({ now: said.map(({ now }) => now), bases, live });
+      // What the tests it is told with read as is read here, which may come to the limit as well.
+      return found.by || found.stands ? found : { ...found, reads: sha(found.read), told: toldOf(item.at, found.gone ?? live, found) };
+    });
+    if (weighed.by) {
+      if (weighed.by === 'size') read.large = weighed;
+      const standing = [...new Map(old.map(({ file, ...answer }) => [JSON.stringify(answer), answer])).values()];
+      // The line is cut, and the proof has the whole message.
+      return { unanswered: failedBy(weighed, most), ...(weighed.why && { why: weighed.why }), ...(standing.length > 0 && { standing }) };
+    }
+    read.load = weighed.load;
     if (weighed.stands) {
       const { one, step, place } = weighed.stands;
       return { unanswered: `${shown(step.key)} of ${titled({ ...(one.stood ?? (one.title === null && { written: JSON.parse(one.path).at(-1) })), title: one.title })} stands under that very skip at ${place.file}:${place.line}, and not in the base's own test` };
     }
-    const [read, gone, { may = [], rest = 0 }] = [sha(weighed.read), toldOf(item.at, weighed.gone ?? live, weighed), weighed];
-    const by = pair ?? old.find((was) => was.read === read && gone.every((one) => was.gone.some((each) => each.read === one.read)));
-    return by ? { answer: { test: title, ...(coded && { code: true }), because: by.because, read, gone, ...(may.length > 0 && { may }), ...(rest > 0 && { rest }) } } : { unanswered: `its answer is asked again: ${lapsed(old[0], read, gone)}`, asked: true };
+    const { reads, told: gone, may = [], rest = 0 } = weighed;
+    const by = pair ?? old.find((was) => was.read === reads && gone.every((one) => was.gone.some((each) => each.read === one.read)));
+    return by ? { answer: { test: title, ...(coded && { code: true }), because: by.because, read: reads, gone, ...(may.length > 0 && { may }), ...(rest > 0 && { rest }) } } : { unanswered: `its answer is asked again: ${lapsed(old[0], reads, gone)}`, asked: true };
   };
 
+  /** The call that lets the read go on, by the call as it was given, of the items `ids`, or null where that came to its end. */
+  const goesOn = (tree, ids) => (read.large ? verifyItemReadsOnCall(tree, ids, [...answerFlags(options), ...ownFlags(read.large.heap ? options : { ...options, read_most: undefined })], nextMost(read.large, most)) : null);
+
   return {
-    /** Whether there is one, of this call or of an earlier one. */
-    isGiven: pairs.length > 0 || kept.length > 0,
+    /** Whether there is one, of this call or of an earlier one, and how many millions are read for it at most. */
+    isGiven,
+    most,
     /** Takes what is answered of the lines `asks` of one file, each with what `putBack` said of its skips and the tests `live` that hold it, and gives those lines. */
     take(item, asks) {
       const own = asks.flatMap((ask) => ask.said.slice(0, 1).flatMap(({ own: one }) => (one ? [{ ...ask, title: one.title ?? codeOf(one), written: one.title === null, path: one.path }] : [])));
@@ -171,10 +200,10 @@ function answersOver(options, proofs) {
         return Boolean(told?.answer);
       }).map(({ line }) => line);
     },
-    /** What the proof says of a line that is switched off beside that: why an answer for it was not taken. */
+    /** What the proof says of a line that is switched off beside that: why an answer for it was not taken, and one of an earlier proof that was not weighed. */
     offAt(file, line) {
-      const { answer, unanswered, why } = at(file, line);
-      return answer ? { unanswered: 'what it does ran before the item under another name, and runs less often now' } : unanswered ? { unanswered, ...(why && { why }) } : {};
+      const { answer, unanswered, why, standing } = at(file, line);
+      return answer ? { unanswered: 'what it does ran before the item under another name, and runs less often now' } : unanswered ? { unanswered, ...(why && { why }), ...(standing && { standing }) } : {};
     },
     /** What the proof says of a line that fails nothing beside that: its answer. */
     freeAt(file, line) {
@@ -183,8 +212,13 @@ function answersOver(options, proofs) {
     },
     /** A line for each answer of the call that is for nothing. */
     refused: () => pairs.filter(({ used }) => !used).map(({ name, refused }) => `--put-back ${shown(name, Infinity)} is refused: ${refused ?? NOTHING}`),
-    /** The line that says how the lines `off` are answered, of the items `ids`, by the call as it was given, where one of them may be. */
+    /** What the proof says of the read itself, where its limit was set for an answer. */
+    readAs: () => (isGiven ? readKeys(most, read.load) : {}),
+    /** What a caller that reads no lines gets of a read that came to its limit. */
+    readsOn: (tree, ids) => (read.large ? { read_on: goesOn(tree, ids) } : {}),
+    /** The line that says how a read that came to its limit goes on, or how the lines `off` are answered, of the items `ids`, by the call as it was given, where one of them may be. */
     howTo(tree, ids, off) {
+      if (read.large) return [readsOnLine(read.large, most, goesOn(tree, ids))];
       const names = off.map(({ file, line }) => at(file, line).name).filter(Boolean);
       if (names.length === 0) return [];
       return [`a skip of the base is held below: compare each test told as gone with what stands now, and answer with ${verifyItemAnswerCall(tree, ids, names, ownFlags(options))}`];
@@ -233,4 +267,4 @@ function readerLines({ answer }, proof) {
     ...(may.length === 0 ? [] : ['    Each step below only may be one that the tests named with it lost: where it is, and nothing does it any more, that is a finding', ...may.map((one) => `  ${mayLine(one, READ, proof)}`)])];
 }
 
-module.exports = { answerFlags, answerUsage, answeredLines, answersOver, ownFlags, readerLines, refuseUnknown, unansweredLines };
+module.exports = { answerFlags, answerUsage, answeredLines, answersOver, ownFlags, readerLines, refuseAlone, refuseUnknown, unansweredLines };

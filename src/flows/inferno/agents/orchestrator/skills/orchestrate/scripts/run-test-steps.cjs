@@ -15,6 +15,7 @@
 
 const { bodiesIn, bodyOf } = require('./run-test-bodies.cjs');
 const { namedIn } = require('./run-test-gone.cjs');
+const { counts, weigh } = require('./run-test-limit.cjs');
 const { FUNCTION, before } = require('./run-test-rows.cjs');
 const { NAME, WORD, codeOf, isBlock, namesIn, pairsOf, saidIn, statementsIn, tokensIn, wordsIn } = require('./run-test-tokens.cjs');
 
@@ -54,19 +55,8 @@ function stepOf(tokens, waits) {
   return { key: bareOf(said).join(' '), waits, awaited, sure: !tokens.some((token) => UNSURE.has(token)), said, gives: said === tokens ? [] : tokens.slice(0, given), ...saidIn(said) };
 }
 
-/** As much as is judged in one go, in characters read, with `HEAVY` for each thing that a test or a step stands behind: a thousand commits over a whole suite, which takes a minute or two. */
-const [MOST, HEAVY] = [25e6, 4];
-/**
- * The same where an answer is weighed: that is held against what each test runs as well, with some 120 for each step that is met on a way of its own.
- * An item whose answer is not judged waits for a person, which is worse than three minutes.
- */
-const ANSWERED = 40e6;
-
-/** Adds to the `weight` of `load`, and fails where that is more than is judged, or than its own `most`. */
-function weigh(load, more) {
-  load.weight = (load.weight || 0) + more;
-  if (load.weight > (load.most ?? MOST)) throw new RangeError('This is too large to judge.');
-}
+/** What each thing that a test or a step stands behind weighs, in characters read (run-test-limit.cjs). */
+const HEAVY = 4;
 
 /** What `tellOf` of `stepsOfFile` tells of the file that `taken` names, asked for once. */
 function takeOf({ takes, tellOf }, { spec }) {
@@ -384,4 +374,4 @@ function stepsOfFile(read, tellOf = () => ({ skips: false, hooks: false, now: ''
   return read.stepped;
 }
 
-module.exports = { ANSWERED, SKIPPED, SKIPS, UNSURE, bareOf, calledBy, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh };
+module.exports = { SKIPPED, SKIPS, UNSURE, bareOf, calledBy, counts, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh };

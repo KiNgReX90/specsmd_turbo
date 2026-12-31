@@ -13,7 +13,7 @@ const path = require('node:path');
 const { readCode } = require('./run-test-calls.cjs');
 const { holdsTests } = require('./run-test-files.cjs');
 const { blobAt, keepBlob } = require('./run-test-moves.cjs');
-const { SKIPPED, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh } = require('./run-test-steps.cjs');
+const { SKIPPED, counts, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh } = require('./run-test-steps.cjs');
 const { WORD, codeOf, isBlock, namesIn, saidIn, tokensIn, wordsIn } = require('./run-test-tokens.cjs');
 
 /** The words of what a step or a statement says. */
@@ -69,7 +69,7 @@ function saidBy(read, { tokens, names, taken, from, to }) {
  * else by ''. What is read so adds to the weight of `load`.
  */
 function sayingOf(raw, load) {
-  const read = { ...readCode(raw), calls: new Map(), tests: new Map(), enders: new Set() };
+  const read = { ...readCode(raw), calls: new Map(), tests: new Map(), enders: new Set(), most: load.most };
   const found = new Map();
   const parts = () => held(found, 'parts', () => {
     weigh(load, raw.length);
@@ -101,28 +101,47 @@ function madeOf(read, parts) {
 
 /** A path without the ending of a file that code or data stands in. */
 const endless = (file) => file.replace(/\.(?:[cm]?[jt]sx?|svelte|vue|astro|json)$/, '');
-/** The files among `some` that stand at the path which `spec` names in the file `by`, or at the end of one where it begins with a name for a folder, `$lib/cart`: that very file, or else one with another ending, or the index of that folder. */
-function filesAt(some, spec, by) {
-  const near = /^\.{1,2}(?:\/|$)/.test(spec);
-  if (!near && !/^[@~#$]\w*\//.test(spec)) return [];
-  const is = (file, named) => (near ? file === named : `/${file}`.endsWith(`/${named}`));
-  for (const named of near ? [path.posix.join(path.posix.dirname(by), spec)] : [spec.slice(1), spec.replace(/^[^/]*\//, '')]) {
-    for (const same of [(file) => is(file, named), (file) => is(endless(file), endless(named)), (file) => path.posix.basename(endless(file)) === 'index' && is(path.posix.dirname(file), named)]) {
-      const there = some.filter(same);
-      if (there.length > 0) return there;
+const bareName = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
+/** What the last name in a path begins with, up to its first dot, which stays whatever ending it is said with: `cart` of `lib/cart.svelte.ts`. */
+const stemOf = (file) => file.slice(file.lastIndexOf('/') + 1).replace(/\..*$/s, '');
+/** Finds files among `some` by what a file says of them. A tree has thousands, so a path is held only against those of its name and the indexes of a folder of that name. What it is held against counts for `load`. */
+function pathsOver(some, load) {
+  const [stems, folders] = [new Map(), new Map()];
+  some.forEach((file, at) => {
+    held(stems, stemOf(file), () => []).push(at);
+    if (stemOf(file) === 'index') for (const folder of new Set(path.posix.dirname(file).split('/'))) held(folders, folder, () => []).push(at);
+  });
+  /** Those at the places `all` that are what `same` tells, in the order of the tree. */
+  const among = (all, same) => {
+    const places = [...new Set(all)].sort((one, two) => one - two);
+    counts(load, 1 + places.length);
+    return places.map((at) => some[at]).filter(same);
+  };
+  const [byStem, byFolder] = [stems, folders].map((by) => (name) => by.get(name) || []);
+  /** The files that stand at the path which `spec` names in the file `by`, or at the end of one where it begins with a name for a folder, `$lib/cart`: that very file, or else one with another ending, or the index of that folder. */
+  const filesAt = (spec, by) => {
+    const near = /^\.{1,2}(?:\/|$)/.test(spec);
+    if (!near && !/^[@~#$]\w*\//.test(spec)) return [];
+    const is = (file, named) => (near ? file === named : `/${file}`.endsWith(`/${named}`));
+    for (const named of near ? [path.posix.join(path.posix.dirname(by), spec)] : [spec.slice(1), spec.replace(/^[^/]*\//, '')]) {
+      const own = byStem(stemOf(named));
+      for (const [all, same] of [[own, (file) => is(file, named)], [own, (file) => is(endless(file), endless(named))],
+        [byFolder(named.slice(named.lastIndexOf('/') + 1)), (file) => path.posix.basename(endless(file)) === 'index' && is(path.posix.dirname(file), named)]]) {
+        const there = among(all, same);
+        if (there.length > 0) return there;
+      }
     }
-  }
-  return [];
-}
-
-/** The files among `some` that `spec` may name in the file `by`: those at its path, or where none is there each by the last name in it, whatever its folder, and the index of a folder of that name. */
-function filesOf(some, spec, by) {
-  const there = filesAt(some, spec, by);
-  if (there.length > 0) return there;
-  const bare = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
-  const last = path.posix.basename(path.posix.join(path.posix.dirname(by), spec)).replace(/^[@~#]/, '');
-  const names = [last, bare(last)];
-  return some.filter((file) => names.includes(bare(file)) || (bare(file) === 'index' && file.split('/').some((folder) => names.includes(folder))));
+    return [];
+  };
+  /** The files that `spec` may name in the file `by`: those at its path, or where none is there each by the last name in it, whatever its folder, and the index of a folder of that name. */
+  const filesOf = (spec, by) => {
+    const there = filesAt(spec, by);
+    if (there.length > 0) return there;
+    const last = path.posix.basename(path.posix.join(path.posix.dirname(by), spec)).replace(/^[@~#]/, '');
+    const names = [last, bareName(last)];
+    return among([...byStem(stemOf(last)), ...names.flatMap(byFolder)], (file) => names.includes(bareName(file)) || (bareName(file) === 'index' && file.split('/').some((folder) => names.includes(folder))));
+  };
+  return { filesAt, filesOf };
 }
 
 /** The paths in what a `package.json` says that it hands on under a path of it, `''` for itself: one, each under a condition, or `./src/*.js` for any. */
@@ -141,16 +160,16 @@ const handedOn = (said, rest) => {
 const HELPS = /(?:^|[/._-])(?:tests?|specs?|e2e|setup|support|helpers?|fixtures?|mocks?|stubs?|fakes?|harness)(?=[/._A-Z-]|$)|(?:Tests?|Specs?|Helpers?|Fixtures?|Mocks?|Stubs?|Fakes?|Harness)(?=[/._A-Z-]|$)/;
 /** Where git looks for what the files of a tree take of each other: in those that `holdsTests` knows by their ending. */
 const SCRIPTS = ['js', 'cjs', 'mjs', 'jsx', 'ts', 'cts', 'mts', 'tsx', 'svelte', 'vue', 'astro'].map((end) => `:(icase)*.${end}`);
-const bareName = (file) => path.posix.basename(file).replace(/\.\w+$/, '');
 
-/** Reads the states of an item's tree through `git` and `at` of `codeOver` (run-test-changes.cjs): `files` are those the item changed, `every` the test files among them. */
-function statesOver({ at, git, files, every }) {
-  const [units, stepped, owns, mades, taken, wholly, indexes, saids, texts, sayings, named, takers, once] = Array.from({ length: 13 }, () => new Map());
+/** Reads the states of an item's tree through `git` and `at` of `codeOver` (run-test-changes.cjs): `files` are those the item changed, `every` the test files among them, and `helps` tells a file that the config names as one that drives the real app for the tests. */
+function statesOver({ at, git, files, every, helps = () => false }) {
+  const [units, stepped, owns, mades, taken, wholly, indexes, saids, texts, sayings, named, takers, same, once, ends] = Array.from({ length: 15 }, () => new Map());
   const givers = new WeakMap();
   // How much was read, `weight`.
   const load = {};
   // With those the item took out.
   const tracked = () => held(once, 'tracked', () => [...new Set([...git(['ls-files', '-z']).split('\0'), ...files])].filter((file) => holdsTests(file) || file.endsWith('.json')));
+  const paths = () => held(once, 'paths', () => pathsOver(tracked(), load));
   /** What the `package.json` files of the tree say: `asked`, the packages from elsewhere, and `own`, each that is a folder of the tree, by its name with the files that say so and what those hand on. */
   const packages = () => held(once, 'packages', () => {
     const [asked, own] = [new Set(), new Map()];
@@ -174,11 +193,11 @@ function statesOver({ at, git, files, every }) {
       const ways = [handedOn(exports, rest), rest === '' && main ? [main] : []];
       // `./dist/desk.js` is built from `src/desk.ts`.
       for (const some of [...ways.flatMap((way) => [way, way.map((at) => at.replace(/^(?:\.\/)?[^/]+\//, 'src/'))]), [rest], [path.posix.join('src', rest)]]) {
-        const there = some.flatMap((at) => filesAt(tracked(), `./${path.posix.join('.', at)}`.replace(/\/$/, ''), file));
+        const there = some.flatMap((at) => paths().filesAt(`./${path.posix.join('.', at)}`.replace(/\/$/, ''), file));
         if (there.length > 0) return [...new Set(there)];
       }
     }
-    return asked.has(name) && !own.has(name) ? [] : filesOf(tracked(), spec, by);
+    return asked.has(name) && !own.has(name) ? [] : paths().filesOf(spec, by);
   });
   /** What a grep of the tree for `pattern` gives in the files that hold code, `how` it lists that. */
   const grepped = (pattern, ...how) => {
@@ -210,7 +229,7 @@ function statesOver({ at, git, files, every }) {
     const names = [...packages().own.keys()].filter((name) => filesBy(name, file).includes(file));
     for (const name of names) said.push(...grepped(`['"]${name.replace(/[^\w@/-]/g, '.')}['"]`, '-l').split('\0'));
     // `./pages/index.js` takes an index as `./pages` does, and one that a package hands on is where its product begins.
-    const leads = (by) => [...textAt('', by).matchAll(/(?<=['"])[^'"\n]*[/@~#]index(?:\.[a-z]+)?(?=['"])/g)].some(([spec]) => filesAt(tracked(), spec, by).includes(file));
+    const leads = (by) => [...textAt('', by).matchAll(/(?<=['"])[^'"\n]*[/@~#]index(?:\.[a-z]+)?(?=['"])/g)].some(([spec]) => paths().filesAt(spec, by).includes(file));
     if (bareName(file) === 'index' && names.length === 0) said.push(...[...(sayers().get('index') || [])].filter(leads));
     return said.filter((each) => each !== file && holdsTests(each) && bareName(each).replace(/[-_.](?:test|spec)$/, '') !== last);
   });
@@ -230,8 +249,11 @@ function statesOver({ at, git, files, every }) {
     const alone = (each) => by(each).length > 0 && by(each).every((one) => HELPS.test(one));
     return !HELPS.test(file) && (by(file).length === 0 || by(file).some((one) => !HELPS.test(one) && !alone(one)));
   };
-  /** The same, by whatever takes a file of that name, and by what takes that very one, which has to be read for that. */
-  const [isProduct, isOwnProduct] = [productBy(takersOf), productBy(ownTakersOf)];
+  /** The same, by whatever takes a file of that name, and by what takes that very one, which has to be read for that: none of what `helps`. */
+  const [isProduct, isOwn] = [productBy(takersOf), productBy(ownTakersOf)];
+  const isOwnProduct = (file) => !helps(file) && isOwn(file);
+  /** Whether what a test does ends at `file`, which is the product's: what `helps` it goes on there, though a script takes something of that as well. */
+  const endsAt = (file) => held(ends, file, () => !helps(file) && isProduct(file));
   // The commits that a file is read in at once, by an answer, which asks for most files in each.
   const [revs, asked] = [[], new Set()];
   const textAt = (state, file) => held(texts, `${state}:${file}`, () => {
@@ -254,8 +276,11 @@ function statesOver({ at, git, files, every }) {
       const [place, ...said] = line.split('\0');
       if (said.length === 1) held(rows, place, () => []).push(said[0]);
     }
-    for (const [place, said] of rows) {
-      const [at, text] = [place.indexOf(':'), `${said.join('\n')}\n`];
+    for (const [cut, said] of rows) {
+      // A name cut out of what git gave would keep all of that alive.
+      const place = Buffer.from(cut).toString();
+      const [at, read] = [place.indexOf(':'), `${said.join('\n')}\n`];
+      const text = held(same, read, () => read);
       // What a commit holds stays so, and what the tree does not.
       if (revs.length === 0) texts.set(`:${place}`, text);
       else keepBlob(git, place.slice(0, at), place.slice(at + 1), text);
@@ -368,7 +393,7 @@ function statesOver({ at, git, files, every }) {
     }
     return { names, texts: calls };
   });
-  return { load, readAll, readOver: (some) => revs.push(...some), filesBy, isProduct, isOwnProduct, meant, textAt, sayingAt, fileAt, ownAt, takesAt, wholesAt, madeAt, testsAt, indexAt, saidAt };
+  return { load, readAll, readOver: (some) => revs.push(...some), filesBy, isProduct, isOwnProduct, endsAt, meant, textAt, sayingAt, fileAt, ownAt, takesAt, wholesAt, madeAt, testsAt, indexAt, saidAt };
 }
 
-module.exports = { givesOf, groupBy, hands, held, heldIn, idles, isValue, opens, saidBy, statesOver, stepsOf, wordsOf };
+module.exports = { givesOf, groupBy, hands, held, heldIn, idles, isValue, opens, pathsOver, saidBy, statesOver, stepsOf, wordsOf };

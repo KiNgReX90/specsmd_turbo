@@ -59,12 +59,12 @@ test('an answer is judged in files that are too large to judge what is gone with
     return [offOver(item).said[1].replace(/^.*"counts\": /, ''), off[0]?.unanswered ?? guarded.length];
   };
   const [half, large] = ['no test of its file runs on with more than half of its steps', 'its files are too large to judge'];
-  assert.deepEqual([0, 26e6, 38e6, 41e6].map(read), [[half, 1], [large, 1], [large, 1], [large, `${large}, so what stands under that skip cannot be told`]]);
+  assert.deepEqual([0, 26e6, 38e6, 41e6].map(read), [[half, 1], [large, 1], [large, 1], [large, `${large} within 40 million, so what stands under that skip cannot be told`]]);
 });
 
 test('an answer is refused in words where what the tests do grows with each function that they call', () => {
   const levels = [...times(11, (at) => made(`level${at}(page, label)`, ...times(3, (by) => `level${at + 1}(page, \`\${label} ${by}\`);`))).flat(), ...made('level11(page, label)', 'page.press(label);')];
-  assert.deepEqual(answered('level0', levels, [...levels, ''], ['waits(2);'], 1), { refused: 'its files are too large to judge' });
+  assert.deepEqual(answered('level0', levels, [...levels, ''], ['waits(2);'], 1), { refused: 'its files are too large to judge within 40 million' });
 });
 
 test('a commit adds to what is read for an answer only what it changes of what the tests do', () => {

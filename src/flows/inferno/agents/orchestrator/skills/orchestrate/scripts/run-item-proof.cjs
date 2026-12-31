@@ -47,9 +47,13 @@
  *                    the base, which fail nothing (run-test-changes.cjs). A line that puts a
  *                    switch-off of the base back may have `gone`, each test that is gone beside it,
  *                    where it stood and what it is held for, with `unanswered`, why an answer for it
- *                    was not taken, and `why`, what failed there. One that was answered stands in `guarded`
+ *                    was not taken, `why`, what failed there, and `standing`, the answers of an earlier proof
+ *                    that could not be weighed. One that was answered stands in `guarded`
  *                    with its `answer`, { test, because, read, gone, may, rest } (run-test-answer.cjs). Null when
  *                    `diff` is, and with no `guarded` in a proof of the runner that failed a guard too.
+ *   read_most        only where an answer was read for within another limit than the usual one: that
+ *                    limit in millions, which the next verify-item takes from here (run-answer-most.cjs)
+ *   load             beside it, how much that read was: { files, steps, weight }
  *   real_app         only on a host that sets `real_app.prove`: { command, journeys, exit,
  *                    seconds, counts, tail, log } of its run over the journeys the diff changed,
  *                    whose red fails verify-item, or null when the diff changed none. Absent when
@@ -79,8 +83,9 @@ const { refuseOtherTree } = require('./run-worktrees.cjs');
 const { changedPaths, treeOf } = require('./run-gate.cjs');
 const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { baseTips, offLines } = require('./run-test-put-back.cjs');
-const { answerFlags, answeredLines, answersOver, ownFlags, refuseUnknown, unansweredLines } = require('./run-test-answer.cjs');
+const { answerFlags, answeredLines, answersOver, ownFlags, refuseAlone, refuseUnknown, unansweredLines } = require('./run-test-answer.cjs');
 const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readItemProof, sha256 } = require('./run-item-proof-head.cjs');
+const { realAppPaths } = require('./run-real-app.cjs');
 const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
@@ -223,12 +228,12 @@ function diffHash(tree, from, files) {
   return withScratchIndex(tree, files, (git) => hashOf(git, from, files));
 }
 
-/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the second beside what the base `base` holds and what folds of it brought, for the ids `items`, with their `answers`. */
-function readDiff(tree, from, files, base, items, answers) {
+/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the second beside what the base `base` holds and what folds of it brought, for the ids `items`, with their `answers`, where `helps` tells a file that the config names as one that drives the real app. */
+function readDiff(tree, from, files, base, items, answers, helps) {
   const ranges = foldRanges(tree, from, base);
   return withScratchIndex(tree, files, (git) => ({
     diff: { from, paths: files, sha256: hashOf(git, from, files) },
-    tests_changed: testsChanged(git, DIFF, from, files, ranges, baseTips(tree, base, ranges), items, answers),
+    tests_changed: testsChanged(git, DIFF, from, files, ranges, baseTips(tree, base, ranges), items, answers, helps),
   }));
 }
 
@@ -331,7 +336,9 @@ function verified(tree, itemId, options) {
   const files = itemFiles(tree, since, editable, claimed);
   // Asked before the checks and after them, and a check may write here: each ask reads the entries as they stand.
   const owns = (file) => claimed.has(file) || lib.ownedBy(file, editable, tree);
+  const lastProofs = () => items.map((entry) => readItemProof(tree, entry.intent, entry.id));
   refuseUnknown(tree, options, files);
+  refuseAlone(options, items.map((entry) => entry.id), lastProofs());
   // The prove of committed work walks its commit in a tree beside this one, taken before the first check (run-prove-beside.cjs).
   const beside = proveTree(tree, config, { selected: options.config, items: items.map((entry) => entry.id), files, owns, base, cheap: Boolean(options.no_prove) });
   if (beside) out.push(...beside.out);
@@ -371,8 +378,9 @@ function verified(tree, itemId, options) {
 
   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
-  const answers = answersOver(options, items.map((entry) => readItemProof(tree, entry.intent, entry.id)));
-  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base, items.map((entry) => entry.id), answers)
+  const answers = answersOver(options, lastProofs());
+  const drivers = realAppPaths(config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'));
+  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base, items.map((entry) => entry.id), answers, (file) => lib.matchesAny(file, drivers))
     : { diff: null, tests_changed: null };
   const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
   if (switchedOff.length > 0) failed = true;
@@ -407,7 +415,7 @@ function verified(tree, itemId, options) {
   }
   const proof = {
     items: items.map((entry) => entry.id), passed: !failed, void: voided, finished_at: new Date().toISOString(),
-    head, since, outside, unreported, ...(byHand ? { explained: byHand.explained } : {}), commands, ...read,
+    head, since, outside, unreported, ...(byHand ? { explained: byHand.explained } : {}), commands, ...read, ...answers.readAs(),
     ...(realApp ? { real_app: realApp.record } : {}),
   };
   const written = items.map((entry) => proofPath(tree, entry.intent, entry.id));
@@ -416,7 +424,7 @@ function verified(tree, itemId, options) {
 
   return {
     exit: failed ? 2 : realApp && realApp.owed ? 3 : 0,
-    payload: payloadOf({ proof: written[0], tests_changed: read.tests_changed }),
+    payload: payloadOf({ proof: written[0], tests_changed: read.tests_changed, ...answers.readsOn(tree, items.map((entry) => entry.id)) }),
     out,
   };
 }

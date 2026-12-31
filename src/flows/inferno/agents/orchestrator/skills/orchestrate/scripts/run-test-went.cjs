@@ -36,12 +36,12 @@
 const { OFF } = require('./run-test-calls.cjs');
 const { commitsOver } = require('./run-test-commits.cjs');
 const { holdsTests } = require('./run-test-files.cjs');
+const { MILLION, largeBy } = require('./run-test-limit.cjs');
 const { mutedIn } = require('./run-test-muted.cjs');
 const { asOften, askedIn, besideTables, givesAnew, grown, isDone, noMore, saysAll, surelyIn, within } = require('./run-test-often.cjs');
 const { givenOver } = require('./run-test-overs.cjs');
 const { handsOf, saysAs, saysOne, signsOf, tellsOf, unhanded, wentOf } = require('./run-test-signs.cjs');
 const { givesOf, groupBy, held, heldIn, idles, opens, statesOver, stepsOf, wordsOf } = require('./run-test-states.cjs');
-const { ANSWERED } = require('./run-test-steps.cjs');
 const { stillOver } = require('./run-test-still.cjs');
 const { weighOver } = require('./run-test-under.cjs');
 const { weighedOver } = require('./run-test-weighed.cjs');
@@ -64,14 +64,16 @@ const textOf = (step) => held(texts, step, () => JSON.stringify([step.key, step.
  * says: null, or what stopped it, `by`. That is `step`, one that came back, with its words, `step`, where it stands, `at`, and the title
  * of the test that did it where that is another, `of`, or `half`, nothing in its place, or `size` or `unread`. `item` holds `at` of `codeOver` (run-test-changes.cjs), `from`, the item's start, `ran`, `git`, which reads the tree,
  * `files`, those the item changed, `items`, the ids the proof is of, and `answers`, those that are given (run-test-answer.cjs), or none: with one, more
- * is judged.
+ * is judged. `helps` is as `statesOver` takes it.
  */
-function wentOver({ at, from, ran, git, files, items, answers }) {
+function wentOver({ at, from, ran, git, files, items, answers, helps }) {
   const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once, takens, texts, alls, led] = Array.from({ length: 24 }, () => new Map());
   const [kept, asked] = [new WeakMap(), new Set()];
-  const states = statesOver({ at, git, files, every: ran.every });
-  const { load, readAll, readOver, filesBy, isProduct, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
-  if (answers?.isGiven) load.most = ANSWERED;
+  const most = answers?.isGiven ? answers.most * MILLION : undefined;
+  // A file is held to the limit by itself as well.
+  const states = statesOver({ at: (state, file) => Object.assign(at(state, file), { most }), git, files, every: ran.every, helps });
+  const { load, readAll, readOver, filesBy, endsAt, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
+  load.most = most;
   const { stillAt, heldAt, turnedIn, anewAt, sourceAt, fromAnew } = stillOver(states, files);
   const { commitsOf, statesOf, ours, broughtBy, theirs } = commitsOver({ git, from, items, ranges: ran.ranges });
   /** A number for a text that many tests have in common, or for a list of steps. */
@@ -142,7 +144,7 @@ function wentOver({ at, from, ran, git, files, items, answers }) {
     return null;
   };
   /** Whether the steps `now` call `name` as often as the steps `then` of a test or a function of `file` did, and those did. */
-  const callsStill = (then, now, name, file) => then.some(({ calls }) => calls.some((call) => call.name === name)) && asOften(then, now, name, true, stillAt(from, file));
+  const callsStill = (then, now, name, file) => then.some(({ calls }) => calls.some((call) => call.name === name)) && asOften(then, now, name, true, stillAt(from, file), load);
   /** Whether the test `other` has more than half of the steps of `one`, and, where `still` is set, waits for each of those that one waited for. */
   const carries = (other, one, still = false) => {
     const by = (steps) => {
@@ -292,7 +294,7 @@ function wentOver({ at, from, ran, git, files, items, answers }) {
   const apart = (step, some, tells = () => true) => some.filter((sign) => !wordsOf(step).some((name) => tells(name) && driven(name, saysAs(step, sign)).has(sign)));
 
   /** Whether one of `nows` says `name`, as a `call` or as any other word, as often as the steps `then` of what `home` names by its file and state, and means the same by it. */
-  const keeps = (then, nows, name, call, { state, file }) => held(held(kept, then, () => new Map()), `${nows.map(numberOf)} ${call} ${name}`, () => nows.some((now) => asOften(then, now, name, call, stillAt(state, file))
+  const keeps = (then, nows, name, call, { state, file }) => held(held(kept, then, () => new Map()), `${nows.map(numberOf)} ${call} ${name}`, () => nows.some((now) => asOften(then, now, name, call, stillAt(state, file), load)
     && !(call && (givesAnew(then, now, name) || anewAt(state, file).has(name) || fromAnew(state, file, then, now, name)))));
   /** Where a call of `step` stands in code that may not run where none of `nows` makes it as often, or null. */
   const lessOf = (step, then, nows, { named }, home) => named(step, nows.length === 0 ? [] : step.calls.map(({ name }) => name).filter((name) => !keeps(then, nows, name, true, home)));
@@ -409,7 +411,7 @@ function wentOver({ at, from, ran, git, files, items, answers }) {
    * a value in it is made of, and to what it hands on.
    */
   const ledTo = (state, file) => heldIn(led, state, file, () => {
-    const says = isProduct(file) && new Set(valuesAt(state, file).flatMap(([, steps]) => steps.flatMap(({ said = NONE }) => said)));
+    const says = endsAt(file) && new Set(valuesAt(state, file).flatMap(([, steps]) => steps.flatMap(({ said = NONE }) => said)));
     const taken = [...takesAt(state, file)].filter(([name]) => !says || says.has(name)).flatMap(([, from]) => from.map(({ spec }) => spec));
     const paths = says ? [textAt(state, file).match(HANDS), [...says].join('\n').match(PATHS)] : [textAt(state, file).match(PATHS)];
     return new Set([...taken, ...paths.flatMap((some) => some || NONE)].flatMap((spec) => filesBy(spec, file)));
@@ -418,7 +420,7 @@ function wentOver({ at, from, ran, git, files, items, answers }) {
   const takenBy = (state, file) => heldIn(takens, state, file, () => {
     const all = new Set([file]);
     for (const each of all) ledTo(state, each).forEach((other) => all.add(other));
-    return [...all].map((each) => (each === file ? each : `${each} ${numberOf(isProduct(each) ? givenAt(state, each) : textAt(state, each))}`)).join();
+    return [...all].map((each) => (each === file ? each : `${each} ${numberOf(endsAt(each) ? givenAt(state, each) : textAt(state, each))}`)).join();
   });
   /** All that a test does is told by, as one text: two states that have it by the same have the same test. */
   const wholeOf = ({ one, state }) => held(heldIn(alls, state, one.file, () => new Map()), one, () => {
@@ -469,8 +471,8 @@ function wentOver({ at, from, ran, git, files, items, answers }) {
       return load.failed ?? ask();
     } catch (error) {
       // What fails to be judged is not proven, and what else is gone is judged by the same files.
-      const why = String(error?.message ?? error);
-      load.failed = { by: error instanceof RangeError ? 'size' : 'unread', ...(why && { why }) };
+      const [why, large] = [String(error?.message ?? error), largeBy(error)];
+      load.failed = { by: large ? 'size' : 'unread', ...large, ...(why && { why }) };
       return load.failed;
     }
   };
@@ -479,11 +481,13 @@ function wentOver({ at, from, ran, git, files, items, answers }) {
     const weighed = held(once, 'weighed', () => {
       // Each test that ran at a commit is held against the skip, with all that it runs there.
       readOver([...new Set([from, ...ran.ranges.map(({ tip }) => tip), ...ran.every.flatMap(statesOf)])]);
-      return weighOver(states, { near: helpers(), seen, allRan, wholeOf, cameBack, comesBack, backIn: placeOf, theirs, shared, apart, sayers, likeOf, heirsOf, heldAt, turnedIn });
+      // What `helps` is no product there, so what a step asks of it is read on as well.
+      const { turnedIn: turns } = stillOver({ ...states, isProduct: endsAt }, files);
+      return weighOver(states, { near: helpers(), seen, allRan, wholeOf, cameBack, comesBack, backIn: placeOf, theirs, shared, apart, sayers, likeOf, heirsOf, heldAt, turnedIn: turns });
     });
     return goneOf(weighed(ask), ask.live);
   };
-  return Object.assign((gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => read(() => judged(gone))), { weigh: (ask) => read(() => weigh(ask)), meant: states.meant });
+  return Object.assign((gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => read(() => judged(gone))), { read, weigh: (ask) => read(() => weigh(ask)), meant: states.meant });
 }
 
 module.exports = { wentOver };

@@ -212,7 +212,7 @@ test('an answer is not taken where what stands under the skip cannot be told', (
   // More is judged with an answer than without one.
   assert.deepEqual(asked(2700).off, []);
   const { off } = asked(3600);
-  assert.match(off[0].unanswered, /^its files are too large to judge, so what stands under that skip cannot be told$/);
+  assert.match(off[0].unanswered, /^its files are too large to judge within 40 million, so what stands under that skip cannot be told$/);
   assert.deepEqual(unansweredLines(off[0]), [`  not answered: ${off[0].unanswered}`]);
 });
 

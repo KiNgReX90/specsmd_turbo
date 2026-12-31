@@ -14,6 +14,7 @@ const { held, wordsOf } = require('./run-test-states.cjs');
 const { NAME, WORD, looksIn, pairsOf } = require('./run-test-tokens.cjs');
 
 const NONE = [];
+const [handed, texted] = [new WeakMap(), new WeakMap()];
 /** The names that a step says and that have no one value in its test. */
 const openIn = (step) => {
   const [tokens, said] = [meanOf(step), new Set(step.said)];
@@ -21,13 +22,13 @@ const openIn = (step) => {
   return [...new Set(tokens.filter((token, at) => NAME.test(token) && !WORD.test(token) && !looks.has(at) && !labels(tokens, at) && said.has(token)))];
 };
 /** The names that a step hands to a call, and not what it calls or calls that on: `desk.row(one).first()` hands on `one`. */
-const handsIn = (step) => {
+const handsIn = (step) => held(handed, step, () => {
   const tokens = meanOf(step);
   const [pairs, inner] = [pairsOf(tokens), new Set()];
   const looks = looksIn(tokens, pairs);
   for (const [at, to] of pairs) if (to > at && !(tokens[at] === '(' && looks.has(at - 1))) for (let each = at + 1; each < to; each += 1) inner.add(each);
   return new Set(tokens.filter((token, at) => inner.has(at) || !(tokens[at + 1] === '.' || (tokens[at + 1] === '(' && tokens[at - 1] === '.'))));
-};
+});
 /** The tokens of a step with each text that is written in parts, `'Sa' + 've'`, as one. */
 const joined = (tokens) => {
   const found = [];
@@ -38,7 +39,7 @@ const joined = (tokens) => {
   return found;
 };
 /** The texts and numbers of a step, also by what its names mean. */
-const textsIn = (step) => [...new Set([step.said || NONE, meanOf(step)].flatMap((tokens) => [...tokens, ...joined(tokens)].filter((token) => /^(?:['`\d]|\/.)/.test(token))))];
+const textsIn = (step) => held(texted, step, () => [...new Set([step.said || NONE, meanOf(step)].flatMap((tokens) => [...tokens, ...joined(tokens)].filter((token) => /^(?:['`\d]|\/.)/.test(token))))]);
 /** A word that stands in most texts, and a value that most checks have. */
 const [FILLER, COMMON] = [/^(?:the|and|for|der|die|das|und|les|des|los|las|una)$/, /^(?:[01]|'')$/];
 /** What a text says beside the holes in it, `all` its words and numbers, and those that tell it from another, `own`: none is short, or stands in most, where it has another. */
@@ -72,12 +73,14 @@ function isLike(lost, there, common) {
 
 /** Tells it by what the running tests drive: `sayers` gives the steps they surely do by a name, `shared` tells whether more than one calls it as often as it did, and `apart` which signs none of them says with such a name. */
 function mayOver({ shared, apart, sayers }) {
-  const drives = new Map();
+  const [drives, frees, hidden] = [new Map(), new WeakMap(), new WeakMap()];
   /** The texts that the running tests surely hand to the call `name`, and the words in those. */
   const drivenBy = (name) => held(drives, name, () => {
     const texts = new Set(sayers(name).flatMap(textsIn));
     return { texts, words: new Set([...texts].flatMap((text) => spokenIn(text).own)) };
   });
+  /** Whether what stands under the skip hands on a name that shows no value and that no running test gives such a call. */
+  const isFree = (each) => held(frees, each, () => apart(each.step, each.open.filter((open) => handsIn(each.step).has(open)), shared).length > 0);
   /**
    * Gives whether a step under the skip that says `name`, a call which many tests drive, may be the lost `step`: by a text like one of that which no
    * running test hands to the call, or like each where those hand it all of them, or by a name that none of those gives it, as `reverse` in what works a text out.
@@ -86,14 +89,14 @@ function mayOver({ shared, apart, sayers }) {
     const [mine, { texts, words }] = [textsIn(step), drivenBy(name)];
     const own = mine.filter((text) => !texts.has(text) && !COMMON.test(text));
     const like = (some) => (text) => some.some((other) => isLike(text, other, words));
-    return (each) => apart(each.step, each.open.filter((open) => handsIn(each.step).has(open)), shared).length > 0
+    return (each) => isFree(each)
       || (own.length > 0 ? own.some(like(textsIn(each.step).filter((text) => !texts.has(text)))) : mine.every(like(textsIn(each.step))));
   };
   /** The names whose values do not show that a step under the skip says and no running test does beside a name of it: no field is one. */
-  const hiddenBy = (each) => {
+  const hiddenBy = (each) => held(hidden, each, () => {
     const known = (name) => held(drives, `with ${name}`, () => new Set(sayers(name).flatMap((one) => namesOf(meanOf(one)))));
     return each.hides.filter((name) => !wordsOf(each.step).some((word) => known(word).has(name)));
-  };
+  });
   return { mayBe, hiddenBy };
 }
 

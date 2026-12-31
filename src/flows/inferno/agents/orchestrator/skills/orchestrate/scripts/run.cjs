@@ -144,6 +144,8 @@ Options
   --because <words> verify-item: what of the tests told as gone was compared with what stands now, for the readers of the item's review;
                     the answer lasts from proof to proof while the test put back and each of those reads as it did;
                     a step that only may be a lost one refuses no answer: its place goes to those readers as well, after the tests to compare
+  --read-most <n>   verify-item: how many millions one call reads at most to weigh an answer for a test put back (default 40, at least that); beside
+                    --put-back or where the last proof holds an answer, and the proof keeps it for the next call. A read of 400 may take an hour
   --dispatch-id <id> verify-item: the accepted dispatch to check (default the item's latest)
   --peers <json>    verify-item: the dispatch ids that may explain a sibling's change (default every accepted one)
   --item <id>       integrate: the item this landing completes once the checks are green; review: the item reviewed;
