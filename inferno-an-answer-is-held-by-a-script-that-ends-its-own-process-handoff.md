@@ -9,7 +9,6 @@ Row 0gp, read at this branch's `650543ec`. `S/` is `src/flows/inferno/agents/orc
 1. **What a script does only where it is started by itself counts as done by an import.** `hinders` (`S/run-test-lost.cjs`) asks the walk what a line before a step surely runs, and the walk gives it all that the taken files do by themselves (`aloneIn` in `S/run-test-walk.cjs`). In the first host `app.reset()` leads to `scripts/tester/package-windows.mjs:437` and `desktop-pointer-windows.mjs:340`: a `process.exit` under `if (startedAsCli(import.meta.url)) {`. So every line that starts the app reads as the end of the test. Where that line is written another way, or stands there once more, each step behind it that hangs on the app reads as surely gone.
 2. **All callers of a step are climbed again for each place that is found.** `callsIn` (`S/run-test-done.cjs:472`) goes up from the step to what the test says itself, through up to 450,000 callers, each time `isVery` asks it.
 3. **What an entry under the skip says is worked out again for each test.** `saidAt` (`S/run-test-under.cjs`) reads the values, the names and the text of each entry anew for each test whose running steps are others, though only `names`, `far` and `near` hang on that.
-
 4. **On node 24 a small heap still ends the process without a word.** `S/run-test-limit.cjs` takes 3 times 16 MB of `heap_size_limit` for what is new. Node 24.14.1 keeps 3 times 64: with `--max-old-space-size=90` its limit is 282 MB, where node 20 says 138. So the guard counts on 234 MB for what stays, and node ends at 90. That holds for each heap under some 1.3 GB.
 
 ## Evidence
@@ -20,17 +19,16 @@ Item `rtc-the-answering-cases-are-repaired` of the first host, on its real commi
 - A run that writes every line that would hold, and reads on, had ten of them at test 306 of 912: all of that one test, and all by those two scripts. No line of another kind.
 - **Small files show it**, in the test of the diff: a `desk.cjs` whose `start` calls `boot` of `lane.cjs`, and in `lane.cjs` a `process.exit(1)` under `if (require.main === module) {`. Red at `650543ec` for all seven ways to say that.
 - **Point 2 was the whole cost of the slow tests.** One test took five minutes, 96% of it in `callsIn`. With it turned round, 48 tests of the last loop took 87 s, where 24 took ten minutes. That was on the diff of 0gn, whose `callsIn` is the one of `650543ec`.
-- **Point 4 is red at `650543ec` on node 24.14.1**, which all machines of the first host have: one test of `S/run-item-proof-most.test.cjs` and one of `S/run-test-limit.test.cjs`, each a process that died with `Reached heap limit`. With 115 of 128 MB in use node 24 lives on, so nine tenths of what the flag sets is a good end there too.
+- **Point 4 is red at `650543ec` on node 24.14.1**, which the machines of the first host have, three of them read: one test of `S/run-item-proof-most.test.cjs` and one of `S/run-test-limit.test.cjs`, each a process that died with `Reached heap limit`. With 115 of 128 MB in use node 24 lives on, so nine tenths of what the flag sets is a good end there too.
 - **Point 3** was 40 to 43% of what was left of a test, by two profiles of 20 s.
 
 ## How to fix
 
-**The diff below.** With node 24.14.1, 114 of the 118 test files of this reading, its answers and `verify-item` are green on it, and the last four, the large ones, still ran when this was written. On two made trees its answers are those of `650543ec` byte for byte. Its reach in the rest of the suite was not tried.
+**The diff below.** With node 24.14.1, 114 of the 118 test files of this reading, its answers and `verify-item` are green on it, the two of point 4 since its mend, which came last and was run with eight of these files. The last four, the large ones, still ran when this was written. On two made trees its answers are those of `650543ec` byte for byte. Its reach in the rest of the suite was not tried.
 
 - `isStarted` tells an `if` that holds only where its file is started by itself: `require.main === module`, `import.meta.main`, its own path beside another by `===`, or a call that is given `import.meta.url` alone, each also behind `&&`. A `||`, a `!` or an `else` there reads as before. The walk leaves such steps out only where `sure` is set, and only `hinders` asks that. A step behind such a line is told under `may` now, where something before it changed.
 - `leadsOver` (`S/run-test-leads.cjs`) reads once, down from what the test says itself, which of that leads to each step. Held against the climb at 1,816 steps of real tests of the first host, 616 of them led to by more than one: 0 differ. It is a file of its own since `S/run-test-done.cjs` stands at 499 lines.
 - `viewOf` keeps what an entry says by its step, its file, its place and what stands around it. Over five real test files of the first host the whole outcome was the same to the letter with and without points 2 and 3, 130 KB of it.
-
 - `roomOf` takes what `--max-old-space-size` sets as it stands, on any node. With no such flag it takes three times 64 MB off the limit, which is 3% too careful on node 20. The largest heap that was filled with it had 2 GB: it ended with the word at 1,937 MB.
 
 Its comments and names are yours to word.
