@@ -340,19 +340,19 @@ function followedOver(states, near) {
       return news;
     };
   };
-  /** All that a step of `file` leads to, `beside` those of its test or function, each a file and a name there. A call that `made` tells of leads nowhere. */
-  const leadsTo = (state, file, step, beside = NONE, made = null) => {
+  /** All that a step of `file` leads to, `beside` those of its test or function, each a file and a name there. A call that `made` tells of leads nowhere, nor does a path that is `out`. */
+  const leadsTo = (state, file, step, beside = NONE, made = null, out = null) => {
     const find = () => {
       const { names, specs } = leadsOf(step);
       const own = [...names].filter(([name]) => !made || !step.calls.some((call) => call.name === name) || step.calls.some((call) => call.name === name && (call.text === null || !made(call.text))));
-      return [...own.flatMap(([name, how]) => targetsOf(state, file, name, how)), ...specs.flatMap(({ spec, names: some, local }) => {
+      return [...own.flatMap(([name, how]) => targetsOf(state, file, name, how)), ...specs.filter(({ spec }) => !out?.(spec)).flatMap(({ spec, names: some, local }) => {
         // `const how = await import('./desk')` is each field that the steps beside it say of `how`.
         const said = local === undefined ? NONE : beside.filter((each) => each !== step).map((each) => leadsOf(each).names.get(local)).filter(Boolean);
         const only = some ?? (said.length > 0 && said.every(({ alone }) => !alone) ? said.flatMap(({ fields }) => [...fields]) : null);
         return filesBy(spec, file).flatMap((other) => (only === null ? allOf(state, other) : only.flatMap((name) => { const there = sourcesOf(state, other, name); return there.length > 0 ? there : [[other, '']]; })));
       })];
     };
-    return made ? find() : held(heldIn(edges, state, file, () => new Map()), step, find);
+    return made || out ? find() : held(heldIn(edges, state, file, () => new Map()), step, find);
   };
 
   /** What a file makes of the runner's own names, or takes of a file of the tree: `test` of `base.extend({ cart: async ({ page }, use) => {` hands `cart` to a test that says it. */

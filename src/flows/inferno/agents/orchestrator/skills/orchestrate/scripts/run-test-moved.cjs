@@ -58,9 +58,10 @@ const textOf = (token) => token.replace(/^['"`/]|['"`]$|\/\w*$/g, '');
  * then, unless something surely keeps it from that. The line itself may stand in a running test of the file still, with another value for a name in it. A line
  * in which no value shows is said by many, and a test that says each value of it in a new step, a short one as it is, may say it in other words.
  */
-function movedOver({ testsAt }, { doneBy }, { hinders, placeOf }) {
-  const does = (one, is) => doneBy({ one, state: '' }).some((each) => is(each) && !each.behind.all().some((head) => hinders(head) === SURE && !mayHold(head.text)));
-  const isDone = ({ file, step: { from } }) => testsAt('').some((one) => one.state === 0 && does(one, (each) => each.step.from === from && each.file === file));
+function movedOver({ testsAt }, { doneBy, ranBy }, { hinders, placeOf }) {
+  const does = (one, is, by = doneBy) => by({ one, state: '' }).some((each) => is(each) && !each.behind.all().some((head) => hinders(head) === SURE && !mayHold(head.text)));
+  // A test that only reads the file as a text comes to all of it as well, and does nothing of it.
+  const isDone = ({ file, step: { from } }) => testsAt('').some((one) => one.state === 0 && [doneBy, ranBy].every((by) => does(one, (each) => each.step.from === from && each.file === file, by)));
   const isStill = (each, was) => [...placeOf(each).some, ...testsAt('').filter((one) => one.state === 0 && one.file === each.one.file)]
     .some((one) => does(one, (now) => now.name === null && isVeryLine(now, was.step)));
   const isReworded = (each, values) => {

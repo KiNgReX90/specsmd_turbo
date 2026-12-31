@@ -17,6 +17,7 @@ const { partsIn } = require('./run-test-often.cjs');
 const { labelsIn } = require('./run-test-signs.cjs');
 const { groupBy, hands, held, heldIn, idles, opens } = require('./run-test-states.cjs');
 const { bareOf, counts, weigh } = require('./run-test-steps.cjs');
+const { textOver } = require('./run-test-text.cjs');
 const { NAME, WORD, pairsOf, saidIn, tokensIn } = require('./run-test-tokens.cjs');
 const { allIn, among, isChain, joined, namesIn, ofOwn, pathsIn, putIn, putValues } = require('./run-test-values.cjs');
 
@@ -121,7 +122,8 @@ function fieldOf(apart, name) {
 function doneOver(states, followed, wholeOf) {
   const { load, endsAt, sayingAt, fileAt, filesBy, ownAt, takesAt, wholesAt, asOne } = states;
   const { leadsTo, newsOver, runnersOf, runsAt, wholeTo, valuesOf } = followed;
-  const [tests, callers, shows, sharedBy, others, reads, alone, chainsBy, waitsBy, data, plains, tables, runs, passed] = Array.from({ length: 14 }, () => new Map());
+  const { isText } = textOver(states);
+  const [tests, callers, shows, sharedBy, others, reads, alone, chainsBy, waitsBy, data, plains, tables, runs, rans, passed] = Array.from({ length: 15 }, () => new Map());
   /** The steps of what a file gives a name, which are read once for all that do them. */
   const stepsAt = (state, file, name) => held(heldIn(reads, state, file, () => new Map()), name, () => followed.stepsAt(state, file, name));
 
@@ -215,9 +217,9 @@ function doneOver(states, followed, wholeOf) {
    * What the steps `some` of `file` do, behind `gates`, with `params`, those of the function they stand in, for the rows of a table: one entry for each value
    * that shows of the names in a step, the `step` with its `file`, `name`, the function that does it or null, what `spread` gives of its words, and `behind`,
    * a `Stand` of each text that it waits for, with the step and the file that does and the `rows` it stands for. Where `all` is set, also what the product
-   * does, `far`. `cells` is given each step by its values, with what called for it.
+   * does, `far`. `cells` is given each step by its values, with what called for it. Where `isRun` is set, a file that a step only reads as a text does nothing.
    */
-  const doneIn = (state, file, some, { gates = NONE, params = NONE, all = false, cells = null } = {}) => {
+  const doneIn = (state, file, some, { gates = NONE, params = NONE, all = false, cells = null, isRun = false } = {}) => {
     const [entries, seen, textsBy, pending, calls, rowsBy] = [[], ...Array.from({ length: 5 }, () => new Map())];
     /** Whether a step was met with these values, `by` them as a text, and behind no more than now. */
     const isMet = (step, by, behind) => {
@@ -349,7 +351,7 @@ function doneOver(states, followed, wholeOf) {
       const made = new Set([...madeIn(step), ...(isHead ? givesTo(step) : NONE)]);
       for (const said of new Set([...names.keys(), ...fields])) if (!made.has(said)) call(said, inCall(way, [said]));
       // The head of a function says its name, and does not call it.
-      for (const [other, own] of leadsTo(state, by, step, beside)) if (!(isHead && other === by && own === name)) open(other, own, inCall(way, localsOf(state, by, own)));
+      for (const [other, own] of leadsTo(state, by, step, beside, null, isRun ? (spec) => isText(state, by, step, spec) : null)) if (!(isHead && other === by && own === name)) open(other, own, inCall(way, localsOf(state, by, own)));
     };
     /** Does the steps that stand in the functions by the name `said`, now that a step says it. */
     const call = (said, way) => {
@@ -466,9 +468,11 @@ function doneOver(states, followed, wholeOf) {
   /** Whether a name may have more than one value that shows: a step gives it one, or its file does. */
   const valued = (state, file, name, beside) => beside.some((step) => step.gives?.includes(name) || (step.said || NONE).some((token, at) => token === name && step.said[at + 1] === '=')) || valueAt(state, file, name, beside) !== null;
 
-  const runOf = ({ one, state }, cells) => doneIn(state, one.file, asOne(state, one.file, one.path, [...one.hooks, ...one.steps]), { gates: one.gates, params: paramsAt(state, one), cells });
+  const runOf = ({ one, state }, cells, isRun) => doneIn(state, one.file, asOne(state, one.file, one.path, [...one.hooks, ...one.steps]), { gates: one.gates, params: paramsAt(state, one), cells, isRun });
   /** What the test `one` of a state does, as `doneIn` gives it, with the test that it was read of, `each`: many states have that one. */
   const doneBy = (each) => held(held(tests, each.one, () => new Map()), each.state, () => held(runs, wholeOf(each), () => Object.assign(runOf(each), { each })));
+  /** The same without what stands in a file that it only reads as a text: few are asked for it. */
+  const ranBy = (each) => held(rans, each.one, () => runOf(each, null, true));
   /** What a test says itself that leads to an entry of all it does, `run`, by the `cells` of that. */
   const callsIn = leadsOver(saidOf);
   /** The same for the test `one` of a state: few are asked for it, so it is read again for those. */
@@ -489,7 +493,7 @@ function doneOver(states, followed, wholeOf) {
   /** What the test `one` of a state stands behind, as the entries of `doneBy` do. */
   const standsAt = ({ one, state }) => one.gates.map((text) => ({ text, step: one.head, file: one.file, given: NOTHING, rows: rowsOf(text, NONE, valuesBy(state, one.file, NONE)) }));
   const lineOf = ({ step, file }, state = '') => ({ file, line: sayingAt(state, file).lineOf(step.from) });
-  return { callsIn, callsOf, doneIn, doneBy, paramsAt, standsAt, lineOf };
+  return { callsIn, callsOf, doneIn, doneBy, paramsAt, ranBy, standsAt, lineOf };
 }
 
 module.exports = { doneOver, idOf };
