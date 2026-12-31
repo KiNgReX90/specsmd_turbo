@@ -321,7 +321,7 @@ async function killedMutate(fixture, tree, file, replace) {
 function markReviewed(state, ids, intent = 'alpha') {
   for (const id of ids) {
     execFileSync(process.execPath, [WRITER, 'review-item', '--intent', intent, '--item', id, '--file', state,
-      '--verdict', 'clean', '--files-hash', 'a'.repeat(64), '--tier', 'cheap', '--commit', 'abc1234']);
+      '--verdict', 'clean', '--files-hash', 'a'.repeat(64), '--tier', 'cheap', '--commit', 'abc1234'], { env: { ...process.env, SPECSMD_INFERNO_JOURNAL: 'off' } });
   }
 }
 

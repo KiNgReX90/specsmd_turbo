@@ -27,7 +27,7 @@ const { mixedLine } = require('./run-review-commits.cjs');
 const { itemFiles, lostCommit } = require('./run-review-span.cjs');
 const { explainLines } = require('./run-review-explain.cjs');
 const { builderHandle } = require('./run-describe.cjs');
-const { jointCopy } = require('./run-review-copy.cjs');
+const { jointCopy, sweptLines } = require('./run-review-copy.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
 const { itemRecordCall, itemReviewCall, itemsReviewCall, recordStartCall, recordWaitCall } = require('./run-call.cjs');
 
@@ -73,6 +73,7 @@ function jointDispatch(tree, which, items, proven) {
   const describe = builderHandle(ids, handles.size === 1 ? [...handles][0] : '-', agent);
   return {
     sent,
+    left: copy.left,
     payload: { lens: which, agent, model, describe, copy: copy.dir, items: sent.map(({ id, payload }) => ({ item: id, ...payload })) },
     lines: reviewerLines(config, `items ${ids.join(',')}`, null, [
       `  items ${ids.length}, a delta review each: the lines under an item line below are that item's alone, up to the next one. Review each by its own ` +
@@ -129,7 +130,7 @@ function reviewItems({ items: named, ...options }) {
   const dispatches = ['contract', 'quality'].map((which) => [which, items.filter(({ delta }) => delta.lenses.includes(which))])
     .filter(([, read]) => read.length > 0).map(([which, read]) => jointDispatch(tree, which, read, proven));
   for (const { id, delta: { context, lenses } } of items) {
-    const sent = dispatches.flatMap(({ payload: { lens: which }, sent: all }) => all.filter((one) => one.id === id).map(({ payload }) => [which, payload.range, payload.standards]));
+    const sent = dispatches.flatMap(({ sent: all }) => all.filter((one) => one.id === id).map(({ note }) => note));
     lens.noteDispatched(tree, context.intent.id, id, lenses, sent);
   }
   const beside = besideReview(tree, items[0].delta.context.config);
@@ -142,6 +143,7 @@ function reviewItems({ items: named, ...options }) {
     out: [
       ...gathered.flatMap(({ out }) => out),
       ...items.map(({ id, delta }) => `review owed for ${id}: ${delta.reason}`),
+      ...sweptLines(tree, dispatches.flatMap(({ left }) => left)),
       ...beside.start,
       ...dispatches.flatMap(({ lines }) => lines),
       ...(dispatches.length > 1 ? [lens.ONE_MESSAGE] : []),

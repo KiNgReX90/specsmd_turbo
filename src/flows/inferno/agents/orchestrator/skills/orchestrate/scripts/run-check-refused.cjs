@@ -7,7 +7,9 @@
  * and the gate read a red. With the key, a check that exits non-zero with a last line the regex
  * matches, or that ran in a session whose open did so, is no verdict. It mints no proof
  * and runs once more in a fresh session (`checkRounds`, run-check-session.cjs); a second refusal
- * ends the step with its own exit (NO_VERDICT, run-exit.cjs) and the line `noVerdictLine` builds.
+ * ends the step with its own exit (NO_VERDICT, run-exit.cjs) and the line `noVerdictLine` builds,
+ * under the wrapper's own: a wrapper also refuses for a setup its caller has to repair first, and only
+ * its line knows which command does that.
  * A non-zero exit without such a line is a failed check as before, and a host without the key
  * sees no change.
  *
@@ -24,6 +26,9 @@
 const fs = require('fs');
 
 const { RunError } = require('./run-error.cjs');
+
+/** The most lines the runner prints of one answer (lib.capLines). */
+const MAX_LINES = 30;
 
 /** Refuse a `verification.refused` or `verification.refused_exit` this runner cannot use, naming the file. */
 function validateRefused(verification, file) {
@@ -109,10 +114,36 @@ function readRun(config, shell, command, cwd, log, ...rest) {
   return { run, from, line: refusal(config, run.code, log, from) };
 }
 
-/** The last line of a step whose checks got no verdict twice: the machine fault, and the call that runs it again. */
-function noVerdictLine(list, count, total, again) {
-  return `${count} of ${total} ${list} check(s) got no verdict: the host's wrapper ran nothing, twice, ` +
-    `a fault of the test machine and not of the code; run the step again: ${again}`;
+/**
+ * The last line of a step whose checks got no verdict twice: what is known of it, and the call that runs it again.
+ * `said` is whether a line of the wrapper stands above; a result an older runner wrote may hold none.
+ */
+function noVerdictLine(list, count, total, again, said) {
+  const why = said ? 'Its own line above says why, and where that line names a command, that command goes first' : 'It left no line that says why';
+  return `${count} of ${total} ${list} check(s) got no verdict: the host's wrapper ran nothing, twice, which is no fault of the code. ${why}; run the step again: ${again}`;
 }
 
-module.exports = { logSize, noVerdictLine, readRun, refusal, validateRefused };
+/**
+ * `lines` cut at their end to `room` (lib.capLines), with one of the wrapper's own among them, since the last
+ * line of the answer points at it: where the cut took every one, the first stands last here. `refused` holds
+ * that line of each check the wrapper refused, or nothing for one whose result has none.
+ */
+function capAbove(lines, refused, room) {
+  // Required here: run-lib.cjs loads this file.
+  const { capLines } = require('./run-lib.cjs');
+  const said = refused.filter(Boolean);
+  const above = capLines(lines, room);
+  if (said.length === 0 || said.some((line) => above.includes(line))) return above;
+  return [...(room > 1 ? capLines(lines, room - 1) : []), said[0]];
+}
+
+/**
+ * What such a step prints: its `lines`, and `noVerdictLine` under them. An answer is cut at its end to the lines the
+ * runner prints, so what stands above is cut here, to leave the last line its place. `room` is what the
+ * step has of those lines, less than all where it prints others around these.
+ */
+function noVerdictOut(lines, list, refused, total, again, room = MAX_LINES) {
+  return [...capAbove(lines, refused, room - 1), noVerdictLine(list, refused.length, total, again, refused.some(Boolean))];
+}
+
+module.exports = { MAX_LINES, capAbove, logSize, noVerdictOut, readRun, refusal, validateRefused };

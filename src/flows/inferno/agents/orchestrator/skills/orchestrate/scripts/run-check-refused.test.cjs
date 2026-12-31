@@ -6,6 +6,8 @@ const path = require('node:path');
 const lib = require('./run-lib.cjs');
 const slot = require('./run-slot.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
+const { capAbove, noVerdictOut } = require('./run-check-refused.cjs');
+const { describe } = require('./run-gate.cjs');
 const {
   LOCAL, REFUSED, REMOTE_CHECKS, calls, commit, configOf, counted, hostTree, openRecords, proofs, run, write,
 } = require('./run-check-session-fixture.cjs');
@@ -51,7 +53,7 @@ test('integrate: two refused opens give the no-verdict exit, no failed check, no
   for (const command of REMOTE_CHECKS) assert.match(result.out, new RegExp(`^NO VERDICT ${command} -> \\S+\nthe wrapper refused$`, 'm'));
   assert.match(result.out, /PASS \d+s echo local/);
   const last = result.out.trim().split('\n').at(-1);
-  assert.match(last, /^5 of 6 integrate check\(s\) got no verdict: the host's wrapper ran nothing, twice, a fault of the test machine and not of the code; run the step again: run\.cjs integrate --detach --tree \S+, then node \S+\/run\.cjs integrate --wait --tree \S+$/);
+  assert.match(last, /^5 of 6 integrate check\(s\) got no verdict: the host's wrapper ran nothing, twice, which is no fault of the code\. Its own line above says why, and where that line names a command, that command goes first; run the step again: run\.cjs integrate --detach --tree \S+, then node \S+\/run\.cjs integrate --wait --tree \S+$/);
   assert.deepEqual(counted(f), { open: 2, run: 0, close: 2, direct: 0 });
   assert.equal(proofs(f).length, 1, 'only the local check proved anything');
   assert.deepEqual(openRecords(f), []);
@@ -193,9 +195,9 @@ test('gate: two refused opens give the no-verdict exit, no red, and no proof', (
   assert.equal(result.code, NO_VERDICT, result.out + result.err);
   assert.doesNotMatch(result.out, NO_FAIL);
   assert.doesNotMatch(result.out, BUILDER);
-  assert.match(result.out, /^NO VERDICT node remote\.cjs direct echo one -> /m);
+  for (const command of REMOTE_CHECKS) assert.match(result.out, new RegExp(`^NO VERDICT ${command} -> \\S+\nthe wrapper refused$`, 'm'));
   assert.match(result.out.trim().split('\n').at(-1),
-    /^5 of 5 finalize check\(s\) got no verdict: the host's wrapper ran nothing, twice, a fault of the test machine and not of the code; run the step again: run\.cjs gate --detach --tree \S+$/);
+    /^5 of 5 finalize check\(s\) got no verdict: the host's wrapper ran nothing, twice, which is no fault of the code\. Its own line above says why, and where that line names a command, that command goes first; run the step again: run\.cjs gate --detach --tree \S+$/);
   assert.deepEqual(counted(f), { open: 2, run: 0, close: 2, direct: 0 });
   assert.equal(proofs(f).length, 0);
   assert.equal(run(f, ['green']).code, 3);
@@ -218,9 +220,72 @@ test('gate --wait reads a detached gate that got no verdict with the no-verdict 
   for (let i = 0; i < 20 && waited.code === 4; i += 1) waited = run(f, ['gate', '--wait', '--minutes', '1']);
   assert.equal(waited.code, NO_VERDICT, waited.out + waited.err);
   assert.doesNotMatch(waited.out, NO_FAIL);
-  assert.match(waited.out, /^NO VERDICT node remote\.cjs direct echo one -> /m);
+  assert.match(waited.out, /^NO VERDICT node remote\.cjs direct echo one -> \S+\nthe wrapper refused$/m);
   assert.match(waited.out, /^5 of 5 finalize check\(s\) got no verdict: .*run the step again: run\.cjs gate --detach --tree \S+$/m);
 });
+
+/** The last line an answer prints, once it is known to keep to the 30 lines the runner prints of one. */
+const lastOf = (result) => {
+  const lines = result.out.trim().split('\n');
+  assert.ok(lines.length <= 30, `${lines.length} lines`);
+  return lines.at(-1);
+};
+const MANY = Array.from({ length: 16 }, (_, at) => `node remote.cjs direct echo ${at}`);
+
+test('a step with more refused checks than its answer has lines still ends on the call that runs it again, under the wrapper\'s line', (t) => {
+  const refusedTwice = 'open@1=fail,open@2=fail';
+  const landing = integrate(hostTree(t, configOf({ integrate: MANY, refused: REFUSED })), refusedTwice);
+  assert.equal(landing.code, NO_VERDICT, landing.out + landing.err);
+  assert.match(lastOf(landing), /^16 of 16 integrate check\(s\) got no verdict: .*; run the step again: run\.cjs integrate --detach /);
+  assert.match(landing.out, /^the wrapper refused$/m);
+
+  const gated = gate(hostTree(t, configOf({ finalize: MANY, refused: REFUSED })), refusedTwice);
+  assert.equal(gated.code, NO_VERDICT, gated.out + gated.err);
+  assert.match(lastOf(gated), /^16 of 16 finalize check\(s\) got no verdict: .*; run the step again: run\.cjs gate --detach /);
+  assert.match(gated.out, /^the wrapper refused$/m);
+
+  // Behind so many checks that passed, the one refused is past the cut, and its line stands above the last one all the same.
+  const passed = Array.from({ length: 30 }, (_, at) => `echo local ${at}`);
+  const late = integrate(hostTree(t, configOf({ integrate: [...passed, MANY[0]], refused: REFUSED })), refusedTwice);
+  assert.equal(late.code, NO_VERDICT, late.out + late.err);
+  assert.match(lastOf(late), /^1 of 31 integrate check\(s\) got no verdict: /);
+  assert.equal(late.out.trim().split('\n').at(-2), 'the wrapper refused');
+});
+
+test('a refused check whose result holds no line of the wrapper, as in the answer of an older job, is pointed at no line above', () => {
+  const again = 'run.cjs gate --detach';
+  const shown = describe([{ command: 'npm test', result: 'refused', log: 'gate-1.log' }]);
+  const bare = noVerdictOut(shown, 'finalize', [undefined], 1, again);
+  assert.equal(bare.length, 2, 'and prints no empty line in its place');
+  assert.match(bare[1], /^1 of 1 finalize check\(s\) got no verdict: the host's wrapper ran nothing, twice, which is no fault of the code\. It left no line that says why; run the step again: run\.cjs gate --detach$/);
+  const mixed = noVerdictOut(['NO VERDICT a -> 1.log', 'NO VERDICT b -> 2.log'], 'finalize', [undefined, 'no slot'], 2, again);
+  assert.equal(mixed[2], 'no slot', 'the line of the other check stands above the last');
+  assert.match(mixed[3], /^2 of 2 .* Its own line above says why, /);
+  const many = noVerdictOut(Array.from({ length: 40 }, (_, at) => `NO VERDICT ${at}`), 'finalize', [undefined, 'no slot'], 40, again);
+  assert.deepEqual([many.length, many.at(-2)], [30, 'no slot'], 'also where the cut took it');
+  assert.deepEqual(capAbove(['one', 'two'], [undefined, 'no slot'], 1), ['no slot'], 'and alone where there is room for no more');
+});
+
+// Behind 28 checks that passed the gate's own answer still holds the wrapper's line, and the wait cuts that answer once more for its lanes.
+const BEHIND = Array.from({ length: 28 }, (_, at) => `echo local ${at}`);
+for (const [passed, refused] of [[[], MANY.slice(0, 2)], [[], MANY], [BEHIND, MANY.slice(0, 1)]]) {
+  const checks = [...passed, ...refused];
+  test(`gate --wait ends on the call that runs the gate again, under the lines of its lanes and with the wrapper's above it, with ${refused.length} of ${checks.length} checks refused`, (t) => {
+    const lanes = ['smoke', 'windows'].map((name) => `  ${name}:\n    command: echo ${name}\n    scope: ["src/**"]\n`).join('');
+    const f = hostTree(t, configOf({ finalize: checks, refused: REFUSED }) + lanes);
+    write(f.tree, 'src/input.txt', 'two\n');
+    commit(f.tree, 'the work');
+    const detached = run(f, ['gate', '--detach'], { act: 'open@1=fail,open@2=fail' });
+    assert.equal(detached.code, 0, detached.out + detached.err);
+    let waited = run(f, ['gate', '--wait', '--minutes', '1']);
+    for (let i = 0; i < 20 && waited.code === 4; i += 1) waited = run(f, ['gate', '--wait', '--minutes', '1']);
+    assert.equal(waited.code, NO_VERDICT, waited.out + waited.err);
+    assert.match(waited.out, /smoke[\s\S]*windows/, 'both lanes have their line');
+    assert.match(lastOf(waited), new RegExp(`^${refused.length} of ${checks.length} finalize check\\(s\\) got no verdict: .*; run the step again: run\\.cjs gate --detach --tree \\S+$`));
+    assert.match(waited.out, /^the wrapper refused$/m, 'the line the last one points at');
+    assert.equal(waited.out.match(/got no verdict/g).length, 1, 'and says it once');
+  });
+}
 
 test('gate --wait gives up the merge slot ticket of a gate that got no verdict', (t) => {
   const f = hostTree(t, `${configOf({ finalize: REMOTE_CHECKS, refused: REFUSED })}  merge_slot: true\n`);

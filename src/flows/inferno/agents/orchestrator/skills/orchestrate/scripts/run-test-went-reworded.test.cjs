@@ -152,6 +152,25 @@ const undone = (then, since, file = JS) => {
 /** Another item brought a test since, and this one takes it out. */
 const cameSince = () => { const one = kept(['clicks(1);'], ['clicks(1);'], ['clicks(till);'], over("test('counts', ()", 'clicks(3);')); return { ...one, since: [[{ [JS]: [...one.start, ...over("test('a mark stands', ()", 'clicks(2);')] }, 'Item: b']] }; };
 
+/** Five checks of the test that is renamed, each with the value it looks for. */
+const CHECKS = [['total(desk)', 42], ['size(desk)', 6], ["name(desk)", "'the desk'"], ['land(desk, 1)', "'the land'"], ['pays(desk)', '/a till/']];
+const checks = (some, look) => some.map(([one, value]) => `expect(${one}).${look(value)};`);
+/** That test looks at `some` of them for any value now, and the test put back hands what it did to `by`, which looks for that. `more` are other tests of its file, and `funcs` what that holds beside them. */
+const handed = (some, { funcs = some.map(([, value], at) => `const dutch${at} = (sum) => { expect(sum).toBe(${value}); };`), under = some.map(([one], at) => `dutch${at}(${one});`), more = [] } = {}) => ({
+  start: [...sells(...STEPS, ...checks(CHECKS, (value) => `toBe(${value})`)), PLAIN],
+  now: [...funcs, ...two(...STEPS, ...checks(CHECKS.filter((one) => !some.includes(one)), (value) => `toBe(${value})`), ...checks(some, () => 'toBeDefined()')), PLAIN, ...more, ...back(...under)],
+});
+const ONE = CHECKS.slice(0, 1);
+/** The renamed test beside a helper that looks for 42. */
+const sums = (...one) => { const { start, now } = renamed(...one); return { start, now: ['const dutch = (sum) => { expect(sum).toBe(42); };', ...now] }; };
+const DRIVE = 'const desk = opens(shop);';
+
+/** The renamed test beside a helper that says 42 for it, `lands`, and one that says it for the test put back. `more` are tests of now, and `also` those of before as well. */
+const moved = (was, is, { lands = 'const lands = (sum) => { expect(sum).toBe(42); };', more = [], also = [] } = {}) => {
+  const { start, now } = sums(was, is, ['dutch(total(desk));']);
+  return { start: [lands, ...also, ...start], now: [lands, ...also, ...more, ...now] };
+};
+
 const REWORDED = [
   ['a title the base had all along', { main: [...two(...STEPS), ...MAIN], start: [...sells(...STEPS), PLAIN], now: [...two(...STEPS), PLAIN, ...back()] }],
   ['a title the base had all along, with a fold since that brings another', { main: [...two(...STEPS), ...MAIN], main2: [...two(...STEPS), ...MAIN, LATER], start: [...sells(...STEPS), PLAIN], now: [...two(...STEPS), PLAIN, LATER, ...back()] }],
@@ -164,6 +183,13 @@ const REWORDED = [
   ...both('a call in a loop that stays as it was', ['for (const each of [1, 2]) {', '  clicks(each);', '}'], ['for (const each of [1, 2]) {', '  clicks(each, desk);', '}'], ['clicks(till);']),
   ...both('a call behind the same words of a list', ["expect(rows.some((row) => row.includes('one'))).toBe(true);"], ["expect(rows.some((row) => row.includes('two'))).toBe(true);"], ["lands.includes('three');"]),
   ...both('a look at a value', ['expect(desk.total).toBe(5);'], ['expect(desk.total).toBe(6);'], ['expect(desk.total).toBe(7);']),
+  ['a call of a function that another one hands on behind a condition as it did', ((held) => ({ start: [...held, ...sells(...STEPS, 'dutch();'), ...ships('later();'), PLAIN], now: [...held, ...two(...STEPS), ...ships('later();'), PLAIN, ...back('pins(5);')] }))(['const dutch = () => { pins(5); };', 'const later = () => { if (till) runs(dutch); };'])],
+  ['a check that went to a helper with its value, where another says that value', moved(['expect(total(desk)).toBe(42);'], ['lands(total(desk));'])],
+  ['a check that went to a helper with its value, by a name', moved(['expect(total(desk)).toBe(42);'], ['const cents = total(desk);', 'lands(cents);'])],
+  ['a check that went to a helper in one line', moved(['expect(total(desk)).toBe(42);'], ['lands(total(desk));'], { lands: 'const lands = (sum) => expect(sum).toBe(42);' })],
+  ['a check that went to a helper in another test, which is new', moved(['counts(desk);', 'expect(total(desk)).toBe(42);'], ['counts(desk);'], { more: over("test('answers', ()", 'lands(total(desk));') })],
+  ['a check beside a helper that said it as well', moved(['lands(total(desk));', 'expect(total(desk)).toBe(42);'], ['lands(total(desk));'])],
+  ['a check whose name a template says, which a template says still', renamed(['pays(`${ideal}`);'], ['pays(`${ideal} now`);'], ['pays(ideal);'])],
   ['a call of what a helper gives that says it in other words', onIt(LANDS, helper('lands(3);', 'return lands(2);'))],
   ['one of two calls behind a condition, which a running test makes behind it still', kept(['if (till) {', '  clicks(shop);', '  clicks(one);', '}'], ['if (till) {', '  clicks(desk);', '}'], [])],
   ['a call by the words of the head of its function', { start: { [JS]: [needs, ...sells(...STEPS), ...ships('dutch(one);'), PLAIN], [HELP]: TAKES }, now: { [JS]: [needs, ...two(...NEXT), ...ships('dutch(desk);'), PLAIN, ...back('dutch(3);')], [HELP]: TAKES } }],
@@ -212,9 +238,54 @@ const REWORDED = [
   ['a test another item took out, by a call of its helper that another makes as it did', alone(['pins(1);'], ['const later = () => { pins(5); };', 'module.exports = { later };'], OTHER, 'later();')],
   ['a test another item took out, by a call that a function of the file makes as it did', always(taken(['clicks(1);', 'pins(2);'], ['later();'], 'clicks(2);', 'clicks(3);'), (files) => ({ ...files, [JS]: ['const later = () => { pins(5); };', ...files[JS]] }))],
   ['a test another item took out, by what the tests beside it call as well', taken(['clicks(1);', 'pins(2);'], ['clicks(till);'], 'clicks(2);', 'clicks(3);')],
+  ['a check whose value a helper says that another test calls as well', handed(ONE, { more: over("test('counts', ()", 'dutch0(count(desk));') })],
+  ['a check whose value a helper says that a helper of another test calls', handed(ONE, { funcs: ['const dutch0 = (sum) => { expect(sum).toBe(42); };', 'const counts = () => { dutch0(count(desk)); };'], more: over("test('counts', ()", 'counts();') })],
+  ['a check whose value a helper says that is given something else', handed(ONE, { under: ['dutch0(count(desk));'] })],
+  ['a check whose value a helper says in what is looked at', handed(ONE, { funcs: ['const shows = (one) => { settles(one, 42); };'], under: ['expect(shows(land)).toBe(7);'] })],
+  ['a check whose value a helper does not say', handed(ONE, { funcs: ['const dutch0 = (sum) => { expect(sum).toBe(41); };'] })],
+  ['a check whose value a helper says of what every test drives', sums([DRIVE, 'expect(total(desk)).toBe(42);'], [DRIVE, 'expect(total(desk)).toBe(43);'], [DRIVE, 'dutch(desk);'])],
+  ['a check of a field whose value a helper says of what every test drives', sums([DRIVE, 'expect(desk.total).toBe(42);'], [DRIVE, 'expect(desk.total).toBe(43);'], ['const page = opens(shop);', 'dutch(page);'])],
+  ['a check whose look alone a helper says', sums(['expect(total(desk)).toBe(count);'], ['expect(total(desk)).toEqual(count);'], ['dutch(total(desk));'])],
+  ['a check whose value a helper says that is called beside that', handed(ONE, { under: ['counts(total(desk), dutch0(land));'] })],
+  ['a check of a field whose value a helper says that is called beside that', sums(['expect(desk.total).toBe(42);'], ['expect(desk.total).toBe(43);'], ['counts(desk.total, dutch(desk));'])],
+  ['a check of what a call gave, whose value a helper says of what every test drives', sums([DRIVE, 'const cents = total(desk);', 'expect(cents).toBe(42);'], [DRIVE, 'const cents = total(desk);', 'expect(cents).toBe(43);'], ['const page = opens(shop);', 'dutch(page);'])],
+  ['a check whose value a helper says that a hook of the tests calls', ((one) => Object.fromEntries(Object.entries(one).map(([state, rows]) => [state, ['const dutch = (sum) => { expect(sum).toBe(42); };', 'beforeEach(() => { dutch(count(desk)); });', ...rows]])))(renamed(['expect(total(desk)).toBe(42);'], ['expect(total(desk)).toBeDefined();'], ['dutch(total(desk));']))],
+  ...both('a name of its own in the hole of a template', ["for (const label of ['one']) {", '  clicks(`${label} 1`);', '}'], ["for (const label of ['one']) {", '  clicks(2);', '}'], ['clicks(label);']),
+  ...both('a word of the language in the hole of a template', ['clicks(`${new Land(1)}`);'], ['clicks(`${land}`);'], ['clicks(`${new Desk(2)}`);']),
 ];
 
 const MUTED = [
+  ['a check whose value a helper says', handed(ONE)],
+  ['five checks whose values helpers say', handed(CHECKS)],
+  ['a check of a field whose value a helper says', sums([DRIVE, 'expect(desk.total).toBe(42);'], [DRIVE, 'expect(desk.total).toBeDefined();'], [DRIVE, 'dutch(desk.total);'])],
+  ['a check of what a call gave, whose value a helper says', sums([DRIVE, 'const cents = total(desk);', 'expect(cents).toBe(42);'], [DRIVE, 'const cents = total(desk);', 'expect(cents).toBeDefined();'], ['dutch(total(desk));'])],
+  ['a check whose value many say, which a helper says', ((one) => ({ ...one, now: ['const dutch = (sum) => { expect(sum).toBe(true); };', ...one.now] }))(renamed(['expect(on(desk)).toBe(true);'], ['expect(on(desk)).toBeDefined();'], ['dutch(on(desk));']))],
+  ['a check whose value many say, which a helper says with all else', ((one) => ({ ...one, now: ['const dutch = (sum) => { settles(sum, true, till); };', ...one.now] }))(renamed(['settles(on(desk), true, till);'], ['settles(on(desk), false, till);'], ['dutch(on(desk));']))],
+  ['a check whose value a helper of another test file says, by the name of one here', ((own, one) => ({ main: { [JS]: MAIN, [MARKS]: MAIN }, start: { [JS]: [...own(41), ...one.start], [MARKS]: [...own(42), PLAIN] }, now: { [JS]: [...own(41), ...one.now.slice(0, -back().length)], [MARKS]: [...own(42), PLAIN, ...back('lands(desk);')] } }))((value) => [`const dutch0 = (sum) => { expect(sum).toBe(${value}); };`, 'const lands = (desk) => { dutch0(total(desk)); };'], handed(ONE, { funcs: [], under: [] }))],
+  ...both('a check whose value a message names', ['expect(total(desk)).toBe(price);'], ['expect(total(desk), `the total is ${price}`).toBeDefined();'], ['expect(total(desk)).toEqual(price);']),
+  ['a check whose value a message names that has a name', renamed(['expect(total(desk)).toBe(price);'], ['const words = `the total is ${price}`;', 'expect(total(desk), words).toBeDefined();'], ['expect(total(desk)).toEqual(price);'])],
+  ['a check whose value a line of a log names', renamed(['expect(total(desk)).toBe(price);'], ['const sum = total(desk);', 'console.log(`${sum} of ${price}`);'], ['expect(total(desk)).toEqual(price);'])],
+  ['a check whose value an error names', renamed(['expect(total(desk)).toBe(price);'], ['const sum = total(desk);', 'if (!sum) throw new Error(`no ${price}`);'], ['expect(total(desk)).toEqual(price);'])],
+  ['a check whose value a message names, by a helper', ((one) => ({ ...one, now: ['const dutch = (sum) => { expect(sum).toBe(price); };', ...one.now] }))(renamed(['expect(total(desk)).toBe(price);'], ['expect(total(desk), `the total is ${price}`).toBeDefined();'], ['dutch(total(desk));']))],
+  ['a check of a test another item took out, whose value a message names beside it', ((rest, one) => ({ main: { [JS]: MAIN, [MARKS]: [...one, ...rest] }, start: { [JS]: [PLAIN], [MARKS]: [...one, ...rest] }, since: [[{ [JS]: [PLAIN], [MARKS]: rest }, 'Item: b', 'Item: c']], now: { [JS]: [PLAIN, ...back('expect(total(desk)).toEqual(price);')], [MARKS]: rest } }))([...over("test('counts', ()", 'expect(total(desk), `the total is ${price}`).toBeDefined();'), ...over("test('sums', ()", 'expect(total(desk)).toBeDefined();')], over("test('a mark stands', ()", 'expect(total(desk)).toBe(price);'))],
+  ['a check whose value a message names that stood beside it', renamed(['expect(total(desk)).toBe(price);', 'expect(total(desk), `the total is ${price}`).toBeDefined();'], ['expect(total(desk), `the total is ${price}`).toBeDefined();'], ['expect(total(desk)).toEqual(price);'])],
+  ['a check that went to a helper behind a condition, beside what looks at the same', moved(['expect(total(desk)).toBe(42);'], ['settles(total(desk));', 'if (till) lands(total(desk));'])],
+  ['a check that went to a helper behind a condition, where another says its value', moved(['expect(total(desk)).toBe(42);'], ['if (till) lands(total(desk));'])],
+  ['a check that went to a helper that says its value behind a condition', moved(['expect(total(desk)).toBe(42);'], ['lands(total(desk));'], { lands: 'const lands = (sum) => { if (till) expect(sum).toBe(42); };' })],
+  ['a check that went to a helper that says its value in a block behind a condition', moved(['expect(total(desk)).toBe(42);'], ['lands(total(desk));'], { lands: 'const lands = (sum) => { if (till) { expect(sum).toBe(42); } };' })],
+  ['a check that went to a helper that says its value in one line behind a condition', moved(['expect(total(desk)).toBe(42);'], ['lands(total(desk));'], { lands: 'const lands = (sum) => sum && expect(sum).toBe(42);' })],
+  ['a check that went to a helper with another value', moved(['expect(total(desk)).toBe(42);'], ['lands(total(desk));'], { lands: 'const lands = (sum) => { expect(sum).toBe(41); };' })],
+  ['a check that went, where a helper looks at another for its value now', moved(['expect(total(desk)).toBe(42);'], ['expect(total(desk)).toBeDefined();', 'lands(size(desk));'])],
+  ['a check that went, where a helper looked at another for its value all along', moved(['lands(total(shop));', 'expect(total(desk)).toBe(42);'], ['lands(total(shop));', 'expect(total(desk)).toBeDefined();'])],
+  ['a check that went, where a test beside it looked at another for its value all along', moved(['expect(total(desk)).toBe(42);'], ['expect(total(desk)).toBeDefined();'], { also: over("test('answers', ()", 'lands(total(shop));') })],
+  ['a check whose value a function says that a helper calls', handed(ONE, { funcs: ['const is = (sum) => { expect(sum).toBe(42); };', 'function dutch0(sum) { is(sum); }'] })],
+  ['a check whose value a helper says that is given a name for it', handed(ONE, { under: ['const sum = total(desk);', 'dutch0(sum);'] })],
+  ['a check whose value a helper says that a test calls which may not run', handed(ONE, { more: over("if (till) test('counts', ()", 'dutch0(count(desk));') })],
+  ['a check whose value the class of a page says', handed(ONE, { funcs: ['class Page {', '  dutch(sum) { expect(sum).toBe(42); }', '}'], under: ['new Page(shop).dutch(total(desk));'] })],
+  ['a check whose value the class of a page says that has a name', handed(ONE, { funcs: ['class Page {', '  dutch(sum) { expect(sum).toBe(42); }', '}'], under: ['const page = new Page(shop);', 'page.dutch(total(desk));'] })],
+  ['a check whose value a helper of another file says', ((one) => ({ start: { [JS]: one.start, [HELP]: helper('lands(1);') }, now: { [JS]: [needs, ...one.now], [HELP]: ['const dutch = (sum) => { expect(sum).toBe(42); };', 'module.exports = { dutch };'] } }))(handed(ONE, { funcs: [], under: ['dutch(total(desk));'] }))],
+  ...both('a value in the hole of a template', ['pays(ideal);'], ['pays(card);'], ['pays(`${ideal}`);']),
+  ...both('a value in the hole of a template, where that is what went', ['pays(`${ideal}`);'], ['pays(`${card}`);'], ['pays(ideal);']),
   ['a condition of a helper on what a function says in other words', asks('const on = () => lands(1);', 'const on = () => lands(2);', 'if (on()) pins(1);')],
   ['a condition of a helper on what a function with a body says in other words', asks('const on = () => { return lands(1); };', 'const on = () => { return lands(2); };', 'if (on()) pins(1);')],
   ...both('a call on something', ['const card = desk.card(1);', 'card.clicks(shop);'], ['const bill = desk.card(1);', 'bill.clicks(one);'], ['till.clicks(shop);']),

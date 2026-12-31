@@ -35,7 +35,8 @@
  *   check [--intent <id>]                     report ledger drift; exit 1 if any found
  *
  * `check` itself lives in state-check.cjs, the reader beside this writer, and is re-exported
- * here so the CLI and every caller keep one entry point.
+ * here so the CLI and every caller keep one entry point. Each call made here, as a program, leaves its
+ * line in the runner's journal (run-journal.cjs).
  */
 
 const fs = require('fs');
@@ -382,18 +383,6 @@ function main(argv) {
   });
 }
 
-if (require.main === module) {
-  try {
-    process.exit(main(process.argv.slice(2)));
-  } catch (error) {
-    if (error instanceof TransitionError) {
-      process.stderr.write(`ERROR [${error.code}] ${error.message}\n`);
-      process.exit(2);
-    }
-    throw error;
-  }
-}
-
 module.exports = {
   ...lockedCommands,
   archiveIntent,
@@ -415,3 +404,28 @@ module.exports = {
   unquote,
   findKeyLine,
 };
+
+/** The folder of the ledger `argv` names, whose tree the call works in; `--tree` names another to this script. */
+function ledgerFolder(argv) {
+  const at = argv.lastIndexOf('--file');
+  return path.dirname(path.resolve((at !== -1 && argv[at + 1]) || DEFAULT_STATE_PATH));
+}
+
+// Under the exports, since the journal loads the plumbing that reads them here. A script that calls one of these
+// functions journals the call it was given itself, so only this program writes the line of its own (run-journal.cjs).
+if (require.main === module) {
+  const journal = require('./run-journal.cjs');
+  const argv = process.argv.slice(2);
+  journal.begin(argv, { script: path.basename(__filename), folderIn: ledgerFolder });
+  try {
+    const code = main(argv);
+    journal.end(code);
+    process.exit(code);
+  } catch (error) {
+    const refused = error instanceof TransitionError;
+    journal.end(refused ? 2 : 1, error);
+    if (!refused) throw error;
+    process.stderr.write(`ERROR [${error.code}] ${error.message}\n`);
+    process.exit(2);
+  }
+}

@@ -184,7 +184,7 @@ test("an intent a run already holds is never asked for a criterion", () => {
 
 test("the check command prints the fix and exits 1", () => {
   const file = host([entry("ordered", AFTER, [ORDER])]);
-  const result = spawnSync(process.execPath, [WRITER, "check", "--file", file], { encoding: "utf8" });
+  const result = spawnSync(process.execPath, [WRITER, "check", "--file", file], { encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
 
   assert.equal(result.status, 1);
   assert.match(result.stdout, /^DRIFT ordered: the INTENT\. reason names no criterion/);

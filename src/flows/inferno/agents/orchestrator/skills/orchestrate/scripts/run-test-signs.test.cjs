@@ -7,6 +7,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { JS, offOver } = require('./run-test-changes-fixture.cjs');
+const { allOf, hiddenIn, signsOf, tellingIn, toldIn } = require('./run-test-signs.cjs');
+const { saidIn } = require('./run-test-tokens.cjs');
 
 const [HELP, CART, OTHER] = ['web/helpers.js', 'web/cart.js', 'web/desk.test.js'];
 const over = (head, ...rows) => [`${head} => {`, ...rows.map((row) => `  ${row}`), '});'];
@@ -152,3 +154,35 @@ for (const [what, one] of [
   ['a value of the test file', beside(['const rows = [1];'], ['const rows = [];'], ['for (const row of rows) checks(row);'], ['for (const row of rows) checks(row);', 'waits(2);'], ['reads(1);'])],
   ['a file of the product, by a step that says something else', taken(LOOP, WAS, IS, { said: LOOP.replace('toBe(1)', 'toBe(2)') })],
 ]) test(`a step stops where what it asks is there for the tests and another now, or it is another itself: ${what}`, () => assert.equal(off(one).off.length, 1));
+
+const stepOf = (said) => { const tokens = said.split(' '); return { ...saidIn(tokens), said: tokens, gives: [], waits: [], key: said }; };
+/** What stands under a skip: a step that says `said`, with the names `hides` whose values do not show, and that alone runs `runs`. */
+const underSkip = ([said, hides = [], ...runs]) => {
+  const all = { far: allOf(runs.map(stepOf)), near: allOf(runs.map(stepOf)) };
+  return { step: stepOf(said), hides, made: () => false, far: () => all };
+};
+const UNDER = [["later ( 'one' )"], ['shows ( 7 ) . checks'], ['checks ( kind )', ['kind']], ["opens ( 'Till' )"], ['checks ( kind )'], ['how . opens ( checks )', [], 'waits ( 5 )'], ['kind + kind', ['kind']],
+  ['how . opens ( checks , 7 )', [], 'waits ( 5 )', 'waits ( 6 )'], ['how . looks ( checks )', [], 'waits ( 8 )'], ['checks ( { sum : 5 } )'], ["opens ( 'All' )"], ['later ( 9 )', ['kind']]].map(underSkip);
+for (const [what, said, found] of [
+  ['its values, by itself, by what it runs or by a name that shows none', 'checks ( 5 , 7 )', [1, 2, 4, 5, 7, 8, 9]],
+  ['its values, or by a name of it beside one that shows none', "opens ( 'Sum' ) . kind + 'Till'", [2, 3, 4, 5, 6, 7, 10]],
+  ['its values, or by any name that shows none where it says no name itself', '8 + 9', [2, 6, 8, 11]],
+  ['a name of it, where no value went', 'land . checks', [1, 2, 4, 5, 7, 8, 9]],
+  ['nothing', 'moors ( 1 )', []],
+]) test(`what stands under a skip is held against a lost step in its order, and only where it may tell of it: by ${what}`, () => {
+  const step = stepOf(said);
+  const went = [...signsOf(step)].reverse();
+  const some = tellingIn(UNDER, ({ hides }) => hides, () => {})(step, went);
+  assert.deepEqual(some.map((each) => UNDER.indexOf(each)), found);
+  // All that tells of it by any of those is there.
+  const tells = went.flatMap((sign) => [[sign], went]).flatMap((some) => UNDER.filter((each) => toldIn(step, some, each, each.far(), () => some) ?? hiddenIn(step, some, each.step, each.hides)));
+  assert.deepEqual([...new Set(tells)].filter((each) => !some.includes(each)), []);
+});
+
+test('lists of the same steps have one row of what they say, in whatever order they stand and however many were counted since', () => {
+  const [one, two] = ['waits ( 5 )', 'waits ( 6 )'].map(stepOf);
+  const row = allOf([one, two]);
+  Array.from({ length: 100 }, (_, at) => allOf([stepOf(`counts ( ${at} )`)]));
+  assert.equal(allOf([two, one, two]), row);
+  assert.notEqual(allOf([two]), row);
+});

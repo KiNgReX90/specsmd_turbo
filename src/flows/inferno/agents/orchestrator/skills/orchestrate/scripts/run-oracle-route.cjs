@@ -5,6 +5,8 @@
  * `roles.oracle`. The same question asked again, because the oracle returned `blocked` or its
  * answer did not hold, names the earlier ask with `--again` and runs once more on the same agent
  * and model at effort `max`. A third ask of it is refused: it goes with both answers to the user.
+ * The end of the review ladder goes before that: an item first asked about at its third missed review
+ * goes to the user at its fourth, and who looks at it there may still order the second ask.
  * On Codex the spawned agent's pin wins over what a dispatch passes, so there the second ask runs
  * on the pin.
  *

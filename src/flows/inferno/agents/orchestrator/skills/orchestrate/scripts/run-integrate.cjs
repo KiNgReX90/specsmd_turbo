@@ -42,7 +42,7 @@ const { heldBase, heldLine } = require('./run-integrate-held.cjs');
 const dirt = require('./run-dirt.cjs');
 const { runChecks } = require('./run-check-groups.cjs');
 const { closeLeft } = require('./run-check-session.cjs');
-const { noVerdictLine } = require('./run-check-refused.cjs');
+const { noVerdictOut } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
 const { caller, integrateAgainCall } = require('./run-call.cjs');
@@ -445,8 +445,8 @@ function noVerdict(results, checked, lead, ids, options, { tree, branch, folded,
   return {
     exit: NO_VERDICT,
     payload: { ok: false, tree, branch, items: ids, folded: folded.length > 0, results: all, no_verdict: checked.refused.map((entry) => entry.command) },
-    out: [...lead, ...gate.describe(all), ...checked.notes,
-      noVerdictLine('integrate', checked.refused.length, total + (checked.last ? 1 : 0), integrateAgainCall(tree, ids, options.since))],
+    out: noVerdictOut([...lead, ...gate.describe(all), ...checked.notes], 'integrate', checked.refused.map((entry) => entry.line),
+      total + (checked.last ? 1 : 0), integrateAgainCall(tree, ids, options.since)),
   };
 }
 

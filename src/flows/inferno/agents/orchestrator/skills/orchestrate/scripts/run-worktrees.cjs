@@ -90,6 +90,8 @@ function leftoverWorktrees(root, ledger, baseOf) {
  * commands or the dependency files they read changed since, which reruns from that phase on.
  */
 const BOOTSTRAP = 'inferno-bootstrap.json';
+/** What stands in the environment of every process a bootstrap starts, and of each that one starts in turn. */
+const BOOTSTRAPPED = 'SPECSMD_INFERNO_BOOTSTRAP';
 const DEPENDENCY_FILE = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock|go\.mod|go\.sum)$/;
 
 function bootstrapPath(tree) {
@@ -140,7 +142,7 @@ function bootstrap(tree, intentId, commands, options) {
     if (done && done.complete && done.input === input) continue;
     record.phases = record.phases.slice(0, index);
     const log = path.join(lib.cacheDir(options.root), 'bootstrap', `${intentId}-${index}.log`);
-    const result = (options.runShell || lib.runShell)(command, tree, log, { wrap: false });
+    const result = (options.runShell || lib.runShell)(command, tree, log, { wrap: false, env: { [BOOTSTRAPPED]: '1' } });
     record.phases[index] = { command, input, complete: result.code === 0, code: result.code, log };
     record.changed = made();
     results.push(result);
@@ -154,4 +156,4 @@ function bootstrap(tree, intentId, commands, options) {
   return { ok: true, results };
 }
 
-module.exports = { bootstrap, bootstrapPath, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, refuseOtherTree, worktreeEntries, worktreeFor };
+module.exports = { BOOTSTRAPPED, bootstrap, bootstrapPath, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, refuseOtherTree, worktreeEntries, worktreeFor };

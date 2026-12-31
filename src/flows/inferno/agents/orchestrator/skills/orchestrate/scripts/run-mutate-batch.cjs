@@ -57,7 +57,8 @@ const { runHere } = require('./run-mutate-oom.cjs');
 const { reseal, sealOf, unseal } = require('./run-mutate-seal.cjs');
 const {
   askAsIs, hostVerdict,
-  closeOnce, hostSession, inSession, joinLeft, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild, unsealedVerdict,
+  closeOnce, hostSession, inSession, joinLeft, joinTests, leaveJoined, noVerdict, openOnce, runIn, sessionOf, sessionTests, syncBack, syncBuild,
+  unsealedVerdict,
 } = require('./run-mutate-session.cjs');
 const { commandOf, hostOf } = require('./run-mutate-host.cjs');
 const { leftBehind, settle, snapshot } = require('./run-mutate-left.cjs');
@@ -143,6 +144,11 @@ async function control(hs, switched, round) {
       continue;
     }
     if (verdict.why === 'did not build') return { text };
+    if (verdict.missing && hs.tests.has(e.k) && hs.joins.some((joined) => joined.e.k === e.k)) {
+      // A joined test still has a run of its own behind the session (`leaveJoined`), so it stops nothing here.
+      hs.asIs.set(e.command, { ...verdict, code: run.code, log: run.log });
+      continue;
+    }
     if (/^(?:killed|ended on|refused)\b/.test(verdict.why || '')) {
       return {
         killed: true,
@@ -301,9 +307,17 @@ async function runPart(hs, entries, plans, state) {
   return out.stopped ? out : runOwn(hs, entries, plans, state);
 }
 
-/** Whether `e`, which the session does not serve, goes through the host's wrapper: by `mutate.run`, or by its own words, behind an environment or not. */
-const wrapped = (hs, e) => (hs.carried && (!e.check || Boolean(e.exit))) ||
-  (Boolean(hs.hosted) && reach(hs.hosted.match, e.command.replace(/^(?:\w+=\S*\s+)+/, '')) !== null);
+/**
+ * Whether `e`, which the session does not serve, goes through the host's wrapper: by `mutate.run`, or by its own words, behind an
+ * environment or not. `joins` knows such words too, and it marks a bare test by none, so one it takes nothing off is no such test.
+ */
+function wrapped(hs, e) {
+  if (hs.carried && (!e.check || e.exit)) return true;
+  if (!hs.hosted) return false;
+  const { match, joins } = hs.hosted;
+  const text = e.command.replace(/^(?:\w+=\S*\s+)+/, '');
+  return reach(match, text) !== null || (Boolean(joins) && ![null, text].includes(reach(joins, text)));
+}
 
 /**
  * Every entry the host's one session serves, then the others. The session closes after the last entry it
@@ -314,7 +328,7 @@ const wrapped = (hs, e) => (hs.carried && (!e.check || Boolean(e.exit))) ||
 async function runAll(session, sealed, entries, plans, groups) {
   const verdicts = new Map();
   const hs = hostSession({
-    session, sealed, hosted: groups.hosted, carried: Boolean(groups.host.run), tests: groups.tests, checks: groups.host.checks, verdicts, signalled,
+    session, sealed, hosted: groups.hosted, carried: Boolean(groups.host.run), tests: groups.tests, joins: groups.joins, checks: groups.host.checks, verdicts, signalled,
     config: groups.config, missing: new Map(), asIs: new Map(), asIsBuilds: 0,
     turn,
   });
@@ -322,10 +336,12 @@ async function runAll(session, sealed, entries, plans, groups) {
   let out = {};
   try {
     out = joinLeft(hs, plans);
-    const [there, here] = [true, false].map((served) => entries.filter((e) => hs.tests.has(e.k) === served));
-    if (!out.stopped) out = await runPart(hs, there, plans, state);
+    const part = (served) => entries.filter((e) => hs.tests.has(e.k) === served);
+    if (!out.stopped) out = await runPart(hs, part(true), plans, state);
     // The checks of the entries in place read the tree as it is, and a reseal for the last entry served may still stand in it.
     if (!out.stopped) out = sealBack(session);
+    if (!out.stopped) leaveJoined(hs, plans);
+    const here = part(false);
     // An open session holds its machine, so it goes before an entry that runs elsewhere. It goes to no record that waits for this
     // batch while one of those goes through the wrapper: that one may wait for the very machine, and then neither would go on.
     if (!out.stopped) out = closeOnce(hs, !here.some((e) => wrapped(hs, e)));
@@ -417,7 +433,9 @@ async function batch(options) {
   const entries = readBatch(tree, file).map((e) => sendCheck(host, placed(host, e, place), place));
   const hosted = sessionOf(config);
   const plans = planAll(tree, entries, hosted);
-  const groups = { hosted, host, config, tests: sessionTests(hosted, entries.filter((e) => !e.check || e.exit), plans) };
+  const served = entries.filter((e) => !e.check || e.exit);
+  const tests = sessionTests(hosted, served, plans);
+  const groups = { hosted, host, config, tests, joins: joinTests(hosted, served, tests) };
   // What git calls changed before the first write: the batch file and the review being recorded.
   const before = snapshot(tree);
   const session = openSession(tree);

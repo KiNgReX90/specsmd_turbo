@@ -157,8 +157,23 @@ const integrateWaitCall = (tree, ids, intent = null) => nodeCall('integrate', tr
  */
 const inTwo = (startCall, waitCall) => `${startCall}, then ${waitCall}`;
 
-/** The check and the proof of one item, or of the batch `ids` names, as verify-item checks it. */
-const verifyItemCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids), verifyItemWaitCall(tree, ids));
+/** The check and the proof of one item, or of the batch `ids` names, as verify-item checks it, with the flags in `own`. */
+const verifyItemCall = (tree, ids, own = []) => inTwo(verifyItemStartCall(tree, ids, own), verifyItemWaitCall(tree, ids));
+
+/**
+ * The same with an answer for each test put back in `names`, each `<file>: <title>`, that the check holds and cannot prove, what was
+ * compared left to its caller, and with the flags the call had in `own`.
+ */
+const verifyItemAnswerCall = (tree, ids, names, own = []) => inTwo(
+  runCall('verify-item', tree, null, [...verifyNames(ids), ...names.flatMap((name) => ['--put-back', shellWord(name), '--because', '"<what was compared>"']), ...ownFlags(own), '--detach']),
+  verifyItemWaitCall(tree, ids));
+
+/**
+ * The same with the flags the call had in `own`, for an answer whose read came to its limit: up to `most` million, or, where the limit was node's heap
+ * and `most` is null, with more of that.
+ */
+const verifyItemReadsOnCall = (tree, ids, own, most) =>
+  `${most === null ? 'NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=<MB>" ' : ''}${verifyItemCall(tree, ids, most === null ? own : [...own, ['--read-most', String(most)]])}`;
 
 /** The same with every check but the real-app prove, the half an item's first review goes out on. */
 const verifyItemCheapCall = (tree, ids) => inTwo(verifyItemStartCall(tree, ids, [['--no-prove']]), verifyItemWaitCall(tree, ids));
@@ -182,6 +197,10 @@ const integrateCauseCall = (tree, ids, since = null) => integrateAgainCall(tree,
 
 /** The cold review of the whole intent. */
 const intentReviewCall = (tree) => runCall('review', tree, null);
+
+/** The same, with the base folded in first, or for the head as it stands on `fork`, the commit it shares with that base. */
+const intentReviewFoldCall = (tree) => runCall('review', tree, null, ['--fold']);
+const intentReviewAtCall = (tree, fork) => runCall('review', tree, null, ['--base', fork]);
 
 /** Record the intent review its reviewer wrote, under that reviewer's agent id. */
 const intentRecordCall = (tree) => runCall('review', tree, null, ['--reviewer', '<agent-id>']);
@@ -287,6 +306,8 @@ module.exports = {
   intentReviewCall, itemRecordCall, itemReviewCall, itemScanCall, laneAcceptCall, laneIntermittentCall, planOracleCall, realAppCall, scanCall, slotCall, teardownCall, unclaimIntentCall,
   verifyItemCall,
   verifyItemCheapCall,
+  verifyItemAnswerCall,
+  verifyItemReadsOnCall,
   acceptDispatchCall,
   archiveOwnCall,
   gateCauseCall,
@@ -310,4 +331,6 @@ module.exports = {
   carryInCall,
   carryOutCall,
   itemsReviewCall,
+  intentReviewAtCall,
+  intentReviewFoldCall,
 };

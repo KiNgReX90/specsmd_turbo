@@ -90,6 +90,8 @@ function landed(tree, job, moved, options, { exit }) {
 
 /** The flags a start on HEAD leaves out: they answer for a red on the code the run read. */
 const OF_THAT_CODE = ['--cause', '--by'];
+/** The flags `own` of a job for a start on HEAD. A limit for the answer of an earlier proof stands in the next one, where that answer still does, and is refused where it does not. */
+const onHead = (own) => own.filter(([flag]) => !OF_THAT_CODE.includes(flag) && (flag !== '--read-most' || own.some(([name]) => name === '--put-back')));
 
 /**
  * The line that says the ended `job` read another commit than HEAD, as `{ line, behind }`, `behind` the two
@@ -106,7 +108,7 @@ function otherHead(tree, job, start, options, record) {
   return {
     behind: { read: job.head, head },
     line: `this run read ${job.head.slice(0, 7)}, and HEAD is ${head.slice(0, 7)} now, with other code, which it says nothing of. ` +
-      `To check HEAD: ${start((job.own || []).filter(([flag]) => !OF_THAT_CODE.includes(flag)))}`,
+      `To check HEAD: ${start(onHead(job.own || []))}`,
   };
 }
 

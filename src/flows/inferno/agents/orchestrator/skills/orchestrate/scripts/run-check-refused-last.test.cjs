@@ -14,7 +14,7 @@ const { REFUSED, REMOTE_CHECKS, calls, configOf, counted, hostTree, run, write }
 // A refusal is read only where a host's wrapper writes one: the last non-empty line of the run,
 // on the wrapper's refusal exit (`verification.refused_exit`) where the host names it. A suite
 // whose tests print a refusal line as a fixture and then fail for a real reason is a red, never
-// "no verdict, a fault of the test machine", so its failure goes to the builder and the step does
+// "no verdict, no fault of the code", so its failure goes to the builder and the step does
 // not rerun it without end.
 
 const integrate = (f, act) => run(f, ['integrate', '--tree', f.tree], { act });
@@ -51,7 +51,7 @@ test('integrate: a last line that matches on the refusal exit is refused, runs o
   assert.doesNotMatch(result.out, /^FAIL /m);
   assert.match(result.out, /^NO VERDICT echo 'the suite started'; echo 'the wrapper refused'; exit 75 -> \S+\nthe wrapper refused$/m);
   assert.match(result.out.trim().split('\n').at(-1),
-    /^1 of 1 integrate check\(s\) got no verdict: the host's wrapper ran nothing, twice, a fault of the test machine and not of the code; run the step again: run\.cjs integrate --detach --tree \S+, then node \S+\/run\.cjs integrate --wait --tree \S+$/);
+    /^1 of 1 integrate check\(s\) got no verdict: the host's wrapper ran nothing, twice, which is no fault of the code\. Its own line above says why, and where that line names a command, that command goes first; run the step again: run\.cjs integrate --detach --tree \S+, then node \S+\/run\.cjs integrate --wait --tree \S+$/);
 });
 
 /** A host whose session opens with `../open.sh`, the script `body` beside the tree. */

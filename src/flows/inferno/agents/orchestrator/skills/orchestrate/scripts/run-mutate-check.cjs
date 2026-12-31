@@ -71,7 +71,8 @@ const askHere = (session, e, label) => ({ run: runHere(e.test, session.tree, ses
 
 /**
  * Each distinct check of `entries` once, on the tree as it is, before any mutant of theirs is written: `{ base }`,
- * a map from each check to null when it is green, else `{ why }`, why its entries read no verdict, or
+ * a map from each check to null when it is green, else `{ why }`, why its entries read no verdict, with
+ * `missing` set when its command was not found, or
  * `{ stopped }` once a signal is held or ended a run. A run that says nothing of the check is no answer
  * for its other entries: the next one that names it asks again, and what that run says holds for all.
  * `ask(e, label)` runs the check of `e` where it belongs, in place unless the caller says otherwise, and
@@ -93,7 +94,7 @@ async function baselines(session, entries, signalled, ask = (e, label) => askHer
     }
     if (run.signal) return { stopped: `the unmutated run of ${e.test} ended on ${run.signal}, so the batch stopped` };
     const why = unmutated(run);
-    base.set(e.test, why && { why });
+    base.set(e.test, why && { why, missing: commandMissing(run, '') !== null });
   }
   return { base };
 }

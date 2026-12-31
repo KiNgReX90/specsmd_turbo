@@ -46,6 +46,7 @@ const { exitAfter } = require('./run-exit.cjs');
 const { slotCommand } = require('./run-slot.cjs');
 const runConfig = require('./run-config-record.cjs');
 const { causeUsage } = require('./run-gate-rerun.cjs');
+const { answerUsage } = require('./run-test-answer.cjs');
 const journal = require('./run-journal.cjs');
 
 const { RunError } = lib;
@@ -65,6 +66,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs verify-item <item-id> | --items <a,b> --no-prove [--tree <dir>] every check but real_app.prove: the proof an item's first review goes out on
   node run.cjs verify-item <item-id> | --items <a,b> --detach [--tree <dir>] start that check and its real-app prove as its own process: 2 while it already runs
   node run.cjs verify-item <item-id> | --items <a,b> --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again
+  node run.cjs verify-item <item-id> | --items <a,b> --put-back '<file>: <title>' --because "<what was compared>" [--put-back ... --because ...] [--tree <dir>] the same with an answer for a test put back under the base's skip that it holds beside tests told as gone; refused where a lost step stands under that skip in its own words or in a value that shows, and a step there that only may be a lost one is told by its place
   node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
   node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the deltas these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes a first review or none
   node run.cjs scan [--tree <dir>] [--intent <id>]      the four scanner briefs before the intent review: 3 spawn the printed lines
@@ -72,6 +74,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs scan [--collect] --item <id> [--tree <dir>] the slice check of one item before its dispatch, once and only after a predecessor: 3 spawn, then 0 the lines for the dispatch, 2 a conflict for the planner
   node run.cjs scan [--collect] --plan <intent-id>       the plan-time cross-check, a pass and at most two fix rounds: 3 spawn, wait on an unmerged intent or, its rounds spent, resume the planner, then 0 no finding, 2 every finding for the planner
   node run.cjs review --tree <dir> [--intent <id>] [--base <branch>] [--reviewer <agent-id>] the intent's cold review before the gate: 3 dispatch or owed, 0 clean, 2 fix
+  node run.cjs review --fold --tree <dir> [--intent <id>] the same with the base folded in first; without it, or a --base, the call changes nothing, and while the base has moved it prints no dispatch but the calls to choose from
   node run.cjs review [--item <id>] --tree <dir> --reviewer <agent-id> [--quality-reviewer <agent-id>] --detach start that record, its mutants first, as its own process, after the record of another item that runs in the tree: 2 while one of the same item or of the intent runs there
   node run.cjs review [--item <id>] --tree <dir> --wait [--minutes <n>] block on the record started for the item, or for the intent without --item: its exit code and output, 4 still running (default 9 min)
   node run.cjs review [--item <id>] --green --tree <dir> [--intent <id>] the green lines of the open dispatch as they stand now, and nothing else: each integrate command proven on the commit it reads, with its log
@@ -137,6 +140,12 @@ Options
   --holder <name>   slot: the holder whose ticket is taken, renewed or released;
                     gate --detach --lanes-only: the ticket a red wait releases (default the one this tree took)
   --no-prove        verify-item: leave real_app.prove out; the proof keeps the run of the same commit and holds none else, and the item's clean record owes it
+  --put-back <test> verify-item: the test put back that a held line is about, as that line prints it; once per test, each with its own --because
+  --because <words> verify-item: what of the tests told as gone was compared with what stands now, for the readers of the item's review;
+                    the answer lasts from proof to proof while the test put back and each of those reads as it did;
+                    a step that only may be a lost one refuses no answer: its place goes to those readers as well, after the tests to compare
+  --read-most <n>   verify-item: how many millions one call reads at most to weigh an answer for a test put back (default 40, at least that); beside
+                    --put-back or where the last proof holds an answer, and the proof keeps it for the next call. A read of 400 may take an hour
   --dispatch-id <id> verify-item: the accepted dispatch to check (default the item's latest)
   --peers <json>    verify-item: the dispatch ids that may explain a sibling's change (default every accepted one)
   --item <id>       integrate: the item this landing completes once the checks are green; review: the item reviewed;
@@ -161,6 +170,7 @@ Options
   --job             review: record in this process as review --detach starts it, and print its exit code, lines and payload as one JSON line
                     verify-item and integrate: the same for the step --detach starts
   --green           review: print what is proven of the open dispatch's range, and neither dispatch nor record
+  --fold            review: fold the intent's own base in before the intent review's dispatch is printed
   --mark <agent-id> wait-agent: print the line to start from instead of waiting
   --plan <id>       scan: cross-check the captured plan of this intent instead of scanning its diff
   --lane <name>     gate: run one configured lane in this process, as gate --detach starts it; with --detach, start that lane alone as its own job
@@ -241,9 +251,13 @@ const FLAGS = new Set([
   '--no-builder',
   '--accept-outside',
   '--green',
+  '--fold',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */
-const REPEATED = new Set(['--test']);
+const REPEATED = new Set([
+  '--test',
+  '--put-back', '--because',
+]);
 
 function parseArgs(argv) {
   const options = { cwd: process.cwd() };
@@ -275,6 +289,7 @@ function parseArgs(argv) {
 function main(argv) {
   const { command, args, options } = parseArgs(argv);
   causeUsage(command, options);
+  answerUsage(command, options);
   // The --config this call names becomes its run branch's record; a call naming none reads it.
   const named = options.config;
   runConfig.recallInto(command, args, options);

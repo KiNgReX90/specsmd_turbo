@@ -36,6 +36,7 @@ const {
   gateEarlyCall, gateLaneCall, gateStartCall, gateSupersedeCall, gateWaitCall, laneAcceptCall, laneIntermittentCall,
 } = require('./run-call.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
+const { capAbove } = require('./run-check-refused.cjs');
 
 const { RunError } = lib;
 const DEFAULT_CONFIG = `${lib.SPECS_DIR}/config.yaml`;
@@ -362,8 +363,8 @@ function waitAnswer(job, config, gate, lanes, lead) {
   const laneOut = [...lanes.filter((entry) => entry.verdict !== 'unbounded'), ...lanes.filter((entry) => entry.verdict === 'unbounded')]
     .flatMap((entry) => entry.out);
   // The gate block gives way to the lane lines, so the 30-line cap never cuts an accept line.
-  const fit = (gateOut, tail = []) =>
-    [...lead, ...lib.capLines(gateOut, Math.max(1, MAX_LINES - lead.length - laneOut.length - tail.length)), ...laneOut, ...tail];
+  const fit = (gateOut, tail = [], refused = []) =>
+    [...lead, ...capAbove(gateOut, refused, Math.max(1, MAX_LINES - lead.length - laneOut.length - tail.length)), ...laneOut, ...tail];
   const lanePayload = { lanes: lanes.map((entry) => entry.state) };
   if (red) {
     const gateOut = gate ? gate.out : [`gate still running pid ${job.pid}`];
@@ -383,7 +384,9 @@ function waitAnswer(job, config, gate, lanes, lead) {
   const again = startAgain(job, tree, gate, lanes);
   if (gate.exit === NO_VERDICT || again.length > 0) {
     if (mergeSlot(config)) slot.release(tree, job.holder);
-    return { exit: NO_VERDICT, payload: { ...gate.payload, ok: false, ...lanePayload }, out: fit(gate.out, again) };
+    // The gate's line on a check the host's wrapper refused holds the call to make, so it stands last and no cut takes it, nor the wrapper's own line it points at.
+    const [last, said] = gate.payload.no_verdict ? [gate.out.slice(-1), gate.payload.results.map((entry) => entry.line)] : [[], []];
+    return { exit: NO_VERDICT, payload: { ...gate.payload, ok: false, ...lanePayload }, out: fit(gate.out.slice(0, gate.out.length - last.length), [...last, ...again], said) };
   }
   const owed = lanes.filter((entry) => entry.verdict === 'unbounded').map((entry) => entry.name);
   if (owed.length > 0) return { exit: UNBOUNDED_EXIT, payload: { ...gate.payload, ok: false, owed, ...lanePayload }, out: fit(gate.out) };

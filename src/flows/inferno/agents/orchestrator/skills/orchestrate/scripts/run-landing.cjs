@@ -75,12 +75,12 @@ const WRITER = 'inferno <inferno@localhost> 0 +0000';
 
 /**
  * `object` as a commit, since an older git (2.43) merges no bare tree: a tree an earlier merge wrote gets one that
- * holds it and stands on no branch. Its bytes are given whole, so no name, clock, signing or encoding of the host
- * reaches them.
+ * holds it and stands on no branch, a child of `parents` where the next merge has to find what it shares with it. Its
+ * bytes are given whole, so no name, clock, signing or encoding of the host reaches them.
  */
-function asCommit(tree, object) {
+function asCommit(tree, object, parents = []) {
   if (lib.git(tree, ['cat-file', '-t', object]) !== 'tree') return object;
-  const input = `tree ${object}\nauthor ${WRITER}\ncommitter ${WRITER}\n\na merged tree\n`;
+  const input = `tree ${object}\n${parents.map((parent) => `parent ${parent}\n`).join('')}author ${WRITER}\ncommitter ${WRITER}\n\na merged tree\n`;
   return spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: tree, encoding: 'utf8', input }).stdout.trim();
 }
 
@@ -92,19 +92,43 @@ function mergedTree(tree, ours, theirs, base = null) {
   return ((result.status === 0 || result.status === 1) && result.stdout.split('\n')[0]) || null;
 }
 
+/** The commit of `commits` where it is one, and of several the tree they make, merged one after the other. Null for none, and when git cannot tell. */
+function treeOf(tree, [first, ...rest]) {
+  let held = first || null;
+  let ours = first;
+  for (const [at, next] of rest.entries()) {
+    held = mergedTree(tree, ours, next);
+    if (!held) return null;
+    if (at + 1 < rest.length) ours = asCommit(tree, held, [ours, next]);
+  }
+  return held;
+}
+
 /**
  * What of the landing `tip` stood in `others` before its merge: the last commit it shares with them. A
  * landing cut from the run that took the base in as the run did shares two, and one of them alone would
- * read the run's work or the base's as the landing's, so it is then the tree their merge writes. Null when
- * git cannot tell, and the merge stays the run's own.
+ * read the run's work or the base's as the landing's, so it is then the tree their merge writes. It shares more
+ * where it took in several commits of the base, those a ref of `refs` holds, and all but one have to be such.
+ * Null when git cannot tell, and the merge stays the run's own.
  */
-function heldBefore(tree, tip, others) {
+function heldBefore(tree, tip, others, refs = []) {
   const shared = lib.gitLines(tree, ['merge-base', '--all', tip, ...others], { tolerate: true });
-  if (shared.length < 2) return shared[0] || null;
-  return shared.length === 2 ? mergedTree(tree, ...shared) : null;
+  const ofBase = (commit) => refs.some((ref) => lib.git(tree, ['merge-base', '--is-ancestor', commit, ref], { tolerate: true }) !== null);
+  return shared.length < 3 || shared.filter((commit) => !ofBase(commit)).length < 2 ? treeOf(tree, shared) : null;
+}
+
+/**
+ * What of `tip`, a commit of the base, stood in `others`, as the one start its change is read from: the last commit it shares
+ * with them, or where an earlier merge brought several, the tree those make, merged one after the other. One of them alone would
+ * name what the others had brought. With a git that cannot tell each of them is a start, which misses nothing the base changed.
+ */
+function heldOfBase(tree, tip, others) {
+  const shared = lib.gitLines(tree, ['merge-base', '--all', tip, ...others], { tolerate: true });
+  const held = treeOf(tree, shared);
+  return held ? [held] : shared;
 }
 
 /** `ours` with what a fold changed from `held` to `tip` in it, as a tree, or null with a git too old to answer. */
 const withRange = (tree, ours, { held, tip }) => (ours === held ? tip : mergedTree(tree, ours, tip, held));
 
-module.exports = { ITEM_BRANCH, heldBefore, landedCommits, landingsSince, onLanding, ownMerges, withRange };
+module.exports = { ITEM_BRANCH, asCommit, heldBefore, heldOfBase, landedCommits, landingsSince, onLanding, ownMerges, withRange };

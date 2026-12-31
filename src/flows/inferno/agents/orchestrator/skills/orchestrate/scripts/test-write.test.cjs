@@ -22,6 +22,7 @@ const PLAIN = 'write' + 'FileSync';
 const DIRECT = new RegExp(`\\b${PLAIN}\\b`);
 // Lines of a script a fixture writes out for another process to run. The helper is not loaded there.
 const CHILD_SCRIPTS = {
+  'run-answer-rebase-fixture.cjs': 'list[at - 1].replace("pick"',
   'run-gate.test.cjs': "if (name === 'mutate')",
   'run-lanes-fixture.cjs': "if (code === 'movewait')",
   'state-transactions.test.cjs': 'fs.readFileSync=function',

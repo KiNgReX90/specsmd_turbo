@@ -155,7 +155,8 @@ test("on Codex select's leftover line prints the teardown that reads the Codex b
 
 /** A ledger writer call from the project root; its refusal prints on stderr. */
 function writer(fixture, args) {
-  const result = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), ...args], { cwd: fixture.root, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), ...args],
+    { cwd: fixture.root, encoding: "utf8", env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   return { code: result.status, out: result.stdout || "", err: result.stderr || "" };
 }
 
@@ -299,7 +300,18 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", ["a-one"]], `run.cjs verify-item a-one --no-prove --detach --tree /w${tail}, then ${path} verify-item a-one --wait --tree /w${tail}`],
       [["/w", ["a-one", "a-two"]], `run.cjs verify-item --items a-one,a-two --no-prove --detach --tree /w${tail}, then ${path} verify-item --items a-one,a-two --wait --tree /w${tail}`],
     ],
+    verifyItemAnswerCall: [
+      [["/w", ["a-one"], ["web/a.test.js: it's one"]], `run.cjs verify-item a-one --put-back 'web/a.test.js: it'\\''s one' --because "<what was compared>" --detach --tree /w${tail}, then ${path} verify-item a-one --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], ["a: 1", "a: 2"], [["--no-prove"], ["--peers", '["d 1"]']]],
+        `run.cjs verify-item --items a-one,a-two --put-back 'a: 1' --because "<what was compared>" --put-back 'a: 2' --because "<what was compared>" --no-prove --peers '["d 1"]' --detach --tree /w${tail}, then ${path} verify-item --items a-one,a-two --wait --tree /w${tail}`],
+    ],
+    verifyItemReadsOnCall: [
+      [["/w", ["a-one"], [["--put-back", "a: it's 1"], ["--because", "one"]], 400], `run.cjs verify-item a-one --put-back 'a: it'\\''s 1' --because one --read-most 400 --detach --tree /w${tail}, then ${path} verify-item a-one --wait --tree /w${tail}`],
+      [["/w", ["a-one", "a-two"], [], null], `NODE_OPTIONS="$NODE_OPTIONS --max-old-space-size=<MB>" run.cjs verify-item --items a-one,a-two --detach --tree /w${tail}, then ${path} verify-item --items a-one,a-two --wait --tree /w${tail}`],
+    ],
     intentReviewCall: [[["/w"], `run.cjs review --tree /w${tail}`]],
+    intentReviewFoldCall: [[["/w"], `run.cjs review --fold --tree /w${tail}`]],
+    intentReviewAtCall: [[["/w", "abc1234"], `run.cjs review --base abc1234 --tree /w${tail}`]],
     intentRecordCall: [[["/w"], `run.cjs review --reviewer <agent-id> --tree /w${tail}`]],
     recordStartCall: [
       [["/w", "a-one"], `run.cjs review --item a-one --reviewer <agent-id> --detach --tree /w${tail}`],

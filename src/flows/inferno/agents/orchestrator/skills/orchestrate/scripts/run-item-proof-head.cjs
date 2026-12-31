@@ -134,7 +134,8 @@ function provenBytes(tree, intent, item, seen) {
  * any other state, with `beyond`, those other paths, when its own still hold what it proved or moved in case registries alone,
  * those as `cases` (`movedCases`), and `none` when there is no proof or it holds no diff. A path of the ledger (`inLedger`) is in neither
  * the proof nor this comparison. `items` are the items the proof checked as one unit, and `paths`
- * the proof's, cut to the item's own for a batch, `guarded` its guards and reworded switch-offs, and `explained` what it excused.
+ * the proof's, cut to the item's own for a batch, `guarded` its guards and reworded switch-offs, `load` how much was read for an answer among
+ * those where its limit was set, and `explained` what it excused.
  * The real-app run is judged apart, in `prove`: on a host with `real_app.prove` in `config` (the
  * tree's own config when none is given), why a current proof holds no run of the journeys its diff
  * changed, or no proof of an item owning a journey is on record, else null (run-real-app-prove.cjs). `seen` is one Map for one
@@ -155,7 +156,7 @@ function proofAtHead(tree, intent, item, config = null, seen = new Map()) {
   const { files, beyond } = ownedSince(tree, intent, proof, seen);
   if (beyond.length > 0) return { ...stale, beyond };
   const own = items.length > 1 ? paths.filter(lib.owner(files(item), tree)) : paths;
-  return { state: 'current', file, items, from, paths: own, explained: proof.explained, guarded: (proof.tests_changed || {}).guarded || [], prove: owedProof(tree, host, proof, file, () => []) };
+  return { state: 'current', file, items, from, paths: own, explained: proof.explained, guarded: (proof.tests_changed || {}).guarded || [], load: proof.load, prove: owedProof(tree, host, proof, file, () => []) };
 }
 
 module.exports = { DIFF_FLAGS, inLedger, itemOwns, literal, onceFor, proofAtHead, proofPath, provenBytes, readItemProof, sha256 };

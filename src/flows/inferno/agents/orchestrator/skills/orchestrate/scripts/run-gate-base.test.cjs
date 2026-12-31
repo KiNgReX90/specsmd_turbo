@@ -40,8 +40,8 @@ function ahead(fixture, rel = "docs/b.md", body = "the intent ahead\n") {
 }
 
 /** The follower: its own work on src/a.ts, and an empty scan collected. */
-function follower(config = OUTSIDE, files = {}, spec = "") {
-  const fixture = repo({ config, files });
+function follower(config = OUTSIDE, files = {}, spec = "", state = STATE) {
+  const fixture = repo({ config, files, state });
   if (spec) commits(fixture.root, SPEC, `${fs.readFileSync(path.join(fixture.root, SPEC), "utf8")}\n${spec}`, "the plan");
   const tree = worktree(fixture, INTENT_TREE);
   write(tree, ".specs-inferno/intents/alpha/scan.yaml", "lines: []\n");
@@ -189,6 +189,69 @@ for (const [name, config] of [["with review.outside", OUTSIDE], ["without it", G
   });
 }
 
+/** A host where nothing names a base, so the intent's own base is the branch it stands on, with its review `body` recorded on the head ahead. */
+function unnamed(body = "verdict: clean\n", code = 0) {
+  const made = follower(OUTSIDE.replace(/delivery:\n[^]*/, ""), {}, "", STATE.replace("    base_branch: main\n", ""));
+  const other = ahead(made.fixture);
+  const tip = head(other);
+  assert.equal(at(made.fixture, made.tree, ["review", "--base", "ahead"]).code, 3);
+  assert.equal(records(made.fixture, made.tree, [], body).code, code);
+  assert.match(recorded(made.tree), new RegExp(`^base_commit: ${tip}$`, "m"));
+  return { ...made, tip };
+}
+
+test("on a branch that is its own base, a review whose base commit a rebase rewrote is owed as the delta that reads what the rebase brought", () => {
+  const { fixture, tree, tip } = unnamed();
+  const read = head(tree);
+  git(fixture.root, ["merge", "-q", "--squash", "ahead"]);
+  git(fixture.root, ["commit", "-qm", "the intent ahead, squashed"]);
+  commits(fixture.root, "src/b.ts", "export const b = 9;\n", "more on main");
+  git(tree, ["rebase", "-q", "--onto", "main", tip]);
+
+  const gated = at(fixture, tree, ["gate"]);
+  assert.equal(gated.code, 3, shown(gated));
+  const owed = at(fixture, tree, ["review"]);
+  assert.equal(owed.code, 3, shown(owed));
+  assert.match(owed.out, new RegExp(`the review was given another base and read from ${tip.slice(0, 7)}, which \\S+ does not hold`));
+  assert.match(owed.out, /^ {2}previous /m);
+  const range = rangeOf(tree, owed.out);
+  assert.ok(git(tree, ["diff", "--name-only", range]).split("\n").includes("src/b.ts"), range);
+  assert.notEqual(git(tree, ["rev-parse", range.split("..")[0]]), head(tree), `not over the empty range, but from what was read at ${read}`);
+  assert.equal(records(fixture, tree, [], `verdict: clean\nread: ${range}\n`).code, 0);
+  assert.equal(at(fixture, tree, ["gate"]).code, 0);
+});
+
+test("on a branch that is its own base, a review that says fix stays one after a rebase that changed no content, and asks no reader", () => {
+  const fix = "verdict: fix\nfindings:\n  - criterion: a-one AC1\n    file: src/a.ts\n    line: 1\n    evidence: e\n    fix: f\n    severity: major\n    owner: a-one\n";
+  const { fixture, tree, tip } = unnamed(fix, 2);
+  const other = path.join(path.dirname(fixture.root), "ahead");
+  git(other, ["commit", "-q", "--amend", "-m", "the intent ahead, in other words"]);
+  git(tree, ["rebase", "-q", "--onto", "ahead", tip]);
+
+  const asked = at(fixture, tree, ["review"]);
+  assert.equal(asked.code, 2, shown(asked));
+  assert.doesNotMatch(asked.out, /^ {2}range /m);
+  assert.equal(at(fixture, tree, ["gate"]).code, 3);
+});
+
+test("a branch that is its own base holds no review of another base, whatever the tree reads, and neither does another base a call names", () => {
+  const { fixture, tree } = unnamed();
+  const other = path.join(path.dirname(fixture.root), "other");
+  git(fixture.root, ["worktree", "add", "-q", "-b", "other", other]);
+  commits(other, ".specs-inferno/other.md", "a ledger file only\n", "another base");
+  const lost = at(fixture, tree, ["review", "--base", "other"]);
+  assert.equal(lost.code, 3, shown(lost));
+  assert.match(lost.out, /which other does not hold/);
+  assert.doesNotMatch(lost.out, /^ {2}previous /m, "the whole intent on that base");
+
+  // Main takes the tree as it was read in one commit of its own, so it never held the commit the review was read from.
+  git(fixture.root, ["merge", "-q", "--squash", git(tree, ["symbolic-ref", "--short", "HEAD"])]);
+  git(fixture.root, ["commit", "-qm", "the intent, squashed"]);
+  const owed = at(fixture, fixture.root, ["review", "--intent", "alpha"]);
+  assert.equal(owed.code, 3, shown(owed));
+  assert.match(owed.out, /which main does not hold/);
+});
+
 test("of two prints with and without a base, the record keeps the shorter reading: its reviewer may have read either", () => {
   const { fixture, tree, own } = follower();
   git(fixture.root, ["branch", "pushed", own]);
@@ -295,7 +358,7 @@ test("a finding put aside keeps the commit the stacked review read from", () => 
   write(tree, ".specs-inferno/intents/alpha/first-update.md", "src/a.ts:1 the value is named after the release\n");
   const line = /^base_commit: \w+$/m.exec(recorded(tree))[0];
   execFileSync(process.execPath, [path.join(__dirname, "state-transition.cjs"), "defer-finding", "--intent", "alpha", "--entry", "1",
-    "--to", "first-update.md", "--reason", "after the release", "--file", path.join(tree, ".specs-inferno/state.yaml")], { cwd: tree });
+    "--to", "first-update.md", "--reason", "after the release", "--file", path.join(tree, ".specs-inferno/state.yaml")], { cwd: tree, env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   assert.match(recorded(tree), new RegExp(`^${line}$`, "m"));
 });
 

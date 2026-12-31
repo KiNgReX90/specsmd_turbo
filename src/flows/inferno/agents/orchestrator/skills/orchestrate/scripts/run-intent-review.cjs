@@ -3,9 +3,12 @@
 /**
  * `run.cjs review` without --item: the cold review of the whole intent, before the gate.
  *
- * It folds the base in first, so the gate's own fold is a no-op unless the base moves again,
- * and prints the reviewer dispatch line. After the reviewer writes review.yaml, the same call
- * validates it, records the tree it read and commits that one file. A fix review sends each
+ * It says how the review stands and prints the reviewer dispatch line when one is owed, and it
+ * folds nothing by itself: while the base has moved it says so, and it prints no dispatch before the
+ * call says which tree it is of (run-intent-ahead.cjs). With `--fold`, or a `--base` it names, it
+ * folds first, so the gate's own fold is a no-op unless the base moves again. After the reviewer
+ * writes review.yaml, the same call validates it, records the tree it read and commits that one
+ * file. A fix review sends each
  * finding to the item that owns it, and one on a spec or the brief to the orchestrator, since no
  * builder edits the ledger; the next intent review reads only what changed since. The
  * dispatch names each item that settled a minor-only fix with no second item review, with the
@@ -27,12 +30,12 @@ const { reviewerId } = require('./run-review-file.cjs');
 const { unrecorded } = require('./run-intent-review-file.cjs');
 const owed = require('./run-intent-owed.cjs');
 const { gateStartCall, intentRecordCall, intentReviewCall, itemReviewCall, scanCall } = require('./run-call.cjs');
-const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
+const { caller, recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { nameDirt } = require('./state-halt-notes.cjs');
 const { intentMutants, reopenIntentReview } = require('./run-review-mutants.cjs');
 const { mergeSlot } = require('./run-config-gates.cjs');
-const { baseRefs, foldLines } = require('./run-intent-fold.cjs');
+const { foldLines } = require('./run-intent-fold.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
 const slot = require('./run-slot.cjs');
@@ -40,14 +43,15 @@ const { deferredItems } = require('./state-defer.cjs');
 const { proofOwed } = require('./run-review-aside.cjs');
 const { rewrittenNames } = require('./run-mutant-coverage.cjs');
 const { strayedNames } = require('./run-mutant-strayed.cjs');
-const { dispatchHolds, dropIntentDispatch, holdIntentRead, newRound, noteIntentDispatch, onItsBase } = require('./run-intent-read.cjs');
+const { dropMoved, holdsOn, newRound, noteIntentDispatch, onItsBase, openPrint, printRead } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
-const { removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
+const { removeCopies, reviewerCopy, sweptLines } = require('./run-review-copy.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
 const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
 const { heldFrom } = require('./run-review-span.cjs');
+const { aheadLine, baseAhead, foldOwed, ownHolds, ownNamed } = require('./run-intent-ahead.cjs');
 
 const { RunError } = lib;
 
@@ -105,7 +109,9 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const rewritten = rewrittenNames(tree, intent, items);
   // The caught mutants whose find stands on a line their run never read, or whose test changed since, which this review's record runs again.
   const { strayed, changed } = strayedNames(tree, intent, items);
-  noteIntentDispatch(tree, context, range, readDispatch(tree, intent), {
+  const held = readDispatch(tree, intent);
+  const again = Boolean(openPrint(tree, rel, held));
+  noteIntentDispatch(tree, context, range, held, {
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
   const copy = reviewerCopy(tree, config, 'intent', { read: readBy(tree, config, from) });
@@ -121,6 +127,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
     out: [
       ...folded,
       ...reasons.map((reason) => `intent review owed for ${intent}: ${reason}`),
+      ...sweptLines(tree, copy.left),
       ...reviewerLines(config, `intent ${intent}`, previous, [
         `  range ${range}`,
         ...(previous ? foldLines(tree, config, from, base) : []),
@@ -140,7 +147,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         copy.line,
         `  write ${path.join(tree, rel)}`,
         ...explain,
-      ]),
+      ], 'reviewer', again),
       `then ${recordStartCall(tree)} records it as its own process, and ${recordWaitCall(tree)} blocks on it`,
     ],
   };
@@ -149,9 +156,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
 /** The commit of the `--base` a review reads from, for its record to hold, or null once the intent's own base holds it too. */
 function readFrom(tree, config, intent, base) {
   const commit = lib.git(tree, ['rev-parse', gate.mergeBase(tree, base)]);
-  const held = baseRefs(tree, resolveBase(config, intent, tree))
-    .some((ref) => lib.git(tree, ['merge-base', '--is-ancestor', commit, ref], { tolerate: true }) !== null);
-  return held ? null : commit;
+  return ownHolds(tree, resolveBase(config, intent, tree), commit) ? null : commit;
 }
 
 function verdict(tree, context, review, head) {
@@ -245,7 +250,11 @@ function reviewIntent(options) {
   const intent = owed.intentFor(tree, options);
   const read = lib.readConfig(tree, options.config);
   // The intent's own base, also on a branch that does not name the intent.
-  const config = foldedOn(read, resolveBase(read, intent, tree));
+  const own = resolveBase(read, intent, tree);
+  const config = foldedOn(read, own);
+  // The base this call names past what it takes in: a commit the intent's own base holds is none, and no call names it again.
+  const given = options.base && !ownNamed(tree, own, options.base) ? options.base : null;
+  if (options.base && !given) caller({ ...options, base: null });
   // Every review call is activity of the tree's merge slot ticket.
   if (mergeSlot(config)) slot.renew(tree);
   const rel = owed.intentReviewPath(tree, intent);
@@ -264,45 +273,54 @@ function reviewIntent(options) {
           nameDirt(tree, dirty, ': commit or discard it, then run this command again.')), 'DIRTY');
     }
     if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, restored);
-    const sent = readDispatch(tree, intent);
-    if (!sent || !dispatchHolds(tree, config, sent)) {
-      const since = sent ? `moved since the dispatch at ${sent.head.slice(0, 7)}` : 'has no dispatch on record';
-      dropIntentDispatch(tree);
+    const noted = readDispatch(tree, intent);
+    const holds = holdsOn(tree, config);
+    const sent = noted && printRead(tree, rel, noted, holds);
+    if (!sent || !holds(sent)) {
+      const dispatched = (sent && sent.head) || null;
+      const since = dispatched ? `moved since the dispatch at ${dispatched.slice(0, 7)}` : 'has no dispatch on record';
+      const open = [...new Set(dropMoved(tree, rel, noted, holds).map((one) => one.printed))].join(' or ');
       return {
         exit: 3,
-        payload: { ok: false, intent, owed: 'dispatch', dispatched: sent && sent.head },
+        payload: { ok: false, intent, owed: 'dispatch', dispatched },
         out: [...restored, `the code ${since}, so ${rel} reads another tree; nothing recorded`,
+          ...(open ? [`the dispatch over ${open} reads the tree as it stands: its reader's file says read: ${open}, and is recorded without another dispatch`] : []),
           `discard the unrecorded ${rel}, then run ${intentReviewCall(tree)} for a fresh dispatch of the delta`],
       };
     }
-    holdIntentRead(tree, rel, sent);
     // The record binds what its dispatch read, so the base is the one that dispatch was given, whatever this call names.
     const read = { config: onItsBase(config, sent.base), base_commit: sent.base_commit, whole: sent.whole };
     return record(tree, { ...context, ...read }, sent.head, restored, !newRound(tree, rel, sent));
   }
 
   const restored = gate.refuseDirty(tree);
-  const base = options.base || resolveBase(config, intent, tree);
+  const base = given || own;
   context.config = foldedOn(config, base);
-  const folded = [...restored, ...gate.foldBase(tree, base)];
-  if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, folded);
+  const named = options.base || (options.fold ? own : null);
+  const folded = [...restored, ...(named ? gate.foldBase(tree, named) : [])];
+  const moved = named ? null : baseAhead(tree, own);
+  const stands = [...folded, ...aheadLine(moved)];
+  if (owed.scanOwed(tree, intent)) return scanRefusal(tree, context, stands);
   const state = owed.intentReviewState(tree, context.config, intent);
   // A fix review whose every finding is deferred owes its reviewer for the criteria still without a proof (run-review-aside.cjs).
-  // One whose finding names a file changed since owes the delta that reads the fix, and one whose commit this clone lacks a review.
+  // One whose finding names a file changed since owes the delta that reads the fix, one whose commit this clone lacks a review, and
+  // on a branch that is its own base one read on another base the delta since.
   const current = state.review && owed.reviewCurrent(tree, context.config, state.review) && !state.fixed &&
     !proofOwed(tree, intent, state.review, context.config);
   if (current) {
-    if (options.rerun) return rerun(tree, context, state.review, folded);
+    if (options.rerun) return rerun(tree, context, state.review, stands);
     const head = `intent review ${state.review.verdict} for the current tree (read at ${state.review.commit.slice(0, 7)})`;
-    const result = verdict(tree, context, state.review, `${folded.length ? `${folded[0]}; ` : ''}${head}`);
+    const said = verdict(tree, context, state.review, `${folded.length ? `${folded[0]}; ` : ''}${head}`);
+    const result = { ...said, out: [...aheadLine(moved), ...said.out] };
     if (!state.review.survivors.some((mutant) => mutant.find !== undefined)) return result;
     const call = rerunCall(tree);
     const line = `a survivor whose builder answered without a change to the code under review: run ${call} to run the surviving mutants again`;
     return { ...result, payload: { ...result.payload, rerun: call }, out: [...result.out, line] };
   }
   if (options.rerun) throw noRerun(`is owed: ${state.owed.join('; ')}`);
-  const from = heldFrom(tree, state.review && state.review.commit, () => gate.mergeBase(tree, base));
-  return dispatch(tree, context, state.owed, from, folded, state.review ? rel : null, base, options.base);
+  if (moved) return foldOwed(tree, context, state.owed, moved, restored);
+  const from = heldFrom(tree, state.review && state.review.commit, () => gate.mergeBase(tree, options.base || own));
+  return dispatch(tree, context, state.owed, from, folded, state.review ? rel : null, base, given);
 }
 
 module.exports = { rerunCall, reviewIntent };

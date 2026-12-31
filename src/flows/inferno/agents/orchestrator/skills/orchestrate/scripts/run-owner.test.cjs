@@ -224,3 +224,46 @@ test("a tree without an owner is busy with what it read, or recoverable with why
   assert.deepEqual(owner.activity([], null, 60), { busy: false, reason: "no process running in the worktree" });
   assert.deepEqual(owner.activity(null, null, 60), { busy: true, reason: "neither a process nor the last work in the worktree can be read here" });
 });
+
+test("a process is inside the folder it stands in, not inside another one made at its path since", { skip: !LINUX }, (t) => {
+  const copy = path.join(fs.realpathSync(tempDir("inferno-owner-cwd-")), "copy");
+  const deep = path.join(copy, "src", "deep (deleted)");
+  const make = () => fs.mkdirSync(deep, { recursive: true });
+  const stand = (cwd) => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd, stdio: "ignore" });
+    t.after(() => child.kill("SIGKILL"));
+    return child.pid;
+  };
+  const inside = (dir) => owner.processesIn(dir).sort((one, other) => one - other);
+  make();
+  const pids = [stand(copy), stand(path.join(copy, "src")), stand(deep)].sort((one, other) => one - other);
+  assert.deepEqual(inside(copy), pids);
+  fs.rmSync(path.join(copy, "src"), { recursive: true });
+  assert.deepEqual(inside(copy), pids, "one whose own folder went still stands in what is left around it");
+  fs.rmSync(copy, { recursive: true });
+  assert.deepEqual(inside(copy), []);
+  make();
+  assert.deepEqual(inside(copy), []);
+  const now = stand(deep);
+  assert.deepEqual(inside(copy), [now]);
+});
+
+test("a process that ended while it was asked stands nowhere", { skip: !LINUX }, () => {
+  const dir = fs.realpathSync(tempDir("inferno-owner-gone-"));
+  assert.equal(owner.inside({ pid: process.pid, cwd: path.join(dir, "gone") }, dir), true);
+  assert.equal(owner.inside({ pid: 2 ** 30, cwd: path.join(dir, "gone (deleted)") }, dir), false);
+});
+
+test("a job leaves out the call that started it and what stands above that, and no process that has such a number since", { skip: !LINUX }, (t) => {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  t.after(() => child.kill("SIGKILL"));
+  const name = "SPECSMD_INFERNO_ASKED_BY";
+  t.after(() => delete process.env[name]);
+  owner.handOn();
+  assert.deepEqual(process.env[name].split(" ").map((one) => Number(one.split(":")[0])).slice(0, 2), [process.pid, process.ppid]);
+  assert.equal(owner.isAsking([])(child.pid), false);
+  process.env[name] = `${child.pid}:${owner.processStart(child.pid)}`;
+  assert.equal(owner.isAsking([])(child.pid), true);
+  process.env[name] = `${child.pid}:1`;
+  assert.equal(owner.isAsking([])(child.pid), false);
+});

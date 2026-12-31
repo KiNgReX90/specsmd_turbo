@@ -39,6 +39,7 @@ const { refuseRacing, refuseRacingHere } = require('./run-busy.cjs');
 const { aheadIn, unproven } = require('./run-item-split.cjs');
 const { atomicWrite } = require('./state-store.cjs');
 const { TransitionError } = require('./state-transition.cjs');
+const { answerFlags } = require('./run-test-answer.cjs');
 const { integrateStartCall, integrateWaitCall, verifyItemStartCall, verifyItemWaitCall } = require('./run-call.cjs');
 
 const { RunError } = lib;
@@ -51,7 +52,7 @@ const CALLS = {
 
 /** The flags of the starting call the job runs with, beside its tree and its items. A printed call carries the first two by itself. */
 const PRINTED = ['--intent', '--config'];
-const CARRIED = [...PRINTED, '--since', '--base', '--dispatch-id', '--peers', '--cause', '--by'];
+const CARRIED = [...PRINTED, '--since', '--base', '--dispatch-id', '--peers', '--read-most', '--cause', '--by'];
 /** The job's own flag, in no printed call: where HEAD stood before the detach folded the base. */
 const FROM = '--from';
 /** Another of its own: how many commits the base is ahead of a landing that kept the base its branch holds (run-integrate-held.cjs). */
@@ -66,7 +67,7 @@ const label = (step, ids) => (ids.length > 0 ? `${step} of ${ids.join(', ')}` : 
 /** The carried flags a call was given, each a name and its value, or a name alone. */
 const given = (options) => {
   const valueOf = (flag) => options[flag.slice(2).replace(/-/g, '_')];
-  return [...CARRIED.map((flag) => [flag, valueOf(flag)]).filter(([, value]) => value !== undefined), ...BARE.filter(valueOf).map((flag) => [flag])];
+  return [...CARRIED.map((flag) => [flag, valueOf(flag)]).filter(([, value]) => value !== undefined), ...answerFlags(options), ...BARE.filter(valueOf).map((flag) => [flag])];
 };
 
 /** The files of the job of one step over `ids`, beside the gate's: by its item, by its chain whatever its order, or by the tree. */

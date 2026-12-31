@@ -25,11 +25,11 @@ const { withMarks } = require('./run-gate-marks.cjs');
 const { nameDirt } = require('./state-halt-notes.cjs');
 const { runChecks } = require('./run-check-groups.cjs');
 const { closeLeft } = require('./run-check-session.cjs');
-const { noVerdictLine } = require('./run-check-refused.cjs');
+const { noVerdictOut } = require('./run-check-refused.cjs');
 const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
 const { newestBase } = require('./run-intent-fold.cjs');
-const { foldedOn } = require('./run-base.cjs');
+const { baseNow, foldedOn } = require('./run-base.cjs');
 const busy = require('./run-busy.cjs');
 
 const { RunError } = lib;
@@ -88,12 +88,8 @@ function mergeBase(tree, base) {
 function foldBase(tree, base, { beside = false } = {}) {
   const branch = lib.currentBranch(tree);
   const before = lib.git(tree, ['rev-parse', 'HEAD']);
-  if (lib.git(tree, ['remote'], { tolerate: true })) lib.git(tree, ['fetch', '--quiet', 'origin', base], { tolerate: true });
-  const refs = [base, `origin/${base}`].filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }));
-  // Neither here nor on origin: git's own refusal of the name, as FOLD_FAILED below.
-  if (refs.length === 0) refs.push(base);
-  const moves = (ref) => lib.git(tree, ['merge-base', '--is-ancestor', ref, 'HEAD'], { tolerate: true }) === null;
-  if (!beside && refs.some(moves)) busy.refuseFold(tree, base);
+  const { refs, ahead } = baseNow(tree, base);
+  if (!beside && ahead.length > 0) busy.refuseFold(tree, base);
   for (const ref of refs) {
     const open = openMerge(tree);
     const run = runMerge(tree, ['--no-edit', ref]);
@@ -136,7 +132,7 @@ function describe(results) {
     if (entry.result === 'skip') out.push(`SKIP ${entry.command} (no path in scope changed)`);
     else if (entry.result === 'green') out.push(`GREEN ${entry.seconds}s ${entry.command} (unchanged since ${entry.stamp})`);
     else if (entry.result === 'pass') out.push(`PASS ${entry.seconds}s ${entry.command}`);
-    else if (entry.result === 'refused') out.push(`NO VERDICT ${entry.command} -> ${entry.log}`, entry.line);
+    else if (entry.result === 'refused') out.push(`NO VERDICT ${entry.command} -> ${entry.log}`, ...(entry.line ? [entry.line] : []));
     else {
       out.push(`FAIL ${entry.seconds}s ${entry.command} -> ${entry.log}${besideText(entry.beside)}`);
       out.push(...lib.tail(entry.log, 5));
@@ -145,8 +141,9 @@ function describe(results) {
   return out;
 }
 
-/** The last line of a gate whose commands the host's wrapper ran nothing for twice. */
-const gateNoVerdict = (tree, payload) => noVerdictLine('finalize', payload.no_verdict.length, payload.results.length, (payload.early ? gateEarlyCall : gateStartCall)(tree));
+/** What a gate prints whose commands the host's wrapper ran nothing for twice: its `lines`, and the last one. */
+const gateNoVerdict = (tree, payload, lines) => noVerdictOut(lines, 'finalize', payload.results.filter((entry) => entry.result === 'refused').map((entry) => entry.line),
+  payload.results.length, (payload.early ? gateEarlyCall : gateStartCall)(tree));
 
 function gateCommands(tree, selected) {
   const config = lib.readConfig(tree, selected);
@@ -233,7 +230,7 @@ function verify(tree, options, { config, commands, shown, folded }) {
   }
   if (checked.refused.length > 0) {
     const payload = { ok: false, tree, branch, folded, results, no_verdict: checked.refused.map((entry) => entry.command), ...noted };
-    return { exit: NO_VERDICT, payload, out: [...shown, ...describe(results), ...notes, gateNoVerdict(tree, payload)] };
+    return { exit: NO_VERDICT, payload, out: gateNoVerdict(tree, payload, [...shown, ...describe(results), ...notes]) };
   }
 
   if (moved) {
@@ -339,7 +336,7 @@ function finished(job) {
       out.push(`send each red to its item's builder, then start the early checks on the fix: ${gateEarlyCall(home)}`,
         `if a red is not this branch's work, run the same code again with its cause: ${gateEarlyCauseCall(home)}`);
     }
-    if (Array.isArray(result.no_verdict)) return { exit: NO_VERDICT, payload: result, out: [...out, gateNoVerdict(home, result)] };
+    if (Array.isArray(result.no_verdict)) return { exit: NO_VERDICT, payload: result, out: gateNoVerdict(home, result, out) };
     return { exit: result.ok ? 0 : 2, payload: result, out };
   }
   // A refusal is the step's own answer. A process that just died gave none, and the wait ends on the call that starts it again (run-lanes.cjs).

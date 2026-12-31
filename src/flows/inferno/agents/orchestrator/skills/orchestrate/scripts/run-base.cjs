@@ -68,6 +68,18 @@ const reviewBase = (config, tree) => (config && config[FOLDED]) || resolveBase(c
 /** Take what origin holds of `base`; an origin nobody reaches leaves what the last fetch brought. */
 const fetchBase = (root, base) => lib.git(root, ['fetch', '--quiet', 'origin', base], { tolerate: true });
 
+/**
+ * What `base` is in this clone once origin is asked: `refs`, the local branch and origin's, and `ahead`, those HEAD does not hold.
+ * For the fold (`foldBase` in run-gate.cjs), and for a call that only says that the base moved (run-intent-ahead.cjs).
+ */
+function baseNow(tree, base) {
+  if (lib.git(tree, ['remote'], { tolerate: true })) fetchBase(tree, base);
+  const refs = [base, `origin/${base}`].filter((ref) => lib.git(tree, ['rev-parse', '--verify', '--quiet', ref], { tolerate: true }));
+  // Neither here nor on origin: its bare name, which git refuses to merge.
+  if (refs.length === 0) refs.push(base);
+  return { refs, ahead: refs.filter((ref) => lib.git(tree, ['merge-base', '--is-ancestor', ref, 'HEAD'], { tolerate: true }) === null) };
+}
+
 /** The entry of intent `id` in the ledgers `base` holds, a taken or shipped one first where local and origin differ, or null. */
 function entryOn(root, base, id) {
   const found = baseRefs(root, base).flatMap((ref) => LEDGERS.flatMap((rel) => {
@@ -226,5 +238,6 @@ function pushed(tree, base) {
 }
 
 module.exports = {
+  baseNow,
   baseSides, baseStart, fetchBase, foldedOn, ledgerAt, ledgerOnBases, onBase, onTheirBases, otherBase, recordedBase, refuseUnpushed, resolveBase, reviewBase,
 };

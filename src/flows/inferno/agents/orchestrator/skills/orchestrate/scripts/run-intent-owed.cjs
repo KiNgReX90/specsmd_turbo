@@ -196,8 +196,12 @@ function fixedWhy(tree, rel, review) {
 
 /**
  * The review as it holds for the tree: `owed` lists every reason it does not, empty when a
- * recorded review reads clean for the current content, and `fixed` says why a fix review whose hashes
- * hold is one of them, or null (fixedWhy). A recorded file the review refuses now is
+ * recorded review reads clean for the current content, and `fixed` says why a review whose hashes may
+ * hold is one of them, or null: a fix review that was answered (fixedWhy), or on a branch that is its own
+ * base one of another base. That branch says nothing of what lies below it, and a review of the whole starts
+ * at its own head there, so what changed since is read as a delta of that review, as after a rebase that
+ * rewrote the commit it was read from. One that says fix and still reads the tree stays what it is there:
+ * a delta of nothing could only take its findings away. A recorded file the review refuses now is
  * `refused`: it goes back to its reviewer, and the record call is what runs next, never the call
  * that read it. A clean review whose only refusal is a criterion that owes a proof, on a tree
  * that moved since its record, as a fold that rewrote a mutated line or a pinned copy leaves it,
@@ -221,8 +225,11 @@ function intentReviewState(tree, config, intentId) {
     review = parseFor(tree, rel, intentId, true, false);
     if (!baseHolds(tree, config, review)) {
       const base = reviewBase(config, tree);
-      return { rel, review: null, owed: [...owed, `the review was given another base and read from ${review.base_commit.slice(0, 7)}, ` +
-        `which ${base} does not hold: land what it was read on into ${base}, or review the intent against ${base}`] };
+      const ownBase = base === lib.currentBranch(tree);
+      const unanswered = ownBase && review.verdict !== 'clean' && reviewCurrent(tree, config, review);
+      const why = `the review was given another base and read from ${review.base_commit.slice(0, 7)}, ` +
+        `which ${base} does not hold: land what it was read on into ${base}, or review the intent against ${base}`;
+      if (!unanswered) return { rel, review: ownBase ? review : null, owed: [...owed, why], fixed: why };
     }
     parseFor(tree, rel, intentId, true, true, config);
   } catch (error) {

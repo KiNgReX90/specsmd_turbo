@@ -15,6 +15,7 @@
 
 const { bodiesIn, bodyOf } = require('./run-test-bodies.cjs');
 const { namedIn } = require('./run-test-gone.cjs');
+const { counts, weigh } = require('./run-test-limit.cjs');
 const { FUNCTION, before } = require('./run-test-rows.cjs');
 const { NAME, WORD, codeOf, isBlock, namesIn, pairsOf, saidIn, statementsIn, tokensIn, wordsIn } = require('./run-test-tokens.cjs');
 
@@ -23,9 +24,12 @@ const bareOf = (tokens) => tokens.filter((token, at) => !/^(?:await|return|void)
 /** What makes it unsure that a statement does all it says. */
 const UNSURE = new Set(['=>', 'function', 'if', 'for', 'while', '?', '?.', '??', '&&', '||']);
 /** A call that skips the test it stands in or is glad when it fails, what skips or fails the one that calls it, and what may end a test there and then. */
-const SKIPPED = /(?:(?<![\w$])skip|[a-z]Skip)\w*\s*\(|(?<![\w$])(?:pending|todo|fixme)\s*\(|(?<![\w$])(?:it|test)\s*\.\s*(?:info\s*\(\s*\)\s*\.\s*)?fail\s*\(/;
+const SKIPPED = /(?:(?<![\w$])skip|[a-z]Skip)\w*\s*(?:\?\.\s*)?\(|(?<![\w$])(?:pending|todo|fixme)\s*\(|(?<![\w$])(?:it|test)\s*\.\s*(?:info\s*\(\s*\)\s*\.\s*)?fail\s*\(/;
 const SKIPS = new RegExp(`(?<![\\w$.])throw(?![\\w$])|(?<![\\w$])(?:exit|abort|bail)\\s*\\(|${SKIPPED.source}`);
-const ENDS = new RegExp(`(?<![\\w$.])(?:return|break|continue)(?![\\w$])|${SKIPS.source}`);
+const LEAVES = /(?<![\w$.])(?:return|break|continue)(?![\w$])/;
+/** Whether the statement at `at` begins with the label of a `case`. */
+const LABEL = /(?:case(?![\w$])|default\s*:)/y;
+const isLabel = (text, at) => { LABEL.lastIndex = at; return LABEL.test(text); };
 /** A name the runner gives. */
 const RUNNER = /^(?:[xf]?(?:it|test|describe|context|suite|specify)|(?:before|after)(?:Each|All)?)$/;
 /** What a name of the runner is followed by: how it runs a test. */
@@ -54,14 +58,8 @@ function stepOf(tokens, waits) {
   return { key: bareOf(said).join(' '), waits, awaited, sure: !tokens.some((token) => UNSURE.has(token)), said, gives: said === tokens ? [] : tokens.slice(0, given), ...saidIn(said) };
 }
 
-/** As much as is judged in one go, in characters read, with `HEAVY` for each thing that a test or a step stands behind: a thousand commits over a whole suite, which takes a minute or two. */
-const [MOST, HEAVY] = [25e6, 4];
-
-/** Adds to the `weight` of `load`, and fails where that is more than is judged. */
-function weigh(load, more) {
-  load.weight = (load.weight || 0) + more;
-  if (load.weight > MOST) throw new RangeError('This is too large to judge.');
-}
+/** What each thing that a test or a step stands behind weighs, in characters read (run-test-limit.cjs). */
+const HEAVY = 4;
 
 /** What `tellOf` of `stepsOfFile` tells of the file that `taken` names, asked for once. */
 function takeOf({ takes, tellOf }, { spec }) {
@@ -69,8 +67,8 @@ function takeOf({ takes, tellOf }, { spec }) {
   return takes.get(spec);
 }
 
-/** Whether what stands at `[from, to]` of a file may end or skip the test it is in, also by a name that skips or throws, `enders`. */
-const ends = ({ text, enders }, from, to) => ENDS.test(text.slice(from, to)) || (enders.size > 0 && wordsIn(text.slice(from, to)).some((word) => enders.has(word)));
+/** Whether what stands at `[from, to]` of a file may end or skip the test it is in, also by a name that skips or throws, `enders`. `own` is what of it no function in it holds. */
+const ends = ({ text, enders }, from, to, own = text.slice(from, to)) => LEAVES.test(own) || SKIPS.test(text.slice(from, to)) || (enders.size > 0 && wordsIn(text.slice(from, to)).some((word) => enders.has(word)));
 
 /** The call the statement `[from, to]` of a file ends with, if it does. */
 const lastCall = ({ text, open, calls }, from, to) => (text[to - 1] === ')' && open.get(to - 1) > from ? calls.get(open.get(to - 1)) : undefined);
@@ -119,13 +117,17 @@ function stepsIn(read, from, to, waits = [], found = [], made = new Map()) {
   const given = givenIn(read, statements, made);
   let before = waits;
   for (const [start, end] of statements) {
+    // A `break` or a `return` before `case 'desk':` ends another case.
+    if (isLabel(text, start)) before = waits;
     const call = lastCall(read, start, end);
     if (call && tests.has(call.open) && tests.get(call.open).own) continue;
-    let [said, at] = [[], start];
+    let [said, at, own, last] = [[], start, '', start];
     for (let open = text.indexOf('{', start); open >= 0 && open < end; open = text.indexOf('{', open + 1)) {
       if (!close.has(open) || !isBlock(text, open)) continue;
       said = said.concat(tokensIn(read, at, open + 1));
       stepsIn(read, open + 1, close.get(open), [...before, ...askedBy(said, given)], found, given);
+      // What a function in it hands back ends that function alone.
+      if (/(?:=>|(?<![\w$.])function(?: ?\*)?[\w$ ]*\([^()]*\))\s*$/.test(text.slice(start, open))) [own, last] = [own + text.slice(last, open), close.get(open)];
       open = close.get(open);
       at = open;
     }
@@ -137,7 +139,7 @@ function stepsIn(read, from, to, waits = [], found = [], made = new Map()) {
     step.full = step.mean(bareOf(step.said)).join(' ');
     weigh(read, step.waits.length * HEAVY);
     if (step.tokens.size > 0 && (!/^(?:let|var)$/.test(said[0]) || said.includes('='))) found.push(step);
-    if (ends(read, start, end)) before = [...before, ...askedBy(tokensIn(read, start, end), given)];
+    if (ends(read, start, end, own + text.slice(last, end))) before = [...before, ...askedBy(tokensIn(read, start, end), given)];
   }
   return found;
 }
@@ -155,7 +157,7 @@ function stepsOfPart(read, part) {
   if (!FUNCTION.test(read.text.slice(...part))) {
     const step = stepOf(tokensIn(read, from, to), []);
     // A name in the place of a function is called.
-    return [{ ...step, from, ...(step.calls.length > 0 ? {} : { calls: [...step.names].slice(-1).map((name) => ({ name, text: null })) }) }];
+    return [{ ...step, from, full: fullOf(bareOf(step.said), new Map(), read.values).join(' '), ...(step.calls.length > 0 ? {} : { calls: [...step.names].slice(-1).map((name) => ({ name, text: null })) }) }];
   }
   const given = new Map(tokensIn(read, part[0], from).filter((token) => NAME.test(token) && !WORD.test(token)).map((name) => [name, { said: `${name} it is given`, tokens: [], value: null, handed: true }]));
   if (read.text[from] === '{') return stepsIn(read, from + 1, to - 1, [], [], given);
@@ -164,7 +166,7 @@ function stepsOfPart(read, part) {
   return steps.map((step, at) => (at === steps.length - 1 ? { ...step, handed: !/^\(?\s*[[{]/.test(read.text.slice(from, to)) } : step));
 }
 
-/** What an import or a require, as `tokens`, takes: `spec`, from where, `locals`, the names it gives here, and `aliases`, those with the name they have there. Null for any other statement. */
+/** What an import or a require, as `tokens`, takes: `spec`, from where, `locals`, the names it gives here, `aliases`, those with the name they have there, and `wholes`, those that stand for all of it or for its default. Null for any other statement. */
 function takenBy(tokens) {
   const bare = /^'/.test(tokens[1] || '');
   const from = bare ? 0 : tokens.lastIndexOf('from');
@@ -174,7 +176,8 @@ function takenBy(tokens) {
   const imports = /^(?:import|export)$/.test(tokens[0]) && /^'/.test(tokens[from + 1] || '');
   if (!imports && !(required && (tokens.length === 4 || (/^(?:const|let|var)$/.test(tokens[0]) && tokens.slice(given + 1, last - 3).every((token) => token === 'await'))))) return null;
   const names = imports ? tokens.slice(1, Math.max(1, from)) : tokens.slice(1, Math.max(1, given));
-  const taken = { spec: tokens[imports ? from + 1 : last - 1].slice(1, -1), locals: [], aliases: [] };
+  const taken = { spec: tokens[imports ? from + 1 : last - 1].slice(1, -1), locals: [], aliases: [], wholes: [] };
+  const [open, end] = [names.indexOf('{'), names.lastIndexOf('}')];
   for (let at = 0; at < names.length; at += 1) {
     if (!NAME.test(names[at]) || /^(?:as|type)$/.test(names[at])) continue;
     if (/^(?:as|:)$/.test(names[at + 1] || '') && NAME.test(names[at + 2] || '')) {
@@ -182,6 +185,7 @@ function takenBy(tokens) {
       at += 2;
     }
     taken.locals.push(names[at]);
+    if (at < open || at > end) taken.wholes.push(names[at]);
   }
   return taken;
 }
@@ -375,4 +379,4 @@ function stepsOfFile(read, tellOf = () => ({ skips: false, hooks: false, now: ''
   return read.stepped;
 }
 
-module.exports = { SKIPPED, SKIPS, UNSURE, bareOf, calledBy, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh };
+module.exports = { SKIPPED, SKIPS, UNSURE, bareOf, calledBy, counts, statementsOf, stepsIn, stepsOfFile, valuesOf, weigh };

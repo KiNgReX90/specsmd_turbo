@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { answersOver } = require('./run-test-answer.cjs');
 const { testsChanged } = require('./run-test-changes.cjs');
 const { offLines } = require('./run-test-put-back.cjs');
 const { tempDir } = require('./test-temp.cjs');
@@ -42,15 +43,16 @@ const counted = (args) => { calls += 1; return git(args); };
 
 /**
  * What the item reads as that finds `base`, its files or their commit, and leaves `now`, with the fold `ranges` since and the
- * `tips` of the base its tree holds, for the ids `items`: the lines switched `off` and those `guarded`, as testsChanged gives them.
+ * `tips` of the base its tree holds, for the ids `items` and with the `answers` given, where `helps` tells a file that the config names as one that drives the
+ * real app: the lines switched `off` and those `guarded`, as testsChanged gives them.
  */
-function changedOver(base, now, ranges = [], tips = [], items = []) {
+function changedOver(base, now, ranges = [], tips = [], items = [], answers = null, helps = undefined) {
   const from = typeof base === 'string' ? base : committed(base);
   hold(now);
   // The files the item changed, since its start or since a fold.
   const files = [...new Set([from, ...ranges.map(({ tip }) => tip)].flatMap((state) => git(['diff', '--cached', '--name-only', '-z', '--no-renames', state]).split('\0').filter(Boolean)))];
   calls = 0;
-  const { switched_off: off, guarded } = testsChanged(counted, DIFF, from, files, ranges, tips, items);
+  const { switched_off: off, guarded } = testsChanged(counted, DIFF, from, files, ranges, tips, items, answers, helps);
   return { off, guarded };
 }
 
@@ -64,17 +66,30 @@ function told(...item) {
 const lines = (...rows) => `${rows.join('\n')}\n`;
 
 /**
- * What is `off` of item a, each as `<file>:<line>`, and what is `said` of it, where the base holds `main`, and after a fold `main2`,
+ * What `changedOver` gives of item a with the `answers` given, where the base holds `main`, and after a fold `main2`,
  * the item found `start`, the commits `since` came, each its files and trailers, then a landing cut from the last of them that leaves
- * `landing`, and the item leaves `now`: each the rows of one file, or of more by their path.
+ * `landing`, and the item leaves `now`: each the rows of one file, or of more by their path. `helps` is as `changedOver` takes it.
  */
-function offOver({ main, main2 = null, start, since = [], landing = null, now }) {
+function itemOver({ main, main2 = null, start, since = [], landing = null, now, helps }, answers = null) {
   const files = (held) => Object.fromEntries(Object.entries(Array.isArray(held) ? { [JS]: held } : held).map(([file, rows]) => [file, Array.isArray(rows) ? lines(...rows) : rows]));
   const [held, tip, from] = [main, main2 || main, start].map((rows) => committed(files(rows)));
   const cut = since.reduce((_, [rows, ...trailers]) => committed(files(rows), ...trailers), from);
   const ranges = [...(main2 ? [{ held, tip }] : []), ...(landing ? [{ held: cut, tip: committed(files(landing)), landing: 'a merge' }] : [])];
-  const { off } = changedOver(from, files(now), ranges, [tip], ['a']);
+  return changedOver(from, files(now), ranges, [tip], ['a'], answers, helps);
+}
+/** What is `off` of that item, each as `<file>:<line>`, and what is `said` of it. */
+function offOver(item) {
+  const { off } = itemOver(item);
   return { off: at(off), said: off.flatMap(offLines) };
 }
+/**
+ * What `itemOver` gives where a call has the answers `given`, each `[test, because]`, and its `own` flags, and the last `proofs` of the item hold others, with those
+ * `refused`, `how` the lines that are off are answered, the call that `readsOn`, and what the proof says of the read, `readAs`.
+ */
+function answeredOver(item, given = [], proofs = [], own = {}) {
+  const answers = answersOver({ put_backs: given.map(([name]) => name), becauses: given.map(([, because]) => because), ...own }, proofs);
+  const told = itemOver(item, answers);
+  return { ...told, refused: answers.refused(), how: answers.howTo('/tree', ['a'], told.off), readsOn: answers.readsOn('/tree', ['a']), readAs: answers.readAs() };
+}
 
-module.exports = { JS, asked: () => calls, committed, git, lines, offOver, told };
+module.exports = { JS, answeredOver, asked: () => calls, committed, git, lines, offOver, told };

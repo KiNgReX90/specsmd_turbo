@@ -112,7 +112,7 @@ function recordAs(tree, hash, at, message) {
   const rel = ".specs-inferno/intents/alpha/reviews/a-one.yaml";
   write(tree, rel, `item: a-one\nverdict: clean\nfiles: [${LISTED.join(", ")}]\ntree: ${hash}\ncommit: ${at}\nreviewer: rev-1\n`);
   execFileSync(process.execPath, [WRITER, "review-item", "--intent", "alpha", "--item", "a-one",
-    "--file", path.join(tree, ".specs-inferno/state.yaml"), "--verdict", "clean", "--files-hash", hash, "--tier", "cheap", "--commit", at]);
+    "--file", path.join(tree, ".specs-inferno/state.yaml"), "--verdict", "clean", "--files-hash", hash, "--tier", "cheap", "--commit", at], { env: { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" } });
   git(tree, ["add", "--", rel, ".specs-inferno/state.yaml"]);
   git(tree, ["commit", "-qm", message]);
 }

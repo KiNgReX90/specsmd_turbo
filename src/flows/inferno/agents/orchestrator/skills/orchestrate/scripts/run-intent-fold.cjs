@@ -72,6 +72,20 @@ function ownFiles(tree, base, at = 'HEAD') {
   return own;
 }
 
+/** Whether the review binds `file` of a fold, under the key's `globs`: one the intent changed in any of `own`, or outside the globs. */
+const binds = (file, globs, own) => !isLedger(file) && (own.some((files) => files.has(file)) || !lib.matchesAny(file, globs));
+
+/**
+ * The files the review binds that a fold of `refs`, those of `base` HEAD does not hold yet, would change, read as `foldBound`
+ * reads a fold that came in. Without the key, or where the intent's files cannot be told, the review binds every file but the ledger.
+ */
+function aheadBound(tree, config, base, refs) {
+  const globs = reviewOutside(config || {});
+  const own = globs.length > 0 ? ownFiles(tree, base) : null;
+  const changed = refs.flatMap((ref) => names(tree, lib.git(tree, ['merge-base', 'HEAD', ref], { tolerate: true }) || 'HEAD', ref));
+  return [...new Set(changed)].filter((file) => binds(file, own ? globs : [], own ? [own] : [])).sort();
+}
+
 /**
  * The files a fold of the base since `from` changed that the review binds: each the intent
  * changed then or now, or outside the key's globs. Null when the key is unset, no fold of the base
@@ -91,7 +105,7 @@ function foldBound(tree, config, from, base) {
     const files = lib.git(tree, ['diff', '--name-only', '--no-renames', '-z', range.held, range.tip], { tolerate: true });
     if (files === null) return null;
     for (const file of files.split('\0').filter(Boolean)) {
-      if (isLedger(file) || !(now.has(file) || then.has(file) || !lib.matchesAny(file, globs))) continue;
+      if (!binds(file, globs, [now, then])) continue;
       if (!folded.has(file)) folded.set(file, []);
       folded.get(file).push(range);
     }
@@ -117,6 +131,7 @@ function foldLines(tree, config, from, base) {
 }
 
 module.exports = {
+  aheadBound,
   baseRefs,
   foldBound, foldLines, isLedger, newestBase, ownFiles,
 };

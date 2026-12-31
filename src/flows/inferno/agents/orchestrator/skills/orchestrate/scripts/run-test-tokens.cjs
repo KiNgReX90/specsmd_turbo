@@ -16,8 +16,8 @@ const LOOKS = /^(?:expect|assert|should|expectTypeOf|assertType)$/;
 const WAITS = /^(?:act|waitFor|then)$/;
 /** What a line begins with that goes on, and what one ends with. */
 const GOES_ON = /^(?:[.,)\]}?:&|=+\-*/%<>([`]|(?:else|catch|finally|while|instanceof|in|of|as|satisfies)(?![\w$]))/;
-const OPEN_END = /(?:[([{,.=:?&|+\-*/%<>!~^]|(?<![\w$.])(?:else|do|await|new|typeof|void|delete|const|let|var|function|export|default|import|from|extends|instanceof|in|of))$/;
-const HEAD = /(?<![\w$.])(?:if|for|for\s+await|while|with)\s*$/;
+const OPEN_END = /(?:[([{,.=:?&|+\-*/%<>!~^]|(?<![\w$.])(?:else|try|catch|finally|do|await|new|typeof|void|delete|const|let|var|function|export|default|import|from|extends|instanceof|in|of))$/;
+const HEAD = /(?<![\w$.])(?:if|catch|for|for\s+await|while|with)\s*$/;
 const SPACE = /\s*/y;
 
 /** Where what stands at `at` or behind it begins. */
@@ -32,7 +32,7 @@ function isBlock(text, at) {
   let last = at - 1;
   while (last >= 0 && /\s/.test(text[last])) last -= 1;
   const lead = text.slice(Math.max(0, last - 120), last + 1);
-  return last < 0 || /(?:=>|[);{}]|(?<![\w$.])(?:else|try|finally|do))$/.test(lead) || /\)\s*:\s*[\w$][\w$<>[\]|&,.\s'"]*$/.test(lead);
+  return last < 0 || /(?:=>|[);{}]|(?<![\w$.])(?:else|try|catch|finally|do))$/.test(lead) || /\)\s*:\s*[\w$][\w$<>[\]|&,.\s'"]*$/.test(lead);
 }
 
 /** The statements of `[from, to]` of a file, each as [from, to] without the spaces and semicolons around it. */
@@ -45,6 +45,8 @@ function statementsIn({ text, close, open }, from, to) {
   };
   /** Whether the statement that says something up to `last` ends with the line that ends at `at`. */
   const lineEnds = (at) => {
+    // `return` at the end of a line hands nothing back.
+    if (/(?<![\w$.])(?:return|break|continue)$/.test(text.slice(Math.max(0, last - 12), last))) return true;
     const next = nextAt(text, at);
     if (GOES_ON.test(text.slice(next, next + 12)) || OPEN_END.test(text.slice(Math.max(0, last - 12), last))) return false;
     const head = text[last - 1] === ')' ? open.get(last - 1) : undefined;
@@ -201,4 +203,4 @@ const codeOf = (tokens) => tokens.map((token) => (/^['/]./.test(token) ? "''" : 
 /** The names in a text of tokens that a file or a test may give something: that of no field, `desk.on`, but of `this`. */
 const namesIn = (code) => wordsIn(code.replace(/(?<![\w$])this \. /g, '').replace(/(?<!\. ?)\. ?[A-Za-z_$][\w$]*/g, ' '));
 
-module.exports = { LOOKS, WAITS, chainOf, codeOf, isBlock, looksIn, NAME, namesIn, pairsOf, saidIn, statementsIn, tokensIn, WORD, wordsIn };
+module.exports = { LOOKS, WAITS, chainOf, codeOf, isBlock, looksIn, NAME, namesIn, nextAt, pairsOf, saidIn, statementsIn, tokensIn, WORD, wordsIn };

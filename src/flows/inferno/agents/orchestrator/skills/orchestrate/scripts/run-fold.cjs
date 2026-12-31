@@ -4,7 +4,8 @@
  * What a fold of the base brought into an item's window, as verify-item reads it. A fold is the
  * base range HEAD took in since a baseline: from the last base commit the baseline held to the
  * base tip HEAD holds now, merged or fast-forwarded, one range per base ref, however many folds
- * it took, and one per fold of a base rewritten since, read from what HEAD merged. A landing the host
+ * it took, one more for each further tip of the base where a merge brought several that do not hold
+ * each other, and one per fold of a base rewritten since, read from what HEAD merged. A landing the host
  * orders into a run is a fold beside them, one range per merge (run-landing.cjs). In a file the
  * item also changed, a line those ranges added is the base's (`baseLines`), and a path an
  * accepted dispatch recorded that changed since by their change alone is the base's too
@@ -21,8 +22,9 @@ const { spawnSync } = require('child_process');
 
 const lib = require('./run-lib.cjs');
 const { identity } = require('./run-snapshot.cjs');
-const { heldBefore, landingsSince, onLanding, ownMerges, withRange } = require('./run-landing.cjs');
+const { heldBefore, heldOfBase, landingsSince, onLanding, ownMerges, withRange } = require('./run-landing.cjs');
 const { parseAddedLines } = require('./run-test-files.cjs');
+const { gitsOwn, ownRanges } = require('./run-fold-several.cjs');
 
 const DIFF_FLAGS = ['--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '-U0'];
 const literal = (file) => `:(literal)${file}`;
@@ -33,38 +35,46 @@ const BATCH_BYTES = 64 * 1024 * 1024;
 
 /**
  * The fold ranges `{ held, tip }` since the baseline at `head`, each a part of the base `at` holds
- * that `head` did not. First per ref of `base`, the base tip `at` holds. Then per two-parent merge
+ * that `head` did not. First per ref of `base`, each base tip `at` holds: asked for one, git names one
+ * of several, and what the others brought would read as the run's own (`several` marks them). Then per two-parent merge
  * on `at`'s own line since `head` whose second parent no base ref holds but was the base: every
  * commit it holds beyond a ref has a commit of the same patch on that ref, git's own test, so a
  * base rebased or amended since the fold (`merge` names that merge). Last, oldest first, per merge of
  * a landing (`onLanding`), what it holds beyond its first parent (`landing` names that merge). A range
  * holds no commit `head` or an earlier range holds, so no reader sees a commit twice, and one they
- * cover is dropped. On the base branch itself nothing is a fold.
+ * cover is dropped. It starts from all its tip shares with them (`heldOfBase`): from one of several it would
+ * name what an earlier fold brought, and an edit made there in this fold's merge would read as the base's.
+ * On the base branch itself nothing is a fold.
  */
 function foldRanges(tree, head, base, at = 'HEAD') {
   if (!base || !head || lib.currentBranch(tree) === base) return [];
   const ranges = [];
   const refs = [];
   const holds = [head];
-  const take = (tip, merge) => {
-    const held = lib.git(tree, ['merge-base', tip, ...holds], { tolerate: true });
-    if (!held || held === tip || (merge && !refs.some((ref) => samePatches(tree, ref, tip)))) return;
-    ranges.push(merge ? { held, tip, merge } : { held, tip });
+  const asked = new Set();
+  const take = (tip, how) => {
+    // A tip both refs name is asked for once.
+    if (asked.has(tip)) return;
+    asked.add(tip);
+    const held = heldOfBase(tree, tip, holds);
+    if (held.length === 0 || held[0] === tip || (how.merge && !refs.some((ref) => samePatches(tree, ref, tip)))) return;
+    ranges.push(...held.map((from) => ({ held: from, tip, ...how })));
     holds.push(tip);
   };
   for (const ref of [base, `origin/${base}`]) {
-    const tip = lib.git(tree, ['merge-base', at, ref], { tolerate: true });
-    if (!tip) continue;
+    const found = lib.git(tree, ['merge-base', '--all', at, ref], { tolerate: true });
+    if (!found) continue;
     refs.push(ref);
-    take(tip);
+    const tips = found.split('\n');
+    for (const tip of tips) take(tip, tips.length > 1 ? { several: true } : {});
   }
   // An octopus merge, a merge off `at`'s own line, and a second parent a base ref holds are read as above.
   const merges = ownMerges(tree, head, at);
   const beyond = new Set(merges.length > 0 ? lib.gitLines(tree, ['rev-list', ...merges.map((row) => row[2]), '--not', ...refs]) : []);
-  for (const [merge, , second] of merges) if (beyond.has(second)) take(second, merge);
+  for (const [merge, , second] of merges) if (beyond.has(second)) take(second, { merge });
   // A merge of the base, or of one rewritten since, is covered by now, so nothing of it is left to a landing.
   for (const [merge, first, second] of merges.reverse()) {
-    const held = onLanding(tree, second, merge) ? heldBefore(tree, second, [first, ...holds]) : null;
+    const held = onLanding(tree, second, merge) ? heldBefore(tree, second, [first, ...holds], refs) : null;
     if (!held || held === second) continue;
     ranges.push({ held, tip: second, landing: merge });
     holds.push(second);
@@ -332,7 +342,8 @@ function heldAgainst(changes, before, after, file) {
  * heads only at a commit that takes the base or a landing in (`foldRanges` up to that commit, merged or
  * fast-forwarded), and only at a path the range it took changed, or one git's own merge carries the
  * change into, a file the intent moved. That commit's bytes are read as they stand, so a
- * conflict resolved by hand is the fold's. An edit a fold makes to any other path, any other
+ * conflict resolved by hand is the fold's, and where a branch beside the run brought one of several tips of the base
+ * an edit is not (run-fold-several.cjs). An edit a fold makes to any other path, any other
  * commit's change, and a change after the last fold are not the fold's. With `committed` it tells that
  * of what the later head holds, whatever the later snapshot has there.
  *
@@ -344,15 +355,25 @@ function foldReader(tree, base) {
   const digests = new Map();
   const steps = (from, to) => {
     if (foldRanges(tree, from, base, to).length === 0) return [];
-    return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', `${from}..${to}`])
-      .map((commit) => ({ commit, changes: changesOf(tree, `${commit}^`, commit), ranges: null, taken: null, merges: null, ahead: new Set() }));
+    return lib.gitLines(tree, ['rev-list', '--first-parent', '--reverse', '--parents', `${from}..${to}`])
+      .map((row) => row.split(' '))
+      .map(([commit, ...parents]) => ({ commit, parents, changes: changesOf(tree, `${commit}^`, commit), ranges: null, taken: null, merges: null, ahead: new Set() }));
   };
   // Read at the first path that asks: a commit whose paths nobody asks for costs one diff.
   const takes = (step, file) => {
-    step.ranges = step.ranges || foldRanges(tree, `${step.commit}^`, base, step.commit);
-    step.taken = step.taken || new Set(step.ranges.flatMap(({ held, tip }) => [...changesOf(tree, held, tip).keys()]));
+    if (step.ranges === null) {
+      step.ranges = foldRanges(tree, `${step.commit}^`, base, step.commit);
+      step.own = ownRanges(tree, step);
+    }
+    if (step.own === null) {
+      step.gitsOwn = step.gitsOwn || gitsOwn(tree, step);
+      return step.gitsOwn(file);
+    }
+    // A path whose bytes at the tip already stood here is not among them: there the fold had nothing to bring.
+    step.taken = step.taken || new Set(step.own.flatMap(({ held, tip }) => [...changesOf(tree, held, tip)])
+      .filter(([changed, { is }]) => step.changes.has(changed) && String(is) !== String(step.changes.get(changed).was)).map(([changed]) => changed));
     if (step.taken.has(file)) return true;
-    step.merges = step.merges || step.ranges.map(({ tip }) => mergeOf(tree, `${step.commit}^`, tip));
+    step.merges = step.merges || step.own.map(({ tip }) => mergeOf(tree, `${step.commit}^`, tip));
     return step.merges.some((left) => left(file, step.changes.get(file).is));
   };
   const read = (keys, filtered) => {
@@ -423,10 +444,11 @@ function handFolds(tree, from, base = null, read = decidedByHand) {
 }
 
 module.exports = {
-  autoMerge, baseLines, carried, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf,
+  autoMerge, baseLines, bytesOf, carried, changesOf, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf,
   decidedByHand,
   digestsOf,
   handFolds, ownPart,
+  mergeBytes,
   resolvedIn,
   shallowEnd,
 };

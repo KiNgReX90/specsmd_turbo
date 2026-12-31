@@ -215,11 +215,13 @@ function closed(fixture, between = null) {
   const state = path.join(tree, ".specs-inferno/state.yaml");
   const proof = git(tree, ["rev-parse", "--short", "HEAD"]).trim();
   markReviewed(state, ["a-one", "a-two"]);
+  // The writer's calls build the fixture and are none a test reads in its journal.
+  const quietly = { ...process.env, SPECSMD_INFERNO_JOURNAL: "off" };
   for (const id of ["a-one", "a-two"]) {
     execFileSync(
       process.execPath,
       [WRITER, "complete-item", "--intent", "alpha", "--item", id, "--file", state, "--proof", proof],
-      { cwd: tree },
+      { cwd: tree, env: quietly },
     );
   }
   // What a session does with every item completed and the ledger still open, as the gate that comes before the close.
@@ -228,8 +230,8 @@ function closed(fixture, between = null) {
     git(tree, ["commit", "-qm", "specsmd(alpha): every item complete"]);
     between({ tree, branch });
   }
-  execFileSync(process.execPath, [WRITER, "close-intent", "--intent", "alpha", "--file", state], { cwd: tree });
-  execFileSync(process.execPath, [WRITER, "archive-intent", "--intent", "alpha", "--file", state], { cwd: tree });
+  execFileSync(process.execPath, [WRITER, "close-intent", "--intent", "alpha", "--file", state], { cwd: tree, env: quietly });
+  execFileSync(process.execPath, [WRITER, "archive-intent", "--intent", "alpha", "--file", state], { cwd: tree, env: quietly });
   git(tree, ["add", "-A"]);
   git(tree, ["commit", "-qm", "specsmd(alpha): close and archive"]);
   return { tree, branch };

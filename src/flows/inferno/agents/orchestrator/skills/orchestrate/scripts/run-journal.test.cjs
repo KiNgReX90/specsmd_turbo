@@ -14,6 +14,7 @@ const journal = require("./run-journal.cjs");
 const lib = require("./run-lib.cjs");
 const session = require("./run-check-session-fixture.cjs");
 const { CONFIG, git, opened, repo, run, write } = require("./run-fixture.cjs");
+const { callsOf, entries, folderOf } = require("./run-journal-fixture.cjs");
 const { RUN: MUTATE, batchTree, env: batchEnv, fakeTest } = require("./run-mutate-fixture.cjs");
 const mutants = require("./run-mutate-session-fixture.cjs");
 const { REVIEW, mutantRepo, record } = require("./run-review-mutants-fixture.cjs");
@@ -21,17 +22,7 @@ const { tempDir } = require("./test-temp.cjs");
 const { writeFile } = require("./test-write.cjs");
 
 const RUN = path.join(__dirname, "run.cjs");
-const folderOf = (cache, name = "app") => path.join(cache, "specsmd-inferno", name, "journal");
 const shown = (result) => result.out + result.err;
-
-/** Every journalled line of a cache folder, in the order written. */
-function entries(cache, name) {
-  const dir = folderOf(cache, name);
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).sort().flatMap((file) => fs.readFileSync(path.join(dir, file), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line)));
-}
-
-const callsOf = (cache, step) => entries(cache).filter((entry) => entry.event === "call" && entry.step === step);
 
 /** Resolve with the journal once `done` holds for it; a job writes its last line just before it exits. */
 async function until(cache, done) {
@@ -118,12 +109,21 @@ test("a gate's line holds each check with its start, end, seconds, exit, log and
   assert.equal(entry.exit, 2);
   assert.deepEqual(entry.checks.map((check) => [check.command, check.exit]), [[noisy, 0], ["exit 3", 3]]);
   const [first, second] = entry.checks;
-  assert.deepEqual(first.waited, ["wrapper waited 1 s", "wrapper waited 2 s", "wrapper waited 3 s"]);
+  assert.deepEqual(first.waited, ["wrapper waited 1 s", "wrapper waited 3 s", "wrapper waited 4 s"]);
   assert.equal(second.waited, undefined);
   assert.ok(fs.existsSync(first.log), first.log);
   assert.equal(first.seconds, Math.round((Date.parse(first.end) - Date.parse(first.start)) / 1000));
   assert.ok(first.seconds >= 1 && Date.parse(entry.t) <= Date.parse(first.start) && first.end <= second.start, JSON.stringify(entry));
   assert.ok(entry.ms >= Date.parse(second.end) - Date.parse(first.start), JSON.stringify(entry));
+});
+
+test("a long wait keeps its first line and its last two, so the line says how long it lasted", () => {
+  const waits = "for i in 10 20 30 40 50; do echo \"wrapper waited $i min\"; done; echo done";
+  const fixture = repo({ config: CONFIG.replace("    - echo always", `    - ${waits}`).replace("worktree:", `${WAITED}worktree:`) });
+  const { tree } = opened(fixture);
+  assert.equal(run(fixture, ["gate", "--tree", tree]).code, 0);
+  const [{ checks: [check] }] = callsOf(fixture.cache, "gate");
+  assert.deepEqual(check.waited, ["wrapper waited 10 min", "wrapper waited 40 min", "wrapper waited 50 min"]);
 });
 
 test("a check a host session ran is named as the config names it, and the waits are those of its own run", (t) => {

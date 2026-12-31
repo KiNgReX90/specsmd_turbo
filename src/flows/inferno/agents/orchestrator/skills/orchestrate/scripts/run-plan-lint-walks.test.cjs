@@ -34,7 +34,7 @@ const calls = (tree) => {
   return fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
 };
 const SMOKE = "(gate: verification.smoke)";
-const unwalked = (n, id) => `FINDING card-store: acceptance criterion ${n} marks (gate: verification.smoke), which never walks ${id}: ` +
+const unwalked = (n, id, why = "") => `FINDING card-store: acceptance criterion ${n} marks (gate: verification.smoke), which never walks ${id}${why}: ` +
   "prove it in the item, or name the gate that walks it";
 
 test("a criterion marked for a lane that never walks its case is a finding, at plan-lint and at frontier, and one of walked cases is clean", () => {
@@ -50,6 +50,32 @@ test("a criterion marked for a lane that never walks its case is a finding, at p
   const walked = host(never("TC-3"), [`The fleet loads, TC-1 and TC-2 ${SMOKE}`]);
   assert.equal(lint(walked).code, 0, lint(walked).out);
   assert.equal(run(walked, ["frontier", "gift-cards"]).code, 0);
+});
+
+/** The findings of a plan whose one criterion names TC-3 and TC-4, on a host that answers with `lines`. */
+const told = (...lines) => findings(lint(host(script(`process.stdout.write(${JSON.stringify(`${lines.join("\n")}\n`)});\nprocess.exit(1);`), [`The scan holds, TC-3 and TC-4 ${SMOKE}`])).out);
+
+test("the finding carries the host's line where it says more than the case, cut to 200 signs, and a bare id reads as it did", () => {
+  assert.deepEqual(told("TC-3 lives in no journey of this lane", "TC-4"), [unwalked(2, "TC-3", " (TC-3 lives in no journey of this lane)"), unwalked(2, "TC-4")]);
+  assert.deepEqual(told("reading the plan\r  \u001b[31mTC-4\u001b[0m: walked by \u001b[1mthe nightly lane\u001b[0m  "), [unwalked(2, "TC-4", " (TC-4: walked by the nightly lane)")]);
+  const [long] = told(`TC-3 waits for ${"\u{1F6D2}".repeat(300)}`);
+  assert.equal(long, unwalked(2, "TC-3", ` (TC-3 waits for ${"\u{1F6D2}".repeat(185)})`), "no sign is cut in half");
+});
+
+test("a line of ids alone is a bare one, however the host parts them, and the reason is taken from the line that has one", () => {
+  const bare = [unwalked(2, "TC-3"), unwalked(2, "TC-4")];
+  assert.deepEqual(told("TC-3, TC-4"), bare);
+  assert.deepEqual(told("- TC-3", "* `TC-4`"), bare);
+  // One it was not asked about is an id too.
+  assert.deepEqual(told("[TC-3 TC-4 TC-30]"), bare);
+  assert.deepEqual(told("TC-3", "TC-4", "TC-3 is in the journey refunds, which no lane picks"),
+    [unwalked(2, "TC-3", " (TC-3 is in the journey refunds, which no lane picks)"), unwalked(2, "TC-4")]);
+  // A line that names both says why of both.
+  assert.deepEqual(told("TC-3 and TC-4 wait for the scanner"), ["TC-3", "TC-4"].map((id) => unwalked(2, id, " (TC-3 and TC-4 wait for the scanner)")));
+});
+
+test("the reason a package manager's own line gives is none, and a longer id's line gives the shorter one nothing", () => {
+  assert.deepEqual(told("> node walks.cjs TC-3 TC-4", "TC-3", "TC-30 lives in no journey"), [unwalked(2, "TC-3")]);
 });
 
 test("nothing runs for a config without the key, a mark of another gate, a criterion with no mark, or a mark that names no case", () => {
