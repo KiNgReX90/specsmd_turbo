@@ -22,8 +22,9 @@ const { readCode } = require('./run-test-calls.cjs');
 const { LITERAL, eitherWay, followedOver, namesOf, tokensOf } = require('./run-test-followed.cjs');
 const { MAY, NOT, SURE, turnsOf } = require('./run-test-behind.cjs');
 const { doneOver } = require('./run-test-done.cjs');
-const { bare, lostOver, mayBeSaid, mayMean, placeIn } = require('./run-test-lost.cjs');
+const { bare, lostOver, mayBeSaid, placeIn } = require('./run-test-lost.cjs');
 const { isAnother, mayOver, openIn } = require('./run-test-may.cjs');
+const { bodyOf, callOf, headOf, isAsSaid, isOpen, isVeryLine, movedOver } = require('./run-test-moved.cjs');
 const { isDone } = require('./run-test-often.cjs');
 const { allOf, everIn, hiddenIn, inOrder, meanOf, signsOf, stepsBy, tellingIn, toldIn } = require('./run-test-signs.cjs');
 const { groupBy, held, heldIn, idles, opens, saidBy, stepsOf, wordsOf } = require('./run-test-states.cjs');
@@ -49,22 +50,6 @@ const nameOf = ({ file, title, path, row = null, stood = {} }) => ({
 const SKIP = /(?:^| )(?:skip|fixme|todo|skipIf|runIf)(?: |$)/;
 /** Whether an entry of what a test does says the lost one, `was`: in its words, each name that has a value there read as that, or in what those mean. */
 const saysIt = (each, was) => each.full === was.full || each.words.some((text) => was.words.some((form) => placeIn(text, form) >= 0));
-/** What a text says before what it gives a call. */
-const callOf = (text) => text.split(' ( ', 1)[0];
-/** The tokens of a text, each with a hole in it as `text`: what that says does not show. */
-const holedIn = (text) => tokensOf(text).map((token) => (/^`.*\$\{/.test(token) ? 'text' : token));
-/** What it says before that as `isOpen` reads it, to which two texts that differ there are never of one step. */
-const headOf = (text) => callOf(text.includes('${') ? holedIn(text).join(' ') : text);
-/**
- * Whether the text `open` may be that of a step that says `form`, by a name of which no value shows: `click(page, what)` of `click(page, 'Lines')`, where it
- * `isGiven` each value that `open` does not say.
- */
-const isOpen = (open, form, isGiven = () => true) => {
-  const [some, all] = [open, form].map(holedIn);
-  const [few, more] = [some, all].map((tokens) => tokens.filter((token) => LITERAL.test(token)));
-  return few.length < more.length && few.every((token) => more.includes(token)) && more.every((token) => few.includes(token) || isGiven(token)) && mayMean(some, all);
-};
-
 /**
  * The `states` with one list for the steps that say the same in many of them, where a commit changed what stands beside them: what is told of such a step
  * is told once. That holds for what `ownAt` gives a name, and for what `asOne` is given of a test. Those of now stay their own, since their lines are told.
@@ -192,7 +177,7 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
       }).map(({ each }) => each);
     });
   };
-  const [all, asked, sayings, called, headed, naming, tellings] = Array.from({ length: 7 }, () => new Map());
+  const [all, asked, sayings, called, headed, moving, naming, tellings] = Array.from({ length: 8 }, () => new Map());
   /** Those of a list of what stands there by each of what `of` gives of them. */
   const groupedBy = (kept, some, of) => held(kept, some, () => {
     const by = new Map();
@@ -216,6 +201,12 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
   });
   /** What stands there and says it, also where the base's own test did. */
   const holds = (was) => held(held(all, 'holds', () => new Map()), was, () => wordingOf(hereOf('done false', (place) => doneAt(place)), was).filter((each) => saysIt(each, was)));
+  /** What stands there in the words of the lost step `was` that a test said itself, and holds another value there: in a function that is handed that, or by other names. */
+  const movingOf = (some, was) => groupedBy(moving, some, ({ step: { said } }) => [said.length, bodyOf(said).length]).get(was.step.said.length) || NONE;
+  const movedOf = (was) => held(held(all, 'moved', () => new Map()), was, () => (was.name !== null ? NONE : leftOf(sidesOf('done false', (place) => doneAt(place)),
+    (some) => movingOf(some, was), (each) => (isAsSaid(each, was.step) ? NONE : null), (other, each) => other.by.every((text) => each.by.includes(text)))));
+  /** The same, also where the base's own test did. */
+  const movedIn = (was) => held(held(all, 'moved in', () => new Map()), was, () => (was.name !== null ? NONE : movingOf(hereOf('done false', (place) => doneAt(place)), was).filter((each) => isAsSaid(each, was.step))));
   /**
    * What stands there and may be the lost step `was` that a list or a table gave its values: it says a name in the place of such a value, or a value where the
    * list shows none, unless a running test of the file `by` of that one does it. What a function does that those surely run, `surelyRun`, is told by its call,
@@ -295,7 +286,7 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
       },
     };
   };
-  return { says, holds, mayBeOf, like, mayTell };
+  return { says, holds, movedOf, movedIn, mayBeOf, like, mayTell };
 }
 
 /** Whether the test `one` of a file `then` stands under a skip that is written as one that `each` of the file `now` stands under. */
@@ -317,6 +308,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
   const followed = { ...others, walk: over(weigh), leads: over(counts) };
   const done = doneOver(states, followed, wholeOf);
   const lost = lostOver(states, followed, done, { ...went, near });
+  const { isAlone } = movedOver(states, done, lost);
   // How much was read for an answer: files a name was followed to, the steps there, and the weight of all texts.
   const loaded = () => ({ files: load.files ?? 0, steps: load.steps ?? 0, weight: Math.round(load.weight) });
   const [digests, bounds, beside, spots, led] = Array.from({ length: 5 }, () => new Map());
@@ -381,12 +373,12 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
     const mine = tests.filter(({ open }) => ranges.some(([from, to]) => from <= open && open <= to));
     /** Whether a test is one of those put back, in a state where it stood under that same skip already: what it did there it did as little as it does now. */
     const stood = ({ one, state }) => one.file === file && one.state !== 0 && mine.some((each) => each.path === one.path && sameSkip(fileAt(state, file).read, one, text, each));
-    const [told, surely] = [new Map(), new Map()];
+    const told = { lost: new Map(), very: new Map(), may: new Map() };
     const has = (some, named) => some.some((other) => ['file', 'title', 'written', 'row'].every((key) => other[key] === named[key]));
-    /** Tells of a place that it may be of a step that the test or the row `one` lost, or where `isSure` is set, that it surely is. */
-    const tellOf = (one, isSure = false) => (each) => {
+    /** Tells of a place that it is a step that the test or the row `one` surely `lost`, that it says one in its `very` words that this may have lost, or that it only `may`. */
+    const tellOf = (one, kind = 'may') => (each) => {
       const at = each.place();
-      const { tests: some } = held(isSure ? surely : told, `${at.file}\n${at.line}`, () => ({ at, step: each.step.key, tests: [], ...(isSure && { lost: true }) }));
+      const { tests: some } = held(told[kind], `${at.file}\n${at.line}`, () => ({ at, step: each.step.key, tests: [], ...(kind !== 'may' && { [kind]: true }) }));
       const named = nameOf(one);
       if (!has(some, named)) some.push(named);
     };
@@ -420,7 +412,9 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
         const mayTell = () => under.mayTell(seen(one, true), boundOf(was), isWhole);
         // Whether it is lost is asked only of what has to do with what stands there.
         const old = all.length > 0 || isPutBack ? NONE : under.holds(was);
-        if (all.length + open.length + old.length === 0 && !mayTell()) continue;
+        const isThere = (found) => isVery(each, was, found) && !lost.isBehindSame(each, was, found);
+        const [moved, based] = all.length > 0 || isPutBack ? [NONE, NONE] : [under.movedOf(was), under.movedIn(was)].map((some) => some.filter(isThere));
+        if (all.length + open.length + old.length + moved.length + based.length === 0 && !mayTell()) continue;
         if (!isLost()) {
           // The test put back may be the one that says it by itself still.
           if (!isPutBack && isOther()) [...all, ...old].filter(({ name }) => name === null).forEach(tellOf(one));
@@ -438,13 +432,20 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
         // One test says it another way where the others of its file say it still: that is told by its place.
         if (place && sure() === SURE && !isKept()) return stands(place);
         if (place && fewer() && back.push(was.step) * 2 > stepsOf(one).length) return stands(place);
+        // A function that no running test runs says it in its place. One that they run as well, or that has other names in it, is told first.
+        const only = sure() !== SURE || isKept() ? null : moved.find((found) => found.name !== null && isVeryLine(found, was.step) && !seen(one, true).surelyRun().has(`${found.file}\n${found.name}`) && isAlone(each, was, found));
+        if (only) return stands(only);
+        if (sure() !== NOT) [...moved, ...based].forEach(tellOf(by, sure() === SURE ? 'lost' : 'very'));
         // One that is switched off where it stood is no other way to say it, whoever does it still, and whether or not the base's own test says it there too.
         // A helper may do it for some tests alone since, and then it is told first.
-        const shut = isShut() ? [...there, ...old].filter((found) => !lost.isBehindSame(each, was, found) && isVery(each, was, found)) : NONE;
+        const shut = isShut() ? [...there, ...old].filter(isThere) : NONE;
         if (shut.length > 0 && was.name === null) return stands(shut[0], { isShut: true });
-        shut.forEach(tellOf(by, true));
-        if (old.length > 0 && sure() !== NOT) old.filter((found) => ((sure() === SURE && isVery(each, was, found)) || found.name === null)).forEach((found) => tellOf(by, sure() === SURE && isVery(each, was, found))(found));
-        if (there.length + open.length > 0 && sure() !== NOT) [...there, ...open].forEach(tellOf(by, Boolean(place) && sure() === SURE));
+        shut.forEach(tellOf(by, 'lost'));
+        // What a test said itself and only may have lost is told next where it stands there in its very words.
+        const kindOf = (found) => (!isVery(each, was, found) ? 'may' : sure() === SURE ? 'lost' : was.name === null ? 'very' : 'may');
+        if (old.length > 0 && sure() !== NOT) old.filter((found) => kindOf(found) !== 'may' || found.name === null).forEach((found) => tellOf(by, kindOf(found))(found));
+        const isLostThere = Boolean(place) && sure() === SURE;
+        if (sure() !== NOT) [...there, ...open].forEach((found, at) => tellOf(by, isLostThere ? 'lost' : at < there.length ? kindOf(found) : 'may')(found));
         // What a helper does another way since is no step of the test, unless it surely does that no more.
         if (there.length < all.length || gone() < (was.name === null ? MAY : SURE) || !mayTell()) continue;
         const like = [];
@@ -490,8 +491,8 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
       return [then.map((each) => readOf(each)), [...left].map((one) => readOf({ one, state: '' }))].map((some) => [...new Set(some)].sort());
     };
     // A test that surely lost the step of a place is told so there, and not once more as one that may have.
-    const rests = [...told].map(([key, place]) => ({ ...place, tests: place.tests.filter((named) => !has(surely.get(key)?.tests ?? NONE, named)) })).filter(({ tests: some }) => some.length > 0);
-    const may = [...surely.values(), ...rests].sort((one, two) => Number(two.lost ?? 0) - Number(one.lost ?? 0) || (one.at.file === two.at.file ? one.at.line - two.at.line : one.at.file < two.at.file ? -1 : 1));
+    const may = [told.lost, told.very, told.may].flatMap((places, at, kinds) => [...places].map(([key, place]) => ({ ...place, tests: place.tests.filter((named) => !kinds.slice(0, at).some((first) => has(first.get(key)?.tests ?? NONE, named))) }))
+      .filter(({ tests: some }) => some.length > 0).sort((one, two) => (one.at.file === two.at.file ? one.at.line - two.at.line : one.at.file < two.at.file ? -1 : 1)));
     return { came, may, rest: rest.size, read, readsOf, load: loaded() };
   };
 }

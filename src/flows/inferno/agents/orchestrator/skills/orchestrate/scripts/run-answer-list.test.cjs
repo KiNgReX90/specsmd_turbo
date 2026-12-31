@@ -59,6 +59,17 @@ test('a long answer goes whole into a file, and the dispatch keeps to its room a
   assert.ok(text.indexOf('  5: "waits ( 5 )"') < text.indexOf('  10: "waits ( 10 )"'));
 });
 
+test('what stands there in the words of a step that a test may have lost comes behind what is surely lost, in the dispatch, in the file and in a short answer', () => {
+  const [first, next, then] = [placed(50, [named(1)], { lost: true }), placed(40, [named(1), named(2)], { very: true }), placed(30, [named(3)])];
+  const rows = [`stands under that skip at ${HELP}:50: "waits ( 50 )", for 1 test that does it no more`, `stands under that skip at ${HELP}:40: "waits ( 40 )", for 2 tests that may have lost it`];
+  const inOrder = (text, ...parts) => assert.deepEqual(parts.map((part) => text.indexOf(part)), parts.map((part) => text.indexOf(part)).filter((at) => at >= 0).sort((one, two) => one - two), text);
+  inOrder(readerLines(entry([], [first, next, then]), 'a.json').join('\n'), 'read these first', rows[0], 'read these next', rows[1], 'only may be one', `may stand under that skip at ${HELP}:30: `);
+  const lines = handedLines(entry(goneOf(80), [first, next, then]), cache());
+  assert.match(lines[0], /1 step surely lost by a test, 1 step in the words of one that a test may have lost, and 1 place where a step only may be a lost one/);
+  inOrder(lines.join('\n'), rows[0], rows[1], 'gone: ');
+  inOrder(fs.readFileSync(fileOf(lines), 'utf8'), '  50: ', 'Steps in the words of one', '  40: ', 'Steps that only may be', '  30: ');
+});
+
 test('the file is named by what it holds: the same answer has one, and another leaves it as it was', () => {
   const [proof, may] = [cache(), Array.from({ length: 90 }, (_, at) => placed(at, [named(1), named(2)]))];
   const [one, again, other] = [entry([], may), entry([], may), entry([], may.slice(1))].map((each) => fileOf(handedLines(each, proof)));

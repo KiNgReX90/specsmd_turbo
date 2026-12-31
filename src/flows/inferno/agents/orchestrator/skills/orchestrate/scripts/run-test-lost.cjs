@@ -453,4 +453,7 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
   return { hinders, isBehindSame, isDoneNow, lostBy, placeOf };
 }
 
-module.exports = { bare, lostOver, mayBeSaid, mayMean, placeIn, tells };
+/** Whether a head `text` is a condition that may hold: `if (wide) {`, and no `if (false) {`. */
+const mayHold = (text) => /(?:^|else )(?:if|while) \(/.test(text) && !headsOf(bare(text)).some((each) => NEVER.test(each));
+
+module.exports = { bare, lostOver, mayBeSaid, mayHold, mayMean, placeIn, tells };

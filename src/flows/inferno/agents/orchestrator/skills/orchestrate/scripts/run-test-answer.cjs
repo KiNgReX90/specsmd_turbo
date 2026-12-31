@@ -231,8 +231,8 @@ const unansweredLines = ({ unanswered }) => (unanswered ? [`  not answered: ${un
 
 /** As many of the tests that may have lost one step as a reader of the review is told with: more are read no more. */
 const READ = 10;
-/** The line of a step that only may be a lost one, or that is surely `lost`, by its place, with `most` of the tests that may have lost it, by their files, and `where` the others are told. */
-function mayLine({ at, step, tests, lost = false }, most, where = 'told under may in the proof') {
+/** The line of a step that only may be a lost one, that stands there in the `very` words of one, or that is surely `lost`, by its place, with `most` of the tests that may have lost it, by their files, and `where` the others are told. */
+function mayLine({ at, step, tests, lost = false, very = false }, most, where = 'told under may in the proof') {
   const names = new Map();
   for (const one of tests) {
     const key = JSON.stringify([one.file, titled(one)]);
@@ -244,7 +244,7 @@ function mayLine({ at, step, tests, lost = false }, most, where = 'told under ma
     by.set(file, [...(by.get(file) ?? []), `${name}${times > 1 ? ` (${times} of them)` : ''}`]);
   }
   const left = tests.length - told.reduce((sum, [, times]) => sum + times, 0);
-  return `  ${lost ? 'stands' : 'may stand'} under that skip at ${at.file}:${at.line}: ${shown(step)}, for ${tests.length} ${tests.length === 1 ? 'test' : 'tests'} that ${lost ? `${tests.length === 1 ? 'does' : 'do'} it no more` : 'may have lost it'}: ` +
+  return `  ${lost || very ? 'stands' : 'may stand'} under that skip at ${at.file}:${at.line}: ${shown(step)}, for ${tests.length} ${tests.length === 1 ? 'test' : 'tests'} that ${lost ? `${tests.length === 1 ? 'does' : 'do'} it no more` : 'may have lost it'}: ` +
     `${[...by].map(([file, some]) => `${file}: ${some.join(', ')}`).join('; ')}${left > 0 ? `, and ${left} more, ${where}` : ''}`;
 }
 
@@ -266,7 +266,8 @@ function readerLines({ answer }, proof) {
   return [`    not proven but answered: ${shown(because, Infinity)}${gone.length === 0 ? none : compare}`,
     ...gone.map((one) => `  ${goneLine(one, Infinity)}`),
     ...listed("    Each step below is lost by a test that is named with it, though another test does it still or the base's own skipped test says it there too: read these first, and one that no running test does any more is a finding", may.filter(({ lost }) => lost)),
-    ...listed('    Each step below only may be one that the tests named with it lost: where it is, and nothing does it any more, that is a finding', may.filter(({ lost }) => !lost))];
+    ...listed('    Each step below stands there in the words of one that a test named with it may have lost: read these next, and one that no running test does any more is a finding', may.filter(({ very }) => very)),
+    ...listed('    Each step below only may be one that the tests named with it lost: where it is, and nothing does it any more, that is a finding', may.filter(({ lost, very }) => !lost && !very))];
 }
 
 module.exports = { answerFlags, answerUsage, answeredLines, answersOver, mayLine, ownFlags, readerLines, refuseAlone, refuseUnknown, unansweredLines };

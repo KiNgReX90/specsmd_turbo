@@ -41,6 +41,7 @@ test('a tree of the size of a real suite: half of a page is gone, a helper says 
   for (const { at } of guarded[0].answer.may) files.set(at.file, (files.get(at.file) ?? 0) + 1);
   // The harness calls `page.close()`, and thirty parts of the product have a `close` that the item says in other words: none of them is told, or read.
   // First a step of the page's helper that is surely lost and that the base's own test does as well, then the places that only may be it.
-  assert.deepStrictEqual([...files], [[FIRST, 15], ['tests/support/pages/cart.js', 2], [DESK, 4]]);
+  // One line is told twice: for the test that may have lost it in those very words, and for two that may have in others.
+  assert.deepStrictEqual([...files], [[FIRST, 16], ['tests/support/pages/cart.js', 2], [DESK, 4]]);
   assert.ok(load.files < 75, `${load.files} files read`);
 });

@@ -96,9 +96,14 @@ test('a step of a helper that is switched off there is told first, since a helpe
   const calls = ['await shows(page);'];
   const shows = (...rows) => over('async function shows(page)', ...rows);
   for (const held of [[], [STEP]]) {
-    const { places } = answered({ was: calls, now: calls, others: 3, held, before: shows(STEP), top: shows(`if (page.wide) ${STEP}`) });
-    assert.deepEqual(places[0], [STEP, ['sells']]);
+    const { places, lost } = answered({ was: calls, now: calls, others: 3, held, before: shows(STEP), top: shows(`if (page.wide) ${STEP}`) });
+    assert.deepEqual([places[0], lost[0]], [[STEP, ['sells']], [STEP, ['sells']]]);
   }
+});
+
+test('a step that its test says no more is told, and not refused, where a helper that it calls has done it behind a condition all the time', () => {
+  const [hides, calls] = [over('async function shows(page)', `if (page.wide) ${STEP}`), 'await shows(page);'];
+  for (const by of [{ others: 3 }, { held: [STEP] }]) assert.equal(answered({ was: [STEP, calls], now: [calls], before: hides, top: hides, ...by }).refused, undefined, JSON.stringify(by));
 });
 
 test('a step that a helper does with one more value since is told where the test put back says it itself', () => {
