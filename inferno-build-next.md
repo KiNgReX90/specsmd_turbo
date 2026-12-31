@@ -1,10 +1,18 @@
 # INFERNO: what to build next
 
-Nothing is open here. The last row, 0gp, is built, and `CHANGELOG.md` says what the change does. Its row and its handoff are in history: `git show b51c0e11:inferno-build-next.md`. The rows before it: 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+One row is open, 0gq. The row before it, 0gp, is built, and `CHANGELOG.md` says what the change does. Its row and its handoff are in history: `git show b51c0e11:inferno-build-next.md`. The rows before it: 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gq.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gr.
+
+## BUILD NOW: row 0gq
+
+Read and measured at this branch's `6b687e91`. **It holds the merge and the install of this whole branch.**
+
+| Row | What | Handoff | Hours on the first host | Counted by |
+| --- | --- | --- | --- | --- |
+| 0gq | An answer for a test put back is refused where a check that a running test lost stands in a function which only the test put back calls, whatever that is handed. With other names, or where others do the check still, it is told first as surely lost. Now it is told among all places that only may hold a lost step, some 760 on the first host's item. `9a4f7c39` holds it. | `inferno-a-check-moves-into-a-function-that-only-the-skipped-test-calls-handoff.md` | the merge of this branch | red 2 of the seven mutes of row 0gi, on the item's real commits, and `S/run-test-moved.test.cjs` |
 
 ## Seen while judging the tip, not built
 
