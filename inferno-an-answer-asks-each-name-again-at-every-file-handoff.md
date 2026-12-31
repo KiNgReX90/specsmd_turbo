@@ -1,6 +1,6 @@
 # Handoff: an answer for a test put back does not end on the first host, since a comment is read as code and the same code is read again every time
 
-Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Rewritten at 01:00Z on 2026-12-31, with what the first host measured until then. It takes the place of all that stood here before.
+Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Rewritten at 01:45Z on 2026-12-31, with what the first host measured until then. It takes the place of all that stood here before.
 
 **What this row asks: a diff that is written and tried, a limit that one call can set, and an error that says what it is.** Row 0go, a graph behind this one, is withdrawn: what it was for was made of comments.
 
@@ -54,7 +54,7 @@ The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with 
    - `open` keeps what it has met on its way, and passes each name of a file once. A circle never ended before, so no answer that was given changes by it.
    - `asOften` holds kinds of places against each other, a kind being all places that are alike in what it reads of them. The three rounds, and which place is taken first, are as they were: 243,638 random cases against the old one, 0 differ, 137,999 of them true.
    - A token in quotes makes no loop. A template does as before. `hushes` is kept by its step, and what stands before a place is kept as a digest where it is long.
-   - `named`, `inPart` and `mayTell` ask only the entries that can tell anything: those that say the name, that say or run a sign that went, or that say a name of the step beside a name whose value does not show, in the order they stand in. Each such ask was held against the full one in the tests and on the made trees: 12,978 asks and 2,503 of `mayTell`, 0 differ. What an entry gives by itself is kept by that entry. `leftOf` weighs the entries that it reads.
+   - `named`, `inPart`, `mayTell`, `says` and `mayBeOf` ask only the entries that can tell anything: those that say the name, that say or run a sign that went, that say a name of the step beside a name whose value does not show, that have the rarest word of it, or that make the same call, in the order they stand in. Each such ask was held against the full one in the tests, on the made trees and on two real test files of the first host: 29,750 asks and 2,503 of `mayTell`, 0 differ. What an entry gives by itself is kept by that entry. `leftOf` weighs the entries that it reads.
    - What the config names under `real_app.paths`, "the helpers and tests that drive the real app", is the tests' own, whatever else takes something of it. `verify-item` hands that on, and only `doneIn` reads it. Who takes a file cannot tell it at any depth: 37 scripts lead to that one helper of the first host. A host without that key reads as before.
    - The words and the signs of a list are each made when they are first asked for. `outerOf` reads a brace by its tokens, so 11 of 179,234 braces of the first host are read otherwise, each one an `if` or a loop that was taken for a function.
 2. **One call can set the limit:** `verify-item ... --read-most <millions>`.
@@ -75,7 +75,7 @@ The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with 
 6. The three small files above, with the circle in names by `require`, by `export { land } from`, and between two components that take each other whole: each is answered, and the test that is gone is told. `export *` both ways, asked for one name from either side and in either order: both find it.
 7. For `filesOf` and `filesAt`: a file with two endings (`cart.svelte.ts`), an index of a folder, a path of a folder alone, a name for a folder (`$lib/cart`), a name without a file and two files of one name in two folders each give what they give now, in the same order.
 8. `asOften` for 100,000 places on each side, all in one of three kinds and in none of the same words before the name: the number of times that one is held against another stays under a hundred. For each of its three rounds one case that only that round tells. And a file of data with 200 rows of prose, ` for ` and ` do ` in it, of which the first row changed: no name of it is said less often, and a name that a row lost is.
-9. A place under the skip with 5,000 steps of which three say a name or a sign of a lost step: `leftOf` reads those three, and what is told is the same, in the same order. One case for each way to be such an entry: its own sign, a sign of what only it runs, a name beside a name whose value does not show, and a lost step that says no name at all.
+9. A place under the skip with 5,000 steps of which three say a name or a sign of a lost step: `leftOf` reads those three, and what is told is the same, in the same order. One case for each way to be such an entry: its own sign, a sign of what only it runs, a name beside a name whose value does not show, a lost step that says no name at all, and a lost step in a loop, that is told by the same call with a name where it has a value, one with a template before its first bracket among them.
 10. An answer that is refused as too large prints the call with `--read-most`, that call is taken, its limit stands in the proof, and a later call without it reads as far. `--read-most` beside no answer is `BAD_ARGS`.
 11. The four small files of point 12, with `real_app.paths` naming the helper: free. Without that key: held as now. And a check that goes out of such a helper and stands under the skip: held, where it is silent now.
 12. A read past the limit by lookups alone, with light texts, is refused as too large. One that fails by another error, a full stack among them, says that error and not the size.
@@ -790,7 +790,7 @@ index 694d244..eab416b 100644
    };
    // A text that many states hold is read once.
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
-index 80c14e0..deb4581 100644
+index 80c14e0..a986b21 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
 @@ -25,7 +25,7 @@ const { doneOver } = require('./run-test-done.cjs');
@@ -802,7 +802,26 @@ index 80c14e0..deb4581 100644
  const { groupBy, held, heldIn, idles, opens, saidBy, stepsOf, wordsOf } = require('./run-test-states.cjs');
  const { weigh } = require('./run-test-steps.cjs');
  const { saidIn, tokensIn } = require('./run-test-tokens.cjs');
-@@ -88,11 +88,11 @@ function alikeOver(states) {
+@@ -51,13 +51,16 @@ const SKIP = /(?:^| )(?:skip|fixme|todo|skipIf|runIf)(?: |$)/;
+ const saysIt = (each, was) => each.full === was.full || each.words.some((text) => was.words.some((form) => placeIn(text, form) >= 0));
+ /** What a text says before what it gives a call. */
+ const callOf = (text) => text.split(' ( ', 1)[0];
++/** The `tokens` with one word for each text that has a hole in it: what that says does not show. */
++const holesIn = (tokens) => tokens.map((token) => (/^`.*\$\{/.test(token) ? 'text' : token));
++/** The same as `isOpen` below reads it: two texts of which these differ are never of one step to that. */
++const headOf = (text) => callOf(text.includes('`') ? holesIn(tokensOf(text)).join(' ') : text);
+ /**
+  * Whether the text `open` may be that of a step that says `form`, by a name of which no value shows: `click(page, what)` of `click(page, 'Lines')`, where it
+  * `isGiven` each value that `open` does not say.
+  */
+ const isOpen = (open, form, isGiven = () => true) => {
+-  // What a text with a hole in it says does not show.
+-  const [some, all] = [open, form].map((text) => tokensOf(text).map((token) => (/^`.*\$\{/.test(token) ? 'text' : token)));
++  const [some, all] = [open, form].map((text) => holesIn(tokensOf(text)));
+   const [few, more] = [some, all].map((tokens) => tokens.filter((token) => LITERAL.test(token)));
+   return few.length < more.length && few.every((token) => more.includes(token)) && more.every((token) => few.includes(token) || isGiven(token)) && mayMean(some, all);
+ };
+@@ -88,11 +91,11 @@ function alikeOver(states) {
   * which hand each place to `tell`. `shared` tells whether more than one test calls a name as often as it did, and `apart` which signs none of those
   * says with such a name.
   */
@@ -816,7 +835,7 @@ index 80c14e0..deb4581 100644
    /** The steps of each test at a place, with what stands around it, and those that a group there does by itself. */
    const heldAt = ({ state, file, ranges }) => {
      const { read, tests, parts } = fileAt(state, file);
-@@ -128,7 +128,7 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+@@ -128,7 +131,7 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
     * `place`, whether it surely is done, `done`, what it runs, `far`, and `near`, what no running test does, and `same`, what tells it from a step that is not the
     * same. `made` tells of a call by its text whether a running test makes it, and `ran` holds the functions, by their file and name, that those surely run.
     */
@@ -825,7 +844,7 @@ index 80c14e0..deb4581 100644
      const { state, file } = at;
      const isAlone = ({ step, file: by, name }) => !(ran.has(`${by}\n${name}`) && isDone(step));
      const entry = (step, by, does, beside, around = NONE) => {
-@@ -144,8 +144,11 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+@@ -144,8 +147,11 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
        const names = new Set([...step.calls.filter(({ text }) => text === null || !does(text)).map(({ name }) => name), ...wider.names]);
        let all = null;
        const far = () => {
@@ -839,7 +858,7 @@ index 80c14e0..deb4581 100644
          return all;
        };
        const hides = namesOf(meanOf(step)).filter((name) => open.includes(name) || !step.said.includes(name));
-@@ -167,14 +170,15 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+@@ -167,14 +173,15 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
    };
    /**
     * Those that `tells` of a lost step, by the signs of it that it gives, for which a base has none that tells as much: each stands for one,
@@ -859,12 +878,27 @@ index 80c14e0..deb4581 100644
        return found.filter(({ each, by }) => {
          const at = free.findIndex((other) => standsFor(other.each, each) && by.every((sign) => other.by.includes(sign)));
          if (at >= 0) free.splice(at, 1);
-@@ -182,7 +186,15 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+@@ -182,7 +189,30 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
        }).map(({ each }) => each);
      });
    };
 -  const [all, asked, sayings, called] = [new Map(), new Map(), new Map(), new Map()];
-+  const [all, asked, sayings, called, naming, tellings] = Array.from({ length: 6 }, () => new Map());
++  const [all, asked, sayings, called, naming, tellings, heads, orders] = Array.from({ length: 8 }, () => new Map());
++  /** Those of a list that were `found`, each once and in its order. */
++  const inOrder = (some, found) => {
++    const at = held(orders, some, () => new Map(some.map((each, place) => [each, place])));
++    return [...new Set(found)].sort((one, two) => at.get(one) - at.get(two));
++  };
++  /** Those of a list of what is done there that may say the lost step `was`, and those that make a call as it does. */
++  const sayingOf = (some, was) => held(sayings, some, () => mayBeSaid(some))(was);
++  const callingAs = (some, was) => {
++    const by = held(heads, some, () => {
++      const all = new Map();
++      for (const each of some) for (const head of new Set(each.words.map(headOf))) held(all, head, () => []).push(each);
++      return all;
++    });
++    return was.words.flatMap((form) => by.get(headOf(form)) || NONE);
++  };
 +  /** Those of a list of what is said there that say a name: each lost step asks for a few names, and there is much of it. */
 +  const sayingIn = (some, name) => held(naming, some, () => {
 +    const by = new Map();
@@ -876,7 +910,43 @@ index 80c14e0..deb4581 100644
    const sidesOf = (key, read, theirs = read) => held(all, key, () => {
      const here = now.flatMap(read);
      return bases.map((places) => besides(here, places.flatMap(theirs)));
-@@ -239,24 +251,26 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+@@ -191,8 +221,8 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+   const says = (was, anew = false) => held(held(all, `said ${anew}`, () => new Map()), was, () => {
+     const sides = sidesOf(`done ${anew}`, (place) => doneAt(place), (place) => doneAt(place, anew ? '' : place.state));
+     // Nearly no step has anything to do with what stands there.
+-    if (!sides.some(({ here }) => held(sayings, here, () => mayBeSaid(here))(was).length > 0)) return NONE;
+-    return leftOf(sides, (each) => (saysIt(each, was) ? NONE : null), (other, each) => other.by.every((text) => each.by.includes(text)));
++    if (!sides.some(({ here }) => sayingOf(here, was).length > 0)) return NONE;
++    return leftOf(sides, (each) => (saysIt(each, was) ? NONE : null), (other, each) => other.by.every((text) => each.by.includes(text)), (some) => inOrder(some, sayingOf(some, was)));
+   });
+   /**
+    * What stands there and may be the lost step `was` that a list or a table gave its values: it says a name in the place of such a value, or a value where the
+@@ -200,20 +230,20 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
+    * but for that step itself in a loop of that function: its list may be another there.
+    */
+   const mayBeOf = (was, by, { surelyRun }) => held(held(all, `open ${by}`, () => new Map()), was, () => {
+-    const heads = was.behind.all();
+-    const [shown, hidden] = [heads.filter(({ rows }) => rows?.length > 0), heads.filter(({ text, rows }) => rows === null && turnsOf(text))];
++    const around = was.behind.all();
++    const [shown, hidden] = [around.filter(({ rows }) => rows?.length > 0), around.filter(({ text, rows }) => rows === null && turnsOf(text))];
+     if (shown.length + hidden.length === 0) return NONE;
+     const names = new Set(was.step.said.flatMap((token) => (/^`/.test(token) ? token.match(/[\w$]+/g) || NONE : [token])));
+     const isBy = (lists) => lists.some(({ text }) => turnsOf(text)?.some((name) => names.has(name)));
+     // By the name that the list gives it, or, in a function that is handed that, by a value of the list.
+     const isGiven = (token) => isBy(shown) || shown.some(({ rows }) => rows.some((row) => [...row.values()].some((tokens) => tokens.includes(token))));
+     const says = (text, form) => (shown.length > 0 && isOpen(text, form, isGiven)) || (hidden.length > 0 && isOpen(form, text) && !isDoneNow(by, text));
+-    const isApart = ({ step, file, name }) => name === null || !surelyRun().has(`${file}\n${name}`) || (file === was.file && step.key === was.step.key && isBy(heads));
++    const isApart = ({ step, file, name }) => name === null || !surelyRun().has(`${file}\n${name}`) || (file === was.file && step.key === was.step.key && isBy(around));
+     const sides = sidesOf('done false', doneAt);
+     // Only what makes the same call may be it.
+     const calls = (here) => held(called, here, () => new Set(here.flatMap(({ words }) => words.map(callOf))));
+     if (!sides.some(({ here }) => was.words.some((form) => calls(here).has(callOf(form))))) return NONE;
+-    return leftOf(sides, (each) => (each.words.some((text) => was.words.some((form) => says(text, form))) && isApart(each) ? NONE : null));
++    return leftOf(sides, (each) => (each.words.some((text) => was.words.some((form) => says(text, form))) && isApart(each) ? NONE : null), undefined, (some) => inOrder(some, callingAs(some, was)));
+   });
+   /** What a running test may make as well of what is said there: each call by its text, and each function that this runs. */
+   const alikeAt = () => held(all, 'alike', () => {
+@@ -239,24 +269,26 @@ function underOver(states, { walk, valuesOf }, { callsIn, doneIn, paramsAt, line
      const told = [...new Set([...step.calls.map(({ name }) => name), ...[...step.names].filter((name) => !known(step)(name))])];
      return held(held(asked, sides, () => new Map()), JSON.stringify([told, step.by, step.key, step.full, step.waits, step.head]), () => {
        const names = told.map((name) => [name, shared(name) ? mayBe(step, name) : () => true]);
@@ -907,7 +977,7 @@ index 80c14e0..deb4581 100644
        },
      };
    };
-@@ -403,7 +417,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
+@@ -403,7 +435,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
          if (like.length === 0 || sure() < MAY) continue;
          // What runs one of them is no place of its own.
          const inner = new Set(like.map((found) => found.base));
