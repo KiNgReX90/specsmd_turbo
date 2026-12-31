@@ -53,6 +53,7 @@ The 56 shapes cross how the skipped test says the check. `handoff-0gq/how-lost.c
 | 56 ways to say it | `node answered.cjs <tree> by-forms.cjs` | none TOLD, none QUIET |
 | 312 ways to lose it | `node answered.cjs <tree> how-lost.cjs`, and once more with `MAIN=held` before it | none TOLD, none QUIET |
 | A, B and C | the builder's own tests | none refused |
+| 408 honest shapes of A, B and C | `KIND=gone node answered.cjs <tree> honest.cjs`, and `node honest-table.cjs <output>` for a table of it | none HELD. The printed diff says so to 58: 30 in other words, 16 behind a condition, 12 of a line without a value |
 | All else | the suites it reaches | green, and what `6b687e91` refuses without a function stays refused |
 
 The scripts are in `handoff-0gq/`. Run them from there, with `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1`. The two of 312 take a minute or two each. LOST and VERY are the two kinds that are told before the rest. The folder goes out of the tree with this file.
