@@ -25,10 +25,23 @@ const MOST = 25;
  */
 const ANSWERED = 40;
 
-/** How large one of the three parts is that node keeps of its limit for what is new, in MB: what stays has the rest, and node ends where that has no room for one such part. */
-const PART = 16;
-/** The same as the flags of this process set it. */
-const part = Number(/.*--max[-_]semi[-_]space[-_]size[= ](\d+)/s.exec([process.env.NODE_OPTIONS, ...process.execArgv].join(' '))?.[1]) || PART;
+/**
+ * How large one of the three parts is that node keeps of its limit for what is new, in MB: what stays has the rest. It is 16 in node 20 and 64 in node 24,
+ * which fills no more than 16 of it by itself.
+ */
+const [PART, LARGE] = [16, 64];
+const flags = [process.env.NODE_OPTIONS, ...process.execArgv].join(' ');
+/** What the flags of this process set for one of the parts of the heap, or NaN. */
+const setBy = (name) => Number(new RegExp(`.*--max[-_]${name}[-_]space[-_]size[= ](\\d+)`, 's').exec(flags)?.[1]);
+/** The parts of this process, and whether a share of the memory of the machine is set for what stays. */
+const [old, semi, isShare] = [setBy('old'), setBy('semi'), /--max[-_]old[-_]space[-_]size[-_]percentage/.test(flags)];
+/**
+ * What its `limit` in MB has for what stays: what the flags set, or what is left beside the largest parts that a node takes by itself. Those are smaller in
+ * a small heap that it takes by itself, on a machine with little memory, and not in one that the flags set.
+ */
+const roomOf = (limit) => (old > 0 ? old : limit - 3 * (semi || (isShare ? LARGE : Math.min(LARGE, limit / 32))));
+/** What has to stay free of that where the flags make the parts larger: node ends where there is no room for one. */
+const FREE = Math.max(0, (semi || PART) - PART);
 /** How much is weighed between two looks at the heap: a look takes a microsecond, and so much some hundred kB of the heap. */
 const EACH = 4096;
 /** What was weighed since the last look, whether half of the heap was in use then, and how much may be before what nobody holds is taken out again. */
@@ -45,12 +58,12 @@ const heapLimit = () => Math.round(v8.getHeapStatistics().heap_size_limit / MB);
 /** Whether what stays in the heap comes within a tenth of what may. */
 function isFull() {
   const used = () => v8.getHeapStatistics().used_heap_size;
-  const room = v8.getHeapStatistics().heap_size_limit - 3 * part * MB;
+  const room = roomOf(v8.getHeapStatistics().heap_size_limit / MB) * MB;
   if (!seen.half && used() > room / 2) {
     seen.half = true;
     v8.setFlagsFromString('--no-detect-ineffective-gcs-near-heap-limit');
   }
-  const end = Math.min(room * 0.9, room - (part - PART) * MB);
+  const end = Math.min(room * 0.9, room - FREE * MB);
   if (used() < Math.max(end, seen.next)) return false;
   sweep();
   const stays = used();

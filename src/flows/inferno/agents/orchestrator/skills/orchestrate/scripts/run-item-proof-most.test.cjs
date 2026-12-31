@@ -4,6 +4,7 @@
 // (run-answer-most.cjs) is pasted into a shell as it stands.
 
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const test = require('node:test');
 
@@ -101,10 +102,12 @@ test('a limit that is no whole number of 40 or more, or that is for no answer, i
 test('a read that comes near the end of the heap says so, and the way on is more of that', (t) => {
   const w = atLarge(t);
   const call = (...args) => { const [was, small] = [process.env.NODE_OPTIONS, '--max-old-space-size=90']; process.env.NODE_OPTIONS = small; try { return w.verify(...args); } finally { if (was === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = was; } };
-  const HEAP = "its files are too large to judge in node's heap of 138 MB, which NODE_OPTIONS=--max-old-space-size=<MB> raises";
+  // Each node keeps another part beside what the flag sets.
+  const heap = Number(execFileSync(process.execPath, ['--max-old-space-size=90', '-p', "Math.round(require('node:v8').getHeapStatistics().heap_size_limit / 2 ** 20)"], { encoding: 'utf8' }));
+  const HEAP = `its files are too large to judge in node's heap of ${heap} MB, which NODE_OPTIONS=--max-old-space-size=<MB> raises`;
   const { out } = exits(call(...answering(), '--read-most', '400'), 2, `not answered: ${HEAP}`);
   assert.match(out, new RegExp(`^an answer is not weighed below: ${HEAP}; to let one call read on: NODE_OPTIONS="\\$NODE_OPTIONS --max-old-space-size=<MB>" run\\.cjs verify-item a --put-back .* --read-most 400 --detach`, 'm'));
-  assert.equal(w.proof().tests_changed.switched_off[0].gone[0].heap, 138);
+  assert.equal(w.proof().tests_changed.switched_off[0].gone[0].heap, heap);
   exits(call(), 2, `"sells": ${HEAP}`);
 });
 

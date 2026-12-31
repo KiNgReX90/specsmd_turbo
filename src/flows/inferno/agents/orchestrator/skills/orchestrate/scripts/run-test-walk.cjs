@@ -9,14 +9,18 @@
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
+const path = require('node:path');
+
+const { readTests } = require('./run-test-calls.cjs');
+const { isTestFile } = require('./run-test-files.cjs');
 const { recalls } = require('./run-test-limit.cjs');
 const { held, heldIn } = require('./run-test-states.cjs');
 
 const NONE = [];
 
 /** Walks over the `states` of the files of an item, by what a name gives and leads to there, as `followedOver` reads it. */
-function walkOver({ load, ownAt, wholesAt }, { defaultOf, insideOf, leadsOf, leadsTo, madeIn, mayLeadTo, namesOn, runnersOf, runsAt, sourcesOf, stepsAt, takenOf }) {
-  const [numbers, marks, order, spots, wholes, runners, alone, steps, turns] = [new Map(), [], [], ...Array.from({ length: 5 }, () => new Map()), new WeakMap()];
+function walkOver({ load, filesBy, textAt, ownAt, takesAt, wholesAt }, { defaultOf, insideOf, isStarted, leadsOf, leadsTo, madeIn, mayLeadTo, namesOn, runnersOf, runsAt, sourcesOf, stepsAt, takenOf }) {
+  const [numbers, marks, order, spots, wholes, runners, alone, steps, begun, tested, turns] = [new Map(), [], [], ...Array.from({ length: 7 }, () => new Map()), new WeakMap()];
   let turn = 0;
   const numberOf = (name) => held(numbers, name, () => marks.push(0) - 1);
   /** A name of a file, with what stands there once it is asked for. */
@@ -24,16 +28,32 @@ function walkOver({ load, ownAt, wholesAt }, { defaultOf, insideOf, leadsOf, lea
   const spotsOf = (state, targets) => [...new Set(targets.map(([file, name]) => spotOf(state, file, name)))];
   /**
    * What a walk asks of a step of `file`: the names it says, `says`, where those lead, `leads`, and where they may, `may`. Files with one text have the same
-   * steps, which lead elsewhere from each, and of which a walk does one: `last` holds the walk that met it.
+   * steps, which lead elsewhere from each, and of which a walk does one: `last` holds the walk that met it. `starts` tells whether it stands in
+   * what is done only where its file is started by itself. A line before it that ends there, `if (require.main === module) return;`, holds it on an import.
    */
   const partOf = (state, file, step) => held(heldIn(steps, state, file, () => new WeakMap()), step, () => {
-    let [says, leads, may] = [null, null, null];
+    let [says, leads, may, starts] = [null, null, null, null];
     return {
       step, file, last: held(turns, step, () => ({ met: 0 })),
       says: () => (says ??= (({ names, fields }, made) => [...new Set([...names.keys(), ...fields])].filter((name) => !made.has(name)).map(numberOf))(leadsOf(step), new Set(madeIn(step)))),
       leads: (beside) => (leads ??= spotsOf(state, leadsTo(state, file, step, beside))),
       may: () => (may ??= spotsOf(state, mayLeadTo(state, file, step))),
+      starts: () => (starts ??= [...step.waits.filter((text) => text.endsWith('{')), step.said.join(' ')].some(isStarted) && !isBegun(state, file)),
     };
+  });
+  /**
+   * Whether a file holds tests: any in a file that is called a test, or one by a name of a runner with a title that shows, `test('sells', () => {`. A helper says
+   * `t.wait('list', { element: true })` too, one that makes tests `test(name, run)`, and a script `yargs().describe('file', 'Loads it')`.
+   */
+  const hasTests = (state, file) => heldIn(tested, state, file, () => {
+    const { text, calls, tests } = readTests(textAt(state, file));
+    const isOwn = ({ start, parts: [title, ...more] }) => text[start - 1] !== '.' && /^\s*['"`]/.test(text.slice(...title)) && more.some((part) => !/^\s*['"`]/.test(text.slice(...part)));
+    return [...tests].some(([open, { own }]) => isTestFile(path.posix.basename(file)) || (own && isOwn(calls.get(open))));
+  });
+  /** Whether a file may be what a run of the tests is started with: it holds tests, or takes a file that does, `require('./sells.test.js')` in a function as well. */
+  const isBegun = (state, file) => heldIn(begun, state, file, () => {
+    const said = [...ownAt(state, file).values()].flat().flatMap((step) => [...step.said.join(' ').matchAll(/\b(?:import|(?:import|require) \() '([^']+)'/g)]);
+    return [file, ...[...[...takesAt(state, file).values()].flat().map(({ spec }) => spec), ...said.map(([, spec]) => spec)].flatMap((spec) => filesBy(spec, file))].some((each) => hasTests(state, each));
   });
   /** Steps that stand by a `name` of a file, each behind the functions it stands in, `inside`. */
   const placed = (state, file, name, some, beside) => some.map((step) => ({ part: partOf(state, file, step), name, beside, inside: insideOf(step, name).map(numberOf) }));
@@ -67,7 +87,7 @@ function walkOver({ load, ownAt, wholesAt }, { defaultOf, insideOf, leadsOf, lea
    * What the steps `some` of `file` run in a state, and what that does in turn: each step once, `step`, with its `file`, the `name` it is done by and those
    * `beside` it, and `far`, whether nothing shows that it is run. A call that `made` tells of by its text is not followed from those steps, which stand
    * `beside` others where they are not all that their test does: what those say of a name tells what an import in the test takes by it. What only may be run
-   * is left out where `sure` is set.
+   * is left out where `sure` is set, and what a file does only where it is started by itself, `if (require.main === module) {`.
    */
   return (state, file, some, made = null, beside = some, sure = false) => {
     turn += 1;
@@ -103,7 +123,7 @@ function walkOver({ load, ownAt, wholesAt }, { defaultOf, insideOf, leadsOf, lea
       return [...names.keys()].filter((number) => marks[number] === mark && order[number] > many).sort((one, two) => order[one] - order[two]);
     };
     const place = (one) => {
-      if (one.part.last.met === mark) return;
+      if (one.part.last.met === mark || (sure && one.part.starts())) return;
       one.part.last.met = mark;
       if (isSaid(one)) enter(one); else waiting.push(one);
     };

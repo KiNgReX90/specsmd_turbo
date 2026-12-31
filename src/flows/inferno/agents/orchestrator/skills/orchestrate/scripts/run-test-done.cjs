@@ -12,6 +12,7 @@
 
 const { aroundCall, bind, fieldIn, paramsOf, rowsOf } = require('./run-test-behind.cjs');
 const { LITERAL, insideOf, labels, leadsOf, madeIn, opensOf, tokensOf } = require('./run-test-followed.cjs');
+const { leadsOver } = require('./run-test-leads.cjs');
 const { partsIn } = require('./run-test-often.cjs');
 const { labelsIn } = require('./run-test-signs.cjs');
 const { groupBy, hands, held, heldIn, idles, opens } = require('./run-test-states.cjs');
@@ -120,7 +121,7 @@ function fieldOf(apart, name) {
 function doneOver(states, followed, wholeOf) {
   const { load, endsAt, sayingAt, fileAt, filesBy, ownAt, takesAt, wholesAt, asOne } = states;
   const { leadsTo, newsOver, runnersOf, runsAt, wholeTo, valuesOf } = followed;
-  const [tests, callers, shows, sharedBy, others, reads, alone, chainsBy, waitsBy, data, plains, tables, runs, owned, passed] = Array.from({ length: 15 }, () => new Map());
+  const [tests, callers, shows, sharedBy, others, reads, alone, chainsBy, waitsBy, data, plains, tables, runs, passed] = Array.from({ length: 14 }, () => new Map());
   /** The steps of what a file gives a name, which are read once for all that do them. */
   const stepsAt = (state, file, name) => held(heldIn(reads, state, file, () => new Map()), name, () => followed.stepsAt(state, file, name));
 
@@ -468,13 +469,8 @@ function doneOver(states, followed, wholeOf) {
   const runOf = ({ one, state }, cells) => doneIn(state, one.file, asOne(state, one.file, one.path, [...one.hooks, ...one.steps]), { gates: one.gates, params: paramsAt(state, one), cells });
   /** What the test `one` of a state does, as `doneIn` gives it, with the test that it was read of, `each`: many states have that one. */
   const doneBy = (each) => held(held(tests, each.one, () => new Map()), each.state, () => held(runs, wholeOf(each), () => Object.assign(runOf(each), { each })));
-  /** What a test says itself that leads to the entry `one` of all it does, `run`, by the `cells` of that. */
-  const callsIn = (run, cells, one) => {
-    const [found, seen] = [new Set(), new Set([cells.get(one.step)?.get(saidOf(one.given))])];
-    for (const cell of seen) if (cell?.isOwn) found.add(cell.step); else cell?.by.forEach((on) => seen.add(on?.cell));
-    const own = held(owned, run, () => groupBy(run.filter(({ name }) => name === null), ({ step }) => step));
-    return new Set([...found].flatMap((step) => own.get(step) || NONE).flatMap(({ full, words }) => [full, ...words]));
-  };
+  /** What a test says itself that leads to an entry of all it does, `run`, by the `cells` of that. */
+  const callsIn = leadsOver(saidOf);
   /** The same for the test `one` of a state: few are asked for it, so it is read again for those. */
   const callsOf = (each, was) => {
     const run = doneBy(each);

@@ -40,9 +40,12 @@ for (const [what, head, rows, more] of [
   assert.deepEqual([off, guarded.length], [[], 1]);
 });
 
-test('what the base has in the same words is the base\'s, and a lost step is told where the other one stands', () => {
+test('a lost step is told where another one of its kind stands, and at the row of the base\'s own test only where that shows no other value', () => {
   const { off, guarded: [line] } = answered({ main: [PLAIN, ...back('waits(till);', 'lists();')], start: START, now: [...NOW, ...back('waits(2);', 'waits(till);', 'lists();')] });
-  assert.deepEqual([off, line.answer.may], [[], [{ at: { file: JS, line: 7 }, step: 'waits ( 2 )', tests: [{ file: JS, title: 'sells' }] }]]);
+  const tests = [{ file: JS, title: 'sells' }];
+  assert.deepEqual([off, line.answer.may], [[], [{ at: { file: JS, line: 7 }, step: 'waits ( 2 )', tests }, { at: { file: JS, line: 8 }, step: 'waits ( till )', tests }]]);
+  const { guarded: [other] } = answered({ main: [PLAIN, ...back('waits(3);', 'lists();')], start: START, now: [...NOW, ...back('waits(2);', 'waits(3);', 'lists();')] });
+  assert.deepEqual(other.answer.may, [{ at: { file: JS, line: 7 }, step: 'waits ( 2 )', tests }]);
 });
 
 test('a test put back that ran in a commit of the item is asked for what it did there, and not for what it had under that skip', () => {

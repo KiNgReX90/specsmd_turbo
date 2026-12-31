@@ -65,7 +65,8 @@ for (const [what, one, expected = []] of [
   ['a list that began with nothing in it', { was: ['const rows = [];', ...OPEN], now: OPEN, rows: ['const seen = [];', ...OWN] }],
   ['an object that did', { was: ['const rows = {};', ...OPEN], now: OPEN, rows: ['const seen = {};', ...OWN] }],
   ['a count', { was: ['let count = 0;', ...OPEN], now: OPEN, rows: ['let at = 0;', ...OWN] }],
-  ['a list of names that is handed back', { was: ['const { page } = await opens(kind);'], now: ['const { page } = await lands(kind);'], rows: ["const { page } = await opens('buyer');"] }, []],
+  // Only by the name of its call, which the base's own test makes there as well: `kind` may be 'buyer'.
+  ['a list of names that is handed back', { was: ['const { page } = await opens(kind);'], now: ['const { page } = await lands(kind);'], rows: ["const { page } = await opens('buyer');"] }, ["const { page } = await opens('buyer');"]],
   ['that only sets a time', { was: ['test.setTimeout(60000);', ...OPEN], now: OPEN, rows: ['test.setTimeout(60000);', ...OWN] }],
   ['that waits for a time', { was: [...OPEN, 'await page.waitForTimeout(500);'], now: OPEN, rows: [...OWN, 'await page.waitForTimeout(500);'] }],
   ['that says how many checks there are', { was: ['expect.assertions(1);', ...OPEN], now: OPEN, rows: ['expect.assertions(1);', ...OWN] }, ['expect.assertions(1);']],

@@ -250,6 +250,8 @@ const kindOf = (said) => held(kinds, said, () => {
   const pairs = pairsOf(tokens);
   if (said.endsWith('{')) {
     if (loopOf(said)) return null;
+    // `if (true) {` asks nothing, and `while (true) {` is begun.
+    if (/^(?:if|while) \( true \) \{$/.test(bareOf(tokens).join(' '))) return NOT;
     const name = opensOf(said);
     if (name === null) return outerOf(tokens).some((token) => /^(?:if|else|while|switch|catch|case)$/.test(token)) ? SURE : Number(tokens[tokens.length - 2] === 'try');
     const open = name === '' ? lastOpen(tokens, pairs, tokens.length - 1) : -1;

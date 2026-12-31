@@ -1,18 +1,10 @@
 # INFERNO: what to build next
 
-One row is open, 0gp. The row before it, 0gn, is built, and `CHANGELOG.md` says what the change does. Its row and its handoff are in history: `git show 26bb1a23:inferno-build-next.md`. The rows before it, 0gi to 0gm, are at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Nothing is open here. The last row, 0gp, is built, and `CHANGELOG.md` says what the change does. Its row and its handoff are in history: `git show b51c0e11:inferno-build-next.md`. The rows before it: 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
 A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gq.
-
-## BUILD NOW: row 0gp
-
-Read and measured at this branch's `650543ec`. **It holds the merge and the install of this whole branch.**
-
-| Row | What | Handoff | Hours on the first host | Counted by |
-| --- | --- | --- | --- | --- |
-| 0gp | An answer for a test put back is no longer held by what a script does only where it is started by itself, `if (require.main === module) {`, where a test only takes something of that script. And who calls a step is read once for a test, and what an entry under the skip says once for all tests, where each place asked it anew. Now every line that starts the app reads as the end of the test. And a step that still stands in its running test, behind something new that switches it off, is refused, whoever else does it: with an answer it is let by today, and in one case without a word. And a long answer reaches the readers of the review by a file, where one dispatch held 734,000 signs | `inferno-an-answer-is-held-by-a-script-that-ends-its-own-process-handoff.md` | Not counted. The same finished item that waited for 0gn is held by it, and a whole ship waits for that. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, on its commits, 2026-12-31 |
 
 ## Seen while judging the tip, not built
 
@@ -48,6 +40,9 @@ They have no handoff, so they are not to be built until a host meets one.
 - An answer is refused though the step is done where `list.map((what) => { clicks(page, what); })` was rewritten as a `for` loop and the old line stands under the skip, and where a helper's steps are written out in the test while the call of the helper stands there. Seen while row 0gi was built.
 - A step in a function that a test hands to a helper in a file of its own is refused, though it is done, where the type of that helper gives an object or a function back, `): Promise<{ rows: number }> {`: its name is not read then. In the test file itself it is told. Seen while row 0gi was built, `06d960a5` does the same.
 - An answer does not tell that a test no longer takes something of a package that it did nothing with, `const { checks } = await import('checks-kit/register')`, where that package does something by being taken. A bare `import('checks-kit/register')` is held. `06d960a5` refuses both. Seen while row 0gi was built.
+- An answer lets a `process.exit` by, and tells the step behind it only where something else before that changed, in a driver that takes the tests by a list, `if (require.main === module) { for (const file of FILES) require(file); process.exit(0); }`, and from which a test takes something too. The same goes for one that takes them through another file. One that names a file with tests itself is held, and so is a file with tests of its own, unless those go by a name of the host's own, `check('sells', ...)`, in a file whose name says nothing of a test. Seen while row 0gp was built.
+- An answer tells nothing of a step that a test did twice and does once now with the other one behind a new condition, `await lands(5); if (wide) await lands(5);`. That a test does a step less often is told of no step. Seen while row 0gp was built.
+- An answer tells nothing of a step that stood right behind the label of a `case`, `case 'desk': await lands(5);`, and is gone or stands behind a new condition: the label is read as a part of what it says. Seen while row 0gp was built.
 - Of two steps under a skip that run each other, the filter over `like` (`S/run-test-under.cjs:406`) leaves both out as places that only may hold a lost step. In each such circle that was made on the first host another step of it was told, so nothing was silent. Read on 2026-12-30 beside row 0gn.
 - The first statement of a component's script is read as one with its tag, `<script lang="ts"> import { land } from './hall'`. So the first import there names nothing that it takes, and that file is followed as a whole: a step of a function in it that nobody calls counts as one that runs. Seen while row 0gn was built, and older than it.
 - In a file that does not read as code to its end, a `.jsx` test with `Don't` in its markup, a line of a template or of markup that begins with `//` is a comment, also where it holds a call, `// ${land(1)}`. That call is not read then. Seen while row 0gn was built, and since that row.

@@ -56,6 +56,44 @@ const apartIn = (tokens) => {
   return tokens.filter((token, at) => NAME.test(token) && !WORD.test(token) && /^[{,]$/.test(tokens[at - 1] || '') && isApart(holders[at]));
 };
 
+const starts = new Map();
+/** The path of a file itself, and that of what its process was started with, each as it is written. */
+const [OWN, FIRST] = [/^(?:import \. meta \. (?:url|filename)|__filename|module)$/, /^(?:require \. main(?: \??\. filename)?|process \. argv \[ 1 \])$/];
+/** A side of a comparison without what only writes a path another way, `pathToFileURL(resolve(process.argv[1] || '')).href`. What gives a part of it, `dirname`, or tells of it stays. */
+const pathIn = (side) => side.replace(/^`file:\/\/\$\{process\.argv\[1\]\}`$/, 'process . argv [ 1 ]').replace(/ (?:\|\||\?\?) '[^']*'|(?<=\]) !(?= |$)/g, '')
+  .replace(/(?:new )?(?:[\w$]+ \. )*(?:resolve|normalize|realpathSync|fileURLToPath|pathToFileURL|URL) \( /g, '').replace(/ \)(?: \. (?:href|pathname))?/g, '');
+/** The words by which a call asks it, those that say what it asks, and what may stand beside them. */
+const [ASKS, TELLS, BESIDE] = [/^(?:is|was|es|ran|runs?|started|invoked|executed|called)$/, /^(?:main|cli|direct(?:ly)?|entry(?:point)?|started|invoked|executed)$/,
+  /^(?:running|launched|being|as|the|a|this|self|itself|point|module|script|file|program|command|line)$/];
+/** Whether a call that is given the path of its file asks it, by each word of its name: `startedAsCli(import.meta.url)` and `isMain(import.meta)` do, `mainOf`, `isDirectory` and `isImportedByMain` do not. */
+const asksBy = (text) => {
+  const words = (/^(?:[\w$]+ \. )*([\w$]+) \( import \. meta(?: \. (?:url|filename))?(?: , process \. argv(?: \[ 1 \])?)? \)$/.exec(text)?.[1].match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) || NONE).map((word) => word.toLowerCase());
+  return ASKS.test(words[0]) && words.some((word) => TELLS.test(word)) && words.every((word) => [ASKS, TELLS, BESIDE].some((some) => some.test(word)));
+};
+/** Whether a condition `text` holds only where its file is started by itself: it asks that by its name, or holds the path of the file beside that of what was started. */
+const asksStart = (text) => {
+  const [one, two, ...more] = text.split(/ ={2,3} /).map(pathIn);
+  return text === 'import . meta . main' || asksBy(text) || (more.length === 0 && two !== undefined && ((OWN.test(one) && FIRST.test(two)) || (FIRST.test(one) && OWN.test(two))));
+};
+/** Whether `text` is an `if` that holds only where its file is started by itself, `if (require.main === module) {`: what takes the file does nothing of what stands in it. */
+const isStarted = (text) => held(starts, text, () => {
+  const tokens = tokensOf(text);
+  if (tokens[0] !== 'if' || tokens[1] !== '(' || tokens.includes('else')) return false;
+  const [pairs, parts] = [pairsOf(tokens), [[]]];
+  for (let at = 2; at < (pairs.get(1) ?? tokens.length); at += 1) {
+    if (/^(?:\|\||\?\??|=>|,)$/.test(tokens[at])) return false;
+    const to = Math.max(at, pairs.get(at) ?? at);
+    if (tokens[at] === '&&') parts.push([]); else parts[parts.length - 1].push(...tokens.slice(at, to + 1));
+    at = to;
+  }
+  // A line that begins with a bracket or a loop is read as one with the block before it, `if (require.main === module) { }` and then `(async () => {`: it stands in none of that.
+  const first = (pairs.get(1) ?? tokens.length) + 1;
+  for (let at = first; at < tokens.length && !(/^[([{]$/.test(tokens[at]) && !pairs.has(at)); at = Math.max(at, pairs.get(at) ?? at) + 1) {
+    if ((tokens[at] === '{' && !/^(?:catch|finally)$/.test(tokens[pairs.get(at) + 1] ?? 'finally')) || (tokens[at] === 'while' && at > first)) return false;
+  }
+  return parts.some((part) => asksStart(part.join(' ')));
+});
+
 /** What a step gives the names of its file or test, `names`, by a statement or by itself, and the `tokens` that say what. */
 const givenBy = ({ said, gives }) => {
   const tokens = gives.length > 0 ? [...gives, '=', ...said] : said;
@@ -367,7 +405,7 @@ function followedOver(states, near) {
     const away = takenOf(state, file, name);
     return away.length === 1 && ownAt(state, away[0].other).has(away[0].own) ? valueAt(state, away[0].other, away[0].own) : null;
   };
-  const walk = walkOver(states, { defaultOf, insideOf, leadsOf, leadsTo, madeIn, mayLeadTo, namesOn, runnersOf, runsAt, sourcesOf, stepsAt, takenOf });
+  const walk = walkOver(states, { defaultOf, insideOf, isStarted, leadsOf, leadsTo, madeIn, mayLeadTo, namesOn, runnersOf, runsAt, sourcesOf, stepsAt, takenOf });
   return { leadsTo, newsOver, runnersOf, runsAt, stepsAt, walk, wholeTo, valueAt, valuesOf };
 }
 

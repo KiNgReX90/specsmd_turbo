@@ -50,6 +50,32 @@ const givenIn = (text) => {
   const end = tokens.includes('from') ? tokens.indexOf('from') : tokens.lastIndexOf('=');
   return end < 0 ? null : tokens.slice(0, end).filter((token) => NAME.test(token) && !WORD.test(token));
 };
+/** Each part of `tokens` between `by`, `&&` or `||`, by itself: `( wide && open )` asks two things, and `wide || open` one. */
+const partsBy = (tokens, by) => {
+  const [pairs, parts] = [pairsOf(tokens), [[]]];
+  if (tokens[0] === '(' && pairs.get(0) === tokens.length - 1) return partsBy(tokens.slice(1, -1), by);
+  for (let at = 0; at < tokens.length; at += 1) {
+    if (/^(?:\?\??|=>|,)$/.test(tokens[at]) || (by === '&&' && tokens[at] === '||')) return [tokens];
+    const to = Math.max(at, pairs.get(at) ?? at);
+    if (tokens[at] === by) parts.push([]); else parts[parts.length - 1].push(...tokens.slice(at, to + 1));
+    at = to;
+  }
+  return parts.length === 1 ? parts : parts.filter((part) => part.length > 0).flatMap((part) => partsBy(part, by));
+};
+/**
+ * The text of a head as one for each thing it asks, also behind an `else`: one more of those is new, and the same in another order are not. What
+ * leaves, `if (!wide || !open) return`, asks as many as `if (wide && open) {`.
+ */
+const headsOf = (text) => {
+  const tokens = tokensOf(text);
+  const pairs = pairsOf(tokens);
+  const [to, leaves] = [tokens.length - 2, tokens[0] === 'if' && /^(?:return|break|continue)$/.test(tokens[pairs.get(1) + (tokens[pairs.get(1) + 1] === '{' ? 2 : 1)])];
+  const [open, end] = leaves ? [1, pairs.get(1)] : [pairs.get(to), to];
+  if (!(leaves || (tokens[to + 1] === '{' && tokens[to] === ')')) || !/^(?:if|while)$/.test(tokens[open - 1] ?? '')) return [text];
+  return partsBy(tokens.slice(open + 1, end), leaves ? '||' : '&&').map((part) => [...tokens.slice(0, open + 1), ...part, ...tokens.slice(end)].join(' '));
+};
+/** What never lets a step behind it be done. */
+const NEVER = /(?:^|else )(?:if|while) \( (?:false|0|null|undefined|! true) \) \{$|^return(?: |$)|^(?:throw|process \. (?:exit|abort)) |^for \( .* of \[ \] \) \{$/;
 /** A step that only sets a time or waits for one, `test . setTimeout ( 60000 )`. */
 const TIMES = /^(?:[\w$]+ \??\. )+(?:setTimeout|setDefaultTimeout|slow|waitForTimeout) \( [^()]*\)$/;
 /** A step that takes something of a file, `const { checks } = await import('./checks')`: what is done with it are other steps, and what that file does by itself. */
@@ -366,10 +392,31 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
   /** Whether `was` of a test is done where nothing shows that it stands for that: in a new test of another file, or in such a hook. */
   const isElsewhere = (was, each) => newBeside(each).some((now) => now.file !== each.one.file && isSaid(now, was) && !stoodAway(each, now) && goneFrom(now, was, each.state) !== SURE) || hooked().some((now) => lacks(now, was, each.state) !== null);
 
+  /** What surely keeps the entry `now` from being done, each thing by its text: what it stands behind, and what stands around `was` in its own words. */
+  const shutsIn = (now, was) => {
+    // What a name in it means says the same once more, by other words.
+    const [text, form] = [...now.words.flatMap((one) => was.words.map((other) => [one, other])), [now.full, was.full]].find(([one, other]) => placeIn(one, other) >= 0) ?? [now.full, now.full];
+    const around = (text === form ? NONE : aroundIn(now, text, placeIn(text, form), form)).map((head) => ({ text: head, file: now.file, rows: null }));
+    return new Set([...standsIn(now.behind).values(), ...around].filter((each) => hinders(each) === SURE).flatMap((each) => headsOf(bare(each.text))));
+  };
+  /**
+   * Whether the test `one` of now still says `was` of a state where that stood, behind something new that surely keeps it from being done, wherever it says
+   * it: `if (wide) land(); else land();` has nothing that both stand behind. One condition in the place of another is another way to say it, unless it never holds.
+   */
+  const isShutIn = (one, was, state) => {
+    const { by, own } = ownOf(one);
+    const nows = [...new Set([...(by.get(was.key) || NONE), ...mayIn(one.file, was).filter((now) => own.has(now))])].filter((now) => now.file === was.file && now.name === was.name && lacks(now, was, state) === SURE);
+    if (nows.length === 0 || isOver(state, was.file, was.name)) return nows.length > 0;
+    const [had, shuts] = [shutsIn(was, was), nows.map((now) => shutsIn(now, was))];
+    const more = [...shuts[0]].filter((text) => !had.has(text) && shuts.every((some) => some.has(text)));
+    return more.some((text) => NEVER.test(text)) || more.length > [...had].filter((text) => !shuts.some((some) => some.has(text))).length;
+  };
+
   /**
    * What the test `one` of a state may have lost: each entry of what it did, `was`, with what tells more of it where that is asked: `stays`, whether it is
    * done there as it was, `isLost`, `gone`, how surely what stands in its place says it no more, and `sure`, the same with what the other tests of its
-   * file do. `isKept` tells that enough of those do it still. A condition of a helper that asks it of another value is what the call of that says, which
+   * file do. `isKept` tells that enough of those do it still, and `isShut` that it stands in its place in the same words, behind something new that keeps it
+   * from being done: that is no other way to say it. `isOther` tells a step that a helper does with another value now, which is no loss by itself. A condition of a helper that asks it of another value is what the call of that says, which
    * is lost itself.
    */
   const lostBy = (each) => doneBy(each).filter(tells).map((was) => {
@@ -380,17 +427,18 @@ function lostOver(states, { leadsTo, walk }, { doneBy, doneIn, standsAt }, { hei
     const goneNow = () => {
       const now = Math.min(SURE, ...some.map((one) => goneFrom(one, was, each.state)));
       const most = SLIGHT.test([...gives, ...(gives.length > 0 ? ['='] : NONE), ...said].join(' ')) ? MAY : SURE;
-      const found = Math.min(most, now === SURE ? Math.min(SURE, ...some.map((one) => mayDo(one, was, each))) : now);
-      return found !== OTHER ? found : isOwn ? MAY : NOT;
+      return Math.min(most, now === SURE ? Math.min(SURE, ...some.map((one) => mayDo(one, was, each))) : now);
     };
-    const gone = () => (least ??= goneNow());
+    const found = () => (least ??= goneNow());
+    const gone = () => (found() !== OTHER ? found() : isOwn ? MAY : NOT);
     return { was, gone, stays: () => !many && some.some((one) => doesStill(one, was, each.state)), isLost: () => gone() !== NOT || many, sure: () => {
       const { then, now: still } = timesOf(was, each);
       if (still === 0) return gone() === MAY || away() ? MAY : SURE;
       // Another test that says it as well by now does not stand in the place of this one.
       if (still >= then) return some.length > 0 && isOwn && gone() === SURE ? MAY : NOT;
       return some.length === 0 ? NOT : isOwn ? gone() || SURE : MAY;
-    }, fewer: () => { const { then, now: still } = timesOf(was, each); return some.length === 0 && isOwn && still < then && !away(); }, isKept: () => isKept(was, each) };
+    }, fewer: () => { const { then, now: still } = timesOf(was, each); return some.length === 0 && isOwn && still < then && !away(); }, isKept: () => isKept(was, each),
+    isOther: () => !isOwn && found() === OTHER, isShut: () => gone() === SURE && some.some((one) => isShutIn(one, was, each.state)) };
   });
   /**
    * Whether what stands at `found` under a skip tells nothing of the lost entry `was` of a helper: it is that same step of it, and the tests in the

@@ -42,7 +42,7 @@ const { bodiesIn, conditionsOf, count } = require('./run-test-bodies.cjs');
 const { OFF, bareAt, markedLines, readTests, view } = require('./run-test-calls.cjs');
 const { unquoted } = require('./run-test-code.cjs');
 const { bracket, guardsIn, holdsTests, isGuard, isScript, isSwitchOff, isTestFile, nextCall, parseAddedLines } = require('./run-test-files.cjs');
-const { readerLines } = require('./run-test-answer.cjs');
+const { handedLines } = require('./run-answer-list.cjs');
 const { blobAt, moveSources, movedSwitchOffs } = require('./run-test-moves.cjs');
 const { ranOver, standing } = require('./run-test-gone.cjs');
 const { onlyNewRows, rowsKept } = require('./run-test-new-rows.cjs');
@@ -449,7 +449,7 @@ function guardWords({ file, line, text, was }, mark = '') {
  */
 function guardLines(proof, answered = false) {
   if (proof.state !== 'current') return [];
-  return proof.guarded.filter(({ file, answer }) => proof.paths.includes(file) && (answer || !answered)).flatMap((entry) => [`  ${guardWords(entry)}`, ...readerLines(entry, proof.file)]);
+  return proof.guarded.filter(({ file, answer }) => proof.paths.includes(file) && (answer || !answered)).flatMap((entry) => [`  ${guardWords(entry)}`, ...handedLines(entry, proof.file)]);
 }
 
 module.exports = { guardLines, guardWords, testsChanged };

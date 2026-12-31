@@ -27,6 +27,9 @@ const UNSURE = new Set(['=>', 'function', 'if', 'for', 'while', '?', '?.', '??',
 const SKIPPED = /(?:(?<![\w$])skip|[a-z]Skip)\w*\s*(?:\?\.\s*)?\(|(?<![\w$])(?:pending|todo|fixme)\s*\(|(?<![\w$])(?:it|test)\s*\.\s*(?:info\s*\(\s*\)\s*\.\s*)?fail\s*\(/;
 const SKIPS = new RegExp(`(?<![\\w$.])throw(?![\\w$])|(?<![\\w$])(?:exit|abort|bail)\\s*\\(|${SKIPPED.source}`);
 const LEAVES = /(?<![\w$.])(?:return|break|continue)(?![\w$])/;
+/** Whether the statement at `at` begins with the label of a `case`. */
+const LABEL = /(?:case(?![\w$])|default\s*:)/y;
+const isLabel = (text, at) => { LABEL.lastIndex = at; return LABEL.test(text); };
 /** A name the runner gives. */
 const RUNNER = /^(?:[xf]?(?:it|test|describe|context|suite|specify)|(?:before|after)(?:Each|All)?)$/;
 /** What a name of the runner is followed by: how it runs a test. */
@@ -114,6 +117,8 @@ function stepsIn(read, from, to, waits = [], found = [], made = new Map()) {
   const given = givenIn(read, statements, made);
   let before = waits;
   for (const [start, end] of statements) {
+    // A `break` or a `return` before `case 'desk':` ends another case.
+    if (isLabel(text, start)) before = waits;
     const call = lastCall(read, start, end);
     if (call && tests.has(call.open) && tests.get(call.open).own) continue;
     let [said, at, own, last] = [[], start, '', start];

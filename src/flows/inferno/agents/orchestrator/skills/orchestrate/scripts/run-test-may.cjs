@@ -8,7 +8,7 @@
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
 
-const { labels, namesOf } = require('./run-test-followed.cjs');
+const { LITERAL, labels, namesOf } = require('./run-test-followed.cjs');
 const { meanOf } = require('./run-test-signs.cjs');
 const { held, wordsOf } = require('./run-test-states.cjs');
 const { NAME, WORD, looksIn, pairsOf } = require('./run-test-tokens.cjs');
@@ -100,4 +100,10 @@ function mayOver({ shared, apart, sayers }) {
   return { mayBe, hiddenBy };
 }
 
-module.exports = { handsIn, joined, mayOver, openIn };
+/** Whether two steps each show a value and none that is the same: `clicks('Ask')` was no `clicks('Send')`. A text with a hole in it shows none. */
+const isAnother = (step, other) => {
+  const [one, two] = [step, other].map((each) => (each ? meanOf(each) : NONE).filter((token) => LITERAL.test(token) && !token.includes('${')).map((token) => token.replace(/^["'`]|["'`]$/g, '')));
+  return one.length > 0 && two.length > 0 && !two.some((value) => one.includes(value));
+};
+
+module.exports = { handsIn, isAnother, joined, mayOver, openIn };

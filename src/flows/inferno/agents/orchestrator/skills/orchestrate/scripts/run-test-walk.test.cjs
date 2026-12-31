@@ -14,8 +14,9 @@ followed.followedOver = (states, near) => followedOver({ ...states, ownAt: (...o
 const signs = require('./run-test-signs.cjs');
 const { toldIn } = signs;
 let held = 0;
-// Whether what stands there tells of a lost step is asked of that.
-signs.toldIn = (...one) => { held += 1; return toldIn(...one); };
+const lefts = new Set();
+// Whether what stands there tells of a lost step is asked of that, and what no running test hands on of the step by the last it is given.
+signs.toldIn = (...one) => { held += 1; const left = one.pop(); return toldIn(...one, () => { const some = left(); lefts.add(some); return some; }); };
 // First, since it tells how much is read by what it puts in place of run-test-went.cjs.
 const { madeOf } = require('./run-test-made-fixture.cjs');
 const { JS, answeredOver } = require('./run-test-changes-fixture.cjs');
@@ -96,9 +97,11 @@ for (const [what, then, rows, may, more] of [
   ['says a value of it, where it calls nothing', "'All' + 'Till';", ['kind + kind;', "opens('All');", "'Till' + 1;"], ["opens ( 'All' )", "'Till' + 1"]],
 ]) test(`a lost step is held only against what can tell of it, and is told by the same in the same order: what ${what}`, () => {
   held = 0;
+  lefts.clear();
   const { may: told, gone } = toldBy({ then, left: ['checks(6);', 'checks(4);'], rows: amid(1000, ...rows), takes: [], files: {}, ...more });
   assert.deepEqual([told, gone.map(([title]) => title)], [may, ['counts', 'sells']]);
   assert.ok(held <= 10, `it is held against ${held} of what stands there`);
+  assert.ok(lefts.size <= 1, `what is left of it is worked out ${lefts.size} times`);
 });
 
 test('a call is told by what stands beside its own file, also where another file with the same text is run before it', () => {
