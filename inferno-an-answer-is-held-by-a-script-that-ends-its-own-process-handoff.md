@@ -13,7 +13,7 @@ Row 0gp, read at this branch's `650543ec`. `S/` is `src/flows/inferno/agents/orc
 5. **On node 24 a small heap still ends the process without a word.** `S/run-test-limit.cjs` takes 3 times 16 MB of `heap_size_limit` for what is new. Node 24.14.1 keeps 3 times 64: with `--max-old-space-size=90` its limit is 282 MB, where node 20 says 138. So the guard counts on 234 MB for what stays, and node ends at 90. That holds for each heap under some 1.3 GB.
 6. **With an answer, a step that is switched off in its own test is let by, and in one case nobody hears of it.** A running test keeps its title and gets `if (page.wide) await opensTheList(page);`, an early return before it, or a loop over nothing around it, and that step stands under the skip too.
    - Where three more running tests do the step, it is only told: `isKept` (`S/run-test-lost.cjs`) takes it for a step that is said another way.
-   - Where the base's own skipped test says it already, nothing is told at all: `besides` (`S/run-test-under.cjs`) takes out what that test has, also where a running test lost it in this very item. That holds for a step that is taken out as well.
+   - Where the base's own skipped test says it already, nothing is told at all: `besides` (`S/run-test-under.cjs`) takes out what that test has, also where a running test lost it in this very item. That holds for a step that is taken out as well, and for one that the running test says with another value now. Of 898 made shapes with those rows in the base's own test, `9a4f7c39` holds 408 and with an answer nothing is told of any.
    - `9a4f7c39`, which takes no answer, holds each of these. So with an answer the check proves less than it does today, and this has to be in before the merge.
 
 ## Evidence
@@ -30,7 +30,7 @@ Item `rtc-the-answering-cases-are-repaired` of the first host, on its real commi
 
 ## How to fix
 
-**The diff below.** With node 24.14.1 the 118 test files of this reading, its answers and `verify-item` were green on points 1 to 5. With point 6 the 25 files nearest to it are green, and all 121 run again since 05:30Z. On two made trees its answers are those of `650543ec` byte for byte. Its reach in the rest of the suite was not tried.
+**The diff below.** With node 24.14.1 the 118 test files of this reading, its answers and `verify-item` were green on points 1 to 5. With point 6 all 121 run again since 06:01Z on 2026-12-31, and what they say comes in the pull request. Its reach in the rest of the suite was not tried.
 
 - `isStarted` tells an `if` that holds only where its file is started by itself: `require.main === module`, `import.meta.main`, its own path beside another by `===`, or a call that is given `import.meta.url` alone, each also behind `&&`. A `||`, a `!` or an `else` there reads as before. The walk leaves such steps out only where `sure` is set, and only `hinders` asks that. A step behind such a line is told under `may` now, where something before it changed.
 - `leadsOver` (`S/run-test-leads.cjs`) reads once, down from what the test says itself, which of that leads to each step. Held against the climb at 1,816 steps of real tests of the first host, 616 of them led to by more than one: 0 differ. It is a file of its own since `S/run-test-done.cjs` stands at 499 lines.
@@ -38,7 +38,8 @@ Item `rtc-the-answering-cases-are-repaired` of the first host, on its real commi
 - `leftNow` keeps that for the one ask. `left` only reads, so no answer changes.
 - `isShut` tells a step that the test in its place still says, in the same function, behind something new that surely keeps it from being done. That is refused, whoever else does it, and also where the base's own test says it there: `"..." of "sells" stands in that test behind something new that keeps it from running, and under that very skip at <file>:<line>`. What `98dec91b` is for stays: a step that a test says no more, and others do still, is told.
 - A step that a running test surely lost and that the base's own test says under the skip is told by its place. Of the test put back itself that is no loss.
-- Such a place, and one that only the other tests keep, has `lost` in `may`. Those stand first, in the proof and in both prints, in words of their own, so that a reader finds them among hundreds. On six of the real test files of the first host nothing is refused by it, and 67 places are told where it were 64, three of them `lost`.
+- What a running test says itself and only may do no more, with another value now or in other words, is told at the rows that the base's own test says itself as well. The helpers of that test stay out of it: `isWhole` in `sidesOf` takes its own rows alone. Of those 898 shapes the 426 that are held without an answer are all told with one.
+- Such a place, and one that only the other tests keep, has `lost` in `may`. Those stand first, in the proof and in both prints, in words of their own, so that a reader finds them among hundreds. On six of the real test files of the first host nothing is refused by it, and 92 places are told where it were 64, three of them `lost`, in the same time.
 - `roomOf` takes what `--max-old-space-size` sets as it stands, on any node. With no such flag it takes three times 64 MB off the limit, which is 3% too careful on node 20. The largest heap that was filled with it had 2 GB: it ended with the word at 1,937 MB.
 
 Its comments and names are yours to word.
@@ -48,8 +49,8 @@ Its comments and names are yours to word.
 1. `S/run-test-started.test.cjs`: for each of the seven ways, a set-up with another value and one more set-up: free, and told under `may`. And eight that stay held: a condition of another kind, `!==`, `||`, `!`, the `else` of it, `import.meta.url.startsWith(...)`, `if (process.argv[1])`, and a function that ends the test by its own condition. The first two are red at `650543ec`, the others green.
 2. `S/run-test-leads.test.cjs`: each step of the test that leads to one of a helper, by whatever way, helpers that call each other in a circle, and 300 steps asked one by one: each caller is read once.
 3. The heap tests of `S/run-item-proof-most.test.cjs` and `S/run-test-limit.test.cjs` on node 20 and on node 24. They ask the node they run on for its limit now. Only node 24.14.1 was tried here.
-4. `S/run-test-mutes-shared.test.cjs`, 18 tests: the step behind a condition on one line, a condition around it, an early return and a loop over nothing, each with three running tests that do it, with the base's own test that says it, and with both: refused. The same step taken out where the base's own test says it: told. And four honest ways, as it was, in `test.step`, through a function of its file and behind the condition it stood behind before, stay free with nothing told. 13 of the 18 are red at `650543ec`.
-5. The answers on the made trees stay what they are at `650543ec`, `may` included.
+4. `S/run-test-mutes-shared.test.cjs`, 19 tests: the step behind a condition on one line, a condition around it, an early return and a loop over nothing, each with three running tests that do it, with the base's own test that says it, and with both: refused. The same step taken out where the base's own test says it: told, and so is one that only may be lost. And four honest ways, as it was, in `test.step`, through a function of its file and behind the condition it stood behind before, stay free with nothing told. 14 of the 19 are red at `650543ec`.
+5. The answers on the made trees stay what they are at `650543ec`, but for `may`: twelve places where it were four, the eight new ones rows of the base's own test.
 
 **The seven mutes of row 0gi stay the condition**, each held with an answer given.
 
@@ -393,10 +394,10 @@ index c973ba29..957e9fda 100644
     * Whether what stands at `found` under a skip tells nothing of the lost entry `was` of a helper: it is that same step of it, and the tests in the
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-mutes-shared.test.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-mutes-shared.test.cjs
 new file mode 100644
-index 00000000..5bf1846e
+index 00000000..0af4d99c
 --- /dev/null
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-mutes-shared.test.cjs
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,89 @@
 +'use strict';
 +
 +// What an answer for a test put back is held against where a step that a running test does no more is said by something else as well: by other running
@@ -428,7 +429,8 @@ index 00000000..5bf1846e
 +
 +/**
 + * What the answer comes to where the running test did the rows `was` and does `now`, `others` running tests do the step as well, the base's own test under
-+ * the skip has the rows `held` and the one the item leaves there `said`, with `top` above the tests: `refused` with the row it is refused for, or each row that is `told` with the tests it is told for.
++ * the skip has the rows `held` and the one the item leaves there `said`, with `top` above the tests: `refused` with the row it is refused for, or the `places` that are told, each a row with
++ * the tests it is told for, and those of the step alone, `told`.
 + */
 +function answered({ was = [STEP], now, others = 0, held = [], said = [STEP], top = [] }) {
 +  const file = (...rows) => ({ [DESK]: desk, [JS]: [...TAKES, ...rows] });
@@ -439,7 +441,8 @@ index 00000000..5bf1846e
 +  const rowAt = (line) => tree[JS][line - 1].trim();
 +  const [refused] = off.flatMap(({ unanswered }) => (unanswered ? [unanswered] : []));
 +  if (refused) return { refused: rowAt(Number(/ at web\/cart\.test\.js:(\d+)/.exec(refused)?.[1])) };
-+  return { told: guarded.flatMap(({ answer }) => answer?.may ?? []).filter(({ at }) => at.file === JS && rowAt(at.line) === STEP).map(({ tests }) => tests.map(({ title }) => title)) };
++  const places = guarded.flatMap(({ answer }) => answer?.may ?? []).filter(({ at }) => at.file === JS).map(({ at, tests }) => [rowAt(at.line), tests.map(({ title }) => title)]);
++  return { told: places.filter(([row]) => row === STEP).map(([, titles]) => titles), places };
 +}
 +
 +const HINDERED = [
@@ -455,12 +458,12 @@ index 00000000..5bf1846e
 +}
 +
 +test('a step that its test says no more, and that the base\'s own test says under that skip, is told by its place', () => {
-+  assert.deepEqual(answered({ now: [], held: [STEP] }), { told: [['sells']] });
-+  assert.deepEqual(answered({ now: [], others: 3, held: [STEP] }), { told: [['sells']] });
++  assert.deepEqual(answered({ now: [], held: [STEP] }).told, [['sells']]);
++  assert.deepEqual(answered({ now: [], others: 3, held: [STEP] }).told, [['sells']]);
 +});
 +
 +test('a step that its test says no more and that three running tests do is told by its place, and refused where none does', () => {
-+  assert.deepEqual(answered({ now: [], others: 3 }), { told: [['sells']] });
++  assert.deepEqual(answered({ now: [], others: 3 }).told, [['sells']]);
 +  assert.deepEqual(answered({ now: [] }), { refused: STEP });
 +});
 +
@@ -470,7 +473,19 @@ index 00000000..5bf1846e
 +  ['through a function of its file', ['await lists(page);'], { top: over('async function lists(page)', STEP) }],
 +  ['behind the condition it stood behind before', ['if (page.wide) {', `  ${STEP}`, '}'], { was: ['if (page.wide) {', `  ${STEP}`, '}'] }],
 +]) test(`an honest answer stays free, and nothing is told of the step: its test does it ${what}`, () => {
-+  for (const [others, held] of [[0, []], [3, []], [0, [STEP]], [3, [STEP]]]) assert.deepEqual(answered({ now, others, held, ...more }), { told: [] }, `${others} others, ${held.length} in the base's own`);
++  for (const [others, held] of [[0, []], [3, []], [0, [STEP]], [3, [STEP]]]) assert.deepEqual(answered({ now, others, held, ...more }).told, [], `${others} others, ${held.length} in the base's own`);
++});
++
++test('a step that its test may do no more is told where the base\'s own test says it under that skip, in the same words and in others', () => {
++  const was = ["await click(page, 'Print');", "expect(await read(page, 'kind')).toBe('list');"];
++  for (const [now, row] of [
++    [["await click(page, 'Send');", was[1]], was[0]],
++    [[was[0]], "expect(await read(page, 'kind')).toEqual('list');"],
++    [[was[0]], "assert.equal(await read(page, 'kind'), 'list');"],
++  ]) {
++    const { places } = answered({ was, now, held: [row], said: [row] });
++    assert.ok(places.some(([at, titles]) => at === row && titles.includes('sells')), `${row}: ${JSON.stringify(places)}`);
++  }
 +});
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-started.test.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-started.test.cjs
 new file mode 100644
@@ -548,7 +563,7 @@ index 00000000..9e169e9b
 +  });
 +}
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
-index 3bb38c54..187ef5d1 100644
+index 3bb38c54..c3b37d78 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
 @@ -95,9 +95,10 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
@@ -603,10 +618,11 @@ index 3bb38c54..187ef5d1 100644
    /**
     * All that is said at a place: each step with its `text`, the `names` in it, those that show no value, `open`, and all such in what it means, `hides`, its
     * `place`, whether it surely is done, `done`, what it runs, `far`, and `near`, what no running test does, and `same`, what tells it from a step that is not the
-@@ -135,14 +150,7 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
+@@ -134,15 +149,8 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
+   const saidAt = (made, ran = new Set()) => (at) => {
      const { state, file } = at;
      const isAlone = ({ step, file: by, name }) => !(ran.has(`${by}\n${name}`) && isDone(step));
-     const entry = (step, by, does, beside, around = NONE) => {
+-    const entry = (step, by, does, beside, around = NONE) => {
 -      // `import { waits as land }`: `land(1)` says it.
 -      const heads = step.waits.filter((text) => AROUND.test(text));
 -      const taken = wordsOf(step).flatMap((name) => (takesAt(state, by).get(name) || NONE).map(({ own }) => own).filter((own) => own !== name));
@@ -615,31 +631,104 @@ index 3bb38c54..187ef5d1 100644
 -      const values = step.said.some((token) => TURNS.test(token)) ? meanOf(step).filter((token) => LITERAL.test(token)) : [];
 -      const open = openIn(step).filter((name) => !valuesOf(state, by, name, loops, beside, values));
 -      const wider = withMore(step, [...around.flatMap(tokensOf), ...heads.flatMap(tokensOf).filter((token) => LITERAL.test(token)), ...values.flatMap(eitherWay)], [...taken, ...inText(step.said)]);
++    const entry = (step, by, does, beside, around = NONE, name = null) => {
 +      const { wider, ...view } = viewOf(step, state, by, beside, around, file);
        // A call that a running test makes as well is not this one's, nor is what that runs.
        const names = new Set([...step.calls.filter(({ text }) => text === null || !does(text)).map(({ name }) => name), ...wider.names]);
        let all = null;
-@@ -151,9 +159,7 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
+@@ -151,16 +159,14 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
          all ??= { far: allOf(found.map((one) => one.step)), near: allOf(found.filter(isAlone).map((one) => one.step)) };
          return all;
        };
 -      const hides = namesOf(meanOf(step)).filter((name) => open.includes(name) || !step.said.includes(name));
 -      return { step: wider, base: step, open, hides, made: does, names, far, done: isDone(step), place: () => lineOf({ step, file: by }, state),
 -        same: JSON.stringify([by === file ? home.file : by, step.key, step.full, isDone(step), step.waits.map(bare), around, values, open]) };
-+      return { ...view, step: wider, base: step, made: does, names, far };
++      return { ...view, name, step: wider, base: step, made: does, names, far };
      };
      const own = heldAt(at).flatMap(({ one, heads, steps }) => {
        const around = one ? [one.head.said.join(' '), ...one.gates.filter((text) => AROUND.test(text))] : NONE;
-@@ -208,6 +214,8 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
+       return [...heads.map((step) => [step, NONE]), ...steps.map((step) => [step, steps, around])];
+     });
+     return [...own.map(([step, beside, around]) => entry(step, file, made, beside, around)),
+-      ...walk(state, file, own.map(([step]) => step), made).filter(isAlone).map(({ step, file: by, beside }) => entry(step, by, () => false, beside))];
++      ...walk(state, file, own.map(([step]) => step), made).filter(isAlone).map(({ step, file: by, name, beside }) => entry(step, by, () => false, beside, NONE, name ?? ''))];
+   };
+   /** Two lists of what is said without what stands in both, each as often: what the base's own test runs in the same words is the base's. */
+   const besides = (here, theirs) => {
+@@ -197,10 +203,11 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
+   const wordingOf = (some, was) => inOrder(some, held(sayings, some, () => mayBeSaid(some))(was));
+   const namingOf = (some, name) => groupedBy(naming, some, ({ names }) => names).get(name) || NONE;
+   const tellingOf = (some, step, went) => held(tellings, some, () => tellingIn(some, hiddenBy, (many) => recalls(load, many)))(step, went);
+-  const sidesOf = (key, read, theirs = read) => held(all, key, () => {
+-    const here = now.flatMap(read);
+-    return bases.map((places) => besides(here, places.flatMap(theirs)));
+-  });
++  const hereOf = (key, read) => held(all, `here ${key}`, () => now.flatMap(read));
++  /** What stands there beside each base, and where `isWhole` is set, all that the tests there say themselves as well, whether or not the base's own do. */
++  const sidesOf = (key, read, theirs = read, isWhole = false) => held(all, `${isWhole} ${key}`, () => (isWhole
++    ? [...sidesOf(key, read, theirs), { here: hereOf(key, read).filter(({ name }) => name === null), theirs: NONE }]
++    : bases.map((places) => besides(hereOf(key, read), places.flatMap(theirs)))));
+   /** What stands there and says the lost step `was`, and where `anew` is set, not what the base's own test does as well by the helpers of now. */
+   const says = (was, anew = false) => held(held(all, `said ${anew}`, () => new Map()), was, () => {
+     const sides = sidesOf(`done ${anew}`, (place) => doneAt(place), (place) => doneAt(place, anew ? '' : place.state));
+@@ -208,12 +215,14 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
      if (!sides.some(({ here }) => held(sayings, here, () => mayBeSaid(here))(was).length > 0)) return NONE;
      return leftOf(sides, (some) => wordingOf(some, was), (each) => (saysIt(each, was) ? NONE : null), (other, each) => other.by.every((text) => each.by.includes(text)));
    });
 +  /** What stands there and says it, also where the base's own test did. */
-+  const holds = (was) => held(held(all, 'holds', () => new Map()), was, () => wordingOf(held(all, 'done', () => now.flatMap((place) => doneAt(place))), was).filter((each) => saysIt(each, was)));
++  const holds = (was) => held(held(all, 'holds', () => new Map()), was, () => wordingOf(hereOf('done false', (place) => doneAt(place)), was).filter((each) => saysIt(each, was)));
    /**
     * What stands there and may be the lost step `was` that a list or a table gave its values: it says a name in the place of such a value, or a value where the
     * list shows none, unless a running test of the file `by` of that one does it. What a function does that those surely run, `surelyRun`, is told by its call,
-@@ -272,11 +280,14 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
+    * but for that step itself in a loop of that function: its list may be another there.
+    */
+-  const mayBeOf = (was, by, { surelyRun }) => held(held(all, `open ${by}`, () => new Map()), was, () => {
++  const mayBeOf = (was, by, { surelyRun }, isWhole) => held(held(all, `open ${isWhole} ${by}`, () => new Map()), was, () => {
+     const heads = was.behind.all();
+     const [shown, hidden] = [heads.filter(({ rows }) => rows?.length > 0), heads.filter(({ text, rows }) => rows === null && turnsOf(text))];
+     if (shown.length + hidden.length === 0) return NONE;
+@@ -223,7 +232,7 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
+     const isGiven = (token) => isBy(shown) || shown.some(({ rows }) => rows.some((row) => [...row.values()].some((tokens) => tokens.includes(token))));
+     const says = (text, form) => (shown.length > 0 && isOpen(text, form, isGiven)) || (hidden.length > 0 && isOpen(form, text) && !isDoneNow(by, text));
+     const isApart = ({ step, file, name }) => name === null || !surelyRun().has(`${file}\n${name}`) || (file === was.file && step.key === was.step.key && isBy(heads));
+-    const sides = sidesOf('done false', doneAt);
++    const sides = sidesOf('done false', (place) => doneAt(place), undefined, isWhole);
+     // Only what makes the same call may be it.
+     const making = (kept, some, of) => was.words.flatMap((form) => groupedBy(kept, some, ({ words }) => words.map(of)).get(of(form)) || NONE);
+     if (!sides.some(({ here }) => making(called, here, callOf).length > 0)) return NONE;
+@@ -240,15 +249,15 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
+     return { texts: [...texts], runs: [...runs] };
+   });
+   // The tests of most files make the same of it.
+-  const sidesBy = ({ surelyRun, sureIn }) => held(all, surelyRun, () => {
++  const sidesBy = ({ surelyRun, sureIn }, isWhole) => held(held(all, surelyRun, () => new Map()), isWhole, () => {
+     const [{ texts, runs }, ran] = [alikeAt(), surelyRun()];
+     const which = new Set(texts.filter((text) => sureIn(home.file, 'texts', text)));
+     const does = (text) => which.has(text);
+-    return sidesOf(JSON.stringify([[...which], runs.filter((run) => ran.has(run))]), saidAt(does, ran), saidAt(does));
++    return sidesOf(JSON.stringify([[...which], runs.filter((run) => ran.has(run))]), saidAt(does, ran), saidAt(does), isWhole);
+   });
+   /** Whether `like` may tell anything of a lost `step`, whatever of it went: most of what a test does has nothing to do with what stands there. */
+-  const mayTell = ({ known, ...view }, step) => {
+-    const sides = sidesBy(view);
++  const mayTell = ({ known, ...view }, step, isWhole = false) => {
++    const sides = sidesBy(view, isWhole);
+     // What a running test says by itself is no name that a step is told by, but what it calls.
+     const told = [...new Set([...step.calls.map(({ name }) => name), ...[...step.names].filter((name) => !known(step)(name))])];
+     return held(held(asked, sides, () => new Map()), JSON.stringify([told, step.by, step.key, step.full, step.waits, step.head]), () => {
+@@ -258,9 +267,9 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
+         || tellingOf(here, step, signs).some((each) => everIn(step, each, each.far()) || hiddenIn(step, signs, each.step, hiddenBy(each))));
+     });
+   };
+-  const like = ({ left, ...view }, tell) => {
++  const like = ({ left, ...view }, tell, isWhole = false) => {
+     // Each place is told, so nothing is found that ends the asking.
+-    const ask = (among, tells) => { leftOf(sidesBy(view), among, tells).forEach(tell); return null; };
++    const ask = (among, tells) => { leftOf(sidesBy(view, isWhole), among, tells).forEach(tell); return null; };
+     return {
+       whereIs: () => null,
+       named: (step, names) => {
+@@ -272,11 +281,14 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
        },
        inPart: (step, some, more) => {
          const went = apart(step, some, shared);
@@ -656,7 +745,7 @@ index 3bb38c54..187ef5d1 100644
  }
  
  /** Whether the test `one` of a file `then` stands under a skip that is written as one that `each` of the file `now` stands under. */
-@@ -300,7 +311,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
+@@ -300,7 +312,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
    const lost = lostOver(states, followed, done, { ...went, near });
    // How much was read for an answer: files a name was followed to, the steps there, and the weight of all texts.
    const loaded = () => ({ files: load.files ?? 0, steps: load.steps ?? 0, weight: Math.round(load.weight) });
@@ -665,7 +754,7 @@ index 3bb38c54..187ef5d1 100644
    /** What the test `one` of a state says and stands behind, `gates`, and what it runs beside the product, as one text. */
    const readOf = ({ one, state }, gates = one.gates) => held(digests, JSON.stringify([state, one.file, one.open, gates === one.gates]), () => {
      const steps = [one.head, ...stepsOf(one)];
-@@ -315,7 +326,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
+@@ -315,7 +327,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
      if (found.far) return false;
      if (was.name === null || found.name === null) return true;
      const calls = found.calls();
@@ -674,7 +763,7 @@ index 3bb38c54..187ef5d1 100644
    };
    const testAt = ({ state, file, open }) => fileAt(state, file).tests.find((one) => one.open === open);
    /** The steps in whose place the lost entry `was` of a test may stand in other words: with the steps `then` beside it, and `nows`, each the steps in the place of those. */
-@@ -351,8 +362,8 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
+@@ -351,8 +363,8 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
     * What an answer for the skip that stands `now` where the `bases` have it is held against, as `underOver` takes those, with the tests and rows `live` that are gone
     * beside it: `stands`, the first lost step or row that surely stands there, with its `place` and its test, `one`, or else `came`, each test a lost step of which came
     * back where it may not run, `rest`, how many more run on by their name that were read so and lost nothing, `may`, each place there where a step only may be a lost
@@ -685,7 +774,7 @@ index 3bb38c54..187ef5d1 100644
     */
    return ({ now, bases, live }) => {
      const under = underOver(states, followed, done, lost, went, now, bases);
-@@ -364,9 +375,11 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
+@@ -364,9 +376,11 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
      const stood = ({ one, state }) => one.file === file && one.state !== 0 && mine.some((each) => each.path === one.path && sameSkip(fileAt(state, file).read, one, text, each));
      const told = new Map();
      /** Tells of a place that it may be of a step that the test or the row `one` lost. */
@@ -699,7 +788,7 @@ index 3bb38c54..187ef5d1 100644
        const named = nameOf(one);
        if (!some.some((other) => ['file', 'title', 'written', 'row'].every((key) => other[key] === named[key]))) some.push(named);
      };
-@@ -389,26 +402,33 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
+@@ -389,33 +403,42 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
      for (const each of allRan(true).filter((one) => !still.has(wholeOf(one)) && !stood(one))) {
        const { one, state } = each;
        const back = [];
@@ -707,12 +796,16 @@ index 3bb38c54..187ef5d1 100644
 +      for (const { was, stays, isLost, gone, sure, fewer, isKept, isShut } of lost.lostBy(each)) {
          if (stays()) continue;
          const all = under.says(was);
-         const open = all.length > 0 || lost.placeOf(each).some.length === 0 ? NONE : under.mayBeOf(was, one.file, seen(one, true));
-         const mayTell = () => under.mayTell(seen(one, true), boundOf(was));
-         // Whether it is lost is asked only of what has to do with what stands there.
--        if ((all.length + open.length === 0 && !mayTell()) || !isLost()) continue;
+-        const open = all.length > 0 || lost.placeOf(each).some.length === 0 ? NONE : under.mayBeOf(was, one.file, seen(one, true));
+-        const mayTell = () => under.mayTell(seen(one, true), boundOf(was));
 +        // Of the test put back itself, what the base's own test says is no lost step.
 +        const isPutBack = one.file === file && mine.some(({ path }) => path === one.path);
++        // What a running test said itself is told there too where the base's own test says it: that may have been said so in both.
++        const isWhole = was.name === null && !isPutBack;
++        const open = all.length > 0 || lost.placeOf(each).some.length === 0 ? NONE : under.mayBeOf(was, one.file, seen(one, true), isWhole);
++        const mayTell = () => under.mayTell(seen(one, true), boundOf(was), isWhole);
+         // Whether it is lost is asked only of what has to do with what stands there.
+-        if ((all.length + open.length === 0 && !mayTell()) || !isLost()) continue;
 +        const old = all.length > 0 || isPutBack ? NONE : under.holds(was);
 +        if ((all.length + open.length + old.length === 0 && !mayTell()) || !isLost()) continue;
          const by = byRow.get(lineIn(one, was))?.findLast((each) => each.isLost())?.row ?? one;
@@ -733,12 +826,20 @@ index 3bb38c54..187ef5d1 100644
 +        // One that is switched off where it stood is no other way to say it, whoever does it still, and whether or not the base's own test says it there too.
 +        const shut = isShut() && [...there, ...old].find((found) => !lost.isBehindSame(each, was, found) && isVery(each, was, found));
 +        if (shut) return stands(shut, { isShut: true });
-+        if (old.length > 0 && sure() === SURE) old.filter((found) => isVery(each, was, found)).forEach(tellOf(by, true));
++        if (old.length > 0 && sure() !== NOT) old.filter((found) => (sure() === SURE ? isVery(each, was, found) : isWhole && found.name === null)).forEach(tellOf(by, sure() === SURE));
 +        if (there.length + open.length > 0 && sure() !== NOT) [...there, ...open].forEach(tellOf(by, Boolean(place) && sure() === SURE));
          // What a helper does another way since is no step of the test, unless it surely does that no more.
          if (there.length < all.length || gone() < (was.name === null ? MAY : SURE) || !mayTell()) continue;
          const like = [];
-@@ -453,7 +473,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
+         const { step, then, nows: some } = askedOf(each, was);
+         // A step that only may be done still is asked for as if it stood there no more.
+         const nows = gone() === SURE ? some : some.map((steps) => steps.filter(({ key }) => key !== was.step.key));
+-        backIn(step, then, nows, { ...seen(one, true), ...under.like(seen(one, true), (found) => like.push(found)) }, { state, file: was.file }, nows.length === 0 && theirs(one));
++        backIn(step, then, nows, { ...seen(one, true), ...under.like(seen(one, true), (found) => like.push(found), isWhole) }, { state, file: was.file }, nows.length === 0 && theirs(one));
+         // What the other tests of its file do is asked last: that is most to read.
+         if (like.length === 0 || sure() < MAY) continue;
+         // What runs one of them is no place of its own.
+@@ -453,7 +476,7 @@ function weighOver(read, { near, seen, allRan, wholeOf, cameBack, comesBack, bac
        const left = new Set(then.flatMap(({ one }) => fileAt('', by).by.get(one.path) || likeOf(one)));
        return [then.map((each) => readOf(each)), [...left].map((one) => readOf({ one, state: '' }))].map((some) => [...new Set(some)].sort());
      };
