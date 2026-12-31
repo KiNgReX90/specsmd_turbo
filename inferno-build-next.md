@@ -1,10 +1,18 @@
 # INFERNO: what to build next
 
-Nothing is open here. The last row, 0gn, is built, and `CHANGELOG.md` says what the change does. Its row and its handoff are in history: `git show 26bb1a23:inferno-build-next.md`. The rows before it, 0gi to 0gm, are at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+One row is open, 0gp. The row before it, 0gn, is built, and `CHANGELOG.md` says what the change does. Its row and its handoff are in history: `git show 26bb1a23:inferno-build-next.md`. The rows before it, 0gi to 0gm, are at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gp.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0gq.
+
+## BUILD NOW: row 0gp
+
+Read and measured at this branch's `650543ec`. **It holds the merge and the install of this whole branch.**
+
+| Row | What | Handoff | Hours on the first host | Counted by |
+| --- | --- | --- | --- | --- |
+| 0gp | An answer for a test put back is no longer held by what a script does only where it is started by itself, `if (require.main === module) {`, where a test only takes something of that script. And who calls a step is read once for a test, and what an entry under the skip says once for all tests, where each place asked it anew. Now every line that starts the app reads as the end of the test | `inferno-an-answer-is-held-by-a-script-that-ends-its-own-process-handoff.md` | Not counted. The same finished item that waited for 0gn is held by it, and a whole ship waits for that. | real-app-tests-wait-on-one-readiness-contract, item `rtc-the-answering-cases-are-repaired`, on its commits, 2026-12-31 |
 
 ## Seen while judging the tip, not built
 
