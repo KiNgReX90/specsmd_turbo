@@ -1,6 +1,6 @@
 # Handoff: an answer for a test put back is held by a script that ends its own process, and lets a step by that is switched off in its own test
 
-Row 0gp, read at this branch's `650543ec`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Written at 03:42Z on 2026-12-31 and widened by points 6 and 7, last at 06:53Z, with what the first host measured until then.
+Row 0gp, read at this branch's `650543ec`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Written at 03:42Z on 2026-12-31 and widened by points 6 and 7, last at 06:58Z, with what the first host measured until then.
 
 **What this row asks: a diff on `650543ec` that is written and tried, with its tests.** The first host found points 1 to 3 on its item while 0gn was built, on the diff of 0gn as it was printed then, point 4 on `650543ec` with the rest of this diff, and point 5 by running the suite of `650543ec` on node 24.
 
@@ -631,10 +631,10 @@ index c973ba29..98f4f931 100644
     * Whether what stands at `found` under a skip tells nothing of the lost entry `was` of a helper: it is that same step of it, and the tests in the
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-mutes-shared.test.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-mutes-shared.test.cjs
 new file mode 100644
-index 00000000..b5f7285d
+index 00000000..10b63114
 --- /dev/null
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-mutes-shared.test.cjs
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,118 @@
 +'use strict';
 +
 +// What an answer for a test put back is held against where a step that a running test does no more is said by something else as well: by other running
@@ -722,6 +722,7 @@ index 00000000..b5f7285d
 +    [["await click(page, 'Send');", was[1]], was[0]],
 +    [[was[0]], "expect(await read(page, 'kind')).toEqual('list');"],
 +    [[was[0]], "assert.equal(await read(page, 'kind'), 'list');"],
++    [[was[1]], "await click(page, `${'Print'}`);"],
 +  ]) {
 +    const { places } = answered({ was, now, held: [row], said: [row] });
 +    assert.ok(places.some(([at, titles]) => at === row && titles.includes('sells')), `${row}: ${JSON.stringify(places)}`);
@@ -841,7 +842,7 @@ index 00000000..9e169e9b
 +  });
 +}
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
-index 3bb38c54..2bd2ecd9 100644
+index 3bb38c54..76568018 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-under.cjs
 @@ -95,9 +95,10 @@ function underOver(states, { walk, leads, valuesOf }, { callsIn, doneIn, paramsA
@@ -1029,9 +1030,9 @@ index 3bb38c54..2bd2ecd9 100644
 +  return { says, holds, mayBeOf, like, mayTell };
  }
  
-+/** Whether two steps each show a value and none that is the same: `clicks('Ask')` was no `clicks('Send')`. */
++/** Whether two steps each show a value and none that is the same: `clicks('Ask')` was no `clicks('Send')`. A text with a hole in it shows none. */
 +const isAnother = (step, other) => {
-+  const [one, two] = [step, other].map((each) => (each ? meanOf(each).filter((token) => LITERAL.test(token)).map((token) => token.replace(/^["'`]|["'`]$/g, '')) : NONE));
++  const [one, two] = [step, other].map((each) => (each ? meanOf(each).filter((token) => LITERAL.test(token) && !token.includes('${')).map((token) => token.replace(/^["'`]|["'`]$/g, '')) : NONE));
 +  return one.length > 0 && two.length > 0 && !two.some((value) => one.includes(value));
 +};
 +
