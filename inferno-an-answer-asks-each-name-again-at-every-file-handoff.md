@@ -1,6 +1,6 @@
 # Handoff: an answer for a test put back does not end on the first host, since a comment is read as code and the same code is read again every time
 
-Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Rewritten at 00:20Z on 2026-12-31, with what the first host measured until then. It takes the place of all that stood here before.
+Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Rewritten at 01:00Z on 2026-12-31, with what the first host measured until then. It takes the place of all that stood here before.
 
 **What this row asks: a diff that is written and tried, a limit that one call can set, and an error that says what it is.** Row 0go, a graph behind this one, is withdrawn: what it was for was made of comments.
 
@@ -17,6 +17,7 @@ Row 0gn, read at this branch's `28fc8e01`. `S/` is `src/flows/inferno/agents/orc
 9. **Another error is told as the size.** `S/run-test-went.cjs:473` takes every `RangeError` for the limit, and `Maximum call stack size exceeded` is one. So the caller hears "too large to judge", at any limit.
 10. **The read can end without a word.** The limit counts neither a lookup nor a path nor a place that is held against another, and nothing guards the memory: a quarter of an hour of silence, or a dead process.
 11. **Where the limit is too low for an item, there is no way on.** Such an item waits for a next version of the flow, though a longer read would answer it.
+12. **A shared helper that a script takes as well counts as the product.** `productBy` (`S/run-test-states.cjs:238`) takes a file for the tests' own where its path says so, or where tests alone take it. `integration/lib/journeys.mjs` of the first host is taken by a script that counts the journeys, so `doneIn` stops at it. What a test does by such a helper is then not read: a step that moved from the test into it reads as lost, and one that is lost out of it is not seen.
 
 ## Evidence
 
@@ -31,6 +32,7 @@ The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with 
 | 5 and all of 8 mended too, no limit | the stack stays free, but the circle is 107 names in 8 files wide: past 300 million at one test of 30 steps, ended by hand |
 | 1 mended too, no limit | through all that in 223 s. Then 6, some 160 s and 2 GB for each test that reads that data file: at test 89 of 811 after 1,708 s, ended by hand, with 3,558 places in `may` |
 | 6 mended too, no limit | the same places without the wrong ones. Then 7, 10 to 35 s a test, so hours for all 811 (expectation), ended by hand |
+| 7 mended too, no limit | **the first verdict, held by one line that is false**, after 1,992 s, 335.7 million, 12.1 GB on the machine: TC-140 is told to have lost `t.wait('settings-modal', { element: true })`. It says `openSettings(t, 'Licence', ...)` now, and that helper in `integration/lib/journeys.mjs` does the same step, behind nothing. That is 12 |
 | **the whole diff below**, no limit | comes under "What the first host found" in the pull request |
 
 - **What the comments cost.** 257 of the 308 components of that host do not read to their end, and 13 of its 48 `.astro` files. Without their comments the components say 22,718 names where they said 60,134, and 179 paths where they said 1,002. What the steps under the skip run fell from 20.5 million in 1,250 s to 1.5 million in 47 s, and what is alive behind it from 9.1 to 1.8 GB.
@@ -38,11 +40,13 @@ The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with 
 - **The circle needs no large tree.** Three small files show it at `28fc8e01`: a test that calls `lands` of `desk.cjs`, where `desk.cjs` has `const { land } = require('./hall.cjs')` and `module.exports = { land, lands }`, and `hall.cjs` has `const { land } = require('./desk.cjs')` and `module.exports = { land }`. The answer is "its files are too large to judge". With the diff the test that is gone is told.
 - **The item is past 40 million still.** All that the tests run and say comes to 20.6. The skipped test itself is one of 37 steps whose helpers run over tables: 206,029 entries in one commit and about as many in the other, some 60 million for each.
 - **Point 6 on that one file**, its two versions, eight names: 101 s and 1.6 GB, and all eight told as said less often, though each is said more often now. With the diff 0.9 s and 38 MB, and all eight are kept.
+- **Point 12 needs four small files**: a test that said two steps itself and says them by `openSettings` of `desk.cjs` now, a script `ledger.cjs` that takes `openSettings` too, and the second step in the test put back. Held at `28fc8e01`, and free without the script or with the diff. The other way round, the step taken out of that helper and put under the skip: **no word at `28fc8e01`**, and held without the script or with the diff.
+- On the first host 277 of the 425 files under `integration/`, `e2e/` and `scripts/tester/` that are no test count as the product, and tests take 220 of those themselves.
 - The made trees here do not show any of it: they have no component, no circle and no file of data with prose in it, and the large one hands nothing on with `export *`.
 
 ## How to fix
 
-1. **The diff below mends 1 to 8.** All test files of this reading, 92 with 3,651 tests, are green on it. On the made trees its answers are those of `28fc8e01`, byte for byte, `may` included. Its comments are yours to word. What it does:
+1. **The diff below mends 1 to 8 and 12.** All test files of this reading and those of `verify-item`, 109, are green on it. On the made trees its answers are those of `28fc8e01`, byte for byte, `may` included. Its comments are yours to word. What it does:
    - A file that does not read to its end is read as a component: each script, and what stands between the fences of an `.astro` file, by itself as code, a sheet without its comments, and the markup line by line without `<!-- -->` and lines that begin with `//`.
    - What gives a name of a file is found once, and only what was asked from outside is kept, never what a call inside the recursion found: that one leaves out the files in `seen`.
    - A path is looked for among the files of its last name, in the order of the tree's own list.
@@ -51,6 +55,7 @@ The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with 
    - `asOften` holds kinds of places against each other, a kind being all places that are alike in what it reads of them. The three rounds, and which place is taken first, are as they were: 243,638 random cases against the old one, 0 differ, 137,999 of them true.
    - A token in quotes makes no loop. A template does as before. `hushes` is kept by its step, and what stands before a place is kept as a digest where it is long.
    - `named`, `inPart` and `mayTell` ask only the entries that can tell anything: those that say the name, that say or run a sign that went, or that say a name of the step beside a name whose value does not show, in the order they stand in. Each such ask was held against the full one in the tests and on the made trees: 12,978 asks and 2,503 of `mayTell`, 0 differ. What an entry gives by itself is kept by that entry. `leftOf` weighs the entries that it reads.
+   - What the config names under `real_app.paths`, "the helpers and tests that drive the real app", is the tests' own, whatever else takes something of it. `verify-item` hands that on, and only `doneIn` reads it. Who takes a file cannot tell it at any depth: 37 scripts lead to that one helper of the first host. A host without that key reads as before.
    - The words and the signs of a list are each made when they are first asked for. `outerOf` reads a brace by its tokens, so 11 of 179,234 braces of the first host are read otherwise, each one an `if` or a loop that was taken for a function.
 2. **One call can set the limit:** `verify-item ... --read-most <millions>`.
    - It counts only where an answer is weighed, given in that call or standing in the proof. Beside anything else, or under 40, it is `BAD_ARGS`. Without it the limits stay 25 and 40.
@@ -72,7 +77,8 @@ The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with 
 8. `asOften` for 100,000 places on each side, all in one of three kinds and in none of the same words before the name: the number of times that one is held against another stays under a hundred. For each of its three rounds one case that only that round tells. And a file of data with 200 rows of prose, ` for ` and ` do ` in it, of which the first row changed: no name of it is said less often, and a name that a row lost is.
 9. A place under the skip with 5,000 steps of which three say a name or a sign of a lost step: `leftOf` reads those three, and what is told is the same, in the same order. One case for each way to be such an entry: its own sign, a sign of what only it runs, a name beside a name whose value does not show, and a lost step that says no name at all.
 10. An answer that is refused as too large prints the call with `--read-most`, that call is taken, its limit stands in the proof, and a later call without it reads as far. `--read-most` beside no answer is `BAD_ARGS`.
-11. A read past the limit by lookups alone, with light texts, is refused as too large. One that fails by another error, a full stack among them, says that error and not the size.
+11. The four small files of point 12, with `real_app.paths` naming the helper: free. Without that key: held as now. And a check that goes out of such a helper and stands under the skip: held, where it is silent now.
+12. A read past the limit by lookups alone, with light texts, is refused as too large. One that fails by another error, a full stack among them, says that error and not the size.
 
 **The seven mutes of row 0gi stay the condition**, each held with an answer given, also with `--read-most`: `git show aeb77360:inferno-an-answer-is-weighed-against-half-the-tree-handoff.md`.
 
@@ -83,6 +89,46 @@ The first host, item `rtc-the-answering-cases-are-repaired`, `verify-item` with 
 ## The diff, on `28fc8e01`
 
 ```diff
+diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs
+index 4f28970..7fb2c51 100644
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-item-proof.cjs
+@@ -81,6 +81,7 @@ const { guardWords, testsChanged } = require('./run-test-changes.cjs');
+ const { baseTips, offLines } = require('./run-test-put-back.cjs');
+ const { answerFlags, answeredLines, answersOver, ownFlags, refuseUnknown, unansweredLines } = require('./run-test-answer.cjs');
+ const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readItemProof, sha256 } = require('./run-item-proof-head.cjs');
++const { realAppPaths } = require('./run-real-app.cjs');
+ const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
+ const { dispatchClaims } = require('./run-review-span.cjs');
+ const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
+@@ -223,12 +224,12 @@ function diffHash(tree, from, files) {
+   return withScratchIndex(tree, files, (git) => hashOf(git, from, files));
+ }
+ 
+-/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the second beside what the base `base` holds and what folds of it brought, for the ids `items`, with their `answers`. */
+-function readDiff(tree, from, files, base, items, answers) {
++/** The item's diff and the tests it changed (run-test-changes.cjs), both from one scratch index, the second beside what the base `base` holds and what folds of it brought, for the ids `items`, with their `answers`, where `helps` tells a file that is there for the tests. */
++function readDiff(tree, from, files, base, items, answers, helps) {
+   const ranges = foldRanges(tree, from, base);
+   return withScratchIndex(tree, files, (git) => ({
+     diff: { from, paths: files, sha256: hashOf(git, from, files) },
+-    tests_changed: testsChanged(git, DIFF, from, files, ranges, baseTips(tree, base, ranges), items, answers),
++    tests_changed: testsChanged(git, DIFF, from, files, ranges, baseTips(tree, base, ranges), items, answers, helps),
+   }));
+ }
+ 
+@@ -372,7 +373,10 @@ function verified(tree, itemId, options) {
+   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
+   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
+   const answers = answersOver(options, items.map((entry) => readItemProof(tree, entry.intent, entry.id)));
+-  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base, items.map((entry) => entry.id), answers)
++  // The helpers and the tests that drive the real app are the tests' own, whatever else takes something of them.
++  const drivers = realAppPaths(config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'));
++  const helps = (file) => lib.matchesAny(file, drivers);
++  const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base, items.map((entry) => entry.id), answers, helps)
+     : { diff: null, tests_changed: null };
+   const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
+   if (switchedOff.length > 0) failed = true;
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-behind.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-behind.cjs
 index 22b4435..2ee18fd 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-behind.cjs
@@ -143,11 +189,50 @@ index 119ed5e..718f6d4 100644
    return Object.assign(read, bracketsOf(read.text));
  }
  
+diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-changes.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-changes.cjs
+index 35e67b9..fbc2703 100644
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-changes.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-changes.cjs
+@@ -370,9 +370,9 @@ function codeOver(git, from, ranges, scripts, status) {
+ /**
+  * The tests the item changed over its `files` from `from`, read through `git`, its scratch index, by `diff`, the
+  * arguments of its diff (run-item-proof.cjs), with the fold `ranges` since, the `tips` of the base the tree holds, the ids of
+- * the `items` themselves and the `answers` for what they put back (run-test-answer.cjs).
++ * the `items` themselves, the `answers` for what they put back (run-test-answer.cjs), and `helps`, which tells a file that the config says is there for the tests.
+  */
+-function testsChanged(git, diff, from, files, ranges, tips = [], items = [], answers = null) {
++function testsChanged(git, diff, from, files, ranges, tips = [], items = [], answers = null, helps = () => false) {
+   const changed = { modified: [], deleted: [], switched_off: [], guarded: [] };
+   const read = files.filter((file) => isTestFile(file) || /\.rs$/i.test(file));
+   if (read.length === 0) return changed;
+@@ -421,7 +421,7 @@ function testsChanged(git, diff, from, files, ranges, tips = [], items = [], ans
+     /** Whether the skips on `line` are told by the rows of a table, and only new ones have one. */
+     const kept = (line) => (marked.get(line)?.tables ?? [null]).every((rows) => rows && rowsKept(at('', file), rows, bases()) && nothingWent() && !wentLive());
+     const left = off.filter((entry) => !same.includes(entry) && !guarded.includes(entry) && !words.has(entry.line) && !kept(entry.line)).map(({ line }) => line);
+-    const { back, gone } = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, ran: ran(), tips, git, files, items, answers }, left) : { back: new Map(), gone: new Map() };
++    const { back, gone } = left.length > 0 ? broughtBack({ at, from, file, was: sources.get(file) || file, ran: ran(), tips, git, files, items, answers, helps }, left) : { back: new Map(), gone: new Map() };
+     for (const [line, said] of back) words.set(line, said);
+     const red = new Set(left.filter((line) => !back.has(line)));
+     held.push({ file, now: at('', file), off: off.filter((entry) => !same.includes(entry)), words, added: new Set(off.map(({ line }) => line)), red, gone });
 diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-done.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-done.cjs
-index 0924124..ecacb6a 100644
+index 0924124..3929dcb 100644
 --- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-done.cjs
 +++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-done.cjs
-@@ -386,13 +386,15 @@ function doneOver(states, followed, wholeOf) {
+@@ -118,10 +118,11 @@ function fieldOf(apart, name) {
+ }
+ 
+ function doneOver(states, followed, wholeOf) {
+-  const { load, isProduct, sayingAt, fileAt, filesBy, ownAt, takesAt, wholesAt, asOne } = states;
++  const { load, helps = () => false, isProduct, sayingAt, fileAt, filesBy, ownAt, takesAt, wholesAt, asOne } = states;
+   const { leadsTo, runnersOf, runsAt, valuesOf } = followed;
+   const [tests, callers, shows, sharedBy, stops, others, reads, alone, chainsBy, waitsBy, data, plains, tables, runs, owned] = Array.from({ length: 15 }, () => new Map());
+-  const stopsAt = (file) => held(stops, file, () => isProduct(file));
++  /** Where a test's own steps end: at the product, and not at what the config says is there for the tests, though a script takes it as well. */
++  const stopsAt = (file) => held(stops, file, () => !helps(file) && isProduct(file));
+   /** The steps of what a file gives a name, which are read once for all that do them. */
+   const stepsAt = (state, file, name) => held(heldIn(reads, state, file, () => new Map()), name, () => followed.stepsAt(state, file, name));
+ 
+@@ -386,13 +387,15 @@ function doneOver(states, followed, wholeOf) {
        if (other === file || (stopsAt(other) && !all)) return;
        doAll(other, '', held(heldIn(alone, state, other, () => new Map()), '', () => runsAt(state, other)), { ...way, far: way.far || stopsAt(other) });
      };
@@ -831,4 +916,21 @@ index 80c14e0..deb4581 100644
        }
      }
      const came = [];
+diff --git a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-went.cjs b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-went.cjs
+index 94798f4..2df1a95 100644
+--- a/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-went.cjs
++++ b/src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/run-test-went.cjs
+@@ -66,10 +66,10 @@ const textOf = (step) => held(texts, step, () => JSON.stringify([step.key, step.
+  * `files`, those the item changed, `items`, the ids the proof is of, and `answers`, those that are given (run-test-answer.cjs), or none: with one, more
+  * is judged.
+  */
+-function wentOver({ at, from, ran, git, files, items, answers }) {
++function wentOver({ at, from, ran, git, files, items, answers, helps }) {
+   const [pasts, olds, kinds, homes, classes, crowds, views, heirs, lasts, fars, said, doers, surely, froms, wholes, dones, drives, mets, told, once, takens, texts, alls, led] = Array.from({ length: 24 }, () => new Map());
+   const [kept, asked] = [new WeakMap(), new Set()];
+-  const states = statesOver({ at, git, files, every: ran.every });
++  const states = { ...statesOver({ at, git, files, every: ran.every }), helps };
+   const { load, readAll, readOver, filesBy, isProduct, textAt, fileAt, ownAt, takesAt, madeAt, testsAt, indexAt, saidAt } = states;
+   if (answers?.isGiven) load.most = ANSWERED;
+   const { stillAt, heldAt, turnedIn, anewAt, sourceAt, fromAnew } = stillOver(states, files);
 ```
