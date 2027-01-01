@@ -140,6 +140,30 @@ test('a resolution that kept the item\'s side whole is told beside one that did 
   assert.deepEqual(told(late.review().out), [[handLine(sha, OTHER)]], 'the reader that is waited for is told the same');
 });
 
+test('the reader sent again is told the same where a sibling changed an owned file that the review does not list', () => {
+  const h = clean();
+  const sha = folded(h, { [A]: lines('a', { 5: 500 }) }, { [A]: lines('a', { 5: 550 }) });
+  commit(h.tree, { [OTHER]: lines('t', { 1: 10, 5: 50 }) }, 'a-two built\n\nItem: a-two');
+  const sent = owes(h, [handLine(sha, A)]);
+  write(h.tree, REVIEW, `${CLEAN}read: ${/^ {2}range (\S+)/m.exec(sent.out)[1]}\n`);
+  assert.deepEqual(told(h.review().out), [[handLine(sha, A)]]);
+});
+
+test('a reader that is waited for is sent again in a clone without the commit the clean review read', () => {
+  const h = clean();
+  git(h.tree, ['filter-branch', '-f', '--msg-filter', 'cat; echo; echo Reworded', 'main..HEAD']);
+  const clone = path.join(path.dirname(h.fixture.root), 'clone');
+  git(h.fixture.root, ['clone', '-q', '--no-local', '--branch', git(h.tree, ['rev-parse', '--abbrev-ref', 'HEAD']), h.tree, clone]);
+  const review = () => run(h.fixture, ['review', '--item', 'a-one', '--tree', clone], clone);
+  const sent = review();
+  assert.equal(sent.code, 3, shown(sent));
+  assert.match(sent.out, /^review owed for a-one: this clone does not hold /);
+  write(clone, REVIEW, `${CLEAN}read: ${/^ {2}range (\S+)/m.exec(sent.out)[1]}\n`);
+  const again = review();
+  assert.equal(again.code, 3, shown(again));
+  assert.equal(dispatches(again.out).length, 1, shown(again));
+});
+
 test('each of two folds a hand resolved is told, and no clean one, no work of the item after it and no resolution in that item\'s file', () => {
   const h = clean({ files: `${A}, ${NEXT}` });
   commit(h.tree, { [NEXT]: 'export const b = 3;\n', [DOC]: 'ours\n' }, 'a-two built\n\nItem: a-two');

@@ -17,7 +17,7 @@ const lib = require('./run-lib.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { shellPath } = require('./run-call.cjs');
 const { handFolds } = require('./run-fold.cjs');
-const { filesHash, leftSince } = require('./run-review-hash.cjs');
+const { filesHashAt, leftSince } = require('./run-review-hash.cjs');
 const { itemFiles } = require('./run-review-span.cjs');
 const { unreadAnswer } = require('./run-answer-read.cjs');
 const { isNew } = require('./run-rules.cjs');
@@ -34,7 +34,7 @@ const { isNew } = require('./run-rules.cjs');
 function handOnly(tree, context) {
   const { intent, item, config, files, late = [] } = context;
   const from = item.review_commit;
-  if (!isNew(item) || item.review !== 'clean' || filesHash(tree, files, from) !== item.review_hash || unreadAnswer(tree, context)) return null;
+  if (!isNew(item) || item.review !== 'clean' || filesHashAt(tree, from, files) !== item.review_hash || unreadAnswer(tree, context)) return null;
   const read = [...new Set([...files, ...late])];
   const left = leftSince(tree, { ...context, review: true }, from, read);
   if (!left || left.length === 0) return null;

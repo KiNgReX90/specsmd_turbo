@@ -472,4 +472,4 @@ function ownCasesHold(tree, { intent, items, config }, file, from, at) {
   return theirs.length === 0 || !changedOnLine(tree, { intent, item: items[0], config }, registry, from, at, theirs);
 }
 
-module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent, leftSince, ownCasesHold, registriesOf, withoutDependents };
+module.exports = { beyondSiblings, filesHash, filesHashAt, foreignSince, itemReviewCurrent, leftSince, ownCasesHold, registriesOf, withoutDependents };

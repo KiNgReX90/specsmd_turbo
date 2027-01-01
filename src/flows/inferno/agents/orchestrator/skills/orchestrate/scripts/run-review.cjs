@@ -149,10 +149,13 @@ async function record(tree, context, ledger) {
   const { intent, item, rel, qualityRel } = context;
   const lenses = context.dispatched;
   // What the review on record lists, whose files a reader may have written anew since.
-  const readBefore = () => listedIn([rel, qualityRel].map((file) => previousReview(tree, file)).filter(Boolean));
+  const handed = () => {
+    const files = listedIn([rel, qualityRel].map((file) => previousReview(tree, file)).filter(Boolean));
+    return handOnly(tree, { ...context, files, late: unreadFiles(tree, context, files) });
+  };
   const waiting = lens.lensesWaiting(tree, context, {
     start: () => startOf(tree, context),
-    dispatch: (which, span) => lensDispatch(tree, { ...context, waits: true, hand: handOnly(tree, { ...context, files: readBefore(), late: span.paths }) }, which, span, itemProof(tree, context)),
+    dispatch: (which, span) => lensDispatch(tree, { ...context, waits: true, hand: handed() }, which, span, itemProof(tree, context)),
   });
   if (waiting) return waiting;
   const both = lenses.includes('quality');
