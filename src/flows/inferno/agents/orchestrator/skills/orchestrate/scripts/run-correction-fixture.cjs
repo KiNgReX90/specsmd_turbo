@@ -60,9 +60,28 @@ function shop({ files = {}, config = QUALITY_CONFIG, ...options } = {}) {
   return { ...h, accept, correct, decide, passed, review: (...extra) => h.at(['review', '--item', 'a-one', ...extra]), head: () => git(h.tree, ['rev-parse', 'HEAD']) };
 }
 
-const stays = (named) => ['--stays', JSON.stringify(named)];
+/** The flag of an accept, by the file: `[how many lines, why]`, and `test` as it is. */
+const stays = (named) => ['--stays', JSON.stringify(Object.fromEntries(Object.entries(named).map(([key, entry]) => [key, Array.isArray(entry) ? { lines: entry[0], why: entry[1] } : entry])))];
 const rules = (sent) => sent.out.split('\n').filter((line) => line.startsWith('standards ')).map((line) => path.basename(line));
 /** The lines of a text that start with `word`, its indent aside. */
 const linesOf = (sent, word) => sent.out.split('\n').map((line) => line.trim()).filter((line) => line.startsWith(`${word} `));
 
-module.exports = { ...decided, OLD, linesOf, rules, shop, stays, sweeps };
+const CLAIM = { 'docs/b.md': 'docs\nA fault that is being exploited is reported.\n', 'src/b.ts': 'export const b = "actively exploited in it";\n' };
+const DONE = { 'docs/b.md': 'docs\nA fault is reported.\n', 'src/b.ts': 'export const b = "reported";\n' };
+/** The item owns every file that holds the claim. */
+const OWNS = { files: CLAIM, editable: ['src/a.ts', 'src/a2.test.ts', 'src/list.test.ts', 'src/b.ts', 'docs/b.md'] };
+/** What an accept is printed with for a file that keeps lines. */
+const A_FILE = '"<file>":{"lines":<count>,"why":"<why they stay>"}';
+const owed = (result, text) => {
+  assert.equal(result.code, 3, result.all);
+  assert.match(result.out, /^sweep owed for a-one: /, result.all);
+  assert.doesNotMatch(result.out, /^dispatch /m, 'no reader goes out');
+  if (text) assert.ok(result.out.includes(text), result.out);
+};
+const goesOut = (result) => {
+  assert.equal(result.code, 3, result.all);
+  assert.match(result.out, /^dispatch specsmd-inferno-reviewer /m, result.all);
+  return result;
+};
+
+module.exports = { ...decided, A_FILE, CLAIM, DONE, OLD, OWNS, goesOut, linesOf, owed, rules, shop, stays, sweeps };

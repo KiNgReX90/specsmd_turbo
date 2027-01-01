@@ -45,6 +45,7 @@ const breakerPath = (intentId, itemId) => lensPath(intentId, itemId, 'breaker');
 
 // --- what it attacks -----------------------------------------------------------------------------
 
+/** A target without what a reader may write otherwise. Two inputs may differ in no more than that, so its own words go first. */
 const sameTarget = (text) => text.replace(/`/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** The cases of the Edge Cases table, its first column, in order. */
@@ -113,7 +114,7 @@ function holdToTargets(rel, attacks, findings, { targets, grade, budget }) {
   const names = targets.map(({ target }) => target);
   const known = new Map(names.map((name) => [sameTarget(name), name]));
   const held = (key, entry, index) => {
-    const name = known.get(sameTarget(entry.target));
+    const name = names.includes(entry.target) ? entry.target : known.get(sameTarget(entry.target));
     if (name) return name;
     throw bad(rel, `${key} entry ${index + 1} names ${entry.target} as its target, and the item's targets are ${names.join(', ') || 'none'}; ` +
       'an input its closed form does not name is no finding');
@@ -160,7 +161,9 @@ function parseBreaker(tree, rel, itemId, { recorded, rules = OLD }) {
     if (!/^B\d+$/.test(finding.id)) throw bad(rel, `${at} id reads ${finding.id}; the breaker's finding ids run B1, B2 and on`);
     if (ids.has(finding.id)) throw bad(rel, `${at} repeats the id ${finding.id}`);
     ids.add(finding.id);
-    relativePath(rel, finding.file, at);
+    if (lib.inLedger(relativePath(rel, finding.file, at)) && !recorded) {
+      throw bad(rel, `${at} names ${finding.file}, a file of the plan, which no test breaks: file and line name the place in the code that goes wrong`);
+    }
     const problem = recorded ? null : testProblem(tree, finding.test);
     if (problem) throw bad(rel, `${at} test ${problem}`);
   });
@@ -228,19 +231,32 @@ function testLines(rel, findings) {
 /** A text without its spaces, as a formatter may set them. */
 const bare = (text) => text.replace(/\s+/g, '');
 
-/** The ids of the breaker's findings among `findings` whose test none of `files` holds as the tree has them, spaces aside. */
+/** A line that imports a part: a builder puts it where the imports of the file stand. */
+const IMPORTS = /^\s*(?:import\b|from\s.+\simport\b|(?:const|let|var)\s.+=\s*require\()/;
+
+/** Whether the text `file` holds `test`, spaces aside: in one piece, or in one piece but for its imports, each a line of the file too. */
+function holdsTest(file, test) {
+  if (bare(file).includes(bare(test))) return true;
+  const imports = new Set(test.split('\n').filter((line) => IMPORTS.test(line)).map(bare));
+  const lines = file.split('\n').map(bare);
+  const rest = (all) => all.filter((line) => !imports.has(line)).join('');
+  return [...imports].every((line) => lines.includes(line)) && rest(lines).includes(rest(test.split('\n').map(bare)));
+}
+
+/** The ids of the breaker's findings among `findings` whose test none of `files` holds as the tree has them (`holdsTest`). */
 function untaken(tree, findings, files) {
   const own = attacksIn(findings);
   if (own.length === 0) return [];
-  const held = files.map((file) => path.join(tree, file)).filter((file) => fs.existsSync(file) && fs.statSync(file).isFile()).map((file) => bare(fs.readFileSync(file, 'utf8')));
-  return own.filter(({ test }) => !held.some((text) => text.includes(bare(test)))).map(({ id }) => id);
+  const held = files.map((file) => path.join(tree, file)).filter((file) => fs.existsSync(file) && fs.statSync(file).isFile()).map((file) => fs.readFileSync(file, 'utf8'));
+  return own.filter(({ test }) => !held.some((text) => holdsTest(text, test))).map(({ id }) => id);
 }
 
 /** The lines the contract reader of the delta after it gets: each test the item owes, and those the script does not find. */
 function takenLines(tree, rel, { findings }, files) {
   const left = untaken(tree, findings, files);
   return [
-    `  breaker ${rel}: each of its tests stands in the item and passes, else that is a finding, but where the spec says another outcome by now`,
+    `  breaker ${rel}: each of its tests stands in the item and passes, else that is a finding: a major of ground: check, on the file this one names for that test, ` +
+      'its id and this file under evidence, and never a minor or a note. Where the spec says another outcome by now, the spec holds',
     ...(left.length > 0 ? [`  breaker tests not found word for word in the item's files: ${left.join(', ')}; a formatter may have changed one, so look for it yourself`] : []),
   ];
 }
