@@ -24,6 +24,8 @@ const JUDGES = { input: 'program', form: {} };
 const PLAN = finding({ file: SPEC, ground: 'plan' });
 /** The line of `text` in the file `rel`, as a finding numbers it. */
 const lineOf = (tree, rel, text) => fs.readFileSync(path.join(tree, rel), 'utf8').split('\n').findIndex((line) => line.includes(text)) + 1;
+/** What an item without a closed form is told it lacks. */
+const BARE = 'it still lacks an entry - <name>: <text> under Input, Out, Allowed and Else, and a text under Lost, Harm, Finding and Proof';
 /** A commit that says the spec anew. */
 const decide = (tree, spec, message = 'the decision stands in the item') => {
   say(tree, spec);
@@ -34,18 +36,23 @@ test('a repeat on a text somebody else wrote waits for another Allowed, Else or 
   const { tree } = parcel({ spec: JUDGES });
   onRecord(tree, REPEAT);
   assert.equal(owed(tree), `a finding repeats an earlier round, and its decision does not stand in the item: commit what may come out into ## Closed form of ${SPEC}, ` +
-    'each entry with its source, in a commit that changes no code: no builder starts before it');
-  const held = (spec, why) => {
+    'each entry with its source, or, where the form is right, the new case under Proof, in a commit that changes no code: no builder starts before it');
+  const held = (spec, why, lacks = null) => {
     decide(tree, spec);
-    assert.match(owed(tree) || 'null', /commit what may come out into ## Closed form/, why);
+    const told = owed(tree) || 'null';
+    assert.ok(told.includes(`commit what may come out into ## Closed form of ${SPEC}${lacks ? ` (${lacks})` : ''}, each entry with its source, `), `${why}: ${told}`);
+    assert.equal(told.includes('the new case under Proof'), !lacks, why);
   };
   held({ ...JUDGES, criteria: [...CRITERIA, 'One more promise'] }, 'a criterion is no closed form');
   held({ ...JUDGES, form: { Lost: 'None of 400 real rows.', Input: '- carrier list: version 5' } }, 'neither is what comes out');
   held({ ...JUDGES, form: { Allowed: FORM.Allowed.replace(/ /g, '  ') } }, 'spaces alone');
-  held({ ...JUDGES, form: { Allowed: '- nothing: a fixed word', Harm: '' } }, 'a form that lacks a field');
-  held({ ...JUDGES, form: { Allowed: 'A fixed word, and nothing else.' } }, 'a decision in a sentence, which no reader takes by its name');
-  assert.ok(owed(tree).includes(`## Closed form of ${SPEC} (the one that stands there is not whole: every field says something, and each of Input, Out, Allowed and Else ` +
-    'has an entry - <name>: <text>), each entry with its source'), owed(tree));
+  held({ ...JUDGES, form: { Allowed: FORM.Allowed.replace('parcel', 'Parcel'), Proof: FORM.Proof.replace('a marker', 'A marker') } }, 'a capital alone');
+  held({ ...JUDGES, form: { Allowed: '- nothing: a fixed word', Harm: '' } }, 'a form that lacks a field', 'it still lacks a text under Harm');
+  held({ ...JUDGES, form: { Allowed: 'A fixed word, and nothing else.' } }, 'a decision in a sentence, which no reader takes by its name',
+    'it still lacks an entry - <name>: <text> under Allowed');
+  held({ ...JUDGES, form: { Else: '', Lost: '', Proof: '' } }, 'an entry and two texts', 'it still lacks an entry - <name>: <text> under Else, and a text under Lost and Proof');
+  held({ ...JUDGES, form: { Out: '- page:' } }, 'a name without a text', 'it still lacks an entry - <name>: <text> under Out');
+  held({ input: 'program' }, 'no form at all', BARE);
   for (const field of ['Allowed', 'Else', 'Proof']) {
     decide(tree, { ...JUDGES, form: { [field]: '- one other entry: `src/a.ts`' } });
     assert.equal(owed(tree), null, field);
@@ -59,6 +66,8 @@ test('a repeat on our own text waits for a criterion that changed or a new row o
     [{ criteria: CRITERIA.slice(0, 1) }, true],
     [{ edges: [...EDGES, more] }, true],
     [{ criteria: [...CRITERIA].reverse() }, false],
+    [{ criteria: [CRITERIA[0].replace('The page', 'the Page'), CRITERIA[1]] }, false],
+    [{ edges: [EDGES[0].replace('Both', 'both')] }, false],
     [{ criteria: [`${CRITERIA[0]} (gate: npm run lint)`, CRITERIA[1]] }, false],
     [{ edges: [] }, false],
     [{ edges: [EDGES[0].replace(/\| /g, '|  ')] }, false],
@@ -102,7 +111,7 @@ test('a finding of ground plan waits for a complete form, or for its sentence to
   };
   const tree = planned();
   const line = lineOf(tree, SPEC, CRITERIA[0]);
-  assert.equal(owed(tree), `a finding says that ${SPEC}:${line} promises over a set without an end: commit what may come out into ## Closed form of ${SPEC}, each entry with its source, ` +
+  assert.equal(owed(tree), `a finding says that ${SPEC}:${line} promises over a set without an end: commit what may come out into ## Closed form of ${SPEC} (${BARE}), each entry with its source, ` +
     `or take that sentence out of ${SPEC}, in a commit that changes no code: no builder starts before it`);
   decide(tree, { criteria: [...CRITERIA, 'One more promise'], more: '\n\nA line more.' });
   assert.notEqual(owed(tree), null, 'the sentence stands, on another line');
@@ -110,6 +119,8 @@ test('a finding of ground plan waits for a complete form, or for its sentence to
   write(tree, SPEC, ticked);
   commit(tree, 'a tick');
   assert.notEqual(owed(tree), null, 'a ticked box changes no sentence');
+  decide(tree, { criteria: [CRITERIA[0].toUpperCase(), CRITERIA[1]] });
+  assert.notEqual(owed(tree), null, 'the sentence in capitals is the same one');
   decide(tree, { criteria: ['The page shows one of the three names of the shop', CRITERIA[1]] });
   assert.equal(owed(tree), null, 'the sentence left');
   const formed = planned();
@@ -117,7 +128,21 @@ test('a finding of ground plan waits for a complete form, or for its sentence to
   assert.equal(owed(formed), null, 'the item has its closed form');
   const lacking = planned();
   decide(lacking, { form: { Proof: '' } });
-  assert.notEqual(owed(lacking), null, 'a form that lacks a field');
+  assert.ok((owed(lacking) || '').includes(`## Closed form of ${SPEC} (it still lacks a text under Proof), each entry`), owed(lacking));
+});
+
+test('a light secret that came back asks for no decision beside a sentence of the plan that did', () => {
+  const back = (also) => {
+    const { tree } = parcel();
+    write(tree, BRIEF, '# Intent: Alpha\n\n## Goal\n\nEvery name there is shows.\n');
+    commit(tree, 'the brief');
+    onRecord(tree, { weight: 'repeat', findings: [finding({ file: BRIEF, line: 5, ground: 'plan', repeat: 'true' }), finding({ ground: 'secret', where: 'name', repeat: 'true', ...also })] });
+    write(tree, BRIEF, '# Intent: Alpha\n\n## Goal\n\nThe name on the parcel shows.\n');
+    commit(tree, 'the sentence left the brief');
+    return owed(tree);
+  };
+  assert.equal(back({}), null);
+  assert.match(back({ where: 'address' }) || 'null', /a finding repeats an earlier round/, 'any other secret does');
 });
 
 test('a sentence of the brief counts as the item\'s, and one that came back is answered like the others of its ground', () => {
@@ -208,7 +233,7 @@ test('the next lines say what to commit first, and read as they did once it stan
   const open = next();
   assert.match(open, /^first, right before the strong builder of a-one starts: /, 'the line of the oracle says it, and no other');
   assert.match(open, new RegExp('which is no new ask, and so does an answer that leaves out what to commit next: commit what may come out into ## Closed form of ' +
-    `${SPEC}, each entry with its source, in a commit that changes no code: no builder starts before it\\. Then its decision goes to the warm strong builder`));
+    `${SPEC}, each entry with its source, or, where the form is right, the new case under Proof, in a commit that changes no code: no builder starts before it\\. Then its decision goes to the warm strong builder`));
   decide(tree, { ...JUDGES, form: { Allowed: '- nothing: a fixed word' } });
   const { rules, ...old } = item(tree);
   const said = next().split('\n');
