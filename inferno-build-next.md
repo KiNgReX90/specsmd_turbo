@@ -197,19 +197,24 @@ First what is not counted yet, since the count decides the rest. Then the larges
 
 ### 0gs
 
-**The contradiction, settled: new intents only.** The handoff's last line gives an item at four misses on an installing host the ask. Its head, the table above and row 0h3 say new intents only, and row 0h3 carries the owner's word that what runs goes on as it does. The last line falls. An old intent keeps the actor `user` and `--why`.
+**New intents only,** as the handoff now says at its end too. An old intent keeps the actor `user` and `--why`.
 
 **Where it goes in**
 
-- New `S/run-review-cause.cjs`, exports `FAULTS = ['plan', 'approach', 'reading', 'flow']`, `causePath(intentId, itemId)`, `readCause(tree, intentId, itemId)`, `causeProblem(doc)`, `causeAsk(tree, intent, item, config)`, `causeLines(tree, intentId)`.
+- New `S/run-review-cause.cjs`, exports `FAULTS = ['plan', 'approach', 'reading', 'flow']`, `causePath(intentId, itemId)`, `readCause(tree, intentId, itemId)`, `causeProblem(doc)`, `causeAsk(tree, intent, item, config)`, `recordCause(options)`, `causeLines(tree, intentId)`, `STEPS = ['planner', 'plan-check', 'builder', 'contract-reviewer', 'quality-reviewer', 'breaker', 'ladder', 'oracle']`.
+- `S/run.cjs`: one new command, `run.cjs cause --item <id> --tree <path>`, built in `S/run-call.cjs` and printed by the ask. It is the record of a cause, so there is one moment at which the line is logged and reported. It reads the file the oracle wrote, refuses it with `BAD_CAUSE` and the field named, appends the line to the log, commits file and log in one commit that holds nothing else, and prints the `CAUSE` line.
 - `S/run-lib.cjs`: an item of a new intent with four or more misses gets `cause`, the parsed file when its `misses` equal the item's, else null. Nobody else pays for the read. A file that is wrong never throws there, since every call reads the ledger: `cause` is then null, `cause_problem` holds the text, and `refuseRound` and `nextLine` say it. `run-review-cause.cjs` loads `run-lib`, so `run-lib` loads it inside the function.
 - `S/run-review-ladder.cjs`: `nextActor` gives `cause` in place of `user` for a new item, and `nextStep` treats it as it treats `user`. `S/run-frontier.cjs:309` and the head of `S/run-dispatch-round.cjs` follow. `S/run-oracle-route.cjs`: `dispatch-log --tier oracle --item <id> --cause`, logged with `cause=<misses>` and left out of the count of asks.
-- `S/run-ship.cjs` (333) and `close-intent` in `S/state-cli.cjs` (312) print `causeLines` once the intent is closed: `cause <item>: <misses> misses, <fault>: <change>`. `ship` reads them before its teardown takes the tree, where it reads `asideLines`, and under `archive/intents/<id>/` for an archived intent.
+- `S/run-ship.cjs` (333) and `close-intent` in `S/state-cli.cjs` (312) print `causeLines` once the intent is closed: `cause <item>: <misses> misses, <fault>: <change>`, read from the log and of this intent alone. `ship` reads them before its teardown takes the tree, where it reads `asideLines`, and under `archive/intents/<id>/` for an archived intent.
 - `S/run-review.cjs`, `step`: a cause may change no code, where every finding is struck or the criterion now says what the code does. Today the same `fix` is then printed for good. For a new item whose cause for this count was committed after the record, `step` owes the delta.
 
 **A better place for the file.** The handoff puts `<item>.cause.yaml` beside the reviews. It goes to `.specs-inferno/intents/<intent>/causes/<item>.yaml`. `REVIEW_FILE` in `S/run-mutate-left.cjs` reads every `reviews/<x>.yaml` as the review of an item `<x>`, `run-review-warm.cjs` takes every file under `reviews/` for a lens file, and the history reader under `evals/review-loop/` counts it as a round. `found/` and `notes/` are folders of their own too.
 
-**Contract.** Keys `misses`, `fault`, `proof`, `change`, from the second cause on `was_wrong`, and with `reading` also `struck`, a list of `finding` and `reason` with at least one entry: `change` is a text, and no script could tell from it which findings go. `proof` is a list with one entry per round: `round`, `finding`, `commit`. A `finding` reads as its `FINDING` line prints it, `<label> <file>:<line>`. The ask names the spec, and each round's review and correction by commit, since every round writes over the review file. The oracle writes the file untracked at the `write` path of the ask. The orchestrator commits it with the ledger only. `refuseRound` refuses a wrong file with the field named, code `BAD_CAUSE`, and one that is not committed with `commit it`. The oracle may write this one file: its text says it never edits a tracked file, and this one is not tracked yet.
+**The log.** `.specs-inferno/causes.log` in the intent's tree, one line per cause, tab separated: date, intent, item, misses, fault, step of `missed_at`, change on one line. Appended and never rewritten. Two intents that each log a cause would meet as a conflict at the fold, since both write at the end. So the record also keeps the line `causes.log merge=union` in `.specs-inferno/.gitattributes`, which git and `run-fold.cjs` both follow already, and both lines stay. The same cause recorded twice (same intent, item and misses) logs nothing anew and prints its `CAUSE` line again.
+
+**The report.** `CAUSE <intent> <item> misses <n> fault <fault> missed_at <step>`, and under it `  hand this line to the host's lead in this same turn: it goes to whoever owns the flow for this host`. The handoff wants that sentence in the orchestrator's text. That text has 3 words free and serves old intents too, so the printed line carries it, by the first rule above.
+
+**Contract.** Keys `misses`, `fault`, `missed_at`, `proof`, `change`, whatever the fault. `missed_at` is a map of `step` (one of `STEPS`), `why` and `line`, the line of that step's text or script that let it through, each given. And from the second cause on `was_wrong`, and with `reading` also `struck`, a list of `finding` and `reason` with at least one entry: `change` is a text, and no script could tell from it which findings go. `proof` is a list with one entry per round: `round`, `finding`, `commit`. A `finding` reads as its `FINDING` line prints it, `<label> <file>:<line>`. The ask names the spec, and each round's review and correction by commit, since every round writes over the review file. The oracle writes the file untracked at the `write` path of the ask. `refuseRound` refuses a wrong file with the field named, code `BAD_CAUSE`, and one that is not recorded with the `run.cjs cause` call that records it. The oracle may write this one file: its text says it never edits a tracked file, and this one is not tracked yet.
 
 **What each reader says at miss 4**
 
@@ -226,7 +231,7 @@ By fault: `plan` sends the planner to rewrite the criterion and then a fresh esc
 
 **Words.** Orchestrator: none. Its trigger already names "a `run.cjs` line that names the oracle", and this line does. Oracle: two sentences for the ask, no ceiling.
 
-**A host sees** the ask, the folder and a line per cause at the close. An old intent sees nothing. **Turns red:** none. The pins on "put it before the user" and "the ladder ended at miss" run on old entries.
+**A host sees** the ask, the folder, the log, the `CAUSE` line to pass on and a line per cause at the close. An old intent sees nothing. **Turns red:** none. The pins on "put it before the user" and "the ladder ended at miss" run on old entries.
 
 ### 0gx
 
