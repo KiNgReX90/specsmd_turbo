@@ -61,8 +61,8 @@ function shop({ each = 300, limit = 400, old = false, config = QUALITY_CONFIG, f
   let last = {};
   let attacks = null;
   const call = (...extra) => h.at(['review', '--item', 'a-one', ...extra]);
-  /** The dispatches of a print by lens, each `{ lines, paths, file }`. */
   const linesOf = (out, agent) => dispatches(out).filter(([line]) => new RegExp(`^dispatch ${agent}(?: |$)`).test(line));
+  /** The dispatches of a print by lens, each `{ lines, paths, file, range }`. */
   const sentIn = (out) => Object.fromEntries(Object.entries(AGENTS).map(([lens, agent]) => [lens, linesOf(out, agent).map((lines) => ({
       lines, file: lines.map((line) => /^ {2}write (.*)$/.exec(line)).find(Boolean)[1], paths: /^ {2}range \S+ paths (.*)$/m.exec(lines.join('\n'))[1].split(' '),
       range: /^ {2}range (\S+)/m.exec(lines.join('\n'))[1],
@@ -88,14 +88,14 @@ function shop({ each = 300, limit = 400, old = false, config = QUALITY_CONFIG, f
   const edit = (file, by) => write(path.dirname(file), path.basename(file), by(fs.readFileSync(file, 'utf8')));
   const readLine = (lines) => lines.map((line) => /^ {2}read (\S+): /.exec(line)).filter(Boolean).map(([, range]) => `read: ${range}\n`).join('');
   const waits = (rel) => git(h.tree, ['status', '--porcelain', '--', rel]) === '';
-  /** Every reader of the print that said nothing yet says clean, and the breaker broke nothing. */
-  const rest = () => {
+  /** Every reader of the print that said nothing yet says clean, and the breaker broke nothing but what `broke` holds. */
+  const rest = (broke = []) => {
     Object.entries(last).forEach(([lens, sent]) => sent.forEach((one, at) => {
       if (one.file.startsWith(h.tree) ? waits(lensFile(lens)) : !fs.existsSync(one.file)) say(lens, at + 1);
     }));
     if (!attacks || !waits(lensFile('breaker'))) return;
     const targets = attacks.map((line) => /^ {2}target (.+?) says /.exec(line)).filter(Boolean).map(([, target]) => target);
-    write(h.tree, lensFile('breaker'), `${breaking({ targets, attacks: attacksOn(targets, 8) })}${readLine(attacks)}`);
+    write(h.tree, lensFile('breaker'), `${breaking({ targets, attacks: attacksOn(targets, 8), findings: broke })}${readLine(attacks)}`);
   };
   const ids = (lens, round) => last[lens].map((_, at) => `${lens}-${round}-${at + 1}`).join(',');
   const record = (round = 1, ...extra) => call('--reviewer', ids('contract', round), ...(last.quality.length > 0 ? ['--quality-reviewer', ids('quality', round)] : []),

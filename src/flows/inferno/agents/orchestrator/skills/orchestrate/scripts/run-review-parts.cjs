@@ -18,6 +18,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
@@ -102,6 +103,7 @@ function lensDispatches(tree, context, lenses, span, proof) {
   return lenses.map((which) => {
     const parts = partsOf(tree, context, which, span, proof);
     if (parts.length === 0) return { ...lensDispatch(tree, context, which, span, proof), readers: 1 };
+    fs.mkdirSync(path.dirname(parts[0].file), { recursive: true });
     const sent = parts.map((part) => lensDispatch(tree, { ...context, part }, which, span, proof));
     const noted = sent.map(({ lines, payload, note }, index) => {
       const { name, paths, gone, criteria } = parts[index];

@@ -76,14 +76,20 @@ test('files that import each other past one share go to one reader whole, and wh
   const files = {
     'src/a.ts': "import './b';\n", 'src/b.ts': "import './c';\n", 'src/c.ts': 'x\n', 'docs/one.md': 'x\n', 'docs/two.md': 'x\n',
   };
-  const parts = cut(files, 3, { sizes: { 'src/a.ts': 900, 'src/b.ts': 900, 'src/c.ts': 300, 'docs/one.md': 20, 'docs/two.md': 30 } });
+  const parts = cut(files, 3, { sizes: { 'src/a.ts': 900, 'src/b.ts': 900, 'src/c.ts': 300, 'docs/one.md': 200, 'docs/two.md': 250 } });
   assert.deepEqual(parts, [['src/a.ts', 'src/b.ts', 'src/c.ts'], ['docs/one.md', 'docs/two.md']]);
+});
+
+test('what is left under half a share gets no reader of its own, and goes to the one with the least', () => {
+  const files = { 'src/index.ts': 'x\n', 'src/cart.ts': 'x\n', 'src/mail.ts': 'x\n' };
+  assert.deepEqual(cut(files, 3, { sizes: { 'src/index.ts': 1, 'src/cart.ts': 720, 'src/mail.ts': 700 } }), [['src/index.ts', 'src/mail.ts'], ['src/cart.ts']]);
+  assert.deepEqual(cut({ 'src/index.ts': 'x\n', 'src/cart.ts': 'x\n' }, 2, { sizes: { 'src/index.ts': 1, 'src/cart.ts': 720 } }), [['src/index.ts', 'src/cart.ts']]);
 });
 
 test('one group is one part, whatever it weighs, and the parts stand in the order of their files', () => {
   assert.deepEqual(cut({ 'src/a.ts': "import './b';\n", 'src/b.ts': 'x\n' }, 4, { lines: 5000 }), [['src/a.ts', 'src/b.ts']]);
   const files = { 'src/a.ts': 'x\n', 'src/b.ts': 'x\n', 'src/c.ts': 'x\n' };
-  assert.deepEqual(cut(files, 3, { sizes: { 'src/a.ts': 10, 'src/b.ts': 300, 'src/c.ts': 310 } }).map((part) => part[0]), ['src/a.ts', 'src/b.ts', 'src/c.ts']);
+  assert.deepEqual(cut(files, 3, { sizes: { 'src/a.ts': 200, 'src/b.ts': 300, 'src/c.ts': 310 } }).map((part) => part[0]), ['src/a.ts', 'src/b.ts', 'src/c.ts']);
 });
 
 /** An item of an intent of `state` that changed `files`, each by the number of its lines, over a spec of `words` words. */

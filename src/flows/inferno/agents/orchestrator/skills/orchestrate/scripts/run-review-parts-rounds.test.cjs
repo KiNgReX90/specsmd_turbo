@@ -13,6 +13,7 @@ const test = require('node:test');
 const lib = require('./run-lib.cjs');
 const { CART, CART_TEST, MAIL, MAIL_TEST, breaks, lensFile, odd, rows, shop, wrong } = require('./run-review-parts-fixture.cjs');
 const { finding, onRecord, sweeps } = require('./run-correction-fixture.cjs');
+const { broken } = require('./run-review-breaker-fixture.cjs');
 const { QUALITY_CONFIG } = require('./run-review-quality-fixture.cjs');
 const { git } = require('./review-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
@@ -96,6 +97,7 @@ test('a file the change dropped has one reader of its lens too, and no reader li
   h.change({ 'src/old.ts': null }, 'a-one drops it');
   const sent = h.print();
   for (const lens of ['contract', 'quality']) {
+    assert.equal(sent[lens].length, 2, sent.out);
     assert.equal(sent[lens].filter((one) => one.lines.some((line) => /^ {2}gone .*src\/old\.ts/.test(line))).length, 1, sent.out);
     assert.ok(sent[lens].every(({ paths }) => !paths.includes('src/old.ts')));
   }
@@ -176,6 +178,22 @@ test('the closed-list line goes to the first contract reader alone, and a line a
   for (const lens of ['contract', 'quality']) {
     for (const one of sent[lens]) assert.equal(one.lines.some((line) => line.startsWith(`  stays ${MAIL}:301: `)), one.paths.includes(MAIL), text(one));
   }
+});
+
+test('what the breaker broke is told to the first contract reader of a large fix alone, and the record takes that as told', () => {
+  const h = shop();
+  h.print();
+  h.rest([broken({ file: CART, ground: 'check' })]);
+  const broke = h.record();
+  assert.match(broke.out, new RegExp(`^FINDING .*${CART}:1`, 'm'), broke.all);
+  h.change({ [CART]: rows('cart', 300).replaceAll(' = ', ' = 1'), [MAIL]: rows('mail', 300).replaceAll(' = ', ' = 2') }, 'corrected');
+  const sent = h.print();
+  assert.deepEqual(sent.contract.map((one) => one.lines.some((line) => line.startsWith('  breaker .specs-inferno/'))), [true, false], sent.out);
+  assert.doesNotMatch(sent.out, /^dispatch specsmd-inferno-breaker /m, 'it reads no later round');
+  h.rest();
+  const done = h.record(2);
+  assert.equal(done.code, 0, done.all);
+  assert.doesNotMatch(done.out, /^FINDING /m);
 });
 
 test('the texts for the owner leave each part\'s findings as they do with one reader, and a missing one is asked of its part', () => {

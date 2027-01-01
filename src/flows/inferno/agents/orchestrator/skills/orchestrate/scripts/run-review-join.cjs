@@ -10,12 +10,14 @@
  * them, a finding two of them give on one line once, at the higher severity, and `clean` only where each of them says so.
  *
  * What the record finds wrong in the joined file is told of the part that wrote it, by the number the entry has there (`partwise`),
- * and a part written anew is joined anew. A file of the lens that is newer than its parts is left as it is: the runner has written
- * into it, or a record is reading it. The parts go with the record, and with a red that stops their readers.
+ * and a part written anew is joined anew. That is told by what the parts hold, noted beside them at the join, and never by a clock:
+ * a file of the lens joined from these very parts is left as it is, since the runner has written into it, or a record is reading it.
+ * The parts go with the record, and with a red that stops their readers.
  *
  * The record names a reader per part, `--reviewer a,b`, and the file keeps them as given (`readersOf`, run-review-warm.cjs).
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -26,7 +28,7 @@ const { planting } = require('./run-correction.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
 const { keepStopped, stoppedRanges } = require('./run-red-range.cjs');
 const { asksAnswer, itemCopy } = require('./run-review-copy.cjs');
-const { CUT, MOST, partPath } = require('./run-review-cut.cjs');
+const { CUT, MOST, joinedPath, partPath } = require('./run-review-cut.cjs');
 const { heldIn, previousReview } = require('./run-review-delta.cjs');
 const { READ_KEY, bad, isCarried, isMap, parseItemReview, readDoc, samePin } = require('./run-review-file.cjs');
 const { lightSecret } = require('./run-review-ground.cjs');
@@ -207,6 +209,11 @@ function waiting(tree, context, missing) {
   };
 }
 
+/** What the parts of a lens hold, in one word. */
+const holds = ({ parts }) => crypto.createHash('sha256').update(JSON.stringify(parts.map(({ file }) => fs.readFileSync(file, 'utf8')))).digest('hex');
+/** The note of the last join of a lens, or null. */
+const joinedFrom = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
+
 /** Put the copy of a missing part back where somebody took it away, and say whether its dispatch still holds: a copy is made at HEAD, which its range has to end at. */
 function stillSends(tree, context, { lens, print, parts }, { name, copy }) {
   if (!copy || fs.existsSync(copy)) return true;
@@ -239,12 +246,13 @@ function joinParts(tree, context, held) {
   const missing = open.flatMap((cut) => cut.parts.filter((part) => !isWritten(part)).map((part) => ({ cut, part })));
   if (context.gather) return { out: [], pending: { lenses: dispatchedLenses(tree, context.intent.id, context.item.id) } };
   if (missing.length > 0) return missing.every(({ cut, part }) => stillSends(tree, context, cut, part)) ? waiting(tree, context, missing) : null;
-  const written = (file) => fs.statSync(file).mtimeMs;
-  const stale = open.filter(({ rel, parts }) => !pending(rel) || parts.some(({ file }) => written(file) > written(path.join(tree, rel))));
-  const texts = stale.map((cut) => [cut.rel, dump(joined(tree, cut, cut.parts.map((part) => readPart(tree, context, cut, part))))]);
-  for (const [rel, text] of texts) {
-    fs.mkdirSync(path.dirname(path.join(tree, rel)), { recursive: true });
-    fs.writeFileSync(path.join(tree, rel), text);
+  const note = ({ lens }) => joinedPath(tree, context.item.id, lens);
+  const stale = open.map((cut) => ({ cut, from: holds(cut) })).filter(({ cut, from }) => !pending(cut.rel) || joinedFrom(note(cut)) !== from);
+  const made = stale.map(({ cut, from }) => ({ cut, from, text: dump(joined(tree, cut, cut.parts.map((part) => readPart(tree, context, cut, part)))) }));
+  for (const { cut, from, text } of made) {
+    fs.mkdirSync(path.dirname(path.join(tree, cut.rel)), { recursive: true });
+    fs.writeFileSync(path.join(tree, cut.rel), text);
+    fs.writeFileSync(note(cut), from);
   }
   return null;
 }

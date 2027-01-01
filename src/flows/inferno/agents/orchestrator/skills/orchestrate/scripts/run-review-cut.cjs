@@ -49,9 +49,15 @@ const partNames = (lens) => Array.from({ length: MOST }, (_, index) => partName(
 /** The file the reader of part `n` of `lens` writes for the item, outside the tree. */
 const partPath = (tree, itemId, lens, n) => path.join(partsDir(tree), `${itemId}-${lens}-${n}.yaml`);
 
-/** Remove what the readers of the item's parts wrote, of every lens that is ever cut. */
+/** Where the join of a lens notes the parts it was made from (run-review-join.cjs). */
+const joinedPath = (tree, itemId, lens) => path.join(partsDir(tree), `${itemId}-${lens}.joined`);
+
+/** Remove what the readers of the item's parts wrote, of every lens that is ever cut, and the note of their join. */
 function dropParts(tree, itemId) {
-  for (const lens of CUT) for (let n = 1; n <= MOST; n += 1) fs.rmSync(partPath(tree, itemId, lens, n), { force: true });
+  for (const lens of CUT) {
+    for (let n = 1; n <= MOST; n += 1) fs.rmSync(partPath(tree, itemId, lens, n), { force: true });
+    fs.rmSync(joinedPath(tree, itemId, lens), { force: true });
+  }
 }
 
 // --- the measure -----------------------------------------------------------------------------------
@@ -174,19 +180,22 @@ const weightOf = (files) => files.reduce((sum, { lines }) => sum + Math.max(1, l
 
 /**
  * `files`, each `{ file, lines }`, cut for at most `count` readers, as the paths of each: the heaviest group first, into the first
- * part it still fits by an even share, else one of its own, else the lightest. Fewer than `count` where the groups are fewer.
+ * part it still fits by an even share, else one of its own, else the lightest. Fewer than `count` where the groups are fewer, or
+ * where what is left is under half a share: a reader of its own, who reads the whole spec too, costs more than it takes off another.
  */
 function cutFiles(tree, files, count) {
   const share = weightOf(files) / count;
   const parts = [];
+  let left = weightOf(files);
   for (const group of groupsOf(tree, files).sort((a, b) => weightOf(b) - weightOf(a))) {
     const into = parts.find((part) => weightOf(part) + weightOf(group) <= share);
     if (into) into.push(...group);
-    else if (parts.length < count) parts.push([...group]);
+    else if (parts.length < count && left >= share / 2) parts.push([...group]);
     else parts.reduce((least, part) => (weightOf(part) < weightOf(least) ? part : least)).push(...group);
+    left -= weightOf(group);
   }
   const place = (one) => files.indexOf(one);
   return parts.map((part) => part.sort((a, b) => place(a) - place(b))).sort((a, b) => place(a[0]) - place(b[0])).map((part) => part.map(({ file }) => file));
 }
 
-module.exports = { CUT, MOST, changedIn, cutFiles, dropParts, partName, partNames, partPath, readersFor };
+module.exports = { CUT, MOST, changedIn, cutFiles, dropParts, joinedPath, partName, partNames, partPath, readersFor };

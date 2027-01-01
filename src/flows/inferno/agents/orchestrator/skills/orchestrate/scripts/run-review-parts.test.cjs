@@ -36,6 +36,7 @@ test('an item over the limit gets two readers per lens, no file with two of them
       assert.match(text(one), new RegExp(`^ {2}part ${at + 1} of 2 of the ${lens} lens: `, 'm'));
       assert.match(text(one), /^ {2}spec \.specs-inferno\/intents\/alpha\/work-items\/a-one\.md$/m, 'each reads the whole spec');
       assert.ok(path.isAbsolute(one.file) && !one.file.startsWith(h.tree) && one.file.endsWith(`/a-one-${lens}-${at + 1}.yaml`), one.file);
+      assert.ok(fs.existsSync(path.dirname(one.file)), 'a reader that writes it from a shell finds its folder');
     });
     const copies = parts.map((one) => /^ {2}copy (\S+):/m.exec(text(one))[1]);
     assert.equal(new Set(copies).size, 2, 'none breaks a line in the copy of another');
@@ -228,6 +229,25 @@ test('what the record finds wrong in the joined file is said of the part that wr
   const done = h.record();
   assert.equal(done.code, 0, done.all);
   assert.deepEqual(doc(h, 'contract').mutants.map(({ criterion }) => criterion), ['1', '3', '2']);
+});
+
+test('a part written anew is joined anew whatever its time says, and one nobody wrote anew leaves the joined file as it stands', () => {
+  const h = shop();
+  h.print();
+  const first = h.say('contract', 1, mutants([breaks(1, CART), breaks(3, CART, { says: 'The shop has one' })]));
+  const file = h.say('contract', 2, mutants([breaks(2, MAIL, { find: 'mail7 = 0' })]));
+  h.rest();
+  assert.match(h.record().err, /part 2 of 2 of the contract lens, by contract-1-2: mutants entry 1: find occurs 0 times /);
+  h.edit(path.join(h.tree, lensFile('contract')), (body) => body.replace('mail7 = 0', 'mail8 = 0'));
+  const ahead = Date.now() / 1000 + 3600;
+  for (const one of [first, file]) fs.utimesSync(one, ahead, ahead);
+  assert.equal(h.record().code, 2);
+  assert.match(h.held('contract'), /find: "mail8 = 0"/, 'the same parts are joined once');
+  h.say('contract', 2, mutants([breaks(2, MAIL)]));
+  fs.utimesSync(file, ahead - 7200, ahead - 7200);
+  const done = h.record();
+  assert.equal(done.code, 0, done.all);
+  assert.match(h.held('contract'), /find: "mail0 = 0"/);
 });
 
 test('a part proposes for its own criteria alone, and names no rule file less than it was given', () => {

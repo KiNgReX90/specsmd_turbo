@@ -53,7 +53,7 @@ review:
   #   language: Dutch             # the reader's language
   #   rules: docs/REVIEW-EXPLAINED.md   # optional: the host's own writing rules for these texts, a committed file
   # follow_ups: docs/FOLLOW-UPS.md   # optional: the file of the tree where the intent review puts a note of low harm off to, one line each, in the commit of its record; without it such a note can only be struck; a --config file inherits it
-  # reader_lines: 500             # optional: what one reader of a lens takes of an item, its changed lines and a tenth of the words of its spec, 200 to 10000 (default 500, at which 40 of 77 items on record keep one reader and 37 get two or more); past it each lens gets another reader, at most four, each over its own files, and the record takes their ids as --reviewer a,b; a --config file inherits it
+  # reader_lines: 500             # optional: what one reader of a lens takes of an item, its changed lines and a tenth of the words of its spec, 200 to 10000 (default 500, within which 40 of 77 items on record measure, so one reader, and 37 measure past it, so two or more); past it each lens gets another reader, at most four, each over its own files, and the record takes their ids as --reviewer a,b; a --config file inherits it
 
 scan:
   model: claude-opus-5-6          # the four cold scanners run.cjs scan dispatches before the intent review; absent, roles.scanner, else the scanner role's own pin. On Codex the role entry alone decides
