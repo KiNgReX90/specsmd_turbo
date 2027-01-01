@@ -1,12 +1,12 @@
 # INFERNO: what to build next
 
-Twelve rows are open, 0gs to 0h3, from one look at the first host on 1 January 2027. The last row built, 0gr, is in history: `git show 21bf0449:inferno-build-next.md`. The rows before it: 0gq is at `git show 2e6763ce:inferno-build-next.md`, with scripts beside its handoff, 0gp is at `git show b51c0e11:inferno-build-next.md`, 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Thirteen rows are open, 0gs to 0h4, from one look at the first host on 1 January 2027. The last row built, 0gr, is in history: `git show 21bf0449:inferno-build-next.md`. The rows before it: 0gq is at `git show 2e6763ce:inferno-build-next.md`, with scripts beside its handoff, 0gp is at `git show b51c0e11:inferno-build-next.md`, 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0h4.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0h5.
 
-## BUILD NOW: rows 0gs to 0h3, in this order
+## BUILD NOW: rows 0gs to 0h4, in this order
 
 Read at main `80fb9229`. Every row holds for intents planned after the install only (row 0h3): an intent that runs on the host goes on exactly as today.
 
@@ -16,14 +16,15 @@ Read at main `80fb9229`. Every row holds for intents planned after the install o
 | 2 | 0gt | An item whose code judges a text somebody else writes, or the order of events, carries a closed form: what may come out, one outcome for all else, the harm, what is a finding, and a proof on the output. Plan lint refuses it missing. | `inferno-a-promise-without-an-end-gets-a-closed-form-in-the-plan-handoff.md` | item 6 of the first host, ten readings; 11 of 15 items with four or more rounds |
 | 3 | 0gu | An open part is an item of its own, a repair only tightens the closed form, and a split of a file at the ceiling is an item of its own before. | `inferno-an-open-part-is-an-item-of-its-own-handoff.md` | items 7 to 9 waited 28 hours on item 6 |
 | 4 | 0gv | Every heavy finding names its ground; one without a ground sends nothing back and is answered at the intent review. | `inferno-a-heavy-finding-names-its-ground-handoff.md` | a sample of 63 late findings: 5% something a user meets |
-| 5 | 0gw | After a repeat, or a finding of ground `plan`, no builder before the decision stands in the item. `--why` does not open it. | `inferno-after-a-repeat-the-decision-stands-in-the-item-first-handoff.md` | item 6: 24 repeats with the spec unchanged |
-| 6 | 0gs | Miss 4 and later ask for the cause, not for a yes, and where in the flow it slipped through. Every cause is logged apart and printed for the host's lead. | `inferno-a-fourth-miss-asks-for-a-yes-and-not-for-the-cause-handoff.md` | 19 of 1,020 items missed four or more |
-| 7 | 0gx | Every intent opens with a story its owner reads, shown in the planner's handoff. | `inferno-every-intent-opens-with-a-story-handoff.md` | the owner's word |
-| 8 | 0gy | After a fold, a clean item is read again only where a hand resolved it. | `inferno-after-a-fold-only-hand-resolved-lines-are-read-again-handoff.md` | 248 readings again, 13% of the build agents |
-| 9 | 0gz | Scouts read the code before the plan, counted by a script from the size of what the intent reaches. | `inferno-scouts-read-the-code-before-the-plan-handoff.md` | 64 of 67 planner runs passed 150,000 tokens |
-| 10 | 0h0 | The plan check runs on its own role and model, grows with the items' grades, and reads across open intents. | `inferno-the-plan-check-scales-and-reads-across-intents-handoff.md` | item 6's plan passed it; readings again after folds |
-| 11 | 0h1 | A breaker attacks at the first review, inside the closed form, and hands all back at once. | `inferno-a-breaker-attacks-at-the-first-review-handoff.md` | the owner's word; 27% of late findings rested on made-up input |
-| 12 | 0h2 | A large item gets more readers per lens, who write one file together. | `inferno-a-large-item-gets-more-readers-with-one-file-handoff.md` | the owner's word |
+| 5 | 0h4 | A reading of a change to the spec alone is no miss; before 0gw, which makes such commits the rule. | `inferno-a-reading-of-a-spec-change-alone-is-no-miss-handoff.md` | one item on Omega sent to the escalate builder, 1 January |
+| 6 | 0gw | After a repeat, or a finding of ground `plan`, no builder before the decision stands in the item. `--why` does not open it. | `inferno-after-a-repeat-the-decision-stands-in-the-item-first-handoff.md` | item 6: 24 repeats with the spec unchanged |
+| 7 | 0gs | Miss 4 and later ask for the cause, not for a yes, and where in the flow it slipped through. Every cause is logged apart and printed for the host's lead. | `inferno-a-fourth-miss-asks-for-a-yes-and-not-for-the-cause-handoff.md` | 19 of 1,020 items missed four or more |
+| 8 | 0gx | Every intent opens with a story its owner reads, shown in the planner's handoff. | `inferno-every-intent-opens-with-a-story-handoff.md` | the owner's word |
+| 9 | 0gy | After a fold, a clean item is read again only where a hand resolved it. | `inferno-after-a-fold-only-hand-resolved-lines-are-read-again-handoff.md` | 248 readings again, 13% of the build agents |
+| 10 | 0gz | Scouts read the code before the plan, counted by a script from the size of what the intent reaches. | `inferno-scouts-read-the-code-before-the-plan-handoff.md` | 64 of 67 planner runs passed 150,000 tokens |
+| 11 | 0h0 | The plan check runs on its own role and model, grows with the items' grades, and reads across open intents. | `inferno-the-plan-check-scales-and-reads-across-intents-handoff.md` | item 6's plan passed it; readings again after folds |
+| 12 | 0h1 | A breaker attacks at the first review, inside the closed form, and hands all back at once. | `inferno-a-breaker-attacks-at-the-first-review-handoff.md` | the owner's word; 27% of late findings rested on made-up input |
+| 13 | 0h2 | A large item gets more readers per lens, who write one file together. | `inferno-a-large-item-gets-more-readers-with-one-file-handoff.md` | the owner's word |
 
 ## The fit
 
