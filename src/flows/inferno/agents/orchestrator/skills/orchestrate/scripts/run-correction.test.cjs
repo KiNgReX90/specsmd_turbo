@@ -162,7 +162,7 @@ test('a sentence, and a pattern no line ever matched, is refused with the words 
     assert.ok(result.all.includes(text), result.all);
   };
   refused(h.send('--sweep', 'is being exploited'), '"is being exploited" is a sentence, and the same claim stands in other forms: take the stem of the word that carries it');
-  refused(h.send('--sweep', 'explot'), "git grep -n -i 'explot' hits no line, and never did since a-one began, so it would pass whatever stands: take the stem of the word that carries the claim");
+  refused(h.send('--sweep', 'explot'), "git grep -n -i 'explot' hits no line, and never did since the intent began, so it would pass whatever stands: take the stem of the word that carries the claim");
   assert.equal(linesOf(h.passed(h.send()), 'sweep').length, 0, 'a refused one is on no record');
   sweeps(h.tree, 'is being exploited');
   refused(h.send(), `${SPEC}: sweep: "is being exploited" is a sentence`);
@@ -172,6 +172,18 @@ test('a sentence, and a pattern no line ever matched, is refused with the words 
   sweeps(h.tree, 'exploit');
   h.correct(DONE);
   goesOut(h.review());
+});
+
+test('a stem that somebody took out before this item began is no wrong one, by the fork of the intent', () => {
+  const h = shop(OWNS);
+  sweeps(h.tree, 'exploit');
+  for (const [file, body] of Object.entries(DONE)) write(h.tree, file, body);
+  commit(h.tree, 'a sibling takes it out\n\nItem: a-two');
+  goesOut(h.review());
+  assert.match(h.passed(h.send('--why', 'its own work')).out, /^sweep git grep -n -i 'exploit' hits no line of the code that nobody named/m);
+  sweeps(h.tree, 'explot');
+  const refused = h.review();
+  assert.match(refused.all, new RegExp(`\\[BAD_SWEEP\\] ${SPEC}: sweep: git grep -n -i 'explot' hits no line, and never did since the intent began, `));
 });
 
 test('plan lint refuses a sweep of a spec that is no stem, under the new rules alone', () => {
@@ -213,6 +225,16 @@ test('one reader over several items is refused while one of them has a hit, and 
   h.correct({ 'src/a.ts': 'export const a = 4;\n' });
   const refused = h.at(['review', '--items', 'a-one,a-two']);
   assert.match(refused.all, /\[NO_DELTA\] .*a-one holds 2 lines its sweep hits and no hand-back names: run \S*run\.cjs review --item a-one/);
+});
+
+test('a claim that stands in a file with the line ends of Windows alone holds the readers back', () => {
+  const h = shop({ ...OWNS, files: { ...CLAIM, 'docs/b.md': CLAIM['docs/b.md'].replaceAll('\n', '\r\n') } });
+  sweeps(h.tree, 'exploit');
+  h.correct({ 'src/b.ts': DONE['src/b.ts'] });
+  owed(h.review(), '  docs/b.md:2: A fault that is being exploited is reported.\n');
+  const { id } = h.correct({ 'src/a.ts': 'export const a = 3;\n' }, { accept: [...stays({ 'docs/b.md:2': 'a quote of the law' })] });
+  assert.ok(id);
+  goesOut(h.review());
 });
 
 test('--stays names lines its sweep hits and why, and nothing else', () => {
@@ -271,9 +293,9 @@ test('a reading that finds the same claim after a sweep asks for a closed-list t
   assert.equal(verdict.code, 2, verdict.all);
   const last = verdict.out.trimEnd().split('\n').at(-1);
   assert.match(last, ASKS);
-  assert.ok(last.includes(`It is red unless that whole sentence stands on the list in ${SPEC} with its reason: a list of allowed forms or of parts of a sentence is none, and no more is a search for forbidden forms. ` +
+  assert.ok(last.includes(`It is red unless that whole sentence stands on the list in ${SPEC} under ## Closed list, as - "<sentence>": <why>: a list of allowed forms or of parts of a sentence is none, and no more is a search for forbidden forms. ` +
     `${SPEC} names the checks that hold the rest. Its proof is a planted sentence`), last);
-  assert.ok(last.endsWith('unless its hand-back names the checks that hold every such text'), last);
+  assert.ok(last.endsWith('Review refuses the item without that test, also where the plan alone was corrected, unless the hand-back of its next builder names the checks that hold every such text'), last);
   const first = h.correct({ 'docs/b.md': DONE['docs/b.md'], 'src/a2.test.ts': '// a test\n' });
   assert.match(first.out, ASKS, 'the builder hears it under its dispatch');
   const gone = h.correct({ 'src/a2.test.ts': null });
@@ -317,10 +339,32 @@ test('a clean verdict over the closed-list test is recorded with a planted sente
   const plain = mutant('src/nl.txt', 'Een fout', 'Een gebrek');
   const unproven = record();
   assert.match(unproven.all, /\[BAD_REVIEW\] \S+reviews\/a-one\.yaml: verdict clean, and no mutant proves the closed-list test of this correction: propose one per language, one new sentence/);
+  const inTest = mutant('src/list.test.cjs', 'const listed = [];', 'const listed = []; // exploit');
+  assert.match(record(inTest.replace('line: 1', 'line: 2')).all, /\[BAD_REVIEW\] .*verdict clean, and no mutant proves the closed-list test/, 'a stem put into the test is no sentence of the app');
   assert.match(record(english, plain).all, /\[BAD_REVIEW\] .*mutants entry 2 is new: a delta review proposes no mutant but on a line its correction changed/);
   const held = record(english, dutch);
   assert.equal(held.code, 0, held.all);
   assert.equal((fs.readFileSync(path.join(h.tree, REVIEW), 'utf8').match(/caught: yes/g) || []).length, 2, held.all);
+});
+
+test('a sentence on the list of the own spec and in its closed-list test needs no name in those two files, and does anywhere else', () => {
+  const h = again({ files: { ...CLAIM, 'src/other.test.ts': "const ours = ['Not exploited yet.'];\n" } });
+  const listing = (...entries) => {
+    const text = fs.readFileSync(path.join(h.tree, SPEC), 'utf8').replace(/\n## Closed list\n[^]*$/, '\n').trimEnd();
+    write(h.tree, SPEC, `${text}\n\n## Closed list\n\n${entries.join('\n')}\n\n## Notes\n\n- "No exploit here.": not on the list\n`);
+    commit(h.tree, 'the list');
+  };
+  const hits = () => h.review().out.split('\n').filter((line) => /^ {2}\S+:\d+: /.test(line)).map((line) => line.trim().replace(/:\d+: /, ' | '));
+  listing('- "Not exploited yet.": the law says it', '- "It was exploited.": a date');
+  const loose = ['const stem = /exploit/i;', "const part = 'Not exploited yet. Reported.';", "const more = 'Not exploited yet.' + ' It is exploited.';", "const notes = 'No exploit here.';"];
+  h.correct({ 'docs/b.md': 'docs\n"Not exploited yet."\n', 'src/list.test.ts': `const LIST = ['Not exploited yet.'];\n${loose.join('\n')}\n` });
+  assert.deepEqual(hits(), [`${SPEC} | - "It was exploited.": a date`, `${SPEC} | - "No exploit here.": not on the list`, 'docs/b.md | "Not exploited yet."',
+    ...loose.map((line) => `src/list.test.ts | ${line}`), "src/other.test.ts | const ours = ['Not exploited yet.'];"]);
+  listing('- "Not exploited yet.": nobody exploits it');
+  assert.ok(hits().includes(`${SPEC} | - "Not exploited yet.": nobody exploits it`), 'a reason is no sentence of the list');
+  h.correct({ 'src/list.test.ts': '// nothing\n' });
+  listing('- "Not exploited yet.": the law says it');
+  assert.ok(hits().includes(`${SPEC} | - "Not exploited yet.": the law says it`), 'on the list, and in no test');
 });
 
 test('a finding that came back on the test itself is answered in that file', () => {
@@ -332,6 +376,36 @@ test('a finding that came back on the test itself is answered in that file', () 
   owed(h.review(), 'its correction adds no test file and leaves src/list.test.ts as it was, and ');
   h.correct({ 'src/list.test.ts': '// every sentence with the stem\n' });
   assert.equal(linesOf(goesOut(h.review()), 'closed').length, 1);
+});
+
+test('a cause that lies in the plan is no way round the test: no accept from before that review is printed, and the next builder answers', () => {
+  const h = again({ review: { misses: 4, tier: 'escalate' } });
+  wrote(h.tree, { fault: 'plan', change: 'the page says in use', proof: [1, 2, 3, 4].map((round) => ({ round, finding: 'AC1 the page shows the name docs/b.md:1', commit: 'HEAD' })) });
+  h.passed(h.at(['cause', '--item', 'a-one']));
+  write(h.tree, SPEC, fs.readFileSync(path.join(h.tree, SPEC), 'utf8').replace('The page shows the name on the parcel', 'The page says in use on the parcel'));
+  commit(h.tree, 'the plan anew');
+  const refused = h.review();
+  owed(refused, 'its correction adds no test file');
+  assert.doesNotMatch(refused.out, /accept-dispatch/, 'an accept of the dispatch before that review ends nothing');
+  assert.match(refused.out, /^no dispatch of a-one began since that review, so no hand-back answers it yet: the builder of the call above brings the test or names the checks, and its dispatch-log prints the accept that takes them$/m);
+  const sent = h.passed(h.at(['dispatch-log', 'alpha', '--item', 'a-one', '--tier', 'escalate', '--agent', 'specsmd-inferno-builder-escalate']));
+  const [, id] = /^dispatch (\S+)$/m.exec(sent.out);
+  assert.ok(sent.out.includes(`accept-dispatch ${id} --changed-paths '<changed_files as JSON>' --stays '{"<file>:<line>":"<why it stays>","test":"<the golden files or the checks that hold every such text, or what else came back>"}'`), sent.out);
+  h.passed(h.accept(id, [], ...stays({ test: 'docs/b.md is pinned by golden/b.md' })));
+  assert.equal(linesOf(goesOut(h.review()), 'stays').length, 2, 'both readers judge it');
+});
+
+test('a hit that a dispatch from before the review may still name keeps its accept, without the word on the test', () => {
+  const h = again();
+  write(h.tree, 'docs/b.md', CLAIM['docs/b.md']);
+  commit(h.tree, 'the claim is back\n\nItem: a-one');
+  const refused = h.review();
+  owed(refused, '  docs/b.md:2: ');
+  assert.ok(refused.out.includes(`--stays '{"<file>:<line>":"<why it stays>"}'`), refused.out);
+  assert.match(refused.out, /^no dispatch of a-one began since that review, /m);
+  const bare = again();
+  sweeps(bare.tree, null);
+  assert.match(bare.passed(bare.send()).out, /^its accept takes what stays: .* --stays '\{"test":"<the golden files [^"]*"\}'/m, 'a sweep taken out of the spec leaves the test alone');
 });
 
 test('a test file of another item, and one the round before it added, is none of this correction', () => {
