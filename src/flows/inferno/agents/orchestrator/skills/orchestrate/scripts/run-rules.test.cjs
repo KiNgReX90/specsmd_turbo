@@ -171,6 +171,29 @@ test('a stamp of another version than the installed one passes, since a host ins
   }
 });
 
+test('the stamp and the date are read in every spelling a ledger holds', () => {
+  for (const created of [`"${AFTER}"`, `${AFTER} # planned by hand`, '2026-03-10T10:30:00+01:00', '2026-03-12 08:00']) {
+    assert.deepEqual(stampDrift(host([entry('cards', [`created: ${created}`])]).file).map((one) => one.detail), [ADD('cards')], created);
+  }
+  assert.deepEqual(stampDrift(host([entry('cards', ['created: 2026-03-10T09:30:00+01:00'])]).file), [], 'half past eight where the lock counts');
+
+  const crlf = (fields) => {
+    const made = host([entry('cards', fields)]);
+    writeFile(made.file, fs.readFileSync(made.file, 'utf8').replace(/\n/g, '\r\n'), 'utf8');
+    return made;
+  };
+  assert.deepEqual(stampDrift(crlf([`created: ${AFTER}`]).file).map((one) => one.detail), [ADD('cards')]);
+  const stamped = crlf([`created: ${AFTER}`, 'flow: 0.1.86']);
+  assert.deepEqual(stampDrift(stamped.file), []);
+  assert.equal(lib.readLedger(stamped.root).intents[0].rules, '0.1.86');
+});
+
+test('a stamp deeper in an entry, in its note or under an item, is none of the intent', () => {
+  const { root, file } = host([`${entry('cards', [`created: ${AFTER}`, 'comment: |', '  flow: 0.1.86']).trimEnd()}\n        flow: 0.1.86\n`]);
+  assert.deepEqual(stampDrift(file).map((one) => one.detail), [ADD('cards')]);
+  assert.equal(lib.readLedger(root).intents[0].rules, 'old');
+});
+
 // --- the version a host installed --------------------------------------------------
 
 test('the line names the three numbers of the installed version, and the first of the new rules where those are lower', () => {

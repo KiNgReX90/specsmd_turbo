@@ -46,8 +46,8 @@ function lockRule(dir, rule) {
   return Number.isNaN(since) ? null : since;
 }
 
-/** The version of the flow the lock in `dir` was written for, as the installer wrote it, or an empty text. */
-const lockVersion = (dir) => String(lockIn(dir).version || '');
+/** The version of the flow the lock in `dir` was written for, as the installer wrote it; a text that is no version where it holds none. */
+const lockVersion = (dir) => String(lockIn(dir).version);
 
 /** When `rule` started on the host `root` belongs to, or null when its lock records none. */
 function ruleSince(root, rule) {
