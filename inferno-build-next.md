@@ -25,7 +25,7 @@ Read at main `80fb9229`. Every row holds for intents planned after the install o
 | 11 | 0h0 | The plan check runs on its own role and model, grows with the items' grades, and reads across open intents. | `inferno-the-plan-check-scales-and-reads-across-intents-handoff.md` | item 6's plan passed it; readings again after folds |
 | 12 | 0h1 | A breaker attacks at the first review, inside the closed form, and hands all back at once. | `inferno-a-breaker-attacks-at-the-first-review-handoff.md` | the owner's word; 27% of late findings rested on made-up input |
 | 13 | 0h2 | A large item gets more readers per lens, who write one file together. | `inferno-a-large-item-gets-more-readers-with-one-file-handoff.md` | the owner's word |
-| 14 | 0h5 | A correction takes its rule files and its sweep from a command, and a red owed run stops its readers without a miss. | `inferno-a-correction-takes-its-sweep-and-rule-files-from-a-command-handoff.md` | a fourth miss at the first host, 1 January: four typed briefs, one rule file missing |
+| 14 | 0h5 | A correction takes its rule files and its sweep from a command (a word stem over every tracked file, the intent's folder included), a second miss on the same words gets a closed-list test, and a red owed run stops its readers without a miss. | `inferno-a-correction-takes-its-sweep-and-rule-files-from-a-command-handoff.md` | a fourth miss at the first host, 1 January: four typed briefs, one rule file missing |
 
 ## Seen while judging the tip, not built
 
