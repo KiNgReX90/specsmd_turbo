@@ -5,7 +5,7 @@
  * that says who builds the item next.
  *
  * The order per item: the builder returns, the orchestrator commits the item, this step
- * prints the reviewer dispatch lines, one per lens (the contract lens, and the quality lens of
+ * prints the reviewer dispatch lines (run-review-dispatch.cjs), one per lens (the contract lens, and the quality lens of
  * run-review-quality.cjs for an item with production code), each reviewer writes its file, and
  * the same step validates them, runs the contract lens's mutants (run-review-mutants.cjs), and
  * records and commits both as one review. A clean review lets `integrate --item` land the
@@ -29,53 +29,33 @@ const writer = require('./state-transition.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { RECORDED_KEYS, bad, parseItemReview, reviewPath, reviewerId, withoutRunnerKeys } = require('./run-review-file.cjs');
 const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = require('./state-review.cjs');
-const { itemRecordCall, itemReviewCall, realAppCall, recordStartCall, recordWaitCall, verifyItemCall } = require('./run-call.cjs');
+const { itemRecordCall, itemReviewCall, recordStartCall, recordWaitCall, verifyItemCall } = require('./run-call.cjs');
 const { besideReview, besideVerdict } = require('./run-review-beside.cjs');
 const { landLine } = require('./run-release.cjs');
-const { realAppPaths } = require('./run-real-app.cjs');
 const { beforeReview, proveLines, recordRefusal, redPast, refuseWalking } = require('./run-prove-owed.cjs');
 const { filesHash, withoutDependents } = require('./run-review-hash.cjs');
 const { recordMutants } = require('./run-record-tree.cjs');
-const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
-const { criteriaLines } = require('./run-criterion-says.cjs');
 const { dirtyFiles } = require('./run-dirt.cjs');
 const { proofTree } = require('./run-state-dir.cjs');
 const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
-const { changedSince, excusedLine, goneLine, heldFrom, itemFiles, lostCommit, rangeLines, specOwned, splitGone } = require('./run-review-span.cjs');
+const { changedSince, heldFrom, itemFiles, lostCommit, specOwned } = require('./run-review-span.cjs');
 const { answer, attempted, binds, bound, decidedWhy, listedBy, owedWhy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
-const { afterRecord, heldRanges, itemStart, readLine, stampOf } = require('./run-review-read.cjs');
+const { afterRecord, heldRanges, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
-const { forkPoint, mixedLine, reviewClaims } = require('./run-review-commits.cjs');
-const { caseWordsLines } = require('./run-case-words.cjs');
-const { asksAnswer, itemCopy, recordedCopies, sweptLines } = require('./run-review-copy.cjs');
-const { resolveBase } = require('./run-base.cjs');
+const { mixedLine, reviewClaims } = require('./run-review-commits.cjs');
+const { asksAnswer, recordedCopies, sweptLines } = require('./run-review-copy.cjs');
+const { itemProof, lensDispatch, realAppLine, reviewerLines, short, startOf } = require('./run-review-dispatch.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
-const { afterAnswers, givenBy, readBy, toldKeys, toldLines, unreadAnswer } = require('./run-answer-read.cjs');
-const { resolvedLines } = require('./run-fold-hand.cjs');
-const { readerHandle } = require('./run-describe.cjs');
-const { greenLines } = require('./run-green.cjs');
-const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
+const { afterAnswers, givenBy, unreadAnswer } = require('./run-answer-read.cjs');
+const { keepExplained, takeExplained } = require('./run-review-explain.cjs');
 
-const { builtBy, hostActor, nextStep } = ladder;
+const { builtBy, nextStep } = ladder;
 
 const { RunError } = lib;
-
-/**
- * The lines that reach the reviewer of a review owed, `subject` naming the item or the intent.
- * Every review is a fresh dispatch: a resumed reviewer carries the context of every round before
- * into the next, and a delta review reads the fix and nothing else. `previous` is the review file
- * a delta review answers, the one at `write`, named so the reviewer reads its findings first; a
- * first review has none. `actor` is `quality` for the quality lens, and `again` says the review has a
- * print since the last record already (readLine).
- */
-function reviewerLines(config, subject, previous, body, actor = 'reviewer', again = false) {
-  const { agent, model } = hostActor(actor, config);
-  return [`dispatch ${agent}${model ? ` model ${model}` : ''} ${subject}`, ...(previous ? [`  previous ${previous}`] : []), ...body, ...readLine(previous, body, again)];
-}
 
 function itemOf(ledger, id, options) {
   const intent = options.intent
@@ -87,16 +67,6 @@ function itemOf(ledger, id, options) {
     throw new RunError(`${id} is deferred out of ${intent.id}: it owes no review and no integrate, and nothing lands for it`, 'ITEM_DEFERRED');
   }
   return { intent, item };
-}
-
-const short = (tree, ref) => lib.git(tree, ['rev-parse', '--short', ref]);
-
-/** Where the item's work starts (run-review-read.cjs): the intent's fork only for an item no signed dispatch names. */
-const startOf = (tree, context) => itemStart(tree, context, () => forkPoint(tree, context.config, context.intent));
-
-/** The real-app check a reviewer runs, on a host that names its real-app helpers. */
-function realAppLine(tree, config, range, id = null) {
-  return realAppPaths(config, path.join(lib.SPECS_DIR, 'config.yaml')).length > 0 ? [`  real-app ${realAppCall(tree, range, id)}`] : [];
 }
 
 /**
@@ -139,72 +109,6 @@ function owed(tree, context, reason, from, paths) {
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
       ...proveLines(tree, item.id, proof),
     ],
-  };
-}
-
-function itemProof(tree, context) {
-  // Required here, not at the top: run-item-proof loads run-intents, which loads this file.
-  const { proofAtHead } = require('./run-item-proof.cjs');
-  return proofAtHead(tree, context.intent.id, context.item.id, context.config);
-}
-
-/**
- * The dispatch of one lens and its payload. A lens with a file on record reads `span`, the fix,
- * and names that file as its previous one. A first review reads the proof's own diff when one is
- * current, else `span`; the quality lens reading an item for the first time beside a contract
- * delta, as after a review the released flow recorded, reads the whole item from where it starts.
- * Each lens gets a copy of the tree at the range's end to read, break and run in, or the one `copyOf`
- * gives, and the intent tree stands in its `write` line alone (run-review-copy.cjs). `proven` holds the green lines of one print.
- */
-function lensDispatch(tree, context, which, span, proof) {
-  const { intent, item, config } = context;
-  // Before the copy is made: it refuses a host whose writing rules are not there.
-  const explain = explainLines(tree, config);
-  const quality = which === 'quality';
-  const rel = quality ? context.qualityRel : context.rel;
-  const { agent, model } = hostActor(quality ? 'quality' : 'reviewer', config);
-  const named = proof.state === 'current' ? proof.file : null;
-  const previous = item.review && fs.existsSync(path.join(tree, rel)) ? rel : null;
-  const own = named && !previous && proof.paths.length > 0;
-  const whole = quality && !previous && Boolean(item.review);
-  const start = own ? proof.from : whole ? startOf(tree, context) : span.from;
-  const range = `${short(tree, start)}..${short(tree, 'HEAD')}`;
-  // A path the range deleted is gone, never among the paths the reviewer copies into its files.
-  const { paths, gone } = splitGone(tree, start, own ? [...new Set([...proof.paths, ...context.committed])] : whole ? itemFiles(context) : span.paths);
-  const specFile = lib.readItemSpec(tree, intent.id, item.id).file;
-  const spec = path.relative(tree, specFile);
-  const brief = path.join(lib.SPECS_DIR, 'intents', intent.id, 'brief.md');
-  const ranged = rangeLines(tree, context, which, range, paths, gone);
-  const lines = [
-    ...ranged.lines,
-    ...goneLine(gone),
-    ...resolvedLines(tree, start, resolveBase(config, intent, tree), [...paths, ...itemFiles(context)]),
-  ];
-  const copy = context.copyOf ? context.copyOf(which) : itemCopy(tree, context, which, start, paths);
-  const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
-  const proven = greenLines(tree, config, start, copy.dir, item.id, context.proven);
-  const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
-  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
-  const note = (standards) => [which, range, standards, toldKeys(proof), !previous && !again];
-  if (quality) {
-    const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...toldLines(proof, start, readBy(tree, intent.id, item.id, which), true), ...proven.lines, ...last] });
-    return { note: note(body.standards), payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
-  }
-  return {
-    note: note(), payload: { ...payload, proof: named },
-    lines: reviewerLines(config, `item ${item.id}`, previous, [
-      ...lines,
-      ...(named ? [`  proof ${named}`, ...excusedLine(proof), ...redPast(tree, context).map((line) => `  ${line}`)] : []),
-      ...toldLines(proof, start, readBy(tree, intent.id, item.id, which)),
-      ...proven.lines,
-      ...realAppLine(copy.dir || tree, config, range, item.id),
-      ...caseWordsLines(tree, resolveBase(config, intent, tree), start),
-      `  spec ${spec}`,
-      // A first review numbers its mutants and pins by these, and repeats their words (run-criterion-says.cjs).
-      ...(item.review ? [] : criteriaLines(acceptanceCriteria(fs.readFileSync(specFile, 'utf8')))),
-      `  brief ${brief}`,
-      ...last,
-    ], 'reviewer', again),
   };
 }
 

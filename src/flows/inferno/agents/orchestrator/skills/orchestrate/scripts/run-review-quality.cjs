@@ -123,7 +123,7 @@ function lintCommands(config, label) {
 }
 
 /**
- * The lines under the quality dispatch line: its range and paths (`ranged`, as run-review.cjs
+ * The lines under the quality dispatch line: its range and paths (`ranged`, as run-review-dispatch.cjs
  * prints them for both lenses), the spec and the brief, one `standards` line per rule file that
  * applies to those paths and the line that asks its file to name them, one `lint` line per host
  * command, and `last`, what is green on its commit, its handle, its copy and the file to write. No
