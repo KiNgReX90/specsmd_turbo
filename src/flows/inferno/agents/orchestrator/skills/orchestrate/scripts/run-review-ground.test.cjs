@@ -1,0 +1,140 @@
+'use strict';
+
+/**
+ * The ground of a heavy finding (run-review-ground.cjs): why it may send an item back, asked of a reviewer by the
+ * lines of its dispatch and held by its record. What the record does with it stands in run-review-file.test.cjs.
+ */
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const { GROUNDS, GROUND_KEYS, HARMS, WHERES, groundLines, groundProblem, lightSecret } = require('./run-review-ground.cjs');
+
+const FORM = { complete: true };
+const SPEC = 'specs/parcel-name.md';
+/** What is wrong with the ground of a contract lens's finding, or null: a major on the code, but for what `own` says. */
+const problem = (own, { lens = 'contract', form = null } = {}) =>
+  groundProblem({ severity: 'major', file: 'src/parcels.ts', ...own }, { lens, form, planFile: (file) => file === SPEC });
+const quality = (own, options) => problem(own, { ...options, lens: 'quality' });
+const passes = (own, options) => assert.equal(problem(own, options), null, JSON.stringify(own));
+
+test('the names the reviews, the ladder and the breaker share', () => {
+  assert.deepEqual(GROUNDS, ['check', 'form', 'plan', 'maker', 'program', 'outsider', 'world', 'secret']);
+  assert.deepEqual(WHERES, ['name', 'release', 'address', 'new-place']);
+  assert.deepEqual(HARMS, ['high', 'low']);
+  assert.deepEqual(GROUND_KEYS, ['ground', 'where']);
+});
+
+test('a blocker and a major name a ground of the list, and the refusal names those the item may give', () => {
+  for (const severity of ['blocker', 'major']) {
+    assert.match(problem({ severity }), new RegExp(`^has no ground, and a ${severity} names why it sends the item back: check, plan, maker, program, outsider, world or secret`));
+    assert.match(problem({ severity, ground: '' }), /^has no ground/);
+    assert.match(problem({ severity, ground: 'taste' }), /^ground reads taste; it must be check, plan, maker, program, outsider, world or secret$/);
+    for (const shape of [['check'], { check: 'yes' }]) assert.match(problem({ severity, ground: shape }), /^ground reads no text; it must be /);
+    for (const ground of ['check', 'maker', 'program', 'outsider', 'world']) passes({ severity, ground });
+  }
+  assert.match(problem({}, { form: FORM }), /: check, form, maker, program, outsider, world or secret/);
+});
+
+test('a minor needs none, and one it carries is held like any other', () => {
+  passes({ severity: 'minor' });
+  passes({ severity: 'minor', ground: '' });
+  passes({ severity: 'minor', ground: 'check' });
+  assert.match(problem({ severity: 'minor', ground: 'taste' }), /^ground reads taste/);
+  assert.match(problem({ severity: 'minor', ground: 'form' }), /^ground reads form, and the item has no closed form/);
+});
+
+test('form needs a closed form with every field, and plan an item without one', () => {
+  passes({ ground: 'form' }, { form: FORM });
+  for (const form of [null, { complete: false, present: true }]) {
+    assert.match(problem({ ground: 'form' }, { form }), /^ground reads form, and the item has no closed form that says what may come back; .*ground: plan/);
+    passes({ ground: 'plan', file: SPEC }, { form });
+  }
+  assert.match(problem({ ground: 'plan', file: SPEC }, { form: FORM }), /^ground reads plan, and the item has a closed form.*ground: form/);
+});
+
+test('plan names the sentence in the plan, never the code', () => {
+  assert.match(problem({ ground: 'plan' }), /^ground reads plan and names src\/parcels\.ts; it names the sentence that promises too much, in the item's spec or the brief/);
+});
+
+test('a quality finding of correctness, errors or security carries a ground other than check at every severity', () => {
+  for (const check of ['correctness', 'errors', 'security']) {
+    for (const severity of ['blocker', 'major', 'minor']) {
+      assert.match(quality({ check, severity, ground: 'check' }), new RegExp(`^ground reads check, and a finding of ${check} names who or what brings the fault about`));
+      assert.match(quality({ check, severity }), /^has no ground, and .*goes under notes/);
+      assert.equal(quality({ check, severity, ground: 'maker' }), null);
+    }
+  }
+  for (const check of ['fit', 'readability', 'cost', 'leftovers', 'rule', 'lint']) {
+    assert.equal(quality({ check, ground: 'check' }), null, check);
+    assert.equal(quality({ check, severity: 'minor' }), null, check);
+  }
+  passes({ check: 'correctness', ground: 'check' });
+});
+
+test('a secret says where it stands and is never minor, and no other ground carries where', () => {
+  for (const where of ['name', 'release', 'address']) {
+    passes({ ground: 'secret', where });
+    passes({ ground: 'secret', where, severity: 'blocker' });
+  }
+  for (const where of [undefined, '', 'log', ['name']]) {
+    assert.match(problem({ ground: 'secret', where }), /^ground reads secret and .*where: name, release or address/, String(where));
+  }
+  assert.match(problem({ ground: 'secret', where: 'name', severity: 'minor' }), /^ground reads secret and its severity minor; a secret that gets out is never below major/);
+  assert.match(problem({ ground: 'secret', where: 'new-place' }), /^is a secret at a new place, which is an item of its own.*under notes, with where: new-place and harm: high/);
+  for (const ground of ['check', undefined]) assert.match(problem({ severity: 'minor', ground, where: 'name' }), /^carries where, which says where a finding of ground secret stands/);
+});
+
+test('a survivor the runner writes needs no ground', () => {
+  passes({ mutant: '1' });
+});
+
+test('a secret in a name or a release is the light one, whatever its severity', () => {
+  for (const where of ['name', 'release']) assert.equal(lightSecret({ ground: 'secret', where, severity: 'blocker' }), true);
+  for (const own of [{ ground: 'secret', where: 'address' }, { ground: 'secret', where: 'new-place' }, { ground: 'maker', where: 'name' }, { where: 'name' }, {}]) {
+    assert.equal(lightSecret(own), false, JSON.stringify(own));
+  }
+});
+
+/** The lines by the word each opens with after `ground`. */
+const named = (options) => new Map(groundLines(options).map((line) => [/^ {2}ground ([\w-]+)/.exec(line)[1], line]));
+
+test('every line a dispatch prints opens with ground, and names only what the item may give', () => {
+  for (const lens of ['contract', 'quality', 'intent']) {
+    for (const line of groundLines({ lens, form: null })) assert.match(line, /^ {2}ground \S/);
+  }
+  const without = named({ lens: 'contract', form: null });
+  assert.match(without.get('of'), /check, plan, maker, program, outsider, world or secret/);
+  assert.equal(without.has('form'), false);
+  assert.match(without.get('plan'), /the spec or the brief.*never the code/);
+  const held = named({ lens: 'contract', form: FORM });
+  assert.match(held.get('of'), /check, form, maker, program, outsider, world or secret/);
+  assert.equal(held.has('plan'), false);
+  assert.match(held.get('form'), /Finding.*a line of Allowed, never a new form to recognise/);
+});
+
+test('the lines say what each ground is, where a secret stands and what goes under notes', () => {
+  const lines = named({ lens: 'contract', form: null });
+  for (const ground of ['check', 'maker', 'world', 'secret']) assert.ok(lines.has(ground), ground);
+  assert.match(lines.get('maker'), /^ {2}ground maker, program or outsider: .*the user's steps.*with its version.*the outsider who can reach it.*reads the input does not count/);
+  assert.match(lines.get('secret'), /where: name, release or address/);
+  assert.match(lines.get('secret'), /notes with where: new-place and harm: high/);
+  assert.match(lines.get('none'), /a test, a document or a comment.*minor.*notes:.*file, line, evidence and harm: high or low/);
+  assert.match(lines.get('none'), /delta/);
+  assert.match(named({ lens: 'quality', form: null }).get('at'), /correctness, errors or security.*other than check/);
+  assert.equal(lines.has('at'), false);
+});
+
+test('an intent review judges form and plan by the owner of the finding, and is asked for no notes of its own', () => {
+  const lines = named({ lens: 'intent' });
+  assert.match(lines.get('of'), /check, form, plan, maker/);
+  assert.match(lines.get('form'), /owner/);
+  assert.match(lines.get('plan'), /owner/);
+  assert.match(lines.get('none'), /minor/);
+  assert.doesNotMatch([...lines.values()].join('\n'), /under notes/);
+  assert.match(problem({}, { lens: 'intent' }), /^has no ground/);
+  // It takes no note, so a secret at a new place is a finding there and holds the gate.
+  assert.match(lines.get('secret'), /where: name, release, address or new-place\. A new place is an item of its own/);
+  passes({ ground: 'secret', where: 'new-place' }, { lens: 'intent' });
+  assert.match(problem({ ground: 'secret' }, { lens: 'intent' }), /where: name, release, address or new-place$/);
+});
