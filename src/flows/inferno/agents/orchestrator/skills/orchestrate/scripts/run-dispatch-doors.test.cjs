@@ -240,13 +240,13 @@ test('a path no grant takes is sent to the planner, and one refusal names both w
   const one = f.start('--item', 'a');
   f.write('a.cjs', 'a\n');
   f.write('a2.cjs', 'a2\n');
-  f.write('pages/[id].cjs', 'page\n');
-  const out = notAccepted(f, one, ['a.cjs', 'pages/[id].cjs']);
+  f.write('pages/x*.cjs', 'page\n');
+  const out = notAccepted(f, one, ['a.cjs', 'pages/x*.cjs']);
   assert.match(out, /a2\.cjs changed in this dispatch's window and is its own/);
-  assert.match(out, /pages\/\[id\]\.cjs lies outside this dispatch's ownership\. A grant takes no pages\/\[id\]\.cjs: the planner adds it to the item's ownership\.editable/);
+  assert.match(out, /pages\/x\*\.cjs lies outside this dispatch's ownership\. A grant takes no pages\/x\*\.cjs: the planner adds it to the item's ownership\.editable/);
   const [again, accept, ...more] = printedCalls(out);
   assert.deepEqual(more, []);
-  f.write('.specs-inferno/intents/alpha/work-items/a.md', spec('a', ['a.cjs', 'a2.cjs', 'pages/[id].cjs']));
+  f.write('.specs-inferno/intents/alpha/work-items/a.md', spec('a', ['a.cjs', 'a2.cjs', 'pages/x*.cjs']));
   const logged = f.asPrinted(again.replace('<tier>', 'strong').replace('<agent>', 'builder'));
   assert.equal(logged.code, 0, logged.out);
   assert.equal(f.asPrinted(accept.replace('<dispatch_id>', logged.data.dispatch_id)).code, 0);

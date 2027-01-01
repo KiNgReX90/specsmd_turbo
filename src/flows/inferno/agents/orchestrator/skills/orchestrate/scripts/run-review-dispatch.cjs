@@ -19,12 +19,15 @@ const { criteriaLines } = require('./run-criterion-says.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { readBy, toldKeys, toldLines } = require('./run-answer-read.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
+const { listLines, staysLines } = require('./run-correction.cjs');
 const { greenLines } = require('./run-green.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
 const { redPast } = require('./run-prove-owed.cjs');
+const { stoppedRanges } = require('./run-red-range.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
 const { forkPoint } = require('./run-review-commits.cjs');
 const { itemCopy } = require('./run-review-copy.cjs');
+const { struckNote } = require('./run-review-cause.cjs');
 const { explainLines } = require('./run-review-explain.cjs');
 const { handLines } = require('./run-review-fold.cjs');
 const { hostActor } = require('./run-review-ladder.cjs');
@@ -96,10 +99,13 @@ function lensDispatch(tree, context, which, span, proof) {
   const lines = [
     ...ranged.lines,
     ...goneLine(gone),
+    ...(previous ? struckNote(item) : []),
+    ...staysLines(tree, context),
     ...(previous && context.hand ? handLines(context.hand) : resolvedLines(tree, start, resolveBase(config, intent, tree), [...paths, ...itemFiles(context)])),
   ];
   const copy = context.copyOf ? context.copyOf(which) : itemCopy(tree, context, which, start, paths);
-  const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
+  // After a red stopped its readers too, so that no file of theirs passes for one of these.
+  const again = lens.notedRanges(tree, intent.id, item.id).length > 0 || stoppedRanges(tree, context).length > 0;
   const proven = greenLines(tree, config, start, copy.dir, item.id, context.proven);
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
   const grounds = isNew(item) ? groundLines({ lens: quality ? 'quality' : 'contract', form: formOf(tree, intent.id, item.id) }) : [];
@@ -113,6 +119,7 @@ function lensDispatch(tree, context, which, span, proof) {
     note: note(), payload: { ...payload, proof: named },
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
+      ...listLines(tree, context),
       ...(named ? [`  proof ${named}`, ...excusedLine(proof), ...redPast(tree, context).map((line) => `  ${line}`)] : []),
       ...toldLines(proof, start, readBy(tree, intent.id, item.id, which)),
       ...proven.lines,

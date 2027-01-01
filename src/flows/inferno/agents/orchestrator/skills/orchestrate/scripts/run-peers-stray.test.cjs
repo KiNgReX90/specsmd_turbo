@@ -143,11 +143,11 @@ test('every path of every sibling is named at once with the attempt that took it
 test('a path a grant never takes is moved in by the sibling\'s spec, and the refusal says so', (t) => {
   const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs'] });
   round(f, 'a', ['a.cjs']);
-  round(f, 'b', ['b.cjs', 'pages/[id].cjs']);
+  round(f, 'b', ['b.cjs', 'pages/x*.cjs']);
   const out = refused(f, 'a');
-  assert.ok(out.includes('A grant takes no pages/[id].cjs: the planner adds it to the item\'s ownership.editable first. '), out);
+  assert.ok(out.includes('A grant takes no pages/x*.cjs: the planner adds it to the item\'s ownership.editable first. '), out);
   assert.deepEqual(printedCalls(out).map((call) => call.split(' ')[0]), ['dispatch-log', 'accept-dispatch', 'verify-item', 'verify-item']);
-  f.write(specOf('b'), spec('b', ['b.cjs', 'pages/[id].cjs']));
+  f.write(specOf('b'), spec('b', ['b.cjs', 'pages/x*.cjs']));
   assert.deepEqual(runPrinted(f, out).data.outside, []);
 });
 

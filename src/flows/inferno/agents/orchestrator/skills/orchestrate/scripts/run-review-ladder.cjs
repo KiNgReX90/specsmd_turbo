@@ -36,6 +36,7 @@ const { missCount } = require('./state-review.cjs');
 const { askedBefore } = require('./run-oracle-route.cjs');
 const { decisionOwed, decisionStep } = require('./run-review-decided.cjs');
 const { causeAskCall, itemDispatchCall, itemReviewCall, recordCauseCall } = require('./run-call.cjs');
+const { correctionLines } = require('./run-correction.cjs');
 const { LAST_MISS, allStruck, causeAsk, struckLines } = require('./run-review-cause.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { planFile } = require('./run-review-delta.cjs');
@@ -246,13 +247,18 @@ function nextStep(tree, intent, item, config) {
   }
   // The oracle's line says the same behind its ask. Below it a finding on the plan alone may hold the builder back (run-dispatch-round.cjs).
   const first = ended || next.actor === 'oracle' ? null : decisionOwed(tree, intent, item);
-  const lines = [...(first ? [`next orchestrator: ${first}`] : []), dispatchLine(tree, intent, item, config), line, ...struckLines(item)];
+  const lines = [...(first ? [`next orchestrator: ${first}`] : []), dispatchLine(tree, intent, item, config), line, ...struckLines(item), ...correctionLines(tree, intent, item)];
   const { plan, code } = planAsked(tree, intent, item.id);
   if (plan.length === 0) return { next, lines };
-  const own = `next orchestrator: a finding asks to change ${plan.join(' and ')}, which no builder may edit: commit that fix yourself, ` +
-    `in one commit that changes no code, then run ${itemReviewCall(tree, item.id, intent)}`;
-  if (code || ended || next.actor === 'oracle') return { next, lines: [...lines, own] };
-  return { next: { actor: 'orchestrator', agent: null, builder: null, fresh: false, misses: next.misses }, lines: [own] };
+  const rerun = itemReviewCall(tree, item.id, intent);
+  const own = (then) => `next orchestrator: a finding asks to change ${plan.join(' and ')}, which no builder may edit: commit that fix yourself, ` +
+    `in one commit that changes no code, ${then}`;
+  // Under the new rules the plan is settled before the builder goes, and not after: a review in between would read code nobody corrected.
+  if (code || ended || next.actor === 'oracle') return { next, lines: [...lines, own(isNew(item) ? 'before that builder starts' : `then run ${rerun}`)] };
+  return {
+    next: { actor: 'orchestrator', agent: null, builder: null, fresh: false, misses: next.misses },
+    lines: [first ? `next orchestrator: ${first}. That commit is the whole correction: run ${rerun} after it` : own(`then run ${rerun}`)],
+  };
 }
 
 const nextLines = (tree, intent, item, config) => nextStep(tree, intent, item, config).lines;

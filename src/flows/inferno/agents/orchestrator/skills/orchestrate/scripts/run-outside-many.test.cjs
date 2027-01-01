@@ -138,15 +138,15 @@ test('the records of the tree are read once for the paths the accepts of two ite
 });
 
 test('a path that reads as a pattern gets no grant, and one that only the item\'s own record covers gets no line', (t) => {
-  const f = besideP(t, { left: ['left/'], p: ['p.cjs', 'extra.cjs'] }, ['left/[id].cjs'], (tree) => {
-    round(tree, 'left', ['left/[id].cjs']);
-    landed(tree, 'left', ['left/[id].cjs']);
+  const f = besideP(t, { left: ['left/'], p: ['p.cjs', 'extra.cjs'] }, ['left/x*.cjs'], (tree) => {
+    round(tree, 'left', ['left/x*.cjs']);
+    landed(tree, 'left', ['left/x*.cjs']);
     tree.write('extra.cjs', 'by hand\n');
   });
   const { outside, lines } = told(t, f);
-  assert.deepEqual(outside, ['extra.cjs', 'left/[id].cjs']);
+  assert.deepEqual(outside, ['extra.cjs', 'left/x*.cjs']);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /^outside left\/\[id\]\.cjs: changed while p ran and no dispatch claims the change, and left owns it\./);
+  assert.match(lines[0], /^outside left\/x\*\.cjs: changed while p ran and no dispatch claims the change, and left owns it\./);
   assert.doesNotMatch(lines[0], / grant /);
 });
 

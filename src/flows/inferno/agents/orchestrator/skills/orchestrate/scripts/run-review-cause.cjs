@@ -22,6 +22,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { causeLines, log, logged } = require('./run-cause-log.cjs');
 const { recordCauseCall, causeAskCall } = require('./run-call.cjs');
+const { roundsOf } = require('./run-review-rounds.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { missCount } = require('./state-review.cjs');
 
@@ -171,19 +172,19 @@ function corrections(tree, intentId, itemId, range) {
   }).map(([commit]) => commit);
 }
 
-/** The rounds that counted as a miss, oldest first: `round`, the `commit` that recorded its review, and the `corrections` made on it. */
-function roundsOf(tree, intentId, itemId) {
-  const [rel] = reviewFiles(intentId, itemId);
-  const records = lib.gitLines(tree, ['log', '--reverse', '--format=%H', '--', rel], { tolerate: true });
+/**
+ * The rounds that counted as a miss, oldest first: `round`, the `commit` that recorded its review, and the `corrections` made
+ * on it. Between them each plan reading (run-review-rounds.cjs), as round `plan`: what was made behind it is of the round it read.
+ */
+function missedRounds(tree, intentId, itemId) {
+  const records = roundsOf(tree, intentId, itemId).reverse();
   let before = 0;
-  return records.flatMap((commit, index) => {
-    const text = lib.git(tree, ['show', `${commit}:${lib.SPECS_DIR}/state.yaml`], { tolerate: true });
-    const intent = text === null ? null : lib.readLedger(tree, text).intents.find((one) => one.id === intentId);
-    const item = intent && intent.items.find((one) => one.id === itemId);
-    const misses = item ? missCount(item) : before;
-    if (misses <= before) return [];
+  return records.flatMap(({ commit, misses, plan }, index) => {
+    if (plan) return [{ round: 'plan', commit }];
+    if (misses === null || misses <= before) return [];
     before = misses;
-    return [{ round: misses, commit, corrections: corrections(tree, intentId, itemId, `${commit}..${records[index + 1] || 'HEAD'}`) }];
+    const next = records.slice(index + 1).find((one) => !one.plan);
+    return [{ round: misses, commit, corrections: corrections(tree, intentId, itemId, `${commit}..${next ? next.commit : 'HEAD'}`) }];
   });
 }
 
@@ -199,8 +200,9 @@ function causeAsk(tree, intent, item) {
   const [contract, quality] = reviewFiles(intent, item.id);
   return [
     `  spec ${posix(lib.SPECS_DIR, 'intents', intent, 'work-items', `${item.id}.md`)}, brief ${posix(lib.SPECS_DIR, 'intents', intent, 'brief.md')}`,
-    ...roundsOf(tree, intent, item.id).map(({ round, commit, corrections: made }) =>
-      `  round ${round}: its review stands at ${short(commit)}${made.length > 0 ? `, its corrections are ${made.join(', ')}` : ', and no correction was made on it'}`),
+    ...missedRounds(tree, intent, item.id).map(({ round, commit, corrections: made }) => (round === 'plan'
+      ? `  plan reading, no miss: its review stands at ${short(commit)}, and under proof it goes as round: plan`
+      : `  round ${round}: its review stands at ${short(commit)}${made.length > 0 ? `, its corrections are ${made.join(', ')}` : ', and no correction was made on it'}`)),
     `  read each review by git show <commit>:${contract}, and :${quality} where that round has one. Change nothing but the file below`,
     ...(earlier ? [`  the cause of miss ${earlier.misses} was ${earlier.fault}: ${earlier.change}. The item missed again, so say under was_wrong: why that cause was wrong`] : []),
     `  write ${path.join(tree, rel)}: misses: ${misses}, fault: ${FAULT_WORDS}, and change: what is done otherwise from here on, for a plan what the criterion says instead, ` +
@@ -214,7 +216,7 @@ function causeAsk(tree, intent, item) {
 
 /** What a cause names that its history does not hold, or null: a finding its round's review did not give, or a commit this clone does not have. */
 function unproven(tree, intentId, itemId, doc) {
-  const names = new Map(roundsOf(tree, intentId, itemId).map(({ round, commit }) => [round, findingsAt(tree, commit, intentId, itemId)]));
+  const names = new Map(missedRounds(tree, intentId, itemId).map(({ round, commit }) => [round, findingsAt(tree, commit, intentId, itemId)]));
   const unknown = (round, finding) => (names.get(round) || []).length > 0 && !names.get(round).includes(squash(finding));
   const given = (round) => `that round's review gave ${names.get(round).join('; ')}`;
   for (const [index, { round, finding, commit }] of doc.proof.entries()) {
@@ -279,6 +281,15 @@ function planRewritten(tree, intentId, itemId) {
 /** One line per finding the cause of `item` strikes, for its builder and for the next reviewer of it. */
 const struckLines = (item) => listOf(item.cause && item.cause.struck).map(({ finding, reason }) => `struck ${squash(finding)}: ${squash(reason)}`);
 
+/** The same lines for the reader of the next round, under what they ask of it, or none. */
+function struckNote(item) {
+  const lines = struckLines(item);
+  return lines.length === 0 ? [] : [`  the cause of miss ${item.cause.misses} strikes what no criterion asks: give a finding below again only where a criterion asks for it`, ...lines.map((line) => `  ${line}`)];
+}
+
+/** Whether the cause of `item` strikes `finding`, as one that asks what no criterion asks. */
+const isStruck = (item, finding) => listOf(item.cause && item.cause.struck).some((entry) => squash(entry.finding) === findingName(finding));
+
 /** Whether the cause strikes everything the review on record holds, so that no builder has a thing to do. */
 function allStruck(tree, intentId, item) {
   const gone = listOf(item.cause && item.cause.struck).map(({ finding }) => squash(finding));
@@ -288,5 +299,6 @@ function allStruck(tree, intentId, item) {
 }
 
 module.exports = {
-  FAULTS, LAST_MISS, STEPS, allStruck, causeAsk, causeLines, causePath, causeProblem, missedOut, planRewritten, putCauses, readCause, recordCause, struckLines,
+  FAULTS, LAST_MISS, STEPS, allStruck, causeAsk, causeLines, causePath, causeProblem, isStruck, missedOut, planRewritten, putCauses, readCause, recordCause, struckLines,
+  struckNote,
 };

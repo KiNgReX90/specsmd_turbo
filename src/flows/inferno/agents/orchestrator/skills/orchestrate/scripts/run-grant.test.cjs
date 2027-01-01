@@ -145,6 +145,26 @@ test('a grant names one exact path inside the tree and outside the ledger', (t) 
   assert.equal(usage.code, 1, usage.out);
 });
 
+test('the folder of a route in brackets is a path a grant takes, and a class that holds a range or a negation is a pattern', (t) => {
+  const f = fixture(t, { a: ['a.cjs'] });
+  const dispatch = f.start('--item', 'a');
+  const page = 'src/routes/watch/case/[id]/+page.svelte';
+  f.write(page, '<p></p>\n');
+  f.write('src/shop/[item-name]/page.ts', 'export {};\n');
+  const taken = [page, 'src/routes/[...rest]/page.ts', 'src/routes/[[lang]]/page.ts', 'src/routes/[user-id]/page.ts', 'src/shop/[item-name]/page.ts'];
+  for (const file of taken) {
+    const granted = f.call('grant', dispatch, '--path', file, '--tree', f.root);
+    assert.equal(granted.code, 0, `${file}: ${granted.out}`);
+  }
+  assert.deepEqual(f.call('grant', dispatch, '--path', page, '--tree', f.root).data.granted.map((entry) => entry.path), taken);
+  f.write('src/b*.ts', 'export {};\n');
+  for (const file of ['src/*/page.ts', 'src/[a-z]/page.ts', 'src/[!a-c]/page.ts', 'src/[[a-z]]/page.ts', 'src/[id/page.ts', 'src/{a,b}.ts', 'src/b*.ts', 'src/a?.ts']) {
+    const refused = f.call('grant', dispatch, '--path', file, '--tree', f.root);
+    assert.equal(refused.code, 2, `${file}: ${refused.out}`);
+    assert.match(refused.out, /a grant is one exact path, never a pattern/, file);
+  }
+});
+
 test('a sibling waits for an open dispatch whose grant overlaps its ownership', (t) => {
   const f = fixture(t, { a: ['a.cjs'], b: ['b.cjs', 'shared.cjs'] });
   const one = f.start('--item', 'a');

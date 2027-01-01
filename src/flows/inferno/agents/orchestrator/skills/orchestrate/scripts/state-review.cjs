@@ -99,12 +99,15 @@ function refuseUnreviewed(lines, item, itemId, alreadyComplete, stateFile, optio
  * The miss count is kept per item and never starts over: it goes up by one on a `fix` that
  * weighs serious, whichever tier built the version the review read, because the ladder asks how
  * often a review sent the item back. `untried` says no correction was tried since the fix review on
- * record (run-review-answer.cjs), so an open finding counts no second time, nor as a repeat. The
- * weight comes from the review file itself (weightOf in run-review-file.cjs), so no caller can
- * forget it. `settled` is written only over a recorded
- * `fix` that weighs minor, and its review file must still say so; it keeps the count and the
- * weight. `run.cjs review --item` is the caller: it validates the reviewer's file and hashes the
- * files the review binds first, and for `settled` it checks the correction stayed inside them.
+ * record (run-review-answer.cjs), so an open finding counts no second time, nor as a repeat. `plan`,
+ * beside it, says that the plan changed since. The round stays the one it was and keeps its
+ * `reviewed_at`, so what was asked and decided in it still stands (run-review-rounds.cjs). Only a
+ * finding on the plan that came back was tried by that change: it weighs repeat, and opens a round of
+ * its own. The weight comes from the review file itself (weightOf in run-review-file.cjs), so no
+ * caller can forget it. `settled` is written only over a recorded `fix` that weighs minor, and its
+ * review file must still say so; it keeps the count and the weight. `run.cjs review --item` is the
+ * caller: it validates the reviewer's file and hashes the files the review binds first, and for
+ * `settled` it checks the correction stayed inside them.
  */
 function reviewItem(options) {
   const file = options.file || DEFAULT_STATE_PATH;
@@ -134,15 +137,16 @@ function reviewItem(options) {
 
   const field = (key) => entryField(lines, item, key);
   if (verdict === 'settled') refuseUnsettled(file, options, field);
-  const { serious, weight: weighed } = verdict === 'clean' ? { serious: false, weight: 'none' }
+  const { serious, weight: weighed, planBack } = verdict === 'clean' ? { serious: false, weight: 'none' }
     : fixWeight(file, options, rulesOf({ flow: entryField(lines, intent, 'flow') }));
   const previous = missCount({
     review_misses: field('review_misses'), review_rejections: field('review_rejections'),
     review_tier: field('review_tier'), complexity: field('complexity'),
   });
-  const weight = options.untried && weighed === 'repeat' && field('review_weight') !== 'repeat' ? (serious ? 'serious' : 'minor') : weighed;
+  const back = Boolean(options.plan) && planBack;
+  const weight = options.untried && !back && weighed === 'repeat' && field('review_weight') !== 'repeat' ? (serious ? 'serious' : 'minor') : weighed;
   const misses = previous + (serious && !options.untried ? 1 : 0);
-  const reviewedAt = nowIso(options.now);
+  const reviewedAt = (options.plan && !back && field('reviewed_at')) || nowIso(options.now);
   // Each insert lands directly under `status:`, so write back to front to leave the order
   // review, review_hash, review_commit, review_tier, review_misses, review_weight, reviewed_at.
   for (const [key, value] of [
@@ -178,12 +182,14 @@ function refuseUnsettled(file, options, field) {
 /**
  * The weight of a fix verdict, or of the fix review a settle lands on, read from the item's
  * review beside the ledger, the one reading of its contract file and its quality file: whether
- * it counts, and whether it weighs minor, serious or repeat, by the `rules` its intent runs under. Required here, not at the top:
+ * it counts, and whether it weighs minor, serious or repeat, by the `rules` its intent runs under, with `planBack`, whether a
+ * finding on the brief or an item spec came back. Required here, not at the top:
  * run-review-file loads run-lib, which loads the writer that loads this file.
  */
 function fixWeight(file, options, rules) {
   const { reviewPath, weightOf } = require('./run-review-file.cjs');
   const { readItemReview } = require('./run-review-quality.cjs');
+  const { planFile } = require('./run-review-delta.cjs');
   const root = path.dirname(path.dirname(path.resolve(file)));
   const rel = reviewPath(options.intent, options.item);
   const fix = `Record the review through ${itemRecordCall(root, options.item, options.intent)}, which validates the file first.`;
@@ -203,7 +209,7 @@ function fixWeight(file, options, rules) {
     throw new TransitionError(`refusing to settle ${options.item}: ${rel} weighs ${weighed.weight}, and only a minor-only fix review settles. ${fix}`,
       'NOT_SETTLED');
   }
-  return weighed;
+  return { ...weighed, planBack: review.findings.some((finding) => finding.repeat === 'true' && planFile(rel, path.posix.normalize(finding.file))) };
 }
 
 module.exports = { REINSTALL, completedBeforeReviewRule, missCount, refuseUnreviewed, reviewItem, reviewLands, reviewRuleSince };

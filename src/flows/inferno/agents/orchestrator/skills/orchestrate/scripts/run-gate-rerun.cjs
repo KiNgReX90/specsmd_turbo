@@ -97,11 +97,17 @@ function causeUsage(command, options) {
   throw new RunError(STEPS[command].usage, 'BAD_ARGS', 1);
 }
 
+/** Every red of this branch's verdict: each the newest run of its command, of whatever code. */
+function redsOf(tree) {
+  const last = jobs.readJson(branchFile(tree, VERDICT));
+  return last && Array.isArray(last.reds) ? last.reds : [];
+}
+
 /** The reds of this branch's verdict whose command reads in `reading` what it was red on; one that holds no inputs, on the code `hash` names. */
 function redOn(tree, config, selected, hash, reading = readTree(tree, config)) {
   const last = jobs.readJson(branchFile(tree, VERDICT));
   const reads = (command) => proofs.commandProof(tree, config, selected, command, undefined, reading).hash;
-  return (last && Array.isArray(last.reds) ? last.reds : []).filter((red) => (red.hash ? red.hash === reads(red.command) : last.hash === hash));
+  return redsOf(tree).filter((red) => (red.hash ? red.hash === reads(red.command) : last.hash === hash));
 }
 
 /** The gate as a step: it runs every finalize command. */
@@ -180,16 +186,17 @@ function heldReruns(tree, config, selected, reading) {
  * the result or the results `failed` names, beside the other reds that stand, a green one without the
  * reds of its own commands, and for a green rerun with a cause its record beside each red command's
  * proof. Ship, which reads no rerun, settles as the gate. A result whose inputs moved is no red.
+ * `head` is the commit an integrate ran on, which a red keeps, as it does whose inputs another wrote meanwhile (run-red-range.cjs).
  * Returns the lines that ride in the result and what a green result carries.
  */
-function settle(tree, config, selected, again, { hash, dir, failed, green }) {
+function settle(tree, config, selected, again, { hash, dir, head, failed, green }) {
   const file = branchFile(tree, VERDICT);
   const { step = gateStep(config), reading } = again;
   const standing = (own) => redOn(tree, config, selected, hash, reading).filter((red) => !own.includes(red.command));
   const reds = [failed || []].flat().filter((entry) => !entry.moved);
   if (reds.length > 0) {
     const kept = standing(reds.map((entry) => entry.command));
-    save(file, { hash, reds: [...kept, ...reds.map((entry) => ({ command: entry.command, dir, log: entry.log, hash: entry.hash }))] });
+    save(file, { hash, reds: [...kept, ...reds.map((entry) => ({ command: entry.command, dir, log: entry.log, hash: entry.hash, ...(head ? { head } : {}), ...(entry.beside ? { beside: true } : {}) }))] });
     // The early checks run in a tree of their own, so the wait in the intent tree prints their next call.
     return { notes: homeOf(tree) === tree ? [STEPS[step.name].red(tree, step)] : [], payload: {} };
   }
@@ -246,4 +253,4 @@ function shipReruns(primary, base, tree, selected, out) {
   return { lines, spend: () => files.forEach((file) => fs.rmSync(file, { force: true })) };
 }
 
-module.exports = { causeUsage, detachRerun, pend, redOn, rerunOf, rerunOn, settle, shipReruns };
+module.exports = { causeUsage, detachRerun, pend, redOn, redsOf, rerunOf, rerunOn, settle, shipReruns };

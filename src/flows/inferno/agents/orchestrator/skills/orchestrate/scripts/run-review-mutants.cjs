@@ -74,6 +74,7 @@ const {
   carryItem, due, follow, intentNames, itemNames, rearm, retest, retestHow, sameBreak, sameKeys, standing, takesTest, withWords,
 } = require('./run-criterion-moved.cjs');
 const { carryAside, itemWithdrawn, without } = require('./run-review-aside.cjs');
+const { planting } = require('./run-correction.cjs');
 const { correctedLines } = require('./run-review-delta.cjs');
 const { answerLine } = require('./run-review-copy.cjs');
 const { carryHere, refuseCopies } = require('./run-tree-path.cjs');
@@ -130,10 +131,10 @@ function carriedPins(tree, rel, doc, owner, out, previous) {
 /**
  * The new entries of a delta item review its record runs, as proposals held to what a first review's are, and `written`,
  * the same entries as the file holds them: each on a line its correction changed, or on the line a finding of the last
- * review names (run-review-delta.cjs). `carried` are the entries the record carries, `elsewhere` the files one may have
+ * review names (run-review-delta.cjs), or one that plants a sentence for a closed-list test. `carried` are the entries the record carries, `elsewhere` the files one may have
  * moved into, `configFile` the config the record runs on.
  */
-function onCorrection(tree, rel, doc, carried, { named, elsewhere, configFile }) {
+function onCorrection(tree, rel, doc, carried, { named, elsewhere, configFile, plants }) {
   const corrected = correctedLines(tree, rel);
   const lineOf = (entry) => locate(tree, entry).line;
   const written = mutantsOf(rel, doc).filter((entry) => {
@@ -144,10 +145,10 @@ function onCorrection(tree, rel, doc, carried, { named, elsewhere, configFile })
     // one, or a retest of one that names the wrong line, which refuseNew answers with the right one.
     const known = (one) => (at.line === entry.line ? isCarried(one, entry) && stands(one)
       : isCarried(one, entry) || (takesTest(one) && sameBreak(one, entry)));
-    return !carried.some(known) && corrected(at.file, at.line || entry.line);
+    return !carried.some(known) && (corrected(at.file, at.line || entry.line) || plants(entry));
   });
   // An entry whose find has no place keeps the line it names, so the check of the targets says what is wrong with it.
-  const proposals = proposalsOf(rel, doc, named, (entry) => !written.includes(entry)).map((entry) => ({ ...entry, line: lineOf(entry) || entry.line }));
+  const proposals = proposalsOf(rel, doc, named, (entry) => !written.includes(entry), plants).map((entry) => ({ ...entry, line: lineOf(entry) || entry.line }));
   refuseComments(tree, rel, proposals);
   checkTargets(tree, rel, proposals, configFile);
   return { written, proposals };
@@ -231,7 +232,7 @@ async function itemMutants(tree, context) {
     const last = without(carry.mutants, withdrawn);
     retest(tree, rel, doc, last, elsewhere);
     const answers = answersOf(tree, rel, doc, last, named, configFile);
-    const { written: fresh, proposals } = onCorrection(tree, rel, doc, [...last, ...answers], { named, elsewhere, configFile });
+    const { written: fresh, proposals } = onCorrection(tree, rel, doc, [...last, ...answers], { named, elsewhere, configFile, plants: planting(home, context) });
     refuseNew(rel, doc, [...last, ...answers, ...fresh], (entry) => {
       const own = last.filter((one) => one.criterion === entry.criterion && takesTest(one));
       return retestHow(tree, own.find(due) || own[0], elsewhere, 'a carried mutant');
