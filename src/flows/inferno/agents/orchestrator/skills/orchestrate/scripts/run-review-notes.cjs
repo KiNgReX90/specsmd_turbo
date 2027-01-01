@@ -247,7 +247,7 @@ function noteAnswers(tree, rel, doc, followUps) {
 function fileFollowUps(tree, intentId, file, notes) {
   const abs = path.join(tree, file);
   const text = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
-  const lines = notes.filter(({ id }) => !text.includes(`${intentId} ${id} `)).map(({ id, file: at, line, evidence, lens, commit, reason }) =>
+  const lines = notes.filter(({ id }) => !text.includes(`- ${intentId} ${id} `)).map(({ id, file: at, line, evidence, lens, commit, reason }) =>
     `- ${intentId} ${id} ${at}:${line}: ${evidence.replace(/\.$/, '')}. ${oneLine(reason)} (${lens} review at ${String(commit).slice(0, 7)})`);
   if (lines.length === 0) return;
   fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -260,8 +260,10 @@ function fileFollowUps(tree, intentId, file, notes) {
  * for follow-ups lies outside the ledger.
  */
 function answerNotes(tree, intentId, doc, followUps = null) {
-  const notes = allNotes(tree, intentId);
   const given = new Map((doc.notes || []).map((answer) => [answer.id, answer]));
+  // Without an answer nothing is read: an intent planned before the rules gives none, and the folder may be the host's own.
+  if (given.size === 0) return [];
+  const notes = allNotes(tree, intentId);
   const fresh = notes.filter(({ id, answer }) => given.has(id) && given.get(id).answer !== answer)
     .map((note) => ({ ...note, answer: given.get(note.id).answer, reason: oneLine(given.get(note.id).reason) }));
   if (fresh.length === 0) return [];

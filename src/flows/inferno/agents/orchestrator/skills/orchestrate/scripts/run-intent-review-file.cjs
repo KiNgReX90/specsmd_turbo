@@ -11,6 +11,8 @@
  * proof of an item criterion also names `at`, the commit its evidence was taken on, and an entry
  * for a criterion whose line ends in a proof mark holds it as run-criterion-proofs.cjs says. Its
  * entries set aside, `withdrawn` mutants and `deferred` findings, are held in run-review-aside.cjs.
+ * For an intent under the new rules each heavy finding names its ground (run-review-asks.cjs), and
+ * `notes` answers every open note of the item reviews (run-review-notes.cjs).
  */
 
 const path = require('path');
@@ -25,8 +27,10 @@ const { SAME_INTENT, deltaProblem } = require('./run-review-delta.cjs');
 const { answered, deferredOf, withdrawnOf } = require('./run-review-aside.cjs');
 const { briefMarks, criterionId } = require('./run-after-ship.cjs');
 const { held } = require('./run-criterion-proofs.cjs');
+const { NOTES_KEY, groundsOf, takesNotes } = require('./run-review-asks.cjs');
+const { OLD } = require('./run-rules.cjs');
 
-const INTENT_KEYS = ['verdict', 'criteria', 'findings', 'scanner', 'mutants', 'pins', 'moved', 'withdrawn', 'deferred'];
+const INTENT_KEYS = ['verdict', 'criteria', 'findings', 'scanner', 'mutants', 'pins', 'moved', 'withdrawn', 'deferred', NOTES_KEY];
 /**
  * An intent review also records the hash that leaves out the kb the base synced (review.outside), and, when it
  * was given a `--base` that the intent's own base does not hold yet, the commit of that base it read from.
@@ -101,20 +105,24 @@ function scannerOf(rel, doc, scanIds) {
  * pin's text is checked against the tree when the review is recorded (run-review-mutants.cjs).
  * `config` is the one the call runs with, which an external proof's binding reads; no check runs here.
  * `whole` is true for a review dispatched over the whole intent: it is no delta, whatever is on record.
+ * `rules` are those the intent runs under, and `followUps` the host's file for the notes it puts off, or null.
+ * A file on record keeps its answers, whatever they answer now.
  */
-function parseIntentReview(tree, rel, { recorded, items, scanIds, proofs = [], config, whole = false }) {
+function parseIntentReview(tree, rel, { recorded, items, scanIds, proofs = [], config, whole = false, rules = OLD, followUps = null }) {
   const doc = readDoc(tree, rel);
-  if (!isMap(doc)) throw bad(rel, `an intent review is a map of ${INTENT_KEYS.join(', ')}`);
+  const known = takesNotes({ rules }) ? INTENT_KEYS : INTENT_KEYS.filter((key) => key !== NOTES_KEY);
+  if (!isMap(doc)) throw bad(rel, `an intent review is a map of ${known.join(', ')}`);
   // A recorded file sent back and edited in place keeps the runner's keys, which its record writes anew (run-review-file.cjs).
   const own = recorded ? INTENT_RECORDED : runnerKeys(tree, rel, doc, INTENT_RECORDED);
   for (const key of Object.keys(doc)) {
-    if (INTENT_KEYS.includes(key) || key === READ_KEY || own.includes(key)) continue;
+    if (known.includes(key) || key === READ_KEY || own.includes(key)) continue;
     if (INTENT_RECORDED.includes(key)) throw bad(rel, `${key} is written when the review is recorded, so drop it`);
-    throw bad(rel, `unknown key ${key}: an intent review holds ${INTENT_KEYS.join(', ')} only`);
+    throw bad(rel, `unknown key ${key}: an intent review holds ${known.join(', ')} only`);
   }
   if (doc.verdict !== 'clean' && doc.verdict !== 'fix') throw bad(rel, 'verdict must be clean or fix');
   const criteria = criteriaOf(rel, doc, briefMarks(tree, rel));
-  const { findings, mutants, survivors } = verdictParts(rel, doc, [...FINDING_KEYS, 'owner']);
+  const { findings, mutants, survivors } = verdictParts(rel, doc, [...FINDING_KEYS, 'owner'], [],
+    groundsOf(tree, rel, 'intent', ({ owner }) => owner, { recorded, rules }));
   for (const finding of findings) {
     if (!items.includes(finding.owner)) {
       throw bad(rel, `finding at ${finding.file}:${finding.line} names owner ${finding.owner}, which is no work item of this intent`);
@@ -124,6 +132,8 @@ function parseIntentReview(tree, rel, { recorded, items, scanIds, proofs = [], c
   const delta = recorded || whole ? null : deltaProblem(tree, rel, findings, SAME_INTENT);
   if (delta) throw bad(rel, delta);
   const scanner = scannerOf(rel, doc, scanIds);
+  // Required here: it loads the schema of the item review, and only an intent that has notes needs it.
+  const notes = recorded || !takesNotes({ rules }) ? [] : require('./run-review-notes.cjs').noteAnswers(tree, rel, doc, followUps);
   const pins = pinsOf(rel, doc);
   const withdrawn = withdrawnOf(rel, doc);
   const deferred = deferredOf(tree, rel, doc);
@@ -133,7 +143,7 @@ function parseIntentReview(tree, rel, { recorded, items, scanIds, proofs = [], c
     ? mutantGaps(answered(proofs, deferred, withdrawn), counted(), pins, held(tree, intent, config, proofs, criteria)) : [];
   if (gaps.length > 0) throw bad(rel, gapRefusal(gaps));
   return {
-    verdict: doc.verdict, criteria, findings, mutants, survivors, pins, scanner, withdrawn, deferred,
+    verdict: doc.verdict, criteria, findings, mutants, survivors, pins, scanner, withdrawn, deferred, notes,
     tree: typeof doc.tree === 'string' ? doc.tree : null,
     tree_outside: typeof doc.tree_outside === 'string' ? doc.tree_outside : null,
     commit: typeof doc.commit === 'string' ? doc.commit : null,

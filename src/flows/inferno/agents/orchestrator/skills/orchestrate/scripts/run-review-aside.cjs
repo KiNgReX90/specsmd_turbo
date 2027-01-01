@@ -27,6 +27,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { GROUND_KEYS } = require('./run-review-ground.cjs');
 const { MUTANT_KEYS, bad, entries, isMap, mutantsOf, readDoc, sameMutant, withSays } = require('./run-review-file.cjs');
 const { itemProofs, mutantGaps, owedProposals, recordedMutants, retaken } = require('./run-mutant-coverage.cjs');
 const { intentNames } = require('./run-criterion-moved.cjs');
@@ -70,7 +71,7 @@ function toProblem(dir, to, finding) {
 
 /** The deferred findings of a review, each held to its `to` file in the review's own folder. */
 function deferredOf(tree, rel, doc) {
-  return entries(rel, doc, 'deferred', DEFERRED_KEYS, DEFERRED_MUTANT, ['replace']).map((entry, index) => {
+  return entries(rel, doc, 'deferred', DEFERRED_KEYS, DEFERRED_MUTANT, ['replace'], GROUND_KEYS).map((entry, index) => {
     const at = `deferred entry ${index + 1}`;
     const mutant = entry.find !== undefined && entry.test !== undefined && typeof entry.replace === 'string' && entry.caught === 'no';
     if (entry.mutant !== undefined && !mutant) {

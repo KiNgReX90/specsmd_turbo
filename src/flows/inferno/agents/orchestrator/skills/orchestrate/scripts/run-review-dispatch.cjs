@@ -28,6 +28,9 @@ const { itemCopy } = require('./run-review-copy.cjs');
 const { explainLines } = require('./run-review-explain.cjs');
 const { handLines } = require('./run-review-fold.cjs');
 const { hostActor } = require('./run-review-ladder.cjs');
+const { formOf } = require('./run-closed-form.cjs');
+const { groundLines } = require('./run-review-ground.cjs');
+const { isNew } = require('./run-rules.cjs');
 const lens = require('./run-review-quality.cjs');
 const { itemStart, readLine } = require('./run-review-read.cjs');
 const { excusedLine, goneLine, itemFiles, rangeLines, splitGone } = require('./run-review-span.cjs');
@@ -69,6 +72,7 @@ function itemProof(tree, context) {
  * the item clean reads `context.hand` alone, where the step gives it (run-review-fold.cjs).
  * Each lens gets a copy of the tree at the range's end to read, break and run in, or the one `copyOf`
  * gives, and the intent tree stands in its `write` line alone (run-review-copy.cjs). `proven` holds the green lines of one print.
+ * For an intent under the new rules (run-rules.cjs) it says what a finding has to rest on, by the item's closed form.
  */
 function lensDispatch(tree, context, which, span, proof) {
   const { intent, item, config } = context;
@@ -98,7 +102,8 @@ function lensDispatch(tree, context, which, span, proof) {
   const again = lens.notedRanges(tree, intent.id, item.id).length > 0;
   const proven = greenLines(tree, config, start, copy.dir, item.id, context.proven);
   const payload = { agent, model, describe: readerHandle(tree, intent.id, item.id, agent), green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: rel, copy: copy.dir };
-  const last = [`  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
+  const grounds = isNew(item) ? groundLines({ lens: quality ? 'quality' : 'contract', form: formOf(tree, intent.id, item.id) }) : [];
+  const last = [...grounds, `  describe ${payload.describe}`, copy.line, `  write ${path.join(tree, rel)}`, ...explain];
   const note = (standards) => [which, range, standards, toldKeys(proof), !previous && !again];
   if (quality) {
     const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...toldLines(proof, start, readBy(tree, intent.id, item.id, which), true), ...proven.lines, ...last] });

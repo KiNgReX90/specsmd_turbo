@@ -83,6 +83,8 @@ const { standAt } = require('./run-mutant-line.cjs');
 const { intentPlaces, sameButFile, strayedLine } = require('./run-mutant-strayed.cjs');
 const { checkEnded } = require('./run-mutate-check.cjs');
 const { INTENT_KEYS, parseIntentReview } = require('./run-intent-review-file.cjs');
+const { NOTES_KEY, rulesFor } = require('./run-review-asks.cjs');
+const { reviewFollowUps } = require('./run-config-gates.cjs');
 const { held, recordProofs } = require('./run-criterion-proofs.cjs');
 const {
   acceptanceCriteria, gapRefusal, itemProofs, mutantGaps, names, owedProposals, placed, retaken, retakes,
@@ -281,7 +283,8 @@ async function itemMutants(tree, context) {
   }
   refuseLost(survived);
   const survivors = entries.filter((entry) => entry.caught === 'no');
-  rewrite(path.join(home, rel), doc, [...ITEM_KEYS, READ_KEY], {
+  // The notes stay in the file until its record moves them out (run-review-notes.cjs).
+  rewrite(path.join(home, rel), doc, [...ITEM_KEYS, NOTES_KEY, READ_KEY], {
     verdict: own.length > 0 || survivors.length > 0 ? 'fix' : 'clean',
     findings: [...own, ...survivors.map((entry) => survivorFinding(entry))],
     mutants: entries.map(keptSaid),
@@ -385,7 +388,8 @@ async function intentMutants(tree, context) {
   const owed = require('./run-intent-owed.cjs');
   const { intent, rel } = context;
   const items = owed.intentItems(tree, intent);
-  const { criteria } = parseIntentReview(tree, rel, { recorded: false, items, scanIds: scanIds(tree, intent, owed), whole: context.whole });
+  const asks = { rules: rulesFor(tree, intent), followUps: reviewFollowUps(context.config) };
+  const { criteria } = parseIntentReview(tree, rel, { recorded: false, items, scanIds: scanIds(tree, intent, owed), whole: context.whole, ...asks });
   const abs = path.join(tree, rel);
   // The withdrawn mutants and the deferred findings, carried over and left out of what runs (run-review-aside.cjs).
   const aside = carryAside(tree, rel, intent, items);

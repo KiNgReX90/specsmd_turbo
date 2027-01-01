@@ -29,6 +29,9 @@ const lib = require('./run-lib.cjs');
 const { bad, boundFiles, entries, isMap, listOf, parseItemReview, readDoc, recordedReviewer, reviewPath, runnerKeys, verdictParts, RECORDED_KEYS, READ_KEY } =
   require('./run-review-file.cjs');
 const { deltaProblem, listedIn, previousReview } = require('./run-review-delta.cjs');
+const { NOTES_KEY, groundsOf, notesIn, takesNotes } = require('./run-review-asks.cjs');
+const { lightSecret } = require('./run-review-ground.cjs');
+const { OLD, isNew } = require('./run-rules.cjs');
 const { itemRecordCall } = require('./run-call.cjs');
 const { standardsFor } = require('./run-standards.cjs');
 const { sweptLines } = require('./run-review-copy.cjs');
@@ -263,15 +266,16 @@ function qualityReviewerId(value, call) {
 /**
  * Read and validate one quality review. `recorded` is true for a file run.cjs already recorded,
  * which may carry the tree, commit and reviewer it added; a file being recorded is held to the
- * delta rule of run-review-delta.cjs against its own previous version.
+ * delta rule of run-review-delta.cjs against its own previous version, and for an intent under the new
+ * `rules` to the ground of each finding (run-review-asks.cjs).
  */
-function parseQualityReview(tree, rel, itemId, { recorded }) {
+function parseQualityReview(tree, rel, itemId, { recorded, rules = OLD }) {
   const doc = readDoc(tree, rel);
   if (!isMap(doc)) throw bad(rel, `a quality review is a map of ${QUALITY_KEYS.join(', ')}`);
   // A recorded file sent back and edited in place keeps the runner's keys, which its record writes anew (run-review-file.cjs).
   const own = recorded ? RECORDED_KEYS : runnerKeys(tree, rel, doc, RECORDED_KEYS);
   for (const key of Object.keys(doc)) {
-    if (QUALITY_KEYS.includes(key) || key === READ_KEY || own.includes(key)) continue;
+    if (QUALITY_KEYS.includes(key) || key === READ_KEY || own.includes(key) || (key === NOTES_KEY && takesNotes({ rules }))) continue;
     if (RECORDED_KEYS.includes(key)) throw bad(rel, `${key} is written when the review is recorded, so drop it`);
     throw bad(rel, `unknown key ${key}: a quality review holds ${QUALITY_KEYS.join(', ')} only`);
   }
@@ -279,7 +283,7 @@ function parseQualityReview(tree, rel, itemId, { recorded }) {
   if (doc.verdict !== 'clean' && doc.verdict !== 'fix') throw bad(rel, 'verdict must be clean or fix');
   const files = boundFiles(tree, rel, doc, { recorded });
   if (listOf(rel, doc, 'standards').some((file) => typeof file !== 'string')) throw bad(rel, 'standards holds the paths of rule files only');
-  const { findings } = verdictParts(rel, doc, QUALITY_FINDING_KEYS, QUALITY_OPTIONAL);
+  const { findings } = verdictParts(rel, doc, QUALITY_FINDING_KEYS, QUALITY_OPTIONAL, groundsOf(tree, rel, 'quality', () => itemId, { recorded, rules }));
   const ids = new Set();
   for (const [index, finding] of findings.entries()) {
     const at = `findings entry ${index + 1}`;
@@ -297,9 +301,9 @@ function parseQualityReview(tree, rel, itemId, { recorded }) {
     }
   }
   const lint = lintEntries(rel, doc, ids);
-  const delta = recorded ? null : deltaProblem(tree, rel, findings, SAME_QUALITY);
+  const delta = recorded ? null : deltaProblem(tree, rel, findings, SAME_QUALITY, takesNotes({ rules }));
   if (delta) throw bad(rel, delta);
-  return { item: itemId, verdict: doc.verdict, files, findings, lint, reviewer: recorded ? recordedReviewer(doc) : null };
+  return { item: itemId, verdict: doc.verdict, files, findings, lint, notes: notesIn(rel, doc), reviewer: recorded ? recordedReviewer(doc) : null };
 }
 
 /** The lint commands the reviewer ran: each with its exit code and the ids of the findings it gave. */
@@ -328,13 +332,16 @@ const where = (finding) => `${path.posix.normalize(finding.file)}:${finding.line
  * The two files as one review. `fix` when either says so; the files of both; the contract
  * lens's findings, mutants, survivors and pins, then the quality lens's findings, a finding on
  * the same file and line as one of the contract lens's going out once, at the higher severity,
- * marked a repeat when either was. Without a quality file it is the contract review itself.
+ * marked a repeat when either was. For an intent under the new `rules` a secret that weighs minor
+ * (weightOf) is one fault with another such secret alone, so it never takes the place or the repeat of a
+ * finding that counts. Without a quality file it is the contract review itself.
  */
-function mergeReviews(contract, quality) {
+function mergeReviews(contract, quality, rules = OLD) {
   if (!quality) return contract;
   const findings = [...contract.findings];
+  const light = (finding) => isNew({ rules }) && lightSecret(finding);
   for (const finding of quality.findings) {
-    const index = findings.findIndex((one) => where(one) === where(finding));
+    const index = findings.findIndex((one) => where(one) === where(finding) && light(one) === light(finding));
     if (index === -1) {
       findings.push(finding);
       continue;
@@ -354,7 +361,7 @@ function mergeReviews(contract, quality) {
 /** The one reading of an item's review, both lenses, as every reader of it takes it. */
 function readItemReview(tree, intentId, itemId, options) {
   const contract = parseItemReview(tree, reviewPath(intentId, itemId), itemId, options);
-  return mergeReviews(contract, readQuality(tree, qualityPath(intentId, itemId), itemId, options));
+  return mergeReviews(contract, readQuality(tree, qualityPath(intentId, itemId), itemId, options), options.rules);
 }
 
 /** How a finding of either lens names itself to the builder. */

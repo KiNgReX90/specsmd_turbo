@@ -47,6 +47,9 @@ intents:
         depends_on: [a-one]
 `;
 
+/** The same ledger for an intent planned under the rules of run-rules.cjs. */
+const RULED = STATE.replace("    base_branch: main\n", "    flow: 0.1.86\n    base_branch: main\n");
+
 /** The part of a host's config that says a fresh worktree is ready as it is, so its commits are proven in one of their own. */
 const READY = "worktree:\n  bootstrap: []\n";
 
@@ -100,6 +103,14 @@ function write(root, rel, body) {
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
+
+/** The text of an item's spec with a closed form that holds every field (run-closed-form.cjs). */
+const formed = (text) => `${text}
+## Closed form
+
+${[['Input', 'the list a carrier sends'], ['Allowed', '- parcel name: a row of `src/a.ts`'], ['Else', '- name: prints `unknown`'], ['Lost', '3 of 412 rows'],
+    ['Harm', 'an address on the page of another'], ['Finding', 'a word no row gives'], ['Proof', '`src/a.test.ts` :: a marker never comes out']]
+    .map(([name, body]) => `### ${name}\n\n${body}\n`).join('\n')}`;
 
 /** A host repository on main: a ledger, a config, a brief, two item specs, the install lock. */
 function repo(options = {}) {
@@ -326,7 +337,7 @@ function markReviewed(state, ids, intent = 'alpha') {
 }
 
 module.exports = {
-  CONFIG, INTENT_TREE, LOCK_PATH, READY, STATE, asPrinted, asPrintedByPath, codexStub, git, heldMutate, hostLock, intentReviewed, killedMutate, markReviewed,
+  CONFIG, INTENT_TREE, LOCK_PATH, READY, RULED, STATE, asPrinted, asPrintedByPath, codexStub, formed, git, heldMutate, hostLock, intentReviewed, killedMutate, markReviewed,
   nextReviewer,
   printed, repo, reviewBefore, reviewed, run, untilMutant, worktree, write,
 };

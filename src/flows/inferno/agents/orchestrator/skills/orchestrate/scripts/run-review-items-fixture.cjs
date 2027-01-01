@@ -27,13 +27,13 @@ const entry = (id) => `      - id: ${id}\n        title: "${id}"\n        kind: 
 const signs = (id, round) => ['--reviewer', `rev-${round}`, ...(id === 'a-four' ? [] : ['--quality-reviewer', `revq-${round}`])];
 
 /**
- * The host, with `config` after the shared one and `files` beside its own. `call` runs a review call in the
+ * The host, with `config` after the shared one, `files` beside its own and its ledger as `state` gives it back. `call` runs a review call in the
  * tree, `wrote` writes what the lenses of an item say, and `record` records it.
  */
-function deltas({ config = '', files = {}, reviewed = DELTAS } = {}) {
+function deltas({ config = '', files = {}, reviewed = DELTAS, state = (text) => text } = {}) {
   const f = repo({
     config: `${CONFIG}${config}`,
-    state: `${STATE.slice(0, STATE.indexOf('      - id:'))}${Object.keys(OWNS).map(entry).join('')}`,
+    state: state(`${STATE.slice(0, STATE.indexOf('      - id:'))}${Object.keys(OWNS).map(entry).join('')}`),
     files: { ...Object.fromEntries(Object.entries(OWNS).map(([id, file]) => [file, `of ${id}\n`])), ...files },
   });
   for (const id of Object.keys(OWNS)) write(f.root, `.specs-inferno/intents/alpha/work-items/${id}.md`, spec(id));
