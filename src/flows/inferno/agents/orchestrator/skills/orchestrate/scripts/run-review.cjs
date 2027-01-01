@@ -47,6 +47,7 @@ const { afterRecord, heldRanges, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { mixedLine, reviewClaims } = require('./run-review-commits.cjs');
 const { asksAnswer, recordedCopies, sweptLines } = require('./run-review-copy.cjs');
+const { causeAnswers } = require('./run-review-decided.cjs');
 const { handOnly } = require('./run-review-fold.cjs');
 const { itemProof, lensDispatch, realAppLine, reviewerLines, short, startOf } = require('./run-review-dispatch.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
@@ -139,6 +140,8 @@ function verdictResult(tree, context, review, head) {
     payload: { ok: false, item: item.id, verdict: 'fix', findings: review.findings, survivors: review.survivors, next },
     out,
     closing: lines.length,
+    // A cut would take the end of the question an oracle is given.
+    whole: next.actor === 'cause',
   };
 }
 
@@ -317,11 +320,12 @@ function step(tree, context, { ledger, exists, pending, current }) {
   }
   const touched = item.review === 'fix' && item.review_commit ? since(item.review_commit) : late;
   const answered = item.review === 'fix' && touched.length > 0 ? answer(tree, context, current) : null;
-  if (answered && !answered.early && !answered.commit && !answered.dispatch) {
+  const caused = causeAnswers(tree, intent.id, item);
+  if (!caused && answered && !answered.early && !answered.commit && !answered.dispatch) {
     return verdictResult(tree, context, current, `review ${item.id} ${current.verdict}, read at ${short(tree, item.review_commit)}: ` +
       'no correction of its findings since');
   }
-  if (holds && touched.length === 0 && !unread) {
+  if (holds && touched.length === 0 && !unread && !caused) {
     return verdictResult(tree, context, current, `review ${item.id} ${current.verdict} for the current files (read at ${short(tree, item.review_commit)})`);
   }
   const paths = [...new Set([...current.files, ...touched])];
@@ -339,7 +343,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
   }
   // Where folds a hand resolved are all that took a clean review away, its delta reads those resolutions alone.
   const hand = handOnly(tree, { ...context, files: current.files, late });
-  return owed(tree, { ...context, hand }, unread || 'the item changed since the last review', from, paths);
+  return owed(tree, { ...context, hand }, unread || caused || 'the item changed since the last review', from, paths);
 }
 
 function settledResult(tree, { intent, item }, head) {
