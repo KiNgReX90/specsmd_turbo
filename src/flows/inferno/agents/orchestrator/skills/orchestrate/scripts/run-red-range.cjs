@@ -102,18 +102,24 @@ function stoppedRanges(tree, { intent, item }) {
     .filter((stop) => stop && stop.at === (item.review_commit || null)).flatMap(({ ranges }) => ranges);
 }
 
-/** Move the review file `rel` to the cache, put back what the last record wrote there, and say so. */
-function moveAside(tree, rel, { intent, item }) {
+/** Move `file`, what a stopped reader wrote, to the cache under `name`, and say so of it as `shown`. */
+function keepStopped(tree, intent, file, name, shown = file) {
   const dir = path.join(lib.cacheDir(tree), 'stopped-reviews', intent.id);
   fs.mkdirSync(dir, { recursive: true });
-  const name = `${item.id}-${path.basename(path.dirname(rel)) === 'quality' ? 'quality' : 'contract'}-${lib.stamp()}`;
-  let kept = path.join(dir, `${name}.yaml`);
-  for (let more = 2; fs.existsSync(kept); more += 1) kept = path.join(dir, `${name}-${more}.yaml`);
-  fs.copyFileSync(path.join(tree, rel), kept);
-  fs.rmSync(path.join(tree, rel));
+  const stem = `${name}-${lib.stamp()}`;
+  let kept = path.join(dir, `${stem}.yaml`);
+  for (let more = 2; fs.existsSync(kept); more += 1) kept = path.join(dir, `${stem}-${more}.yaml`);
+  fs.copyFileSync(file, kept);
+  fs.rmSync(file);
+  return `set aside ${shown}: a reader that a red stopped wrote it, so nobody reads it. It is kept at ${kept}`;
+}
+
+/** Move the review file `rel` to the cache, put back what the last record wrote there, and say so. */
+function moveAside(tree, rel, { intent, item }) {
+  const said = keepStopped(tree, intent, path.join(tree, rel), `${item.id}-${path.basename(path.dirname(rel)) === 'quality' ? 'quality' : 'contract'}`, rel);
   lib.git(tree, ['reset', '-q', '--', rel], { tolerate: true });
   lib.git(tree, ['checkout', '-q', 'HEAD', '--', rel], { tolerate: true });
-  return `set aside ${rel}: a reader that a red stopped wrote it, so nobody reads it. It is kept at ${kept}`;
+  return said;
 }
 
 /** The `read` line of a review file, undefined without one, and null where the file does not read, which its record refuses. */
@@ -154,4 +160,4 @@ function redNow(tree, config, options, starts, end = 'HEAD') {
   return { red, lines: red.map(({ command, log }) => `  red ${command} ${log}`) };
 }
 
-module.exports = { redNow, setAside, stopLines, stoppedBy, stoppedRanges };
+module.exports = { keepStopped, redNow, setAside, stopLines, stoppedBy, stoppedRanges };

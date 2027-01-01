@@ -22,7 +22,8 @@
  * item criterion binds: `scope`, a glob list, less `except`, a glob list (run-criterion-proofs.cjs),
  * `review.explain`, the `language` a reviewer explains each new finding to the owner in, with the host's own
  * writing `rules` for it, a path in the tree (run-review-explain.cjs), `review.follow_ups`, the file of the tree an
- * intent review puts a note of low harm in for a later plan (run-review-notes.cjs),
+ * intent review puts a note of low harm in for a later plan (run-review-notes.cjs), `review.reader_lines`, the lines
+ * of a change one reader of a lens takes before the item gets more of them (run-review-cut.cjs),
  * and `delivery.landings`, the globs of the branches whose merge into a run is a fold beside the
  * base's (run-landing.cjs), read from the project's own config alone, so no --config file inherits it.
  *
@@ -46,6 +47,9 @@ const command = (value) => typeof value === 'string' && value.trim().length > 0;
 /** One file inside a tree by its path from the top. The YAML reader hands over a number, a boolean and a null as their text, and none of them is a path. */
 const pathInTree = (value) => command(value) && !/^(?:[\d.]+|true|false|null|~)$/i.test(value) && !path.isAbsolute(value) &&
   !['.', '..'].includes(path.normalize(value).split(path.sep)[0]);
+/** The lines one reader of a lens takes: without the key, and the least and the most the key holds. */
+const READER_LINES = { standard: 500, least: 200, most: 10000 };
+const inReaderLines = (value) => typeof value === 'string' && /^\d+$/.test(value) && Number(value) >= READER_LINES.least && Number(value) <= READER_LINES.most;
 /** The configs whose verification.base_scoped a --config file took from the project config, which may name commands it does not run. */
 const inheritedScoped = new WeakSet();
 /** The same for verification.groups. */
@@ -105,6 +109,12 @@ function validateGates(config, file) {
       'BAD_CONFIG'
     );
   }
+  if (review.reader_lines !== undefined && !inReaderLines(review.reader_lines)) {
+    throw new RunError(
+      `review.reader_lines in ${file} must be a whole number from ${READER_LINES.least} to ${READER_LINES.most}: "reader_lines: ${READER_LINES.standard}" under review:.`,
+      'BAD_CONFIG'
+    );
+  }
   landings(config, file);
 }
 
@@ -152,7 +162,7 @@ function validateReviewWithout(config, file) {
 /** The globs a review's copy is checked out without, or none. */
 const reviewWithout = (config) => (isMap(config.worktree) && config.worktree.review_without) || [];
 
-/** A --config file inherits each verification key here, review.outside, review.external, review.explain and review.follow_ups from the project config when it sets none. */
+/** A --config file inherits each verification key here, review.outside, review.external, review.explain, review.follow_ups and review.reader_lines from the project config when it sets none. */
 function inheritGates(config, defaults) {
   const keys = [['verification', 'merge_slot'], ['verification', 'ship_cleanup'], ['verification', 'session'], ['verification', 'refused'],
     ['verification', 'ship_runs'],
@@ -162,7 +172,7 @@ function inheritGates(config, defaults) {
     ['verification', 'groups'],
     ['verification', 'rewrites'],
     ['verification', 'item_checks'],
-    ['review', 'explain'], ['review', 'follow_ups'],
+    ['review', 'explain'], ['review', 'follow_ups'], ['review', 'reader_lines'],
     ['verification', 'run'], ['verification', 'wrapped'], ['review', 'outside'], ['review', 'external']];
   for (const [section, key] of keys) {
     const from = defaults[section];
@@ -355,11 +365,15 @@ const reviewExplain = (config) => (isMap(config.review) && config.review.explain
 /** The file of the tree that takes a note put off for a later plan, or null when the host names none. */
 const reviewFollowUps = (config) => (isMap(config) && isMap(config.review) && config.review.follow_ups) || null;
 
+/** The lines of a change, with a tenth of the words of its spec, that one reader of a lens takes. */
+const reviewReaderLines = (config) => Number((isMap(config) && isMap(config.review) && config.review.reader_lines) || READER_LINES.standard);
+
 module.exports = {
   baseScoped, configFile, configWith, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates,
   groupsOf, itemChecks,
   reviewExplain,
   reviewFollowUps,
+  reviewReaderLines,
   runConfig,
   landings,
   reviewWithout,

@@ -83,17 +83,29 @@ function reviewPath(intentId, itemId) {
 }
 
 /**
- * The agent id a review is recorded under, the reviewer that wrote it. `call` is the record call
+ * The ids `value` holds of the `readers` that wrote one lens file together (run-review-parts.cjs), in the order of their parts
+ * and as given: one token each, and none twice. `call` is the record call to run instead.
+ */
+function readerIds(value, readers, lens, call) {
+  const ids = typeof value === 'string' ? value.split(',') : [];
+  if (ids.length === readers && ids.every((id) => AGENT_ID.test(id)) && new Set(ids).size === readers) return value;
+  throw new RunError(`refusing to record the review without the agent id of each reviewer that wrote it${value ? `, and ${value} is no such list` : ''}: ` +
+    `${readers} readers wrote the ${lens} lens, so name the id of each, in the order of their parts and with a comma between: run ${call} with the ids the host returned when it spawned them.`, 'NO_REVIEWER', 2);
+}
+
+/**
+ * The agent id a review is recorded under, the reviewer that wrote it, or each of its `readers`. `call` is the record call
  * to run instead.
  */
-function reviewerId(value, call) {
+function reviewerId(value, call, readers = 1) {
+  if (readers > 1) return readerIds(value, readers, 'contract', call);
   if (typeof value === 'string' && AGENT_ID.test(value)) return value;
   throw new RunError(`refusing to record the review without the agent id of the reviewer that wrote it${value ? `, and ${value} is none` : ''}: ` +
     `run ${call} with <agent-id> replaced by the id the host returned when it spawned the reviewer.`, 'NO_REVIEWER', 2);
 }
 
-/** The reviewer a recorded review names, or null for a record written before reviewers were. */
-const recordedReviewer = (doc) => (typeof doc.reviewer === 'string' && AGENT_ID.test(doc.reviewer) ? doc.reviewer : null);
+/** The reviewer a recorded review names, or the ones that wrote it together, or null for a record written before reviewers were. */
+const recordedReviewer = (doc) => (typeof doc.reviewer === 'string' && doc.reviewer.split(',').every((id) => AGENT_ID.test(id)) ? doc.reviewer : null);
 
 const SEND_BACK = 'send this back to the reviewer that wrote the file';
 
@@ -230,10 +242,10 @@ function readDoc(tree, rel) {
 /**
  * Read and validate one item review. `recorded` is true for a file run.cjs already recorded,
  * which carries the tree and commit it added; a fresh file may not carry them. `rules` are those its
- * intent runs under (run-rules.cjs), which ask a fresh file for the ground of each finding.
+ * intent runs under (run-rules.cjs), which ask a fresh file for the ground of each finding. `doc` is what one of several
+ * readers wrote of `rel` (run-review-parts.cjs), in place of the file.
  */
-function parseItemReview(tree, rel, itemId, { recorded, rules = OLD }) {
-  const doc = readDoc(tree, rel);
+function parseItemReview(tree, rel, itemId, { recorded, rules = OLD, doc = readDoc(tree, rel) }) {
   if (!isMap(doc)) throw bad(rel, `an item review is a map of ${ITEM_KEYS.join(', ')}`);
   const own = recorded ? RECORDED_KEYS : runnerKeys(tree, rel, doc, RECORDED_KEYS);
   for (const key of Object.keys(doc)) {
@@ -459,7 +471,7 @@ function verdictParts(rel, doc, findingKeys, optional = [], grounds = null) {
 
 module.exports = {
   FINDING_KEYS, ITEM_KEYS, ITEM_MUTANT_KEYS, ITEM_PIN_KEYS, MUTANT_KEYS, PIN_KEYS, RECORDED_KEYS, SEVERITIES, bad, boundFiles, commentMarker, entries, isMap, itemCriterion, mutantsOf,
-  parseItemReview, pinsOf, proposalsOf, readDoc, recordedReviewer, refuseComments, refuseNew, relativePath, reviewPath, reviewerId, runnerKeys, sameMutant, samePin, sentBack,
+  parseItemReview, pinsOf, proposalsOf, readDoc, readerIds, recordedReviewer, refuseComments, refuseNew, relativePath, reviewPath, reviewerId, runnerKeys, sameMutant, samePin, sentBack,
   verdictParts, weightOf, withSays, withoutRunnerKeys,
   READ_KEY,
   isCarried,

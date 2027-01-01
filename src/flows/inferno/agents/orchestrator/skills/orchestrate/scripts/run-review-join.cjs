@@ -1,0 +1,315 @@
+'use strict';
+
+/**
+ * The parts of one lens, each written by its own reader (run-review-parts.cjs), become the one file of the lens.
+ *
+ * The review call joins them before it asks whether a review file is pending (`joinParts`), so every step after it reads one file
+ * per lens. Nothing is joined while a part of any lens is missing: the call names the part and prints its dispatch as it went out.
+ * Each part is held to the schema of its lens, to the range and the rule files its own dispatch printed, and to the criteria it was
+ * given, so a part that does not hold goes back to the reader that wrote it. The file of the lens then holds the files of all of
+ * them, a finding two of them give on one line once, at the higher severity, and `clean` only where each of them says so.
+ *
+ * What the record finds wrong in the joined file is told of the part that wrote it, by the number the entry has there (`partwise`),
+ * and a part written anew is joined anew. A file of the lens that is newer than its parts is left as it is: the runner has written
+ * into it, or a record is reading it. The parts go with the record, and with a red that stops their readers.
+ *
+ * The record names a reader per part, `--reviewer a,b`, and the file keeps them as given (`readersOf`, run-review-warm.cjs).
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const lib = require('./run-lib.cjs');
+const { forReaders, itemRecordCall } = require('./run-call.cjs');
+const { reviewExplain } = require('./run-config-gates.cjs');
+const { planting } = require('./run-correction.cjs');
+const { dump } = require('./run-mutant-runs.cjs');
+const { keepStopped, stoppedRanges } = require('./run-red-range.cjs');
+const { asksAnswer, itemCopy } = require('./run-review-copy.cjs');
+const { CUT, MOST, partPath } = require('./run-review-cut.cjs');
+const { heldIn, previousReview } = require('./run-review-delta.cjs');
+const { READ_KEY, bad, isCarried, isMap, parseItemReview, readDoc, samePin } = require('./run-review-file.cjs');
+const { lightSecret } = require('./run-review-ground.cjs');
+const { RANK, SAME_QUALITY, dispatchedLenses, fullRange, notedRanges, parseQualityReview, where } = require('./run-review-quality.cjs');
+const { isNew } = require('./run-rules.cjs');
+
+const { RunError } = lib;
+
+/** The lists of a review file a criterion or a finding stands in, in the order a file holds them. */
+const LISTS = ['findings', 'mutants', 'pins', 'withdrawn', 'lint', 'notes'];
+/** The keys by which an entry of the joined file is known in the part that wrote it. */
+const KNOWN_BY = ['criterion', 'check', 'file', 'line', 'find', 'text', 'command', 'evidence'];
+
+const listIn = (doc, key) => (isMap(doc) && Array.isArray(doc[key]) ? doc[key] : []);
+const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
+const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
+const isWritten = ({ file }) => fs.existsSync(file);
+
+/** The newest print of `lens` since the last record of the item, or undefined. */
+const printOf = (tree, { intent, item }, lens) => notedRanges(tree, intent.id, item.id).filter((one) => one.lens === lens).at(-1);
+
+/** The lenses whose newest print went out in parts: the file of the lens, the print, and each part with its file and its reader, where the call names one. */
+function cutLenses(tree, context) {
+  if (!isNew(context.intent)) return [];
+  return CUT.flatMap((lens) => {
+    const print = printOf(tree, context, lens);
+    if (!print || !print.parts) return [];
+    const ids = String((lens === 'quality' ? context.qualityReviewer : context.reviewer) || '').split(',');
+    const parts = print.parts.map((part, index) =>
+      ({ ...part, n: index + 1, of: print.parts.length, file: partPath(tree, context.item.id, lens, index + 1), by: ids.length === print.parts.length ? ids[index] : null }));
+    return [{ lens, rel: lens === 'quality' ? context.qualityRel : context.rel, print, parts }];
+  });
+}
+
+/** How many readers the record of a lens names: one per part that wrote it. Where nobody noted what was printed, or no part is there, as many as it does name. */
+function readersOf(tree, context, lens) {
+  if (!isNew(context.intent)) return 1;
+  const print = printOf(tree, context, lens);
+  if (print && !print.parts) return 1;
+  if (print && print.parts.some((_, index) => fs.existsSync(partPath(tree, context.item.id, lens, index + 1)))) return print.parts.length;
+  return Math.min(MOST, String((lens === 'quality' ? context.qualityReviewer : context.reviewer) || '').split(',').length);
+}
+
+// --- one part --------------------------------------------------------------------------------------
+
+/** How a refusal names a part: its file, and its reader where the record names one. */
+const nameOf = ({ lens }, { file, n, of, by }) => `${file}: part ${n} of ${of} of the ${lens} lens${by ? `, by ${by}` : ''}`;
+
+/** The document of a part, or null where it does not read. */
+function docOf({ file }) {
+  try {
+    return lib.parseYaml(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error instanceof RunError) return null;
+    throw error;
+  }
+}
+
+/** Without what a reader wrote for the owner, which the joined file still holds and the review call takes off it (run-review-explain.cjs). */
+const unexplained = (doc) => (Array.isArray(doc.findings)
+  ? { ...doc, findings: doc.findings.map((one) => (isMap(one) ? Object.fromEntries(Object.entries(one).filter(([key]) => key !== 'explain')) : one)) } : doc);
+
+/**
+ * Hold the entries of a contract part to the criteria it was given, and leave out the last review's entries of another part's, which
+ * that part carries. A sentence planted for a closed-list test is the first part's, whatever its criterion.
+ */
+function ownEntries(tree, context, cut, part, doc, refuse) {
+  const previous = previousReview(tree, cut.rel);
+  const holder = (criterion) => cut.parts.find(({ criteria }) => criteria.includes(Number(criterion)));
+  const plants = part.n === 1 && context.item.review ? planting(tree, context) : () => false;
+  const carried = (key, entry) => (key === 'pins' ? listIn(previous, 'pins').some((one) => samePin(one, entry)) : listIn(previous, 'mutants').some((one) => isCarried(one, entry)));
+  const own = (key) => listIn(doc, key).filter((entry, index) => {
+    const other = holder(entry.criterion);
+    if (!other || other.n === part.n || (key === 'mutants' && plants(entry))) return true;
+    if (key !== 'withdrawn' && carried(key, entry)) return false;
+    throw refuse(`${key} entry ${index + 1} is of criterion ${entry.criterion}, which is part ${other.n}'s: this part proposes for ` +
+      `${part.criteria.length > 0 ? `criteria ${part.criteria.join(', ')} alone` : 'none'}`);
+  });
+  return { ...doc, ...Object.fromEntries(['mutants', 'pins', 'withdrawn'].map((key) => [key, own(key)])) };
+}
+
+/** What the reader of `part` wrote, held to its lens's own schema and to what its dispatch printed. Refused by the name of the part. */
+function readPart(tree, context, cut, part) {
+  const { lens, rel, print } = cut;
+  const refuse = (problem) => bad(nameOf(cut, part), problem);
+  let doc;
+  try {
+    doc = lib.parseYaml(fs.readFileSync(part.file, 'utf8'));
+  } catch (error) {
+    throw error instanceof RunError ? refuse(error.message.replace(/\.$/, '')) : error;
+  }
+  const parse = lens === 'quality' ? parseQualityReview : parseItemReview;
+  try {
+    parse(tree, rel, context.item.id, { recorded: false, rules: context.item.rules, doc: isMap(doc) && reviewExplain(context.config) ? unexplained(doc) : doc });
+  } catch (error) {
+    throw error.refused ? refuse(error.refused.slice(`${rel}: `.length)) : error;
+  }
+  const named = doc[READ_KEY];
+  if (named === undefined && !print.bare) throw refuse(`it has no ${READ_KEY} line, and its dispatch asks for one, so nobody can tell which print it answers: write ${READ_KEY}: ${print.printed}`);
+  if (named !== undefined && (typeof named !== 'string' || fullRange(tree, named) !== print.range)) {
+    throw refuse(`${READ_KEY} names ${JSON.stringify(named)}, and its dispatch printed ${print.printed}: write the range it printed`);
+  }
+  const missing = (part.standards || []).filter((rule) => !listIn(doc, 'standards').includes(rule));
+  if (missing.length > 0) {
+    throw refuse(`standards leaves out ${missing.join(', ')}, which its dispatch printed: read each of them whole, judge your share by it, and name every rule file you read under standards`);
+  }
+  return lens === 'contract' ? ownEntries(tree, context, cut, part, doc, refuse) : doc;
+}
+
+// --- one file ----------------------------------------------------------------------------------------
+
+/** The findings of `docs` as one list: one that two parts give on a line once, at the higher severity. Each keeps the index of its part under `of`. */
+function joinFindings(docs) {
+  const kept = [];
+  docs.forEach((doc, of) => listIn(doc, 'findings').forEach((finding) => {
+    const same = kept.find((one) => !one.from.includes(of) && where(one.finding) === where(finding) && Boolean(lightSecret(one.finding)) === Boolean(lightSecret(finding)));
+    if (!same) {
+      kept.push({ finding, from: [of], ids: [[of, finding.id]] });
+      return;
+    }
+    const repeat = same.finding.repeat === 'true' || finding.repeat === 'true';
+    const worst = RANK[finding.severity] > RANK[same.finding.severity] ? finding : same.finding;
+    same.finding = repeat ? { ...worst, repeat: 'true' } : worst;
+    same.from.push(of);
+    same.ids.push([of, finding.id]);
+  }));
+  return kept;
+}
+
+/** Number the quality findings of `kept` anew, since each part counts from one: an earlier finding keeps the id the review on record gave it. Returns what each part's id is now. */
+function numberAnew(kept, previous) {
+  const standing = heldIn(previous, SAME_QUALITY);
+  const taken = new Set([...listIn(previous, 'findings'), ...kept.map(({ finding }) => finding).filter(standing)].map(({ id }) => id));
+  const now = new Map();
+  let next = 1;
+  for (const one of kept) {
+    if (!standing(one.finding)) {
+      while (taken.has(`Q${next}`)) next += 1;
+      taken.add(`Q${next}`);
+      one.finding = { ...one.finding, id: `Q${next}` };
+    }
+    for (const [of, id] of one.ids) now.set(`${of} ${id}`, one.finding.id);
+  }
+  return now;
+}
+
+/** The parts of one lens, `docs`, as its one document. */
+function joined(tree, { lens, rel }, docs) {
+  const all = (key) => docs.flatMap((doc) => listIn(doc, key));
+  const kept = joinFindings(docs);
+  const quality = lens === 'quality';
+  const now = quality ? numberAnew(kept, previousReview(tree, rel)) : null;
+  const read = docs.map((doc) => doc[READ_KEY]).find((range) => range !== undefined);
+  const lint = docs.flatMap((doc, of) => listIn(doc, 'lint').map((entry) => (Array.isArray(entry.taken) ? { ...entry, taken: entry.taken.map((id) => now.get(`${of} ${id}`)) } : entry)));
+  const lists = { findings: kept.map(({ finding }) => finding), mutants: all('mutants'), pins: all('pins'), withdrawn: all('withdrawn'), lint, notes: all('notes') };
+  return {
+    item: docs[0].item, verdict: docs.every(({ verdict }) => verdict === 'clean') ? 'clean' : 'fix', files: [...new Set(all('files').map((file) => path.posix.normalize(file)))],
+    ...(quality && all('standards').length > 0 ? { standards: [...new Set(all('standards'))] } : {}),
+    ...Object.fromEntries(LISTS.filter((key) => lists[key].length > 0).map((key) => [key, lists[key]])),
+    ...(read === undefined ? {} : { [READ_KEY]: read }),
+  };
+}
+
+/** What the call says while parts are missing, each `{ cut, part }`: which, and the dispatch of each as it went out. */
+function waiting(tree, context, missing) {
+  const { item } = context;
+  const both = dispatchedLenses(tree, context.intent.id, item.id).includes('quality');
+  return {
+    exit: 3, whole: true,
+    payload: { ok: false, item: item.id, owed: 'part', missing: missing.map(({ part }) => part.file) },
+    out: [
+      ...missing.map(({ cut, part }) => `waiting on part ${part.n} of ${part.of} of the ${cut.lens} lens of ${item.id}`),
+      `nothing is joined and nothing is recorded before every part is written. Where ${missing.length > 1 ? 'a reader of these' : 'its reader'} is no longer at work, send its dispatch again`,
+      ...missing.flatMap(({ part }) => part.lines),
+      `then ${itemRecordCall(tree, item.id, null, both)} joins the parts and records ${both ? 'both files' : 'the file'}`,
+    ],
+  };
+}
+
+/** Put the copy of a missing part back where somebody took it away, and say whether its dispatch still holds: a copy is made at HEAD, which its range has to end at. */
+function stillSends(tree, context, { lens, print, parts }, { name, copy }) {
+  if (!copy || fs.existsSync(copy)) return true;
+  const [start, end] = print.range.split('..');
+  if (lib.git(tree, ['rev-parse', 'HEAD']) !== end) return false;
+  itemCopy(tree, { ...context, waits: true, left: [] }, lens, start, parts.flatMap(({ paths }) => paths), name);
+  return true;
+}
+
+/**
+ * Join the parts of each lens of the item into its file, once each of them is written. Returns null where the review call goes on: no
+ * lens was printed in parts, none has written yet, or the files stand joined. While a part is missing, and with `gather` where
+ * one call asks for several items, it returns the result of that call. `held` is what `partwise` tells of it all.
+ */
+function joinParts(tree, context, held) {
+  const lenses = cutLenses(tree, context);
+  Object.assign(held, { tree, context, lenses });
+  if (lenses.length === 0) return null;
+  const stopped = stoppedRanges(tree, context);
+  for (const { lens, parts } of stopped.length > 0 ? lenses : []) {
+    for (const part of parts.filter(isWritten)) {
+      const { [READ_KEY]: read } = docOf(part) || {};
+      if (typeof read === 'string' && stopped.includes(fullRange(tree, read))) held.out.push(keepStopped(tree, context.intent, part.file, `${context.item.id}-${lens}-${part.n}`));
+    }
+  }
+  const pending = (rel) => isPending(tree, rel);
+  if (!lenses.some(({ parts }) => parts.some(isWritten)) && ![context.rel, context.qualityRel].some(pending)) return null;
+  // A file of the lens whose parts are gone is one its session had written by itself.
+  const open = lenses.filter(({ rel, parts }) => parts.some(isWritten) || !pending(rel));
+  const missing = open.flatMap((cut) => cut.parts.filter((part) => !isWritten(part)).map((part) => ({ cut, part })));
+  if (context.gather) return { out: [], pending: { both: dispatchedLenses(tree, context.intent.id, context.item.id).includes('quality') } };
+  if (missing.length > 0) return missing.every(({ cut, part }) => stillSends(tree, context, cut, part)) ? waiting(tree, context, missing) : null;
+  const written = (file) => fs.statSync(file).mtimeMs;
+  const stale = open.filter(({ rel, parts }) => !pending(rel) || parts.some(({ file }) => written(file) > written(path.join(tree, rel))));
+  const texts = stale.map((cut) => [cut.rel, dump(joined(tree, cut, cut.parts.map((part) => readPart(tree, context, cut, part))))]);
+  for (const [rel, text] of texts) {
+    fs.mkdirSync(path.dirname(path.join(tree, rel)), { recursive: true });
+    fs.writeFileSync(path.join(tree, rel), text);
+  }
+  return null;
+}
+
+// --- what the call says of them --------------------------------------------------------------------
+
+/** The part that wrote entry `index` of the list `key` of the joined file, and its index there, or null. */
+function wroteIt(tree, cut, key, index) {
+  const entry = listIn(readDoc(tree, cut.rel), key)[index];
+  const same = (one) => isMap(one) && KNOWN_BY.every((name) => one[name] === entry[name]);
+  for (const part of isMap(entry) ? cut.parts : []) {
+    const at = listIn(docOf(part), key).findIndex(same);
+    if (at !== -1) return { part, at };
+  }
+  return null;
+}
+
+/** A refusal of the joined file of `cut` as one of the part it is about, or of each of them where nothing tells which. */
+function ofPart(tree, cut, problem) {
+  const [, key, number] = new RegExp(`\\b(${LISTS.join('|')}) entry (\\d+)\\b`).exec(problem) || [];
+  const wrote = key && wroteIt(tree, cut, key, Number(number) - 1);
+  if (wrote) return bad(nameOf(cut, wrote.part), problem.replace(`${key} entry ${number}`, `${key} entry ${wrote.at + 1}`));
+  const [, criterion] = /^criterion (\d+)\b/.exec(problem) || [];
+  const part = criterion ? cut.parts.find(({ criteria }) => criteria && criteria.includes(Number(criterion))) : problem.includes('closed-list test') ? cut.parts[0] : null;
+  return bad(part ? nameOf(cut, part) : `${listed(cut.parts.map(({ file }) => file))}: the parts of the ${cut.lens} lens${cut.parts[0].by ? `, by ${listed(cut.parts.map(({ by }) => by))}` : ''}`, problem);
+}
+
+/** The error of a review call, told of the parts where it is about a file they were joined into. */
+function toldError(error, { tree, lenses = [] }, call) {
+  if (!(error instanceof RunError)) return error;
+  const cut = lenses.find(({ rel, parts }) => parts.every(isWritten) && (error.refused || '').startsWith(`${rel}: `));
+  if (cut) return ofPart(tree, cut, error.refused.slice(`${cut.rel}: `.length));
+  error.message = call(error.message);
+  const warm = error.code === 'WARM_REVIEWER' ? lenses.filter(({ rel }) => error.message.includes(rel)).flatMap(({ parts }) => parts.filter(isWritten).map(({ file }) => file)) : [];
+  if (warm.length > 0) error.message += ` Its parts go first, since each call joins them anew: remove ${listed(warm)}.`;
+  return error;
+}
+
+/** Who may answer a mutant without a verdict, where more readers wrote the file: the one each criterion went to. */
+function whoAnswers(lines, lenses) {
+  const contract = lenses.find(({ lens }) => lens === 'contract');
+  return !contract ? lines : lines.flatMap((line) => {
+    const [, asked] = asksAnswer([line]) ? /criterion ([\d, ]+) now/.exec(line) || [] : [];
+    if (!asked) return [line];
+    return [line, ...asked.split(', ').flatMap((criterion) => contract.parts.filter(({ criteria }) => criteria.includes(Number(criterion)))
+      .map(({ n, of, by, copy }) => `criterion ${criterion} was part ${n}'s of ${of}${by ? `, whose reader is ${by}` : ''}, and its copy ${copy} stays for the answer`))];
+  });
+}
+
+/** `review`, which joins the parts through the `held` it is given: what it prints and what it refuses names a reader per part, and the part a refusal is about. */
+const partwise = (review) => (options) => {
+  const held = { out: [] };
+  const call = (text) => {
+    const count = (lens) => (held.context ? ((printOf(held.tree, held.context, lens) || {}).parts || [null]).length : 1);
+    return forReaders(text, { contract: count('contract'), quality: count('quality') });
+  };
+  const done = (result) => ({ ...result, out: [...held.out, ...whoAnswers(result.out, held.lenses || [])].map(call) });
+  const failed = (error) => {
+    throw toldError(error, held, call);
+  };
+  try {
+    const result = review({ ...options, held });
+    return result && typeof result.then === 'function' ? result.then(done).catch(failed) : done(result);
+  } catch (error) {
+    return failed(error);
+  }
+};
+
+module.exports = { joinParts, partwise, readersOf };

@@ -80,12 +80,12 @@ function opening(criteria, index) {
   return written.slice(0, count).join(' ');
 }
 
-/** The dispatch lines of a first item review: each criterion by its number, with the words its entries repeat. */
-function criteriaLines(criteria) {
-  if (criteria.length === 0) return [];
+/** The dispatch lines of a first item review: each criterion by its number, with the words its entries repeat, or those among `only`, the numbers one reader of several proposes for. */
+function criteriaLines(criteria, only = criteria.map((_, index) => index + 1)) {
+  if (only.length === 0) return [];
   return [
     '  criteria: each mutant and pin names one by its number below and repeats under says the words shown beside it',
-    ...criteria.map((text, index) => `  criterion ${index + 1} says ${JSON.stringify(opening(criteria, index))}`),
+    ...only.map((number) => `  criterion ${number} says ${JSON.stringify(opening(criteria, number - 1))}`),
   ];
 }
 

@@ -176,9 +176,9 @@ const readsNone = (tree, rel) => fs.existsSync(noneNote(tree, rel));
  * brief hundreds of paths long, so it goes one per line into the run's cache, outside the tree,
  * and the line gives the count, with a `paths-file` line under it naming that file. With no path
  * left because every one is `gone`, the line says so and the note lets the file list none; any
- * other dispatch of the lens clears that note.
+ * other dispatch of the lens clears that note. `name` names the list of one reader of several (run-review-parts.cjs).
  */
-function rangeLines(tree, context, which, range, read, gone) {
+function rangeLines(tree, context, which, range, read, gone, name = which) {
   const note = noneNote(tree, which === 'quality' ? context.qualityRel : context.rel);
   fs.rmSync(note, { force: true });
   if (read.length === 0 && gone.length > 0) {
@@ -187,7 +187,7 @@ function rangeLines(tree, context, which, range, read, gone) {
     return { file: null, lines: [`  range ${range} paths none: every path is gone, so write files: []`] };
   }
   if (read.length <= LISTED_PATHS) return { file: null, lines: [`  range ${range} paths ${read.join(' ') || '(the whole range)'}`] };
-  const file = path.join(lib.cacheDir(tree), 'review-paths', context.intent.id, context.item.id, `${which}.txt`);
+  const file = path.join(lib.cacheDir(tree), 'review-paths', context.intent.id, context.item.id, `${name}.txt`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${read.join('\n')}\n`);
   return { file, lines: [`  range ${range} paths ${read.length}, one per line in the paths-file below`, `  paths-file ${file}`] };

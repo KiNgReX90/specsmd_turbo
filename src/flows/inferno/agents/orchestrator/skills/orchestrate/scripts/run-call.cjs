@@ -125,6 +125,13 @@ const recordStartCall = (tree, id = null, quality = false) => runCall('review', 
 /** Wait on the record started for item `id`, or for the intent review without one, by the runner's own path. */
 const recordWaitCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--wait']);
 
+/**
+ * `text`, whose record calls name one reader per lens, for the `contract` and the `quality` readers that wrote each lens together
+ * (run-review-parts.cjs): a place to fill in for each, in the order of their parts.
+ */
+const forReaders = (text, { contract = 1, quality = 1 }) => [['<agent-id>', contract], ['<quality-agent-id>', quality]].reduce((said, [place, count]) =>
+  (count < 2 ? said : said.split(place).join(Array.from({ length: count }, (_, index) => place.replace('>', `-${index + 1}>`)).join(','))), text);
+
 /** The green lines of the open review dispatch of item `id`, or of the intent review without one, by the runner's own path: a reviewer calls it from its copy. */
 const greenCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--green']);
 
@@ -328,6 +335,7 @@ module.exports = {
   itemDispatchCall,
   recordStartCall,
   recordWaitCall,
+  forReaders,
   verifyItemStartCall,
   verifyItemWaitCall,
   integrateStartCall,

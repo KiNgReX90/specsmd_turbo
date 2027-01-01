@@ -27,7 +27,7 @@
  */
 
 const lib = require('./run-lib.cjs');
-const { foldWords, itemRecordCall } = require('./run-call.cjs');
+const { foldWords, forReaders, itemRecordCall } = require('./run-call.cjs');
 const { otherBase } = require('./run-base.cjs');
 const { itemIntegrated } = require('./run-frontier.cjs');
 const { askedSince } = require('./run-oracle-route.cjs');
@@ -98,7 +98,8 @@ const whyOf = (options) => (typeof options.why === 'string' && options.why.repla
 function unrecorded({ tree, intent }, id) {
   const noted = notedRanges(tree, intent.id, id);
   if (noted.length === 0) return null;
-  const record = itemRecordCall(tree, id, intent.id, dispatchedLenses(tree, intent.id, id).includes('quality'));
+  const readers = (lens) => ((noted.filter((one) => one.lens === lens).at(-1) || {}).parts || [null]).length;
+  const record = forReaders(itemRecordCall(tree, id, intent.id, dispatchedLenses(tree, intent.id, id).includes('quality')), { contract: readers('contract'), quality: readers('quality') });
   return { code: 'REVIEW_UNRECORDED', text: `its review was printed over ${noted[noted.length - 1].printed} and no record holds that round, ` +
     `so the ladder has not counted it. Run ${record} and follow the next line it prints; ${WHY}` };
 }

@@ -45,7 +45,10 @@ const POLL_MS = 250;
 
 const intentDirs = (intentId) => [['intents'], ['archive', 'intents']].map((base) => [lib.SPECS_DIR, ...base, intentId].join('/'));
 
-/** Every recorded round of the intent in the history of `rev`, by the id of its reviewer, newest first: `{ commit, file, first }` each, `first` for the one that made its file. */
+/** The ids a lens file is signed under, one unless more readers wrote it together (run-review-parts.cjs). */
+const idsOf = (signed) => String(signed || '').split(',').filter(Boolean);
+
+/** Every recorded round of the intent in the history of `rev`, by the id of each of its reviewers, newest first: `{ commit, file, first }` each, `first` for the one that made its file. */
 function roundsOf(tree, intentId, rev = 'HEAD') {
   const rounds = new Map();
   let [commit, file, first, made] = [];
@@ -55,7 +58,7 @@ function roundsOf(tree, intentId, rev = 'HEAD') {
     if (key === 'commit ') commit = value;
     else if (key === '--- ') made = value === '/dev/null';
     else if (key === '+++ b/') [file, first] = [value, made];
-    else if (key) rounds.set(value, [...(rounds.get(value) || []), { commit, file, first }]);
+    else if (key) for (const id of idsOf(value)) rounds.set(id, [...(rounds.get(id) || []), { commit, file, first }]);
   }
   return rounds;
 }
@@ -89,7 +92,7 @@ function beside(tree, intentId, { file, id }, rounds, ends) {
  */
 function refuseWarm(tree, intentId, signed, call) {
   const rounds = roundsOf(tree, intentId);
-  const own = ({ file, id }) => (previousReview(tree, file) || {}).reviewer === id;
+  const own = ({ file, id }) => idsOf((previousReview(tree, file) || {}).reviewer).includes(id);
   const warm = signed.filter((one) => rounds.has(one.id) && !(one.again && own(one)) && !beside(tree, intentId, one, rounds.get(one.id), one.ends));
   if (warm.length === 0) return;
   const first = (id) => rounds.get(id).at(-1);
@@ -112,9 +115,10 @@ function waitSigned(tree, item, ids) {
   while (!taken()) sleepSync(POLL_MS);
 }
 
-/** The item record's, `signed` its lens files each with the id it is recorded under. */
-function refuseWarmItem(tree, context, signed) {
+/** The item record's, `files` its lens files each with the id it is recorded under, or the ids of the readers that wrote it together. */
+function refuseWarmItem(tree, context, files) {
   const { intent, item, qualityRel } = context;
+  const signed = files.flatMap(([file, ids]) => idsOf(ids).map((id) => [file, id]));
   waitSigned(tree, item.id, signed.map(([, id]) => id));
   const printed = notedRanges(tree, intent.id, item.id).map(({ lens }) => lens);
   refuseWarm(tree, intent.id, signed.map(([file, id]) =>

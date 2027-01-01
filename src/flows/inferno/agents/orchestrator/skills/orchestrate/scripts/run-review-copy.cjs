@@ -57,6 +57,7 @@ const { mutating } = require('./run-busy.cjs');
 const { agentAbove, callAbove, inside, isAsking, isTerminals, lineage, onTree, processList, processStart, workOf } = require('./run-owner.cjs');
 const { real } = require('./run-state-dir.cjs');
 const { BOOTSTRAPPED, bootstrap, worktreeEntries } = require('./run-worktrees.cjs');
+const { partNames } = require('./run-review-cut.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { leftOut, readBy, sparseFlags, withoutWords } = require('./run-review-sparse.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
@@ -356,11 +357,12 @@ const copyName = (id, lens) => `${id}-${lens}`;
 /**
  * The copy for the reader of one lens of one item alone, over its `paths` from the commit `from`. A record that `waits`
  * on that lens prints it again while the first reader may be at work, so that one keeps its joint copy. A copy a
- * process keeps is added to `left`, which the print of every lens of the item shares.
+ * process keeps is added to `left`, which the print of every lens of the item shares. `name` stands for the lens in the name
+ * of the copy of one of several readers, since each breaks and runs in its own (run-review-parts.cjs).
  */
-function itemCopy(tree, { intent, item, config, waits, left }, lens, from, paths) {
+function itemCopy(tree, { intent, item, config, waits, left }, lens, from, paths, name = lens) {
   if (!waits) printedAnew(tree, intent.id, [item.id], lens);
-  const copy = reviewerCopy(tree, config, copyName(item.id, lens), { read: readBy(tree, config, from, paths) });
+  const copy = reviewerCopy(tree, config, copyName(item.id, name), { read: readBy(tree, config, from, paths) });
   left.push(...copy.left);
   return copy;
 }
@@ -375,16 +377,16 @@ function jointCopy(tree, config, intent, ids, lens, read) {
 }
 
 /**
- * Remove what the record of item `id` leaves behind: the copies of its readers, and the item from each joint one. When
- * it `asked` its contract reviewer for an answer, that one breaks and runs in its copy once more, so it stays until the
- * answer's record.
+ * Remove what the record of item `id` leaves behind: the copies of its readers, also where more of them shared a lens, and the
+ * item from each joint one. When it `asked` its contract reviewer for an answer, that one breaks and runs in its copy once more,
+ * so it stays until the answer's record.
  */
 function recordedCopies(tree, intent, id, asked) {
   for (const copy of asked ? jointCopies(tree) : []) {
     if (copy.note.intent !== intent || copy.note.lens !== 'contract' || !copy.note.for.includes(id)) continue;
     save(noteOf(copy), { ...copy.note, since: { ...copy.note.since, [id]: lib.git(tree, ['rev-parse', 'HEAD']) } });
   }
-  return removeCopies(tree, (asked ? ['quality'] : ['contract', 'quality']).map((lens) => copyName(id, lens)));
+  return removeCopies(tree, (asked ? ['quality'] : ['contract', 'quality']).flatMap(partNames).map((name) => copyName(id, name)));
 }
 
 /**

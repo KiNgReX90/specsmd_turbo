@@ -26,7 +26,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { bad, boundFiles, entries, isMap, listOf, parseItemReview, readDoc, recordedReviewer, reviewPath, runnerKeys, verdictParts, RECORDED_KEYS, READ_KEY } =
+const { bad, boundFiles, entries, isMap, listOf, parseItemReview, readDoc, readerIds, recordedReviewer, reviewPath, runnerKeys, verdictParts, RECORDED_KEYS, READ_KEY } =
   require('./run-review-file.cjs');
 const { deltaProblem, listedIn, previousReview } = require('./run-review-delta.cjs');
 const { NOTES_KEY, groundsOf, notesIn, takesNotes } = require('./run-review-asks.cjs');
@@ -35,6 +35,7 @@ const { OLD, isNew } = require('./run-rules.cjs');
 const { itemRecordCall } = require('./run-call.cjs');
 const { standardsFor } = require('./run-standards.cjs');
 const { sweptLines } = require('./run-review-copy.cjs');
+const { dropParts } = require('./run-review-cut.cjs');
 const { changedSince, heldFrom, itemFiles } = require('./run-review-span.cjs');
 
 const { RunError } = lib;
@@ -134,7 +135,8 @@ function lintCommands(config, label) {
  */
 function qualityBody(tree, context, { ranged, read, spec, brief, last }) {
   const standards = standardsFor(tree, read, { config: context.configFile });
-  const lint = lintCommands(context.config, context.configFile || path.join(lib.SPECS_DIR, 'config.yaml'));
+  // Run once, by the first reader of the lens where it has more (run-review-parts.cjs).
+  const lint = context.part && context.part.n > 1 ? [] : lintCommands(context.config, context.configFile || path.join(lib.SPECS_DIR, 'config.yaml'));
   const lines = [
     ...ranged,
     `  spec ${spec}`,
@@ -163,16 +165,18 @@ function readNote(tree, intentId, itemId) {
 
 /**
  * Note the lenses a review dispatch printed, so the record step waits for each of them, and under
- * `ranges` each `[lens, range, standards, answers, bare]` of `printed`, the rule files a quality dispatch named, the
- * answers it gave (run-answer-read.cjs) and whether it asked for no read line, after the ranges noted since the
- * last record (run-review-read.cjs). `lenses` null keeps the lenses noted; `given`, the record's, drops the
- * ranges and holds per lens the answers its file was written with, noted under `answers` beside those of earlier records.
+ * `ranges` each `[lens, range, standards, answers, bare, parts]` of `printed`, the rule files a quality dispatch named, the
+ * answers it gave (run-answer-read.cjs), whether it asked for no read line and, where more readers share the lens, what
+ * each of them got (run-review-parts.cjs), after the ranges noted since the last record (run-review-read.cjs). `lenses` null keeps the lenses noted; `given`, the record's, drops the
+ * ranges, with what the readers of parts of a lens wrote, and holds per lens the answers its file was written with, noted under
+ * `answers` beside those of earlier records.
  */
 function noteDispatched(tree, intentId, itemId, lenses, printed = [], given = null) {
-  const ranges = [...(given ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range, standards, answers = [], bare = false]) =>
-    ({ lens, range: fullRange(tree, range), printed: range, standards, ...(answers.length > 0 ? { answers } : {}), ...(bare ? { bare } : {}) }))];
+  const ranges = [...(given ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range, standards, answers = [], bare = false, parts = null]) =>
+    ({ lens, range: fullRange(tree, range), printed: range, standards, ...(answers.length > 0 ? { answers } : {}), ...(bare ? { bare } : {}), ...(parts ? { parts } : {}) }))];
   const { answers: read = {} } = readNote(tree, intentId, itemId);
   for (const [lens, keys] of Object.entries(given || {})) read[lens] = [...new Set([...(read[lens] || []), ...keys])];
+  if (given) dropParts(tree, itemId);
   const file = dispatchRecord(tree, intentId, itemId);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify({ lenses: lenses || readNote(tree, intentId, itemId).lenses, ranges, answers: read })}\n`, 'utf8');
@@ -253,8 +257,9 @@ function qualityStands(tree, context) {
   return changedSince(tree, context, item.review_commit, [last, quality].flatMap((doc) => (Array.isArray(doc.files) ? doc.files : []))).length === 0;
 }
 
-/** The agent id the quality review is recorded under, the quality reviewer that wrote it. */
-function qualityReviewerId(value, call) {
+/** The agent id the quality review is recorded under, the quality reviewer that wrote it, or each of its `readers`. */
+function qualityReviewerId(value, call, readers = 1) {
+  if (readers > 1) return readerIds(value, readers, 'quality', call);
   if (typeof value === 'string' && /^[\w./:-]+$/.test(value)) return value;
   throw new RunError(`refusing to record the review without the agent id of the quality reviewer that wrote its file` +
     `${value ? `, and ${value} is none` : ''}: run ${call} with <quality-agent-id> replaced by the id the host returned ` +
@@ -267,10 +272,9 @@ function qualityReviewerId(value, call) {
  * Read and validate one quality review. `recorded` is true for a file run.cjs already recorded,
  * which may carry the tree, commit and reviewer it added; a file being recorded is held to the
  * delta rule of run-review-delta.cjs against its own previous version, and for an intent under the new
- * `rules` to the ground of each finding (run-review-asks.cjs).
+ * `rules` to the ground of each finding (run-review-asks.cjs). `doc` is what one of several readers wrote of it.
  */
-function parseQualityReview(tree, rel, itemId, { recorded, rules = OLD }) {
-  const doc = readDoc(tree, rel);
+function parseQualityReview(tree, rel, itemId, { recorded, rules = OLD, doc = readDoc(tree, rel) }) {
   if (!isMap(doc)) throw bad(rel, `a quality review is a map of ${QUALITY_KEYS.join(', ')}`);
   // A recorded file sent back and edited in place keeps the runner's keys, which its record writes anew (run-review-file.cjs).
   const own = recorded ? RECORDED_KEYS : runnerKeys(tree, rel, doc, RECORDED_KEYS);
@@ -371,11 +375,12 @@ function findingLabel(finding) {
 }
 
 module.exports = {
-  CHECKS, ONE_MESSAGE, QUALITY_FINDING_KEYS, QUALITY_KEYS, SAME_QUALITY, changedPaths, dispatchedLenses, findingLabel, isConfig, isDoc,
+  CHECKS, ONE_MESSAGE, RANK, QUALITY_FINDING_KEYS, QUALITY_KEYS, SAME_QUALITY, changedPaths, dispatchedLenses, findingLabel, isConfig, isDoc,
   lensesWaiting, lintCommands, mergeReviews, noteDispatched, parseQualityReview, qualityBody, qualityLens, qualityOwed, qualityPath,
   qualityReviewerId, qualityStands, readItemReview, readQuality,
   fullRange,
   lensesOwed,
   notedRanges,
   readNote,
+  where,
 };

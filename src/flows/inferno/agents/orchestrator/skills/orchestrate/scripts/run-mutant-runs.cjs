@@ -320,7 +320,13 @@ function scalar(value) {
   return quoted(text);
 }
 
-/** A review document as text: scalars, lists of scalars and lists of flat maps, in key order. */
+/** The line of one key of an entry, or those of a list of scalars or a flat map it holds, as an explanation (run-review-explain.cjs). */
+function keyLines(name, value) {
+  if (Array.isArray(value)) return [`${name}: [${value.map(scalar).join(', ')}]`];
+  return isMap(value) ? [`${name}:`, ...Object.entries(value).map(([key, text]) => `  ${key}: ${scalar(text)}`)] : [`${name}: ${scalar(value)}`];
+}
+
+/** A review document as text: scalars, lists of scalars and lists of maps, in key order. */
 function dump(doc) {
   const lines = [];
   for (const [key, value] of Object.entries(doc)) {
@@ -336,7 +342,7 @@ function dump(doc) {
         continue;
       }
       Object.entries(entry).filter(([, text]) => text !== undefined)
-        .forEach(([name, text], index) => lines.push(`${index === 0 ? '  - ' : '    '}${name}: ${scalar(text)}`));
+        .flatMap(([name, value]) => keyLines(name, value)).forEach((line, index) => lines.push(`${index === 0 ? '  - ' : '    '}${line}`));
     }
   }
   return `${lines.join('\n')}\n`;
