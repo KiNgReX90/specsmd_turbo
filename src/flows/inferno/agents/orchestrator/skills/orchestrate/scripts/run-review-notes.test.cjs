@@ -12,8 +12,8 @@ const path = require('node:path');
 const test = require('node:test');
 
 const lib = require('./run-lib.cjs');
-const { git, repo, write } = require('./review-fixture.cjs');
-const { NOTE_KEYS, answerNotes, keepNotes, noteAnswers, noteLines, notesOf, openNotes, takeNotes } = require('./run-review-notes.cjs');
+const { STATE, git, repo, write } = require('./review-fixture.cjs');
+const { NOTE_KEYS, answerNotes, checkNotes, keepNotes, noteAnswers, noteLines, notesOf, openNotes, takeNotes } = require('./run-review-notes.cjs');
 
 const DIR = '.specs-inferno/intents/alpha';
 const CONTRACT = `${DIR}/reviews/a-one.yaml`;
@@ -21,6 +21,8 @@ const QUALITY = `${DIR}/reviews/quality/a-one.yaml`;
 const NOTES = `${DIR}/notes/a-one.yaml`;
 const INTENT = `${DIR}/review.yaml`;
 const LATER = 'docs/FOLLOW-UPS.md';
+const LEDGER = '.specs-inferno/state.yaml';
+/** The commit a note was read at, which no repository here holds, as after a rebase. */
 const READ = 'abc1234abc1234abc1234abc1234abc1234abc12';
 
 const clean = (rest = '') => `item: a-one\nverdict: clean\nfiles: [src/a.ts]\n${rest}`;
@@ -37,7 +39,7 @@ const commit = (tree, files, message) => {
   git(tree, ['commit', '-qm', message]);
   return git(tree, ['rev-parse', 'HEAD']);
 };
-const take = (tree, rels = [CONTRACT, QUALITY]) => takeNotes(tree, 'alpha', 'a-one', rels, READ);
+const take = (tree, rels = [CONTRACT, QUALITY], at = READ) => takeNotes(tree, 'alpha', 'a-one', rels, at);
 /** A host whose item a-one has `notes` on record, each as the contract lens wrote it. */
 function noted(...notes) {
   const tree = repo().root;
@@ -145,8 +147,45 @@ test('a file of notes that does not read is refused by name, never read as none'
   const tree = noted(note());
   for (const body of ['item: a-one\nnotes:\n  - file: src/a.ts\n', 'item: a-one\n', '']) {
     write(tree, NOTES, body);
-    assert.throws(() => openNotes(tree, 'alpha'), (error) => error.code === 'BAD_NOTES' && error.message.includes(`git checkout HEAD -- ${NOTES}`), JSON.stringify(body));
+    assert.throws(() => openNotes(tree, 'alpha'), (error) => error.code === 'BAD_NOTES' && error.message.includes(`(git checkout HEAD -- ${NOTES})`), JSON.stringify(body));
+    assert.throws(() => checkNotes(tree, 'alpha', 'a-one'), (error) => error.code === 'BAD_NOTES');
   }
+  assert.equal(checkNotes(tree, 'alpha', 'a-two'), undefined, 'an item without one');
+});
+
+test('where HEAD holds the broken copy too, the refusal names the last commit whose copy reads, and nothing read there is told anew', () => {
+  const tree = noted(HIGH);
+  const good = git(tree, ['rev-parse', 'HEAD']);
+  const broken = `${read(tree, NOTES)}built in this run, see above\n`;
+  const built = commit(tree, { [NOTES]: broken, 'src/b.ts': 'export const b = 5;\n' }, 'a card is spent once, and the note marked by hand');
+  commit(tree, { [NOTES]: `${broken}- and more\n` }, 'marked again');
+  const back = new RegExp(`put back the last copy that reads \\(git checkout ([0-9a-f]+) -- ${NOTES}\\), then run the same command again\\.$`);
+  for (const body of [read(tree, NOTES), 'item: a-one\n']) {
+    write(tree, NOTES, body);
+    assert.throws(() => checkNotes(tree, 'alpha', 'a-one'), (error) => good.startsWith((back.exec(error.message) || [])[1]), body);
+  }
+  git(tree, ['checkout', good, '--', NOTES]);
+  write(tree, CONTRACT, clean(`# round two\nnotes:\n${note({ evidence: 'a third one', harm: 'high' })}`));
+  assert.deepEqual(take(tree).map(({ id }) => id), ['a-one:N2']);
+  assert.deepEqual(keepNotes(tree, 'alpha', 'a-one'), { paths: [NOTES], out: ['DIRECT a-one:N2: a third one, built in this run before the intent review'] });
+  // The commit that built the note broke the copy, and the note stood in the one before it.
+  commit(tree, {}, 'review a-one clean');
+  assert.equal(answering(tree, answer('a-one:N1', 'follow-up', `built in ${built}`) + answer('a-one:N2', 'struck')).length, 2);
+  // A file taken out and written anew counts its ids from one, so its note is a new one.
+  git(tree, ['rm', '-q', NOTES]);
+  commit(tree, {}, 'the notes taken out');
+  write(tree, CONTRACT, clean(`# round three\nnotes:\n${HIGH}`));
+  take(tree);
+  assert.equal(keepNotes(tree, 'alpha', 'a-one').out.length, 1);
+});
+
+test('a file of notes no commit holds as one that reads is mended by hand', () => {
+  const tree = repo().root;
+  write(tree, NOTES, 'item: a-one\n');
+  const why = /no commit here holds a copy that reads, so write it as one by hand, item and under notes each note with its id, then run/;
+  assert.throws(() => checkNotes(tree, 'alpha', 'a-one'), why);
+  commit(tree, {}, 'broken from the start');
+  assert.throws(() => checkNotes(tree, 'alpha', 'a-one'), why);
 });
 
 // --- the intent review -------------------------------------------------------------------------
@@ -200,16 +239,51 @@ test('a high note is a follow-up only by a commit of this branch that built it s
   refused(tree, built(beside), why, LATER);
   const sha = commit(tree, { 'src/b.ts': 'export const b = 5;\n' }, 'a card is spent once');
   for (const name of [sha, sha.slice(0, 7), sha.slice(0, 9).toUpperCase()]) assert.equal(answering(tree, built(name)).length, 1, name);
+  // A note of a later round was not built by what came before it, though the file of notes stood there.
+  write(tree, CONTRACT, clean(`# round two\nnotes:\n${note({ evidence: 'a card pays in two shops', harm: 'high' })}`));
+  take(tree);
+  commit(tree, {}, 'review a-one clean');
+  refused(tree, built(sha) + built(sha).replace('N1', 'N2'), /note a-one:N2 is harm: high, which is built in this run/, LATER);
 });
 
-test('a secret at a new place ends with an item of its own, by an id the ledger holds', () => {
+/** `ledger` with an item `id` appended to its intent alpha, which stands first. */
+const appended = (ledger, id) => {
+  const [alpha, ...others] = ledger.split(/^(?= {2}- id: )/m).slice(1);
+  return `${ledger.slice(0, ledger.indexOf(alpha))}${alpha}      - id: ${id}\n        title: "More"\n        status: pending\n        depends_on: []\n${others.join('')}`;
+};
+const BETA = `${STATE}${STATE.slice(STATE.indexOf('  - id: alpha')).replace('alpha', 'beta').replace(/a-one/g, 'b-one').replace(/a-two/g, 'a-three')}`;
+
+test('a secret at a new place ends with an item of its own, by an id the ledger took in since', () => {
   const tree = noted(SECRET);
-  const why = /note a-one:N1 is a secret at a new place, which is an item of its own: append that item, then answer struck with its id in reason/;
-  refused(tree, answer('a-one:N1', 'follow-up', 'the item a-two does it'), why, LATER);
+  const why = /note a-one:N1 is a secret at a new place, which is an item of its own: append that item, then answer struck with its id in reason, and never with one the ledger held before the note/;
+  refused(tree, answer('a-one:N1', 'struck', 'the item a-two masks it'), why);
+  commit(tree, { [LEDGER]: appended(read(tree, LEDGER), 'a-three') }, 'the item for it');
+  refused(tree, answer('a-one:N1', 'struck', 'no fault, a-two is docs'), why);
+  refused(tree, answer('a-one:N1', 'follow-up', 'the item a-three does it'), why, LATER);
   refused(tree, answer('a-one:N1', 'struck', 'it is no code of a card'), why);
   refused(tree, answer('a-one:N1', 'struck', 'the item a-one masks it'), why);
-  for (const other of ['a-two-more', 'not-a-two']) refused(tree, answer('a-one:N1', 'struck', `the item ${other} masks it`), why);
-  assert.equal(answering(tree, answer('a-one:N1', 'struck', 'the appended item a-two masks it')).length, 1);
+  for (const other of ['a-three-more', 'not-a-three']) refused(tree, answer('a-one:N1', 'struck', `the item ${other} masks it`), why);
+  assert.equal(answering(tree, answer('a-one:N1', 'struck', 'the appended item a-three masks it')).length, 1);
+  // A later round writes the file of notes again, and the note is as old as it was.
+  write(tree, CONTRACT, clean(`# round two\nnotes:\n${note()}`));
+  take(tree);
+  commit(tree, {}, 'review a-one clean');
+  assert.equal(answering(tree, answer('a-one:N1', 'struck', 'the appended item a-three masks it') + answer('a-one:N2', 'struck')).length, 2);
+});
+
+test('the ledger before a secret is the one its reviewer read, and another intent\'s item of the same id is none of this one', () => {
+  const { root: tree } = repo({ state: BETA });
+  const at = git(tree, ['rev-parse', 'HEAD']);
+  write(tree, CONTRACT, clean(`notes:\n${SECRET}`));
+  take(tree, [CONTRACT], at);
+  const struck = answer('a-one:N1', 'struck', 'the appended item a-three masks it');
+  refused(tree, struck, /is a secret at a new place, which is an item of its own/);
+  // Appended between the read and the record, in the commit that records the note.
+  commit(tree, { [LEDGER]: appended(read(tree, LEDGER), 'a-three') }, 'review a-one clean');
+  assert.equal(answering(tree, struck).length, 1);
+  const shallow = path.join(path.dirname(tree), 'shallow');
+  git(path.dirname(tree), ['clone', '-q', '--depth', '1', `file://${tree}`, shallow]);
+  refused(shallow, struck, /note a-one:N1 is a secret at a new place, and this clone does not hold the ledger it was found under: run git fetch --unshallow, then/);
 });
 
 test('an answer stands beside its note, closes it, and puts a low follow-up on a line of the host', () => {

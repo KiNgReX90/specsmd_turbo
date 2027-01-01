@@ -15,7 +15,8 @@
  * the intent review answers only what came since.
  *
  * Only an intent under the new rules (run-rules.cjs) has notes, and each caller asks that first. A file of notes that does
- * not read is refused by name, never taken for one without notes.
+ * not read is refused by name, never taken for one without notes, and the refusal names the copy to put back. The record of
+ * an item asks that before it counts anything (`checkNotes`), so a refused one counts no miss.
  */
 
 const fs = require('fs');
@@ -44,8 +45,8 @@ const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitL
 const folders = (intentId) => [[], ['archive']].map((under) => path.posix.join(lib.SPECS_DIR, ...under, 'intents', intentId, 'notes'));
 const folderOf = (tree, intentId) => folders(intentId).find((dir) => fs.existsSync(path.join(tree, dir))) || folders(intentId)[0];
 
-/** The notes the text of a file of notes holds. */
-function notesIn(text, rel) {
+/** The notes the text of a file of notes holds, or null where it does not read as one. */
+function notesIn(text) {
   let doc;
   try {
     doc = lib.parseYaml(text);
@@ -53,12 +54,42 @@ function notesIn(text, rel) {
     if (!(error instanceof RunError)) throw error;
   }
   const notes = isMap(doc) && doc.notes;
-  if (Array.isArray(notes) && notes.every((note) => isMap(note) && typeof note.id === 'string')) return notes;
-  throw new RunError(`${rel} does not read as the notes of an item, and a note nobody can read would be one nobody answers: put it back as git holds it ` +
-    `(git checkout HEAD -- ${rel}), then run the same command again.`, 'BAD_NOTES', 2);
+  return Array.isArray(notes) && notes.every((note) => isMap(note) && typeof note.id === 'string') ? notes : null;
 }
 
-const readNotes = (tree, rel) => (fs.existsSync(path.join(tree, rel)) ? notesIn(fs.readFileSync(path.join(tree, rel), 'utf8'), rel) : []);
+const objectAt = (tree, rev, rel) => lib.git(tree, ['rev-parse', '--verify', '--quiet', `${rev}:${rel}`], { tolerate: true });
+
+/**
+ * The last commit up to `rev` whose copy of the file of notes `rel` reads, as `{ commit, notes }`, or null. A record writes
+ * no other copy, so that one holds every note on record.
+ */
+function lastRead(tree, rel, rev = 'HEAD') {
+  for (const commit of lib.gitLines(tree, ['log', '--format=%H', rev, '--', rel], { tolerate: true })) {
+    const text = lib.git(tree, ['show', `${commit}:${rel}`], { tolerate: true });
+    const notes = text === null ? null : notesIn(text);
+    if (notes) return { commit, notes };
+  }
+  return null;
+}
+
+/** The notes `rev` holds in `rel`, none without the file. Where its copy does not read, those of the last one before it that does. */
+function notesAt(tree, rel, rev) {
+  const last = objectAt(tree, rev, rel) ? lastRead(tree, rel, rev) : null;
+  return last ? last.notes : [];
+}
+
+/** The notes the file `rel` holds as it stands, none without the file. */
+function readNotes(tree, rel) {
+  if (!fs.existsSync(path.join(tree, rel))) return [];
+  const notes = notesIn(fs.readFileSync(path.join(tree, rel), 'utf8'));
+  if (notes) return notes;
+  const last = lastRead(tree, rel);
+  const from = last && (objectAt(tree, 'HEAD', rel) === objectAt(tree, last.commit, rel) ? 'HEAD' : last.commit.slice(0, 12));
+  const back = last ? `put back the last copy that reads (git checkout ${from} -- ${rel})`
+    : 'no commit here holds a copy that reads, so write it as one by hand, item and under notes each note with its id';
+  throw new RunError(`${rel} does not read as the notes of an item, and a note nobody can read would be one nobody answers: ${back}, ` +
+    'then run the same command again.', 'BAD_NOTES', 2);
+}
 
 function writeNotes(tree, rel, itemId, notes) {
   const inOrder = (note) => Object.fromEntries(RECORD_KEYS.filter((key) => note[key] !== undefined).map((key) => [key, note[key]]));
@@ -111,6 +142,9 @@ function withoutNotes(text) {
 /** The lens whose file `rel` is, by the folder it lies in: `reviews/<item>.yaml` is the contract's. */
 const lensOf = (rel) => (/\/reviews\/([^/]+)\/[^/]+\.yaml$/.exec(posix(rel)) || [null, 'contract'])[1];
 
+/** Refuse a file of notes of the item that does not read, before its record counts anything. */
+const checkNotes = (tree, intentId, itemId) => { readNotes(tree, `${folderOf(tree, intentId)}/${itemId}.yaml`); };
+
 /**
  * Move the notes of `rels`, the lens files a record signs, into the item's file of notes, each under the next id and with
  * `commit`, the commit its reviewer read. That file is written first, so a record cut off in between finds each note in one
@@ -154,8 +188,7 @@ function directLine({ id, evidence, where }) {
 function keepNotes(tree, intentId, itemId) {
   const rel = `${folderOf(tree, intentId)}/${itemId}.yaml`;
   if (!isPending(tree, rel)) return { paths: [], out: [] };
-  const before = lib.git(tree, ['show', `HEAD:${rel}`], { tolerate: true });
-  const known = new Set((before === null ? [] : notesIn(before, `${rel} at HEAD`)).map(({ id }) => id));
+  const known = new Set(notesAt(tree, rel, 'HEAD').map(({ id }) => id));
   return { paths: [rel], out: readNotes(tree, rel).filter(({ id, harm }) => harm === 'high' && !known.has(id)).map(directLine) };
 }
 
@@ -173,22 +206,39 @@ function noteLines(tree, intentId, followUps) {
   ];
 }
 
+/** Whether the note stands on record at `commit`. */
+const stoodAt = (tree, intentId, note, commit) =>
+  folders(intentId).some((dir) => notesAt(tree, `${dir}/${note.item}.yaml`, commit).some(({ id }) => id === note.id));
+
 /** Whether `reason` names a commit of this branch, made once the note stood on record, that changes a file outside the ledger. */
 function builtSince(tree, intentId, note, reason) {
   return (reason.match(/\b[0-9a-f]{7,40}\b/gi) || []).some((rev) => {
     const commit = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], { tolerate: true });
     if (!commit || lib.git(tree, ['merge-base', '--is-ancestor', commit, 'HEAD'], { tolerate: true }) === null) return false;
     // By the note in its tree and not by the commit the note was read at, which a rebase takes out of the history.
-    const stood = folders(intentId).map((dir) => lib.git(tree, ['show', `${commit}:${dir}/${note.item}.yaml`], { tolerate: true })).find((text) => text !== null);
-    if (!stood || !notesIn(stood, `the notes of ${note.item} at ${rev}`).some(({ id }) => id === note.id)) return false;
+    if (!stoodAt(tree, intentId, note, commit)) return false;
     return lib.gitLines(tree, ['diff-tree', '--no-commit-id', '--name-only', '-r', commit]).some((file) => !lib.inLedger(file));
   });
 }
 
-/** Whether `reason` names an item the ledger holds, another one than the note's own. */
-function namesItem(tree, note, reason) {
-  const ids = lib.readLedger(tree).intents.flatMap(({ items }) => items.map(({ id }) => id)).filter((id) => id !== note.item);
-  return ids.some((id) => new RegExp(`(?<![\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(reason));
+/**
+ * The ledger as it stood when the note was made: at the commit its reviewer read, or, where a rebase left a clone without
+ * that one, at the commit that recorded the note. Null where this clone holds neither, or is cut off between the two.
+ */
+function ledgerBefore(tree, intentId, note) {
+  const ledgerAt = (commit) => lib.git(tree, ['show', `${commit}:${lib.SPECS_DIR}/state.yaml`], { tolerate: true });
+  const read = ledgerAt(note.commit);
+  if (read !== null || lib.git(tree, ['rev-parse', '--is-shallow-repository']) === 'true') return read;
+  const rels = folders(intentId).map((dir) => `${dir}/${note.item}.yaml`);
+  const made = lib.gitLines(tree, ['log', '--reverse', '--format=%H', '--', ...rels]).find((commit) => stoodAt(tree, intentId, note, commit));
+  return made ? ledgerAt(made) : null;
+}
+
+/** Whether `reason` names an item the ledger took in since `before`, the text of it as it stood when the note was made. */
+function namesNewItem(tree, before, reason) {
+  const itemsOf = (ledger) => ledger.intents.flatMap(({ id: intent, items }) => items.map(({ id }) => ({ id, key: `${intent}/${id}` })));
+  const held = new Set(itemsOf(lib.readLedger(tree, before)).map(({ key }) => key));
+  return itemsOf(lib.readLedger(tree)).filter(({ key }) => !held.has(key)).some(({ id }) => new RegExp(`(?<![\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(reason));
 }
 
 /** Refuse a file for follow-ups no commit could take, before anything is recorded. */
@@ -202,8 +252,10 @@ function refuseFile(tree, file) {
 /** What is wrong with the answer to `note`, or null. */
 function answerProblem(tree, intentId, note, { answer, reason }, followUps) {
   if (note.where === 'new-place') {
-    return answer === 'struck' && namesItem(tree, note, reason) ? null
-      : 'is a secret at a new place, which is an item of its own: append that item, then answer struck with its id in reason';
+    const before = ledgerBefore(tree, intentId, note);
+    if (before === null) return 'is a secret at a new place, and this clone does not hold the ledger it was found under: run git fetch --unshallow, then run the same command again';
+    return answer === 'struck' && namesNewItem(tree, before, reason) ? null
+      : 'is a secret at a new place, which is an item of its own: append that item, then answer struck with its id in reason, and never with one the ledger held before the note';
   }
   if (answer === 'struck') return null;
   if (note.harm === 'high') {
@@ -277,4 +329,4 @@ function answerNotes(tree, intentId, doc, followUps = null) {
   return [...items.map((item) => `${dir}/${item}.yaml`), ...(low.length > 0 ? [followUps] : [])];
 }
 
-module.exports = { ANSWER_KEYS, NOTE_KEYS, answerNotes, keepNotes, noteAnswers, noteLines, notesOf, openNotes, takeNotes };
+module.exports = { ANSWER_KEYS, NOTE_KEYS, answerNotes, checkNotes, keepNotes, noteAnswers, noteLines, notesOf, openNotes, takeNotes };

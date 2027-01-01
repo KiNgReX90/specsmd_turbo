@@ -56,7 +56,7 @@ const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { afterAnswers, givenBy, unreadAnswer } = require('./run-answer-read.cjs');
 const { keepExplained, takeExplained } = require('./run-review-explain.cjs');
-const { keepNotes, takeNotes } = require('./run-review-notes.cjs');
+const { checkNotes, keepNotes, takeNotes } = require('./run-review-notes.cjs');
 const { isNew } = require('./run-rules.cjs');
 
 const { builtBy, nextStep } = ladder;
@@ -180,6 +180,8 @@ async function record(tree, context, ledger) {
       throw bad(file, 'repeat: true marks a kind an earlier round of this item reported, and this is its first review, so drop repeat: true');
     }
   }
+  // Asked before the ledger counts this review: a file of notes that does not read refuses it, and each try would count again.
+  if (isNew(item)) checkNotes(tree, intent.id, item.id);
   // The runner runs the review's mutants and writes what they said into the file (run-record-tree.cjs),
   // beside every file this record signs.
   const signed = [[rel, reviewer], ...(both ? [[qualityRel, qualityReviewer]] : [])];
