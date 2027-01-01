@@ -40,25 +40,29 @@ const LAST_MISS = 4;
  * role's pins from. The host dispatches the agent the key names, `specsmd-inferno-<key>` on
  * Claude and `specsmd_inferno_<key>` on Codex, the agents the flow's own files define. The
  * reviewer's and the scanner's agents arrive with their roles, and so does `quality`, the
- * quality lens beside the contract review of an item (run-review-quality.cjs).
+ * quality lens beside the contract review of an item (run-review-quality.cjs). `cause` is the
+ * oracle, asked where the fault lies, and only an intent under the new rules (run-rules.cjs) reaches
+ * it, `scout`, `cross-check` and `breaker`. Codex has no scout and no breaker, and its scanner reads the plan.
  */
 const ROLES = {
   claude: {
     cheap: 'builder-cheap', strong: 'builder', escalate: 'builder-escalate', oracle: 'oracle', reviewer: 'reviewer', scanner: 'scanner',
-    quality: 'reviewer-quality',
+    quality: 'reviewer-quality', cause: 'oracle', scout: 'scout', 'cross-check': 'cross-check', breaker: 'breaker',
   },
   codex: {
     cheap: 'builder_cheap', strong: 'builder_strong', escalate: 'builder_escalate', oracle: 'oracle', reviewer: 'reviewer', scanner: 'scanner',
-    quality: 'reviewer_quality',
+    quality: 'reviewer_quality', cause: 'oracle', 'cross-check': 'scanner',
   },
 };
 
 /**
  * The config key that pins an actor's model on Claude ahead of its role entry. The quality lens
  * has none: `review.model` is the contract reviewer's, so its role entry or its own pin decides.
+ * The scout, the cross-check and the breaker have none either, and the cause takes the oracle's.
  */
 const PINS = {
   reviewer: (config) => config.review && config.review.model, scanner: (config) => config.scan && config.scan.model, quality: () => null,
+  cause: (config) => config.models && config.models.oracle, scout: () => null, 'cross-check': () => null, breaker: () => null,
 };
 
 /** The tier that builds an item first. Complexity alone decides it. */

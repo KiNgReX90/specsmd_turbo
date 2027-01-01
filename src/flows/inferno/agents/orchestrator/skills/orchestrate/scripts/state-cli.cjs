@@ -62,7 +62,8 @@ nothing verified. It also refuses an item whose review is neither clean nor sett
 verdict, and run.cjs review --item is its one caller. close-intent refuses while any work item is still open; complete each item first.
 check exits 1 when the ledger drifts from its work items, when an intent waiting to be claimed
 does not open its INTENT. line with the triage criterion that makes it one, as in "INTENT. (c)
-<reason>" (a request or an order is no criterion, a batch is criterion (a)), when .specs-inferno/quick-fixes.md exists
+<reason>" (a request or an order is no criterion, a batch is criterion (a)), when one planned since this flow was
+installed has no flow: <version> in its entry (the line to add is printed), when .specs-inferno/quick-fixes.md exists
 beside it (nothing builds from a parking file). With --intent it also takes that intent's halt notes
 out of the ledger's tree and the intent's worktree into the git dir, and prints where each one is now.
 
@@ -302,6 +303,7 @@ function main(argv, commands) {
     } else {
       for (const entry of result.drift) process.stdout.write(`DRIFT ${entry.intent}: ${entry.detail}\n`);
     }
+    if (!options.json && result.rules) process.stdout.write(`rules: ${result.rules}\n`);
     if (!options.json) for (const note of notes) process.stdout.write(`halt note, out of the tree now: ${note}\n`);
     return result.drift.length === 0 ? 0 : 1;
   }
