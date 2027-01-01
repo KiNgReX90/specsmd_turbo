@@ -103,6 +103,30 @@ test('a file the change dropped has one reader of its lens too, and no reader li
   }
 });
 
+test('a fix on the plan of a split item goes to one reader per lens, counts no miss, and the item goes on to clean', () => {
+  const h = shop();
+  h.print();
+  const planned = (why) => findings(wrong(SPEC, 8, 'major', why).replace('ground: check', 'ground: plan'));
+  h.say('contract', 1, planned('the plan promises one name for every shop there is'));
+  h.rest();
+  const fix = h.record();
+  assert.match(fix.out, /^review a-one fix, recorded at \S+ \(\S+, 1 miss\)$/m, fix.all);
+  const plan = (to) => h.change({ [SPEC]: fs.readFileSync(path.join(h.tree, SPEC), 'utf8').replace(/The shop has one name.*/, to) }, 'the plan of a-one');
+  plan('The shop has one name on each page');
+  const sent = h.print();
+  assert.deepEqual([sent.contract.length, sent.quality.length], [1, 1], sent.out);
+  h.say('contract', 1, planned('a page is still no set with an end'));
+  h.rest();
+  const still = h.record(2);
+  assert.match(still.out, /^review a-one fix, recorded at \S+ \(\S+, 1 miss\), plan reading, no miss$/m, still.all);
+  plan('The shop has one name in the cart and in the mail');
+  h.print();
+  h.rest();
+  const done = h.record(3);
+  assert.equal(done.code, 0, done.all);
+  assert.match(done.out, /^review a-one clean, /m);
+});
+
 test('a criterion whose mutant read no verdict is answered by the reader it went to, whose copy stays, and recorded under the same ids', () => {
   const h = shop();
   h.print();
@@ -115,7 +139,7 @@ test('a criterion whose mutant read no verdict is answered by the reader it went
   assert.deepEqual(copies(h), ['a-one-contract', 'a-one-contract-2']);
   const file = path.join(h.tree, lensFile('contract'));
   h.edit(file, (body) => body.replace('mutants:\n', `mutants:\n${breaks(2, MAIL)}`));
-  const one = h.call('--reviewer', 'contract-1-2');
+  const one = h.call('--reviewer', 'contract-1-1,contract-1-2');
   assert.equal(one.code, 0, one.all);
   assert.match(one.out, /mutants: 1 ran, 1 caught/);
   assert.deepEqual(copies(h), []);

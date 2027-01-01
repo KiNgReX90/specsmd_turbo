@@ -10,7 +10,7 @@
  * earlier finding, and a criterion, which goes where its test is. So one criterion gets one mutant over all the parts.
  *
  * What each reader got is noted under `parts` beside the range its lens was printed over (noteDispatched in
- * run-review-quality.cjs). The next review call joins what they wrote into the one file of the lens (run-review-join.cjs), and from
+ * run-review-quality.cjs), with the review on record it went out `at`. The next review call joins what they wrote into the one file of the lens (run-review-join.cjs), and from
  * there on the lens is one: its mutants run, its findings go out and its record stands as with one reader.
  *
  * A delta is measured and cut by the fix it reads, so a small one has one reader again. The breaker is never cut, and neither is
@@ -107,7 +107,7 @@ function lensDispatches(tree, context, lenses, span, proof) {
     const sent = parts.map((part) => lensDispatch(tree, { ...context, part }, which, span, proof));
     const noted = sent.map(({ lines, payload, note }, index) => {
       const { name, paths, gone, criteria } = parts[index];
-      return { name, paths, gone, criteria, standards: note[2], copy: payload.copy, lines };
+      return { name, paths, gone, criteria, standards: note[2], copy: payload.copy, lines, at: context.item.review_commit || null };
     });
     const [lens, range, standards, told, bare, attacks] = sent[0].note;
     const all = standards && [...new Set(sent.flatMap(({ note }) => note[2]))];
