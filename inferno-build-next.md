@@ -1,12 +1,12 @@
 # INFERNO: what to build next
 
-Fifteen rows are open, 0gs to 0h6, from one look at the first host on 1 January 2027. The last row built, 0gr, is in history: `git show 21bf0449:inferno-build-next.md`. The rows before it: 0gq is at `git show 2e6763ce:inferno-build-next.md`, with scripts beside its handoff, 0gp is at `git show b51c0e11:inferno-build-next.md`, 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Sixteen rows are open, 0gs to 0h7, from one look at the first host on 1 January 2027. The last row built, 0gr, is in history: `git show 21bf0449:inferno-build-next.md`. The rows before it: 0gq is at `git show 2e6763ce:inferno-build-next.md`, with scripts beside its handoff, 0gp is at `git show b51c0e11:inferno-build-next.md`, 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0h7.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0h8.
 
-## BUILD NOW: rows 0gs to 0h6, in this order
+## BUILD NOW: rows 0gs to 0h7, in this order
 
 Read at main `80fb9229`. Every row holds for intents planned after the install only (row 0h3): an intent that runs on the host goes on exactly as today.
 
@@ -27,6 +27,7 @@ Read at main `80fb9229`. Every row holds for intents planned after the install o
 | 13 | 0h2 | A large item gets more readers per lens, who write one file together. | `inferno-a-large-item-gets-more-readers-with-one-file-handoff.md` | the owner's word |
 | 14 | 0h5 | A correction takes its rule files and its sweep from a command (a word stem over every tracked file, the intent's folder included), a second miss on the same words gets a closed-list test, and a red owed run stops its readers without a miss. | `inferno-a-correction-takes-its-sweep-and-rule-files-from-a-command-handoff.md` | a fourth miss at the first host, 1 January: four typed briefs, one rule file missing |
 | 15 | 0h6 | A route folder in brackets is a path for a grant, not a pattern. A defect: it holds for every intent, old or new. | `inferno-a-route-folder-in-brackets-is-a-path-not-a-pattern-handoff.md` | a grant refused on the first host, 1 January |
+| 16 | 0h7 | A review copy is one per reader and commit, and looks at the free disk before it is made. A defect: it holds for every intent. | `inferno-a-review-copy-is-one-per-reader-and-looks-at-the-disk-handoff.md` | 28 copies filled Delta's disk on 1 January and cost another intent 25 minutes |
 
 ## Seen while judging the tip, not built
 
