@@ -73,6 +73,8 @@ describe('inferno flow', () => {
     ['agents/scanner/agent.md', 'inferno-scanner-agent'],
     ['commands/inferno-scout.md', 'specsmd-inferno-scout'],
     ['agents/scout/agent.md', 'inferno-scout-agent'],
+    ['commands/inferno-cross-check.md', 'specsmd-inferno-cross-check'],
+    ['agents/cross-check/agent.md', 'inferno-cross-check-agent'],
     ['agents/planner/agent.md', 'inferno-planner-agent'],
     ['agents/builder/agent.md', 'inferno-builder-agent'],
     ['agents/builder-cheap/agent.md', 'inferno-builder-cheap-agent'],
@@ -120,6 +122,27 @@ describe('inferno flow', () => {
     const command = readFileSync(path.join(INFERNO, 'commands/inferno-scout.md'), 'utf8');
     const agent = readFileSync(path.join(INFERNO, 'agents/scout/agent.md'), 'utf8');
     expect(stripFrontmatter(command)).toBe(stripFrontmatter(agent));
+  });
+
+  it('inferno-cross-check command body is identical to the canonical cross-check agent body', () => {
+    const command = readFileSync(path.join(INFERNO, 'commands/inferno-cross-check.md'), 'utf8');
+    const agent = readFileSync(path.join(INFERNO, 'agents/cross-check/agent.md'), 'utf8');
+    expect(stripFrontmatter(command)).toBe(stripFrontmatter(agent));
+  });
+
+  // The cross-check writes the scan's result file with a kind on every line, and the collect refuses a kind it does not know.
+  it('the cross-check carries the tools of a judge and teaches exactly the plan-time result and its kinds', () => {
+    const cross = readFileSync(path.join(INFERNO, 'commands/inferno-cross-check.md'), 'utf8');
+    const tools = (frontmatter(cross).match(/^tools:\s*(.*)$/m)?.[1] ?? '').split(/,\s*/);
+    expect(tools.sort()).toEqual(['Bash', 'Glob', 'Grep', 'Read', 'Write']);
+    expect(cross).toMatch(/never fix, never edit a tracked file, never commit/);
+    const file = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-scan-file.cjs'));
+    const blocks = [...cross.matchAll(/```yaml\n([\s\S]*?)```/g)].map((match) => match[1]);
+    expect(blocks).toHaveLength(1);
+    expect([...blocks[0].matchAll(/^([a-z_]+):/gm)].map((match) => match[1])).toEqual(file.RESULT_KEYS);
+    const taught = [...blocks[0].matchAll(/^\s+-?\s*([a-z_]+):/gm)].map((match) => match[1]);
+    expect(taught.sort()).toEqual([...file.LINE_KEYS, 'kind'].sort());
+    expect([...cross.matchAll(/^- `([a-z_]+)`: /gm)].map((match) => match[1])).toEqual(Object.keys(file.PLAN_KINDS));
   });
 
   // The scout reads and writes its dossier alone, and the collect reads exactly the keys it is taught.
@@ -455,6 +478,8 @@ describe('inferno flow', () => {
     ['agents/scanner/agent.md', 'claude-opus-5-6', 'high'],
     ['commands/inferno-scout.md', 'claude-opus-5-5', 'high'],
     ['agents/scout/agent.md', 'claude-opus-5-5', 'high'],
+    ['commands/inferno-cross-check.md', 'claude-opus-5-5', 'xhigh'],
+    ['agents/cross-check/agent.md', 'claude-opus-5-5', 'xhigh'],
   ])('%s pins model %s at effort %s', (rel, model, level) => {
     const fm = frontmatter(readFileSync(path.join(INFERNO, rel), 'utf8'));
     expect(fm).toMatch(new RegExp(`^model:\\s*${model}\\s*$`, 'm'));

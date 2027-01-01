@@ -27,4 +27,4 @@ function readerHandle(tree, intentId, item, agent) {
   return builderHandle([item], record ? record.dispatchId : '-', agent);
 }
 
-module.exports = { builderHandle, readerHandle };
+module.exports = { builderHandle, readerHandle, roleOf };

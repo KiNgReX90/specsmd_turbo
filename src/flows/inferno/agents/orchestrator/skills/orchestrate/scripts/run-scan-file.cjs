@@ -9,9 +9,9 @@
  * A line without the command that proves it is refused, because a suspicion nobody can rerun
  * costs the reviewer a search instead of a check.
  *
- * At plan time the cross-check writes the same file, and every line also carries its kind, one
- * of Turbo's five kinds of problem in a plan. Every kind blocks the plan: the bound on the
- * rounds, not a kind that never blocks, is what makes the check end.
+ * At plan time the cross-check writes the same file, and every line also carries its kind: one
+ * of Turbo's five kinds of problem in a plan, or one of the two this flow adds. Every kind blocks
+ * the plan: the bound on the rounds, not a kind that never blocks, is what makes the check end.
  */
 
 const fs = require('fs');
@@ -34,7 +34,7 @@ const IDS = Object.keys(QUESTIONS);
 /** The plan-time question: the cross-check of the plan's meaning, once the plan lint has passed its form. */
 const PLAN_ID = 'cross-check';
 
-/** What a plan-time line can be: Turbo's kinds of problem, in the words of an INFERNO plan. */
+/** What a plan-time line can be: Turbo's kinds of problem, in the words of an INFERNO plan, and the two below them. */
 const PLAN_KINDS = {
   conflict: 'two items, or an item and the brief, require things that cannot both hold: a field required in one and optional ' +
     'in the other, two error texts for one case, one value changed in two directions.',
@@ -46,7 +46,14 @@ const PLAN_KINDS = {
     'or its own Out of Scope, or builds what another item builds.',
   wrong_assumption: 'an item relies on a symbol, path, column, route or behaviour the code does not have, or has otherwise; ' +
     'or it builds new what already exists and fits, which its Reuse table should have named.',
+  open_promise: 'an item whose input: is not only own without a complete ## Closed form; a sentence outside that section with never, ' +
+    "nothing or always over a text somebody else writes; a place the code writes such a text to that the form's Out does not name; " +
+    'a stored column that can hold such a text that its Input does not name.',
+  overlap: 'a file an item owns that an item of another open intent owns or reads, and that goes wrong when the two land in either order: ' +
+    'name the depends_on_intents edge or the order it asks for.',
 };
+/** The kinds only an intent planned under the new rules is asked for (run-rules.cjs). A result file may hold any. */
+const NEW_KINDS = ['open_promise', 'overlap'];
 /** The kinds of a table as a refusal names them: `a, b or c`. */
 const kindList = (kinds) => `${Object.keys(kinds).slice(0, -1).join(', ')} or ${Object.keys(kinds).slice(-1)[0]}`;
 const KIND_LIST = kindList(PLAN_KINDS);
@@ -157,6 +164,6 @@ function renderScan({ intent, range, results, tree, commit }) {
 }
 
 module.exports = {
-  IDS, KIND_LIST, LINE_KEYS, NOT_A_FINDING, PLAN_ID, PLAN_KINDS, QUESTIONS, RESULT_KEYS, SCAN_LINE_KEYS, SLICE_ID, SLICE_KINDS, numbered, readResult,
+  IDS, KIND_LIST, LINE_KEYS, NEW_KINDS, NOT_A_FINDING, PLAN_ID, PLAN_KINDS, QUESTIONS, RESULT_KEYS, SCAN_LINE_KEYS, SLICE_ID, SLICE_KINDS, numbered, readResult,
   renderScan,
 };
