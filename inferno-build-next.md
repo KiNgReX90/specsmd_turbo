@@ -455,6 +455,34 @@ No test forces a Codex twin: the Codex installer test loops over a literal list 
 
 A forward range on disk, `[item-name]`, is taken as the handoff says. **Turns red:** three tests that pinned `[id].cjs` as a path no grant takes. They hold `x*.cjs` now.
 
+### 0h7
+
+**What happened.** `--items` refused a first review, so an orchestrator with one pair of readers for several small items printed each on its own and got a worktree per item and per lens. No step asked what the disk had free.
+
+**Where it goes in**
+
+- New leaf `S/run-disk.cjs`: `freeOn(dir)`, `sizeOf(root)`, `noteSize(tree, dir)`, `copySize(tree, stands)`. New `S/run-review-room.cjs`: `roomOwed(tree, config, names, again)`, `itemRoom(tree, context, names, again)`, `clearCopies(options)`.
+- The check stands in `owed` (`S/run-review.cjs`), `lensesWaiting` (`S/run-review-quality.cjs`), `joinParts` (`S/run-review-join.cjs`), `reviewItems` (`S/run-review-items.cjs`) and `dispatch` (`S/run-intent-review.cjs`): every caller that ends in `reviewerCopy`. `readerNames` in `S/run-review-parts.cjs` gives the copies of a cut lens.
+- `S/run-review-copy.cjs`: a copy for one reader says under `serves` whose review it is for; `recordedSince` reads a first review as recorded; `jointName` stands apart. `S/run-review-warm.cjs`: `beside` reads the items a print named. `S/run-intents.cjs`: one line counts a new tree. `S/run-config-gates.cjs`: the key. `S/run.cjs`, `S/run-review-job.cjs`, `S/run-call.cjs`: `--clear-copies`.
+- Texts: one word in `agent.md` and one in the orchestrate `SKILL.md` ("deltas" is "reviews"), the key in `config.example.yaml` and `inferno-config.md`. No count changes in a text with a ceiling.
+
+**Settled**
+
+- *What a joint print takes.* First reviews, deltas and both at once. The `items` line says which of them is a first review. An item cut for more readers, one whose sweep still hits, one owed whole again and one a lens never read beside a delta are sent to their own call, as before. An item whose proof is stale or missing refuses the whole print with the calls that make it, as for deltas.
+- *The breaker.* One dispatch and one copy per item, in the same message. It breaks what it likes, so it shares a copy with nobody.
+- *Who may sign.* Each noted range says under `beside` which items its reader got with it. One id signs two items where either is a first review only when such a print named both for that lens, and, as today, when no commit the file was read at holds a round of that id. Two first reviews printed one by one stay two readers'.
+- *What counts as recorded.* HEAD holds another text of the review file than the commit the copy was printed at. Where that commit held none, a file now is a record, unless the clone lacks the commit: then nothing is known and the copy stays.
+- *The size.* That of the last copy of the tree, else of any tree of the repository, kept in `inferno-review-sizes.json` in the shared git dir. It is counted file by file, once per HEAD, right after the bootstrap that wrote the files: 11 microseconds a file here, so about a second for 100,000. A new intent tree is counted in the same way when `worktree` made it. Free space before and after would be quicker, and other sessions write meanwhile. A file with its links in a store elsewhere counts for nothing, and no file for more than it holds, since XFS keeps blocks ready behind one just written.
+- *A tree of before the note.* By a copy that stands, else by the files git holds, and not by its whole folder: that counts build output no copy gets, and on a host with a large one it would refuse every review for good, since no copy would ever be made to count. The first print there may take the size of the install out of the reserve.
+- *Why a command and not `git worktree remove`.* Between the refusal and the removal another session may hand a copy out again. `--clear-copies` judges each again, with the processes at work in it, right before it removes it.
+- *Whose word counts.* The ledger and the HEAD of the tree the copy's note names. A copy of a tree that is gone, one of before this row, one still being made and one on a branch are named and stay. One whose reader may still answer a criterion stays too.
+- *The reserve.* `review.disk_reserve_gb`, a whole number from 1 to 1000, default 10, a GB of 10^9 bytes. From 1, so it is no switch that turns the check off. A filesystem that does not say what it has free stops nothing.
+- *Own tests.* `S/test-disk.cjs` stands in front of `fs.statfsSync` in the test process and in every node it starts, through `NODE_OPTIONS`. `S/test-temp.cjs` loads it. No flow script reads it, so a host has nothing to set.
+
+**Contract.** Exit 3, payload `owed: 'disk'` with `free`, `reserve`, `size`, `makes`, `copies` (each `dir`, `tree`, `says`, `goes`) and `clear`. `review --clear-copies` exits 0 with `removed`, `left` and `free`.
+
+**A host sees** the refusal on a full disk, `--clear-copies`, and one copy per lens where it names several first reviews. It holds for every intent. **Turns red:** none.
+
 ### Lanes
 
 Two builders at most, one per lane, each in a tree of its own. Lane P is the plan, lane R the review.

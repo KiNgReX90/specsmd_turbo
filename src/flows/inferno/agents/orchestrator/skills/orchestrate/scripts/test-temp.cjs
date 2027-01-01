@@ -8,6 +8,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+// Every test host stands on a disk with room, whatever this machine has free.
+require('./test-disk.cjs');
+
 const ROOT = /^inferno-tests-[A-Za-z0-9]{6}$/;
 const STALE = 24 * 60 * 60 * 1000;
 const roots = new Map();

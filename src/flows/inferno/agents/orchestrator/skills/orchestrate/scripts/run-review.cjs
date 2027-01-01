@@ -56,7 +56,8 @@ const { causeAnswers } = require('./run-review-decided.cjs');
 const { struckAgain } = require('./run-review-cause.cjs');
 const { handOnly } = require('./run-review-fold.cjs');
 const { changedFiles, itemProof, lensDispatch, realAppLine, reviewerLines, short, startOf } = require('./run-review-dispatch.cjs');
-const { joinParts, lensDispatches, partwise, readersOf, sentTogether } = require('./run-review-parts.cjs');
+const { joinParts, lensDispatches, partwise, readerNames, readersOf, sentTogether } = require('./run-review-parts.cjs');
+const { itemRoom } = require('./run-review-room.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { afterAnswers, givenBy, unreadAnswer } = require('./run-answer-read.cjs');
@@ -105,6 +106,8 @@ function owed(tree, context, reason, from, paths) {
   const { verify, refused } = beforeReview(tree, context, proof);
   if (refused) return refused;
   const lenses = lens.lensesOwed(tree, context, startOf(tree, context));
+  const room = itemRoom(tree, context, readerNames(tree, context, lenses, { from, paths }, proof), itemReviewCall(tree, item.id));
+  if (room) return room;
   const sent = lensDispatches(tree, context, lenses, { from, paths }, proof);
   const [contract, quality, breaker] = sent;
   lens.noteDispatched(tree, intent.id, item.id, lenses, sent.map(({ note }) => note));

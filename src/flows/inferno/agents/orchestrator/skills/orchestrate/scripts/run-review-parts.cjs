@@ -126,7 +126,13 @@ function sentTogether(sent, lenses) {
     'The review call joins them. Name the ids of the readers of one lens in the order of their parts, with a comma between'];
 }
 
-/** Whether a lens that reads `delta`, as `review` gathers it (run-review-items.cjs), gets more than one reader for the item. */
-const cutDelta = (tree, { context, lenses, ...span }) => lenses.some((which) => partsOf(tree, context, which, span, { state: 'none', paths: [] }).length > 0);
+/** Whether a lens that reads `delta`, as `review` gathers it (run-review-items.cjs), gets more than one reader for the item, a first review by its `proof`. */
+const cutDelta = (tree, { context, lenses, ...span }, proof = { state: 'none', paths: [] }) => lenses.some((which) => partsOf(tree, context, which, span, proof).length > 0);
 
-module.exports = { cutDelta, cutFiles, joinParts, lensDispatches, partPath, partwise, readersFor, readersOf, sentTogether };
+/** The name of each reader `lensDispatches` sends, which its copy is named by. */
+const readerNames = (tree, context, lenses, span, proof) => lenses.flatMap((which) => {
+  const parts = partsOf(tree, context, which, span, proof);
+  return parts.length > 0 ? parts.map(({ name }) => name) : [which];
+});
+
+module.exports = { cutDelta, cutFiles, joinParts, lensDispatches, partPath, partwise, readerNames, readersFor, readersOf, sentTogether };

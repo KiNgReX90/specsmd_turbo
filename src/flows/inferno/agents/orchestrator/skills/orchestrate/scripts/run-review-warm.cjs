@@ -15,8 +15,8 @@
  * where every round it signed is another item's and no commit the file under record may have been read at holds one
  * of them (`readEnds` in run-review-read.cjs). Each such commit is asked for the rounds of its own history, so an
  * amended record or a squash since, which HEAD holds under another commit, hides none. An item's first review is no
- * delta, so its reader reads nothing beside it, whichever of the two is recorded first: the record that made a file
- * is of one.
+ * delta, and a reader takes one beside another round only where the print that sent it out named both items for its
+ * lens, whichever of the two is recorded first: the record that made a file is of one.
  *
  * Two records that run at once each hold no trace of the other in the history they ask. So a record that signs under
  * an id waits for one of another item that signs under it and still runs, and asks after that (`waitSigned`).
@@ -75,12 +75,14 @@ function itemOf(intentId, file) {
 }
 
 /**
- * Whether one reader read `file`, a delta over an earlier round of its item, beside every round it signed under `id`,
- * `rounds`: each is a delta of another item, and none stood yet at any of `ends`.
+ * Whether one reader read `file` beside every round it signed under `id`, `rounds`: each is of another item, none stood yet at
+ * any of `ends`, and where either is a first review the print of `file` sent the two to one reader, `joint` the items it named.
  */
-function beside(tree, intentId, { file, id }, rounds, ends) {
+function beside(tree, intentId, { file, id, joint = [] }, rounds, ends) {
   const item = itemOf(intentId, file);
-  if (!previousReview(tree, file) || rounds.some((round) => round.first || [null, item].includes(itemOf(intentId, round.file)))) return false;
+  const first = !previousReview(tree, file);
+  const together = (round) => joint.includes(itemOf(intentId, round.file)) && lensOf(round.file) === lensOf(file);
+  if (rounds.some((round) => [null, item].includes(itemOf(intentId, round.file)) || ((first || round.first) && !together(round)))) return false;
   const holds = (end) => lib.git(tree, ['cat-file', '-e', `${end}^{commit}`], { tolerate: true }) === null || roundsOf(tree, intentId, end).has(id);
   return ends.length > 0 && !ends.some(holds);
 }
@@ -132,10 +134,11 @@ function refuseWarmItem(tree, context, files) {
   const { intent, item } = context;
   const signed = files.flatMap(([file, ids]) => idsOf(ids).map((id) => [file, id]));
   waitSigned(tree, item.id, signed.map(([, id]) => id));
-  const printed = notedRanges(tree, intent.id, item.id).map(({ lens }) => lens);
-  for (const [file, ids] of files) if (!printed.includes(lensOf(file))) refuseAlone(tree, file, ids);
+  const printed = notedRanges(tree, intent.id, item.id);
+  const of = (file) => printed.filter(({ lens }) => lens === lensOf(file));
+  for (const [file, ids] of files) if (of(file).length === 0) refuseAlone(tree, file, ids);
   refuseWarm(tree, intent.id, signed.map(([file, id]) =>
-    ({ file, id, again: !printed.includes(lensOf(file)), ends: readEnds(tree, context, file) })),
+    ({ file, id, again: of(file).length === 0, joint: of(file).flatMap(({ beside: others }) => others || []), ends: readEnds(tree, context, file) })),
   itemReviewCall(tree, item.id));
 }
 

@@ -70,7 +70,8 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs verify-item <item-id> | --items <a,b> --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again
   node run.cjs verify-item <item-id> | --items <a,b> --put-back '<file>: <title>' --because "<what was compared>" [--put-back ... --because ...] [--tree <dir>] the same with an answer for a test put back under the base's skip that it holds beside tests told as gone; refused where a lost step stands under that skip in its own words or in a value that shows, and a step there that only may be a lost one is told by its place
   node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] [--breaker <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
-  node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the deltas these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes a first review or none
+  node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the reviews these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes none, or one that stays its own
+  node run.cjs review --clear-copies --tree <dir>       remove each reviewer's copy of this repository whose review its own tree holds on record, when a print says the disk has no room: 0, with what stays and why
   node run.cjs cause --item <id> --tree <dir> [--intent <id>] record the cause the oracle wrote of an item that missed its review four times or more: checked, logged in .specs-inferno/causes.log, committed alone, and printed for the host's lead
   node run.cjs scan [--tree <dir>] [--intent <id>]      the four scanner briefs before the intent review: 3 spawn the printed lines
   node run.cjs scan --collect [--tree <dir>]            record and commit scan.yaml: 0 recorded, 3 a result missing, 2 a line without its proof
@@ -155,7 +156,7 @@ Options
                     real-app: the item whose own paths the removals are read from; scan: the item its slice check reads
   --range <a..b>    real-app: the diff whose removed test ids, labels and routes it looks for; cases: the landing it checks
   --items <a,b>     integrate, verify-item and dispatch-log: the batched chain, treated as one unit;
-                    review: the items whose deltas one reader per lens takes, each recorded on its own
+                    review: the items whose reviews one reader per lens takes, each recorded on its own
   --why <why>       dispatch-log: send a builder out over an open review round or past the ladder's next actor: the red and its log,
                     the grant, or the user's answer, kept in the log line
                     (in an intent planned under the new rules it opens no missing cause, no decision the item still lacks and no wider closed form,
@@ -270,6 +271,7 @@ const FLAGS = new Set([
   '--accept-outside',
   '--green',
   '--fold',
+  '--clear-copies',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */
 const REPEATED = new Set([

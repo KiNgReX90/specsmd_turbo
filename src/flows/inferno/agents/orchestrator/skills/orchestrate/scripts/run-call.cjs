@@ -107,6 +107,9 @@ const itemReviewCall = (tree, id, intent = null) => runCall('review', tree, inte
 /** One reader per lens for the deltas the items `ids` each owe, of `intent` when it is not the caller's. */
 const itemsReviewCall = (tree, ids, intent = null) => runCall('review', tree, intent, ['--items', ids.join(',')]);
 
+/** Remove the reviewers' copies of the repository whose review is recorded (run-review-room.cjs). */
+const clearCopiesCall = (tree) => runCall('review', tree, null, ['--clear-copies']);
+
 /** The flag the file of each lens beside the contract's is recorded under, with what stands for the id of its reader. */
 const SIGNS = { quality: ['--quality-reviewer', '<quality-agent-id>'], breaker: ['--breaker', '<breaker-agent-id>'] };
 
@@ -357,4 +360,5 @@ module.exports = {
   scoutPlanCall,
   causeAskCall,
   recordCauseCall,
+  clearCopiesCall,
 };

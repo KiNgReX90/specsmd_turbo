@@ -178,16 +178,17 @@ function readNote(tree, intentId, itemId) {
 
 /**
  * Note the lenses a review dispatch printed, so the record step waits for each of them, and under
- * `ranges` each `[lens, range, standards, answers, bare, attacks, parts]` of `printed`, the rule files a quality dispatch named,
- * the answers it gave (run-answer-read.cjs), whether it asked for no read line, whether it told of the breaker's tests and, where
- * more readers share the lens, what each of them got (run-review-parts.cjs), after the ranges noted since the last record
+ * `ranges` each `[lens, range, standards, answers, bare, attacks, parts, beside]` of `printed`, the rule files a quality dispatch named,
+ * the answers it gave (run-answer-read.cjs), whether it asked for no read line, whether it told of the breaker's tests, where
+ * more readers share the lens, what each of them got (run-review-parts.cjs), and the items its reader got beside this one
+ * (run-review-items.cjs), after the ranges noted since the last record
  * (run-review-read.cjs). `lenses` null keeps the lenses noted; `given`, the record's, drops the ranges, what the readers of a part
  * wrote and the breaker, which reads no later round, and holds per lens the answers its file was written with, noted under
  * `answers` beside those of earlier records.
  */
 function noteDispatched(tree, intentId, itemId, lenses, printed = [], given = null) {
-  const ranges = [...(given ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range, standards, answers = [], bare = false, attacks = false, parts = null]) =>
-    ({ lens, range: fullRange(tree, range), printed: range, standards, ...(answers.length > 0 ? { answers } : {}), ...(bare ? { bare } : {}), ...(attacks ? { attacks } : {}), ...(parts ? { parts } : {}) }))];
+  const ranges = [...(given ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range, standards, answers = [], bare = false, attacks = false, parts = null, beside = []]) =>
+    ({ lens, range: fullRange(tree, range), printed: range, standards, ...(answers.length > 0 ? { answers } : {}), ...(bare ? { bare } : {}), ...(attacks ? { attacks } : {}), ...(parts ? { parts } : {}), ...(beside.length > 0 ? { beside } : {}) }))];
   const { answers: read = {}, lenses: noted } = readNote(tree, intentId, itemId);
   for (const [lens, keys] of Object.entries(given || {})) read[lens] = [...new Set([...(read[lens] || []), ...keys])];
   if (given) dropParts(tree, itemId);
@@ -236,6 +237,9 @@ function lensesWaiting(tree, context, { start, dispatch }) {
     const listed = listedIn(recorded);
     span = { from, paths: [...new Set([...listed, ...changedSince(tree, context, from, listed)])] };
   }
+  // Required here, not at the top: it loads the intent review's readers, which load this file.
+  const room = require('./run-review-room.cjs').itemRoom(tree, context, missing, itemRecordCall(tree, item.id, null, dispatched));
+  if (room) return room;
   const files = missing.map((lens) => fileOf(context, lens));
   const sent = missing.map((lens) => [lens, dispatch(lens, span)]);
   noteDispatched(tree, context.intent.id, item.id, null, sent.map(([, one]) => one.note));
