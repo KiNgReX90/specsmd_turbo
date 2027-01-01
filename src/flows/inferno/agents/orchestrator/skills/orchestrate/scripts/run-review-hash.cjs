@@ -16,7 +16,7 @@
  * Every other change re-owes the review: the branch's own change to a listed file, a fold that
  * conflicted in it, a change to a case block the item's spec names, and a change to a registry
  * block or line no item names, since the item itself may have made it: a builder edits a case its
- * change made untrue whether or not the spec named that case.
+ * change made untrue whether or not the spec named that case. What of it is read again, `leftSince` tells run-review-fold.cjs.
  *
  * Measured 2026-11-10: a fold that only added another intent's reservation to the shared case
  * registry re-owed the review of every item that listed the registry.
@@ -208,11 +208,14 @@ function restOf(scope, commit, parents, changed) {
   return { rest: changed.filter((file) => !held || !clean || merge.conflicted.has(file) || held.get(file) !== clean.get(file)), base };
 }
 
-/** Whether every change `commit` made to the listed files `changed` leaves the item's review standing. */
-function foreign(scope, commit, parents, changed) {
+/** The files among the listed `changed` in which what `commit` did takes the item's review away. */
+function unclear(scope, commit, parents, changed) {
   const { rest, base } = restOf(scope, commit, parents, changed);
-  return rest.every((file) => siblingCases(scope, commit, parents, base, file) || scope.theirs(commit, parents, file));
+  return rest.filter((file) => !siblingCases(scope, commit, parents, base, file) && !scope.theirs(commit, parents, file));
 }
+
+/** Whether every change `commit` made to the listed files `changed` leaves the item's review standing. */
+const foreign = (...change) => unclear(...change).length === 0;
 
 /** Whether `file` is a case registry in which `commit` changed a sibling's case blocks alone (`registryForeign`). */
 function siblingCases(scope, commit, parents, base, file) {
@@ -340,6 +343,17 @@ function foreignSince(tree, context, from, files) {
 }
 
 /**
+ * Each commit on HEAD's first-parent line since `from` that `foreign` does not clear over `files`, oldest first, as `{ commit,
+ * parents, files }`, the files it is not cleared for. Null when that line cannot be read.
+ */
+function leftSince(tree, context, from, files) {
+  const changes = changesSince(tree, from, files);
+  if (!changes || changes.length === 0) return changes;
+  const scope = scopeOf(tree, context);
+  return changes.map(({ commit, parents, changed }) => ({ commit, parents, files: unclear(scope, commit, parents, changed) })).filter((one) => one.files.length > 0);
+}
+
+/**
  * `files`, which changed since `ref`, without those only the items after this one changed, as their own work: such a change
  * is no correction of this item's, and none its delta owes a reader. `context` is the review step's.
  */
@@ -458,4 +472,4 @@ function ownCasesHold(tree, { intent, items, config }, file, from, at) {
   return theirs.length === 0 || !changedOnLine(tree, { intent, item: items[0], config }, registry, from, at, theirs);
 }
 
-module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent, ownCasesHold, registriesOf, withoutDependents };
+module.exports = { beyondSiblings, filesHash, foreignSince, itemReviewCurrent, leftSince, ownCasesHold, registriesOf, withoutDependents };

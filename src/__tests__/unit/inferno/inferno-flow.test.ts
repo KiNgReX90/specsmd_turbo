@@ -171,7 +171,7 @@ describe('inferno flow', () => {
     expect(nested(blocks[1], 'withdrawn')).toEqual([...item.MUTANT_KEYS, 'reason']);
   });
 
-  // The item review's dispatch names under `proof` what verify-item ran (run-review.cjs). The
+  // The item review's dispatch names under `proof` what verify-item ran (run-review-dispatch.cjs). The
   // reviewer reads it and never reruns the item's checks, a test the proof lists as changed
   // needs a criterion, and what is no coverage is Turbo's list. On Codex the skill reads the
   // same body, and its own rule says the same.
@@ -188,7 +188,7 @@ describe('inferno flow', () => {
         'it checked, or it is `major`: a test bent to fit the code.',
     ]) expect(text).toContain(sentence);
     expect(text).not.toMatch(/run the thing|find the test that proves it and run it/);
-    const review = readFileSync(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-review.cjs'), 'utf8');
+    const review = readFileSync(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-review-dispatch.cjs'), 'utf8');
     expect(review).toContain('`  proof ${named}`');
   });
 
