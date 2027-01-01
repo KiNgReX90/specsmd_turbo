@@ -19,7 +19,7 @@ Row 0h0, read at main `80fb9229`. `S/` is `src/flows/inferno/agents/orchestrator
 1. **The plan cross-check gets a role of its own,** `cross-check`, pinned at `claude-opus-5-5` and effort `xhigh` (the owner's choice). The scans over a diff keep the `scan` role.
 2. **The budget grows with the items.** `CALLS.claims` is counted per item of the cut by its grade, so a cut of high items gets more calls than a cut of low ones. Choose the numbers so the cut of today's lows keeps its budget.
 3. **Two new kinds:**
-   - `open_promise`: an item whose `input` is not only `own` without a complete `## Closed form` (row 0gt), or a sentence with never, nothing or always over a text somebody else writes, outside that section.
+   - `open_promise`: an item whose `input` is not only `own` without a complete `## Closed form` (row 0gt), or a sentence with never, nothing or always over a text somebody else writes, outside that section, or a place the code writes such a text to that the closed form's `Out` does not name.
    - `overlap`: a file in the cut's ownership that an item of an open intent (`state.yaml`, not completed) owns or reads, with the `depends_on_intents` edge or the order it asks for.
 4. **One more reader when there is overlap.** When `S/run-scan-plan.cjs` finds a file shared with an open intent, it adds one cross-checker that reads only those items of both intents and answers `overlap`. Its findings go to the planner like the others.
 
