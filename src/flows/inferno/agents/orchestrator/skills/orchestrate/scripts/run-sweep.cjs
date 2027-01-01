@@ -83,12 +83,13 @@ function hitsOf(tree, pattern, at = null) {
 
 /** How often `pattern` stands in `text`, read as a sweep reads a line. */
 function timesIn(tree, pattern, text) {
-  const file = path.join(lib.cacheDir(tree), `sweep-${crypto.randomUUID()}.txt`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const folder = path.join(lib.cacheDir(tree), 'sweep');
+  const file = path.join(folder, `${crypto.randomUUID()}.txt`);
+  fs.mkdirSync(folder, { recursive: true });
   try {
     fs.writeFileSync(file, text);
     const args = ['grep', '--no-index', '-o', '-h', '-i', '-a', '-G', '--no-color', '-e', pattern, '--', path.basename(file)];
-    return (spawnSync('git', args, { cwd: path.dirname(file), encoding: 'utf8' }).stdout || '').split('\n').filter(Boolean).length;
+    return (spawnSync('git', args, { cwd: folder, encoding: 'utf8' }).stdout || '').split('\n').filter(Boolean).length;
   } finally {
     fs.rmSync(file, { force: true });
   }
