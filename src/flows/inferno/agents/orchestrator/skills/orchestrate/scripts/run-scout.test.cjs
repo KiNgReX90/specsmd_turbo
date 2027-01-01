@@ -62,9 +62,29 @@ test('without the key a scout gets 10,000 lines, and the key moves that', () => 
   assert.deepEqual(counts(`${CONFIG}scout:\n  lines: 4000\n`), [4, 4, 4]);
 });
 
-test('every scout is printed, however many', () => {
-  const files = Object.fromEntries(Array.from({ length: 40 }, (_, at) => [`src/large/f${10 + at}.ts`, lines(1000)]));
-  assert.equal(plan(host(files, { config: `${CONFIG}scout:\n  lines: 1000\n` }), 'src/large/').sent.length, 40);
+const LARGE = Object.fromEntries(Array.from({ length: 40 }, (_, at) => [`src/large/f${10 + at}.ts`, lines(1000)]));
+
+test('every scout is printed, up to the most', () => {
+  const { sent, out } = plan(host(LARGE, { config: `${CONFIG}scout:\n  lines: 1000\n  most: 40\n` }), 'src/large/');
+  assert.equal(sent.length, 40);
+  assert.doesNotMatch(out, /note: /);
+});
+
+test('past the most each scout gets more lines, nothing reached is dropped, and a note says so', () => {
+  const wide = (config) => plan(host(LARGE, { config: `${CONFIG}${config}` }), 'src/large/');
+  for (const [config, most, each] of [['scout:\n  lines: 1000\n', 12, 4000], ['scout:\n  lines: 1000\n  most: 5\n', 5, 8000], ['scout:\n  lines: 1000\n  most: 1\n', 1, 40000]]) {
+    const { sent, out } = wide(config);
+    assert.ok(sent.length <= most && sent.length > most - 3, `${sent.length} of ${most}`);
+    assert.deepEqual(sent.flatMap((one) => filesOf(one.text).map(([file]) => file)).sort(), Object.keys(LARGE).sort());
+    const note = new RegExp(`note: the statement reaches 40000 lines, more than ${most} scouts? of 1000 lines reads? \\(scout\\.most\\), so each got up to (\\d+)$`, 'm');
+    const got = Number((note.exec(out) || [])[1]);
+    assert.ok(got >= each && got < each * 1.2, `${got} for ${each}: ${out.slice(0, 400)}`);
+    assert.match(out, new RegExp(`^the statement reaches 40000 lines in 1 part of the code, \\d+ scouts? at ${got} lines each$`, 'm'));
+    for (const one of sent) {
+      assert.match(one.text, note);
+      assert.ok(filesOf(one.text).reduce((sum, [, count]) => sum + count, 0) <= got);
+    }
+  }
 });
 
 const OPEN = ledgerOf([
@@ -138,6 +158,26 @@ test('a statement that names nothing of the tree still gets one scout, who is to
   assert.equal(sent.length, 1);
   assert.match(sent[0].text, /^- files: none found/m);
   assert.match(sent[0].text, /^- open intents: alpha\. Name under open_intents each/m);
+  // The widest search of all: it has to find the place first.
+  assert.match(sent[0].text, /^- budget: at most 40 tool calls/m);
+  assert.match(sent[0].text, /^- rules none yet: name each rule file that `standards` in \.specs-inferno\/config\.yaml puts on a file you name$/m);
+});
+
+test('a scout without files is given every open intent, not the one alone whose spec cannot be read', () => {
+  const fixture = host({ ...specAt('cards', 'card-store', { editable: 'src/pay/form.ts' }) }, {
+    state: ledgerOf([intentEntry('cards', { items: { 'card-store': {} } }), intentEntry('stock', { items: { 'stock-lost': {} } })]),
+  });
+  const { sent } = plan(fixture, 'Everything feels slow on Mondays');
+  assert.match(sent[0].text, /^- open intents: cards, stock\. Name under open_intents each/m);
+  assert.doesNotMatch(sent[0].text, /^- open intent /m);
+});
+
+test('a spec that is no file is one that cannot be read, and stops no scout', () => {
+  const fixture = host({ 'src/pay/form.ts': lines(9), '.specs-inferno/intents/cards/work-items/card-store.md/notes.txt': 'x\n' },
+    { state: ledgerOf([intentEntry('cards', { items: { 'card-store': {} } })]) });
+  const { code, sent, err } = plan(fixture, 'src/pay/');
+  assert.equal(code, 3, err);
+  assert.match(sent[0].text, /^- open intent cards, item card-store \(pending\): its spec cannot be read/m);
 });
 
 test('two launchers in one checkout get a folder each, outside the tree, and the tree stays as it was', () => {
@@ -161,6 +201,17 @@ test('a call on a config file prints a collect on it, and takes its budget', () 
   assert.match(out, /^then run\.cjs scout-plan --collect \S+ --tree \S+ --config \.specs-inferno\/wide\.yaml collects them$/m);
 });
 
+test('a call on a config file takes the rule files that file names', () => {
+  const standards = (file) => `standards:\n  - file: ${file}\n    paths: ["**/*.ts"]\n`;
+  const fixture = host({
+    'src/pay/one.ts': lines(9), '.specs-inferno/wide.yaml': `${CONFIG}${standards('wide.md')}`,
+    '.specs-inferno/standards/own.md': '# Rules\n', '.specs-inferno/standards/wide.md': '# Rules\n',
+  }, { config: `${CONFIG}${standards('own.md')}` });
+  const rules = (args) => /^- rules (.*)$/m.exec(plan(fixture, 'src/pay/', args).sent[0].text)[1];
+  assert.equal(rules([]), '.specs-inferno/standards/own.md');
+  assert.equal(rules(['--config', '.specs-inferno/wide.yaml']), '.specs-inferno/standards/wide.md');
+});
+
 test('the model of the scouts is the one its role entry names', () => {
   const { sent } = plan(host({}, { config: `${CONFIG}roles:\n  scout: {model: model-scout, effort: high}\n` }), 'src/a.ts');
   assert.equal(sent[0].model, 'model-scout');
@@ -177,6 +228,7 @@ test('a key of another shape is refused with the shape it needs', () => {
   refused('scout: 9000\n', /\[BAD_CONFIG\] scout .*must be a map/);
   refused('knowledge: docs/index.md\n', /\[BAD_CONFIG\] knowledge .*must be a map/);
   refused('knowledge:\n  index: [docs/a.md, docs/b.md]\n', /\[BAD_CONFIG\] knowledge\.index .*one path/);
+  for (const most of ['0', '41', 'all']) refused(`scout:\n  most: ${most}\n`, /\[BAD_CONFIG\] scout\.most .*whole number from 1 to 40/);
   for (const good of ['1000', '40000']) assert.equal(plan(host({}, { config: `${CONFIG}scout:\n  lines: ${good}\n` }), 'src/a.ts').code, 3);
 });
 
@@ -207,6 +259,7 @@ test('a call without a statement, or with one that is gone, empty or no text, is
   const gone = run(fixture, ['scout-plan', '--statement', fixture.statement]);
   assert.equal(gone.code, 2);
   assert.match(gone.err, /\[NO_STATEMENT\] .*statement\.txt is no file/);
+  assert.match(run(fixture, ['scout-plan', '--statement', fixture.root]).err, /\[NO_STATEMENT\] .* is no file/);
   assert.match(plan(fixture, ' \n').err, /\[NO_STATEMENT\] .*is empty/);
   assert.match(plan(fixture, 'PK\0\0').err, /\[NO_STATEMENT\] .*holds no text/);
 });

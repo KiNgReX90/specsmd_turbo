@@ -53,10 +53,12 @@ function cutPart(part, budget) {
   const pieces = [];
   for (const one of part.files) {
     const last = pieces[pieces.length - 1];
-    if (last && total(last) + one.lines <= budget) last.push(one);
-    else pieces.push([one]);
+    if (last && last.lines + one.lines <= budget) {
+      last.files.push(one);
+      last.lines += one.lines;
+    } else pieces.push({ name: part.name, files: [one], lines: one.lines });
   }
-  return pieces.map((files) => ({ name: part.name, files, lines: total(files) }));
+  return pieces;
 }
 
 /** What each scout reads, `{ parts: [<name>], files, lines }`: every file once, and at most `budget` lines unless it is one file. */
@@ -73,4 +75,15 @@ function cutParts(parts, budget) {
   return scouts;
 }
 
-module.exports = { cutParts, linesOf, partsOf };
+/** The cut for at most `most` scouts, `{ scouts, lines }`: where `budget` lines each give more, the lines rise until it fits, so nothing reached is dropped. */
+function cutWithin(parts, budget, most) {
+  let lines = budget;
+  let scouts = cutParts(parts, lines);
+  while (scouts.length > most) {
+    lines = Math.ceil(Math.max(lines * 1.05, total(parts) / most) / 100) * 100;
+    scouts = cutParts(parts, lines);
+  }
+  return { scouts, lines };
+}
+
+module.exports = { cutParts, cutWithin, linesOf, partsOf };
