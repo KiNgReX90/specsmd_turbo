@@ -16,7 +16,8 @@
  * of them (`readEnds` in run-review-read.cjs). Each such commit is asked for the rounds of its own history, so an
  * amended record or a squash since, which HEAD holds under another commit, hides none. An item's first review is no
  * delta, and a reader takes one beside another round only where the print that sent it out named both items for its
- * lens, whichever of the two is recorded first: the record that made a file is of one.
+ * lens, whichever of the two is recorded first: the record that made a file is of one. That is the print the file answers,
+ * by its `read` line (`besideIn`).
  *
  * Two records that run at once each hold no trace of the other in the history they ask. So a record that signs under
  * an id waits for one of another item that signs under it and still runs, and asks after that (`waitSigned`).
@@ -36,7 +37,8 @@ const { readJson, sleepSync } = require('./run-jobs.cjs');
 const { alive, owner } = require('./run-mutate-journal.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { lensOf } = require('./run-review-lenses.cjs');
-const { notedRanges } = require('./run-review-quality.cjs');
+const { READ_KEY, readDoc } = require('./run-review-file.cjs');
+const { fullRange, notedRanges } = require('./run-review-quality.cjs');
 const { readEnds } = require('./run-review-read.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const { atomicWrite, withFileLock } = require('./state-store.cjs');
@@ -129,6 +131,17 @@ function refuseAlone(tree, file, ids) {
     `${idsOf(reviewer).length} readers wrote ${file} together, it holds what each of them found, and none signs for another. Run the same call again and name ${lensOf(file) === 'quality' ? '--quality-reviewer' : '--reviewer'} ${reviewer}`, 'NO_REVIEWER', 2);
 }
 
+/**
+ * The items that the print `file` answers sent to its reader beside this one: of `printed`, the prints of its lens since the last record, the
+ * one its `read` line names, and the first for a file without the line, as the record takes it (`holdRead` in run-review-read.cjs). An older
+ * print that named more items says nothing of a reader sent out since.
+ */
+function besideIn(tree, file, printed) {
+  const named = readDoc(tree, file)[READ_KEY];
+  const answered = named === undefined ? printed.slice(0, 1) : printed.filter(({ range }) => range === fullRange(tree, String(named)));
+  return answered.flatMap(({ beside: others }) => others || []);
+}
+
 /** The item record's, `files` its lens files each with the id it is recorded under, or the ids of the readers that wrote it together. */
 function refuseWarmItem(tree, context, files) {
   const { intent, item } = context;
@@ -138,7 +151,7 @@ function refuseWarmItem(tree, context, files) {
   const of = (file) => printed.filter(({ lens }) => lens === lensOf(file));
   for (const [file, ids] of files) if (of(file).length === 0) refuseAlone(tree, file, ids);
   refuseWarm(tree, intent.id, signed.map(([file, id]) =>
-    ({ file, id, again: of(file).length === 0, joint: of(file).flatMap(({ beside: others }) => others || []), ends: readEnds(tree, context, file) })),
+    ({ file, id, again: of(file).length === 0, joint: besideIn(tree, file, of(file)), ends: readEnds(tree, context, file) })),
   itemReviewCall(tree, item.id));
 }
 

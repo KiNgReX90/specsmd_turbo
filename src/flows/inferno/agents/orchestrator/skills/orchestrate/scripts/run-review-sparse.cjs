@@ -52,6 +52,10 @@ function patternOf(glob) {
   return `${anchored ? '/' : ''}${source.replace(/[\\[]/g, '\\$&')}`;
 }
 
+/** The files git holds in `tree` that a copy without `globs` does not get, by the patterns its checkout goes by. What an install puts in such a folder is in a copy too, so it is none of them. */
+const filesWithout = (tree, globs) => (globs.length === 0 ? []
+  : lib.git(tree, ['ls-files', '-z', '-c', '-i', ...globs.flatMap((glob) => ['-x', patternOf(glob)])]).split('\0').filter((file) => file && !file.startsWith(`${lib.SPECS_DIR}/`)));
+
 /** What `tree` itself checks out: everything, or the patterns of a tree its host made sparse. */
 function ownPatterns(tree) {
   if (lib.git(tree, ['config', '--bool', 'core.sparseCheckout'], { tolerate: true }) !== 'true') return '/*';
@@ -75,4 +79,4 @@ function sparseFlags(tree, dir, globs, past = []) {
 const withoutWords = (globs) => (globs.length > 0
   ? `; it holds no file of ${globs.join(', ')} (worktree.review_without): read one with git show HEAD:<path>` : '');
 
-module.exports = { leftOut, readBy, sparseFlags, withoutWords };
+module.exports = { filesWithout, leftOut, readBy, sparseFlags, withoutWords };

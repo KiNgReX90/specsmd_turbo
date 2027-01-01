@@ -62,8 +62,9 @@ const { agentAbove, callAbove, inside, isAsking, isTerminals, lineage, onTree, p
 const { real } = require('./run-state-dir.cjs');
 const { BOOTSTRAPPED, bootstrap, worktreeEntries } = require('./run-worktrees.cjs');
 const { partNames } = require('./run-review-cut.cjs');
-const { reviewPath } = require('./run-review-file.cjs');
-const { LENSES } = require('./run-review-lenses.cjs');
+const { RECORDED_KEYS, isMap } = require('./run-review-file.cjs');
+const { LENSES, lensPath } = require('./run-review-lenses.cjs');
+const { itemAt } = require('./run-review-rounds.cjs');
 const { leftOut, readBy, sparseFlags, withoutWords } = require('./run-review-sparse.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 
@@ -71,7 +72,8 @@ const { isComplete, isDeferred } = require('./state-transition.cjs');
  * The note in a copy's git dir: `tree` it is a copy of, `head` once it stood there whole, `failed`, what its bootstrap
  * left to say, and `without`, the globs it was checked out without. A joint copy's holds `intent`, `lens`, `for`, the
  * items it serves, `at`, the commit they are read at, and under `since` the commit that recorded an item whose reader may still answer.
- * Any other says under `serves` whose review it is for, once it is whole: an `intent`, and of an item that `item` and its `lens`, with `since` too.
+ * Any other says under `serves` whose review it is for, once it is whole: an `intent`, and of an item that `item`, its `lens` and whether it had
+ * `landed`, with `since` too.
  * `done` marks one that serves nobody and waits for the processes in it to end, and `idle` holds the ones its bootstrap left there, by pid and start.
  */
 const NOTE = 'inferno-review-copy.json';
@@ -282,6 +284,7 @@ function reviewerCopy(tree, config, name, { read: paths = [], joint = {}, serves
   };
 }
 
+/** How a copy that no record removes goes. */
 const byHand = (dir) => `When it is nobody's, remove it with git worktree remove ${dir}`;
 
 /** How long a removal another call has under way is waited for. */
@@ -317,29 +320,52 @@ function letGo(tree, copy, held) {
   return [{ dir: copy.dir, held }];
 }
 
+/** What a record wrote under the review file `rel`, as `commit` holds it, or null for a file without. */
+function signedAt(tree, commit, rel) {
+  const text = lib.git(tree, ['show', `${commit}:${rel}`], { tolerate: true });
+  try {
+    const doc = text === null ? null : lib.parseYaml(text);
+    return isMap(doc) && RECORDED_KEYS.every((key) => doc[key]) ? RECORDED_KEYS.map((key) => doc[key]).join(' ') : null;
+  } catch (error) {
+    if (error instanceof lib.RunError) return null;
+    throw error;
+  }
+}
+
+/** The review the ledger of `commit` holds of an item, or null. */
+function ledgerAt(tree, commit, intent, id) {
+  const item = itemAt(tree, commit, intent, id);
+  return item && item.review_commit ? [item.review_commit, item.review_hash, item.reviewed_at].join(' ') : null;
+}
+
 /**
- * Whether HEAD holds another text of the review file `rel` than the commit `at`, which holds none before a first review. What git
- * cannot tell is no.
+ * Whether HEAD holds a record of the review file `rel` made since the commit `at`, of an item that `id` of `intent`. Another text of the
+ * file is none: a commit of everything there is, as a sibling makes, takes in what a reader wrote so far. So the keys only a record
+ * writes have to be there and new, which a reader that goes on in the recorded file leaves as they were, and the ledger has to hold
+ * a new review of the item, which no reader writes. The intent's own review stands in no ledger. What git cannot tell is no.
  */
-function recordedSince(tree, rel, at) {
-  const [then, now] = [at, 'HEAD'].map((rev) => lib.git(tree, ['rev-parse', '--verify', '--quiet', `${rev}:${rel}`], { tolerate: true }));
-  return Boolean(now) && now !== then && (Boolean(then) || lib.git(tree, ['cat-file', '-e', `${at}^{commit}`], { tolerate: true }) !== null);
+function recordedSince(tree, rel, at, { intent, id } = {}) {
+  const now = signedAt(tree, 'HEAD', rel);
+  if (now === null || lib.git(tree, ['cat-file', '-e', `${at}^{commit}`], { tolerate: true }) === null || now === signedAt(tree, at, rel)) return false;
+  if (!id) return true;
+  const review = ledgerAt(tree, 'HEAD', intent, id);
+  return review !== null && review !== ledgerAt(tree, at, intent, id);
 }
 
 /** Whose review the `note` of a copy says it is for, in the shape of a joint one's, `for` empty for the intent's own; null where it says none. */
 function servesOf({ for: ids, serves, head, since, ...note }) {
   if (ids) return { ...note, for: ids, since };
   const own = serves && serves.item ? [serves.item] : [];
-  return serves ? { ...serves, for: own, at: head, since, landed: own } : null;
+  return serves ? { ...serves, for: own, at: head, since, landed: serves.landed ? own : [] } : null;
 }
 
 /**
  * The items of a joint copy's `note` that still owe the round it was printed for: live, or `landed` before that print, and with
- * no record of it since.
+ * no record of it since in the file of its lens.
  */
-function owing(tree, ledger, { intent, for: ids, at, since = {}, landed = [] }) {
+function owing(tree, ledger, { intent, lens, for: ids, at, since = {}, landed = [] }) {
   const { items = [] } = ledger.intents.find((entry) => entry.id === intent) || {};
-  const recorded = (id) => recordedSince(tree, reviewPath(intent, id), since[id] || at);
+  const recorded = (id) => recordedSince(tree, lensPath(intent, id, lens), since[id] || at, { intent, id });
   return ids.filter((id) => items.some((item) => item.id === id && !isDeferred(item.status) && (landed.includes(id) || !isComplete(item.status))) && !recorded(id));
 }
 
@@ -383,7 +409,7 @@ const copyName = (id, lens) => `${id}-${lens}`;
  */
 function itemCopy(tree, { intent, item, config, waits, left }, lens, from, paths, name = lens) {
   if (!waits) printedAnew(tree, intent.id, [item.id], lens);
-  const copy = reviewerCopy(tree, config, copyName(item.id, name), { read: readBy(tree, config, from, paths), serves: { intent: intent.id, item: item.id, lens } });
+  const copy = reviewerCopy(tree, config, copyName(item.id, name), { read: readBy(tree, config, from, paths), serves: { intent: intent.id, item: item.id, lens, landed: isComplete(item.status) } });
   left.push(...copy.left);
   return copy;
 }
@@ -445,5 +471,5 @@ function copiedTree(dir) {
 }
 
 module.exports = {
-  answerLine, asksAnswer, copiedTree, copyName, copyPath, gitDirOf, itemCopy, jointCopy, jointName, letGo, look, owing, recordedCopies, recordedSince, removeCopies, reviewerCopy, runs, servesOf, sweptLines, worktrees,
+  answerLine, asksAnswer, byHand, copiedTree, copyName, copyPath, gitDirOf, itemCopy, jointCopy, jointName, letGo, look, owing, recordedCopies, recordedSince, removeCopies, reviewerCopy, runs, servesOf, sweptLines, worktrees,
 };

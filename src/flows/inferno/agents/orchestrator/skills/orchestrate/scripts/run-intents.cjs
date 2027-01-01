@@ -22,6 +22,7 @@ const { waitWords } = require('./run-plan-edges.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
 const { PARKED_VALUES } = require('./state-ledger.cjs');
 const { noteSize } = require('./run-disk.cjs');
+const { leftOut } = require('./run-review-sparse.cjs');
 const { bootstrap, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, worktreeFor } = require('./run-worktrees.cjs');
 const { recordOwnership } = require('./run-processes.cjs');
 const { carryFirst } = require('./run-carry.cjs');
@@ -364,7 +365,7 @@ function worktree(intentId, options) {
     return { exit: 2, payload: { ...payload, dirty: result.dirty }, out };
   }
   // What one copy of it for a reviewer will take, counted before anything is built here (run-review-room.cjs).
-  if (!open) noteSize(target, target);
+  if (!open) noteSize(target, target, leftOut(config, []));
   // Read here, once the bootstrap ran, since that may make the file.
   if (!options.config) out.push(...toMake(target));
   return { exit: 0, payload, out };

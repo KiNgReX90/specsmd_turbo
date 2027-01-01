@@ -11,7 +11,7 @@ const test = require('node:test');
 
 const { git, write } = require('./review-fixture.cjs');
 const { jointCopy, recordedCopies, removeCopies } = require('./run-review-copy.cjs');
-const { OWNS, deltas, detached, dispatches, itemLines, lensFile, noteFile, noteOf } = require('./run-review-items-fixture.cjs');
+const { OWNS, deltas, detached, dispatches, itemLines, lensFile, noteFile, noteOf, recordedOnly } = require('./run-review-items-fixture.cjs');
 const { FREE } = require('./test-disk.cjs');
 const { writeFile } = require('./test-write.cjs');
 
@@ -113,6 +113,39 @@ test('the id of such a reader signs the first reviews of that print alone: none 
   assert.equal(fresh.code, 0, shown(fresh));
 });
 
+test('two first reviews sent out apart are not signed by one id, though an older print sent the two together', () => {
+  const h = deltas({ reviewed: [] });
+  assert.equal(h.call('--items', 'a-one,a-two').code, 3);
+  h.changed(['a-five'], 'moved');
+  for (const id of ['a-one', 'a-two']) h.wrote(id, `read: ${readOf(dispatches(h.call('--item', id).out)[0])}\n`);
+  const first = h.record('a-one', 'apart');
+  assert.equal(first.code, 0, shown(first));
+  const second = h.record('a-two', 'apart');
+  assert.match(second.err, /WARM_REVIEWER/, shown(second));
+  assert.match(second.err, /reviews\/a-two\.yaml under rev-apart, whose id record \S+ of \S+reviews\/a-one\.yaml carries/);
+
+  // Sent together once more at a later commit, the line of that print names both.
+  const joint = deltas({ reviewed: [] });
+  assert.equal(joint.call('--item', 'a-one').code, 3);
+  joint.changed(['a-five'], 'moved');
+  const [lines] = dispatches(joint.call('--items', 'a-one,a-two').out);
+  joint.wrote('a-one', `read: ${readOf(itemLines(lines, 'a-one'))}\n`);
+  joint.wrote('a-two');
+  for (const id of ['a-one', 'a-two']) {
+    const recorded = joint.record(id, 'joint');
+    assert.equal(recorded.code, 0, shown(recorded));
+  }
+
+  // A reader that left the line of a delta out answers the first print, as its record takes it.
+  const mixed = deltas({ reviewed: ['a-two'] });
+  assert.equal(mixed.call('--items', 'a-one,a-two').code, 3);
+  for (const id of ['a-one', 'a-two']) {
+    mixed.wrote(id);
+    const recorded = mixed.record(id, 'joint');
+    assert.equal(recorded.code, 0, shown(recorded));
+  }
+});
+
 test('each item of a new intent keeps a breaker of its own, in a copy of its own, and its record waits for it', () => {
   const h = deltas({ reviewed: [], state: ruled });
   const criteria = '\n## Acceptance Criteria\n\n- [ ] The page shows the name of the gift card (gate: npm test)\n';
@@ -175,7 +208,10 @@ test('the joint copy of first reviews lets an item go at its first record, also 
   sweep();
   assert.deepEqual(noteOf(contract).for, ['a-one', 'a-two'], 'a file nobody recorded is none');
   git(h.tree, ['add', '-A']);
-  git(h.tree, ['commit', '-qm', 'a record of a-one']);
+  git(h.tree, ['commit', '-qm', 'a sibling commits all there is']);
+  sweep();
+  assert.deepEqual(noteOf(contract).for, ['a-one', 'a-two'], 'and neither is one somebody else committed');
+  recordedOnly(h.tree, 'a-one');
   const whole = noteOf(contract);
   writeFile(noteFile(contract), JSON.stringify({ ...whole, at: 'd'.repeat(40) }));
   sweep();
@@ -185,7 +221,10 @@ test('the joint copy of first reviews lets an item go at its first record, also 
   assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', true), []);
   assert.deepEqual(noteOf(contract).for, ['a-one', 'a-two']);
   write(h.tree, lensFile('a-one'), `# answered\n${fs.readFileSync(path.join(h.tree, lensFile('a-one')), 'utf8')}`);
-  git(h.tree, ['commit', '-qam', 'the answer of a-one']);
+  git(h.tree, ['commit', '-qam', 'half an answer, beside the work of a sibling']);
+  sweep();
+  assert.deepEqual(noteOf(contract).for, ['a-one', 'a-two']);
+  recordedOnly(h.tree, 'a-one');
   sweep();
   assert.deepEqual(noteOf(contract).for, ['a-two']);
 });

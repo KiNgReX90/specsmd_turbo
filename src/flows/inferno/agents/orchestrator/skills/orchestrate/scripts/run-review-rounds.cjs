@@ -90,4 +90,4 @@ function isOpen(open, finding) {
   return open.some((one) => sameFinding([...SAME_ITEM, ...SAME_QUALITY])(one, finding));
 }
 
-module.exports = { isOpen, openRepeats, roundStart, roundsOf };
+module.exports = { isOpen, itemAt, openRepeats, roundStart, roundsOf };
