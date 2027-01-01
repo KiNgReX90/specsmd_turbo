@@ -15,6 +15,9 @@
  * oracle or the user. `--why` sends the builder out all the same and stays in the log line: a red
  * beside a running review, a grant that only verifies again, or the user's answer.
  *
+ * In an intent planned under the new rules the builder of an item whose closed form got wider since its first review is
+ * refused as well (run-dispatch-form.cjs), and `--why` does not open that: no red and no answer makes one item of two.
+ *
  * A dispatch no builder takes (`no_builder`), which only joins accepted chains or takes a grant,
  * is never refused here, and its log line, tier `none`, is no oracle ask.
  */
@@ -28,6 +31,8 @@ const { releases } = require('./run-release.cjs');
 const { reviewRuleSince } = require('./state-review.cjs');
 const { apart } = require('./run-state-dir.cjs');
 const { nextActor, nextLine } = require('./run-review-ladder.cjs');
+const { widened } = require('./run-dispatch-form.cjs');
+const { isNew } = require('./run-rules.cjs');
 const { dispatchedLenses, notedRanges } = require('./run-review-quality.cjs');
 
 const { RunError } = lib;
@@ -87,10 +92,9 @@ const whyOf = (options) => (typeof options.why === 'string' && options.why.repla
 const askedSince = (root, intentId, item, at) =>
   oracleAsks(root, intentId).some((ask) => ask.item === item && Date.parse(ask.time) > Date.parse(at));
 
-/** Refuse a builder dispatch of `items`, the whole chain it covers, over an open round or past the ladder's next actor. */
-function refuseRound(root, tree, intentId, items, options) {
-  if (options.no_builder || whyOf(options)) return;
-  const intent = lib.findIntent(lib.readLedger(tree), intentId);
+/** Refuse a builder over an open round of one of `items`, or past the ladder's next actor for it. */
+function refuseLadder(root, tree, intent, items, options) {
+  const intentId = intent.id;
   // Without the host's config the next line names the Claude agent on a Codex host.
   const config = lib.readConfig(tree, options.config);
   for (const id of items) {
@@ -105,6 +109,17 @@ function refuseRound(root, tree, intentId, items, options) {
     if (actor === 'user' || (actor === 'oracle' && !askedSince(root, intentId, id, item.reviewed_at))) {
       throw new RunError(`refusing a builder for ${id}: ${nextLine(id, item, config, { tree, intent: intentId })}; ${WHY}`, 'LADDER');
     }
+  }
+}
+
+/** Refuse a builder dispatch of `items`, the whole chain it covers, while one of them waits for something else first. --why answers the ladder alone. */
+function refuseRound(root, tree, intentId, items, options) {
+  if (options.no_builder) return;
+  const intent = lib.findIntent(lib.readLedger(tree), intentId);
+  if (!whyOf(options)) refuseLadder(root, tree, intent, items, options);
+  for (const id of isNew(intent) ? items : []) {
+    const wider = widened(tree, intentId, id);
+    if (wider) throw new RunError(`refusing a builder for ${id}: ${wider}`, 'FORM_WIDER');
   }
 }
 

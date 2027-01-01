@@ -79,10 +79,14 @@ function heldLines(tree, intentId) {
 /**
  * What each kind takes in besides, for an intent planned under the new rules: plan lint held its items to the form of
  * `input:` and `## Closed form` (run-plan-lint-form.cjs), and only a reader can hold them to the code and to each other.
+ * So it is with the cut: which part needs the open input shows in the text alone, and the cap of a file is the host's own.
  */
 const ALSO = {
   conflict: ['a sentence of an item, its Description included, that promises more than its ## Closed form.'],
-  gap: ["an entry under Allowed or Else of an item's ## Closed form that no acceptance criterion of its own holds."],
+  gap: ["an entry under Allowed or Else of an item's ## Closed form that no acceptance criterion of its own holds.",
+    'an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone.',
+    "an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: " +
+      "read the cap from the host's rule files or its check."],
   deviation: ['an item whose input: the code contradicts. own says the changed code parses, classifies, cuts, filters or rewrites no text a person or ' +
     'another program wrote, also when that text sits in our own database, and promises nothing over the order of events. ' +
     'Storing or showing such a text as it is counts as own.'],

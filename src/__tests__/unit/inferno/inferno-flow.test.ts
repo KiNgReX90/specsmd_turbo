@@ -522,6 +522,27 @@ describe('inferno flow', () => {
     expect(text).toMatch(/Test plumbing is never chased/);
   });
 
+  // An item without an end holds up what it is packed with, and a split inside an item makes its review larger. So both stand
+  // alone in the plan, and the merge of a serial chain leaves the split as it is.
+  it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s plans an open part, and the split of a file at the ceiling, as an item of its own', (rel) => {
+    const paragraphs = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n\n');
+    const [form] = paragraphs.filter((text) => text.startsWith('**A promise without an end gets a closed form.**'));
+    expect(form).toContain('Any other value owes `## Closed form`, whose fields plan lint names, and is an item of its own wherever the rest can be finished without it.');
+    const [size] = paragraphs.filter((text) => text.startsWith('**Size both ways.**'));
+    expect(size).toContain('**A ceiling file is split by a small item of its own, planned before the first item that adds to it** and named in its `depends_on`, ' +
+      'with the new module paths in the split\'s `ownership.editable`. The merge of adjacent steps never folds that split item into the next one.');
+    expect(paragraphs.join('\n')).not.toContain('by the first item that touches it');
+  });
+
+  // An item planned under the new rules says `input:`, and its plan split the file before it. One without it splits the file itself, as it did.
+  it.each(['builder', 'builder-cheap', 'builder-escalate'].flatMap((role) => [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]))(
+    '%s splits a file it took over the cap, and one at the ceiling only while its spec has no input:', (rel) => {
+      const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+      const [cap] = text.split('\n').filter((line) => line.startsWith('When the project enforces a per-file line cap'));
+      expect(cap).toContain('Any file you touched that it reports over the cap, or at the ceiling while the spec has no `input:`, gets split along a responsibility boundary in this item');
+    }
+  );
+
   // The cross-check's pass prints a dispatch line per cut of the plan, so every launcher spawns
   // them together and collects them all. At most two fix rounds follow, each one reader over the
   // findings and the repair. What is still open then is the planner's too, and only its `oracle:` block is asked on.
