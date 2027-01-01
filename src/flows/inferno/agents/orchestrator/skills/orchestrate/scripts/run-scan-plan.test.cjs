@@ -247,10 +247,13 @@ test("the cross-check of a new intent is asked about input: and the closed form 
   assert.deepEqual(nowFix, now);
   assert.deepEqual(now.filter((line) => !line.includes(", also: ")), old);
   const also = now.filter((line) => line.includes(", also: "));
-  assert.deepEqual(also.map((line) => line.split(":")[0]), ["- conflict, also", "- gap, also", "- deviation, also"]);
+  assert.deepEqual(also.map((line) => line.split(":")[0]), ["- conflict, also", "- gap, also", "- gap, also", "- gap, also", "- deviation, also"]);
   assert.match(also[0], /promises more than its ## Closed form\.$/);
   assert.match(also[1], /under Allowed or Else .* no acceptance criterion of its own holds\.$/);
-  assert.match(also[2], /an item whose input: the code contradicts\. .*Storing or showing such a text as it is counts as own\.$/);
+  // The open part is an item of its own, and so is the split of a file at the cap: a merged chain reads as one item that does both.
+  assert.match(also[2], /an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone\.$/);
+  assert.match(also[3], /an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: read the cap from the host's rule files or its check\.$/);
+  assert.match(also[4], /an item whose input: the code contradicts\. .*Storing or showing such a text as it is counts as own\.$/);
 });
 
 test("a plan every open item of which waits on an unmerged intent is cross-checked after that merge", () => {
