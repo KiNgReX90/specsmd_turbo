@@ -103,7 +103,8 @@ What gives way, 40 words, none of them pinned by a test: "; one a person would j
 - *"It stands red before the first builder starts."* The test is the item's first, and the builder writes it and sees it red before any code. No one before the builder writes code, and a red test on the branch would stop every gate and every landing beside it. So the template's comment under `Proof` says: the item's first test, which walks that table end to end and is seen red before any other line.
 - *With row 0gu.* A new name under `Out` is a new output, so `widened` holds it as it holds `Input` and `Else`. A way out the plan missed is an item of its own, as that row says of every new output.
 - *With row 0h0.* `open_promise` takes in a place the code writes such a text to that `Out` does not name.
-- *Words.* One sentence in the planner's paragraph: "Out names every place that text can end up, also where code outside the item writes it." That is 17, and every ceiling behind it rises by 17: 0gt 3,212, 0gu 3,255, 0gx 3,284, 0gz 3,295.
+- *The ways in, from `edc98035`.* `Input` also names every stored column such a text can stand in, from the schema, so that a row an earlier version wrote is a way in. No script reads a host's schema, so this is the planner's sentence, the template's comment under `Input`, the words "and in every stored column `Input` names" in the one under `Proof`, and `open_promise` of row 0h0. Plan lint adds nothing for it.
+- *Words.* Two sentences in the planner's paragraph. "Out names every place that text can end up, also where code outside the item writes it." is 17. "Input names the doors into the app and every stored column such a text can stand in, from the schema." is 20. Every ceiling behind them rises by what they come to, and the one on record is what the text then counts.
 
 **A host sees** two new findings on new plans. No config key. An old intent sees nothing.
 
@@ -340,7 +341,7 @@ No test forces a Codex twin: the Codex installer test loops over a literal list 
 - New role `cross-check`, by the list under row 0gz: `claude-opus-5-5`, effort `xhigh`. Its text is the scanner's parts on plan time, the result file and the reads rule.
 - `S/run-scan.cjs` (299): for `--plan` on a new intent the actor is `cross-check`, else `scanner`. `hostActor` maps it, and the agent and model stand on the printed dispatch line, so no text has to say which to send. `refuseUninstalled` then looks for the new file.
 - `S/run-scan-slices.cjs` (126): `planItems` also gives `complexity`. `S/run-scan-plan.cjs` (235): new `claimsFor(items)`, from which the brief of a new intent takes its number. An old one keeps 12.
-- `S/run-scan-file.cjs` (162): `PLAN_KINDS` gets `open_promise` and `overlap`. The text of `open_promise` names all three: no complete form where one is owed, a sentence with never, nothing or always over a text somebody else writes outside that section, and a place the code writes such a text to that the form's `Out` does not name.
+- `S/run-scan-file.cjs` (162): `PLAN_KINDS` gets `open_promise` and `overlap`. The text of `open_promise` names them all: no complete form where one is owed, a sentence with never, nothing or always over a text somebody else writes outside that section, a place the code writes such a text to that the form's `Out` does not name, and a stored column that can hold such a text that its `Input` does not name.
 - New `S/run-scan-overlap.cjs`, exports `overlapsOf(tree, intentId)`, which gives `[{ file, item, other: { intent, item }, how }]` with `how` of `owns` or `reads`, and `overlapBrief(...)`. The `overlaps` of `run-plan-lint.cjs` compares items of one intent and stays as it is.
 
 **Settled**
@@ -417,7 +418,7 @@ Two builders at most, one per lane, each in a tree of its own. Lane P is the pla
 - **0gy before 0gv, 0h1 and 0h2,** since it empties `run-review.cjs`. That is another order than the table: it needs nothing but 0h3, and it gives the others their room.
 - **0gv waits for 0gt,** whose `run-closed-form.cjs` it asks.
 - **0gw waits for 0gu and 0gv.** 0gu is the one row of lane P that opens `run-dispatch-round.cjs`, so it has to be merged first. 0gs follows 0gw in the same three files.
-- **0gt, 0gu, 0gx and 0gz stay in one lane,** since each moves the planner's text and its ceiling: 3,212, 3,255, 3,284, 3,295 with `Out` in it.
+- **0gt, 0gu, 0gx and 0gz stay in one lane,** since each moves the planner's text and its ceiling: 3,195, 3,238, 3,267, 3,278, and then what `Out` and the stored columns add.
 - **0gz, 0h0 and 0h1 never run side by side.** They share the list of places of a new role. 0h1 waits for 0h0 to be merged.
 - **0h2 last.** It changes `owed` and `record` as 0h1 leaves them.
 - **`CHANGELOG.md` is the one file both lanes touch.** Each row adds one line under `## [Unreleased]`, and a fold keeps both.
