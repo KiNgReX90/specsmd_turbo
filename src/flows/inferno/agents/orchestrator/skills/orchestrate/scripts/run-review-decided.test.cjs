@@ -43,6 +43,9 @@ test('a repeat on a text somebody else wrote waits for another Allowed, Else or 
   held({ ...JUDGES, form: { Lost: 'None of 400 real rows.', Input: '- carrier list: version 5' } }, 'neither is what comes out');
   held({ ...JUDGES, form: { Allowed: FORM.Allowed.replace(/ /g, '  ') } }, 'spaces alone');
   held({ ...JUDGES, form: { Allowed: '- nothing: a fixed word', Harm: '' } }, 'a form that lacks a field');
+  held({ ...JUDGES, form: { Allowed: 'A fixed word, and nothing else.' } }, 'a decision in a sentence, which no reader takes by its name');
+  assert.ok(owed(tree).includes(`## Closed form of ${SPEC} (the one that stands there is not whole: every field says something, and each of Input, Out, Allowed and Else ` +
+    'has an entry - <name>: <text>), each entry with its source'), owed(tree));
   for (const field of ['Allowed', 'Else', 'Proof']) {
     decide(tree, { ...JUDGES, form: { [field]: '- one other entry: `src/a.ts`' } });
     assert.equal(owed(tree), null, field);

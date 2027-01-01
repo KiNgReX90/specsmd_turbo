@@ -24,8 +24,22 @@ const FIELDS = ['Input', 'Out', 'Allowed', 'Else', 'Lost', 'Harm', 'Finding', 'P
 /** Who wrote what the code judges. A text the code only stores or shows as it is counts as `own`. */
 const INPUTS = ['own', 'person', 'program', 'events'];
 
-/** A field that says nothing: no text, or the word an empty section of an item reads. */
-const NOTHING = /^(?:[-*]\s+)?\(?(?:none)?\)?\.?$/i;
+/** The words an empty section of an item reads, as a whole text. */
+const NOTHING = /^(?:[-*]\s+)?\(?(?:none|n\/a)?\)?\.?$/i;
+/** What no reader of the item sees as its text: a comment, and a mark of the template nobody filled. Each is a text of its own inside a code span. */
+const UNSEEN = /`[^`\n]*`|<!--[\s\S]*?(?:-->|$)|\{\{!--[\s\S]*?--\}\}|\{\{[\s\S]*?\}\}/g;
+
+/** Whether a text says something: a letter or a digit that its reader sees, and not the word for nothing. */
+function says(text) {
+  const seen = text.replace(UNSEEN, (found) => (found.startsWith('`') ? found : '')).replace(/^[\s*_]+|[\s*_]+$/g, '');
+  return /[\p{L}\p{N}]/u.test(seen) && !NOTHING.test(seen);
+}
+
+/** Whether an entry gives its name and a text that says something. */
+const isWhole = ({ name, text }) => Boolean(name) && says(text);
+
+/** A name as two of them are held together: the same one in capitals is no other. */
+const sameName = (name) => name.toLowerCase();
 
 /** The values of `input:` in the front matter. That key is read alone, since another one may hold what no reader takes. */
 function inputOf(text) {
@@ -127,7 +141,8 @@ function wayCells(lines) {
  *   - `entries` of Input, Out, Allowed and Else, each `{ name, text }`, from the bullets `- <name>: <text>`. For `events`
  *     a row of a table under Allowed is one too, named `<state> + <event>`;
  *   - `cells`, each `{ input, out, outcome }`, of the table under Out: what becomes of a way in at a place it can end up;
- *   - `missing`, the fields that are absent or say nothing (all of them without the section), and `complete`, whether there is none.
+ *   - `missing`, the fields that are absent or say nothing (all of them without the section), and `complete`, whether there is none
+ *     and each of Input, Out, Allowed and Else has an entry that is whole, as a dispatch and a review read them by name.
  */
 function readForm(content) {
   const text = content.replace(/\r\n?/g, '\n');
@@ -135,22 +150,23 @@ function readForm(content) {
   const lines = fieldLines(text);
   const under = (name) => (lines ? lines[name] : []);
   const fields = Object.fromEntries(FIELDS.map((name) => [name, under(name).join('\n').trim()]));
-  const missing = FIELDS.filter((name) => NOTHING.test(fields[name]));
+  const missing = FIELDS.filter((name) => !says(fields[name]));
   const listed = (name) => bullets(under(name).filter((line) => !isRow(line)));
+  const entries = {
+    Input: listed('Input'),
+    Out: listed('Out'),
+    Allowed: [...listed('Allowed'), ...(input.includes('events') ? tableRows(under('Allowed').filter(isRow)) : [])],
+    Else: listed('Else'),
+  };
   return {
     input,
     judges: input.some((value) => value !== 'own'),
     present: lines !== null,
     fields,
-    entries: {
-      Input: listed('Input'),
-      Out: listed('Out'),
-      Allowed: [...listed('Allowed'), ...(input.includes('events') ? tableRows(under('Allowed').filter(isRow)) : [])],
-      Else: listed('Else'),
-    },
+    entries,
     cells: wayCells(under('Out').filter(isRow)),
     missing,
-    complete: missing.length === 0,
+    complete: missing.length === 0 && Object.values(entries).every((list) => list.some(isWhole)),
   };
 }
 
@@ -172,4 +188,4 @@ function formAt(tree, rev, intentId, itemId) {
   return readForm('');
 }
 
-module.exports = { FIELDS, INPUTS, formAt, formOf, readForm };
+module.exports = { FIELDS, INPUTS, formAt, formOf, isWhole, readForm, sameName, says };
