@@ -59,6 +59,17 @@ test("an item with a predecessor gets one cross-checker over its spec, its prede
   assert.match(text, /When the budget is spent, stop/);
 });
 
+test("the slice check of an intent under the new rules stays with the scanner, which alone is taught it", () => {
+  const { fixture, tree } = landed();
+  write(tree, ".claude/agents/specsmd-inferno-cross-check.md", "---\nname: specsmd-inferno-cross-check\nmodel: model-own\n---\n");
+  const ledger = fs.readFileSync(path.join(tree, ".specs-inferno/state.yaml"), "utf8");
+  write(tree, ".specs-inferno/state.yaml", ledger.replace("    depends_on_intents:", "    flow: 0.1.86\n    depends_on_intents:"));
+  const sent = scan(fixture, tree, ["--item", "a-two"]);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  assert.deepEqual(dispatchLines(sent.out).map((line) => line.slice(1, 3)), [["specsmd-inferno-scanner", "slice"]]);
+  assert.doesNotMatch(sent.out, /model-own/);
+});
+
 test("an item with no predecessor gets no slice check: the plan's cross-check read the tree it builds on", () => {
   const { fixture, tree } = landed();
   const result = scan(fixture, tree, ["--item", "a-one"]);

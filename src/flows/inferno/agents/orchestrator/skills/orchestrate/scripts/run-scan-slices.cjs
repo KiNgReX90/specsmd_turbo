@@ -125,4 +125,4 @@ function planCuts(tree, intent, budget = READER_WORDS) {
   return cuts.map(shape);
 }
 
-module.exports = { READER_WORDS, planCuts, planItems };
+module.exports = { READER_WORDS, planCuts, planItems, words };
