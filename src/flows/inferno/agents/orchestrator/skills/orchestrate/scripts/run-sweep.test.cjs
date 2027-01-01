@@ -60,11 +60,19 @@ test('a sweep reads every tracked line of a commit in any case, and no binary, b
   assert.deepEqual(at(hitsOf(root, 'an exploit', before)), ['src/c.ts:1'], 'by the commit and not by the tree');
 });
 
+test('a line counts whatever signs end it or stand in it, and its text comes without the one of its end', () => {
+  const { root } = repo({ files: { 'src/crlf.txt': 'one\r\nit is exploited\r\n', 'src/cr.txt': 'one\rexploit\n', 'src/page.json': '{"a":"one\u2028exploit\u2029two"}\n' } });
+  assert.deepEqual(hitsOf(root, 'exploit', 'HEAD'), [
+    { file: 'src/cr.txt', line: 1, text: 'one\rexploit' }, { file: 'src/crlf.txt', line: 2, text: 'it is exploited' },
+    { file: 'src/page.json', line: 1, text: '{"a":"one\u2028exploit\u2029two"}' }]);
+  assert.deepEqual(at(hitsOf(root, 'exploit')), ['src/cr.txt:1', 'src/crlf.txt:2', 'src/page.json:1'], 'the tree as it stands');
+});
+
 test('the plan of a live intent is swept, and what can never come clean is not', () => {
   const line = 'the claim that it is exploited\n';
   const closed = STATE.replace('intents:\n', 'intents:\n  - id: gone\n    title: "Gone"\n    status: completed\n    base_branch: main\n    depends_on_intents: []\n    work_items: []\n');
   const files = [`${ALPHA}/brief.md`, `${ALPHA}/decisions.md`, `${ALPHA}/reviews/a-one.yaml`, `${ALPHA}/reviews/quality/a-one.yaml`, `${ALPHA}/review.yaml`, `${ALPHA}/scan.yaml`,
-    `${ALPHA}/notes/a-one.yaml`, `${ALPHA}/evidence/log.md`, `${ALPHA}/causes/a-one.yaml`, '.specs-inferno/causes.log', '.specs-inferno/halt-notes/a-one.md', '.specs-inferno/intents/gone/brief.md', '.specs-inferno/archive/intents/old/brief.md',
+    `${ALPHA}/notes/a-one.yaml`, `${ALPHA}/evidence/log.md`, `${ALPHA}/causes/a-one.yaml`, `${ALPHA}/found/a-one.yaml`, '.specs-inferno/causes.log', '.specs-inferno/halt-notes/a-one.md', '.specs-inferno/intents/gone/brief.md', '.specs-inferno/archive/intents/old/brief.md',
     '.specs-inferno/standards/legal.md', 'docs/c.md'];
   const { root } = repo({ state: closed, files: Object.fromEntries(files.map((file) => [file, line])) });
   const spec = path.join(root, ALPHA, 'work-items/a-one.md');

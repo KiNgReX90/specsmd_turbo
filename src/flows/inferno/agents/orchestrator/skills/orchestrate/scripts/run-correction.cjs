@@ -8,15 +8,17 @@
  * its dispatch, as `dispatch-log --sweep` gave it. The spec's always holds. Of the dispatches the newest that names one holds,
  * so a wrong one is replaced and a later correction without one drops nothing. Before a reader goes out, and before a
  * minor-only fix settles without one, no line of it may stand in HEAD that no hand-back named: `accept-dispatch --stays`
- * keeps the reason in the record by the file and the words of the line, and both readers get it to judge.
+ * keeps the reason in the record by the file and the words of the line, and both readers get it to judge. A sentence on the
+ * closed list below stands in the spec and in the test without a name.
  *
  * A finding that came back although a sweep held the round it read means that the words alone do not find the claim. The
  * next correction then adds a test that takes every sentence of the app that holds the stem, in each language, and is red
  * unless it stands on a closed list: one that searches for forbidden forms misses the next form as the sweep did, and one
  * that lists allowed parts misses a wrong sentence around them. Its proof is a planted sentence, which the contract lens
  * proposes as a mutant and without which no clean verdict is recorded. It ends where a golden file or another check holds
- * the text: a hand-back that names those for every text, under `test`, needs none. Nothing on record says whether a repeat is
- * about the same words, so one that is not is answered there too.
+ * the text: a hand-back that names those for every text, under `test`, needs none. That is the one way round it, and a
+ * builder sent out since that review answers it: a plan written anew asks for the test as the code does. Nothing on record
+ * says whether a repeat is about the same words, so one that is not is answered there too.
  */
 
 const path = require('path');
@@ -26,6 +28,7 @@ const dispatch = require('./run-dispatch.cjs');
 const { acceptDispatchCall, grantCall, itemReviewCall } = require('./run-call.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { isStruck } = require('./run-review-cause.cjs');
+const { forkPoint } = require('./run-review-commits.cjs');
 const { bad, reviewPath } = require('./run-review-file.cjs');
 const { qualityPath } = require('./run-review-quality.cjs');
 const { itemFiles } = require('./run-review-span.cjs');
@@ -37,6 +40,8 @@ const { RunError } = lib;
 
 const WHY = '<why it stays>';
 const NO_TEST = '<the golden files or the checks that hold every such text, or what else came back>';
+/** The section of a spec that holds its closed list. */
+const LIST = '## Closed list';
 const USAGE = `--stays is a JSON object of a line and why it stays: '{"<file>:<line>":"${WHY}"}'`;
 /** The most hits a refusal prints, and the most files a line names. */
 const [SHOWN, NAMED] = [20, 5];
@@ -66,14 +71,14 @@ function attemptsOf(tree, intentId, itemId) {
   return members.filter((record) => dispatch.itemsOf(record).includes(itemId)).sort((a, b) => seq(b) - seq(a));
 }
 
-/** The spec of the item as the commit `at` holds it, `{ rel, pattern }`, its pattern null where it names none. */
+/** The spec of the item as the commit `at` holds it, `{ rel, text, pattern }`, its pattern null where it names none. */
 function specAt(tree, intentId, itemId, at) {
   const places = [[], ['archive']].map((under) => path.posix.join(lib.SPECS_DIR, ...under, 'intents', intentId, 'work-items', `${itemId}.md`));
   for (const rel of places) {
     const text = lib.git(tree, ['show', `${at}:${rel}`], { tolerate: true });
-    if (text !== null) return { rel, pattern: sweepIn(text) };
+    if (text !== null) return { rel, text, pattern: sweepIn(text) };
   }
-  return { rel: places[0], pattern: null };
+  return { rel: places[0], text: '', pattern: null };
 }
 
 /** The patterns that hold for the item at the commit `at`: its spec's, and `asked`, or that of the newest of `attempts` with one. */
@@ -82,16 +87,32 @@ function sweepsAt(tree, intentId, itemId, at, attempts, asked = null) {
   return [...new Set([specAt(tree, intentId, itemId, at).pattern, asked || (newest && newest.sweep)].filter((pattern) => pattern !== null && pattern !== undefined))];
 }
 
-/** Refuse a pattern of `sweeps` that is none, or that no line matched: not at HEAD, and not where a dispatch of the item or its last review stood. */
-function refuseIdle(tree, intentId, item, sweeps, attempts, hits) {
-  const spec = specAt(tree, intentId, item.id, 'HEAD');
+/** The commit the intent left its base at, where nobody had touched the item's words yet, or null in a tree without one. */
+function forkOf(tree, { intent, config }) {
+  try {
+    return forkPoint(tree, config, intent);
+  } catch (error) {
+    if (error instanceof RunError) return null;
+    throw error;
+  }
+}
+
+/**
+ * Refuse a pattern of `sweeps` that is none, or that no line matched: not at HEAD, not where a dispatch of the item or its last
+ * review stood, and not at the fork of the intent, since a sibling may take a word out before this item begins.
+ */
+function refuseIdle(tree, context, sweeps, attempts, hits) {
+  const { intent, item } = context;
+  const spec = specAt(tree, intent.id, item.id, 'HEAD');
   for (const pattern of sweeps) {
     const problem = patternProblem(pattern);
-    if (problem) throw refuse(`${pattern === spec.pattern ? `${spec.rel}: sweep: ` : '--sweep '}${problem}`);
+    const place = pattern === spec.pattern ? `${spec.rel}: sweep: ` : '--sweep ';
+    if (problem) throw refuse(`${place}${problem}`);
     const before = [...new Set([...attempts.map((record) => record.beforeSnapshot.head_sha), item.review_commit].filter(Boolean))]
       .filter((commit) => lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null);
-    if (hits(pattern).length > 0 || before.some((commit) => hitsOf(tree, pattern, commit).length > 0)) continue;
-    throw refuse(`${commandOf(pattern)} hits no line, and never did since ${item.id} began, so it would pass whatever stands: ${STEM} the claim`);
+    const held = (commit) => commit !== null && hitsOf(tree, pattern, commit).length > 0;
+    if (hits(pattern).length > 0 || before.some(held) || held(forkOf(tree, context))) continue;
+    throw refuse(`${place}${commandOf(pattern)} hits no line, and never did since the intent began, so it would pass whatever stands: ${STEM} the claim`);
   }
 }
 
@@ -100,15 +121,43 @@ const keptIn = (record) => (record.completion && record.completion.stays) || {};
 
 const keyOf = ({ file, text }) => `${file}\0${squash(text)}`;
 
+/** The sentences on the list of a spec, by their line: each entry of ## Closed list as `- "<sentence>": <why>`. */
+function listIn(text) {
+  const lines = text.split(/\r?\n/);
+  const from = lines.indexOf(LIST) + 1;
+  const to = lines.findIndex((line, index) => index >= from && line.startsWith('## '));
+  const entries = from === 0 ? [] : lines.slice(from, to === -1 ? undefined : to).map((line, index) => [from + index + 1, /^\s*- "(.+)":\s*\S/.exec(line)]);
+  return new Map(entries.filter(([, entry]) => entry).map(([line, [, sentence]]) => [line, sentence]));
+}
+
+/**
+ * Those of `hits` that the closed list does not answer. It answers a sentence that stands both on the list of the item's own
+ * spec and whole, in quotes, in a test file of the item, and in those two files alone: where the app says it, it is a hit,
+ * and so is whatever else the line of either file says.
+ */
+function unlisted(tree, context, pattern, hits) {
+  const { rel, text } = specAt(tree, context.intent.id, context.item.id, 'HEAD');
+  const list = listIn(text);
+  const quotes = (sentence) => ['"', "'", '`'].map((sign) => `${sign}${sentence}${sign}`);
+  const inTest = ({ file }) => isTestFile(file) && !lib.inLedger(file) && lib.ownedBy(file, itemFiles(context));
+  const tests = list.size > 0 ? hits.filter(inTest) : [];
+  const held = new Set([...list.values()].filter((sentence) => tests.some((hit) => quotes(sentence).some((one) => hit.text.includes(one)))));
+  return held.size === 0 ? hits : hits.filter((hit) => {
+    const own = hit.file === rel ? [list.get(hit.line)].filter((sentence) => held.has(sentence)) : inTest(hit) ? [...held] : [];
+    const rest = own.flatMap(quotes).reduce((left, one) => left.split(one).join(' '), hit.text);
+    return rest === hit.text || (/[\p{L}\p{N}]/u.test(rest) && timesIn(tree, pattern, rest) > 0);
+  });
+}
+
 /** The lines of `sweeps` in HEAD, each once: `open`, those no accepted hand-back named, and `stays`, the others with their reason. */
-function linesLeft(tree, intentId, item, sweeps, attempts) {
+function linesLeft(tree, context, sweeps, attempts) {
   const held = new Map();
   const at = lib.git(tree, ['rev-parse', 'HEAD']);
   const hits = (pattern) => held.get(pattern) || held.set(pattern, hitsOf(tree, pattern, at)).get(pattern);
-  refuseIdle(tree, intentId, item, sweeps, attempts, hits);
+  refuseIdle(tree, context, sweeps, attempts, hits);
   const reasons = new Map();
   for (const line of [...attempts].reverse().flatMap((record) => keptIn(record).lines || [])) reasons.set(keyOf(line), line.why);
-  const lines = new Map(sweeps.flatMap((pattern) => hits(pattern).map((hit) => [`${hit.file}:${hit.line}`, { ...hit, pattern, why: reasons.get(keyOf(hit)) }])));
+  const lines = new Map(sweeps.flatMap((pattern) => unlisted(tree, context, pattern, hits(pattern)).map((hit) => [`${hit.file}:${hit.line}`, { ...hit, pattern, why: reasons.get(keyOf(hit)) }])));
   const all = [...lines.values()];
   return { open: all.filter(({ why }) => why === undefined), stays: all.filter(({ why }) => why !== undefined) };
 }
@@ -140,12 +189,15 @@ const specOf = (tree, intentId, id) => specAt(tree, intentId, id, 'HEAD').rel;
 const askList = (tree, intentId, item, { again, tests }) => `the correction of ${item.id} ${tests.length > 0 ? `makes ${listed(tests)} a closed-list test, or adds one`
   : 'adds a closed-list test, in a test file of its own'}: a finding came back though the sweep for ${quoted(again)} held that round. The test takes every sentence that holds ` +
   'the stem, with a stem per language the app ships, out of every text that leaves the app and that no golden file and no other check holds: the catalogue of strings, the templates ' +
-  `and the documents it makes. It is red unless that whole sentence stands on the list in ${specOf(tree, intentId, item.id)} with its reason: a list of allowed forms or of parts of a ` +
+  `and the documents it makes. It is red unless that whole sentence stands on the list in ${specOf(tree, intentId, item.id)} under ${LIST}, as - "<sentence>": <why>: a list of allowed forms or of parts of a ` +
   `sentence is none, and no more is a search for forbidden forms. ${specOf(tree, intentId, item.id)} names the checks that hold the rest. Its proof is a planted sentence that holds ` +
-  'the stem and stands on no list: the test goes red on it. Review refuses the correction without that test, unless its hand-back names the checks that hold every such text';
+  'the stem and stands on no list: the test goes red on it. Review refuses the item without that test, also where the plan alone was corrected, unless the hand-back of its next builder names the checks that hold every such text';
+
+/** Whether a dispatch began since the last review of the item, so that its hand-back can answer that review. */
+const answering = (tree, item, record) => !holds(tree, record.beforeSnapshot.head_sha, item.review_commit);
 
 /** Why no such test came with the correction since the last review, as its hand-back says, or undefined. */
-const noTest = (tree, item, attempts) => attempts.filter((record) => !holds(tree, record.beforeSnapshot.head_sha, item.review_commit))
+const noTest = (tree, item, attempts) => attempts.filter((record) => answering(tree, item, record))
   .map((record) => keptIn(record).test).find(Boolean);
 
 /** Whether a commit since the last review of the item added a test file of its own that HEAD holds, or changed one of `tests`. */
@@ -160,7 +212,7 @@ function left(tree, context) {
   if (!isNew(intent)) return null;
   const attempts = attemptsOf(tree, intent.id, item.id);
   const sweeps = sweepsAt(tree, intent.id, item.id, 'HEAD', attempts);
-  const { open } = linesLeft(tree, intent.id, item, sweeps, attempts);
+  const { open } = linesLeft(tree, context, sweeps, attempts);
   const miss = missed(tree, intent.id, item, attempts);
   const test = miss.again.length > 0 && !addsTest(tree, context, miss.tests) && !noTest(tree, item, attempts) ? miss : null;
   return open.length > 0 || test ? { sweeps, open, test, last: attempts[0] } : null;
@@ -182,7 +234,9 @@ function sweepOwed(tree, context) {
   const { intent, item, config } = context;
   const { sweeps, open, test, last } = owed;
   const [plan, code] = [open.filter(({ file }) => lib.inLedger(file)), open.filter(({ file }) => !lib.inLedger(file))];
-  const named = JSON.stringify({ ...(open.length > 0 ? { '<file>:<line>': WHY } : {}), ...(test ? { test: NO_TEST } : {}) });
+  // A dispatch from before that review answers a hit, which its words name, and never the test.
+  const answers = Boolean(test && last && answering(tree, item, last));
+  const named = { ...(open.length > 0 ? { '<file>:<line>': WHY } : {}), ...(answers ? { test: NO_TEST } : {}) };
   const reported = last && last.phase === 'accepted' ? JSON.stringify(last.completion.reported) : undefined;
   return {
     exit: 3, whole: true,
@@ -195,17 +249,19 @@ function sweepOwed(tree, context) {
       ...(test ? [`sweep owed for ${item.id}: its correction adds no test file${test.tests.length > 0 ? ` and leaves ${listed(test.tests, 'or')} as it was` : ''}, and ${askList(tree, intent.id, item, test)}`] : []),
       ...(code.length > 0 || test ? [`its warm builder corrects what stands in the code: ${dispatchLine(tree, intent.id, item, config)}`] : []),
       ...(plan.length > 0 ? [`no builder edits the plan, so commit ${filesIn(plan)} yourself, in a commit that changes no code`] : []),
-      ...(last ? [`what stays is named in the notes of the hand-back with its reason, and the accept keeps it for the readers: ${acceptDispatchCall(tree, last.dispatchId, reported, named)}`] : []),
+      ...(test && !answers ? [`no dispatch of ${item.id} began since that review, so no hand-back answers it yet: the builder of the call above brings the test or names the checks, and its dispatch-log prints the accept that takes them`] : []),
+      ...(last && Object.keys(named).length > 0 ? [`what stays is named in the notes of the hand-back with its reason, and the accept keeps it for the readers: ${acceptDispatchCall(tree, last.dispatchId, reported, JSON.stringify(named))}`] : []),
       `then ${itemReviewCall(tree, item.id)}`,
     ],
   };
 }
 
 /** The lines both readers get of what a hand-back left standing, and of a closed-list test it gives a reason against. */
-function staysLines(tree, { intent, item }) {
+function staysLines(tree, context) {
+  const { intent, item } = context;
   if (!isNew(intent)) return [];
   const attempts = attemptsOf(tree, intent.id, item.id);
-  const { stays } = linesLeft(tree, intent.id, item, sweepsAt(tree, intent.id, item.id, 'HEAD', attempts), attempts);
+  const { stays } = linesLeft(tree, context, sweepsAt(tree, intent.id, item.id, 'HEAD', attempts), attempts);
   const why = missed(tree, intent.id, item, attempts).again.length > 0 ? noTest(tree, item, attempts) : undefined;
   return [
     ...stays.map((hit) => `  stays ${hit.file}:${hit.line}: this hit of the sweep for '${hit.pattern}' was left standing, since ${hit.why}. Judge that reason`),
@@ -274,7 +330,7 @@ function toldLines(tree, id, mine, { sweeps, open, asks }) {
     ...(loose.length > 0 ? [`${filesIn(loose)} ${new Set(loose.map(({ file }) => file)).size > 1 ? 'are' : 'is'} not its own: grant each that has to change, ${grantCall(tree, id, '<file>')}`] : []),
     ...(plan.length > 0 ? [`the plan holds ${plan.length} more, which no builder edits: ${plan.slice(0, SHOWN).map(({ file, line }) => `${file}:${line}`).join(', ')}. ` +
       'Commit that yourself, in a commit that changes no code'] : []),
-    ...(sweeps.length > 0 ? [`its accept takes what stays: ${acceptDispatchCall(tree, id, undefined, JSON.stringify({ '<file>:<line>': WHY }))}`] : []),
+    `its accept takes what stays: ${acceptDispatchCall(tree, id, undefined, JSON.stringify({ ...(sweeps.length > 0 ? { '<file>:<line>': WHY } : {}), ...(asks.length > 0 ? { test: NO_TEST } : {}) }))}`,
   ];
 }
 
@@ -294,7 +350,8 @@ function correctionOf(tree, intentId, items, { plan, editable, options }) {
     const attempts = attemptsOf(tree, intentId, id);
     const sweeps = sweepsAt(tree, intentId, id, 'HEAD', attempts, asked);
     const miss = missed(tree, intentId, item, attempts);
-    return { item, sweeps, ...linesLeft(tree, intentId, item, sweeps, attempts), asks: miss.again.length > 0 ? [askList(tree, intentId, item, miss)] : [] };
+    const context = { intent: ledger, item, config: lib.readConfig(tree, options.config), editable: plan.ownership.editable };
+    return { item, sweeps, ...linesLeft(tree, context, sweeps, attempts), asks: miss.again.length > 0 ? [askList(tree, intentId, item, miss)] : [] };
   });
   const first = !read.some(({ item }) => item.review) && ![...plan.previous.values()].some((record) => record.phase === 'accepted');
   const open = [...new Map(read.flatMap((one) => one.open).map((hit) => [`${hit.file}:${hit.line}`, hit])).values()];
