@@ -11,7 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { git, write } = require('./review-fixture.cjs');
-const { NEW, REVIEW, SPEC, commit, finding, onRecord, say } = require('./run-review-decided-fixture.cjs');
+const { NEW, QUALITY, REVIEW, SPEC, asYaml, commit, finding, onRecord, say } = require('./run-review-decided-fixture.cjs');
 const { ATTRIBUTES, CAUSE, LOG, NAMED, causeOf, filesOf, missed, missedAgain, wrote, yamlOf } = require('./run-review-cause-fixture.cjs');
 const { FAULTS, STEPS, allStruck, causeProblem } = require('./run-review-cause.cjs');
 const { nextLines } = require('./run-review-ladder.cjs');
@@ -267,6 +267,24 @@ test('the next reviewer goes out after a cause that leaves no code to change, an
   const other = missed(4);
   assert.equal(other.cause().code, 0);
   review(other, 2, /^next escalate .*the way a-one is solved can not hold its criterion/m);
+});
+
+test('a struck finding that the next reader gives again counts a miss, and a new cause is asked that says why the last was wrong', () => {
+  const read = (given) => {
+    const h = missed(4);
+    assert.equal(h.cause({ fault: 'reading', struck: [{ finding: NAMED, reason: 'no criterion asks for a dash' }] }).code, 0);
+    const lenses = /reviewer-quality/.test(h.at(['review', '--item', 'a-one']).out);
+    write(h.tree, REVIEW, `item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n${asYaml(given)}`);
+    if (lenses) write(h.tree, QUALITY, 'item: a-one\nverdict: clean\nfiles: [src/a.ts]\n');
+    return h.at(['review', '--item', 'a-one', '--reviewer', 'rev-x', ...(lenses ? ['--quality-reviewer', 'rev-y'] : [])]);
+  };
+  const again = read([finding({ repeat: 'true', ground: 'check' })]);
+  assert.match(again.out, /^review a-one fix, recorded at [0-9a-f]+ \(\S+, 5 misses\)$/m, again.all);
+  assert.match(again.out, /^next cause specsmd-inferno-oracle: a-one missed 5 reviews/m);
+  // One that is not struck was never tried, so it is no miss, and a builder takes it.
+  const other = read([finding({ repeat: 'true', ground: 'check' }), finding({ line: 2, ground: 'check' })]);
+  assert.match(other.out, /^review a-one fix, recorded at [0-9a-f]+ \(\S+, 4 misses\)$/m, other.all);
+  assert.match(other.out, /^next escalate /m);
 });
 
 test('the oracle is asked for a cause beside its two asks of a question, and only where one is owed', () => {

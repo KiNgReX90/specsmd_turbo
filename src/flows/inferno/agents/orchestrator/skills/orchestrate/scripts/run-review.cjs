@@ -50,6 +50,7 @@ const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { mixedLine, reviewClaims } = require('./run-review-commits.cjs');
 const { asksAnswer, recordedCopies, sweptLines } = require('./run-review-copy.cjs');
 const { causeAnswers } = require('./run-review-decided.cjs');
+const { struckAgain } = require('./run-review-cause.cjs');
 const { handOnly } = require('./run-review-fold.cjs');
 const { itemProof, lensDispatch, realAppLine, reviewerLines, short, startOf } = require('./run-review-dispatch.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
@@ -203,7 +204,7 @@ async function record(tree, context, ledger) {
   // No correction was tried since the fix review on record, so its findings are open still and this one is no miss. Under
   // the new rules a change of the plan alone is none, and its reading is told as what it is.
   const asked = listedIn(signed.map(([file]) => previousReview(tree, file)).filter(Boolean));
-  const untried = item.review === 'fix' && Boolean(item.review_commit) && !attempted(tree, context, asked);
+  const untried = item.review === 'fix' && Boolean(item.review_commit) && !struckAgain(item, review) && !attempted(tree, context, asked);
   const plan = untried && isNew(item) && review.verdict === 'fix' && planReading(tree, context, asked);
   const result = writer.reviewItem({
     file: ledger.file, intent: intent.id, item: item.id, verdict: review.verdict,

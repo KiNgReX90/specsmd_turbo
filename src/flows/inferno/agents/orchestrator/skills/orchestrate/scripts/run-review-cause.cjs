@@ -290,6 +290,12 @@ function struckNote(item) {
 /** Whether the cause of `item` strikes `finding`, as one that asks what no criterion asks. */
 const isStruck = (item, finding) => listOf(item.cause && item.cause.struck).some((entry) => squash(entry.finding) === findingName(finding));
 
+/**
+ * Whether `review` gives again nothing but what the cause of `item` strikes. Its reader was told to only where a criterion
+ * asks for it, so the cause was wrong: the round is a miss, as no builder takes a struck finding and nothing else would move.
+ */
+const struckAgain = (item, review) => review.survivors.length === 0 && review.findings.length > 0 && review.findings.every((finding) => isStruck(item, finding));
+
 /** Whether the cause strikes everything the review on record holds, so that no builder has a thing to do. */
 function allStruck(tree, intentId, item) {
   const gone = listOf(item.cause && item.cause.struck).map(({ finding }) => squash(finding));
@@ -300,5 +306,5 @@ function allStruck(tree, intentId, item) {
 
 module.exports = {
   FAULTS, LAST_MISS, STEPS, allStruck, causeAsk, causeLines, causePath, causeProblem, isStruck, missedOut, planRewritten, putCauses, readCause, recordCause, struckLines,
-  struckNote,
+  struckAgain, struckNote,
 };
