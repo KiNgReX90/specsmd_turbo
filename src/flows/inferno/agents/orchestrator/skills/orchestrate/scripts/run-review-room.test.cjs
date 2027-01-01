@@ -13,7 +13,7 @@ const { CONFIG, git, repo, run, worktree, write } = require('./review-fixture.cj
 const lib = require('./run-lib.cjs');
 const { LINUX, worker } = require('./run-review-copy-fixture.cjs');
 const { copyPath, recordedCopies, reviewerCopy } = require('./run-review-copy.cjs');
-const { deltas, detached, dispatches, lensFile, noteFile, noteOf } = require('./run-review-items-fixture.cjs');
+const { deltas, detached, dispatches, lensFile, noteFile, noteOf, recordedOnly, signature } = require('./run-review-items-fixture.cjs');
 const { notedRanges } = require('./run-review-quality.cjs');
 const { FREE } = require('./test-disk.cjs');
 const { tempDir } = require('./test-temp.cjs');
@@ -36,15 +36,9 @@ function withFree(bytes, act) {
 /** Less than the reserve and a copy, however small the host is. */
 const TIGHT = 10 * GB + 4096;
 
-/** A record of `id` as the HEAD of `tree` holds one whose call was killed before it removed a copy. */
-function recordedOnly(tree, id) {
-  const rel = lensFile(id);
-  const was = fs.existsSync(path.join(tree, rel)) ? fs.readFileSync(path.join(tree, rel), 'utf8') : `item: ${id}\nverdict: clean\n`;
-  write(tree, rel, `# once more\n${was}`);
-  git(tree, ['add', '-A']);
-  git(tree, ['commit', '-qm', `a record of ${id}`]);
-}
 const copiesOf = (tree, id) => LENSES.map((lens) => copyPath(tree, `${id}-${lens}`));
+/** How a line of a copy no record removes ends. */
+const byHand = (dir) => `. When it is nobody's, remove it with git worktree remove ${dir}`;
 /** The line a print has for the copy at `dir`. */
 const lineOf = (out, dir) => out.split('\n').find((line) => line.startsWith(`  ${dir}: `)) || '';
 /** Run the call a refusal prints to remove what may go. */
@@ -111,6 +105,19 @@ test('a copy that stands takes no new room, at its HEAD or put back to the next 
   assert.doesNotMatch(one.out, /^dispatch /m);
 });
 
+test('room for one copy is none for two', () => {
+  const { copySize } = require('./run-disk.cjs');
+  const h = deltas();
+  const between = 10 * GB + Math.ceil(1.5 * copySize(h.tree));
+  const both = withFree(between, () => h.call('--item', 'a-one'));
+  refusedFor(h, both, { 'a-one': 0 }, []);
+  assert.match(both.out, /^no room for the 2 copies this review reads in: /m);
+  assert.equal(h.call('--item', 'a-one').code, 3);
+  git(h.tree, ['worktree', 'remove', '--force', copiesOf(h.tree, 'a-one')[1]]);
+  const one = withFree(between, () => h.call('--item', 'a-one'));
+  assert.equal(dispatches(one.out).length, 2, shown(one));
+});
+
 test('every print of a reader\'s copy asks first: several items, a lens a record waits for, and the intent', () => {
   const h = deltas();
   const joint = withFree(TIGHT, () => h.call('--items', 'a-one,a-two,a-three'));
@@ -137,10 +144,14 @@ test('every print of a reader\'s copy asks first: several items, a lens a record
   assert.equal(JSON.parse(whole.call('--json').out).copy, copyPath(whole.tree, 'intent'));
   const beside = withFree(TIGHT, () => whole.call('--item', 'a-one'));
   assert.equal(lineOf(beside.out, copyPath(whole.tree, 'intent')), `  ${copyPath(whole.tree, 'intent')}: the intent review of alpha, not recorded yet`);
-  write(whole.tree, '.specs-inferno/intents/alpha/review.yaml', 'verdict: clean\n');
-  git(whole.tree, ['add', '-A']);
-  git(whole.tree, ['commit', '-qm', 'a record of the intent review']);
-  assert.match(lineOf(withFree(TIGHT, () => whole.call('--item', 'a-one')).out, copyPath(whole.tree, 'intent')), /, recorded$/);
+  const intentLine = (text) => {
+    write(whole.tree, '.specs-inferno/intents/alpha/review.yaml', text);
+    git(whole.tree, ['add', '-A']);
+    git(whole.tree, ['commit', '-qm', 'the intent review']);
+    return lineOf(withFree(TIGHT, () => whole.call('--item', 'a-one')).out, copyPath(whole.tree, 'intent'));
+  };
+  assert.match(intentLine('verdict: clean\n'), /, not recorded yet$/, 'a sibling committed what its reader wrote so far');
+  assert.match(intentLine(`verdict: clean\n${signature(git(whole.tree, ['rev-parse', 'HEAD']), 'rev-i')}`), /, recorded$/);
 });
 
 test('each part of a cut lens counts, and a part whose copy is gone is not sent again without room', () => {
@@ -183,10 +194,40 @@ test('a copy is judged by the ledger and the HEAD of its own tree, and one of a 
 
   git(h.f.root, ['worktree', 'remove', '--force', other]);
   const after = withFree(TIGHT, () => h.call('--item', 'a-three'));
-  assert.match(lineOf(after.out, copiesOf(other, 'a-one')[0]), /: the contract review of a-one \(alpha\), and its tree is gone, so nothing says whether it is recorded$/, after.out);
+  const [lone] = copiesOf(other, 'a-one');
+  assert.equal(lineOf(after.out, lone), `  ${lone}: the contract review of a-one (alpha), and its tree is gone, so nothing says whether it is recorded${byHand(lone)}`, after.out);
   assert.doesNotMatch(after.out, /--clear-copies/);
+  assert.match(after.out, /^none of them may go: this review waits for the records of 2 of the 4, which remove those, then run\.cjs review --item a-three /m);
+  for (const copy of copiesOf(h.tree, 'a-two')) git(h.tree, ['worktree', 'remove', '--force', copy]);
+  assert.match(withFree(TIGHT, () => h.call('--item', 'a-three')).out,
+    /^none of them may go by itself, and nothing says that a record will remove one: remove by hand what is nobody's, then run\.cjs review --item a-three /m);
+  const kept = run(h.f, ['review', '--clear-copies', '--tree', h.tree]);
+  assert.ok(kept.out.includes(`git worktree remove ${lone}`), shown(kept));
+  assert.deepEqual(detached(h.tree), copiesOf(other, 'a-one').sort());
+});
+
+test('a review file that somebody else committed is no record of it: a first one, a delta, one written in place, and one that signs itself', () => {
+  const h = deltas({ reviewed: ['a-one', 'a-two', 'a-four'] });
+  for (const id of ['a-one', 'a-two', 'a-three', 'a-four']) assert.equal(h.call('--item', id).code, 3);
+  const stand = detached(h.tree);
+  const has = (id, lens) => fs.readFileSync(path.join(h.tree, lensFile(id, lens)), 'utf8');
+  h.wrote('a-one');
+  const before = `# further\n${has('a-two', 'quality')}`;
+  for (const lens of LENSES) write(h.tree, lensFile('a-two', lens), `# so far\n${has('a-two', lens)}`);
+  h.wrote('a-three');
+  write(h.tree, lensFile('a-four'), `${has('a-four').replace(/^(tree|commit|reviewer): .*\n/gm, '')}${signature(git(h.tree, ['rev-parse', 'HEAD']), 'rev-own')}`);
+  h.commit({ 'src/e.ts': 'of a sibling\n' }, 'all there is');
+  const refused = withFree(TIGHT, () => h.call('--item', 'a-five'));
+  for (const copy of stand) assert.match(lineOf(refused.out, copy), /, not recorded yet$/, refused.out);
   assert.equal(run(h.f, ['review', '--clear-copies', '--tree', h.tree]).code, 0);
-  assert.deepEqual(detached(h.tree), left);
+  assert.deepEqual(detached(h.tree), stand);
+  for (const id of ['a-one', 'a-two', 'a-three', 'a-four']) recordedOnly(h.tree, id);
+  // A record signs the file of each lens it holds, so one without, or with what an older record wrote, says its reader is at work still.
+  write(h.tree, lensFile('a-one', 'quality'), 'item: a-one\n');
+  write(h.tree, lensFile('a-two', 'quality'), before);
+  git(h.tree, ['commit', '-qam', 'two quality reviews so far']);
+  assert.equal(run(h.f, ['review', '--clear-copies', '--tree', h.tree]).code, 0);
+  assert.deepEqual(detached(h.tree), ['a-one', 'a-two'].map((id) => copiesOf(h.tree, id)[1]));
 });
 
 test('what no note says is a copy is not named, and one that is being made, stands on a branch or says no review is named and stays', () => {
@@ -204,9 +245,9 @@ test('what no note says is a copy is not named, and one that is being made, stan
   git(h.tree, ['worktree', 'add', '-q', '--detach', strange]);
   for (const id of ['a-one', 'a-two']) recordedOnly(h.tree, id);
   const { out } = withFree(TIGHT, () => h.call('--item', 'a-four'));
-  assert.match(lineOf(out, halfway), /, still being made, or cut off while it was$/);
-  assert.match(lineOf(out, branched), /, which stands on branch kept-by-hand$/);
-  assert.match(lineOf(out, old), /: a copy whose note names no review$/);
+  assert.ok(lineOf(out, halfway).endsWith(`, still being made, or cut off while it was${byHand(halfway)}`), out);
+  assert.ok(lineOf(out, branched).endsWith(`, which stands on branch kept-by-hand${byHand(branched)}`), out);
+  assert.ok(lineOf(out, old).endsWith(`: a copy whose note names no review${byHand(old)}`), out);
   assert.equal(lineOf(out, strange), '');
   cleared(h, out);
   assert.deepEqual(detached(h.tree).concat(branched).sort(), [halfway, branched, old, strange, ...copiesOf(h.tree, 'a-three')].sort(), 'only the quality copy of a-two was recorded and free');
@@ -228,6 +269,7 @@ test('a recorded copy a process is at work in stays, and so does the one its rea
   const gone = cleared(h, out);
   assert.deepEqual(detached(h.tree), [busy, answers].sort(), shown(gone));
   assert.ok(fs.existsSync(path.join(busy, 'receipts.txt')));
+  assert.match(withFree(TIGHT, () => h.call('--item', 'a-three')).out, /^none of them may go: this review waits for the record of 1 of the 2, which removes that one, and for the processes in 1, then /m);
   await at.end();
   assert.equal(run(h.f, ['review', '--clear-copies', '--tree', h.tree]).code, 0);
   assert.deepEqual(detached(h.tree), [answers]);
@@ -235,6 +277,29 @@ test('a recorded copy a process is at work in stays, and so does the one its rea
   recordedOnly(h.tree, 'a-two');
   assert.equal(run(h.f, ['review', '--clear-copies', '--tree', h.tree]).code, 0);
   assert.deepEqual(detached(h.tree), []);
+});
+
+test('the copy of an item that landed or was deferred since its print waits for nobody, and that of one that had landed before it does', () => {
+  const h = deltas();
+  const state = path.join(h.tree, '.specs-inferno/state.yaml');
+  const nowReads = (id, status) => {
+    const text = fs.readFileSync(state, 'utf8');
+    const at = text.indexOf(`- id: ${id}`);
+    writeFile(state, text.slice(0, at) + text.slice(at).replace('status: pending', `status: ${status}`));
+  };
+  nowReads('a-three', 'completed');
+  for (const id of ['a-one', 'a-two', 'a-three']) assert.equal(h.call('--item', id).code, 3);
+  recordedOnly(h.tree, 'a-one');
+  recordedCopies(h.tree, 'alpha', 'a-one', true);
+  const [answers] = copiesOf(h.tree, 'a-one');
+  const ask = () => withFree(TIGHT, () => h.call('--item', 'a-four')).out;
+  assert.match(lineOf(ask(), answers), /, recorded, and its reader may still answer a criterion$/);
+  nowReads('a-one', 'completed');
+  nowReads('a-two', 'deferred');
+  const out = ask();
+  assert.match(lineOf(out, answers), /, recorded$/);
+  cleared(h, out);
+  assert.deepEqual(detached(h.tree), copiesOf(h.tree, 'a-three').sort());
 });
 
 test('a joint copy goes once each of its items is recorded or deferred, and names the ones that are not', () => {
@@ -335,6 +400,33 @@ test('the worktree step counts a new intent tree with its install, and not one i
   fs.rmSync(sizes);
   assert.equal(run(f, ['worktree', 'alpha']).code, 0);
   assert.ok(!fs.existsSync(sizes));
+});
+
+test('a size leaves out the folders a copy goes without, and nothing else: not what an install puts there, and never the ledger', () => {
+  const disk = require('./run-disk.cjs');
+  const film = 'x'.repeat(8e6);
+  const roomy = 10 * GB + 5e6;
+  const keys = (bootstrap) => `${CONFIG}worktree:\n  bootstrap: [${bootstrap}]\n  review_without: ["media/**", "*.md"]\n`;
+  // Before the first count git's own files tell, and the worktree step counts the tree it makes.
+  const h = deltas({ reviewed: [], config: keys('').slice(CONFIG.length) });
+  h.commit({ 'media/film.bin': film }, 'a film');
+  const f = repo({ config: keys(''), files: { 'media/film.bin': film } });
+  const tree = /^worktree (\S+)$/m.exec(run(f, ['worktree', 'alpha']).out)[1];
+  write(tree, 'src/a.ts', 'export const a = 7;\n');
+  git(tree, ['commit', '-qam', 'built\n\nItem: a-one']);
+  for (const print of [() => h.call('--item', 'a-one'), () => run(f, ['review', '--item', 'a-one', '--tree', tree])]) {
+    const sent = withFree(roomy, print);
+    assert.match(sent.out, /^dispatch /m, shown(sent));
+  }
+  const { filesWithout } = require('./run-review-sparse.cjs');
+  const [copy] = copiesOf(h.tree, 'a-one');
+  const lacks = git(h.tree, ['ls-files']).split('\n').filter((file) => !fs.existsSync(path.join(copy, file)));
+  assert.ok(lacks.includes('media/film.bin') && lacks.includes('docs/d.md'), `${lacks}`);
+  assert.deepEqual(filesWithout(h.tree, ['media/**', '*.md']).sort(), lacks.sort());
+
+  const filled = repo({ config: keys('"mkdir -p media/made && head -c 6000000 /dev/zero > media/made/a.bin"'), files: { 'media/film.bin': film, '.gitignore': 'media/made/\n' } });
+  const size = disk.copySize(/^worktree (\S+)$/m.exec(run(filled, ['worktree', 'alpha']).out)[1]);
+  assert.ok(size > 6e6 && size < 7e6, `${size}`);
 });
 
 test('a size leaves out what a new copy takes no room for: links into a store elsewhere, and the repository itself, and what the disk holds ready behind a fresh file', (t) => {

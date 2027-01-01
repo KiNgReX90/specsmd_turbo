@@ -12,7 +12,7 @@ const test = require('node:test');
 const { git, run, write } = require('./review-fixture.cjs');
 const { commitReads } = require('./run-green-fixture.cjs');
 const { copyPath, jointCopy, recordedCopies, removeCopies, reviewerCopy } = require('./run-review-copy.cjs');
-const { DELTAS, deltas, detached, dispatches, itemLines, lensFile, noteFile, noteOf } = require('./run-review-items-fixture.cjs');
+const { DELTAS, deltas, detached, dispatches, itemLines, lensFile, noteFile, noteOf, recordedOnly } = require('./run-review-items-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 const shown = (result) => result.out + result.err;
@@ -167,17 +167,10 @@ test('a record called before a joint reader wrote every file takes no copy from 
   assert.deepEqual(detached(h.tree), []);
 });
 
-/** A record of `id` as HEAD holds one, without what the record does after its commit, as one that was killed there. */
-function recordedOnly(h, id, by) {
-  write(h.tree, lensFile(id), `${fs.readFileSync(path.join(h.tree, lensFile(id)), 'utf8').replace(/^reviewer: .*\n/m, '')}reviewer: ${by}\n`);
-  git(h.tree, ['add', '-A']);
-  git(h.tree, ['commit', '-qm', `a record of ${id}`]);
-}
-
 test('an item recorded by a call that was killed, one that was deferred and one that landed leave the joint copy at the next call, and never before', () => {
   const h = deltas();
   const copies = dispatches(h.call('--items', DELTAS.join(',')).out).flatMap(copyOf);
-  recordedOnly(h, 'a-one', 'rev-killed');
+  recordedOnly(h.tree, 'a-one', 'rev-killed');
   assert.deepEqual(removeCopies(h.tree, ['intent']), []);
   assert.deepEqual(copies.map((copy) => noteOf(copy).for), [['a-four', 'a-three', 'a-two'], ['a-three', 'a-two']]);
   const state = path.join(h.tree, '.specs-inferno/state.yaml');
@@ -193,7 +186,7 @@ test('an item recorded by a call that was killed, one that was deferred and one 
   removeCopies(h.tree, ['intent']);
   assert.ok(!fs.existsSync(copies[1]));
   assert.deepEqual(noteOf(copies[0]).for, ['a-four'], 'one that still owes its record keeps it');
-  recordedOnly(h, 'a-four', 'rev-killed');
+  recordedOnly(h.tree, 'a-four', 'rev-killed');
   removeCopies(h.tree, ['intent']);
   assert.ok(!fs.existsSync(copies[0]));
 });
@@ -213,10 +206,10 @@ test('items that landed before the print keep both joint copies until their reco
   assert.deepEqual(detached(h.tree), [...copies].sort());
   assert.equal(h.call('--item', 'a-five').code, 3);
   assert.ok(copies.every((copy) => fs.existsSync(copy)), 'the review of another item takes neither');
-  recordedOnly(h, 'a-one', 'rev-killed');
+  recordedOnly(h.tree, 'a-one', 'rev-killed');
   removeCopies(h.tree, ['intent']);
   assert.deepEqual(copies.map((copy) => noteOf(copy).for), [['a-two'], ['a-two']]);
-  recordedOnly(h, 'a-two', 'rev-killed');
+  recordedOnly(h.tree, 'a-two', 'rev-killed');
   removeCopies(h.tree, ['intent']);
   assert.ok(copies.every((copy) => !fs.existsSync(copy)));
 });
@@ -224,13 +217,13 @@ test('items that landed before the print keep both joint copies until their reco
 test('a reader asked for an answer keeps the joint copy until its record, whatever is recorded beside it', () => {
   const h = deltas({ reviewed: ['a-one', 'a-two'] });
   const [contract, quality] = ['contract', 'quality'].map((lens) => jointCopy(h.tree, {}, 'alpha', ['a-one', 'a-two'], lens, []).dir);
-  recordedOnly(h, 'a-one', 'rev-1');
+  recordedOnly(h.tree, 'a-one', 'rev-1');
   assert.deepEqual(recordedCopies(h.tree, 'alpha', 'a-one', true), []);
   assert.deepEqual([contract, quality].map((copy) => noteOf(copy).for), [['a-one', 'a-two'], ['a-two']]);
-  recordedOnly(h, 'a-two', 'rev-1');
+  recordedOnly(h.tree, 'a-two', 'rev-1');
   recordedCopies(h.tree, 'alpha', 'a-two', false);
   assert.deepEqual(detached(h.tree), [contract]);
-  recordedOnly(h, 'a-one', 'rev-1 again');
+  recordedOnly(h.tree, 'a-one', 'rev-1 again');
   recordedCopies(h.tree, 'alpha', 'a-one', false);
   assert.deepEqual(detached(h.tree), []);
 });
@@ -263,7 +256,7 @@ test('a joint copy cut off while it was made is known by its note and made whole
   assert.deepEqual(detached(h.tree), [copy], 'an intent the ledger does not hold owes nothing');
 
   git(copy, ['checkout', '-q', '-b', 'kept-by-hand']);
-  for (const id of ['a-one', 'a-two']) recordedOnly(h, id, 'rev-1');
+  for (const id of ['a-one', 'a-two']) recordedOnly(h.tree, id, 'rev-1');
   assert.deepEqual(removeCopies(h.tree, ['intent']), [`left the reviewer's copy ${copy}: it stands on branch kept-by-hand. When it is nobody's, remove it with git worktree remove ${copy}`]);
   assert.ok(fs.existsSync(copy));
   // A copy of one item, whose note names none, is no joint one and stays for its own record.

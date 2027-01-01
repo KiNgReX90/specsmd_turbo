@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { CONFIG, INTENT_TREE, STATE, git, repo, run, worktree, write } = require('./review-fixture.cjs');
+const { reviewItem } = require('./state-review.cjs');
 
 /** Each item with the one file it owns. */
 const OWNS = { 'a-one': 'src/a.ts', 'a-two': 'src/b.ts', 'a-three': 'src/c.ts', 'a-four': 'docs/d.md', 'a-five': 'src/e.ts' };
@@ -61,6 +62,22 @@ function deltas({ config = '', files = {}, reviewed = DELTAS, state = (text) => 
   return { f, tree, call, wrote, record, commit, changed };
 }
 
+/** What a record writes under a review file, as one at `commit` does. */
+const signature = (commit, by) => `tree: ${'a'.repeat(64)}\ncommit: ${commit}\nreviewer: ${by}\n`;
+
+/** A record of `id` as the HEAD of `tree` holds one whose call was killed before it let a copy go: in the ledger, and under the file of each lens. */
+function recordedOnly(tree, id, by = 'rev-killed') {
+  const commit = git(tree, ['rev-parse', 'HEAD']);
+  reviewItem({ file: path.join(tree, '.specs-inferno/state.yaml'), intent: 'alpha', item: id, verdict: 'clean', files_hash: 'a'.repeat(64), tier: 'cheap', commit });
+  for (const lens of id === 'a-four' ? ['contract'] : ['contract', 'quality']) {
+    const file = path.join(tree, lensFile(id, lens));
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/^(tree|commit|reviewer): .*\n/gm, '') : body(id);
+    write(tree, lensFile(id, lens), `${text}${signature(commit, by)}`);
+  }
+  git(tree, ['add', '-A']);
+  git(tree, ['commit', '-qm', `a record of ${id}`]);
+}
+
 const NOTE = 'inferno-review-copy.json';
 const noteFile = (copy) => path.join(git(copy, ['rev-parse', '--absolute-git-dir']), NOTE);
 const noteOf = (copy) => JSON.parse(fs.readFileSync(noteFile(copy), 'utf8'));
@@ -79,4 +96,4 @@ function itemLines(lines, id) {
   return at < 0 ? [] : lines.slice(at + 1, end < 0 ? undefined : end);
 }
 
-module.exports = { DELTAS, OWNS, deltas, detached, dispatches, itemLines, lensFile, noteFile, noteOf };
+module.exports = { DELTAS, OWNS, deltas, detached, dispatches, itemLines, lensFile, noteFile, noteOf, recordedOnly, signature };

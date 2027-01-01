@@ -10,9 +10,9 @@
  * with less for want of a disk, since nothing in its record would show that. One that stands already takes no new room.
  *
  * The refusal names every copy of the repository on that disk, of whichever tree, with the review it is for. A copy may go once
- * the ledger and the HEAD of its own tree say that review is on record, or its item was deferred. Another session may run there,
- * so this tree's ledger says nothing of it. One that says no review, is still being made, stands on a branch, holds a process or
- * waits for an answer of its reader stays, and so does one whose tree is gone.
+ * the ledger and the HEAD of its own tree say that review is on record, or its item landed since or was deferred. Another session may
+ * run there, so this tree's ledger says nothing of it. One that holds a process or waits for an answer of its reader stays. So does one
+ * that says no review, is still being made, stands on a branch or whose tree is gone, and its line gives the command to remove it by hand.
  *
  * `--clear-copies` asks all of that again, per copy and right before it removes one: between the refusal and the call another
  * session may have given a copy out once more.
@@ -26,7 +26,8 @@ const { clearCopiesCall } = require('./run-call.cjs');
 const { reviewDiskReserve } = require('./run-config-gates.cjs');
 const { copySize, freeOn } = require('./run-disk.cjs');
 const { intentReviewPath } = require('./run-intent-owed.cjs');
-const { copyName, copyPath, letGo, look, owing, recordedSince, runs, servesOf, worktrees } = require('./run-review-copy.cjs');
+const { byHand, copyName, copyPath, letGo, look, owing, recordedSince, runs, servesOf, worktrees } = require('./run-review-copy.cjs');
+const { leftOut } = require('./run-review-sparse.cjs');
 
 const GB = 1e9;
 /** Bytes as a person reads them, a size never as nothing. */
@@ -52,42 +53,60 @@ function ledgerOf(tree) {
   }
 }
 
-/** Why the review a whole copy `serves` is not known to be on record in its own tree, `home`, or null when it is. */
+/**
+ * Why the review a whole copy `serves` is not known to be on record in its own tree, `home`, or null when it is: `{ why, waits }`, `waits`
+ * where a record will remove it.
+ */
 function unrecorded(home, serves, homes) {
-  if (!homes.includes(home)) return 'and its tree is gone, so nothing says whether it is recorded';
+  if (!homes.includes(home)) return { why: 'and its tree is gone, so nothing says whether it is recorded' };
   const ledger = ledgerOf(home);
   const intent = ledger && ledger.intents.find((one) => one.id === serves.intent);
   const strange = intent ? serves.for.filter((id) => !intent.items.some((item) => item.id === id)) : [serves.intent];
-  if (strange.length > 0) return `and the ledger of its tree does not hold ${listed(strange)}`;
-  if (!serves.lens) return recordedSince(home, intentReviewPath(home, serves.intent), serves.at) ? null : 'not recorded yet';
+  if (strange.length > 0) return { why: `and the ledger of its tree does not hold ${listed(strange)}` };
+  if (!serves.lens) return recordedSince(home, intentReviewPath(home, serves.intent), serves.at) ? null : { why: 'not recorded yet', waits: true };
   const open = owing(home, ledger, serves);
   if (open.length === 0) return null;
-  if (open.every((id) => (serves.since || {})[id])) return 'recorded, and its reader may still answer a criterion';
-  return `not recorded yet${serves.for.length > 1 ? ` for ${listed(open)}` : ''}`;
+  if (open.every((id) => (serves.since || {})[id])) return { why: 'recorded, and its reader may still answer a criterion', waits: true };
+  return { why: `not recorded yet${serves.for.length > 1 ? ` for ${listed(open)}` : ''}`, waits: true };
 }
 
-/** A copy as a line names it: whose review it is for, `says` how that stands, and whether it `goes`. `at` tells the processes in it, and `homes` are the trees that stand. */
+/**
+ * A copy as a line names it: whose review it is for, `says` how that stands, and whether it `goes`, `waits` for a record that removes it or is
+ * `held` by a process. Any other goes by hand alone, and its line says how. `at` tells the processes in it, and `homes` are the trees that stand.
+ */
 function judged(copy, at, homes) {
   const { dir, branch, note } = copy;
   const serves = servesOf(note);
   const named = { dir, tree: note.tree, copy, goes: false };
-  if (!serves) return { ...named, says: 'a copy whose note names no review' };
+  if (!serves) return { ...named, says: `a copy whose note names no review. ${byHand(dir)}` };
   // One whose last item went while a process held it serves nobody any more.
   const items = serves.for.length > 0 ? listed(serves.for) : 'no item any more';
   const whose = serves.lens ? `the ${serves.lens} review of ${items} (${serves.intent})` : `the intent review of ${serves.intent}`;
-  const stays = (why) => ({ ...named, says: `${whose}, ${why}` });
+  const stays = (why) => ({ ...named, says: `${whose}, ${why}. ${byHand(dir)}` });
   if (branch) return stays(`which stands on branch ${branch}`);
   if (!note.head) return stays('still being made, or cut off while it was');
-  const why = unrecorded(note.tree, serves, homes);
-  if (why) return stays(why);
+  const open = unrecorded(note.tree, serves, homes);
+  if (open) return open.waits ? { ...named, waits: true, says: `${whose}, ${open.why}` } : stays(open.why);
   const held = at(copy);
-  return held.length > 0 ? stays(`recorded, and ${runs(held)} it`) : { ...named, goes: true, says: `${whose}, recorded` };
+  return held.length > 0 ? { ...named, held: true, says: `${whose}, recorded, and ${runs(held)} it` } : { ...named, goes: true, says: `${whose}, recorded` };
 }
 
 /** Every copy of the repository that stands on the disk `disk`, known by its note, and every tree of it that stands at all. */
 function standing(tree, disk) {
   const all = worktrees(tree);
   return { copies: all.filter(({ dir, note }) => note && typeof note.tree === 'string' && diskOf(dir) === disk), homes: all.filter(({ dir }) => fs.existsSync(dir)).map(({ dir }) => dir) };
+}
+
+/** What a print waits for where none of the copies in `stand` may go: the records that remove one, and the processes in one. */
+function waitsFor(stand) {
+  const [records, held] = [stand.filter(({ waits }) => waits).length, stand.filter((one) => one.held).length];
+  if (records === stand.length) return 'none of them may go: this review waits for their records, which remove them';
+  const on = [
+    ...(records > 0 ? [`for the record${records > 1 ? 's' : ''} of ${records} of the ${stand.length}, which ${records > 1 ? 'remove those' : 'removes that one'}`] : []),
+    ...(held > 0 ? [`for the processes in ${held}${records > 0 ? '' : ` of the ${stand.length}`}`] : []),
+  ];
+  return on.length > 0 ? `none of them may go: this review waits ${on.join(', and ')}`
+    : 'none of them may go by itself, and nothing says that a record will remove one: remove by hand what is nobody\'s';
 }
 
 /**
@@ -101,7 +120,7 @@ function roomOwed(tree, config, names, again) {
   if (free === null) return null;
   const { copies, homes } = standing(tree, diskOf(folder));
   const whole = copies.find(({ note }) => note.head && !note.failed);
-  const size = copySize(tree, whole && whole.dir);
+  const size = copySize(tree, whole && whole.dir, leftOut(config, []));
   const reserve = reviewDiskReserve(config) * GB;
   if (free >= reserve + made.length * size) return null;
   const at = look();
@@ -116,7 +135,7 @@ function roomOwed(tree, config, names, again) {
         `and ${reserve / GB} GB of it stays free (review.disk_reserve_gb). Nothing is printed, noted or copied`,
       ...(stand.length > 0 ? ['the copies of this repository that stand there:', ...stand.map(({ dir, says }) => `  ${dir}: ${says}`)] : []),
       ...(clear ? [`then ${clear} removes ${goes.length > 1 ? `the ${goes.length} whose review is` : 'the one whose review is'} recorded, and looks at each once more before it does`, `then ${again}`]
-        : [stand.length > 0 ? `none of them may go: this review waits for their records, which remove them, then ${again}`
+        : [stand.length > 0 ? `${waitsFor(stand)}, then ${again}`
           : `no reviewer's copy of this repository stands there, so free that disk another way, then ${again}`]),
     ],
   };
