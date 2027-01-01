@@ -85,7 +85,7 @@ function refuseIdle(tree, context, sweeps, attempts, hits) {
       .filter((commit) => lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null);
     const held = (commit) => commit !== null && hitsOf(tree, pattern, commit).length > 0;
     if (hits(pattern).length > 0 || before.some(held) || held(forkOf(tree, context))) continue;
-    throw refuse(`${place}${commandOf(pattern)} hits no line, and never did since the intent began, so it would pass whatever stands: ${STEM} the claim`);
+    throw refuse(`${place}${commandOf(pattern)} hits no line, and never did since the intent began, the files of the flow and the reviews on record aside, so it would pass whatever stands: ${STEM} the claim`);
   }
 }
 

@@ -137,7 +137,7 @@ test('a sentence, and a pattern no line ever matched, is refused with the words 
     assert.ok(result.all.includes(text), result.all);
   };
   refused(h.send('--sweep', 'is being exploited'), '"is being exploited" is a sentence, and the same claim stands in other forms: take the stem of the word that carries it');
-  refused(h.send('--sweep', 'explot'), "git grep -n -i 'explot' hits no line, and never did since the intent began, so it would pass whatever stands: take the stem of the word that carries the claim");
+  refused(h.send('--sweep', 'explot'), "git grep -n -i 'explot' hits no line, and never did since the intent began, the files of the flow and the reviews on record aside, so it would pass whatever stands: take the stem of the word that carries the claim");
   assert.equal(linesOf(h.passed(h.send()), 'sweep').length, 0, 'a refused one is on no record');
   sweeps(h.tree, 'is being exploited');
   refused(h.send(), `${SPEC}: sweep: "is being exploited" is a sentence`);
