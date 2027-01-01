@@ -8,6 +8,7 @@ const test = require('node:test');
 const { git, write } = require('./review-fixture.cjs');
 const { fixture } = require('./run-attribution-fixture.cjs');
 const { refuseRound } = require('./run-dispatch-round.cjs');
+const decided = require('./run-review-decided-fixture.cjs');
 const { CODEX, QCLEAN, QUALITY, QUALITY_CONFIG, REVIEW, contractFix, host, ledger, shown } = require('./run-review-quality-fixture.cjs');
 
 const logged = (h, tier = 'strong', extra = []) => h.at(['dispatch-log', 'alpha', '--item', 'a-one', '--tier', tier, '--agent', 'specsmd-inferno-builder', ...extra]);
@@ -150,4 +151,92 @@ test('a correction of one item of a chain is refused while the review of another
   assert.equal(refused.code, 2, refused.out);
   assert.match(refused.out, /refusing a builder for b: its review was printed/);
   assert.equal(send('--why', 'integrate red on a, b still in review').code, 0);
+});
+
+// --- an intent planned under the new rules: the decision stands in the item before the next builder ---------
+
+const { NEW, finding, onRecord, parcel, say } = decided;
+const JUDGES = { input: 'program', form: {} };
+const OTHER = { ...JUDGES, form: { Allowed: '- nothing: a fixed word' } };
+const REPEAT = { misses: 1, weight: 'repeat', findings: [finding({ repeat: 'true' })] };
+const PLAN = { findings: [finding(), finding({ file: decided.SPEC, line: 18, ground: 'plan' })] };
+const held = (result, code, text) => {
+  assert.equal(result.code, 2, result.all);
+  assert.ok(result.all.includes(`[${code}] refusing a builder for a-one: ${text}`), result.all);
+};
+
+test('after a repeat --why sends no builder out before the decision stands in the item, and the commit of it does', () => {
+  const h = parcel({ spec: JUDGES });
+  onRecord(h.tree, REPEAT);
+  held(h.send(), 'LADDER', 'next oracle specsmd-inferno-oracle: a finding repeats an earlier round');
+  held(h.send('--why', 'go on'), 'UNDECIDED', 'a finding repeats an earlier round, and its decision does not stand in the item: commit what may come out into ## Closed form of ');
+  assert.equal(h.ask().code, 0);
+  held(h.send(), 'UNDECIDED', 'a finding repeats an earlier round, and its decision');
+  say(h.tree, OTHER);
+  held(h.send(), 'UNDECIDED', 'a finding repeats an earlier round, and its decision');
+  decided.commit(h.tree, 'the decision stands in the item');
+  const sent = h.send();
+  assert.equal(sent.code, 0, sent.all);
+});
+
+test('a first review with a finding of ground plan holds the builder back, whatever --why says, until the item has its closed form', () => {
+  const h = parcel();
+  onRecord(h.tree, PLAN);
+  for (const extra of [[], ['--why', 'integrate red, .cache/integrate.log']]) {
+    held(h.send(...extra), 'UNDECIDED', `a finding says that ${decided.SPEC}:18 promises over a set without an end: commit what may come out into ## Closed form`);
+  }
+  say(h.tree, { form: {} });
+  decided.commit(h.tree, 'the item has its closed form');
+  const sent = h.send();
+  assert.equal(sent.code, 0, sent.all);
+});
+
+test('one refusal at a time: the open round, the ask, the decision, the wider form, and --why opens the first two', () => {
+  const h = parcel({ spec: JUDGES });
+  onRecord(h.tree, REPEAT);
+  const noted = path.join(h.fixture.cache, 'specsmd-inferno', path.basename(h.fixture.root), 'review-lenses', 'alpha');
+  write(noted, 'a-one.json', JSON.stringify({ lenses: ['contract'], ranges: [{ lens: 'contract', range: 'a..b', printed: 'a..b' }] }));
+  const wide = { ...OTHER, form: { ...OTHER.form, Input: '- carrier list: version 4\n- account list: written by the bank' } };
+  held(h.send(), 'REVIEW_UNRECORDED', 'its review was printed over a..b');
+  held(h.send('--why', 'a red'), 'UNDECIDED', 'a finding repeats');
+  fs.rmSync(path.join(noted, 'a-one.json'));
+  held(h.send(), 'LADDER', 'next oracle');
+  assert.equal(h.ask().code, 0);
+  held(h.send(), 'UNDECIDED', 'a finding repeats');
+  say(h.tree, { ...JUDGES, form: { Input: wide.form.Input } });
+  held(h.send(), 'UNDECIDED', 'a finding repeats');
+  say(h.tree, wide);
+  decided.commit(h.tree, 'decided, and wider');
+  held(h.send(), 'FORM_WIDER', 'its closed form got wider since its first review: "account list" under Input');
+  held(h.send('--why', 'a red'), 'FORM_WIDER', 'its closed form got wider');
+  say(h.tree, OTHER);
+  assert.equal(h.send('--why', 'a red').code, 0);
+});
+
+test('a chain waits for the decision of one of its items, and a dispatch no builder takes for none', () => {
+  const h = parcel({ spec: JUDGES });
+  onRecord(h.tree, REPEAT);
+  const round = (items, options) => refuseRound(h.fixture.root, h.tree, 'alpha', items, options);
+  assert.throws(() => round(['a-two', 'a-one'], { why: 'a red' }), { code: 'UNDECIDED', message: /^refusing a builder for a-one: / });
+  round(['a-two'], { why: 'a red' });
+  round(['a-two', 'a-one'], { no_builder: true });
+});
+
+test('at the end of the ladder the answer of the user sends the builder out, also after a repeat', () => {
+  const h = parcel({ spec: JUDGES });
+  onRecord(h.tree, { ...REPEAT, misses: 4, tier: 'escalate' });
+  held(h.send(), 'LADDER', 'next user: a-one missed 4 reviews');
+  const sent = h.send('--why', 'the user says go on');
+  assert.equal(sent.code, 0, sent.all);
+});
+
+test('an old intent goes out after a repeat and after a finding on the plan as it did', () => {
+  const h = parcel({ state: NEW.replace('0.1.86', '0.1.85'), spec: JUDGES });
+  onRecord(h.tree, REPEAT);
+  held(h.send(), 'LADDER', 'next oracle');
+  assert.equal(h.send('--why', 'go on').code, 0);
+  assert.equal(h.ask().code, 0);
+  assert.equal(h.send().code, 0, 'the oracle was asked since the record');
+  onRecord(h.tree, PLAN);
+  assert.equal(h.send().code, 0);
 });

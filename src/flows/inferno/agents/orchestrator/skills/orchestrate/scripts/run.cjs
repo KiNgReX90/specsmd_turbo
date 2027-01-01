@@ -155,6 +155,7 @@ Options
                     review: the items whose deltas one reader per lens takes, each recorded on its own
   --why <why>       dispatch-log: send a builder out over an open review round or past the ladder's next actor: the red and its log,
                     the grant, or the user's answer, kept in the log line
+                    (in an intent planned under the new rules it opens neither a decision the item still lacks nor a wider closed form)
   --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max
   --new <words>     dispatch-log --tier oracle: what differs from the question an earlier ask about this item put
   --owns <a,b>      dispatch-log: the files this builder edits, of those its items own; the dispatch owns these alone
