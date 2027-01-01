@@ -205,6 +205,28 @@ First what is not counted yet, since the count decides the rest. Then the larges
 
 **A host sees** one refusal and a longer oracle line. An old intent sees nothing. **Turns red:** none. The ladder's tests run on entries without `flow:`, so they read old and pin today's words.
 
+### 0h4
+
+**What happens today.** A finding names the spec, so the spec is a listed file, and `step` owes a delta once it changes. That stays: it is how the spec's findings close. But `attempted` (`S/run-review-answer.cjs:107`) asks `tried` about every listed file, so the commit of the spec reads as a try, and `reviewItem` adds a miss. The files nobody listed are already asked without the ledger.
+
+**Where it goes in**
+
+- `attempted`: for a new item `listed` loses every file `lib.inLedger` names. That is the spec, the brief and everything else under `.specs-inferno/`, the host's standards aside. `tried` itself stays: a minor fix on the spec still settles by it, and a builder accepted since still is a try.
+- New `S/run-review-rounds.cjs`, exports `planReading(tree, context, listed)`, true when nothing tried the findings and the item's own commit changed its spec or the brief since the record, and `roundsOf(tree, intentId, itemId)`: every record of the item, newest first, as `{ commit, misses, weight, plan }`, read from the history of `reviews/<item>.yaml` and the ledger beside it. `plan` is true where the record before it holds the same `reviewed_at`, and the record that set it is false.
+- `S/run-review.cjs`, `record`: passes `plan` beside `untried`. The head of the verdict gets `, plan reading, no miss`.
+- `S/state-review.cjs`, `reviewItem`: with `plan` it keeps `reviewed_at`, as it keeps the count and the tier, but for the one case below.
+
+**Collisions, settled**
+
+- *With the ask of the oracle and with row 0gw.* After a repeat the oracle is asked, its decision goes into the spec alone, and a host that runs `review` then gets a plan reading. A record of its own time would undo both: no ask since that time, and no decision since that record. So the round stays the one that was answered. `reviewed_at` is kept, so the ask still counts, and `decisionOwed` compares for a repeat from `roundsOf(...)`'s newest record that is no plan reading. For a finding of ground `plan` it goes on reading from the last record, whatever that is, since that reading found it in the text as it stands.
+- *Points 1 and 4 of the handoff.* "Its open findings stay open as they are" and "a finding that a plan reading leaves open on the same point is a repeat" are about two kinds. A finding on the code that the spec change did not answer was tried by nobody: its `repeat: true` weighs as it does today for `untried`. A finding on the spec or the brief was tried by that commit: with `repeat: true` it weighs `repeat`, and the record takes a new `reviewed_at`, so the oracle is asked about it anew.
+- *Point 3.* `nextStep` sends a review whose findings all name the plan to the orchestrator already, below the oracle. Nothing to add but the test.
+- *With row 0gs.* `causes/<item>.yaml` may hold entries with `round: plan` in `proof` beside the one per miss, and the ask lists the plan readings of `roundsOf` with their commits. They count for no miss.
+
+**A host sees** `plan reading, no miss` on such a record. No config key. An old intent counts as today. **Turns red:** none. `state-review.test.cjs` pins `untried` without `plan`.
+
+**Order.** After 0gv, whose files these are, and after 0gw, whose `decisionOwed` it corrects. The table puts it before 0gw so that no host runs 0gw without it, and both reach main in one merge.
+
 ### 0gs
 
 **New intents only,** as the handoff now says at its end too. An old intent keeps the actor `user` and `--why`.
@@ -389,7 +411,7 @@ Two builders at most, one per lane, each in a tree of its own. Lane P is the pla
 | 3 | 0gu | 0gv |
 | 4 | 0gx, then 0gz | 0gw |
 | 5 | 0h0 | 0gs |
-| 6 | waits | 0h1, then 0h2 |
+| 6 | waits | 0h4, then 0h1, then 0h2 |
 
 - **0h3 before all.** Every row asks `rulesOf`, and it lays the rows of `ROLES`, so lane P never opens `run-review-ladder.cjs`. The section `scout` it lays in `run-lib.cjs` for the same reason.
 - **0gy before 0gv, 0h1 and 0h2,** since it empties `run-review.cjs`. That is another order than the table: it needs nothing but 0h3, and it gives the others their room.
