@@ -25,7 +25,7 @@ The owner's word, 1 January 2027, in Dutch: at the fourth time nobody takes a de
    - `reading`: the findings ask what no criterion asks. They are struck with that reason, and the rest is corrected.
    - `flow`: the flow itself sends it back. `change` names the way round, and the finding goes to the flow's owner.
    `proof` names for each round the finding and the commit it rests on.
-   `missed_at` names, whatever the fault, the step of the flow that should have stopped it before this miss (`planner`, `plan-check`, `builder`, `contract-reviewer`, `quality-reviewer`, `breaker`, `ladder` or `oracle`), why it did not, and the line of that step's text or script that let it through. The owner's word, 1 January 2027: when an item comes back this often, something in the flow is not right, so every cause says where in the flow it slipped.
+   `missed_at` names, whatever the fault, the step of the flow that should have stopped it before this miss (`planner`, `plan-check`, `builder`, `contract-reviewer`, `quality-reviewer`, `breaker`, `ladder` or `oracle`), why it did not, and the line of that step's text or script that let it through. It may be `none`, but only with the proof that no step could have seen it earlier: a real fault that only the last review could reach, with the review that found it. A cause is never made up to fill the field. The owner's word, 1 January 2027: when an item comes back this often, something in the flow is not right, so every cause says where in the flow it slipped.
 4. **`refuseRound` refuses a builder from miss 4 on without a cause file for that very count of misses.** `--why` no longer opens it there. Below miss 4, `--why` works as today.
 5. **A miss after a cause asks for a new one.** That file says as well why the last cause was wrong.
 6. **Every cause is logged apart and reported at once.** When a cause file is recorded, `run.cjs` appends one line to `.specs-inferno/causes.log` (append only, never edited or pruned): date, intent, item, misses, fault, `missed_at` and change. It prints the same as `CAUSE <intent> <item> misses <n> fault <fault> missed_at <step>`, and the orchestrator's text says to hand that line to the host's lead in the same turn, who passes it to whoever owns the flow for that host.
@@ -39,7 +39,7 @@ In `S/run-review-ladder.test.cjs` and `S/run-dispatch-round.test.cjs`:
 - An item with four misses: the line names `cause` and prints the ask. Red today, it names `user`.
 - A builder with `--why "go on"` at four misses and no cause file: refused. Red today, it goes out.
 - The same with a cause file for four misses: it goes out. With five misses and that old file: refused.
-- A cause file without `proof` or `missed_at`, with a `fault` outside the four, or a `missed_at` outside the list: refused, with the field named.
+- A cause file without `proof` or `missed_at`, with a `fault` outside the four, or a `missed_at` outside the list: refused, with the field named. `missed_at: none` without its proof: refused.
 - Recording a cause file appends one line to `.specs-inferno/causes.log` and prints the `CAUSE` line; a second cause for the same item appends a second line and changes none before it.
 - Three misses with `--why`: goes out, as today.
 

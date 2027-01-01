@@ -8,6 +8,10 @@ The owner's word, 1 January 2027, in Dutch: the number of reviewers follows the 
 
 One contract reviewer and one quality reviewer read an item, however large its spec and its diff. On a large item each reader holds the spec, the diff and the code each criterion rests on at once.
 
+## Evidence, first host
+
+Since 15 December the largest context of a contract review run passed 150,000 tokens in 820 of 1,019 runs, and 300,000 in 50; its mean was 192,000. The quality review passed 150,000 in 494 of 853 runs. So one reader per lens already holds a very large context on most items.
+
 ## How to fix
 
 1. **The review step measures** the words of the item spec and the lines of the item's diff. Past a limit per reader (a config key; set it so one reader stays well below 150,000 tokens, and so most items keep one reader per lens), it prints more than one reader per lens.
