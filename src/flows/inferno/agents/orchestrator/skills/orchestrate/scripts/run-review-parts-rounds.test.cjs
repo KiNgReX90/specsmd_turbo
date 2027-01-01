@@ -12,7 +12,7 @@ const test = require('node:test');
 
 const lib = require('./run-lib.cjs');
 const { CART, CART_TEST, MAIL, MAIL_TEST, breaks, lensFile, odd, rows, shop, wrong } = require('./run-review-parts-fixture.cjs');
-const { EDGES, finding, onRecord, sweeps } = require('./run-correction-fixture.cjs');
+const { EDGES, SPEC, commit, finding, onRecord, sweeps } = require('./run-correction-fixture.cjs');
 const { broken } = require('./run-review-breaker-fixture.cjs');
 const { QUALITY_CONFIG } = require('./run-review-quality-fixture.cjs');
 const { git } = require('./review-fixture.cjs');
@@ -103,6 +103,30 @@ test('a file the change dropped has one reader of its lens too, and no reader li
   }
 });
 
+test('a fix on the plan of a split item goes to one reader per lens, counts no miss, and the item goes on to clean', () => {
+  const h = shop();
+  h.print();
+  const planned = (why) => findings(wrong(SPEC, 8, 'major', why).replace('ground: check', 'ground: plan'));
+  h.say('contract', 1, planned('the plan promises one name for every shop there is'));
+  h.rest();
+  const fix = h.record();
+  assert.match(fix.out, /^review a-one fix, recorded at \S+ \(\S+, 1 miss\)$/m, fix.all);
+  const plan = (to) => h.change({ [SPEC]: fs.readFileSync(path.join(h.tree, SPEC), 'utf8').replace(/The shop has one name.*/, to) }, 'the plan of a-one');
+  plan('The shop has one name on each page');
+  const sent = h.print();
+  assert.deepEqual([sent.contract.length, sent.quality.length], [1, 1], sent.out);
+  h.say('contract', 1, planned('a page is still no set with an end'));
+  h.rest();
+  const still = h.record(2);
+  assert.match(still.out, /^review a-one fix, recorded at \S+ \(\S+, 1 miss\), plan reading, no miss$/m, still.all);
+  plan('The shop has one name in the cart and in the mail');
+  h.print();
+  h.rest();
+  const done = h.record(3);
+  assert.equal(done.code, 0, done.all);
+  assert.match(done.out, /^review a-one clean, /m);
+});
+
 test('a criterion whose mutant read no verdict is answered by the reader it went to, whose copy stays, and recorded under the same ids', () => {
   const h = shop();
   h.print();
@@ -115,7 +139,7 @@ test('a criterion whose mutant read no verdict is answered by the reader it went
   assert.deepEqual(copies(h), ['a-one-contract', 'a-one-contract-2']);
   const file = path.join(h.tree, lensFile('contract'));
   h.edit(file, (body) => body.replace('mutants:\n', `mutants:\n${breaks(2, MAIL)}`));
-  const one = h.call('--reviewer', 'contract-1-2');
+  const one = h.call('--reviewer', 'contract-1-1,contract-1-2');
   assert.equal(one.code, 0, one.all);
   assert.match(one.out, /mutants: 1 ran, 1 caught/);
   assert.deepEqual(copies(h), []);
@@ -171,13 +195,32 @@ test('the closed-list line goes to the first contract reader alone, and a line a
   h.correct({
     'docs/b.md': 'docs\nA fault is reported.\n', 'src/list.test.ts': `${rows('of', 20)}// every text that holds it\n`,
     [CART]: rows('cart', 300).replaceAll(' = ', ' = 1'), [MAIL]: `${rows('mail', 300).replaceAll(' = ', ' = 2')}// no exploit\n`,
-  }, { accept: ['--stays', JSON.stringify({ [`${MAIL}:301`]: 'a comment of the code' })] });
+  }, { accept: ['--stays', JSON.stringify({ [MAIL]: { lines: 1, why: 'a comment of the code' } })] });
   const sent = h.print();
   assert.ok(sent.contract.length > 1, sent.out);
   assert.deepEqual(sent.contract.map((one) => one.lines.filter((line) => line.startsWith('  closed list: ')).length), sent.contract.map((_, at) => (at === 0 ? 1 : 0)));
   for (const lens of ['contract', 'quality']) {
-    for (const one of sent[lens]) assert.equal(one.lines.some((line) => line.startsWith(`  stays ${MAIL}:301: `)), one.paths.includes(MAIL), text(one));
+    for (const one of sent[lens]) assert.equal(one.lines.some((line) => line.startsWith(`  stays ${MAIL}: `)), one.paths.includes(MAIL), text(one));
   }
+});
+
+test('the first contract reader plants the sentence for a closed-list test in a first round too, on a criterion of another part, which plants none', () => {
+  const law = Array.from({ length: 51 }, (_, at) => `Rule ${at} on an exploit.\n`).join('');
+  const h = shop({ files: { 'docs/law.md': law }, built: { 'src/list.test.ts': '// every text with exploit in it\n' } });
+  sweeps(h.tree, 'exploit');
+  writeFile(path.join(h.tree, SPEC), `${fs.readFileSync(path.join(h.tree, SPEC), 'utf8')}\n## Closed list\n\n- "Rule 1 on an exploit.": the law\n`);
+  commit(h.tree, 'the closed list');
+  const sent = h.print();
+  assert.deepEqual(sent.contract.map((one) => one.lines.filter((line) => line.startsWith('  closed list: ')).length), [1, 0], sent.out);
+  const planted = (n, file) => breaks(n, file).replace(/replace: (\w+) = 9/, "replace: '$1 = \"an exploit\"'");
+  h.say('contract', 1, mutants(breaks(1, CART), planted(2, MAIL)));
+  h.say('contract', 2, mutants(planted(1, CART)));
+  h.rest();
+  assert.match(h.record().err, /a-one-contract-2\.yaml: .*mutants entry 1 is of criterion 1, which is part 1's/);
+  h.say('contract', 2, mutants(breaks(2, MAIL)));
+  const done = h.record();
+  assert.equal(done.code, 0, done.all);
+  assert.equal(doc(h, 'contract').mutants.length, 3);
 });
 
 test('what the breaker broke is told to the first contract reader of a large fix alone, and the record takes that as told', () => {

@@ -42,18 +42,31 @@ test('sweep: is read from the front matter of an item alone, and a list is no pa
   assert.equal(sweepIn(spec('sweep: exploit').replace(/\n/g, '\r\n')), 'exploit');
 });
 
+test('a file of the installed flow is no hit, and a file of the host that holds a block of the flow is one', () => {
+  const FLOW = '.specsmd/inferno/agents/run.cjs';
+  const files = { [FLOW]: { sha256: 'a' }, 'AGENTS.md': { sha256: 'b', block: 'inferno' } };
+  const { root } = repo({ files: { [FLOW]: '// exploit\n', 'AGENTS.md': 'an exploit\n', '.specsmd/own.md': 'an exploit\n' } });
+  const lock = '.specsmd/inferno/flow.lock';
+  assert.deepEqual(at(hitsOf(root, 'exploit', 'HEAD')), ['.specsmd/inferno/agents/run.cjs:1', '.specsmd/own.md:1', 'AGENTS.md:1'], 'a lock that lists no file');
+  write(root, lock, JSON.stringify({ flow: 'inferno', files: { ...files, 'docs/exploit.md': { sha256: 'c' } } }));
+  assert.deepEqual(at(hitsOf(root, 'exploit')), ['.specsmd/own.md:1', 'AGENTS.md:1'], 'the lock itself is a file of the flow too');
+  const tree = path.join(path.dirname(root), 'wt');
+  git(root, ['worktree', 'add', '-q', '--detach', tree]);
+  assert.deepEqual(at(hitsOf(tree, 'exploit', 'HEAD')), ['.specsmd/own.md:1', 'AGENTS.md:1'], 'a tree cut before the lock was committed asks the checkout the flow was installed in');
+});
+
 test('a sweep reads every tracked line of a commit in any case, and no binary, by the basic expression whatever the host sets', () => {
-  const { root } = repo({ files: { 'docs/een é.md': 'one\nIt is being Exploited.\n', 'src/c.ts': 'const x = "an exploit";\n  // exploits(all)\n', 'logo.bin': 'exploit\0\n' } });
+  const { root } = repo({ files: { 'docs/one é.md': 'one\nIt is being Exploited.\n', 'src/c.ts': 'const x = "an exploit";\n  // exploits(all)\n', 'logo.bin': 'exploit\0\n' } });
   const before = git(root, ['rev-parse', 'HEAD']);
   for (const [key, value] of [['grep.patternType', 'perl'], ['grep.column', 'true'], ['grep.lineNumber', 'false'], ['color.ui', 'always']]) git(root, ['config', key, value]);
   write(root, 'src/c.ts', 'nothing\n');
   write(root, 'src/new.ts', 'an exploit nobody added\n');
   assert.deepEqual(hitsOf(root, 'exploit', 'HEAD'), [
-    { file: 'docs/een é.md', line: 2, text: 'It is being Exploited.' },
+    { file: 'docs/one é.md', line: 2, text: 'It is being Exploited.' },
     { file: 'src/c.ts', line: 1, text: 'const x = "an exploit";' }, { file: 'src/c.ts', line: 2, text: '  // exploits(all)' }]);
   assert.deepEqual(at(hitsOf(root, 'exploits(all)', 'HEAD')), ['src/c.ts:2'], 'a bracket is a sign of its own in a basic expression');
-  assert.deepEqual(at(hitsOf(root, 'an exploit"\\|Exploited', 'HEAD')), ['docs/een é.md:2', 'src/c.ts:1']);
-  assert.deepEqual(at(hitsOf(root, 'exploit')), ['docs/een é.md:2', 'src/new.ts:1'], 'the tree as it stands, a file nobody added too');
+  assert.deepEqual(at(hitsOf(root, 'an exploit"\\|Exploited', 'HEAD')), ['docs/one é.md:2', 'src/c.ts:1']);
+  assert.deepEqual(at(hitsOf(root, 'exploit')), ['docs/one é.md:2', 'src/new.ts:1'], 'the tree as it stands, a file nobody added too');
   assert.deepEqual(hitsOf(root, 'nowhere', 'HEAD'), []);
   assert.throws(() => hitsOf(root, 'exploit\\(', 'HEAD'), { code: 'BAD_SWEEP', message: /git grep does not read "exploit\\\("/ });
   commit(root, 'taken out');
@@ -92,7 +105,7 @@ test('the command a line prints is one a shell runs as the script does', () => {
 
 test('how often a stem stands in a text is read as a sweep reads a line', () => {
   const { root } = repo();
-  for (const [pattern, text, times] of [['exploit', 'Exploited, and exploits.', 2], ['exploit\\|misbruik', 'Misbruikt', 1], ['exploit', '', 0], ['a.c', 'abc', 1], ['a+', 'aa', 0], ['exploit', 'line one\nexploit', 1]]) {
+  for (const [pattern, text, times] of [['exploit', 'Exploited, and exploits.', 2], ['exploit\\|missbrauch', 'Missbraucht', 1], ['exploit', '', 0], ['a.c', 'abc', 1], ['a+', 'aa', 0], ['exploit', 'line one\nexploit', 1]]) {
     assert.equal(timesIn(root, pattern, text), times, `${pattern} in ${text}`);
   }
   assert.equal(git(root, ['status', '--porcelain']), '', 'nothing is left in the tree');

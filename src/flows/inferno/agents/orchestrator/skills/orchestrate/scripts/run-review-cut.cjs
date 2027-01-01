@@ -62,25 +62,32 @@ function dropParts(tree, itemId) {
 
 // --- the measure -----------------------------------------------------------------------------------
 
-/** The lines git counts per file in the output of `--numstat`, added and removed together, none for a binary one. */
-const countedIn = (rows) => rows.map((row) => row.split('\t')).filter((row) => row.length === 3)
-  .map(([added, removed, file]) => ({ file, lines: (Number(added) || 0) + (Number(removed) || 0) }));
+/**
+ * The lines git counts per file in the output of `--numstat -z`, added and removed together, none for a binary one. Each name stands
+ * as it is: without `-z` git puts one that holds a quote or a backslash in quotes of its own, and no path matches that.
+ */
+const countedIn = (out) => new Map((out || '').split('\0').map((row) => /^\s*(\d+|-)\t(\d+|-)\t([^]+)$/.exec(row)).filter(Boolean)
+  .map(([, added, removed, file]) => [file, (Number(added) || 0) + (Number(removed) || 0)]));
 
 /**
  * The files a reader of `span` reads a change of, each with its changed lines: those of its range on its `paths`, and of a round
  * that reads the folds a hand resolved alone (`context.hand`, run-review-fold.cjs) what the hand made of them. No file of the ledger is one.
+ * Git names them and counts them apart, so one it counts no line of is there all the same, and no reader's share is short of it in silence.
  */
 function changedIn(tree, context, { start, paths }) {
   if (context.hand) {
     const lines = new Map();
     for (const { sha, files } of context.hand) {
-      const rows = lib.gitLines(tree, ['--literal-pathspecs', 'show', '--remerge-diff', '--numstat', '--format=', sha, '--', ...files], { tolerate: true });
-      for (const one of [...files.map((file) => ({ file, lines: 0 })), ...countedIn(rows)]) lines.set(one.file, (lines.get(one.file) || 0) + one.lines);
+      const counted = countedIn(lib.git(tree, ['--literal-pathspecs', 'show', '--remerge-diff', '--numstat', '-z', '--format=', sha, '--', ...files], { tolerate: true }));
+      for (const file of files) lines.set(file, (lines.get(file) || 0) + (counted.get(file) || 0));
     }
     return [...lines].map(([file, count]) => ({ file, lines: count }));
   }
   const read = lib.owner(paths, tree);
-  return countedIn(lib.gitLines(tree, ['diff', '--numstat', '--no-renames', `${start}..HEAD`])).filter(({ file }) => !lib.inLedger(file) && read(file));
+  const changed = (how) => lib.git(tree, ['diff', how, '-z', '--no-renames', `${start}..HEAD`]);
+  const counted = countedIn(changed('--numstat'));
+  const names = changed('--name-status').split('\0').filter((_, at) => at % 2 === 1);
+  return names.filter((file) => !lib.inLedger(file) && read(file)).map((file) => ({ file, lines: counted.get(file) || 0 }));
 }
 
 /** How many readers a lens gets that reads `span`, `{ start, paths }`: one for each `review.reader_lines` begun of its change, `changed`, and its spec. */
@@ -94,12 +101,13 @@ function readersFor(tree, context, span, changed = null) {
 
 // --- the cut -----------------------------------------------------------------------------------------
 
+// None of these three reads a stretch of blanks or of one long word twice, so a file a program wrote costs its length and no more.
 /** A path in quotes behind a word that takes a file: JS, TS, CSS, C, PHP and Ruby. */
-const QUOTED = /(?:\b(?:from|import|require|require_relative|require_once|include|include_once)|@(?:use|forward|import)|#\s*include)\s*\(?\s*(?:url\(\s*)?['"<]([^'"<>\n]+)['">]/g;
+const QUOTED = /(?:\b(?:from|import|require|require_relative|require_once|include|include_once)|@(?:use|forward|import)|#\s{0,9}include)\s{0,40}\(?\s{0,40}(?:url\(\s{0,9})?['"<]([^'"<>\n]+)['">]/g;
 /** A line of a Go import block. */
-const GO_LINE = /^\s*(?:import\s+)?(?:[\w.]+\s+)?"([^"\s]+\/[^"\s]+)"\s*$/gm;
+const GO_LINE = /^[ \t]*(?:import[ \t]+)?(?:[\w.]+[ \t]+)?"([^"\s]+)"[ \t\r]*$/gm;
 /** A name of parts behind a word that takes one: Python, Java, Kotlin, Scala, C#, Rust and PHP. */
-const NAMED = /^\s*(?:pub(?:\([\w:]+\))?\s+)?(from|import|use|using|mod)\s+(?:static\s+)?([\w.:\\]+)(?:\s+import\s+\(?([\w, \t]+))?/gm;
+const NAMED = /^[ \t]*(?:pub(?:\([\w:]+\))?[ \t]+)?(from|import|use|using|mod)[ \t]+(?:static[ \t]+)?([\w.:\\]+)(?:[ \t]+import[ \t]+\(?([\w, \t]+))?/gm;
 /** What a path of an alias or a crate opens with, which is no folder. */
 const ROOTS = new Set(['@', '~', '#', '$lib', 'crate', 'self', 'super', '']);
 
@@ -121,7 +129,7 @@ function takenIn(by, text) {
     if (named.includes('/')) ends.add(named).add(stemOf(named));
   };
   for (const [all, spec] of text.matchAll(QUOTED)) if (/[./]|require_relative/.test(`${spec}${all}`)) add(spec);
-  for (const [, spec] of text.matchAll(GO_LINE)) folders.add(spec);
+  for (const [, spec] of text.matchAll(GO_LINE)) if (spec.includes('/')) folders.add(spec);
   for (const [, word, name, more] of text.matchAll(NAMED)) {
     const up = /^\.*/.exec(name)[0].length;
     const parts = name.split(/[.:\\]+/).filter((part) => !ROOTS.has(part));
@@ -142,15 +150,42 @@ const answersTo = (file) => [file, stemOf(file), ...(/^(?:index|mod|__init__)$/.
 /** The name of the file a test is named for, its marks taken off. */
 const namedFor = (file) => stemOf(path.posix.basename(file)).replace(/(?:[._-](?:test|tests|spec)|(?<=[a-z0-9])(?:Tests?|IT))$/, '').replace(/^test_/, '');
 
-/** `files` as groups, each of those that import one another or a test and the file it is named for, in the order given. */
+/** The ends of the path `name`, from each folder on and the whole of it first. */
+const endsOf = (name) => name.split('/').map((_, at, parts) => parts.slice(at).join('/'));
+
+/** A list of places by name: `put` adds one, `of` gives those of a name. */
+function places() {
+  const held = new Map();
+  const put = (name, place) => (held.has(name) ? held.get(name).push(place) : held.set(name, [place]));
+  return { put, of: (name) => held.get(name) || [] };
+}
+
+/**
+ * `files` as groups, each of those that import one another or a test and the file it is named for, in the order given. Each name an
+ * import gives is looked up, and no file is held against every other: that took twenty seconds a lens on a change of 2,500 files.
+ */
 function groupsOf(tree, files) {
   const head = files.map((_, index) => index);
-  const top = (index) => (head[index] === index ? index : top(head[index]));
+  const top = (index) => {
+    let at = index;
+    while (head[at] !== at) at = head[at] = head[head[at]];
+    return at;
+  };
   const join = (one, other) => {
     const [first, last] = [top(one), top(other)].sort((a, b) => a - b);
     head[last] = first;
   };
-  const names = files.map(({ file }) => answersTo(file));
+  const dir = (file) => path.posix.dirname(file);
+  const kin = (file, stem) => `${stem}${path.posix.extname(file)}`;
+  const [byName, byEnd, byFolder, byStem] = [places(), places(), places(), places()];
+  files.forEach(({ file }, index) => {
+    for (const name of answersTo(file)) {
+      byName.put(name, index);
+      for (const end of endsOf(name)) byEnd.put(end, index);
+    }
+    if (file.endsWith('.go') && dir(file) !== '.') byFolder.put(dir(file), index);
+    if (!isTestFile(file)) byStem.put(kin(file, stemOf(path.posix.basename(file))), index);
+  });
   const text = ({ file }) => {
     try {
       return fs.readFileSync(path.join(tree, file), 'utf8');
@@ -160,20 +195,16 @@ function groupsOf(tree, files) {
   };
   files.forEach((one, by) => {
     const { at, ends, folders } = takenIn(one.file, text(one));
-    const dir = (file) => path.posix.dirname(file);
-    files.forEach(({ file }, index) => {
-      if (index === by) return;
-      const taken = names[index].some((name) => at.has(name) || ends.some((end) => `/${name}`.endsWith(`/${end}`))) ||
-        (file.endsWith('.go') && dir(file) !== '.' && folders.some((folder) => `/${folder}`.endsWith(`/${dir(file)}`)));
-      if (taken) join(by, index);
-    });
+    const taken = [...[...at].flatMap(byName.of), ...ends.flatMap(byEnd.of), ...folders.flatMap((folder) => endsOf(folder).flatMap(byFolder.of))];
+    for (const index of taken) join(by, index);
     if (!isTestFile(one.file)) return;
-    const its = files.map(({ file }, index) => ({ file, index }))
-      .filter(({ file }) => !isTestFile(file) && path.posix.extname(file) === path.posix.extname(one.file) && stemOf(path.posix.basename(file)) === namedFor(one.file));
-    const beside = its.find(({ file }) => dir(file) === dir(one.file)) || (its.length === 1 ? its[0] : null);
-    if (beside) join(by, beside.index);
+    const its = byStem.of(kin(one.file, namedFor(one.file)));
+    const beside = its.find((index) => dir(files[index].file) === dir(one.file)) ?? (its.length === 1 ? its[0] : null);
+    if (beside !== null) join(by, beside);
   });
-  return [...new Set(head.map((_, index) => top(index)))].map((first) => files.filter((_, index) => top(index) === first));
+  const groups = new Map();
+  files.forEach((one, index) => (top(index) === index ? groups.set(index, [one]) : groups.get(top(index)).push(one)));
+  return [...groups.values()];
 }
 
 const weightOf = (files) => files.reduce((sum, { lines }) => sum + Math.max(1, lines), 0);
@@ -187,15 +218,16 @@ function cutFiles(tree, files, count) {
   const share = weightOf(files) / count;
   const parts = [];
   let left = weightOf(files);
-  for (const group of groupsOf(tree, files).sort((a, b) => weightOf(b) - weightOf(a))) {
-    const into = parts.find((part) => weightOf(part) + weightOf(group) <= share);
-    if (into) into.push(...group);
-    else if (parts.length < count && left >= share / 2) parts.push([...group]);
-    else parts.reduce((least, part) => (weightOf(part) < weightOf(least) ? part : least)).push(...group);
-    left -= weightOf(group);
+  for (const { group, weight } of groupsOf(tree, files).map((one) => ({ group: one, weight: weightOf(one) })).sort((a, b) => b.weight - a.weight)) {
+    let into = parts.find((part) => part.weight + weight <= share);
+    if (!into && parts.length < count && left >= share / 2) parts.push(into = { files: [], weight: 0 });
+    into = into || parts.reduce((least, part) => (part.weight < least.weight ? part : least));
+    for (const one of group) into.files.push(one);
+    into.weight += weight;
+    left -= weight;
   }
-  const place = (one) => files.indexOf(one);
-  return parts.map((part) => part.sort((a, b) => place(a) - place(b))).sort((a, b) => place(a[0]) - place(b[0])).map((part) => part.map(({ file }) => file));
+  const place = new Map(files.map((one, index) => [one, index]));
+  return parts.map((part) => part.files.sort((a, b) => place.get(a) - place.get(b))).sort((a, b) => place.get(a[0]) - place.get(b[0])).map((part) => part.map(({ file }) => file));
 }
 
 module.exports = { CUT, MOST, changedIn, cutFiles, dropParts, joinedPath, partName, partNames, partPath, readersFor };

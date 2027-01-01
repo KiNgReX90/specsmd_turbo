@@ -24,8 +24,8 @@
  * The same round recorded again keeps its id: a recorded file the gate or the ship sent back to its
  * reviewer, a mutant without a verdict its reviewer answers, and the intent's `--rerun survivors`,
  * which no reviewer reads at all. That is the id the file at HEAD carries, with no dispatch printed
- * for its lens since that record. A file refused at its record left no id, so its reviewer mends it
- * under its own.
+ * for its lens since that record, and every id of a file more readers wrote together (`refuseAlone`).
+ * A file refused at its record left no id, so its reviewer mends it under its own.
  */
 
 const fs = require('fs');
@@ -118,6 +118,17 @@ function waitSigned(tree, item, ids) {
   while (!taken()) sleepSync(POLL_MS);
 }
 
+/**
+ * Refuse to record `file` anew under `ids` where more readers wrote it together and `ids` holds some of them alone: it holds what each
+ * of them found, and none signs for another.
+ */
+function refuseAlone(tree, file, ids) {
+  const { reviewer } = previousReview(tree, file) || {};
+  if (idsOf(reviewer).length < 2 || ids === reviewer || !idsOf(ids).some((id) => idsOf(reviewer).includes(id))) return;
+  throw new lib.RunError(`refusing to record the review without the agent id of each reviewer that wrote it, and ${ids} is no such list: ` +
+    `${idsOf(reviewer).length} readers wrote ${file} together, it holds what each of them found, and none signs for another. Run the same call again and name ${lensOf(file) === 'quality' ? '--quality-reviewer' : '--reviewer'} ${reviewer}`, 'NO_REVIEWER', 2);
+}
+
 /** The item record's, `files` its lens files each with the id it is recorded under, or the ids of the readers that wrote it together. */
 function refuseWarmItem(tree, context, files) {
   const { intent, item } = context;
@@ -125,6 +136,7 @@ function refuseWarmItem(tree, context, files) {
   waitSigned(tree, item.id, signed.map(([, id]) => id));
   const printed = notedRanges(tree, intent.id, item.id);
   const of = (file) => printed.filter(({ lens }) => lens === lensOf(file));
+  for (const [file, ids] of files) if (of(file).length === 0) refuseAlone(tree, file, ids);
   refuseWarm(tree, intent.id, signed.map(([file, id]) =>
     ({ file, id, again: of(file).length === 0, joint: of(file).flatMap(({ beside: others }) => others || []), ends: readEnds(tree, context, file) })),
   itemReviewCall(tree, item.id));

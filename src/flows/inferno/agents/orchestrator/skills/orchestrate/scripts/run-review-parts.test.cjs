@@ -11,7 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const lib = require('./run-lib.cjs');
-const { CART, CART_TEST, MAIL, MAIL_TEST, breaks, lensFile, odd, shop, wrong } = require('./run-review-parts-fixture.cjs');
+const { CART, CART_TEST, MAIL, MAIL_TEST, breaks, lensFile, odd, rows, shop, wrong } = require('./run-review-parts-fixture.cjs');
 const { git } = require('./review-fixture.cjs');
 
 const text = (one) => one.lines.join('\n');
@@ -76,6 +76,15 @@ test('an intent of before the rule keeps one reader per lens, whose record takes
   const done = h.record();
   assert.equal(done.code, 0, done.all);
   assert.match(h.held('contract'), /^reviewer: contract-1-1$/m);
+});
+
+test('a file whose name git writes in quotes has one reader of each lens, by the name it has', () => {
+  const names = ['src/say"hi".ts', 'src/back\\slash.ts', 'src/tab\tbed.ts'];
+  const sent = shop({ built: Object.fromEntries(names.map((name, at) => [name, rows(`odd${at}`, 200)])) }).print();
+  for (const lens of ['contract', 'quality']) {
+    assert.ok(sent[lens].length > 1, sent.out);
+    for (const name of names) assert.equal(sent[lens].filter((one) => one.lines.find((line) => line.startsWith('  range ')).includes(name)).length, 1, `${lens} ${name}`);
+  }
 });
 
 test('each criterion goes to the part that holds its test, and one that names none to the first', () => {
@@ -189,11 +198,8 @@ test('with nothing written the call prints every part anew, which then names the
   for (const one of [...again.contract, ...again.quality]) assert.match(text(one), new RegExp(`^ {2}read ${one.range}: `, 'm'));
   const file = h.say('contract', 1);
   h.rest();
+  // One without the line is of the first print, which asked for none, and that one went out over the same range.
   h.edit(file, (body) => body.replace(/^read: .*\n/m, ''));
-  const refused = h.record();
-  assert.equal(refused.code, 2, refused.all);
-  assert.ok(refused.err.includes(file) && /part 1 of 2 of the contract lens/.test(refused.err) && /it has no read line/.test(refused.err), refused.err);
-  h.say('contract', 1);
   const done = h.record();
   assert.equal(done.code, 0, done.all);
   assert.match(h.held('contract'), new RegExp(`^read: ${again.contract[0].range}$`, 'm'));

@@ -162,9 +162,10 @@ Options
                     (in an intent planned under the new rules it opens no missing cause, no decision the item still lacks and no wider closed form,
                     and a red integrate on the range that review reads needs none of it)
   --sweep <stem>    dispatch-log: the word a correction takes out, read by git grep -n -i over every tracked file, several with \\| between
-                    them, as one per language; no review of the item goes out while a line of it stands that no hand-back names (new rules)
-  --stays <json>    accept-dispatch: each line of the sweep that stays and why, '{"<file>:<line>":"<why>"}', and under "test" the
-                    checks that hold every text a closed-list test would read; its readers get them
+                    them, as one per language; no review of the item goes out while a file holds a line of it that no hand-back names,
+                    and past 50 lines the item owes a closed-list test instead (new rules)
+  --stays <json>    accept-dispatch: each file that keeps lines of the sweep, how many and one reason, '{"<file>":{"lines":<count>,"why":"<why>"}}',
+                    and under "test" the checks that hold what a closed-list test would read; its readers get them
   --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max
   --new <words>     dispatch-log --tier oracle: what differs from the question an earlier ask about this item put
   --cause           dispatch-log --tier oracle, with --item: the ask where the fault lies of an item that missed its review too often; no ask of the two
