@@ -14,15 +14,15 @@ Row 0h7, read at main `80fb9229`. `S/` is `src/flows/inferno/agents/orchestrator
 ## How to fix
 
 1. **One copy per reader and commit.** When one reader is dispatched over several items at the same HEAD, as a shared pair of a first review is, the items share that reader's one copy per lens, as the joint copy of `S/run-review-items.cjs` already does for deltas: one note with the items under `for`, and the copy goes when its list runs empty. Readers that are different agents keep a copy each, since a reader breaks and runs code in its own.
-2. **The copy looks at the disk first.** Before it adds a worktree, the step reads the free space of the filesystem the copy lands on. When the copy's size would bring it within the machine's reserve, it makes none, and the dispatch line says `no copy: <free> GB free, reserve <reserve> GB`, as a failed copy says today. The reserve is a config key per host, default 10 GB. The size is that of the last copy of the same tree, or the tree's own size when there is none.
-3. **A review without a copy reads and does not break,** as the line for a failed copy already tells its reader.
+2. **The copy looks at the disk first.** Before it adds a worktree, the step reads the free space of the filesystem the copy lands on. When the copy's size would bring it within the machine's reserve, the print refuses. It names the free space, the reserve and every copy of the host's trees that stands on that disk, with the review each serves and whether that review is recorded, and it prints the command that removes those whose review is recorded. The session clears them and prints again. A review never goes out weaker for want of a disk, since nothing in its record would show it. The reserve is a config key per host, default 10 GB. The size is that of the last copy of the same tree, or the tree's own size when there is none.
+3. **When every copy that stands still serves a review in flight,** the print names them and the review waits for their records, which remove them.
 
 ## The red tests
 
 In `S/run-review-copy.test.cjs`:
 - One reader dispatched over three items at one HEAD, contract lens: one copy, its note naming the three. Red today, three copies.
 - Two different readers at the same HEAD: two copies.
-- A filesystem with less free space than the reserve plus the copy's size (a stubbed `statfs`): no copy, and the line names free space and reserve.
+- A filesystem with less free space than the reserve plus the copy's size (a stubbed `statfs`): the print refuses, names free space, reserve and the copies that stand, and prints the removal command for the recorded ones only.
 
 ## What must not change
 
