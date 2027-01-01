@@ -26,6 +26,7 @@ const { realAppPaths } = require('./run-real-app.cjs');
 const { forkPoint } = require('./run-review-commits.cjs');
 const { itemCopy } = require('./run-review-copy.cjs');
 const { explainLines } = require('./run-review-explain.cjs');
+const { handLines } = require('./run-review-fold.cjs');
 const { hostActor } = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
 const { itemStart, readLine } = require('./run-review-read.cjs');
@@ -64,7 +65,8 @@ function itemProof(tree, context) {
  * The dispatch of one lens and its payload. A lens with a file on record reads `span`, the fix,
  * and names that file as its previous one. A first review reads the proof's own diff when one is
  * current, else `span`; the quality lens reading an item for the first time beside a contract
- * delta, as after a review the released flow recorded, reads the whole item from where it starts.
+ * delta, as after a review the released flow recorded, reads the whole item from where it starts. A lens that read
+ * the item clean reads `context.hand` alone, where the step gives it (run-review-fold.cjs).
  * Each lens gets a copy of the tree at the range's end to read, break and run in, or the one `copyOf`
  * gives, and the intent tree stands in its `write` line alone (run-review-copy.cjs). `proven` holds the green lines of one print.
  */
@@ -90,7 +92,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const lines = [
     ...ranged.lines,
     ...goneLine(gone),
-    ...resolvedLines(tree, start, resolveBase(config, intent, tree), [...paths, ...itemFiles(context)]),
+    ...(previous && context.hand ? handLines(context.hand) : resolvedLines(tree, start, resolveBase(config, intent, tree), [...paths, ...itemFiles(context)])),
   ];
   const copy = context.copyOf ? context.copyOf(which) : itemCopy(tree, context, which, start, paths);
   const again = lens.notedRanges(tree, intent.id, item.id).length > 0;

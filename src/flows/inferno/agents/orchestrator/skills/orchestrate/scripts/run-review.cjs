@@ -47,6 +47,7 @@ const { afterRecord, heldRanges, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { mixedLine, reviewClaims } = require('./run-review-commits.cjs');
 const { asksAnswer, recordedCopies, sweptLines } = require('./run-review-copy.cjs');
+const { handOnly } = require('./run-review-fold.cjs');
 const { itemProof, lensDispatch, realAppLine, reviewerLines, short, startOf } = require('./run-review-dispatch.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
@@ -147,9 +148,11 @@ function verdictResult(tree, context, review, head) {
 async function record(tree, context, ledger) {
   const { intent, item, rel, qualityRel } = context;
   const lenses = context.dispatched;
+  // What the review on record lists, whose files a reader may have written anew since.
+  const readBefore = () => listedIn([rel, qualityRel].map((file) => previousReview(tree, file)).filter(Boolean));
   const waiting = lens.lensesWaiting(tree, context, {
     start: () => startOf(tree, context),
-    dispatch: (which, span) => lensDispatch(tree, { ...context, waits: true }, which, span, itemProof(tree, context)),
+    dispatch: (which, span) => lensDispatch(tree, { ...context, waits: true, hand: handOnly(tree, { ...context, files: readBefore(), late: span.paths }) }, which, span, itemProof(tree, context)),
   });
   if (waiting) return waiting;
   const both = lenses.includes('quality');
@@ -325,7 +328,9 @@ function step(tree, context, { ledger, exists, pending, current }) {
     if (unlisted.length === 0) return settle(tree, context, ledger, current, touched);
     return owed(tree, context, `the correction of the minor findings touches ${unlisted.join(', ')}, which the review does not list`, from, paths);
   }
-  return owed(tree, context, unread || 'the item changed since the last review', from, paths);
+  // Where folds a hand resolved are all that took a clean review away, its delta reads those resolutions alone.
+  const hand = handOnly(tree, { ...context, files: current.files, late });
+  return owed(tree, { ...context, hand }, unread || 'the item changed since the last review', from, paths);
 }
 
 function settledResult(tree, { intent, item }, head) {
