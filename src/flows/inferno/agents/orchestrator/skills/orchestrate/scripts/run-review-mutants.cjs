@@ -263,7 +263,7 @@ async function itemMutants(tree, context) {
     entries.push(...answers, ...proposals);
     pins = carriedPins(tree, rel, doc, owner, out, carry.pins);
   } else {
-    entries = proposalsOf(rel, doc, named);
+    entries = proposalsOf(rel, doc, named, undefined, planting(home, context));
     refuseComments(tree, rel, entries);
     checkTargets(tree, rel, entries, configFile);
     pins = pinsOf(rel, doc, named);

@@ -99,7 +99,7 @@ const unexplained = (doc) => (Array.isArray(doc.findings)
 function ownEntries(tree, context, cut, part, doc, refuse) {
   const previous = previousReview(tree, cut.rel);
   const holder = (criterion) => cut.parts.find(({ criteria }) => criteria.includes(Number(criterion)));
-  const plants = part.n === 1 && context.item.review ? planting(tree, context) : () => false;
+  const plants = part.n === 1 ? planting(tree, context) : () => false;
   const carried = (key, entry) => (key === 'pins' ? listIn(previous, 'pins').some((one) => samePin(one, entry)) : listIn(previous, 'mutants').some((one) => isCarried(one, entry)));
   const own = (key) => listIn(doc, key).filter((entry, index) => {
     const other = holder(entry.criterion);
