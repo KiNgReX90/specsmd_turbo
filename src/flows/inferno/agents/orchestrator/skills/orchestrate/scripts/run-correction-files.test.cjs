@@ -178,12 +178,12 @@ test('a closed-list test that came while the sweep was no longer than fifty line
 test('a first review of an item past its end proves the test by a planted sentence, also two on one criterion, and a later round does not ask again', () => {
   const list = `const fs = require('node:fs');
 const listed = ['An exploit is a program.'];
-const loose = ['src/en.txt', 'src/nl.txt'].flatMap((file) => fs.readFileSync(file, 'utf8').split('\\n')).filter((line) => /exploit|misbruik/i.test(line) && !listed.includes(line));
+const loose = ['src/en.txt', 'src/de.txt'].flatMap((file) => fs.readFileSync(file, 'utf8').split('\\n')).filter((line) => /exploit|missbrauch/i.test(line) && !listed.includes(line));
 console.log(\`# tests 1\\n# pass \${loose.length > 0 ? 0 : 1}\\n# fail \${loose.length > 0 ? 1 : 0}\`);
 process.exitCode = loose.length > 0 ? 1 : 0;
 `;
   const TESTS = 'src/list.test.cjs';
-  const h = law(51, { files: { [LAW]: rules(51), 'src/en.txt': 'An exploit is a program.\nA fault is reported.\n', 'src/nl.txt': 'Een fout is gemeld.\n' }, editable: ['src/a.ts', TESTS, LAW], pattern: 'exploit\\|misbruik' });
+  const h = law(51, { files: { [LAW]: rules(51), 'src/en.txt': 'An exploit is a program.\nA fault is reported.\n', 'src/de.txt': 'Ein Fehler ist gemeldet.\n' }, editable: ['src/a.ts', TESTS, LAW], pattern: 'exploit\\|missbrauch' });
   h.correct({ [TESTS]: list });
   owed(h.review(), `${SPEC} has no ## Closed list\n`);
   assert.doesNotMatch(h.review().out, /its warm builder corrects/, 'the list is the plan, which no builder edits');
@@ -191,7 +191,7 @@ process.exitCode = loose.length > 0 ? 1 : 0;
   const sent = goesOut(h.review());
   const [told, ...more] = linesOf(sent, 'closed');
   assert.equal(more.length, 0, 'the contract lens alone');
-  assert.match(told, /^closed list: the new test has to take every sentence that holds the stem 'exploit\\\|misbruik', .* Propose a mutant per language, under the criterion the claim belongs to: /);
+  assert.match(told, /^closed list: the new test has to take every sentence that holds the stem 'exploit\\\|missbrauch', .* Propose a mutant per language, under the criterion the claim belongs to: /);
   const [range, whole] = [...sent.out.matchAll(/^ {2}range (\S+)/gm)].map((match) => match[1]);
   const mutant = (file, find, replace) => `  - criterion: 1\n    says: The page shows the name on\n    file: ${file}\n    line: 1\n    find: ${find}\n    replace: ${replace}\n    test: node ${TESTS}\n`;
   const record = (...mutants) => {
@@ -201,7 +201,7 @@ process.exitCode = loose.length > 0 ? 1 : 0;
     return h.review('--reviewer', 'rev-9', '--quality-reviewer', 'rev-8', '--breaker', 'rev-7');
   };
   assert.match(record().all, /\[BAD_REVIEW\] \S+reviews\/a-one\.yaml: verdict clean, and no mutant proves the closed-list test of this correction: /);
-  const held = record(mutant('src/en.txt', 'A fault', 'An exploited fault').replace('line: 1', 'line: 2'), mutant('src/nl.txt', 'Een fout', 'Een misbruikte fout'));
+  const held = record(mutant('src/en.txt', 'A fault', 'An exploited fault').replace('line: 1', 'line: 2'), mutant('src/de.txt', 'Ein Fehler', 'Ein missbrauchter Fehler'));
   assert.equal(held.code, 0, held.all);
   assert.equal((fs.readFileSync(path.join(h.tree, REVIEW), 'utf8').match(/caught: yes/g) || []).length, 2, held.all);
   h.correct({ 'src/a.ts': 'export const a = 9;\n' }, { send: ['--why', 'one more'] });

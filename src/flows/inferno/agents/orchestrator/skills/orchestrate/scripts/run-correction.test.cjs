@@ -268,14 +268,14 @@ test('a reading that finds the same claim after a sweep asks for a closed-list t
 /** The sentences of both catalogues that hold a stem and stand on no list, each a failure in the summary a test runner prints. */
 const LIST = `const fs = require('node:fs');
 const listed = [];
-const loose = ['src/en.txt', 'src/nl.txt'].flatMap((file) => fs.readFileSync(file, 'utf8').split('\\n')).filter((line) => /exploit|misbruik/i.test(line) && !listed.includes(line));
+const loose = ['src/en.txt', 'src/de.txt'].flatMap((file) => fs.readFileSync(file, 'utf8').split('\\n')).filter((line) => /exploit|missbrauch/i.test(line) && !listed.includes(line));
 console.log(\`# tests 1\\n# pass \${loose.length > 0 ? 0 : 1}\\n# fail \${loose.length > 0 ? 1 : 0}\`);
 process.exitCode = loose.length > 0 ? 1 : 0;
 `;
 
 test('a clean verdict over the closed-list test is recorded with a planted sentence per language, on any line of a catalogue, and not without one', () => {
-  const h = shop({ files: { ...CLAIM, 'src/en.txt': 'A fault is reported.\n', 'src/nl.txt': 'Een fout is gemeld.\n' }, editable: [...OWNS.editable, 'src/list.test.cjs'] });
-  sweeps(h.tree, 'exploit\\|misbruik');
+  const h = shop({ files: { ...CLAIM, 'src/en.txt': 'A fault is reported.\n', 'src/de.txt': 'Ein Fehler ist gemeldet.\n' }, editable: [...OWNS.editable, 'src/list.test.cjs'] });
+  sweeps(h.tree, 'exploit\\|missbrauch');
   h.correct({ 'docs/b.md': 'docs\nA fault in use by a thief is reported.\n', 'src/b.ts': DONE['src/b.ts'] });
   onRecord(h.tree, REPEAT);
   h.correct({ 'docs/b.md': DONE['docs/b.md'], 'src/list.test.cjs': LIST }, { accept: [...stays({ 'src/list.test.cjs': [1, 'the stems the test looks for'] })] });
@@ -287,14 +287,14 @@ test('a clean verdict over the closed-list test is recorded with a planted sente
     return h.review('--reviewer', 'rev-9', '--quality-reviewer', 'rev-8');
   };
   const english = mutant('src/en.txt', 'A fault', 'An exploited fault');
-  const dutch = mutant('src/nl.txt', 'Een fout', 'Een misbruikte fout');
-  const plain = mutant('src/nl.txt', 'Een fout', 'Een gebrek');
+  const german = mutant('src/de.txt', 'Ein Fehler', 'Ein missbrauchter Fehler');
+  const plain = mutant('src/de.txt', 'Ein Fehler', 'Ein Mangel');
   const unproven = record();
   assert.match(unproven.all, /\[BAD_REVIEW\] \S+reviews\/a-one\.yaml: verdict clean, and no mutant proves the closed-list test of this correction: propose one per language, one new sentence/);
   const inTest = mutant('src/list.test.cjs', 'const listed = [];', 'const listed = []; // exploit');
   assert.match(record(inTest.replace('line: 1', 'line: 2')).all, /\[BAD_REVIEW\] .*verdict clean, and no mutant proves the closed-list test/, 'a stem put into the test is no sentence of the app');
   assert.match(record(english, plain).all, /\[BAD_REVIEW\] .*mutants entry 2 is new: a delta review proposes no mutant but on a line its correction changed/);
-  const held = record(english, dutch);
+  const held = record(english, german);
   assert.equal(held.code, 0, held.all);
   assert.equal((fs.readFileSync(path.join(h.tree, REVIEW), 'utf8').match(/caught: yes/g) || []).length, 2, held.all);
 });
