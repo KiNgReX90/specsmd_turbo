@@ -149,6 +149,8 @@ test('an entry goes on over its own lines and the bullets under it, and a paragr
   const Else = '- name column: prints\n  `unknown`\n  - also for a row cut short\n\n  and for an empty one\n- address column: stays empty\n\nNo other column is written.\nNone.';
   assert.deepEqual(entriesFor('input: program', { Else }).Else,
     [{ name: 'name column', text: 'prints `unknown` - also for a row cut short and for an empty one' }, { name: 'address column', text: 'stays empty' }]);
+  assert.deepEqual(entriesFor('input: program', { Else: '- name column: prints `unknown`\n\n- address column: stays\nempty' }).Else,
+    [{ name: 'name column', text: 'prints `unknown`' }, { name: 'address column', text: 'stays empty' }], 'an empty line between two entries closes neither');
 });
 
 const TABLE = '| State | Event | Outcome |\n| --- | --- | --- |\n| `open` | pay | paid |\n| open | cancel \\| refuse | closed |';

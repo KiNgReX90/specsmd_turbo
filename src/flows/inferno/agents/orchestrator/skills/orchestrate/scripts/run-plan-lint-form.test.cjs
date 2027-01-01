@@ -1,0 +1,119 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+// What the code of an item judges (run-plan-lint-form.cjs): an item of an intent planned under the new rules says
+// it in `input:`, and one that judges a text of somebody else, or the order of events, holds its closed form.
+
+const { BRIEF, DEPENDS, ITEMS, NEW_ITEMS, assertOneFinding, findings, lint, plan, run, write } = require("./run-plan-lint-fixture.cjs");
+
+const NEW = "0.1.86";
+const FORM = {
+  Input: "- card number: typed by a person on the card page",
+  Allowed: "- balance: the amount `src/store.ts` holds for that number",
+  Else: "- balance line: reads `unknown`",
+  Lost: "0 of 240 real cards.",
+  Harm: "A shopper who sees the balance of another.",
+  Finding: "An amount that no row of the store holds.",
+  Proof: "`test/store.test.ts` :: a marker in every field never comes out",
+};
+const formText = (fields) => `## Closed form\n\n${Object.entries(fields).map(([name, text]) => `### ${name}\n\n${text}\n`).join("\n")}\n`;
+
+/** An item of the fixture that says `input` in its front matter, and holds the closed form of `fields` behind its criteria. */
+const said = (id, input, fields) => ITEMS[id].replace("complexity: low\n", `complexity: low\n${input}\n`)
+  .replace("## Edge Cases\n", () => `${fields ? formText(fields) : ""}## Edge Cases\n`);
+/** A plan whose item card-store says `input` and holds `fields`, beside one on our own text, planned under `flow`. */
+const planOf = (input, fields, { flow = NEW, ...rest } = {}) =>
+  plan({ items: { "card-store": said("card-store", input, fields), "show-balance": NEW_ITEMS["show-balance"] }, flow, ...rest });
+const clean = (tree, why) => {
+  const result = lint(tree);
+  assert.deepEqual([result.code, result.out], [0, "clean gift-cards: 2 open items, 2 criteria\n"], `${why}: ${result.err}`);
+};
+const card = (finding) => new RegExp(`^FINDING card-store: ${finding.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+
+test("an item without input: is refused, the field named, at plan-lint and at frontier", () => {
+  const expected = card("input is missing: one or more of own, person, program, events");
+  for (const none of ["mode: autopilot", "input:", "input: []"]) assertOneFinding(planOf(none), expected);
+  const stopped = run(planOf("mode: autopilot"), ["frontier", "gift-cards"]);
+  assert.deepEqual([stopped.code, stopped.err], [2, ""], stopped.out);
+  assert.match(stopped.out.trim(), expected);
+});
+
+test("input: program and no closed form is refused, its seven fields named in one line", () => {
+  for (const [input, value] of [["input: program", "program"], ["input: events", "events"], ["input: [person, program]", "person and program"]]) {
+    assertOneFinding(planOf(input), card(`## Closed form has no Input, Allowed, Else, Lost, Harm, Finding, Proof, which an input of ${value} owes`));
+  }
+});
+
+test("input: program with an empty field is refused, the field named", () => {
+  assertOneFinding(planOf("input: program", { ...FORM, Else: "" }), card("## Closed form has no Else, which an input of program owes"));
+  for (const name of Object.keys(FORM)) {
+    const { [name]: gone, ...rest } = FORM;
+    assertOneFinding(planOf("input: program", rest), card(`## Closed form has no ${name}, which an input of program owes`));
+    assert.ok(gone);
+  }
+});
+
+test("input: own and no section passes, and so does a judged text with a whole form", () => {
+  clean(planOf("input: own"), "own");
+  clean(planOf("input: own", { Allowed: "A note." }), "a section nobody asked for");
+  for (const input of ["input: program", "input: person, events", "input: [person, program]"]) clean(planOf(input, FORM), input);
+  const table = "| State | Event | Outcome |\n| --- | --- | --- |\n| open | pay | paid |";
+  clean(planOf("input: events", { ...FORM, Allowed: table }), "a table of state and event");
+});
+
+test("a value outside the four, and own beside another, are findings", () => {
+  assertOneFinding(planOf("input: lockfile"), card("input holds lockfile, and its values are own, person, program, events"));
+  assertOneFinding(planOf("input: [program, Cargo, stack]", FORM), card("input holds Cargo, stack, and its values are own, person, program, events"));
+  assertOneFinding(planOf("input: [own, program]", FORM), card("input holds own beside program: own says the code judges no text of another and no order of events"));
+  const [, owed] = findings(lint(planOf("input: [own, program, Cargo]")).out).slice(-2);
+  assert.match(owed, card("## Closed form has no Input, Allowed, Else, Lost, Harm, Finding, Proof, which an input of program owes"), "whatever stands beside it");
+});
+
+test("Input, Allowed and Else are lists of a name and a text, since the dispatches and the reviews read them by name", () => {
+  const LIST = "write each as - <name>: <text>";
+  const EVENTS = `${LIST}, or as a row under | State | Event | Outcome |`;
+  for (const field of ["Input", "Allowed", "Else"]) {
+    assertOneFinding(planOf("input: program", { ...FORM, [field]: "Everything the page knows." }), card(`## Closed form lists no entry under ${field}: ${LIST}`));
+    assertOneFinding(planOf("input: program", { ...FORM, [field]: `${FORM[field]}\n- a second one\n- : a third` }),
+      card(`## Closed form gives entry 2, 3 under ${field} no name or no text: ${LIST}`));
+  }
+  const grid = "| | pay | cancel |\n| --- | --- | --- |\n| open | paid | closed |";
+  assertOneFinding(planOf("input: events", { ...FORM, Allowed: grid }), card(`## Closed form lists no entry under Allowed: ${EVENTS}`));
+  assertOneFinding(planOf("input: events", { ...FORM, Else: "Nothing happens." }), card(`## Closed form lists no entry under Else: ${LIST}`));
+});
+
+test("an old intent with neither passes as it did, and so does one that holds a broken form", () => {
+  for (const flow of [null, "0.1.85"]) {
+    clean(plan({ flow }), "neither");
+    clean(planOf("input: lockfile", { Else: "" }, { flow }), "a broken form");
+    const given = run(plan({ flow }), ["frontier", "gift-cards"]);
+    assert.equal(given.code, 0, given.out + given.err);
+    assert.match(given.out, /^ready card-store /m);
+  }
+});
+
+test("an item a builder took, a completed one and a deferred one are left as they are", () => {
+  const took = planOf("input: program");
+  write(took.root, ".specs-inferno/intents/gift-cards/reviews/card-store.yaml", "item: card-store\nverdict: fix\n");
+  clean(took, "a builder took it");
+  for (const closed of [{ status: "completed", extra: "\n        integrated_sha: abc1234\n        review: clean\n        completed_at: 2026-11-10T08:00:00Z" },
+    { status: "deferred", extra: "\n        deferred_reason: later" }]) {
+    const result = lint(planOf("mode: autopilot", undefined, { state: { ...DEPENDS, "card-store": closed } }));
+    assert.deepEqual([result.code, findings(result.out)], [0, []], closed.status + result.err);
+  }
+});
+
+// A brief without a numbered criterion is how a plan from before the lint is known. One the planner writes
+// today would pass it unread that way, every item with it.
+test("a new intent whose brief numbers no criterion, or that has no brief, is refused, and an old one passes unlinted", () => {
+  const unnumbered = BRIEF.replace("- SC-1: ", "- ").replace("- SC-2: ", "- ");
+  for (const [brief, finding] of [[unnumbered, "brief: no success criterion is numbered SC-<n>"], [null, "brief: the intent has no brief.md"]]) {
+    const tree = plan({ brief, flow: NEW });
+    for (const command of ["plan-lint", "frontier"]) {
+      const result = run(tree, [command, "gift-cards"]);
+      assert.deepEqual([result.code, result.out, result.err], [2, `FINDING ${finding}\n`, ""], command);
+    }
+    const old = lint(plan({ brief }));
+    assert.deepEqual([old.code, old.out], [0, "plan of gift-cards was written before the plan lint, so it is not linted\n"], old.err);
+  }
+});
