@@ -27,6 +27,7 @@ const proofs = require('./run-proofs.cjs');
 const { configFile } = require('./run-config-gates.cjs');
 const { attemptsOf } = require('./run-correction.cjs');
 const { READ_KEY, bad, readDoc } = require('./run-review-file.cjs');
+const { lensOf } = require('./run-review-lenses.cjs');
 const { fullRange, noteDispatched, notedRanges } = require('./run-review-quality.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { readCommit } = require('./run-tree-read.cjs');
@@ -106,7 +107,7 @@ function stoppedRanges(tree, { intent, item }) {
 function moveAside(tree, rel, { intent, item }) {
   const dir = path.join(lib.cacheDir(tree), 'stopped-reviews', intent.id);
   fs.mkdirSync(dir, { recursive: true });
-  const name = `${item.id}-${path.basename(path.dirname(rel)) === 'quality' ? 'quality' : 'contract'}-${lib.stamp()}`;
+  const name = `${item.id}-${lensOf(rel)}-${lib.stamp()}`;
   let kept = path.join(dir, `${name}.yaml`);
   for (let more = 2; fs.existsSync(kept); more += 1) kept = path.join(dir, `${name}-${more}.yaml`);
   fs.copyFileSync(path.join(tree, rel), kept);

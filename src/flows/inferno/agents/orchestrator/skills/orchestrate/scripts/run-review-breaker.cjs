@@ -25,10 +25,11 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { acceptanceCriteria } = require('./run-criterion-marks.cjs');
 const { formOf, isWhole, says } = require('./run-closed-form.cjs');
+const { previousReview } = require('./run-review-delta.cjs');
 const { NOTES_KEY, groundsOf, notesIn, takesNotes } = require('./run-review-asks.cjs');
 const { bad, entries, isMap, readDoc, recordedReviewer, relativePath, runnerKeys, verdictParts, RECORDED_KEYS, READ_KEY } = require('./run-review-file.cjs');
 const { lensPath } = require('./run-review-lenses.cjs');
-const { OLD } = require('./run-rules.cjs');
+const { OLD, isNew } = require('./run-rules.cjs');
 const { namesCopy } = require('./run-tree-path.cjs');
 
 const BREAKER_KEYS = ['item', 'verdict', 'attacks', 'findings'];
@@ -172,11 +173,34 @@ function parseBreaker(tree, rel, itemId, { recorded, rules = OLD }) {
 
 // --- what it found, once it is on record ------------------------------------------------------------
 
-/** The breaker's file `rel` when its findings are of the same commit as the contract file `contract` on record, or null. */
-function standing(tree, contract, rel, itemId, options) {
-  if (!fs.existsSync(path.join(tree, rel))) return null;
-  const [theirs, own] = [contract, rel].map((file) => readDoc(tree, file).commit);
-  return theirs === own ? parseBreaker(tree, rel, itemId, { ...options, recorded: true }) : null;
+/**
+ * The breaker's file `rel` while its findings are of the round of the contract file `contract`, by the commit each names, or as
+ * `stands` says, else null. An intent from before the rules has none.
+ */
+function standing(tree, contract, rel, itemId, { stands, rules }) {
+  if (!isNew({ rules }) || stands === false || !fs.existsSync(path.join(tree, rel))) return null;
+  const [theirs, own] = [contract, rel].map((file) => (readDoc(tree, file) || {}).commit);
+  return stands || theirs === own ? parseBreaker(tree, rel, itemId, { recorded: true, rules }) : null;
+}
+
+/**
+ * The breaker's file while what it found is open: the contract file on record, which this record is writing anew, is of its
+ * round, and the contract reader was told of none of it. `ranges` are the prints the files of this record were written from,
+ * and `untried` says that no correction was tried, for a record that no print is noted for.
+ */
+function stillOpen(tree, { item, rel, breakerRel }, ranges, untried) {
+  const print = ranges.find(({ lens }) => lens === 'contract');
+  if (print ? print.attacks : !untried) return null;
+  const [last, own] = [rel, breakerRel].map((file) => previousReview(tree, file));
+  const held = last && own && own.commit === last.commit ? standing(tree, rel, breakerRel, item.id, { stands: true, rules: item.rules }) : null;
+  return held && held.findings.length > 0 ? held : null;
+}
+
+/** Refuse a file the breaker of an item on record wrote again: nobody takes it in, and what it broke would be out of sight. */
+function refuseRewritten(tree, { item, breakerRel }, again) {
+  const held = previousReview(tree, breakerRel);
+  throw new lib.RunError(`${breakerRel}: written again after its record, and no later round takes it in. ` +
+    `${held ? `Put back what was recorded: git -C ${tree} checkout HEAD -- ${breakerRel}` : `Remove it: ${item.id} was recorded without a breaker`}, then run ${again} again.`, 'BAD_REVIEW', 2);
 }
 
 /**
@@ -188,32 +212,35 @@ function withAttacks(review, breaker) {
   return { ...review, verdict: [review, breaker].some(({ verdict }) => verdict === 'fix') ? 'fix' : 'clean', findings: [...review.findings, ...breaker.findings] };
 }
 
+/** The findings of a review that are the breaker's: each holds a test. */
+const attacksIn = (findings) => findings.filter(({ target, test }) => target !== undefined && test !== undefined);
+
 /** The lines of a fix verdict that name each test of the breaker, whose text stands in its file `rel`. */
 function testLines(rel, findings) {
-  const own = findings.filter(({ target, test }) => target !== undefined && test !== undefined);
+  const own = attacksIn(findings);
   if (own.length === 0) return [];
   return [
     ...own.map(({ id, target }) => `TEST ${id} ${target}: ${rel}`),
-    `take each TEST above into the item as it stands: its text is under test of that finding in ${rel}`,
+    `take each TEST above into the item as it stands: its text is under test of that finding in ${rel}. Where the spec says another outcome by now, the spec holds`,
   ];
 }
 
 /** A text without its spaces, as a formatter may set them. */
 const bare = (text) => text.replace(/\s+/g, '');
 
-/** The ids of the findings of `breaker` whose test none of `files` holds as the tree has them, spaces aside. */
-function untaken(tree, breaker, files) {
-  if (!breaker || breaker.findings.length === 0) return [];
+/** The ids of the breaker's findings among `findings` whose test none of `files` holds as the tree has them, spaces aside. */
+function untaken(tree, findings, files) {
+  const own = attacksIn(findings);
+  if (own.length === 0) return [];
   const held = files.map((file) => path.join(tree, file)).filter((file) => fs.existsSync(file) && fs.statSync(file).isFile()).map((file) => bare(fs.readFileSync(file, 'utf8')));
-  return breaker.findings.filter(({ test }) => !held.some((text) => text.includes(bare(test)))).map(({ id }) => id);
+  return own.filter(({ test }) => !held.some((text) => text.includes(bare(test)))).map(({ id }) => id);
 }
 
 /** The lines the contract reader of the delta after it gets: each test the item owes, and those the script does not find. */
-function takenLines(tree, rel, breaker, files) {
-  if (!breaker || breaker.findings.length === 0) return [];
-  const left = untaken(tree, breaker, files);
+function takenLines(tree, rel, { findings }, files) {
+  const left = untaken(tree, findings, files);
   return [
-    `  breaker ${rel}: each of its tests stands in the item and passes, else that is a finding`,
+    `  breaker ${rel}: each of its tests stands in the item and passes, else that is a finding, but where the spec says another outcome by now`,
     ...(left.length > 0 ? [`  breaker tests not found word for word in the item's files: ${left.join(', ')}; a formatter may have changed one, so look for it yourself`] : []),
   ];
 }
@@ -226,5 +253,6 @@ function breakerId(value, call) {
 }
 
 module.exports = {
-  BREAKER_FINDING_KEYS, BREAKER_KEYS, BUDGET, SAME_BREAKER, breakerBody, breakerId, breakerPath, parseBreaker, standing, takenLines, targetsOf, testLines, untaken, withAttacks,
+  BREAKER_FINDING_KEYS, BREAKER_KEYS, BUDGET, SAME_BREAKER, breakerBody, breakerId, breakerPath, owedBy, parseBreaker, refuseRewritten, standing, stillOpen, takenLines,
+  targetsOf, testLines, untaken, withAttacks,
 };

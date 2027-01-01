@@ -9,7 +9,7 @@
  *
  * The one list of them. Whoever asks which lens wrote a file, or where a lens writes, asks here, so that a file of one
  * lens is never held to the print, the rules or the copy of another. The contract and the quality lens read every round
- * of the item (EVERY_ROUND). The breaker goes out once, at the first review.
+ * of the item (`EVERY_ROUND`). The breaker goes out once, at the first review.
  */
 
 const path = require('path');
@@ -29,7 +29,10 @@ const lensPath = (intentId, itemId, lens) =>
 /** The lens that wrote the review file `rel` of an item, by the folder it lies in. */
 const lensOf = (rel) => FOLDERS.find((lens) => rel.split(path.sep).join('/').includes(`/reviews/${lens}/`)) || 'contract';
 
-/** What a line calls the files a record of `lenses` signs. */
-const filesWord = (lenses) => (lenses.length > 2 ? `all ${lenses.length === 3 ? 'three' : lenses.length} files` : lenses.length > 1 ? 'both files' : 'it');
+/** The file `lens` writes for the item of `context`, a review step's. */
+const fileOf = ({ rel, qualityRel, breakerRel }, lens) => ({ contract: rel, quality: qualityRel, breaker: breakerRel })[lens];
 
-module.exports = { EVERY_ROUND, FOLDERS, LENSES, filesWord, lensOf, lensPath };
+/** What a line calls the files one record of `lenses` signs. */
+const filesOf = (lenses) => ['it', 'both files', 'all three files'][lenses.length - 1];
+
+module.exports = { EVERY_ROUND, FOLDERS, LENSES, fileOf, filesOf, lensOf, lensPath };

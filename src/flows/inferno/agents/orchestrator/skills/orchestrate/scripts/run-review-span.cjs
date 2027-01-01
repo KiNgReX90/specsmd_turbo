@@ -25,6 +25,7 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { grantedFor, grantsOf } = require('./run-grant.cjs');
 const { planFile } = require('./run-review-delta.cjs');
+const { fileOf } = require('./run-review-lenses.cjs');
 const { namePaths } = require('./run-tree-read.cjs');
 
 const { RunError } = lib;
@@ -179,12 +180,12 @@ const readsNone = (tree, rel) => fs.existsSync(noneNote(tree, rel));
  * other dispatch of the lens clears that note.
  */
 function rangeLines(tree, context, which, range, read, gone) {
-  const note = noneNote(tree, which === 'quality' ? context.qualityRel : context.rel);
+  const note = noneNote(tree, fileOf(context, which));
   fs.rmSync(note, { force: true });
   if (read.length === 0 && gone.length > 0) {
     fs.mkdirSync(path.dirname(note), { recursive: true });
     fs.writeFileSync(note, '');
-    return { file: null, lines: [`  range ${range} paths none: every path is gone, so write files: []`] };
+    return { file: null, lines: [`  range ${range} paths none: every path is gone${which === 'breaker' ? '' : ', so write files: []'}`] };
   }
   if (read.length <= LISTED_PATHS) return { file: null, lines: [`  range ${range} paths ${read.join(' ') || '(the whole range)'}`] };
   const file = path.join(lib.cacheDir(tree), 'review-paths', context.intent.id, context.item.id, `${which}.txt`);

@@ -215,11 +215,11 @@ function dispatchLine(tree, intent, item, config) {
 }
 
 /** The files of the plan the findings of the item's recorded review ask to change, and whether it asks for anything else. A review that does not read asks for no plan file. */
-function planAsked(tree, intent, id) {
+function planAsked(tree, intent, { id, rules }) {
   const rel = reviewPath(intent, id);
   let review;
   try {
-    review = readItemReview(tree, intent, id, { recorded: true });
+    review = readItemReview(tree, intent, id, { recorded: true, rules });
   } catch (error) {
     if (error.code !== 'BAD_REVIEW' && error.code !== 'ENOENT') throw error;
     return { plan: [], code: true };
@@ -248,7 +248,7 @@ function nextStep(tree, intent, item, config) {
   // The oracle's line says the same behind its ask. Below it a finding on the plan alone may hold the builder back (run-dispatch-round.cjs).
   const first = ended || next.actor === 'oracle' ? null : decisionOwed(tree, intent, item);
   const lines = [...(first ? [`next orchestrator: ${first}`] : []), dispatchLine(tree, intent, item, config), line, ...struckLines(item), ...correctionLines(tree, intent, item)];
-  const { plan, code } = planAsked(tree, intent, item.id);
+  const { plan, code } = planAsked(tree, intent, item);
   if (plan.length === 0) return { next, lines };
   const rerun = itemReviewCall(tree, item.id, intent);
   const own = (then) => `next orchestrator: a finding asks to change ${plan.join(' and ')}, which no builder may edit: commit that fix yourself, ` +

@@ -35,6 +35,7 @@ const lib = require('./run-lib.cjs');
 const { readJson, sleepSync } = require('./run-jobs.cjs');
 const { alive, owner } = require('./run-mutate-journal.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
+const { lensOf } = require('./run-review-lenses.cjs');
 const { notedRanges } = require('./run-review-quality.cjs');
 const { readEnds } = require('./run-review-read.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
@@ -114,11 +115,11 @@ function waitSigned(tree, item, ids) {
 
 /** The item record's, `signed` its lens files each with the id it is recorded under. */
 function refuseWarmItem(tree, context, signed) {
-  const { intent, item, qualityRel } = context;
+  const { intent, item } = context;
   waitSigned(tree, item.id, signed.map(([, id]) => id));
   const printed = notedRanges(tree, intent.id, item.id).map(({ lens }) => lens);
   refuseWarm(tree, intent.id, signed.map(([file, id]) =>
-    ({ file, id, again: !printed.includes(file === qualityRel ? 'quality' : 'contract'), ends: readEnds(tree, context, file) })),
+    ({ file, id, again: !printed.includes(lensOf(file)), ends: readEnds(tree, context, file) })),
   itemReviewCall(tree, item.id));
 }
 

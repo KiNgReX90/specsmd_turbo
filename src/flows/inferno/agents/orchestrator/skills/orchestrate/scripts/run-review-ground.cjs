@@ -73,7 +73,7 @@ function groundProblem(finding, { lens, form, planFile }) {
   if (ground === 'check' && sourced) return `ground reads check, and a finding of ${check} names who or what brings the fault about; one nobody can name goes under notes`;
   if (ground === 'form' && !formed) {
     return 'ground reads form, and the item has no closed form that says what may come back; ' +
-    (attacks ? `it must be ${names}` : 'a promise of the item without an end is ground: plan');
+      (attacks ? `it must be ${names}` : 'a promise of the item without an end is ground: plan');
   }
   if (ground !== 'plan') return null;
   if (formed) return 'ground reads plan, and the item has a closed form, which says what may come back: a case that breaks it is ground: form';
@@ -104,7 +104,7 @@ function groundLines({ lens, form }) {
     names.includes('form') && `form${when(true)}: what its ## Closed form says under Finding. Any input you invent counts. The fix names a line of Allowed, never a new form to recognise`,
     names.includes('plan') && `plan${when(false)}: a sentence of the item promises over a set without an end. file and line name that sentence, in the spec or the brief, never the code; ` +
       'one case that breaks it is enough, under evidence, and no others of its kind are listed',
-    'maker, program or outsider: another real fault, outside every criterion. evidence names the user\'s steps, the program that writes the input with its version, ' +
+    `maker, program or outsider: another real fault, outside every criterion. ${attacks ? 'shown' : 'evidence'} names the user's steps, the program that writes the input with its version, ` +
       'or the outsider who can reach it. The program that reads the input does not count',
     names.includes('world') && 'world: a network, a disk, a clock or a process fails. evidence names the call and what the user then sees',
     `secret: a password, a token or a key of a user can get out, also where nobody is known to bring it about. Never minor. Say where it stands by where: ${listed(placesFor(lens))}. ` +

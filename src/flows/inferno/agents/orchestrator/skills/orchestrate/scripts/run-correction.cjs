@@ -26,8 +26,8 @@ const dispatch = require('./run-dispatch.cjs');
 const { acceptDispatchCall, grantCall, itemReviewCall } = require('./run-call.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { isStruck } = require('./run-review-cause.cjs');
-const { bad, reviewPath } = require('./run-review-file.cjs');
-const { qualityPath } = require('./run-review-quality.cjs');
+const { bad } = require('./run-review-file.cjs');
+const { LENSES, lensPath } = require('./run-review-lenses.cjs');
 const { itemFiles } = require('./run-review-span.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { STEM, commandOf, hitsOf, patternProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
@@ -113,11 +113,12 @@ function linesLeft(tree, intentId, item, sweeps, attempts) {
   return { open: all.filter(({ why }) => why === undefined), stays: all.filter(({ why }) => why !== undefined) };
 }
 
-/** The findings of both lenses of the item, as the record wrote them. */
-const findingsOf = (tree, intentId, itemId) => [reviewPath, qualityPath].flatMap((rel) => {
-  const review = previousReview(tree, rel(intentId, itemId));
-  return review && Array.isArray(review.findings) ? review.findings : [];
-});
+/** The findings of both lenses of the item, and the breaker's in the round it attacked, as the record wrote them. */
+function findingsOf(tree, intentId, itemId) {
+  const reviews = LENSES.map((lens) => [lens, previousReview(tree, lensPath(intentId, itemId, lens))]).filter(([, review]) => review);
+  const [[, { commit }] = [null, {}]] = reviews;
+  return reviews.filter(([lens, review]) => lens !== 'breaker' || review.commit === commit).flatMap(([, { findings }]) => (Array.isArray(findings) ? findings : []));
+}
 
 /** Whether a finding names a file of the plan, which no test of the app reads. */
 const inPlan = (file) => lib.inLedger(path.posix.normalize(String(file)));

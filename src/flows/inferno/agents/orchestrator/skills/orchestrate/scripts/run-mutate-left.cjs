@@ -25,11 +25,12 @@ const path = require('path');
 const dispatch = require('./run-dispatch.cjs');
 const lib = require('./run-lib.cjs');
 const { changedPaths } = require('./run-mutate-seal.cjs');
+const { FOLDERS } = require('./run-review-lenses.cjs');
 
 const { RunError } = lib;
 
-/** A lens file of an item review: `<ledger>/intents/<intent>/reviews/[quality/]<item>.yaml`. */
-const REVIEW_FILE = new RegExp(`^${lib.SPECS_DIR.replace(/\./g, '\\.')}/intents/[^/]+/reviews/(?:quality/)?([^/]+)\\.yaml$`);
+/** A lens file of an item review: `<ledger>/intents/<intent>/reviews/[quality/ or breaker/]<item>.yaml`. */
+const REVIEW_FILE = new RegExp(`^${lib.SPECS_DIR.replace(/\./g, '\\.')}/intents/[^/]+/reviews/(?:(?:${FOLDERS.join('|')})/)?([^/]+)\\.yaml$`);
 
 /** The item whose review file `rel` is, or null. */
 function reviewedBy(rel) {

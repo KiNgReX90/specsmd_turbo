@@ -6,9 +6,10 @@
  *
  * The order per item: the builder returns, the orchestrator commits the item, this step
  * prints the reviewer dispatch lines (run-review-dispatch.cjs), one per lens (the contract lens, and the quality lens of
- * run-review-quality.cjs for an item with production code), each reviewer writes its file, and
+ * run-review-quality.cjs for an item with production code), and at its first review the breaker (run-review-breaker.cjs), each
+ * writes its file, and
  * the same step validates them, runs the contract lens's mutants (run-review-mutants.cjs), and
- * records and commits both as one review. A clean review lets `integrate --item` land the
+ * records and commits them as one review. A clean review lets `integrate --item` land the
  * item. The integrate checks run beside the reviewers (run-review-beside.cjs). A fix review goes back to the builder the ladder names (run-review-ladder.cjs), and the
  * next review reads only what changed since. A fix review whose findings are all minor gets no
  * second review: once the warm builder's correction, made after the record, stays inside the files
@@ -43,6 +44,8 @@ const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
+const { breakerId, breakerPath, parseBreaker, refuseRewritten, stillOpen, testLines, untaken, withAttacks } = require('./run-review-breaker.cjs');
+const { fileOf, filesOf } = require('./run-review-lenses.cjs');
 const { changedSince, heldFrom, itemFiles, lostCommit, specOwned } = require('./run-review-span.cjs');
 const { answer, attempted, binds, bound, decidedWhy, listedBy, owedWhy, planReading, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, stampOf } = require('./run-review-read.cjs');
@@ -51,7 +54,7 @@ const { mixedLine, reviewClaims } = require('./run-review-commits.cjs');
 const { asksAnswer, recordedCopies, sweptLines } = require('./run-review-copy.cjs');
 const { causeAnswers } = require('./run-review-decided.cjs');
 const { handOnly } = require('./run-review-fold.cjs');
-const { itemProof, lensDispatch, realAppLine, reviewerLines, short, startOf } = require('./run-review-dispatch.cjs');
+const { changedFiles, itemProof, lensDispatch, realAppLine, reviewerLines, short, startOf } = require('./run-review-dispatch.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { afterAnswers, givenBy, unreadAnswer } = require('./run-answer-read.cjs');
@@ -87,7 +90,8 @@ function itemOf(ledger, id, options) {
  * a real-app prove waits on a proof, and not on the prove, which its clean record owes (run-prove-owed.cjs).
  *
  * An item with production code gets the quality lens's dispatch beside the contract lens's,
- * both to go out in one message, and the lenses printed are noted so the record waits for each.
+ * and its first review in an intent under the new rules the breaker's beside both, all to go out in one
+ * message, and the lenses printed are noted so the record waits for each.
  */
 function owed(tree, context, reason, from, paths) {
   if (context.gather) return { out: [], delta: { context, reason, from, paths, start: startOf(tree, context) } };
@@ -98,21 +102,22 @@ function owed(tree, context, reason, from, paths) {
   const { verify, refused } = beforeReview(tree, context, proof);
   if (refused) return refused;
   const lenses = lens.lensesOwed(tree, context, startOf(tree, context));
-  const [contract, quality] = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
-  lens.noteDispatched(tree, intent.id, item.id, lenses, [contract, quality].filter(Boolean).map(({ note }) => note));
+  const sent = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
+  const [contract, quality, breaker] = sent;
+  lens.noteDispatched(tree, intent.id, item.id, lenses, sent.map(({ note }) => note));
   const named = contract.payload.proof;
   const beside = besideReview(tree, context.config, isNew(intent));
   return {
     exit: 3, whole: true,
-    payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(proof.prove ? { prove: proof.prove } : {}) },
+    payload: { ok: false, item: item.id, owed: reason, ...contract.payload, quality: quality ? quality.payload : null, ...(breaker ? { breaker: breaker.payload } : {}), ...(proof.prove ? { prove: proof.prove } : {}) },
     out: [
       `review owed for ${item.id}: ${reason}`,
       ...sweptLines(tree, context.left), ...beside.start,
-      ...contract.lines,
-      ...(quality ? [...quality.lines, lens.ONE_MESSAGE] : []),
+      ...sent.flatMap(({ lines }) => lines),
+      ...(quality ? [lens.oneMessage(lenses)] : []),
       ...mixedLine(tree, item.id, from, itemFiles(context)),
       ...beside.record,
-      `then ${recordStartCall(tree, item.id, Boolean(quality))} records ${quality ? 'both files' : 'it'} as its own process, ` +
+      `then ${recordStartCall(tree, item.id, lenses)} records ${filesOf(lenses)} as its own process, ` +
         `also while another item's record runs, and ${recordWaitCall(tree, item.id)} blocks on it`,
       ...(named ? [] : [`no proof for ${item.id}, so its reviewer runs the item's tests itself: ${verify} writes one, and review again names it`]),
       ...proveLines(tree, item.id, proof),
@@ -134,6 +139,8 @@ function verdictResult(tree, context, review, head) {
       out.push(`ORACLE ${finding.id}: the item's own criterion asks to break ${finding.rule}, so the oracle decides it before the builder takes it`);
     }
   }
+  const tests = testLines(context.breakerRel, review.findings);
+  out.push(...tests);
   // A survivor the runner ran is told once, as its finding; a released flow's survivor has none.
   const told = (mutant) => review.findings.some((finding) => finding.mutant === mutant.criterion);
   for (const mutant of review.survivors.filter((one) => !told(one))) out.push(`MUTANT ${mutant.criterion} survived: ${mutant.test}`);
@@ -144,19 +151,20 @@ function verdictResult(tree, context, review, head) {
     payload: { ok: false, item: item.id, verdict: 'fix', findings: review.findings, survivors: review.survivors, next },
     out,
     closing: lines.length,
-    // A cut would take the end of the question an oracle is given.
-    whole: next.actor === 'cause',
+    // A cut would take the end of the question an oracle is given, and a test of the breaker, which hands all back at once.
+    whole: next.actor === 'cause' || tests.length > 0,
   };
 }
 
 /**
  * Record the review the lenses wrote, once every lens the dispatch printed has written its file:
- * the contract file under `--reviewer`, the quality file under `--quality-reviewer`. Both are
- * validated before the contract lens's mutants run, and the ledger records their one reading. The notes
+ * the contract file under `--reviewer`, the quality file under `--quality-reviewer`, the breaker's under `--breaker`. All are
+ * validated before the contract lens's mutants run, and the ledger records their one reading. What the breaker found at the
+ * first review stays in it until the contract reader is told of it, its file of the new commit then too. The notes
  * beside the findings go into a file of their own in the same commit (run-review-notes.cjs).
  */
 async function record(tree, context, ledger) {
-  const { intent, item, rel, qualityRel } = context;
+  const { intent, item, rel, qualityRel, breakerRel } = context;
   const { rules } = item;
   const lenses = context.dispatched;
   // What the review on record lists, whose files a reader may have written anew since.
@@ -169,46 +177,52 @@ async function record(tree, context, ledger) {
     dispatch: (which, span) => lensDispatch(tree, { ...context, waits: true, hand: handed() }, which, span, itemProof(tree, context)),
   });
   if (waiting) return waiting;
-  const both = lenses.includes('quality');
-  const call = itemRecordCall(tree, item.id, null, both);
-  const reviewer = reviewerId(context.reviewer, call);
-  const qualityReviewer = both ? lens.qualityReviewerId(context.qualityReviewer, call) : null;
+  const call = itemRecordCall(tree, item.id, null, lenses);
+  const ids = {
+    contract: () => reviewerId(context.reviewer, call),
+    quality: () => lens.qualityReviewerId(context.qualityReviewer, call),
+    breaker: () => breakerId(context.breaker, call),
+  };
+  // Beside every file this record signs stands the id it is recorded under.
+  const signed = lenses.map((one) => [fileOf(context, one), ids[one]()]);
   const written = parseItemReview(tree, rel, item.id, { recorded: false, rules });
-  const quality = both ? lens.parseQualityReview(tree, qualityRel, item.id, { recorded: false, rules }) : null;
+  const quality = lenses.includes('quality') ? lens.parseQualityReview(tree, qualityRel, item.id, { recorded: false, rules }) : null;
+  const attacked = lenses.includes('breaker') ? parseBreaker(tree, breakerRel, item.id, { recorded: false, rules }) : null;
   for (const [file, read] of [[rel, written], [qualityRel, quality]]) {
     if (!item.review && read && read.findings.some((finding) => finding.repeat === 'true')) {
       throw bad(file, 'repeat: true marks a kind an earlier round of this item reported, and this is its first review, so drop repeat: true');
     }
   }
-  // The runner runs the review's mutants and writes what they said into the file (run-record-tree.cjs),
-  // beside every file this record signs.
-  const signed = [[rel, reviewer], ...(both ? [[qualityRel, qualityReviewer]] : [])];
   refuseWarmItem(tree, context, signed);
   // The ranges the lenses read, each file's read line held to them before anything runs (run-review-read.cjs).
   const ranges = heldRanges(tree, context, signed.map(([file]) => file));
   const given = givenBy(tree, context, signed.map(([file]) => file));
-  // A clean verdict records only over the prove its item owes, asked before a mutant runs.
-  const clean = written.verdict === 'clean' && (!quality || quality.verdict === 'clean');
-  if (written.verdict === 'clean') refuseUnplanted(tree, context, written.mutants);
-  const refused = clean ? recordRefusal(tree, context, both) : null;
-  if (refused) return refused;
-  const past = clean ? redPast(tree, context) : [];
-  const ran = await recordMutants(tree, { ...context, signs: signed.map(([file]) => file) });
-  const review = lens.mergeReviews(parseItemReview(tree, rel, item.id, { recorded: false, rules }),
-    quality || lens.readQuality(tree, qualityRel, item.id, { recorded: true, rules }), rules);
-  const stamp = stampOf(tree, ranges, review.files);
-  const { commit, hash } = stamp;
   // No correction was tried since the fix review on record, so its findings are open still and this one is no miss. Under
   // the new rules a change of the plan alone is none, and its reading is told as what it is.
   const asked = listedIn(signed.map(([file]) => previousReview(tree, file)).filter(Boolean));
   const untried = item.review === 'fix' && Boolean(item.review_commit) && !attempted(tree, context, asked);
+  const open = attacked ? null : stillOpen(tree, context, ranges, untried);
+  const attacks = attacked || open;
+  // A clean verdict records only over the prove its item owes, asked before a mutant runs.
+  const clean = [written, quality, attacks].every((read) => !read || read.verdict === 'clean');
+  if (written.verdict === 'clean') refuseUnplanted(tree, context, written.mutants);
+  const refused = clean ? recordRefusal(tree, context, lenses) : null;
+  if (refused) return refused;
+  const past = clean ? redPast(tree, context) : [];
+  // The runner runs the review's mutants and writes what they said into the file (run-record-tree.cjs).
+  const ran = await recordMutants(tree, { ...context, signs: signed.map(([file]) => file) });
+  const review = withAttacks(lens.mergeReviews(parseItemReview(tree, rel, item.id, { recorded: false, rules }),
+    quality || lens.readQuality(tree, qualityRel, item.id, { recorded: true, rules }), rules), attacks);
+  const stamp = stampOf(tree, ranges, review.files);
+  const { commit, hash } = stamp;
   const plan = untried && isNew(item) && review.verdict === 'fix' && planReading(tree, context, asked);
   const result = writer.reviewItem({
     file: ledger.file, intent: intent.id, item: item.id, verdict: review.verdict,
-    files_hash: hash, tier: (untried && item.review_tier) || builtBy(item), commit, untried, plan,
+    files_hash: hash, tier: (untried && item.review_tier) || builtBy(item), commit, untried, plan, attacks: Boolean(attacks),
   });
   if (isNew(item)) takeNotes(tree, intent.id, item.id, signed.map(([file]) => file), commit);
-  for (const [file, id] of signed) {
+  const stamped = [...signed, ...(open ? [[breakerRel, open.reviewer]] : [])];
+  for (const [file, id] of stamped) {
     const abs = path.join(tree, file);
     // A recorded file sent back to its reviewer still holds what the last record wrote, written anew here.
     const text = withoutRunnerKeys(tree, file, RECORDED_KEYS);
@@ -216,7 +230,7 @@ async function record(tree, context, ledger) {
   }
   const found = keepExplained(tree, context.config, signed.map(([file]) => file), commit);
   const notes = isNew(item) ? keepNotes(tree, intent.id, item.id) : { paths: [], out: [] };
-  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file), ...found, ...notes.paths];
+  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...stamped.map(([file]) => file), ...found, ...notes.paths];
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent.id}): review ${item.id} ${review.verdict}`, '--', ...paths]);
   lens.noteDispatched(tree, intent.id, item.id, null, [], given);
@@ -249,34 +263,40 @@ function pendingFiles(tree, context) {
 function review(options) {
   if (!options.item) {
     throw new RunError('usage: node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] ' +
-      '[--quality-reviewer <agent-id>]', 'BAD_ARGS', 1);
+      '[--quality-reviewer <agent-id>] [--breaker <agent-id>]', 'BAD_ARGS', 1);
   }
   const tree = options.tree || lib.repoRoot(options.cwd);
   const ledger = lib.readLedger(tree);
   const { intent, item } = itemOf(ledger, options.item, options);
   const rel = reviewPath(intent.id, item.id);
   const qualityRel = lens.qualityPath(intent.id, item.id);
+  const breakerRel = breakerPath(intent.id, item.id);
   const config = lib.readConfig(tree, options.config);
   const manifest = lib.readItemSpec(tree, intent.id, item.id).manifest || {};
   const editable = (manifest.ownership && manifest.ownership.editable) || [];
-  const aside = setAside(tree, { intent, item }, { contract: rel, quality: qualityRel });
+  const aside = setAside(tree, { intent, item }, { contract: rel, quality: qualityRel, breaker: breakerRel });
   // What a reviewer wrote for the owner leaves the lens files before anything reads one (run-review-explain.cjs).
-  takeExplained(tree, config, [rel, qualityRel]);
+  takeExplained(tree, config, [rel, qualityRel, breakerRel]);
   // A lens file is pending once its reviewer wrote it and before the record commits it.
   const isPending = (file) => fs.existsSync(path.join(tree, file)) && lib.gitLines(tree, ['status', '--porcelain', '--', file]).length > 0;
-  // The lenses this round waits for: those the dispatch printed, and a quality file written all the same.
+  // The lenses this round waits for: those the dispatch printed, and a quality file or, at the first review, a breaker's written all the same.
   const dispatched = lens.dispatchedLenses(tree, intent.id, item.id);
   if (isPending(qualityRel) && !dispatched.includes('quality')) dispatched.push('quality');
+  const attacked = isNew(item) && isPending(breakerRel);
+  if (attacked && !dispatched.includes('breaker')) {
+    if (item.review) refuseRewritten(tree, { item, breakerRel }, itemReviewCall(tree, item.id));
+    dispatched.push('breaker');
+  }
   const context = {
-    intent, item, config, rel, qualityRel, editable, isPending, dispatched,
+    intent, item, config, rel, qualityRel, breakerRel, editable, isPending, dispatched,
     // A file the item's own commits changed is read too, also where the signed claims give it to a sibling.
     ...reviewClaims(tree, { intent, item, config }),
-    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, configFile: options.config, gather: options.gather, proven: new Map(), left: [],
+    reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, breaker: options.breaker, configFile: options.config, gather: options.gather, proven: new Map(), left: [],
   };
   if (lens.qualityStands(tree, context) && !unreadAnswer(tree, context)) context.dispatched = ['contract'];
 
-  const exists = fs.existsSync(path.join(tree, rel)) || isPending(qualityRel);
-  const pending = isPending(rel) || isPending(qualityRel);
+  const exists = fs.existsSync(path.join(tree, rel)) || isPending(qualityRel) || attacked;
+  const pending = isPending(rel) || isPending(qualityRel) || attacked;
   const current = exists && !pending ? lens.readItemReview(tree, intent.id, item.id, { recorded: true, rules: item.rules }) : null;
 
   // Only this item's work has to be committed: another builder may be editing beside it, and
@@ -307,7 +327,7 @@ function review(options) {
 function step(tree, context, { ledger, exists, pending, current }) {
   const { intent, item, config } = context;
   if (!exists) return owed(tree, context, 'no review yet', startOf(tree, context), itemFiles(context));
-  if (pending) return context.gather ? { out: [], pending: { both: context.dispatched.includes('quality') } } : record(tree, context, ledger);
+  if (pending) return context.gather ? { out: [], pending: { lenses: context.dispatched } } : record(tree, context, ledger);
   const lost = lostCommit(tree, item.review_commit);
   if (lost) return owed(tree, context, lost, startOf(tree, context), [...new Set([...listedBy(current), ...itemFiles(context)])]);
   // A fix review is owed again by any commit on the item's own paths, a granted one too, not only on
@@ -344,7 +364,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
     }
     if (!answered.commit) return owed(tree, context, 'the item changed since the last review, and its correction round changed nothing', from, paths);
     const unlisted = touched.filter((file) => !listed.includes(file));
-    const other = otherItemCommit(tree, item.id, item.review_commit, touched) || decidedWhy(tree, context, touched) || unseen;
+    const other = otherItemCommit(tree, item.id, item.review_commit, touched) || decidedWhy(tree, context, touched) || unseen || leftOut(tree, context, current);
     if (other) return owed(tree, context, other, from, paths);
     if (unlisted.length === 0) return settle(tree, context, ledger, current, touched);
     return owed(tree, context, `the correction of the minor findings touches ${unlisted.join(', ')}, which the review does not list`, from, paths);
@@ -352,6 +372,12 @@ function step(tree, context, { ledger, exists, pending, current }) {
   // Where folds a hand resolved are all that took a clean review away, its delta reads those resolutions alone.
   const hand = handOnly(tree, { ...context, files: current.files, late });
   return owed(tree, { ...context, hand }, unread || caused || 'the item changed since the last review', from, paths);
+}
+
+/** Why a minor-only fix does not settle that left out a test of the breaker, or null: a settle sends no reader, so nobody else would see it. */
+function leftOut(tree, context, current) {
+  const ids = untaken(tree, current.findings, changedFiles(tree, context));
+  return ids.length === 0 ? null : `the correction leaves out the breaker's test of ${ids.join(', ')}, or wrote it anew`;
 }
 
 function settledResult(tree, { intent, item }, head) {

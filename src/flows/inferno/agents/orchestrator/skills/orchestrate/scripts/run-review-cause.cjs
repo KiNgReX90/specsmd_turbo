@@ -22,6 +22,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { causeLines, log, logged } = require('./run-cause-log.cjs');
 const { recordCauseCall, causeAskCall } = require('./run-call.cjs');
+const { LENSES, lensOf, lensPath } = require('./run-review-lenses.cjs');
 const { roundsOf } = require('./run-review-rounds.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { missCount } = require('./state-review.cjs');
@@ -37,7 +38,7 @@ const KEYS = ['misses', 'fault', 'missed_at', 'proof', 'change', 'was_wrong', 's
 
 const posix = path.posix.join;
 const causePath = (intentId, itemId) => posix(lib.SPECS_DIR, 'intents', intentId, 'causes', `${itemId}.yaml`);
-const reviewFiles = (intentId, itemId) => ['reviews', 'reviews/quality'].map((dir) => posix(lib.SPECS_DIR, 'intents', intentId, dir, `${itemId}.yaml`));
+const reviewFiles = (intentId, itemId) => LENSES.map((lens) => lensPath(intentId, itemId, lens).split(path.sep).join('/'));
 
 const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -148,12 +149,15 @@ function findingName(finding) {
   return squash(`${findingLabel(finding)} ${finding.file}:${finding.line}`);
 }
 
-/** The findings the item's review files hold at `commit`, by name. */
+/** The findings the item's review files hold at `commit`, by name: the breaker's only in the round it attacked, whose commit its file names. */
 function findingsAt(tree, commit, intentId, itemId) {
+  let round;
   return reviewFiles(intentId, itemId).flatMap((rel) => {
     const text = lib.git(tree, ['show', `${commit}:${rel}`], { tolerate: true });
     try {
-      return text === null ? [] : listOf(lib.parseYaml(text).findings).filter(isMap).map(findingName);
+      const doc = text === null ? {} : lib.parseYaml(text);
+      if (lensOf(rel) === 'contract') round = doc.commit;
+      return lensOf(rel) === 'breaker' && doc.commit !== round ? [] : listOf(doc.findings).filter(isMap).map(findingName);
     } catch (error) {
       if (!(error instanceof RunError)) throw error;
       return [];
@@ -197,13 +201,14 @@ function causeAsk(tree, intent, item) {
   const misses = missCount(item);
   const short = (commit) => commit.slice(0, 12);
   const earlier = onRecord(tree, intent, item.id).filter((one) => one.misses < misses).pop();
-  const [contract, quality] = reviewFiles(intent, item.id);
+  const [contract, quality, breaker] = reviewFiles(intent, item.id);
   return [
     `  spec ${posix(lib.SPECS_DIR, 'intents', intent, 'work-items', `${item.id}.md`)}, brief ${posix(lib.SPECS_DIR, 'intents', intent, 'brief.md')}`,
     ...missedRounds(tree, intent, item.id).map(({ round, commit, corrections: made }) => (round === 'plan'
       ? `  plan reading, no miss: its review stands at ${short(commit)}, and under proof it goes as round: plan`
       : `  round ${round}: its review stands at ${short(commit)}${made.length > 0 ? `, its corrections are ${made.join(', ')}` : ', and no correction was made on it'}`)),
     `  read each review by git show <commit>:${contract}, and :${quality} where that round has one. Change nothing but the file below`,
+    ...(fs.existsSync(path.join(tree, breaker)) ? [`  the first review sent a breaker beside them: git show <commit>:${breaker} holds what broke the item then, each with its test`] : []),
     ...(earlier ? [`  the cause of miss ${earlier.misses} was ${earlier.fault}: ${earlier.change}. The item missed again, so say under was_wrong: why that cause was wrong`] : []),
     `  write ${path.join(tree, rel)}: misses: ${misses}, fault: ${FAULT_WORDS}, and change: what is done otherwise from here on, for a plan what the criterion says instead, ` +
       'for an approach the other way to build it, for the flow the way round. With reading, struck: a list of finding and reason, each finding that goes',

@@ -13,6 +13,7 @@ const test = require('node:test');
 
 const lib = require('./run-lib.cjs');
 const { RULED, formed, git, write } = require('./review-fixture.cjs');
+const { BREAKER, breaking } = require('./run-review-breaker-fixture.cjs');
 const { CLEAN, QCLEAN, QUALITY, REVIEW, block, firstRound, host, ledger, shown } = require('./run-review-quality-fixture.cjs');
 const { parseItemReview, weightOf } = require('./run-review-file.cjs');
 const { mergeReviews, parseQualityReview } = require('./run-review-quality.cjs');
@@ -147,9 +148,14 @@ test('a note goes along with a mutant the record runs, and a malformed one is re
   write(h.tree, SPEC, `${read(h.tree, SPEC)}\n## Acceptance Criteria\n\n- [ ] the value reads two\n`);
   git(h.tree, ['commit', '-qam', 'the criterion']);
   const body = (one) => `${CLEAN}mutants:\n${mutant}notes:\n${one}`;
-  refused(firstRound(h, body(note({ harm: 'medium' })), QCLEAN), /notes entry 1 harm reads medium/);
+  // The criterion gives a breaker something to attack, so its file is one of the round.
+  write(h.tree, BREAKER, breaking({ targets: ['criterion 1'] }));
+  const signed = () => h.review(['--breaker', 'rev-b']);
+  write(h.tree, QUALITY, QCLEAN);
+  write(h.tree, REVIEW, body(note({ harm: 'medium' })));
+  refused(signed(), /notes entry 1 harm reads medium/);
   write(h.tree, REVIEW, body(note()));
-  const result = h.review();
+  const result = signed();
   assert.equal(result.code, 0, shown(result));
   assert.match(read(h.tree, REVIEW), /^ {4}caught: /m, 'the record wrote the file anew');
   assert.doesNotMatch(read(h.tree, REVIEW), /notes/);
