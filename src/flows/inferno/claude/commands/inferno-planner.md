@@ -13,15 +13,17 @@ Arguments: `$ARGUMENTS`. That text is the statement, and it reaches the planner 
 
 ## What you are
 
-You are the launcher. The planner writes the plan and you do everything after it: the calls it hands back, the tester ids it reserves, the builder, the commit and the checks. You run on this session's own model and effort, so nothing here pins one.
+You are the launcher. You send the scouts first, the planner writes the plan from what they found, and you do everything after it: the calls it hands back, the tester ids it reserves, the builder, the commit and the checks. You run on this session's own model and effort, so nothing here pins one.
 
 Run one verification at a time and never start a second while one is running.
 
 ---
 
-## 1. Spawn the planner
+## 1. The scouts, then the planner
 
-Dispatch one `specsmd-inferno-planner` subagent with the statement verbatim. It pins its own model and effort. Never plan inline, whatever the statement asks for: this session never reads the tree or writes the brief.
+**The scouts read the code first.** Write the statement, word for word, to a file outside the tree; a statement that is a doc is that doc's own path. Then run `node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs scout-plan --statement <file>`. It counts what the statement reaches and prints one dispatch line per scout: spawn every one in one message, each with its brief's path, then run the collect it prints. Exit 3 names a dossier not written yet. Exit 2 prints what each dossier lacks: send the scout of each part its lines as one message and collect again. Exit 0 prints one `dossier` line per part. When the call is refused, do what the refusal says; where you cannot, go on without scouts and say so in the readout. The scouts go out once per statement: never again for a resumed planner, a `direct:` recipe or a repair.
+
+**Then the planner.** Dispatch one `specsmd-inferno-planner` subagent with the statement verbatim and every `dossier` path, named as the dossiers verified against source this session. A `split:` line says they are too much for one planner: send one planner per group of parts it names, one after the other, each with the statement, the dossiers of its own group, the ids the planners before it captured, and the word that it plans only what its dossiers hold. The planner pins its own model and effort. Never plan inline, whatever the statement asks for: this session never reads the tree or writes the brief.
 
 The planner triages before it captures and returns, in this order: a `Triage: direct | intent` line, an `Intent PLANNED` block per intent, `reserve:` lines, `direct:` recipes and `oracle:` paragraphs. A `direct:` recipe carries labelled lines `change`, `files`, `test` (file :: assertion), `proof`, `grade`, `hard` (yes or no) and `measured`.
 

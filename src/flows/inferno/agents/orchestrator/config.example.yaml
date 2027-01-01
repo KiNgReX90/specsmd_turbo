@@ -31,9 +31,14 @@ models:
 #   planner: {model: claude-opus-5-6, effort: xhigh}
 #   reviewer-quality: {model: claude-opus-5-6, effort: high}   # the quality lens beside the contract review of every item
 #   scanner: {model: claude-opus-5-6, effort: high}
+#   scout: {model: claude-opus-5-5, effort: high}       # reads one part of the code before a plan is written
 
 # planner:
 #   test_trees: ["src/**/*.test.ts", "e2e/**"]          # where the planner's blast-radius grep finds the tests it lists; omit for every test tree
+
+# scout:                                                # optional: the scouts that read the code before the planner writes, counted by run.cjs scout-plan from the lines a statement reaches; a --config file inherits it
+#   lines: 10000                                        # the lines one scout gets, 1000 to 40000 (default 10000); a part past it goes to more scouts, small parts share one, and a file is never cut
+#   dossier_words: 12000                                # the words of dossiers one planner takes, 2000 to 40000 (default 12000); past it the statement is planned as more than one intent
 
 # budget:
 #   script: ~/tools/flow-text-budget.py                 # the flow text budget script; else INFERNO_FLOW_BUDGET, else $XDG_DATA_HOME/specsmd-inferno/flow-text-budget.py
@@ -189,4 +194,4 @@ dispatch:
 #   wait_script: /absolute/path/to/wait-for-reset.sh     # launched in the background at halt, exits when the budget window resets
 
 # knowledge:
-#   index: docs/knowledge/index.md                       # index builders walk first when curated context is insufficient
+#   index: docs/knowledge/index.md                       # index builders walk first when curated context is insufficient, and the code map run.cjs scout-plan looks the names and words of a statement up in; a --config file inherits it

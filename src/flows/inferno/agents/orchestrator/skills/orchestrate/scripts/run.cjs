@@ -60,6 +60,8 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it
   node run.cjs frontier <intent-id> [--tree <dir>] [--config <file>] validate the contracts, print the ready items, who builds each, and where each item a builder took stands
   node run.cjs plan-lint <intent-id> [--tree <dir>]     the plan's form, one finding per line: 0 clean or written before the lint, 2 findings
+  node run.cjs scout-plan --statement <file> [--tree <dir>] [--config <file>] before a plan: the parts of the code the statement reaches, their lines, and the scouts that read them: 3 spawn the printed lines
+  node run.cjs scout-plan --collect <id> [--tree <dir>] [--config <file>] read their dossiers: 0 one line per dossier for the planner, and the split where one planner cannot take them all, 2 what a dossier lacks, 3 one is not written yet
   node run.cjs probes <item-id> [--tree <dir>] [--intent <id>] rerun the item's measurements: 0 they hold, 2 drift
   node run.cjs verify-item <item-id> [--tree <dir>]      the item's own check plus its ownership, each verification.item_checks entry its change reaches, and real_app.prove last, not beside a failed check or a path its dispatch claimed outside: 3 the base folds first
   node run.cjs verify-item --items <a,b> [--tree <dir>]  the same for a batch, each item against its dispatch
@@ -172,6 +174,7 @@ Options
   --green           review: print what is proven of the open dispatch's range, and neither dispatch nor record
   --fold            review: fold the intent's own base in before the intent review's dispatch is printed
   --mark <agent-id> wait-agent: print the line to start from instead of waiting
+  --statement <file> scout-plan: the statement, word for word, in a file outside the tree, or the doc that is the statement
   --plan <id>       scan: cross-check the captured plan of this intent instead of scanning its diff
   --lane <name>     gate: run one configured lane in this process, as gate --detach starts it; with --detach, start that lane alone as its own job
   --harness-fix <sha> smoke|windows --accept: the harness fix on the base branch the instrument red is accepted against
@@ -209,6 +212,11 @@ const COMMANDS = {
   worktree: (args, options) => intents.worktree(required(args[0], 'worktree <intent-id>'), options),
   frontier: (args, options) => intents.frontier(required(args[0], 'frontier <intent-id>'), options),
   'plan-lint': (args, options) => require('./run-plan-lint.cjs').planLint(required(args[0], 'plan-lint <intent-id>'), options),
+  'scout-plan': (args, options) => {
+    const { scoutCollect, scoutPlan } = require('./run-scout.cjs');
+    if (options.collect) return scoutCollect({ ...options, id: required(args[0], 'scout-plan --collect <id>') });
+    return scoutPlan({ ...options, statement: required(options.statement, 'scout-plan --statement <file> | scout-plan --collect <id>') });
+  },
   probes: (args, options) => probes(required(args[0], 'probes <item-id>'), options),
   'verify-item': (args, options) => {
     const id = required(args[0] || options.items, 'verify-item <item-id> | verify-item --items <a,b>');

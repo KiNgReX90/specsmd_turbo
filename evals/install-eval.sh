@@ -57,7 +57,7 @@ req .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/team-schedul
 req .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs
 req .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.test.cjs
 req .specsmd/inferno/agents/orchestrator/skills/orchestrate/templates/intent-selection.md.hbs
-for role in builder builder-cheap builder-escalate planner oracle reviewer reviewer-quality scanner; do
+for role in builder builder-cheap builder-escalate planner oracle reviewer reviewer-quality scanner scout; do
   req ".specsmd/inferno/agents/$role/agent.md"
 done
 req .specsmd/inferno/agents/builder/skills/workitem-execute/SKILL.md
@@ -71,7 +71,7 @@ req .specsmd/inferno/flow.lock
 # Claude Code: a role the flow dispatches is an agent and no command, so a
 # session lists it once. What a person types is a command and no agent.
 for n in inferno-builder inferno-builder-cheap inferno-builder-escalate inferno-oracle \
-         inferno-reviewer inferno-reviewer-quality inferno-scanner; do
+         inferno-reviewer inferno-reviewer-quality inferno-scanner inferno-scout; do
   req ".claude/agents/specsmd-$n.md"
   absent ".claude/commands/specsmd-$n.md"
 done
@@ -144,6 +144,7 @@ claude_pin inferno-oracle claude-opus-5-6 xhigh
 claude_pin inferno-reviewer claude-opus-5-6 xhigh
 claude_pin inferno-reviewer-quality claude-opus-5-6 high
 claude_pin inferno-scanner claude-opus-5-6 high
+claude_pin inferno-scout claude-opus-5-5 high
 codex_pin planner gpt-5.6-sol xhigh
 codex_pin builder_strong gpt-6.1-sol xhigh
 codex_pin builder_escalate gpt-6.1-sol xhigh

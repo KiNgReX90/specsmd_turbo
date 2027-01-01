@@ -32,6 +32,10 @@ const CLAUDE_ROLE_FILES: Record<string, string[]> = {
     '.claude/agents/specsmd-inferno-scanner.md',
     '.specsmd/inferno/agents/scanner/agent.md',
   ],
+  scout: [
+    '.claude/agents/specsmd-inferno-scout.md',
+    '.specsmd/inferno/agents/scout/agent.md',
+  ],
 };
 
 function pins(rel: string) {
@@ -42,7 +46,7 @@ function pins(rel: string) {
 // Subagents write the 5 minute cache by default. The roles that wait on a warm resume ask for 1 hour.
 // Both reviewers start cold, read and write one file, and 98% of their calls follow the last within five minutes.
 const CACHE_1H_ROLES = ['builder', 'builder-cheap', 'builder-escalate'];
-const CACHE_5M_ROLES = ['config', 'oracle', 'planner', 'reviewer', 'reviewer-quality', 'scanner'];
+const CACHE_5M_ROLES = ['config', 'oracle', 'planner', 'reviewer', 'reviewer-quality', 'scanner', 'scout'];
 
 function cacheTtl(rel: string) {
   const fm = (readFileSync(rel, 'utf8').match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
@@ -83,6 +87,7 @@ describe.sequential('role pins from host config', { timeout: 30_000 }, () => {
       reviewer: ['claude-opus-5-6', 'xhigh'],
       'reviewer-quality': ['claude-opus-5-6', 'high'],
       scanner: ['claude-opus-5-6', 'high'],
+      scout: ['claude-opus-5-5', 'high'],
     };
     for (const [role, files] of Object.entries(CLAUDE_ROLE_FILES)) {
       for (const rel of files) expect(pins(rel), rel).toEqual(expected[role]);
