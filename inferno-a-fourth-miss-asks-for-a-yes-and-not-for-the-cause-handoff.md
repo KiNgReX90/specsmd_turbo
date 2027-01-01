@@ -25,9 +25,11 @@ The owner's word, 1 January 2027, in Dutch: at the fourth time nobody takes a de
    - `reading`: the findings ask what no criterion asks. They are struck with that reason, and the rest is corrected.
    - `flow`: the flow itself sends it back. `change` names the way round, and the finding goes to the flow's owner.
    `proof` names for each round the finding and the commit it rests on.
+   `missed_at` names, whatever the fault, the step of the flow that should have stopped it before this miss (`planner`, `plan-check`, `builder`, `contract-reviewer`, `quality-reviewer`, `breaker`, `ladder` or `oracle`), why it did not, and the line of that step's text or script that let it through. The owner's word, 1 January 2027: when an item comes back this often, something in the flow is not right, so every cause says where in the flow it slipped.
 4. **`refuseRound` refuses a builder from miss 4 on without a cause file for that very count of misses.** `--why` no longer opens it there. Below miss 4, `--why` works as today.
 5. **A miss after a cause asks for a new one.** That file says as well why the last cause was wrong.
-6. **The close of an intent prints each cause in one line,** item, misses, fault and change, so that the host can bring it to the flow's owner.
+6. **Every cause is logged apart and reported at once.** When a cause file is recorded, `run.cjs` appends one line to `.specs-inferno/causes.log` (append only, never edited or pruned): date, intent, item, misses, fault, `missed_at` and change. It prints the same as `CAUSE <intent> <item> misses <n> fault <fault> missed_at <step>`, and the orchestrator's text says to hand that line to the host's lead in the same turn, who passes it to whoever owns the flow for that host.
+7. **The close of an intent prints each cause in one line** as well, from the log.
 
 The texts that name the user at the end of the ladder follow: `S/run-review-ladder.cjs`, `S/run-frontier.cjs:309`, `S/run-oracle-route.cjs` and the head of `S/run-dispatch-round.cjs`.
 
@@ -37,9 +39,10 @@ In `S/run-review-ladder.test.cjs` and `S/run-dispatch-round.test.cjs`:
 - An item with four misses: the line names `cause` and prints the ask. Red today, it names `user`.
 - A builder with `--why "go on"` at four misses and no cause file: refused. Red today, it goes out.
 - The same with a cause file for four misses: it goes out. With five misses and that old file: refused.
-- A cause file without `proof`, or with a `fault` outside the four: refused, with the field named.
+- A cause file without `proof` or `missed_at`, with a `fault` outside the four, or a `missed_at` outside the list: refused, with the field named.
+- Recording a cause file appends one line to `.specs-inferno/causes.log` and prints the `CAUSE` line; a second cause for the same item appends a second line and changes none before it.
 - Three misses with `--why`: goes out, as today.
 
 ## What must not change
 
-Misses 1 to 3, a finding that repeats below miss 4, a review whose findings are all minor, and the count itself, which never starts over. An item that stands at four or more misses when a host installs this gets the ask at its next call, and nothing of it is lost.
+Misses 1 to 3, a finding that repeats below miss 4, a review whose findings are all minor, and the count itself, which never starts over. An item of an intent planned before the install keeps today's ladder (row 0h3); the host's lead holds the same rule by hand there.
