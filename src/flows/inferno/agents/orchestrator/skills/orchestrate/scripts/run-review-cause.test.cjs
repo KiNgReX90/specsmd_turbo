@@ -109,7 +109,7 @@ test('the ask names each round that counted, with the corrections made on it and
     write(h.tree, rel, body);
     return commit(h.tree, message).slice(0, 7);
   };
-  onRecord(h.tree, { misses: 3, weight: 'minor', tier: 'escalate' });
+  onRecord(h.tree, { misses: 3, weight: 'minor', tier: 'escalate', at: '2026-10-02T00:00:00Z' });
   const own = change('src/a.ts', 'export const a = 20;\n', 'no trailer, and a file the item owns');
   change('src/b.ts', 'export const b = 20;\n', 'another item\n\nItem: a-two');
   change('docs/else.md', 'else\n', 'no trailer, and nobody\'s file');

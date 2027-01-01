@@ -42,7 +42,7 @@ const { otherItemCommit } = require('./run-sibling.cjs');
 const ladder = require('./run-review-ladder.cjs');
 const lens = require('./run-review-quality.cjs');
 const { changedSince, heldFrom, itemFiles, lostCommit, specOwned } = require('./run-review-span.cjs');
-const { answer, attempted, binds, bound, decidedWhy, listedBy, owedWhy, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
+const { answer, attempted, binds, bound, decidedWhy, listedBy, owedWhy, planReading, unreadFiles, unreadWhy } = require('./run-review-answer.cjs');
 const { afterRecord, heldRanges, stampOf } = require('./run-review-read.cjs');
 const { refuseWarmItem } = require('./run-review-warm.cjs');
 const { mixedLine, reviewClaims } = require('./run-review-commits.cjs');
@@ -190,12 +190,14 @@ async function record(tree, context, ledger) {
     quality || lens.readQuality(tree, qualityRel, item.id, { recorded: true, rules }), rules);
   const stamp = stampOf(tree, ranges, review.files);
   const { commit, hash } = stamp;
-  // No correction was tried since the fix review on record, so its findings are open still and this one is no miss.
-  const untried = item.review === 'fix' && Boolean(item.review_commit) &&
-    !attempted(tree, context, listedIn(signed.map(([file]) => previousReview(tree, file)).filter(Boolean)));
+  // No correction was tried since the fix review on record, so its findings are open still and this one is no miss. Under
+  // the new rules a change of the plan alone is none, and its reading is told as what it is.
+  const asked = listedIn(signed.map(([file]) => previousReview(tree, file)).filter(Boolean));
+  const untried = item.review === 'fix' && Boolean(item.review_commit) && !attempted(tree, context, asked);
+  const plan = untried && isNew(item) && review.verdict === 'fix' && planReading(tree, context, asked);
   const result = writer.reviewItem({
     file: ledger.file, intent: intent.id, item: item.id, verdict: review.verdict,
-    files_hash: hash, tier: (untried && item.review_tier) || builtBy(item), commit, untried,
+    files_hash: hash, tier: (untried && item.review_tier) || builtBy(item), commit, untried, plan,
   });
   if (isNew(item)) takeNotes(tree, intent.id, item.id, signed.map(([file]) => file), commit);
   for (const [file, id] of signed) {
@@ -213,7 +215,7 @@ async function record(tree, context, ledger) {
   ran.push(...recordedCopies(tree, intent.id, item.id, asksAnswer(ran)));
   const updated = itemOf(lib.readLedger(tree), item.id, { intent: intent.id }).item;
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
-    `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})`;
+    `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})${plan ? ', plan reading, no miss' : ''}`;
   const verdict = verdictResult(tree, { ...context, item: updated }, review, head);
   return afterAnswers(tree, { ...context, item: updated }, afterRecord(tree, { ...context, item: updated }, stamp, review, { ...verdict, out: [...ran, ...past, ...notes.out, ...verdict.out] }));
 }

@@ -15,6 +15,7 @@ const { acceptedPast, loggedPast } = require('./run-attribution-fixture.cjs');
 const { QCLEAN, QUALITY, REVIEW, host, ledger, shown } = require('./run-review-quality-fixture.cjs');
 
 const SPEC = '.specs-inferno/intents/alpha/work-items/a-one.md';
+const LEDGER = '.specs-inferno/state.yaml';
 const GUARD = 'src/gift-card-guard.ts';
 const OTHER = 'src/a2.test.ts';
 const code = (a, z = 1) => `export const a = ${a};\n//\n//\n//\n//\nexport const z = ${z};\n`;
@@ -66,6 +67,12 @@ function specChanged(h) {
   git(h.tree, ['commit', '-qam', 'the spec']);
 }
 
+/** The record of the last review moved to the moment `at`, in the commit that made it, so that a later one shows its own. */
+function dated(h, at) {
+  write(h.tree, LEDGER, ledger(h.tree).replace(/reviewed_at: \S+/, `reviewed_at: ${at}`));
+  git(h.tree, ['commit', '-qa', '--amend', '--no-edit']);
+}
+
 /** A fold of main that changes src/a.ts. */
 function folded(h) {
   write(h.fixture.root, 'src/a.ts', code(1, 9));
@@ -73,9 +80,9 @@ function folded(h) {
   git(h.tree, ['merge', '-q', '--no-edit', 'main']);
 }
 
-/** a-one built and its first review printed; `files` are more the base holds. */
-function printed(files = {}) {
-  const h = host({ files: { 'src/a.ts': code(1), [OTHER]: '// t\n', ...files }, change: { 'src/a.ts': code(2) } });
+/** a-one built and its first review printed; `files` are more the base holds, `options` more of the host (repo in review-fixture.cjs). */
+function printed(files = {}, options = {}) {
+  const h = host({ ...options, files: { 'src/a.ts': code(1), [OTHER]: '// t\n', ...files }, change: { 'src/a.ts': code(2) } });
   turn(h, { 'src/a.ts': code(3) });
   assert.equal(h.review().code, 3);
   return h;
@@ -91,4 +98,4 @@ function open(h) {
   return result;
 }
 
-module.exports = { GUARD, OTHER, SPEC, WHY, accept, code, commitAll, field, folded, logged, open, peer, printed, recorded, specChanged, turn, verify };
+module.exports = { GUARD, OTHER, SPEC, WHY, accept, code, commitAll, dated, field, folded, logged, open, peer, printed, recorded, specChanged, turn, verify };
