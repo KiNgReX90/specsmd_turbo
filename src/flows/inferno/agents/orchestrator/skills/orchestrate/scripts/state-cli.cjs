@@ -1,5 +1,8 @@
 'use strict';
 
+const path = require('path');
+
+const { causeLines } = require('./run-cause-log.cjs');
 const { TransitionError } = require('./state-ledger.cjs');
 const { caller, intentReviewCall } = require('./run-call.cjs');
 const { takeHaltNotes } = require('./state-halt-notes.cjs');
@@ -265,6 +268,8 @@ function main(argv, commands) {
           `${result.items - result.deferred.length} work items completed` +
           `${result.deferred.length > 0 ? `, ${result.deferred.length} deferred` : ''}\n`
       );
+      // The log lies beside the ledger, whichever one the call names.
+      for (const line of causeLines(path.dirname(path.dirname(path.resolve(options.file))), result.intent)) process.stdout.write(`${line}\n`);
     } else process.stdout.write(`intent ${result.intent} already completed. no change\n`);
     return 0;
   }

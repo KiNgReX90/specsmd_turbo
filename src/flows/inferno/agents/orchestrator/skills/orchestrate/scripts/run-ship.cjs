@@ -51,6 +51,7 @@ const { shipExceptions } = require('./run-lanes-intermittent.cjs');
 const { shipReruns } = require('./run-gate-rerun.cjs');
 const { linkedTree, loadOwnership, stopOwnedProcesses } = require('./run-processes.cjs');
 const gates = require('./run-config-gates.cjs');
+const { causeLines } = require('./run-cause-log.cjs');
 const { asideLines } = require('./run-review-aside.cjs');
 const { owedLine } = require('./run-after-ship.cjs');
 const { clearPlan } = require('./run-scan-rounds.cjs');
@@ -150,8 +151,8 @@ function ship(intentId, options) {
   // What ships held by an accept rather than walked, so the ship says so.
   out.push(...proof.out.filter((line) => line.startsWith('ACCEPTED ')));
 
-  // The findings the user put after the release, read before the teardown removes the tree.
-  const deferred = asideLines(tree, intentId);
+  // The findings the user put after the release and the causes of this intent, read before the teardown removes the tree.
+  const deferred = [...asideLines(tree, intentId), ...causeLines(tree, intentId)];
   // The proofs only the landing makes possible: the ship's last lines, and select's until each path exists.
   const after = (proof.payload.after_ship || []).map(owedLine);
 

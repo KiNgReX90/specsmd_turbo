@@ -156,6 +156,7 @@ test('a correction of one item of a chain is refused while the review of another
 // --- an intent planned under the new rules: the decision stands in the item before the next builder ---------
 
 const { NEW, finding, onRecord, parcel, say } = decided;
+const { missed } = require('./run-review-cause-fixture.cjs');
 const JUDGES = { input: 'program', form: {} };
 const OTHER = { ...JUDGES, form: { Allowed: '- nothing: a fixed word' } };
 const REPEAT = { misses: 1, weight: 'repeat', findings: [finding({ repeat: 'true' })] };
@@ -222,11 +223,17 @@ test('a chain waits for the decision of one of its items, and a dispatch no buil
   round(['a-two', 'a-one'], { no_builder: true });
 });
 
-test('at the end of the ladder the answer of the user sends the builder out, also after a repeat', () => {
-  const h = parcel({ spec: JUDGES });
-  onRecord(h.tree, { ...REPEAT, misses: 4, tier: 'escalate' });
-  held(h.send(), 'LADDER', 'next user: a-one missed 4 reviews');
-  const sent = h.send('--why', 'the user says go on');
+test('at the fourth miss the open round comes first, then the cause, and a repeat asks for nothing beside it', () => {
+  const h = missed(4, { spec: JUDGES, also: { weight: 'repeat', findings: [finding({ repeat: 'true' })] } });
+  const noted = path.join(h.fixture.cache, 'specsmd-inferno', path.basename(h.fixture.root), 'review-lenses', 'alpha');
+  write(noted, 'a-one.json', JSON.stringify({ lenses: ['contract'], ranges: [{ lens: 'contract', range: 'a..b', printed: 'a..b' }] }));
+  held(h.send(), 'REVIEW_UNRECORDED', 'its review was printed over a..b');
+  held(h.send('--why', 'go on'), 'CAUSE', 'next cause specsmd-inferno-oracle: a-one missed 4 reviews');
+  fs.rmSync(path.join(noted, 'a-one.json'));
+  held(h.send('--why', 'go on'), 'CAUSE', 'next cause');
+  const kept = h.cause();
+  assert.equal(kept.code, 0, kept.all);
+  const sent = h.send();
   assert.equal(sent.code, 0, sent.all);
 });
 

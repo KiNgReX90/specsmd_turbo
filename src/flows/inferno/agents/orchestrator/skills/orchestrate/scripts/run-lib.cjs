@@ -27,7 +27,7 @@ const gates = require('./run-config-gates.cjs');
 const { inlineMap, parseYaml, stripQuotes } = require('./run-yaml.cjs');
 const { readItemSpec } = require('./run-item-spec.cjs');
 const { validateWiring } = require('./run-wiring.cjs');
-const { rulesOf } = require('./run-rules.cjs');
+const { isNew, rulesOf } = require('./run-rules.cjs');
 
 // ---------------------------------------------------------------------------
 // git
@@ -293,6 +293,8 @@ function readLedger(root, text) {
   for (const intent of intents) {
     intent.rules = rulesOf(intent);
     for (const item of intent.items) item.rules = intent.rules;
+    // Required here, since it loads this file. A ledger of another commit says nothing of the files of this tree.
+    if (isNew(intent) && text === undefined) require('./run-review-cause.cjs').putCauses(root, intent);
   }
   return { file, lines, intents };
 }

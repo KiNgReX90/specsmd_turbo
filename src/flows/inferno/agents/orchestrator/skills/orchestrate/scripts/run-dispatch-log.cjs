@@ -6,7 +6,7 @@
  * holds every script to that).
  *
  * A line is tab separated. Its first seven fields stand by position: time, intent, item, tier, agent,
- * batch and dispatch id. What follows is named: `why=`, `again=`, `new=`, and last `repo=<mark>`, the
+ * batch and dispatch id. What follows is named: `why=`, `again=`, `new=`, `cause=`, and last `repo=<mark>`, the
  * repository the dispatch belongs to. The cache folder is named by the primary checkout's folder name
  * alone, so two checkouts called alike share it, and an intent named alike in both had one log: a
  * builder of one read as a builder of the other, whose item was then never dispatched. Every reader

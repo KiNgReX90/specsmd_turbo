@@ -15,6 +15,10 @@
  *   miss 3   the oracle; the escalate builder builds its decision
  *   miss 4   the user: the ladder ends, the item is held, every item not depending on it builds
  *
+ * In an intent planned under the new rules (run-rules.cjs) miss 4 and every later one name the actor `cause` and not the
+ * user: the oracle's agent, asked where the fault lies and not for a repair (run-review-cause.cjs). The item is held as it is
+ * for the user, until the cause of that very count of misses is on record. Then the escalate builder takes what it says.
+ *
  * A fix review whose findings are all minor is no miss: the warm builder corrects and the item
  * settles. A finding that repeats an earlier round goes to the oracle at once, below miss 4, and
  * the warm builder of its tier builds the decision; it counts as a miss when it weighs serious.
@@ -31,13 +35,12 @@ const path = require('path');
 const { missCount } = require('./state-review.cjs');
 const { askedBefore } = require('./run-oracle-route.cjs');
 const { decisionOwed, decisionStep } = require('./run-review-decided.cjs');
-const { itemDispatchCall, itemReviewCall } = require('./run-call.cjs');
+const { causeAskCall, itemDispatchCall, itemReviewCall, recordCauseCall } = require('./run-call.cjs');
+const { LAST_MISS, allStruck, causeAsk, struckLines } = require('./run-review-cause.cjs');
+const { isNew } = require('./run-rules.cjs');
 const { planFile } = require('./run-review-delta.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { readItemReview } = require('./run-review-quality.cjs');
-
-/** The miss that ends the ladder: from here the item waits for the user. */
-const LAST_MISS = 4;
 
 /**
  * The key of each actor's `roles` entry on each host: the one the installer renders that
@@ -100,7 +103,7 @@ function hostActor(actor, config = {}) {
 const sentBack = (item) => item.review === 'fix' && item.review_weight !== 'minor';
 
 /**
- * Who acts on the item next: `actor` (a builder tier, `oracle` or `user`), its `agent` on this
+ * Who acts on the item next: `actor` (a builder tier, `oracle`, `user` or `cause`), its `agent` on this
  * host, `builder`, the tier that builds what comes next (the oracle's decision, the user's
  * answer), `fresh` when that builder never held the item, and `misses`, the count on record.
  */
@@ -109,7 +112,7 @@ function nextActor(item, config = {}) {
   const misses = missCount(item);
   let [actor, builder] = [tier, tier];
   if (sentBack(item)) {
-    if (misses >= LAST_MISS) [actor, builder] = ['user', 'escalate'];
+    if (misses >= LAST_MISS) [actor, builder] = [!isNew(item) ? 'user' : item.cause ? 'escalate' : 'cause', 'escalate'];
     else if (misses === LAST_MISS - 1) [actor, builder] = ['oracle', 'escalate'];
     else if (item.review_weight === 'repeat') actor = 'oracle';
     else if (misses === 2) [actor, builder] = ['escalate', 'escalate'];
@@ -118,8 +121,8 @@ function nextActor(item, config = {}) {
   return { actor, agent: hostActor(actor, config).agent, builder, fresh: builder !== tier, misses };
 }
 
-/** Whether the ladder ended at the user: no builder takes the item until the user answers. */
-const isBlocked = (item) => nextActor(item).actor === 'user';
+/** Whether the ladder ended: no builder takes the item until the user answers, or until its cause is on record. */
+const isBlocked = (item) => ['user', 'cause'].includes(nextActor(item).actor);
 
 /** The tier that builds the version the next review reads: the warm builder, or the one the oracle or the user answers. */
 const builtBy = (item) => nextActor(item).builder;
@@ -139,6 +142,8 @@ function nextLine(id, item, config, at) {
   const next = nextActor(item, config);
   const label = next.agent ? `${actorLabel(item, config)} ${next.agent}` : next.actor;
   const loop = 'then commit and run review again';
+  if (next.actor === 'cause') return causeLine(id, item, label, next.misses, at);
+  if (item.cause && next.misses >= LAST_MISS) return faultLine(id, item, label, next.misses, at);
   if (next.actor === 'user') {
     return `next user: ${id} missed ${next.misses} reviews, so the ladder ends and no builder takes it: put it before the user in ` +
       'two sentences, what still fails and why the fixes missed, with your recommendation, and keep building every item that ' +
@@ -169,6 +174,32 @@ function nextLine(id, item, config, at) {
       'commit and run review again: a correction inside the files the review lists or its findings name settles with no second review';
   }
   return `next ${label}: send every finding to the warm builder of ${id} as one correction, ${loop}`;
+}
+
+/** The line of an item that waits for its cause: who is asked, or what is wrong with the file it wrote, or that nobody recorded it. */
+function causeLine(id, item, label, misses, at) {
+  if (item.cause_problem) return `next cause: no builder takes ${id}, since ${item.cause_problem}`;
+  if (item.cause_written) return `next cause: no builder takes ${id} before its cause is on record: run ${recordCauseCall(at.tree, id, at.intent)}`;
+  return `next ${label}: ${id} missed ${misses} reviews, so no builder takes it: ask where the fault lies, and not for a repair. ` +
+    `Log the ask by ${at ? causeAskCall(at.tree, at.intent, id) : 'dispatch-log'} and give the oracle the lines below as its question. Keep building every item that does not depend on it`;
+}
+
+/** The line of an item whose cause is on record: what its next builder, or the planner before it, does by the fault it names. */
+function faultLine(id, item, label, misses, at) {
+  const { fault, change } = item.cause;
+  const loop = 'then commit and run review again';
+  const does = change.replace(/\s+/g, ' ').trim();
+  if (fault === 'plan') {
+    const open = at ? decisionStep(at.tree, at.intent, item) : null;
+    const code = `a fresh builder takes ${id} over with the new text, ${loop}; where the code does what it says already, run review again at once`;
+    return open ? `next planner: the cause of miss ${misses} is the plan, so ${open}. Then next ${label}: ${code}` : `next ${label}: the plan was the fault and the spec says it anew: ${code}`;
+  }
+  const why = {
+    approach: `the way ${id} is solved can not hold its criterion, so a fresh builder builds the other one, with every finding so far: ${does}`,
+    reading: `the findings struck here ask what no criterion asks, so a fresh builder takes the rest as one correction: ${does}`,
+    flow: `the flow itself sent ${id} back, so a fresh builder takes every finding the way round it: ${does}`,
+  };
+  return `next ${label}: ${why[fault]}, ${loop}`;
 }
 
 /**
@@ -204,14 +235,23 @@ function planAsked(tree, intent, id) {
  */
 function nextStep(tree, intent, item, config) {
   const next = nextActor(item, config);
+  const line = nextLine(item.id, item, config, { tree, intent });
+  if (next.actor === 'cause') return { next, lines: [line, ...(item.cause_problem || item.cause_written ? [] : causeAsk(tree, intent, item))] };
+  const ended = next.misses >= LAST_MISS;
+  if (item.cause && allStruck(tree, intent, item)) {
+    return {
+      next: { actor: 'reviewer', agent: null, builder: null, fresh: false, misses: next.misses },
+      lines: [`next reviewer: the cause of miss ${next.misses} strikes every finding of ${item.id}, so no builder takes it: run ${itemReviewCall(tree, item.id, intent)}`, ...struckLines(item)],
+    };
+  }
   // The oracle's line says the same behind its ask. Below it a finding on the plan alone may hold the builder back (run-dispatch-round.cjs).
-  const first = ['oracle', 'user'].includes(next.actor) ? null : decisionOwed(tree, intent, item);
-  const lines = [...(first ? [`next orchestrator: ${first}`] : []), dispatchLine(tree, intent, item, config), nextLine(item.id, item, config, { tree, intent })];
+  const first = ended || next.actor === 'oracle' ? null : decisionOwed(tree, intent, item);
+  const lines = [...(first ? [`next orchestrator: ${first}`] : []), dispatchLine(tree, intent, item, config), line, ...struckLines(item)];
   const { plan, code } = planAsked(tree, intent, item.id);
   if (plan.length === 0) return { next, lines };
   const own = `next orchestrator: a finding asks to change ${plan.join(' and ')}, which no builder may edit: commit that fix yourself, ` +
     `in one commit that changes no code, then run ${itemReviewCall(tree, item.id, intent)}`;
-  if (code || ['oracle', 'user'].includes(next.actor)) return { next, lines: [...lines, own] };
+  if (code || ended || next.actor === 'oracle') return { next, lines: [...lines, own] };
   return { next: { actor: 'orchestrator', agent: null, builder: null, fresh: false, misses: next.misses }, lines: [own] };
 }
 

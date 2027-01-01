@@ -18,6 +18,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { formAt, formOf } = require('./run-closed-form.cjs');
+const { planRewritten } = require('./run-review-cause.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 
 /** The fields whose entries are what an item takes in and puts out. */
@@ -31,6 +32,7 @@ const commitsOf = (tree, range, rel) => lib.gitLines(tree, ['rev-list', '--rever
 /**
  * The first form the item was held to, as `{ commit, form }`: the one its first review read, else the first whole one
  * since, as an item that gets its form after a review did not get wider by it. Null for an item no review on record read.
+ * Once a cause says that the plan is the fault, its rewrite is the promise a repair is held to from there on.
  */
 function firstForm(tree, intentId, itemId) {
   const review = reviewPath(intentId, itemId);
@@ -38,7 +40,8 @@ function firstForm(tree, intentId, itemId) {
   if (!fs.existsSync(path.join(tree, review))) return null;
   const [reviewed] = commitsOf(tree, 'HEAD', review);
   if (!reviewed) return null;
-  for (const commit of [reviewed, ...commitsOf(tree, `${reviewed}..HEAD`, specPath(intentId, itemId))]) {
+  const caused = planRewritten(tree, intentId, itemId);
+  for (const commit of [...(caused ? [] : [reviewed]), ...commitsOf(tree, `${caused || reviewed}..HEAD`, specPath(intentId, itemId))]) {
     const form = formAt(tree, commit, intentId, itemId);
     if (form.judges && form.complete) return { commit, form };
   }
