@@ -209,6 +209,7 @@ function started(tree, options) {
     if (hash([itemsOf(prior), signed[0]]) !== hash([items, signed[1]])) {
       throw refuse('dispatch ownership is immutable');
     }
+    if (((options.keeps || {}).sweep || prior.sweep) !== prior.sweep) throw refuse(`dispatch ${id} went out with another sweep: log a fresh one`);
     return prior;
   }
   const { previous, ownership } = planned(tree, options.intent, items, options.editable, options.owns);
@@ -219,6 +220,7 @@ function started(tree, options) {
     phase: 'started',
     assignment: { intent: options.intent, items, ownership },
     ...(options.tier ? { tier: options.tier } : {}),
+    ...options.keeps,
     previous: [...previous.keys()].sort(),
     beforeSnapshot: keepListing(tree, nextSnapshot(tree)),
   });
@@ -264,13 +266,16 @@ function acceptDispatch(tree, options) {
   return withSequenceLock(tree, () => frozen(tree, options));
 }
 
+/** A completion with what its hand-back leaves standing (run-correction.cjs), beside what an earlier accept of it named. */
+const withStays = (completion, stays) => (stays ? { ...completion, stays: { ...completion.stays, ...stays, lines: [...((completion.stays || {}).lines || []), ...stays.lines] } } : completion);
+
 /** The record of an accepted dispatch. The caller holds the tree's sequence lock. */
 function frozen(tree, options) {
   const record = readRecord(tree, options.dispatch_id);
   validateDispatch(tree, record, {}, false);
   const reported = exactPaths(options.changed_paths);
   if (record.phase === 'accepted') {
-    if (hash(record.completion.reported) === hash(reported)) return record;
+    if (hash(record.completion.reported) === hash(reported)) return options.stays ? saveDispatch(tree, { ...record, completion: withStays(record.completion, options.stays) }) : record;
     throw refuse(`dispatch ${record.dispatchId} is already accepted with ${record.completion.reported.join(', ') || 'no paths'}: ` +
       'a correction takes a fresh dispatch-log');
   }
@@ -289,7 +294,7 @@ function frozen(tree, options) {
     ...record,
     version: 3,
     phase: 'accepted',
-    completion: { filesModified: claim, carried, reported },
+    completion: withStays({ filesModified: claim, carried, reported }, options.stays),
     acceptedSnapshot: keepListing(tree, snapshot),
   });
 }

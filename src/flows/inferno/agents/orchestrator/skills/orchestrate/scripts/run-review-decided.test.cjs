@@ -211,7 +211,9 @@ test('the next lines say what to commit first, and read as they did once it stan
     `${SPEC}, each entry with its source, in a commit that changes no code: no builder starts before it\\. Then its decision goes to the warm strong builder`));
   decide(tree, { ...JUDGES, form: { Allowed: '- nothing: a fixed word' } });
   const { rules, ...old } = item(tree);
-  assert.equal(next(), nextLines(tree, 'alpha', old, {}).join('\n'));
+  const said = next().split('\n');
+  assert.match(said.pop(), /add --sweep /, 'the line of its sweep alone is new (run-correction.cjs)');
+  assert.equal(said.join('\n'), nextLines(tree, 'alpha', old, {}).join('\n'));
   assert.match(next(), /which is no new ask, then its decision goes to the warm strong builder/);
   assert.equal(nextLine('a-one', item(tree), {}), nextLine('a-one', old, {}), 'a caller that names no tree');
 });

@@ -34,6 +34,7 @@ const jobs = require('./run-jobs.cjs');
 const { configFile } = require('./run-config-gates.cjs');
 const { readCommit } = require('./run-tree-read.cjs');
 const { greenCall } = require('./run-call.cjs');
+const { redNow } = require('./run-red-range.cjs');
 const { copiedTree } = require('./run-review-copy.cjs');
 
 /** The integrate commands whose scope holds a path of `changed`, as integrate picks them, or every one without `changed`. */
@@ -101,7 +102,8 @@ function printedRanges(tree, options) {
 /**
  * `run.cjs review [--item <id>] --green`: the green lines of the open dispatch as they stand now, on
  * the commit its newest print ends at, which is where the reviewer's copy stands. With no dispatch on
- * record, those of every integrate command on HEAD.
+ * record, those of every integrate command on HEAD. A command red there gets a `red` line with its log, for an
+ * intent planned under the new rules (run-red-range.cjs): its reader waits for no green.
  */
 function greenNow(options) {
   if (['reviewer', 'quality_reviewer', 'rerun', 'detach', 'wait', 'job'].some((name) => options[name])) {
@@ -110,8 +112,11 @@ function greenNow(options) {
   const tree = copiedTree(options.tree || lib.repoRoot(options.cwd));
   const ranges = printedRanges(tree, options).map(({ range }) => range.split('..'));
   const [, end] = ranges.at(-1) || [];
-  const { green, lines } = greenOn(tree, lib.readConfig(tree, options.config), ranges.filter(([, to]) => to === end).map(([from]) => from), end);
-  return { exit: 0, whole: true, payload: { green }, out: lines };
+  const config = lib.readConfig(tree, options.config);
+  const starts = ranges.filter(([, to]) => to === end).map(([from]) => from);
+  const { green, lines } = greenOn(tree, config, starts, end);
+  const red = redNow(tree, config, options, starts, end);
+  return { exit: 0, whole: true, payload: { green, ...(red ? { red: red.red } : {}) }, out: [...lines, ...(red ? red.lines : [])] };
 }
 
-module.exports = { greenLines, greenNow };
+module.exports = { greenLines, greenNow, reached };

@@ -279,6 +279,9 @@ function planRewritten(tree, intentId, itemId) {
 /** One line per finding the cause of `item` strikes, for its builder and for the next reviewer of it. */
 const struckLines = (item) => listOf(item.cause && item.cause.struck).map(({ finding, reason }) => `struck ${squash(finding)}: ${squash(reason)}`);
 
+/** Whether the cause of `item` strikes `finding`, as one that asks what no criterion asks. */
+const isStruck = (item, finding) => listOf(item.cause && item.cause.struck).some((entry) => squash(entry.finding) === findingName(finding));
+
 /** Whether the cause strikes everything the review on record holds, so that no builder has a thing to do. */
 function allStruck(tree, intentId, item) {
   const gone = listOf(item.cause && item.cause.struck).map(({ finding }) => squash(finding));
@@ -288,5 +291,5 @@ function allStruck(tree, intentId, item) {
 }
 
 module.exports = {
-  FAULTS, LAST_MISS, STEPS, allStruck, causeAsk, causeLines, causePath, causeProblem, missedOut, planRewritten, putCauses, readCause, recordCause, struckLines,
+  FAULTS, LAST_MISS, STEPS, allStruck, causeAsk, causeLines, causePath, causeProblem, isStruck, missedOut, planRewritten, putCauses, readCause, recordCause, struckLines,
 };

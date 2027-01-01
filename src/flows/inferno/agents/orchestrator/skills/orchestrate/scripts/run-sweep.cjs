@@ -1,0 +1,96 @@
+'use strict';
+
+/**
+ * A sweep: the stem of the words that carry a claim, held to every tracked line. A claim, a phrase or a name stands in more
+ * places than anybody lists, and in other grammatical forms than the one a reader named, so a correction is held to
+ * `git grep -n -i <stem>` and never to a list of files (run-correction.cjs).
+ *
+ * The pattern is text from a plan. It goes to git as one argument, as a basic expression whatever the host sets, and never
+ * through a shell. One with a space in it is a sentence, and the sentence is what the other forms of a claim escape.
+ *
+ * Every tracked text file counts, the brief, the decisions and the specs of a live intent too, since a reader of the plan
+ * believes them. What can never come clean does not: the line that holds a sweep, what quotes a fault as it was and nobody
+ * rewrites (the ledger, the log of causes, the halt notes, and the reviews, causes, notes, evidence and scans of an intent),
+ * and a closed intent.
+ */
+
+const { spawnSync } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const lib = require('./run-lib.cjs');
+const { shellWord } = require('./run-call.cjs');
+const { isClosed } = require('./state-ledger.cjs');
+
+const { RunError } = lib;
+
+const CAP = 256 * 1024 * 1024;
+const STEM = 'take the stem of the word that carries';
+/** A space, in each form an expression writes one: as it is, as a class of its own, or inside a list of signs. */
+const SPACE = /\s|\\s|\[\[:(?:space|blank):\]\]/;
+/** Under the ledger's folder: what a runner or a reader wrote of a fault as it was. */
+const RECORDS = /^(?:state\.yaml|causes\.log|archive\/.*|halt-notes\/.*|intents\/[^/]+\/(?:(?:reviews|causes|notes|evidence)\/.*|[^/]+\.ya?ml))$/;
+
+/** How a line names the sweep for `pattern`, as a shell runs it. */
+const commandOf = (pattern) => `git grep -n -i ${shellWord(pattern)}`;
+
+/** What is wrong with `pattern`, as the text behind the name of its place, or null. */
+function patternProblem(pattern) {
+  if (Array.isArray(pattern)) return 'lists several: put \\| between them, in one pattern';
+  if (typeof pattern !== 'string' || !/[\p{L}\p{N}]/u.test(pattern)) return `names no word: ${STEM} the claim`;
+  if (pattern.startsWith('-')) return `"${pattern}" starts with a dash, which git reads as a flag: leave it out`;
+  return SPACE.test(pattern.trim()) ? `"${pattern}" is a sentence, and the same claim stands in other forms: ${STEM} it` : null;
+}
+
+/** What the front matter of an item's spec, `text`, says under `sweep:`, as it stands, or null without one. */
+function sweepIn(text) {
+  const front = /^---\n([\s\S]*?)\n---/.exec(text.replace(/\r\n?/g, '\n'));
+  const block = front && /^sweep:.*(?:\n[ \t]+.*)*/m.exec(front[1]);
+  const held = block ? lib.parseYaml(block[0]).sweep : null;
+  if (Array.isArray(held)) return held.length > 0 ? held : null;
+  return held === null || held === undefined || held === '' ? null : String(held);
+}
+
+/** Whether a line counts as a hit, by its file and its text. */
+function counting(tree) {
+  const closed = new Set(lib.readLedger(tree).intents.filter((intent) => isClosed(intent.status)).map((intent) => intent.id));
+  const prefix = `${lib.SPECS_DIR}/`;
+  return ({ file, text }) => {
+    if (!lib.inLedger(file)) return true;
+    const rel = file.slice(prefix.length);
+    const [, intent] = /^intents\/([^/]+)\//.exec(rel) || [];
+    return !RECORDS.test(rel) && !closed.has(intent) && !/^\s*sweep:/.test(text);
+  };
+}
+
+/** The lines `pattern` hits, each `{ file, line, text }`: in the commit `at`, or without one in the tree as it stands, where a file git does not know yet counts too. */
+function hitsOf(tree, pattern, at = null) {
+  const args = ['-c', 'core.quotePath=false', 'grep', '-z', '-n', '-i', '-I', '-G', '--no-color', '--no-column', '--full-name', '--no-recurse-submodules',
+    ...(at ? [] : ['--untracked']), '-e', pattern, ...(at ? [at] : [])];
+  const result = spawnSync('git', args, { cwd: tree, encoding: 'utf8', maxBuffer: CAP });
+  // Exit 1 with nothing said is git's word for no line.
+  if (result.error || result.status > 1 || result.status === null || (result.status === 1 && result.stderr.trim())) {
+    const why = result.error ? result.error.code : (result.stderr || '').trim().split('\n')[0] || result.signal;
+    throw new RunError(`git grep does not read "${pattern}" in ${tree}: ${why}`, 'BAD_SWEEP');
+  }
+  const counts = counting(tree);
+  return result.stdout.split('\n').map((line) => /^([^\0]*)\0(\d+)[\0:](.*)$/.exec(line)).filter(Boolean)
+    .map(([, file, line, text]) => ({ file: at ? file.slice(at.length + 1) : file, line: Number(line), text: text.replace(/\r$/, '') }))
+    .filter(counts);
+}
+
+/** How often `pattern` stands in `text`, read as a sweep reads a line. */
+function timesIn(tree, pattern, text) {
+  const file = path.join(lib.cacheDir(tree), `sweep-${crypto.randomUUID()}.txt`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.writeFileSync(file, text);
+    const args = ['grep', '--no-index', '-o', '-h', '-i', '-a', '-G', '--no-color', '-e', pattern, '--', path.basename(file)];
+    return (spawnSync('git', args, { cwd: path.dirname(file), encoding: 'utf8' }).stdout || '').split('\n').filter(Boolean).length;
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+}
+
+module.exports = { STEM, commandOf, hitsOf, patternProblem, sweepIn, timesIn };

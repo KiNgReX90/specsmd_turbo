@@ -268,9 +268,9 @@ const laneAcceptCall = (lane, tree) => nodeCall(lane, tree, null, ['--accept', '
 const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
   ['--accept-intermittent', ...tests.flatMap((test) => ['--test', shellWord(test)]), '--reason', '"<why>"', '--by', '<who>']);
 
-/** Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows. */
-const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>') => runCall('accept-dispatch', tree, null,
-  [id, '--changed-paths', shellWord(changed)]);
+/** Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows, and with the JSON `stays` of what its sweep leaves standing. */
+const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>', stays = null) => runCall('accept-dispatch', tree, null,
+  [id, '--changed-paths', shellWord(changed), ...(stays ? ['--stays', shellWord(stays)] : [])]);
 
 /** Add `file` to the ownership of the running dispatch `id`, for its item `item` alone where the site knows whose the path is (`grantCalls` in run-grant.cjs). */
 const grantCall = (tree, id, file, item = null) => runCall('grant', tree, null, [id, '--path', shellPath(file), ...(item ? ['--item', item] : [])]);
@@ -310,7 +310,7 @@ const deferItemCall = (intent, item, dependents = []) => writerCall('defer-item'
   ['--item', item, '--reason', '"<why it waits for a later plan>"', ...dependents.map((id) => `--rewire ${id}=<new-dep>`)]);
 
 module.exports = {
-  RUNNER, RUNNER_PATH, caller, blockIntentCall, chainDispatchCall, closeIntentCall, deferItemCall, foldWords, gateStartCall, gateSupersedeCall, gateWaitCall, integrateAgainCall, integrateCall, intentRecordCall,
+  RUNNER, RUNNER_PATH, shellWord, caller, blockIntentCall, chainDispatchCall, closeIntentCall, deferItemCall, foldWords, gateStartCall, gateSupersedeCall, gateWaitCall, integrateAgainCall, integrateCall, intentRecordCall,
   intentReviewCall, itemRecordCall, itemReviewCall, itemScanCall, laneAcceptCall, laneIntermittentCall, planOracleCall, realAppCall, scanCall, slotCall, teardownCall, unclaimIntentCall,
   verifyItemCall,
   verifyItemCheapCall,

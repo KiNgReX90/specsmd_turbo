@@ -15,7 +15,8 @@
  * oracle or the user. `--why` sends the builder out all the same and stays in the log line: a red
  * beside a running review, a grant that only verifies again, or the user's answer.
  *
- * In an intent planned under the new rules three more hold a builder back, and `--why` opens none: an item that missed its
+ * In an intent planned under the new rules a red integrate on the range those readers have opens both without it, since it
+ * stopped them and no round was counted (run-red-range.cjs). Three more hold a builder back, and `--why` opens none: an item that missed its
  * review too often and whose cause is not on record (run-review-cause.cjs), since a yes of the user is no cause; a decision the item's
  * review asks for that does not stand in the item yet (run-review-decided.cjs), since the next reviewer would read the old
  * promise, and a closed form that got wider since the first review (run-dispatch-form.cjs), since no red and no answer
@@ -140,8 +141,8 @@ const WAITS = [
   { on: wider },
 ];
 
-/** Refuse a builder dispatch of `items`, the whole chain it covers, while one of them waits for something else first. */
-function refuseRound(root, tree, intentId, items, options) {
+/** Refuse a builder dispatch of `items`, the whole chain it covers, while one of them waits for something else first. `stopped` says whose readers a red stopped. */
+function refuseRound(root, tree, intentId, items, options, stopped = null) {
   if (options.no_builder) return;
   const intent = lib.findIntent(lib.readLedger(tree), intentId);
   const waits = WAITS.filter(({ why, old }) => (old || isNew(intent)) && !(why && whyOf(options)));
@@ -150,7 +151,7 @@ function refuseRound(root, tree, intentId, items, options) {
   const context = { root, tree, intent, config: lib.readConfig(tree, options.config) };
   for (const id of items) {
     const item = intent.items.find((other) => other.id === id);
-    for (const { on } of waits) {
+    for (const { on } of waits.filter(({ why }) => !(why && stopped && stopped.has(id)))) {
       const held = on(context, id, item);
       if (held) throw new RunError(`refusing a builder for ${id}: ${held.text}`, held.code);
     }

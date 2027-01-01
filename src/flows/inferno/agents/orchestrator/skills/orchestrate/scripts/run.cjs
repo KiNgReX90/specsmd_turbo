@@ -110,10 +110,10 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs ship <intent-id> --tree <dir> [--config <file>] fold, merge, push, verify, tear down
   node run.cjs teardown --tree <dir> [--base <branch>] [--config <file>] remove a worktree and branch the base already holds
   node run.cjs register-process <pid> --tree <dir> --run-id <id> let teardown stop a process the run launched in the tree
-  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--owns <a,b>] [--why "<why>"] [--tree <dir>] record the builder's baseline, print its dispatch id; refused over a printed review nobody recorded, and while the ladder's next is the oracle or the user
+  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--owns <a,b>] [--sweep <stem>] [--why "<why>"] [--tree <dir>] record the builder's baseline, print its dispatch id; refused over a printed review nobody recorded, and while the ladder's next is the oracle or the user
   node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--accept-outside] [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
   node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] [--again <dispatch-id> | --new "<what differs>"] [--tree <dir>] log an oracle ask, print its agent, model, effort and dispatch id
-  node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--tree <dir>] freeze the result it reported
+  node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--stays <json>] [--tree <dir>] freeze the result it reported
   node run.cjs grant <dispatch-id> --path <file> [--item <id>] [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator; on a dispatch of several items --item names the one it is for, and without it the file counts for each
   node run.cjs carry <intent-id> --out <file> [--tree <dir>] the intent's dispatch records in one file outside the repository, for the machine its run branch goes on at, and that file's digest
   node run.cjs carry <intent-id> --in <file> --digest <sha256> [--tree <dir>] take them in there before the first dispatch-log, by the digest the other call printed: checked whole, then signed again; 2 refused, nothing written
@@ -158,7 +158,12 @@ Options
                     review: the items whose deltas one reader per lens takes, each recorded on its own
   --why <why>       dispatch-log: send a builder out over an open review round or past the ladder's next actor: the red and its log,
                     the grant, or the user's answer, kept in the log line
-                    (in an intent planned under the new rules it opens no missing cause, no decision the item still lacks and no wider closed form)
+                    (in an intent planned under the new rules it opens no missing cause, no decision the item still lacks and no wider closed form,
+                    and a red integrate on the range that review reads needs none of it)
+  --sweep <stem>    dispatch-log: the word a correction takes out, read by git grep -n -i over every tracked file, several with \\| between
+                    them, as one per language; no review of the item goes out while a line of it stands that no hand-back names (new rules)
+  --stays <json>    accept-dispatch: each line of the sweep that stays and why, '{"<file>:<line>":"<why>"}', and under "test" the
+                    checks that hold every text a closed-list test would read; its readers get them
   --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max
   --new <words>     dispatch-log --tier oracle: what differs from the question an earlier ask about this item put
   --cause           dispatch-log --tier oracle, with --item: the ask where the fault lies of an item that missed its review too often; no ask of the two
@@ -174,7 +179,7 @@ Options
                     wait-agent: the same for a hand-back, at most 55
   --job             review: record in this process as review --detach starts it, and print its exit code, lines and payload as one JSON line
                     verify-item and integrate: the same for the step --detach starts
-  --green           review: print what is proven of the open dispatch's range, and neither dispatch nor record
+  --green           review: print what is proven, and what is red, of the open dispatch's range, and neither dispatch nor record
   --fold            review: fold the intent's own base in before the intent review's dispatch is printed
   --mark <agent-id> wait-agent: print the line to start from instead of waiting
   --statement <file> scout-plan: the statement, word for word, in a file outside the tree, or the doc that is the statement

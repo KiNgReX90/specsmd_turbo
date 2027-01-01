@@ -338,9 +338,10 @@ const isCarried = (one, entry) => sameMutant(one, { ...entry, was: undefined });
  * The proposals of a review as it is recorded: whole mistakes on code, each named by
  * `criterionOf` (null when the name holds, else what is wrong with it), one per criterion. What
  * the runner writes is left out, so a record run twice runs the same proposals. `held` names an
- * entry the runner holds already, such as one it carried over, which is no proposal.
+ * entry the runner holds already, such as one it carried over, which is no proposal. `apart` names one
+ * that stands beside the one of its criterion, as the sentence planted in each language does (run-correction.cjs).
  */
-function proposalsOf(rel, doc, criterionOf, held = () => false) {
+function proposalsOf(rel, doc, criterionOf, held = () => false, apart = () => false) {
   const proposals = mutantsOf(rel, doc).flatMap((mutant, index) => {
     if (held(mutant)) return [];
     const at = `mutants entry ${index + 1}`;
@@ -353,7 +354,7 @@ function proposalsOf(rel, doc, criterionOf, held = () => false) {
     return [withSays({ ...Object.fromEntries(MUTANT_KEYS.map((key) => [key, key === 'file' ? file : mutant[key]])), ...check }, mutant.says)];
   });
   const counts = new Map();
-  for (const { criterion } of proposals) counts.set(criterion, (counts.get(criterion) || 0) + 1);
+  for (const { criterion } of proposals.filter((one) => !apart(one))) counts.set(criterion, (counts.get(criterion) || 0) + 1);
   const twice = [...counts].find(([, count]) => count > 1);
   if (twice) throw bad(rel, `criterion ${twice[0]} has ${twice[1]} mutants; propose one per criterion`);
   return proposals;
