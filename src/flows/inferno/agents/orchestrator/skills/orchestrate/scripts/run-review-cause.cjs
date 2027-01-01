@@ -279,6 +279,12 @@ function planRewritten(tree, intentId, itemId) {
 /** One line per finding the cause of `item` strikes, for its builder and for the next reviewer of it. */
 const struckLines = (item) => listOf(item.cause && item.cause.struck).map(({ finding, reason }) => `struck ${squash(finding)}: ${squash(reason)}`);
 
+/** The same lines for the reader of the next round, under what they ask of it, or none. */
+function struckNote(item) {
+  const lines = struckLines(item);
+  return lines.length === 0 ? [] : [`  the cause of miss ${item.cause.misses} strikes what no criterion asks: give a finding below again only where a criterion asks for it`, ...lines.map((line) => `  ${line}`)];
+}
+
 /** Whether the cause strikes everything the review on record holds, so that no builder has a thing to do. */
 function allStruck(tree, intentId, item) {
   const gone = listOf(item.cause && item.cause.struck).map(({ finding }) => squash(finding));
@@ -289,4 +295,5 @@ function allStruck(tree, intentId, item) {
 
 module.exports = {
   FAULTS, LAST_MISS, STEPS, allStruck, causeAsk, causeLines, causePath, causeProblem, missedOut, planRewritten, putCauses, readCause, recordCause, struckLines,
+  struckNote,
 };

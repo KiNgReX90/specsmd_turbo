@@ -23,7 +23,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { readForm } = require('./run-closed-form.cjs');
 const { acceptanceCriteria, unmarked } = require('./run-criterion-marks.cjs');
-const { missedOut, planRewritten } = require('./run-review-cause.cjs');
+const { allStruck, causePath, missedOut, planRewritten } = require('./run-review-cause.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { qualityPath } = require('./run-review-quality.cjs');
@@ -150,10 +150,22 @@ function decisionOwed(tree, intentId, item) {
   return found && `${found.why}: ${found.todo}`;
 }
 
+/**
+ * Why the next reviewer goes out after the cause of the item though no code changed, or null: it strikes all that the review
+ * on record holds, or the plan says since what the code does. Without it the same verdict would stand for good.
+ */
+function causeAnswers(tree, intentId, item) {
+  if (!item.cause) return null;
+  const record = lastRecord(tree, reviewPath(intentId, item.id));
+  if (!record || lib.gitLines(tree, ['rev-list', `${record}..HEAD`, '--', causePath(intentId, item.id)]).length === 0) return null;
+  if (allStruck(tree, intentId, item)) return `the cause of miss ${item.cause.misses} strikes every finding of the last review`;
+  return item.cause.fault === 'plan' && !decisionOwed(tree, intentId, item) ? `the cause of miss ${item.cause.misses} was the plan, which says it anew since the last review` : null;
+}
+
 /** What to commit first, as the next line of the ladder says it behind the oracle's answer, or null. */
 function decisionStep(tree, intentId, item) {
   const found = owed(tree, intentId, item);
   return found && found.todo;
 }
 
-module.exports = { decisionOwed, decisionStep };
+module.exports = { causeAnswers, decisionOwed, decisionStep };

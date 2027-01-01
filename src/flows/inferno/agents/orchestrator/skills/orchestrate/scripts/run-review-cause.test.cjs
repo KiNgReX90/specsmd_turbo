@@ -224,6 +224,47 @@ test('findings that ask what no criterion asks are struck for the next reviewer,
   assert.match(rest.out, /^struck AC1 the page shows the name src\/a\.ts:1: /m);
 });
 
+test('the next reviewer goes out after a cause that leaves no code to change, and the verdict stands after any other', () => {
+  const review = (h, code, pattern) => {
+    const result = h.at(['review', '--item', 'a-one']);
+    assert.equal(result.code, code, result.all);
+    assert.match(result.out, pattern);
+    return result.out;
+  };
+  const h = missed(4);
+  const asked = review(h, 2, /^FINDING AC1 the page shows the name src\/a\.ts:1: /m);
+  assert.match(asked, /^next cause specsmd-inferno-oracle: a-one missed 4 reviews/m);
+  assert.match(asked, /^ {2}then run\.cjs cause --item a-one /m);
+  assert.equal(h.cause({ fault: 'reading', struck: [{ finding: NAMED, reason: 'no criterion asks for a dash' }] }).code, 0);
+  const again = review(h, 3, /^review owed for a-one: the cause of miss 4 strikes every finding of the last review$/m);
+  assert.match(again, /^ {2}the cause of miss 4 strikes what no criterion asks: give a finding below again only where a criterion asks for it\n {2}struck AC1 the page shows the name src\/a\.ts:1: no criterion asks for a dash$/m);
+  write(h.tree, 'src/a.ts', 'export const a = 40;\n');
+  commit(h.tree, 'another item on a file this one owns\n\nItem: a-two');
+  review(h, 3, /^review owed for a-one: the cause of miss 4 strikes every finding of the last review$/m);
+  onRecord(h.tree, { misses: 4, weight: 'repeat', tier: 'escalate', findings: [finding({ repeat: 'true' })] });
+  assert.doesNotMatch(review(h, 2, /^review a-one fix for the current files/m), /review owed/, 'the review on record is newer than the cause');
+  onRecord(h.tree, { misses: 5, tier: 'escalate', findings: Array.from({ length: 30 }, (_, index) => finding({ line: index + 1 })) });
+  review(h, 2, /^ {2}then run\.cjs cause --item a-one /m);
+
+  const planned = missed(4);
+  assert.equal(planned.cause({ fault: 'plan', change: 'the name, or unknown' }).code, 0);
+  review(planned, 2, /^next planner: the cause of miss 4 is the plan/m);
+  say(planned.tree, { criteria: ['The page shows the name, or unknown'] });
+  commit(planned.tree, 'the plan says it anew');
+  const anew = review(planned, 3, /^review owed for a-one: the cause of miss 4 was the plan, which says it anew since the last review$/m);
+  assert.doesNotMatch(anew, /strikes what no criterion asks/);
+
+  const alone = missed(3);
+  missedAgain(alone.tree, 4, { findings: [finding({ file: SPEC, line: 18, ground: 'plan' })] });
+  const proof = causeOf().proof.map((entry) => (entry.round === 4 ? { ...entry, finding: NAMED.replace('src/a.ts:1', `${SPEC}:18`) } : entry));
+  assert.equal(alone.cause({ fault: 'plan', change: 'the name, or unknown', proof }).code, 0);
+  review(alone, 2, /^next planner: the cause of miss 4 is the plan.*\nnext orchestrator: a finding asks to change \S+a-one\.md, .* before that builder starts$/m);
+
+  const other = missed(4);
+  assert.equal(other.cause().code, 0);
+  review(other, 2, /^next escalate .*the way a-one is solved can not hold its criterion/m);
+});
+
 test('the oracle is asked for a cause beside its two asks of a question, and only where one is owed', () => {
   const h = missed(3);
   const nothing = h.ask('--cause');

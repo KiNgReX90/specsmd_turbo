@@ -236,3 +236,22 @@ test('a finding on the plan goes to the orchestrator before the builder, and fro
   }
   assert.notEqual(decisionOwed(tree, 'alpha', { ...held, review_commit: undefined }), null, 'the line of the record is another one');
 });
+
+test('review says how a finding on the plan is settled: alone as the whole correction, beside the code before its builder', () => {
+  const review = (findings, state) => {
+    const h = parcel(state ? { state } : {});
+    onRecord(h.tree, { findings });
+    const result = h.at(['review', '--item', 'a-one']);
+    assert.equal(result.code, 2, result.all);
+    return result.out.split('\n').filter((line) => /^(next|first)\b/.test(line));
+  };
+  const own = /^next orchestrator: a finding asks to change \S+a-one\.md, which no builder may edit: commit that fix yourself, in one commit that changes no code, /;
+  const alone = review([PLAN]);
+  assert.equal(alone.length, 1, alone.join('\n'));
+  assert.match(alone[0], /^next orchestrator: a finding says that \S+a-one\.md:1 promises over a set without an end: commit what may come out into ## Closed form of .* That commit is the whole correction: run run\.cjs review --item a-one .* after it$/);
+  const mixed = review([PLAN, finding({ ground: 'maker' })]);
+  assert.deepEqual(mixed.map((line) => line.split(/[ ,:]/, 2).join(' ')), ['next orchestrator', 'first ', 'next strong', 'next orchestrator']);
+  assert.match(mixed[3], new RegExp(`${own.source}before that builder starts$`));
+  const old = review([finding({ file: SPEC }), finding()], STATE);
+  assert.match(old[old.length - 1], new RegExp(`${own.source}then run run\\.cjs review --item a-one `));
+});

@@ -25,6 +25,7 @@ const { redPast } = require('./run-prove-owed.cjs');
 const { realAppPaths } = require('./run-real-app.cjs');
 const { forkPoint } = require('./run-review-commits.cjs');
 const { itemCopy } = require('./run-review-copy.cjs');
+const { struckNote } = require('./run-review-cause.cjs');
 const { explainLines } = require('./run-review-explain.cjs');
 const { handLines } = require('./run-review-fold.cjs');
 const { hostActor } = require('./run-review-ladder.cjs');
@@ -96,6 +97,7 @@ function lensDispatch(tree, context, which, span, proof) {
   const lines = [
     ...ranged.lines,
     ...goneLine(gone),
+    ...(previous ? struckNote(item) : []),
     ...(previous && context.hand ? handLines(context.hand) : resolvedLines(tree, start, resolveBase(config, intent, tree), [...paths, ...itemFiles(context)])),
   ];
   const copy = context.copyOf ? context.copyOf(which) : itemCopy(tree, context, which, start, paths);

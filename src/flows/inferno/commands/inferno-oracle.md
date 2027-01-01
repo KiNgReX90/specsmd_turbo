@@ -60,6 +60,8 @@ When the question says that a finding repeats an earlier round, or that the item
 
 Before you return, read your decision clause by clause and point at its rows. A clause without a row is a hole: add the row, or drop the clause. That the rule does not see a case is no reason to leave it out. The set binds the builder's proof and never the reviewer: a case that breaks the rule is a finding, whether the set holds it or not. An item with a `## Closed form`, or an ask that names one, binds both: list in your decision what may come out, each entry with its source, for that section. A case that breaks the form is a finding, and a case that ends as its fixed outcome is none.
 
+A question that asks for the cause and not for a repair is answered by the one file its `write` line names, untracked and left in place, with the fields its lines ask for, and by nothing else you change. Name the fault and the step of the flow that let it through from the rounds you read, also where that step is this agent or the plan, and never make one up to fill a field.
+
 ## Verdicts
 
 - `decide`: the normal case. You made the call; the asker builds it as written.
