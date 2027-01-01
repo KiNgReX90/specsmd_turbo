@@ -107,6 +107,41 @@ test('a field that is absent, empty or says None. is missing, by its name', () =
   assert.equal(counted.complete, true, 'a count that starts with the word is a field');
 });
 
+/** What a planner leaves where it had nothing to say: no letter and no digit, the word for nothing, or what only its template says. */
+const NOTHING = ['-', '?', '...', '---', 'n/a', 'N/A.', '- n/a', '**None.**', '_none_', '<!-- count the rows -->', '<!-- nobody closed this', '{{closed_form.lost}}',
+  '{{!-- lost: what a real user loses by it --}}\n{{closed_form.lost}}', '{{!-- as {{name}}: a text --}}', '<!-- a -->\n\n- **-**'];
+
+test('a field with no word in it, the word for nothing, a comment alone and a mark of the template nobody filled is missing', () => {
+  for (const name of FIELDS) {
+    for (const text of NOTHING) {
+      const form = readForm(spec('input: program', formText({ ...FORM, [name]: text })));
+      assert.deepEqual([form.complete, form.missing], [false, [name]], `${name}: ${text}`);
+    }
+  }
+  for (const text of ['0', 'Één rij.', 'None of 412 <!-- counted in May -->', '`{{name}}`', '`none`', '`<!-- sold out -->`']) {
+    assert.deepEqual(readForm(spec('input: program', formText({ ...FORM, Lost: text }))).missing, [], `${text} says something`);
+  }
+});
+
+test('a form is complete with one whole entry in each of Input, Out, Allowed and Else, for events in the table of Allowed too', () => {
+  const complete = (fields, input = 'input: program') => {
+    const form = readForm(spec(input, formText({ ...FORM, ...fields })));
+    assert.deepEqual(form.missing, [], 'every field says something');
+    return form.complete;
+  };
+  for (const name of ['Input', 'Out', 'Allowed', 'Else']) {
+    for (const text of ['Everything the page knows.', '- a name alone', '- a: -', '- : a text alone', '- a: n/a\n- b: {{this.text}}', '- a: <!-- later -->']) {
+      assert.equal(complete({ [name]: text }), false, `${name}: ${text}`);
+    }
+    assert.equal(complete({ [name]: '- a: -\n- b: one that is whole' }), true, `${name}: plan lint names the other one`);
+  }
+  assert.equal(complete({ Allowed: '- `none`: a row without a parcel' }), true, 'a word of the output as a name');
+  const table = '| State | Event | Outcome |\n| --- | --- | --- |\n| open | pay | paid |';
+  assert.equal(complete({ Allowed: table }, 'input: events'), true);
+  assert.equal(complete({ Allowed: table }), false, 'a table of no event');
+  assert.equal(complete({ Allowed: table.replace('paid', '-') }, 'input: events'), false, 'a row without an outcome');
+});
+
 test('the section ends at the next one, and a heading or a fence inside it opens no field', () => {
   const noted = formText({ ...FORM, Else: '- name column: prints `unknown`\n\n```text\n### Lost\n## Notes\n```' });
   const form = readForm(spec('input: program', `${noted}\n### Notes\n\nA word beside the eight.\n`));

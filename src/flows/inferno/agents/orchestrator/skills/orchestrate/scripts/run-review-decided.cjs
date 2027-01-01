@@ -92,6 +92,10 @@ const decidedSince = (tree, record, spec) => changedAlone(tree, record, spec) &&
 const cutAt = (tree, record) => lib.git(tree, ['rev-parse', '--is-shallow-repository']) === 'true' &&
   lib.git(tree, ['rev-list', '--parents', '-1', record]) === record;
 
+/** What the `form` in the item lacks to be a decision, behind the name of its file: nothing where it is whole, or not begun. */
+const lacking = (form) => (form.present && !form.complete ? ' (the one that stands there is not whole: every field says something, and each of Input, Out, Allowed and Else ' +
+  'has an entry - <name>: <text>)' : '');
+
 /** What is owed before a builder takes `item`, as `{ why, todo }`, or null. */
 function owed(tree, intentId, item) {
   if (!isNew(item) || item.review !== 'fix') return null;
@@ -116,12 +120,12 @@ function owed(tree, intentId, item) {
   if (open) {
     return {
       why: `a finding says that ${open.file}:${open.line} promises over a set without an end`,
-      todo: `commit what may come out into ## Closed form of ${spec}, each entry with its source, or take that sentence out of ${open.file}, ${NO_CODE}`,
+      todo: `commit what may come out into ## Closed form of ${spec}${lacking(form)}, each entry with its source, or take that sentence out of ${open.file}, ${NO_CODE}`,
     };
   }
   return {
     why: 'a finding repeats an earlier round, and its decision does not stand in the item',
-    todo: form.judges ? `commit what may come out into ## Closed form of ${spec}, each entry with its source, ${NO_CODE}`
+    todo: form.judges ? `commit what may come out into ## Closed form of ${spec}${lacking(form)}, each entry with its source, ${NO_CODE}`
       : `commit it into ${spec} as an acceptance criterion that changed or a new row of Edge Cases, ${NO_CODE}`,
   };
 }

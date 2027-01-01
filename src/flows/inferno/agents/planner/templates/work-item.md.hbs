@@ -39,7 +39,7 @@ created: {{created}}
 
 ### Out
 
-{{!-- out: every place the text can end up, also where code outside the item writes it (a document, an export, a request to another service), each with the file that writes it. Below them the table of input against out: a row per way in, a column per place, and in each cell the entry of allowed or else that comes out there, several with a comma between them --}}
+{{!-- out: every place the text can end up, also where code outside the item writes it (a document, an export, a request to another service), each with the file that writes it. Below them the table of input against out: a row per way in, a column per place, and in each cell the entry of allowed or else that comes out there, several with a comma between them, or never where that way in cannot reach that place --}}
 {{#each closed_form.out}}
 - {{this.name}}: {{this.text}}
 {{/each}}
