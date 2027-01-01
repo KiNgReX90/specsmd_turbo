@@ -21,12 +21,16 @@
  *
  * A finding on the brief or an item spec goes to no builder, since a builder never edits the ledger:
  * the orchestrator commits its fix (nextStep). The oracle and the user keep their rungs over it.
+ *
+ * In an intent under the new rules the lines also say what has to stand in the item before its next builder starts, once a
+ * finding came back or says that the plan promises too much (run-review-decided.cjs).
  */
 
 const path = require('path');
 
 const { missCount } = require('./state-review.cjs');
 const { askedBefore } = require('./run-oracle-route.cjs');
+const { decisionOwed, decisionStep } = require('./run-review-decided.cjs');
 const { itemDispatchCall, itemReviewCall } = require('./run-call.cjs');
 const { planFile } = require('./run-review-delta.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
@@ -148,10 +152,12 @@ function nextLine(id, item, config, at) {
     // A kind that came back ends with a rule, and only a set built from that rule shows that it does (agents/oracle/agent.md).
     // An item asked about for its misses alone owes the same: the next miss ends the ladder at the user, so this is its one ask.
     const kind = item.review_weight === 'repeat' ? 'the repeated kind' : 'the kind behind those findings';
+    const step = at ? decisionStep(at.tree, at.intent, item) : null;
+    const then = step ? `, and so does an answer that leaves out what to commit next: ${step}. Then` : ', then';
     return `next ${label}: ${why}ask it about ${id} with every finding so far, for the rule that ends ${kind} and the set that proves it` +
       `${at ? askedBefore(at.tree, at.intent, id) : ''}; a clause of that rule with no row in the set or resting on a value from outside ` +
       'that was not read there, a source or a way into the rule that the set does not name, or a reason to leave something as it is that ' +
-      `no row tried to break, goes back to the same oracle as a message, which is no new ask, then its decision goes to ${to}, ${loop}`;
+      `no row tried to break, goes back to the same oracle as a message, which is no new ask${then} its decision goes to ${to}, ${loop}`;
   }
   if (next.fresh && next.actor === 'escalate') {
     return `next ${label}: a fresh builder takes ${id} over with every finding so far, reproduces what still fails, names its root ` +
@@ -198,7 +204,9 @@ function planAsked(tree, intent, id) {
  */
 function nextStep(tree, intent, item, config) {
   const next = nextActor(item, config);
-  const lines = [dispatchLine(tree, intent, item, config), nextLine(item.id, item, config, { tree, intent })];
+  // The oracle's line says the same behind its ask. Below it a finding on the plan alone may hold the builder back (run-dispatch-round.cjs).
+  const first = ['oracle', 'user'].includes(next.actor) ? null : decisionOwed(tree, intent, item);
+  const lines = [...(first ? [`next orchestrator: ${first}`] : []), dispatchLine(tree, intent, item, config), nextLine(item.id, item, config, { tree, intent })];
   const { plan, code } = planAsked(tree, intent, item.id);
   if (plan.length === 0) return { next, lines };
   const own = `next orchestrator: a finding asks to change ${plan.join(' and ')}, which no builder may edit: commit that fix yourself, ` +

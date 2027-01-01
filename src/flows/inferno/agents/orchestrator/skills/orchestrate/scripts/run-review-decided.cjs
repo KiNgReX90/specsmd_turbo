@@ -1,0 +1,141 @@
+'use strict';
+
+/**
+ * Whether the decision a review asks for stands in the item, asked before a builder of an intent planned under the new
+ * rules (run-rules.cjs) goes out.
+ *
+ * A finding that came back, and one that says a sentence of the plan promises too much (ground `plan`), is answered by a
+ * decision and not by one more repair. While that decision lives in a message alone, the next reviewer reads the old
+ * promise and finds one more case of it. So it has to stand in the item before a builder starts, in a commit that
+ * changes no code: one that changes the code as well was made by a builder, who never edits the ledger.
+ *
+ * Read from the history and stored nowhere. The record is the last commit that wrote the item's review. Since then a
+ * commit whose files all lie in the ledger changed the spec, and the spec shows:
+ *   - where the code judges what somebody else wrote: a complete closed form (run-closed-form.cjs) whose Allowed, Else
+ *     or Proof is another one. Proof counts since the form may be right and the code wrong, and then only the case is new;
+ *   - where it judges our own text: a criterion that changed, or a new row of Edge Cases;
+ *   - for a finding of ground `plan`: a complete form, or the line that it names, as its reviewer read it, gone from its
+ *     file. That file may be the brief, whose change then counts as the item's.
+ */
+
+const path = require('path');
+
+const lib = require('./run-lib.cjs');
+const { readForm } = require('./run-closed-form.cjs');
+const { acceptanceCriteria, unmarked } = require('./run-criterion-marks.cjs');
+const { previousReview } = require('./run-review-delta.cjs');
+const { reviewPath } = require('./run-review-file.cjs');
+const { qualityPath } = require('./run-review-quality.cjs');
+const { isNew } = require('./run-rules.cjs');
+
+/** The fields of a closed form that hold a decision. */
+const DECIDES = ['Allowed', 'Else', 'Proof'];
+const NO_CODE = 'in a commit that changes no code: no builder starts before it';
+
+const squash = (text) => text.replace(/\s+/g, ' ').trim();
+/** A line as two versions of a file are held together: without its bullet and its checkbox, which a tick changes. */
+const said = (line) => squash((line || '').replace(/^\s*[-*]\s+(?:\[[ xX]\]\s+)?/, ''));
+const textAt = (tree, rev, rel) => {
+  const text = lib.git(tree, ['show', `${rev}:${rel}`], { tolerate: true });
+  return text === null ? null : text.replace(/\r\n?/g, '\n');
+};
+
+/** The findings of both lenses as the record wrote them. A file a reviewer writes anew meanwhile is no record yet. */
+const findingsOf = (tree, rels) => rels.flatMap((rel) => {
+  const review = previousReview(tree, rel);
+  return review && Array.isArray(review.findings) ? review.findings : [];
+});
+
+/** Whether a commit since `record` changed `rel` and nothing outside the ledger. */
+function changedAlone(tree, record, rel) {
+  return lib.gitLines(tree, ['rev-list', `${record}..HEAD`, '--', rel]).some((commit) => {
+    const files = lib.gitLines(tree, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--no-renames', commit]);
+    return files.includes(rel) && files.every((file) => lib.inLedger(file));
+  });
+}
+
+/** The commit that wrote the review `rel` on record, or nothing where none did. */
+const lastRecord = (tree, rel) => lib.git(tree, ['log', '-1', '--format=%H', '--', rel], { tolerate: true });
+
+/** What the code of an item on our own text promises: its criteria without their marks, in any order, and the rows of Edge Cases. */
+const promises = (text) => {
+  const edges = /\n## Edge Cases[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(text);
+  return {
+    criteria: acceptanceCriteria(text).map(unmarked).sort().join('\n'),
+    edges: edges ? edges[1].split('\n').filter((line) => /^\s*\|.*[^\s|:-]/.test(line)).map(squash) : [],
+  };
+};
+
+/** Whether the spec `now` holds another decision than it did `then`, both as text. */
+function decides(then, now) {
+  const [before, after] = [readForm(then), readForm(now)];
+  if (after.complete && DECIDES.some((name) => squash(before.fields[name]) !== squash(after.fields[name]))) return true;
+  if (after.judges) return false;
+  const [old, own] = [promises(then), promises(now)];
+  return old.criteria !== own.criteria || own.edges.some((row) => !old.edges.includes(row));
+}
+
+/**
+ * Whether the line a finding names, as its reviewer read it at `commit`, is gone from its file. One that names an empty line
+ * asks for any change of that file. A clone that lacks that commit, as after a rebase, holds the same plan at the `record`.
+ */
+function sentenceGone(tree, [commit, record], { file, line }) {
+  const [then, now] = [textAt(tree, commit, file) || textAt(tree, record, file) || '', textAt(tree, 'HEAD', file) || ''];
+  const sentence = said(then.split('\n')[Number(line) - 1]);
+  return sentence === '' ? squash(then) !== squash(now) : !now.split('\n').some((one) => said(one) === sentence);
+}
+
+/** Whether the item was decided since the commit `record`: its spec changed alone, and holds another decision than it did there. */
+const decidedSince = (tree, record, spec) => changedAlone(tree, record, spec) && decides(...[record, 'HEAD'].map((rev) => textAt(tree, rev, spec) || ''));
+
+/** Whether this clone was cut off at `record`, so that everything older and everything in it reads as one commit. */
+const cutAt = (tree, record) => lib.git(tree, ['rev-parse', '--is-shallow-repository']) === 'true' &&
+  lib.git(tree, ['rev-list', '--parents', '-1', record]) === record;
+
+/** What is owed before a builder takes `item`, as `{ why, todo }`, or null. */
+function owed(tree, intentId, item) {
+  if (!isNew(item) || item.review !== 'fix') return null;
+  const rel = reviewPath(intentId, item.id);
+  const findings = findingsOf(tree, [rel, qualityPath(intentId, item.id)]);
+  const planned = findings.filter((finding) => finding.ground === 'plan').map((finding) => ({ ...finding, file: path.posix.normalize(String(finding.file)) }));
+  // One that came back and names the plan is answered as the others of that ground are.
+  const back = findings.filter((finding) => finding.repeat === 'true');
+  const repeated = item.review_weight === 'repeat' && !(back.length > 0 && back.every((finding) => finding.ground === 'plan'));
+  if (!repeated && planned.length === 0) return null;
+  const record = lastRecord(tree, rel);
+  if (!record) return null;
+
+  const spec = `${lib.SPECS_DIR}/intents/${intentId}/work-items/${item.id}.md`;
+  const form = readForm(textAt(tree, 'HEAD', spec) || '');
+  const formed = form.complete && changedAlone(tree, record, spec);
+  const open = planned.find((finding) => !formed && !(changedAlone(tree, record, finding.file) && sentenceGone(tree, [item.review_commit, record], finding)));
+  if (!open && (!repeated || decidedSince(tree, record, spec))) return null;
+  if (cutAt(tree, record)) {
+    return { why: 'this clone is cut off at the review on record, so nothing tells whether its decision came into the item since', todo: 'run git fetch --unshallow' };
+  }
+  if (open) {
+    return {
+      why: `a finding says that ${open.file}:${open.line} promises over a set without an end`,
+      todo: `commit what may come out into ## Closed form of ${spec}, each entry with its source, or take that sentence out of ${open.file}, ${NO_CODE}`,
+    };
+  }
+  return {
+    why: 'a finding repeats an earlier round, and its decision does not stand in the item',
+    todo: form.judges ? `commit what may come out into ## Closed form of ${spec}, each entry with its source, ${NO_CODE}`
+      : `commit it into ${spec} as an acceptance criterion that changed or a new row of Edge Cases, ${NO_CODE}`,
+  };
+}
+
+/** Why no builder takes `item` before the decision its review asks for stands in the plan, and what ends that, or null. */
+function decisionOwed(tree, intentId, item) {
+  const found = owed(tree, intentId, item);
+  return found && `${found.why}: ${found.todo}`;
+}
+
+/** What to commit first, as the next line of the ladder says it behind the oracle's answer, or null. */
+function decisionStep(tree, intentId, item) {
+  const found = owed(tree, intentId, item);
+  return found && found.todo;
+}
+
+module.exports = { decisionOwed, decisionStep };

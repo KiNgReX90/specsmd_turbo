@@ -1,0 +1,235 @@
+'use strict';
+
+/**
+ * The decision a review asks for, in the item before the next builder (run-review-decided.cjs): after a finding that came
+ * back, and after one that says a sentence of the plan promises over a set without an end.
+ */
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const { STATE, git, write } = require('./review-fixture.cjs');
+const { BRIEF, CRITERIA, EDGES, FORM, LEDGER, NEW, QUALITY, REVIEW, SPEC, commit, finding, onRecord, parcel, say } = require('./run-review-decided-fixture.cjs');
+const lib = require('./run-lib.cjs');
+const { decisionOwed } = require('./run-review-decided.cjs');
+const { loadItems } = require('./run-frontier.cjs');
+const { nextLine, nextLines } = require('./run-review-ladder.cjs');
+
+const item = (tree) => lib.readLedger(tree).intents[0].items[0];
+const owed = (tree) => decisionOwed(tree, 'alpha', item(tree));
+const REPEAT = { misses: 2, weight: 'repeat', findings: [finding({ repeat: 'true' })] };
+const JUDGES = { input: 'program', form: {} };
+const PLAN = finding({ file: SPEC, ground: 'plan' });
+/** The line of `text` in the file `rel`, as a finding numbers it. */
+const lineOf = (tree, rel, text) => fs.readFileSync(path.join(tree, rel), 'utf8').split('\n').findIndex((line) => line.includes(text)) + 1;
+/** A commit that says the spec anew. */
+const decide = (tree, spec, message = 'the decision stands in the item') => {
+  say(tree, spec);
+  return commit(tree, message);
+};
+
+test('a repeat on a text somebody else wrote waits for another Allowed, Else or Proof in a complete closed form', () => {
+  const { tree } = parcel({ spec: JUDGES });
+  onRecord(tree, REPEAT);
+  assert.equal(owed(tree), `a finding repeats an earlier round, and its decision does not stand in the item: commit what may come out into ## Closed form of ${SPEC}, ` +
+    'each entry with its source, in a commit that changes no code: no builder starts before it');
+  const held = (spec, why) => {
+    decide(tree, spec);
+    assert.match(owed(tree) || 'null', /commit what may come out into ## Closed form/, why);
+  };
+  held({ ...JUDGES, criteria: [...CRITERIA, 'One more promise'] }, 'a criterion is no closed form');
+  held({ ...JUDGES, form: { Lost: 'None of 400 real rows.', Input: '- carrier list: version 5' } }, 'neither is what comes out');
+  held({ ...JUDGES, form: { Allowed: FORM.Allowed.replace(/ /g, '  ') } }, 'spaces alone');
+  held({ ...JUDGES, form: { Allowed: '- nothing: a fixed word', Harm: '' } }, 'a form that lacks a field');
+  for (const field of ['Allowed', 'Else', 'Proof']) {
+    decide(tree, { ...JUDGES, form: { [field]: '- one other entry: `src/a.ts`' } });
+    assert.equal(owed(tree), null, field);
+  }
+});
+
+test('a repeat on our own text waits for a criterion that changed or a new row of Edge Cases', () => {
+  const more = '| A name with a dash | It is shown whole | `src/a.test.ts` :: dash |';
+  for (const [spec, settled] of [
+    [{ criteria: ['The page shows the name on the parcel, a dash too', CRITERIA[1]] }, true],
+    [{ criteria: CRITERIA.slice(0, 1) }, true],
+    [{ edges: [...EDGES, more] }, true],
+    [{ criteria: [...CRITERIA].reverse() }, false],
+    [{ criteria: [`${CRITERIA[0]} (gate: npm run lint)`, CRITERIA[1]] }, false],
+    [{ edges: [] }, false],
+    [{ edges: [EDGES[0].replace(/\| /g, '|  ')] }, false],
+    [{ more: ' A name with a dash is shown whole.' }, false],
+    [{ form: {} }, true],
+    [{ input: 'person' }, false],
+    [JUDGES, true],
+  ]) {
+    const { tree } = parcel();
+    onRecord(tree, REPEAT);
+    assert.match(owed(tree), /: commit it into \S+a-one\.md as an acceptance criterion that changed or a new row of Edge Cases, in a commit that changes no code/);
+    decide(tree, spec);
+    assert.equal(owed(tree) === null, settled, JSON.stringify(spec));
+  }
+});
+
+test('the decision counts once it is committed, in a commit that changes nothing outside the ledger', () => {
+  const { tree } = parcel({ spec: JUDGES });
+  onRecord(tree, REPEAT);
+  const other = { ...JUDGES, form: { Allowed: '- nothing: a fixed word' } };
+  say(tree, other);
+  assert.notEqual(owed(tree), null, 'not committed');
+  write(tree, 'src/a.ts', 'export const a = 3;\n');
+  commit(tree, 'the spec beside the code');
+  assert.notEqual(owed(tree), null, 'a commit of the code');
+  write(tree, '.specs-inferno/standards/code.md', '# Code\n');
+  decide(tree, { ...other, more: ' Again.' }, 'the spec beside a rule file, which is a product of an item');
+  assert.notEqual(owed(tree), null, 'a rule file is no ledger');
+  write(tree, BRIEF, '# Intent: Alpha\n\nAs decided.\n');
+  decide(tree, { ...other, more: ' Once more.' }, 'the spec beside the brief');
+  assert.equal(owed(tree), null);
+  onRecord(tree, { ...REPEAT, misses: 3 });
+  assert.notEqual(owed(tree), null, 'the next repeat asks for a decision of its own');
+});
+
+test('a finding of ground plan waits for a complete form, or for its sentence to leave the file it names', () => {
+  const planned = () => {
+    const { tree } = parcel();
+    onRecord(tree, { findings: [finding(), { ...PLAN, line: lineOf(tree, SPEC, CRITERIA[0]) }] });
+    return tree;
+  };
+  const tree = planned();
+  const line = lineOf(tree, SPEC, CRITERIA[0]);
+  assert.equal(owed(tree), `a finding says that ${SPEC}:${line} promises over a set without an end: commit what may come out into ## Closed form of ${SPEC}, each entry with its source, ` +
+    `or take that sentence out of ${SPEC}, in a commit that changes no code: no builder starts before it`);
+  decide(tree, { criteria: [...CRITERIA, 'One more promise'], more: '\n\nA line more.' });
+  assert.notEqual(owed(tree), null, 'the sentence stands, on another line');
+  const ticked = fs.readFileSync(path.join(tree, SPEC), 'utf8').replace(`- [ ] ${CRITERIA[0]}`, `- [x] ${CRITERIA[0]}`);
+  write(tree, SPEC, ticked);
+  commit(tree, 'a tick');
+  assert.notEqual(owed(tree), null, 'a ticked box changes no sentence');
+  decide(tree, { criteria: ['The page shows one of the three names of the shop', CRITERIA[1]] });
+  assert.equal(owed(tree), null, 'the sentence left');
+  const formed = planned();
+  decide(formed, { form: {} });
+  assert.equal(owed(formed), null, 'the item has its closed form');
+  const lacking = planned();
+  decide(lacking, { form: { Proof: '' } });
+  assert.notEqual(owed(lacking), null, 'a form that lacks a field');
+});
+
+test('a sentence of the brief counts as the item\'s, and one that came back is answered like the others of its ground', () => {
+  for (const repeat of [{}, { repeat: 'true' }]) {
+    const { tree } = parcel();
+    write(tree, BRIEF, '# Intent: Alpha\n\n## Goal\n\nEvery name there is shows.\n');
+    commit(tree, 'the brief');
+    onRecord(tree, { weight: repeat.repeat ? 'repeat' : 'serious', findings: [finding()], quality: [finding({ id: 'Q1', ground: 'plan', file: BRIEF, line: 5, ...repeat })] });
+    assert.match(owed(tree), /a finding says that \S+brief\.md:5 promises .* or take that sentence out of \S+brief\.md/);
+    write(tree, BRIEF, '# Intent: Alpha\n\n## Goal\n\nThe names on the parcel show.\n');
+    write(tree, 'src/a.ts', 'export const a = 3;\n');
+    commit(tree, 'the sentence left the brief beside the code');
+    assert.notEqual(owed(tree), null);
+    write(tree, BRIEF, '# Intent: Alpha\n\n## Goal\n\nThe name on the parcel shows.\n');
+    commit(tree, 'the sentence left the brief');
+    assert.equal(owed(tree), null);
+  }
+});
+
+test('the item is held to the review on record, and not to one that is written anew', () => {
+  const { tree } = parcel();
+  onRecord(tree, { findings: [{ ...PLAN, line: 18 }] });
+  write(tree, REVIEW, 'item: a-one\nverdict: clean\nfiles: [src/a.ts]\n');
+  assert.notEqual(owed(tree), null);
+  const plain = parcel();
+  onRecord(plain.tree, {});
+  assert.equal(owed(plain.tree), null, 'a first fix on the code alone');
+  write(plain.tree, QUALITY, 'item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n  - id: Q1\n    ground: plan\n');
+  assert.equal(owed(plain.tree), null);
+});
+
+test('an old intent, and an item no fix is open on, owe nothing', () => {
+  for (const state of [STATE, NEW.replace('0.1.86', '0.1.85')]) {
+    const { tree } = parcel({ state, spec: JUDGES });
+    onRecord(tree, { ...REPEAT, findings: [finding({ repeat: 'true' }), { ...PLAN, line: 18 }] });
+    assert.equal(owed(tree), null);
+  }
+  const { tree } = parcel({ spec: JUDGES });
+  assert.equal(owed(tree), null, 'no review yet');
+  onRecord(tree, REPEAT);
+  assert.equal(decisionOwed(tree, 'alpha', { ...item(tree), review: 'settled' }), null);
+  assert.equal(decisionOwed(tree, 'alpha', { ...item(tree), id: 'a-two' }), null, 'no record of that item');
+});
+
+test('the decision is found after a fold and a rebase, and a clone cut off at the record says how to find it', () => {
+  const { fixture, tree } = parcel({ spec: JUDGES });
+  const { tree: planned, fixture: beside } = parcel();
+  for (const [at, root, review, spec] of [
+    [tree, fixture.root, REPEAT, { ...JUDGES, form: { Allowed: '- nothing: a fixed word' } }],
+    [planned, beside.root, { findings: [{ ...PLAN, line: lineOf(planned, SPEC, CRITERIA[0]) }] }, { criteria: CRITERIA.slice(1) }],
+  ]) {
+    onRecord(at, review);
+    write(root, 'docs/b.md', 'the base moved\n');
+    commit(root, 'main moves');
+    git(at, ['merge', '-q', '--no-edit', 'main']);
+    assert.notEqual(owed(at), null, 'a fold decides nothing');
+    git(at, ['rebase', '-q', 'main']);
+    assert.notEqual(owed(at), null, 'neither does a rebase');
+    decide(at, spec);
+    assert.equal(owed(at), null);
+    write(root, 'docs/b.md', 'the base moved again\n');
+    commit(root, 'main moves again');
+    git(at, ['merge', '-q', '--no-edit', 'main']);
+    assert.equal(owed(at), null, 'after a fold');
+    git(at, ['rebase', '-q', 'main']);
+    assert.equal(owed(at), null, 'after a rebase');
+  }
+  const moved = parcel();
+  onRecord(moved.tree, { findings: [{ ...PLAN, line: lineOf(moved.tree, SPEC, CRITERIA[0]) }] });
+  decide(moved.tree, { more: '\n\nA line more above it.' });
+  write(moved.fixture.root, 'docs/b.md', 'the base moved\n');
+  commit(moved.fixture.root, 'main moves');
+  git(moved.tree, ['rebase', '-q', 'main']);
+  const other = path.join(path.dirname(moved.fixture.root), 'other');
+  git(path.dirname(moved.fixture.root), ['clone', '-q', '--single-branch', '--branch', 'inferno-intent/alpha-00000000T000000Z', `file://${moved.fixture.root}`, other]);
+  assert.notEqual(owed(other), null, 'a clone that lacks the commit its reviewer read');
+  const shallow = path.join(path.dirname(fixture.root), 'shallow');
+  git(path.dirname(fixture.root), ['clone', '-q', '--depth', '1', '--branch', 'inferno-intent/alpha-00000000T000000Z', `file://${fixture.root}`, shallow]);
+  assert.match(owed(shallow), /^this clone is cut off at the review on record, .*: run git fetch --unshallow$/);
+  git(shallow, ['fetch', '-q', '--unshallow']);
+  assert.equal(owed(shallow), null);
+});
+
+test('the next lines say what to commit first, and read as they did once it stands', () => {
+  const { tree } = parcel({ spec: JUDGES });
+  onRecord(tree, REPEAT);
+  const next = () => nextLines(tree, 'alpha', item(tree), {}).join('\n');
+  const open = next();
+  assert.match(open, /^first, right before the strong builder of a-one starts: /, 'the line of the oracle says it, and no other');
+  assert.match(open, new RegExp('which is no new ask, and so does an answer that leaves out what to commit next: commit what may come out into ## Closed form of ' +
+    `${SPEC}, each entry with its source, in a commit that changes no code: no builder starts before it\\. Then its decision goes to the warm strong builder`));
+  decide(tree, { ...JUDGES, form: { Allowed: '- nothing: a fixed word' } });
+  const { rules, ...old } = item(tree);
+  assert.equal(next(), nextLines(tree, 'alpha', old, {}).join('\n'));
+  assert.match(next(), /which is no new ask, then its decision goes to the warm strong builder/);
+  assert.equal(nextLine('a-one', item(tree), {}), nextLine('a-one', old, {}), 'a caller that names no tree');
+});
+
+test('a finding on the plan goes to the orchestrator before the builder, and frontier and the dispatch read its sentence at the same commit', () => {
+  const { tree } = parcel();
+  const read = git(tree, ['rev-parse', 'HEAD']);
+  const line = lineOf(tree, SPEC, CRITERIA[0]);
+  decide(tree, { more: '\n\nA line more above it.' });
+  onRecord(tree, { findings: [finding(), { ...PLAN, line }] });
+  const ledger = fs.readFileSync(path.join(tree, LEDGER), 'utf8');
+  write(tree, LEDGER, ledger.replace(/review_commit: \w+/, `review_commit: ${read}`));
+  const [first, second, third] = nextLines(tree, 'alpha', item(tree), {});
+  assert.equal(first, `next orchestrator: ${owed(tree)}`);
+  assert.match(second, /^first, right before the strong builder of a-one starts: run\.cjs dispatch-log alpha --item a-one /);
+  assert.match(third, /^next strong /);
+  decide(tree, { more: '\n\nA line more above it.', criteria: ['The page shows one of the three names of the shop', CRITERIA[1]] });
+  const [held] = loadItems(tree, lib.readLedger(tree).intents[0]);
+  for (const one of [item(tree), held]) {
+    assert.equal(decisionOwed(tree, 'alpha', one), null, 'the sentence its reviewer read left');
+    assert.match(nextLines(tree, 'alpha', one, {})[0], /^first, right before the strong builder/);
+  }
+  assert.notEqual(decisionOwed(tree, 'alpha', { ...held, review_commit: undefined }), null, 'the line of the record is another one');
+});

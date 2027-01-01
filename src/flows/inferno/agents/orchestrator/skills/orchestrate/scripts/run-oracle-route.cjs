@@ -15,6 +15,10 @@
  * second ask went out, and was logged, as a first one. An ask at plan time names no item, so
  * there only `--again` tells the two apart.
  *
+ * An answer that lists nothing to commit into the item goes back to the same oracle as a message, which is no ask. So for
+ * an item of an intent under the new rules whose decision is owed (run-review-decided.cjs), and which was asked about since
+ * its review on record, `--new` is refused: it would spend another ask on the question that is open.
+ *
  * `run.cjs dispatch-log --tier oracle` routes and logs an ask. It takes no baseline: an oracle
  * edits nothing, and a record of its own would supersede the builder's. Its log line is the
  * builder's seven tab separated fields (time, intent, item, tier, agent, batch, dispatch id),
@@ -29,6 +33,7 @@ const crypto = require('crypto');
 const lib = require('./run-lib.cjs');
 const { appendLines, logFile, readLines } = require('./run-dispatch-log.cjs');
 const { readerHandle } = require('./run-describe.cjs');
+const { decisionOwed } = require('./run-review-decided.cjs');
 
 const { RunError } = lib;
 
@@ -72,6 +77,10 @@ function oracleAsks(root, intentId) {
   return asks.map((ask) => ({ ...ask, spent: Boolean(ask.again) || asks.some((other) => other.again === ask.id) }));
 }
 
+/** Whether the oracle was asked about `item` since `at`, the moment its review was recorded. */
+const askedSince = (root, intentId, item, at) =>
+  oracleAsks(root, intentId).some((ask) => ask.item === item && Date.parse(ask.time) > Date.parse(at));
+
 /** What the next ask about an item says once `last` is on record: the flag that fits it, or where the question goes. */
 function askForms(last) {
   const other = '--new "<what differs>" when it is another';
@@ -105,10 +114,14 @@ function dispatchOracle(intentId, options) {
   const prior = again ? repeatedAsk(asks, again, logFile(root, intentId)) : null;
   // A second ask that names no item is about the item of the first, so the ladder and the readers of the log find it there.
   const id = options.item ? String(options.item) : (prior && prior.item) || '';
-  if (id && !lib.findIntent(lib.readLedger(tree), intentId).items.some((item) => item.id === id)) {
-    throw new RunError(`work item not found in the live ledger: ${intentId}/${id}`, 'ITEM_NOT_FOUND');
-  }
+  const item = id ? lib.findIntent(lib.readLedger(tree), intentId).items.find((one) => one.id === id) : null;
+  if (id && !item) throw new RunError(`work item not found in the live ledger: ${intentId}/${id}`, 'ITEM_NOT_FOUND');
   const last = id && asks.filter((ask) => ask.item === id).pop();
+  const open = last && !again && askedSince(root, intentId, id, item.reviewed_at) ? decisionOwed(tree, intentId, item) : null;
+  if (open) {
+    throw new RunError('this is the same ask: send the answer back to the same oracle as a message' +
+      `${last.spent ? '' : `, or pass --again ${last.id} when it gave none`}. Since the review of ${id} it was asked, and ${open}`, 'ORACLE_ROUTE');
+  }
   if (last && !again && !differs) {
     throw new RunError(`the oracle was asked about ${id} already, so say what this ask is: pass ${askForms(last)}`, 'ORACLE_ROUTE');
   }
@@ -131,4 +144,4 @@ function dispatchOracle(intentId, options) {
   };
 }
 
-module.exports = { askedBefore, dispatchOracle, isOracleDispatch, oracleAsks, oracleRoute };
+module.exports = { askedBefore, askedSince, dispatchOracle, isOracleDispatch, oracleAsks, oracleRoute };
