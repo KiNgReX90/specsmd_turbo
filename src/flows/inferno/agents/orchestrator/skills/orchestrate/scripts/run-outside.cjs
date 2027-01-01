@@ -50,7 +50,7 @@ function grantReader(tree, own, { peers, open, now }) {
   };
   const next = { ...own, members: [fresh, ...own.members] };
   const beside = besideReader(tree, next, peers, open, now);
-  return (file) => exactPath(file) && !beside(file, (run) => integratedBefore(tree, next, run, file, fresh));
+  return (file) => exactPath(file, tree) && !beside(file, (run) => integratedBefore(tree, next, run, file, fresh));
 }
 
 const them = (files) => (files.length > 1 ? 'them' : 'it');
@@ -58,11 +58,11 @@ const them = (files) => (files.length > 1 ? 'them' : 'it');
 /** The line of the paths in `files` a dispatch of the item claimed outside its ownership. A path no grant takes goes into the item's spec first. */
 function claimedLine(tree, own, files) {
   const mine = dispatch.itemsOf(own.record);
-  const barred = files.filter((file) => !exactPath(file));
+  const barred = files.filter((file) => !exactPath(file, tree));
   const planned = barred.length > 0 ? `A grant takes no ${barred.join(', ')}: the planner adds it to the item's ownership.editable first. ` : '';
   const takers = (file) => own.members.filter((member) => claimsOf([member]).has(file));
   const calls = [chainDispatchCall(tree, own.record.assignment.intent, mine, false),
-    ...files.filter(exactPath).flatMap((file) => grantCalls(tree, ID, own.record, file, takers(file))),
+    ...files.filter((file) => exactPath(file, tree)).flatMap((file) => grantCalls(tree, ID, own.record, file, takers(file))),
     acceptDispatchCall(tree, ID, '[]'), verifyItemCall(tree, mine)];
   return `outside ${files.join(', ')}: a dispatch of ${mine.join(', ')} claims ${them(files)} outside its ownership. ${planned}` +
     `A dispatch no builder takes moves ${them(files)} into that ownership: run ${calls.join('; then ')}`;

@@ -102,7 +102,7 @@ function refuseUndispatched(tree, items, { intent, ownership }, base) {
 /** Whether a grant can take `file` at all: one exact path that is no directory. */
 function grantTakes(tree, file) {
   const stat = fs.lstatSync(path.join(tree, file), { throwIfNoEntry: false });
-  return exactPath(file) && !(stat && stat.isDirectory());
+  return exactPath(file, tree) && !(stat && stat.isDirectory());
 }
 
 /**

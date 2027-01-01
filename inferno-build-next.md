@@ -405,6 +405,51 @@ No test forces a Codex twin: the Codex installer test loops over a literal list 
 
 **A host sees** more dispatches on a large item. An old intent keeps one reader per lens. **Turns red:** none.
 
+### 0h5
+
+**What happens today.** `dispatch-log` prints `standards` for a correction too, by the items' editable paths. What it leaves out is every file outside those. `accept` stores paths alone (`filesModified`, `carried`, `reported`), so nothing of a hand-back can name a hit that stays. A red command of integrate or the gate is on record in `gate-verdict.json` of the branch (`run-gate-rerun.cjs`), with its log and the hash of the inputs it was red on, and the next green run of that command takes it out.
+
+**Where it goes in**
+
+- New leaf `S/run-sweep.cjs`: what a pattern may be, the `git grep` of it, and which lines of the ledger count as hits.
+- New `S/run-correction.cjs`: the sweeps that hold for an item, the hits a hand-back named, the rule files of a correction, the lines under a dispatch, the refusal before a review, and the closed-list test.
+- New `S/run-red-range.cjs`: the reds on a printed range, the lines that stop its readers, what a dispatch lets go of, and what becomes of a file a stopped reader wrote.
+- Hooks of one line: `dispatchLog` and `acceptDispatch` (`S/run-intents.cjs`), `started` and `frozen` (`S/run-dispatch.cjs`), `refuseRound`, `nextStep` (its last line), the two red returns in `S/run-integrate.cjs`, `settle` in `S/run-gate-rerun.cjs`, `greenNow`, `owed`, `settle`, `record` and the start of `review` in `S/run-review.cjs`, `lensDispatch`, `notDelta`, `onCorrection` (`S/run-review-mutants.cjs`), `proposalsOf` (`S/run-review-file.cjs`), plan lint.
+- `templates/work-item.md.hbs` gets `sweep:` in the front matter with its comment. No role text and no ceiling changes: every rule reaches its reader as a printed line.
+
+**Collisions, settled**
+
+- *Where a sweep is kept.* In the spec as `sweep: <pattern>`, or for a correction as `dispatch-log --sweep <pattern>`, which its signed record keeps. The spec's always holds. Of the dispatches the newest that names one holds, so a wrong one is replaced by the next and a later correction without one drops nothing.
+- *What a pattern is.* The stem of the word, run by the script itself as `git grep -n -i` with a basic expression, never through a shell. Refused, with the words "take the stem": a pattern with a space in it, in whatever form an expression writes one, since that is a sentence, and one that no line ever matched, neither at HEAD nor where the item or one of its attempts began. Several stems go with `\|` between them. Plan lint asks the first of a spec.
+- *What counts as a hit.* Every line of a tracked text file at the commit the range ends at, the plan of a live intent included. Three things can never come clean and are left out: the line that holds a sweep itself; what quotes a fault as it was, which a runner or a reader wrote and nobody rewrites (`state.yaml`, `causes.log`, the halt notes, and of an intent its reviews, causes, notes, evidence and every `.yaml` beside its brief); and the intents that are closed, archived or not.
+- *Who takes a hit.* One in the code goes to the warm builder. One in a brief, a decision or a spec goes to the orchestrator, in a commit that changes no code, since no builder edits the plan. The refusal says which is which.
+- *Where a hit that stays is named.* `accept-dispatch --stays '{"<file>:<line>": "<why>"}'`, kept in the record by the file and the words of that line, so a line that moves stays named. An accepted dispatch takes it afterwards too, with the same paths. Both readers get each as a `stays` line, so somebody judges the reason.
+- *When it is asked.* Before the proof, so no verify-item runs for a correction that is not done, and also before a minor-only fix settles, where no reader would see what it missed. Exit 3, as for a proof that is owed.
+- *How a script knows a second miss on the same words.* The review on record holds a finding with `repeat: true` on a file outside the plan, and a sweep held the round it read: the spec's at that commit, or that of a dispatch which began before it. A finding that the cause on record strikes (row 0gs) asks for nothing. The script cannot tell a repeat about something else, so that one is answered in the same place as the checks below.
+- *The closed-list test.* The ladder's line asks for it, behind the dispatch and the next actor, and says what it is: it takes every sentence that holds the stem, with a stem per language, out of every text that leaves the app and that no golden file and no other check holds, and is red unless that whole sentence stands on the list in the spec with its reason. A list of allowed forms or of parts of a sentence is none, and no more is a search for forbidden forms. The spec names the checks that hold the rest. The correction is refused before its readers while no commit since that record added a test file (`isTestFile`) among the item's own. Where the finding that came back names a test file, as where the test itself let the claim through, a change of that file answers it too. It is asked at the review and not at the accept, since a round may take more than one dispatch.
+- *Its end.* Where golden files or other checks hold every such text, the hand-back names them under `--stays` with `{"test": "<them>"}`, as it names a hit that stays: the correction goes out without a test and without a mutant, and both readers judge what it names. A minor finding on the strength of such a test settles as every minor-only review does.
+- *Its proof.* The contract lens of that round gets a `closed list` line with the mutant it proposes per language: one new sentence with the stem, planted in a catalogue, a template or a document. The record refused two things that asks for, a second mutant on one criterion and one on a line the correction did not touch. So an entry whose `replace` holds the stem more often than its `find` passes both, in that round alone. A clean verdict of that lens without one is refused. How many languages the app ships no script knows, and that the test searches for no forbidden forms is the lens's to read.
+- *Which rule files a correction gets.* Editable paths, grants, the files of the findings on record and the files its sweep hits. An item without a review on record or an accepted dispatch is a first one and gets today's lines.
+- *When a range is red.* A command of `verification.integrate` the range reaches, or its browser step, that stands red in the branch's verdict: on the inputs the end of the range holds, or in a run whose commit holds that end, since integrate folds the base first. Each red therefore keeps the `head` it ran on. One that is green on the range's own commit is not red there. A red whose inputs another wrote while it ran counts for nothing. Doubles and tester cases write no verdict and stop nobody, as today.
+- *Whose red it is.* Nothing tells that when several items are read in one tree. So the line names each item with an open print, says "unless this red is another item's", and the record of a review is not refused over a red. A tree without a ledger names nobody. An integrate that lands items names no reader, since what it lands is the first to look at.
+- *What lets a print go.* The dispatch of the correction, not the red: a rerun with its cause may still turn it green. That dispatch keeps the ranges as `stopped` and takes them out of the lens note. From then on a file that names such a range, or any file before a new print, is moved to the cache and read by nobody. One that names no range after a new print is refused, for its reviewer to say. The next record ends all of this.
+- *The ladder.* A red on the range lifts `REVIEW_UNRECORDED` and `LADDER`, since no round was counted. `UNDECIDED`, `FORM_WIDER` and a cause that is owed stand.
+
+**Contract.** `review --green` prints `red <command> <log>`, indented as its green lines, and carries `red` in its payload. Codes: `BAD_SWEEP`, payload `owed: 'sweep'`.
+
+**A host sees** `sweep`, `stays`, `red`, `closed list`, the line that asks for its test and the stop lines. An old intent sees none of them, and both new flags do nothing there, as today. **Turns red:** none.
+
+**Order.** After 0gs and 0gv, whose `run-review-ladder.cjs` and `run-review*.cjs` take the hooks.
+
+### 0h6
+
+**Built by its handoff,** in `exactPath` of `S/run-grant.cjs`, with `spelled` beside `classOf` in `S/run-owned.cjs`. It holds for every intent. Every caller of `exactPath` passes the tree now, so the lines that name what a grant does not take follow. Two things differ:
+
+- *A `*` or a `?` is never exact,* also where a file of that name stands in the tree. Ownership reads the granted path as a pattern again, so the grant would take in more than that file.
+- *A bracket nothing closes is refused,* also on disk, since ownership cannot read it.
+
+A forward range on disk, `[item-name]`, is taken as the handoff says. **Turns red:** three tests that pinned `[id].cjs` as a path no grant takes. They hold `x*.cjs` now.
+
 ### Lanes
 
 Two builders at most, one per lane, each in a tree of its own. Lane P is the plan, lane R the review.
