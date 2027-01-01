@@ -34,9 +34,9 @@ const path = require('path');
 
 const { missCount } = require('./state-review.cjs');
 const { askedBefore } = require('./run-oracle-route.cjs');
-const { decisionOwed, decisionStep } = require('./run-review-decided.cjs');
+const { causeAnswers, decisionOwed, decisionStep } = require('./run-review-decided.cjs');
 const { causeAskCall, itemDispatchCall, itemReviewCall, recordCauseCall } = require('./run-call.cjs');
-const { correctionLines } = require('./run-correction.cjs');
+const { asksList, correctionLines } = require('./run-correction.cjs');
 const { LAST_MISS, allStruck, causeAsk, struckLines } = require('./run-review-cause.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { planFile } = require('./run-review-delta.cjs');
@@ -192,7 +192,9 @@ function faultLine(id, item, label, misses, at) {
   const does = change.replace(/\s+/g, ' ').trim();
   if (fault === 'plan') {
     const open = at ? decisionStep(at.tree, at.intent, item) : null;
-    const code = `a fresh builder takes ${id} over with the new text, ${loop}; where the code does what it says already, run review again at once`;
+    // A review at once has nothing to read where the rewrite has had its reader, and is refused while a closed-list test is owed.
+    const atOnce = at && (open || causeAnswers(at.tree, at.intent, item)) && !asksList(at.tree, at.intent, item);
+    const code = `a fresh builder takes ${id} over with the new text, ${loop}${atOnce ? '; where the code does what it says already, run review again at once' : ''}`;
     return open ? `next planner: the cause of miss ${misses} is the plan, so ${open}. Then next ${label}: ${code}` : `next ${label}: the plan was the fault and the spec says it anew: ${code}`;
   }
   const why = {

@@ -35,6 +35,7 @@ const { isNew } = require('./run-rules.cjs');
 const DECIDES = ['Allowed', 'Else', 'Proof'];
 const NO_CODE = 'in a commit that changes no code: no builder starts before it';
 
+const specOf = (intentId, itemId) => `${lib.SPECS_DIR}/intents/${intentId}/work-items/${itemId}.md`;
 const squash = (text) => text.replace(/\s+/g, ' ').trim();
 /** A text as two versions of it are held together: another line break or another capital decides nothing. */
 const plain = (text) => squash(text).toLowerCase();
@@ -86,9 +87,7 @@ function decides(then, now) {
 /** What an item owes that missed its review too often: nothing but the rewrite of its plan, once its cause lies there (run-review-cause.cjs). */
 function rewriteOwed(tree, intentId, item, spec) {
   if (!item.cause || item.cause.fault !== 'plan') return null;
-  const since = planRewritten(tree, intentId, item.id);
-  const [then, now] = [since, 'HEAD'].map((rev) => promises(textAt(tree, rev, spec) || '').criteria);
-  if (decidedSince(tree, since, spec) || (changedAlone(tree, since, spec) && then !== now)) return null;
+  if (saidAnew(tree, planRewritten(tree, intentId, item.id), spec)) return null;
   return {
     why: `the cause of miss ${item.cause.misses} is the plan, and ${spec} promises what it did`,
     todo: `rewrite the criterion in ${spec} as that cause says, ${squash(item.cause.change)}, ${NO_CODE}`,
@@ -108,6 +107,10 @@ function sentenceGone(tree, [commit, record], { file, line }) {
 /** Whether the item was decided since the commit `record`: its spec changed alone, and holds another decision than it did there. */
 const decidedSince = (tree, record, spec) => changedAlone(tree, record, spec) && decides(...[record, 'HEAD'].map((rev) => textAt(tree, rev, spec) || ''));
 
+/** Whether the spec promises something else than it did at the commit `since`, by the criterion or the decision of a commit that changes no code. */
+const saidAnew = (tree, since, spec) => decidedSince(tree, since, spec) ||
+  (changedAlone(tree, since, spec) && new Set([since, 'HEAD'].map((rev) => promises(textAt(tree, rev, spec) || '').criteria)).size > 1);
+
 /** Whether this clone was cut off at `record`, so that everything older and everything in it reads as one commit. */
 const cutAt = (tree, record) => lib.git(tree, ['rev-parse', '--is-shallow-repository']) === 'true' &&
   lib.git(tree, ['rev-list', '--parents', '-1', record]) === record;
@@ -126,7 +129,7 @@ function lacking(form) {
 /** What is owed before a builder takes `item`, as `{ why, todo }`, or null. */
 function owed(tree, intentId, item) {
   if (!isNew(item) || item.review !== 'fix') return null;
-  const spec = `${lib.SPECS_DIR}/intents/${intentId}/work-items/${item.id}.md`;
+  const spec = specOf(intentId, item.id);
   if (missedOut(item)) return rewriteOwed(tree, intentId, item, spec);
   const rel = reviewPath(intentId, item.id);
   const findings = findingsOf(tree, [rel, qualityPath(intentId, item.id)]);
@@ -167,15 +170,18 @@ function decisionOwed(tree, intentId, item) {
 
 /**
  * Why the next reviewer goes out after the cause of the item though no code changed, or null: it strikes all that the review
- * on record holds, or the plan says since what the code does. Without it the same verdict would stand for good.
+ * on record holds, or the plan says since what the code does. Without it the same verdict would stand for good. A plan written
+ * anew once more after such a reading asks for the next one.
  */
 function causeAnswers(tree, intentId, item) {
   if (!item.cause) return null;
   // The newest record of all: a reading of the plan alone is the answer to the cause as well, though it opens no round.
   const [record] = lib.gitLines(tree, ['log', '-1', '--format=%H', '--', reviewPath(intentId, item.id)], { tolerate: true });
-  if (!record || lib.gitLines(tree, ['rev-list', `${record}..HEAD`, '--', causePath(intentId, item.id)]).length === 0) return null;
-  if (allStruck(tree, intentId, item)) return `the cause of miss ${item.cause.misses} strikes every finding of the last review`;
-  return item.cause.fault === 'plan' && !decisionOwed(tree, intentId, item) ? `the cause of miss ${item.cause.misses} was the plan, which says it anew since the last review` : null;
+  if (!record) return null;
+  const unread = lib.gitLines(tree, ['rev-list', `${record}..HEAD`, '--', causePath(intentId, item.id)]).length > 0;
+  if (unread && allStruck(tree, intentId, item)) return `the cause of miss ${item.cause.misses} strikes every finding of the last review`;
+  if (item.cause.fault !== 'plan' || !(unread || saidAnew(tree, record, specOf(intentId, item.id))) || decisionOwed(tree, intentId, item)) return null;
+  return `the cause of miss ${item.cause.misses} was the plan, which says it anew since the last review`;
 }
 
 /** What to commit first, as the next line of the ladder says it behind the oracle's answer, or null. */

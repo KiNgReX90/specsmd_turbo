@@ -268,7 +268,7 @@ test('a path changed after the item\'s last attempt, or back on the bytes of its
 
 test('no grant is offered for a path a grant never takes', (t) => {
   const f = fixture(t, { p: ['p.cjs'], s: ['pages/'] });
-  const page = 'pages/[id].cjs';
+  const page = 'pages/x*.cjs';
   f.write(page, 'before\n');
   const one = f.startOverlapping('p');
   f.write(page, 'put back\n');

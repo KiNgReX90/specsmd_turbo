@@ -12,7 +12,7 @@ const test = require('node:test');
 
 const lib = require('./run-lib.cjs');
 const { CART, CART_TEST, MAIL, MAIL_TEST, breaks, lensFile, odd, rows, shop, wrong } = require('./run-review-parts-fixture.cjs');
-const { finding, onRecord, sweeps } = require('./run-correction-fixture.cjs');
+const { EDGES, finding, onRecord, sweeps } = require('./run-correction-fixture.cjs');
 const { broken } = require('./run-review-breaker-fixture.cjs');
 const { QUALITY_CONFIG } = require('./run-review-quality-fixture.cjs');
 const { git } = require('./review-fixture.cjs');
@@ -164,7 +164,7 @@ test('a red that stops the readers drops what they wrote, and what one of them w
 // --- what goes to one part ----------------------------------------------------------------------------
 
 test('the closed-list line goes to the first contract reader alone, and a line a sweep left standing to the reader of its file', () => {
-  const h = shop({ sent: true, limit: 200, editable: ['src/**', 'docs/b.md'], files: { 'docs/b.md': 'docs\nA fault is open to exploitation.\n' } });
+  const h = shop({ sent: true, limit: 200, spec: { edges: EDGES }, editable: ['src/**', 'docs/b.md'], files: { 'docs/b.md': 'docs\nA fault is open to exploitation.\n' } });
   sweeps(h.tree, 'exploit');
   h.correct({ 'docs/b.md': 'docs\nA fault in use by a thief is reported.\n' });
   onRecord(h.tree, { misses: 2, findings: [finding({ file: 'docs/b.md', repeat: 'true' })] });

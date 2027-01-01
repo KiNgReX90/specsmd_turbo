@@ -16,7 +16,7 @@ const {
 } = require('./state-ledger.cjs');
 const { itemRecordCall, itemReviewCall } = require('./run-call.cjs');
 const { ruleSince } = require('./flow-lock-rules.cjs');
-const { rulesOf } = require('./run-rules.cjs');
+const { isNew, rulesOf } = require('./run-rules.cjs');
 
 const DEFAULT_STATE_PATH = '.specs-inferno/state.yaml';
 
@@ -103,11 +103,12 @@ function refuseUnreviewed(lines, item, itemId, alreadyComplete, stateFile, optio
  * beside it, says that the plan changed since. The round stays the one it was and keeps its
  * `reviewed_at`, so what was asked and decided in it still stands (run-review-rounds.cjs). Only a
  * finding on the plan that came back was tried by that change: it weighs repeat, and opens a round of
- * its own. The weight comes from the review file itself (weightOf in run-review-file.cjs), so no
- * caller can forget it. `settled` is written only over a recorded `fix` that weighs minor, and its
- * review file must still say so; it keeps the count and the weight. `run.cjs review --item` is the
- * caller: it validates the reviewer's file and hashes the files the review binds first, and for
- * `settled` it checks the correction stayed inside them.
+ * its own. Under the new rules (run-rules.cjs) what stood open as a repeat stays one over such a review,
+ * also where its reader left the mark out (openRepeats in run-review-rounds.cjs). The weight comes from
+ * the review file itself (weightOf in run-review-file.cjs), so no caller can forget it. `settled` is
+ * written only over a recorded `fix` that weighs minor, and its review file must still say so; it keeps
+ * the count and the weight. `run.cjs review --item` is the caller: it validates the reviewer's file and
+ * hashes the files the review binds first, and for `settled` it checks the correction stayed inside them.
  */
 function reviewItem(options) {
   const file = options.file || DEFAULT_STATE_PATH;
@@ -204,6 +205,11 @@ function fixWeight(file, options, rules) {
   }
   if (review.verdict !== 'fix') {
     throw new TransitionError(`refusing review-item: --verdict ${options.verdict}, and ${rel} says ${review.verdict}. ${fix}`, 'VERDICT_MISMATCH');
+  }
+  if (options.untried && isNew({ rules })) {
+    const { isOpen, openRepeats } = require('./run-review-rounds.cjs');
+    const open = openRepeats(root, options.intent, options.item);
+    review = { ...review, findings: review.findings.map((finding) => (isOpen(open, finding) ? { ...finding, repeat: 'true' } : finding)) };
   }
   const weighed = weightOf(review, rules);
   if (options.verdict === 'settled' && weighed.weight !== 'minor') {

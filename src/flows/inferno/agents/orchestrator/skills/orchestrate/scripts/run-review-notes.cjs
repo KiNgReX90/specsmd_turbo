@@ -9,6 +9,8 @@
  * since two records may run at once. Each note gets an id there, `<item>:N<n>`, and keeps it.
  *
  * `harm: high` is built in the same run, before the intent review. A secret at a new place is an item of its own, appended.
+ * Two reviewers may note one secret in other words, and it is one item then: the item appended for either note ends both, and the
+ * intent reviewer, who is shown both, judges whether they are one.
  * The intent review's file answers each open note: `struck` with why it is none, or `follow-up`. For a high one that names the
  * commit that built it, and for a low one it goes, in the same commit, to the file the host names for follow-ups, and on a
  * host that names none a low note can only be struck. The answer stands beside its note from there on, so a later delta of
@@ -174,12 +176,18 @@ function takeNotes(tree, intentId, itemId, rels, commit) {
   return added;
 }
 
-/** What a high note owes the run before the intent review. */
-function directLine({ id, evidence, where }) {
-  return where === 'new-place'
-    ? `DIRECT ${id}: ${evidence}, an item of its own at high, appended and built in this run before the intent review, whose answer names it`
-    : `DIRECT ${id}: ${evidence}, built in this run before the intent review`;
+const atNewPlace = ({ where }) => where === 'new-place';
+
+/** What a high note owes the run before the intent review. `noted` are the ids of the notes at a new place before it. */
+function directLine({ id, evidence, where }, noted) {
+  if (!atNewPlace({ where })) return `DIRECT ${id}: ${evidence}, built in this run before the intent review`;
+  return `DIRECT ${id}: ${evidence}, an item of its own at high, appended and built in this run before the intent review, whose answer names it` +
+    `${noted.length > 0 ? `. Where it is the secret of ${noted.join(' or ')}, that note's item is its item too, and no second one is appended` : ''}`;
 }
+
+/** The notes of the intent that HEAD holds. One file that does not read is no reason to stop the record of another item. */
+const notesOnRecord = (tree, intentId) => lib.gitLines(tree, ['ls-tree', '--name-only', 'HEAD', `${folderOf(tree, intentId)}/`])
+  .filter((rel) => rel.endsWith('.yaml')).flatMap((rel) => notesAt(tree, rel, 'HEAD'));
 
 /**
  * What the record of an item commits and says of its notes: under `paths` the file of notes while git reads it as changed, also
@@ -188,21 +196,31 @@ function directLine({ id, evidence, where }) {
 function keepNotes(tree, intentId, itemId) {
   const rel = `${folderOf(tree, intentId)}/${itemId}.yaml`;
   if (!isPending(tree, rel)) return { paths: [], out: [] };
-  const known = new Set(notesAt(tree, rel, 'HEAD').map(({ id }) => id));
-  return { paths: [rel], out: readNotes(tree, rel).filter(({ id, harm }) => harm === 'high' && !known.has(id)).map(directLine) };
+  const held = notesOnRecord(tree, intentId);
+  const known = new Set(held.map(({ id }) => id));
+  const fresh = readNotes(tree, rel).filter(({ id, harm }) => harm === 'high' && !known.has(id));
+  return { paths: [rel], out: fresh.map((note, index) => directLine(note, [...held, ...fresh.slice(0, index)].filter(atNewPlace).map(({ id }) => id))) };
 }
 
 // --- the intent review ---------------------------------------------------------------------------
 
-/** The lines of an intent review's dispatch for its open notes, and how it answers them. `followUps` is the host's file for them, or null. */
+/**
+ * The lines of an intent review's dispatch for its open notes, and how it answers them. `followUps` is the host's file for them,
+ * or null. Beside an open one at a new place stand the answered ones of that kind, since the item of one may end the other.
+ */
 function noteLines(tree, intentId, followUps) {
-  const open = openNotes(tree, intentId);
+  const notes = allNotes(tree, intentId);
+  const open = notes.filter((note) => note.answer === undefined);
   if (open.length === 0) return [];
+  const places = open.some(atNewPlace) ? notes.filter(atNewPlace) : [];
+  const said = ({ id, harm, file, line, evidence, where }) => `  note ${id} ${harm} ${file}:${line}: ${evidence}${where ? ` (a secret, where: ${where})` : ''}`;
   const low = followUps ? `follow-up puts a low one in ${followUps} for a later plan, and for a high one` : 'a low one is struck, since this host names no file for follow-ups. For a high one follow-up';
   return [
-    ...open.map(({ id, harm, file, line, evidence, where }) => `  note ${id} ${harm} ${file}:${line}: ${evidence}${where ? ` (a secret, where: ${where})` : ''}`),
+    ...open.map(said),
+    ...places.filter((note) => !open.includes(note)).map((note) => `${said(note)}, answered ${note.answer}: ${oneLine(note.reason)}`),
     `  answer each note under notes: with id, answer and reason; one without an answer is refused. struck says why it is no fault. ${low} names in reason the commit that built it` +
-      `${open.some(({ where }) => where === 'new-place') ? '. One at new-place is struck, with the id of the item appended for it in reason' : ''}`,
+      `${places.length > 0 ? '. One at new-place is struck, with the id of the item appended for it in reason' : ''}` +
+      `${places.length > 1 ? ', or of the one appended for another such note here, where you judge the two to be one secret' : ''}`,
   ];
 }
 
@@ -249,13 +267,14 @@ function refuseFile(tree, file) {
   throw new RunError(`review.follow_ups names ${file}, which ${ignored ? 'git ignores' : 'is no file'}: name a file the tree can commit, such as docs/FOLLOW-UPS.md, or drop the key.`, 'BAD_CONFIG');
 }
 
-/** What is wrong with the answer to `note`, or null. */
-function answerProblem(tree, intentId, note, { answer, reason }, followUps) {
-  if (note.where === 'new-place') {
-    const before = ledgerBefore(tree, intentId, note);
-    if (before === null) return 'is a secret at a new place, and this clone does not hold the ledger it was found under: run git fetch --unshallow, then run the same command again';
-    return answer === 'struck' && namesNewItem(tree, before, reason) ? null
-      : 'is a secret at a new place, which is an item of its own: append that item, then answer struck with its id in reason, and never with one the ledger held before the note';
+/** What is wrong with the answer to `note`, one of `notes`, all of the intent, or null. */
+function answerProblem(tree, intentId, notes, note, { answer, reason }, followUps) {
+  if (atNewPlace(note)) {
+    const ledgers = notes.filter(atNewPlace).map((one) => ledgerBefore(tree, intentId, one));
+    if (answer === 'struck' && ledgers.some((before) => before !== null && namesNewItem(tree, before, reason))) return null;
+    return ledgers.includes(null) ? 'is a secret at a new place, and this clone does not hold the ledger it was found under: run git fetch --unshallow, then run the same command again'
+      : 'is a secret at a new place, which is an item of its own: append that item, then answer struck with its id in reason, and never with one the ledger held before the note; ' +
+        'where another note at a new place saw the same secret, the item appended for that one counts';
   }
   if (answer === 'struck') return null;
   if (note.harm === 'high') {
@@ -283,7 +302,7 @@ function noteAnswers(tree, rel, doc, followUps) {
     if (!note) throw bad(rel, `notes answers ${id}, a note this intent does not hold`);
     if (told.has(id)) throw bad(rel, `note ${id} is answered twice`);
     told.add(id);
-    const problem = note.answer === answer.answer ? null : answerProblem(tree, intentId, note, answer, followUps);
+    const problem = note.answer === answer.answer ? null : answerProblem(tree, intentId, notes, note, answer, followUps);
     if (problem) throw bad(rel, `note ${id} ${problem}`);
   }
   const open = notes.filter((note) => note.answer === undefined && !told.has(note.id));

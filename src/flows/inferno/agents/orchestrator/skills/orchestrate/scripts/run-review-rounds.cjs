@@ -9,9 +9,15 @@
  * the `reviewed_at` of the record before it, so an ask of the oracle and a decision made since that round still stand. Two
  * records of one round are told by that, and nothing else stores it. A plan reading that sends a finding on the plan back
  * to the oracle opens a round of its own (reviewItem in state-review.cjs) and is none here.
+ *
+ * A finding that came back stays open as a repeat over such a reading (`openRepeats`), by its fields and not by the mark its
+ * reader gives it anew.
  */
 
+const path = require('path');
+
 const lib = require('./run-lib.cjs');
+const { EVERY_ROUND, lensPath } = require('./run-review-lenses.cjs');
 const { missCount } = require('./state-review.cjs');
 
 const reviewOf = (intentId, itemId) => `${lib.SPECS_DIR}/intents/${intentId}/reviews/${itemId}.yaml`;
@@ -34,14 +40,15 @@ function* walk(tree, rel) {
   let item = commits.length > 0 ? itemAt(tree, commits[0], intentId, itemId) : null;
   for (const [index, commit] of commits.entries()) {
     const before = index + 1 < commits.length ? itemAt(tree, commits[index + 1], intentId, itemId) : null;
-    yield { commit, misses: item && missCount(item), weight: item && item.review_weight, plan: sameRound(item, before) };
+    const misses = item && missCount(item);
+    yield { commit, misses, weight: item && item.review_weight, counted: !before || misses > missCount(before), plan: sameRound(item, before) };
     item = before;
   }
 }
 
 /**
  * Every record of the item's review, newest first: the `commit` that made it, the `misses` and the `weight` it left, null
- * where its ledger does not hold the item, and `plan`, whether it was a plan reading.
+ * where its ledger does not hold the item, `counted`, whether it counted a miss, and `plan`, whether it was a plan reading.
  */
 const roundsOf = (tree, intentId, itemId) => [...walk(tree, reviewOf(intentId, itemId))];
 
@@ -51,4 +58,36 @@ function roundStart(tree, rel) {
   return null;
 }
 
-module.exports = { roundStart, roundsOf };
+/** The findings the record `commit` marked `repeat: true`, of the lenses that read every round. */
+function markedAt(tree, commit, intentId, itemId) {
+  return EVERY_ROUND.flatMap((lens) => {
+    const text = lib.git(tree, ['show', `${commit}:${lensPath(intentId, itemId, lens)}`], { tolerate: true });
+    const { findings } = text === null ? {} : lib.parseYaml(text);
+    return (Array.isArray(findings) ? findings : []).filter((finding) => finding.repeat === 'true');
+  });
+}
+
+/**
+ * The findings that stand open as a repeat: what the newest records that weigh repeat marked, back to the one that counted the
+ * last miss, and that a correction was tried on. A reading may mark one nobody tried. A finding on the code that is not minor
+ * counts a miss once it was tried, so the record that marks it did, and one on the plan is tried by the change that was read.
+ */
+function openRepeats(tree, intentId, itemId) {
+  const open = [];
+  for (const { commit, weight, counted } of walk(tree, reviewOf(intentId, itemId))) {
+    if (weight !== 'repeat') break;
+    open.push(...markedAt(tree, commit, intentId, itemId).filter(({ file, severity }) => counted || severity === 'minor' || lib.inLedger(path.posix.normalize(String(file)))));
+    if (counted) break;
+  }
+  return open;
+}
+
+/** Whether `finding` is one of `open` by the fields of either lens. Its line and its severity may have moved. */
+function isOpen(open, finding) {
+  // Required here, not at the top: both load the ledger reader, which loads this file.
+  const { SAME_ITEM, sameFinding } = require('./run-review-delta.cjs');
+  const { SAME_QUALITY } = require('./run-review-quality.cjs');
+  return open.some((one) => sameFinding([...SAME_ITEM, ...SAME_QUALITY])(one, finding));
+}
+
+module.exports = { isOpen, openRepeats, roundStart, roundsOf };

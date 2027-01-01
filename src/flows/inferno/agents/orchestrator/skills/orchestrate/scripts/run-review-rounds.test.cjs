@@ -2,27 +2,32 @@
 
 /**
  * The records of an item's review as its branch tells them (run-review-rounds.cjs), and what reads them: the decision a
- * repeat asks for, which a reading of it does not undo, and the ask for a cause, which names each plan reading.
+ * repeat asks for, which a reading of it does not undo, the ask for a cause, which names each plan reading, and what stays
+ * open as a repeat: its weight over a reading that leaves the mark out, and the closed-list test it asks for.
  */
 
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
 
-const { git, write } = require('./review-fixture.cjs');
-const { SPEC, commit, finding, onRecord, parcel, say } = require('./run-review-decided-fixture.cjs');
+const { STATE, git, write } = require('./review-fixture.cjs');
+const { shop, sweeps } = require('./run-correction-fixture.cjs');
+const { LEDGER, QUALITY, REVIEW, SPEC, asYaml, commit, finding, onRecord, parcel, say } = require('./run-review-decided-fixture.cjs');
 const { CAUSE, causeOf, missed, wrote } = require('./run-review-cause-fixture.cjs');
+const { correctionLines } = require('./run-correction.cjs');
+const { causeAsk } = require('./run-review-cause.cjs');
 const { decisionOwed } = require('./run-review-decided.cjs');
 const { roundStart, roundsOf } = require('./run-review-rounds.cjs');
+const { reviewItem } = require('./state-transition.cjs');
 const lib = require('./run-lib.cjs');
 
-const REVIEW = '.specs-inferno/intents/alpha/reviews/a-one.yaml';
 const AT = '2026-10-02T00:00:00Z';
 const LATER = '2026-10-03T00:00:00Z';
 const BRANCH = 'inferno-intent/alpha-00000000T000000Z';
 const BACK = { misses: 2, weight: 'repeat', findings: [finding({ repeat: 'true' })], at: AT };
 const CRITERIA = ['The page shows the whole name on the parcel'];
-const owed = (tree) => decisionOwed(tree, 'alpha', lib.readLedger(tree).intents[0].items[0]);
+const itemOf = (tree) => lib.readLedger(tree).intents[0].items[0];
+const owed = (tree) => decisionOwed(tree, 'alpha', itemOf(tree));
 const decide = (tree, spec, message = 'the plan alone') => {
   say(tree, spec);
   return commit(tree, message);
@@ -45,12 +50,12 @@ test('each record of the review reads newest first, and a plan reading is the on
   const reading = onRecord(tree, { misses: 3, weight: 'repeat', at: LATER });
   const last = onRecord(tree, { misses: 3, weight: 'serious', at: LATER });
   const shape = (commitOf) => [
-    { commit: commitOf(last), misses: 3, weight: 'serious', plan: true },
-    { commit: commitOf(reading), misses: 3, weight: 'repeat', plan: true },
-    { commit: commitOf(same), misses: 3, weight: 'serious', plan: false },
-    { commit: commitOf(second), misses: 2, weight: 'repeat', plan: false },
-    { commit: commitOf(minor), misses: 1, weight: 'minor', plan: false },
-    { commit: commitOf(first), misses: 1, weight: 'serious', plan: false },
+    { commit: commitOf(last), misses: 3, weight: 'serious', counted: false, plan: true },
+    { commit: commitOf(reading), misses: 3, weight: 'repeat', counted: false, plan: true },
+    { commit: commitOf(same), misses: 3, weight: 'serious', counted: true, plan: false },
+    { commit: commitOf(second), misses: 2, weight: 'repeat', counted: true, plan: false },
+    { commit: commitOf(minor), misses: 1, weight: 'minor', counted: false, plan: false },
+    { commit: commitOf(first), misses: 1, weight: 'serious', counted: true, plan: false },
   ];
   assert.deepEqual(roundsOf(tree, 'alpha', 'a-one'), shape((sha) => sha));
   assert.equal(roundStart(tree, REVIEW), same, 'a miss of the same second is a round of its own');
@@ -108,4 +113,115 @@ test('the ask for a cause names each plan reading, and the corrections behind it
   const recorded = h.record();
   assert.equal(recorded.code, 0, recorded.all);
   assert.match(git(h.tree, ['show', `HEAD:${CAUSE}`]), /round: "plan"/);
+});
+
+test('a correction is of the miss it was made on over a round that counted none and left the findings of that miss open', () => {
+  const { tree } = parcel();
+  let value = 20;
+  const corrected = () => {
+    value += 1;
+    write(tree, 'src/a.ts', `export const a = ${value};\n`);
+    return commit(tree, `correction ${value}\n\nItem: a-one`).slice(0, 7);
+  };
+  const plan = (also) => finding({ file: SPEC, line: 18, ground: 'check', ...also });
+  onRecord(tree, { misses: 1, findings: [finding(), plan()] });
+  decide(tree, { criteria: CRITERIA });
+  onRecord(tree, { misses: 1, at: AT, findings: [finding(), plan({ repeat: 'true' })] });
+  decide(tree, { criteria: CRITERIA, more: ' As decided.' });
+  const first = corrected();
+  onRecord(tree, { misses: 2, at: LATER });
+  const second = corrected();
+  write(tree, 'src/b.ts', 'export const b = 20;\n');
+  commit(tree, 'a peer\n\nItem: a-two');
+  onRecord(tree, { misses: 2, at: '2026-10-04T00:00:00Z' });
+  const third = corrected();
+  onRecord(tree, { misses: 3, at: '2026-10-05T00:00:00Z' });
+  onRecord(tree, { misses: 4, at: '2026-10-06T00:00:00Z' });
+  const made = causeAsk(tree, 'alpha', itemOf(tree)).filter((line) => line.startsWith('  round ')).map((line) => line.replace(/^.*?, (?:its corrections are )?/, ''));
+  const whole = made.map((line) => line.split(', ').map((one) => (/^[0-9a-f]+$/.test(one) ? one.slice(0, 7) : one)).join(', '));
+  const none = 'and no correction was made on it';
+  assert.deepEqual(whole, [first, `${second}, ${third}`, none, none]);
+});
+
+/** What a record of a-one's review leaves over `findings` that nobody tried to correct, over the last record of `tree`, and committed unless `held`. */
+function reading(tree, findings, { quality = null, held = false, ...also } = {}) {
+  const body = (own) => `item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n${asYaml(own)}`;
+  write(tree, REVIEW, body(findings));
+  if (quality) write(tree, QUALITY, body(quality));
+  const { misses, weight, reviewed_at: at } = reviewItem({
+    file: path.join(tree, LEDGER), intent: 'alpha', item: 'a-one', verdict: 'fix', files_hash: 'a'.repeat(64), tier: 'strong',
+    commit: git(tree, ['rev-parse', 'HEAD']), now: '2026-10-09T00:00:00Z', untried: true, plan: true, ...also,
+  });
+  if (held) git(tree, ['checkout', '-q', '--', '.']);
+  else commit(tree, 'a reading');
+  return [misses, weight, at];
+}
+
+test('an open repeat keeps its weight while its finding comes back, also where the reader left the mark out', () => {
+  const { tree } = parcel();
+  onRecord(tree, BACK);
+  decide(tree, { more: ' In words.' });
+  const other = finding({ evidence: 'a name of one letter is cut' });
+  assert.deepEqual(reading(tree, [other], { held: true }), [2, 'serious', AT], 'another finding of the same line');
+  assert.deepEqual(reading(tree, [other, finding({ line: 7, severity: 'minor' })], { held: true }), [2, 'repeat', AT], 'on another line, and lighter');
+  assert.deepEqual(reading(tree, [finding()], { held: true, plan: false }), [2, 'repeat', '2026-10-09T00:00:00Z'], 'over a change that is none of the plan');
+  assert.deepEqual(reading(tree, [finding()], { held: true, untried: false, plan: false }), [3, 'serious', '2026-10-09T00:00:00Z'], 'a correction was tried');
+  assert.deepEqual(reading(tree, [finding()]), [2, 'repeat', AT]);
+  assert.deepEqual(reading(tree, [finding()]), [2, 'repeat', AT], 'left out twice');
+  assert.deepEqual(reading(tree, [other]), [2, 'serious', AT]);
+  assert.deepEqual(reading(tree, [finding()]), [2, 'serious', AT], 'it was gone in between');
+  onRecord(tree, { ...BACK, misses: 3, at: LATER });
+  onRecord(tree, { ...BACK, misses: 4, at: LATER, findings: [finding({ ...other, repeat: 'true' })] });
+  assert.deepEqual(reading(tree, [finding()]), [4, 'serious', LATER], 'the miss before the last one');
+});
+
+test('the mark left out counts for a finding of either lens and on the plan, and for no light secret nor an old intent', () => {
+  const lens = (also) => ({ id: 'Q1', check: 'errors', file: 'src/b.ts', line: 1, evidence: 'the error is lost', fix: 'say it', severity: 'major', ...also });
+  const first = finding({ evidence: 'a first one' });
+  const quality = parcel().tree;
+  onRecord(quality, { ...BACK, findings: [first], quality: [lens({ repeat: 'true' })] });
+  assert.deepEqual(reading(quality, [first], { quality: [lens()] }), [2, 'repeat', AT]);
+  const plan = (also) => finding({ file: SPEC, line: 18, ground: 'check', ...also });
+  const spec = parcel().tree;
+  onRecord(spec, { ...BACK, findings: [plan({ repeat: 'true' })] });
+  decide(spec, { criteria: CRITERIA });
+  assert.deepEqual(reading(spec, [plan()]), [2, 'repeat', '2026-10-09T00:00:00Z'], 'the change of the plan tried it, so it opens a round');
+  const untried = parcel().tree;
+  onRecord(untried, { misses: 1, findings: [first, plan()] });
+  onRecord(untried, { ...BACK, misses: 1, findings: [finding({ ...first, repeat: 'true' }), plan({ repeat: 'true' })] });
+  assert.deepEqual(reading(untried, [first, plan()], { held: true }), [1, 'repeat', '2026-10-09T00:00:00Z'], 'a change of the plan tried it, and counted no miss');
+  assert.deepEqual(reading(untried, [first]), [1, 'serious', AT], 'marked beside the one on the plan, and nobody tried it');
+  const secret = (also) => finding({ evidence: 'a key in a name', ground: 'secret', where: 'name', ...also });
+  const light = parcel().tree;
+  onRecord(light, { ...BACK, findings: [finding({ repeat: 'true' }), secret({ repeat: 'true' })] });
+  assert.deepEqual(reading(light, [secret()]), [2, 'minor', AT]);
+  const old = parcel({ state: STATE }).tree;
+  onRecord(old, BACK);
+  assert.deepEqual(reading(old, [finding()]), [2, 'serious', AT]);
+});
+
+test('a closed-list test is asked for what came back after a correction, and for nothing that nobody tried', () => {
+  const claim = { 'src/b.ts': 'export const b = "actively exploited in it";\n' };
+  const h = shop({ files: claim, editable: ['src/a.ts', 'src/b.ts'] });
+  sweeps(h.tree, 'exploit');
+  h.correct({ 'src/b.ts': 'export const b = "in use by a thief";\n' });
+  const asks = () => correctionLines(h.tree, 'alpha', itemOf(h.tree)).some((line) => line.includes('adds a closed-list test'));
+  const title = (also) => finding({ file: 'src/b.ts', evidence: 'the title says it in other words', ...also });
+  const plan = (also) => finding({ file: SPEC, line: 18, ground: 'check', ...also });
+  onRecord(h.tree, { misses: 1, findings: [title(), plan()] });
+  assert.equal(asks(), false);
+  onRecord(h.tree, { misses: 1, weight: 'serious', findings: [title({ repeat: 'true' })] });
+  assert.equal(asks(), false, 'a reading of the plan marks it, and its record weighs it serious');
+  onRecord(h.tree, { misses: 1, at: AT, findings: [title({ repeat: 'true' }), plan({ repeat: 'true' })] });
+  assert.equal(asks(), false, 'the record weighs repeat for the finding on the plan beside it');
+  h.correct({ 'src/b.ts': 'export const b = "taken by a thief";\n' });
+  onRecord(h.tree, { misses: 2, at: LATER, findings: [title({ repeat: 'true' })] });
+  assert.equal(asks(), true);
+  onRecord(h.tree, { misses: 2, at: LATER, weight: 'repeat', findings: [title()] });
+  assert.equal(asks(), true, 'a reading that left the mark out');
+  onRecord(h.tree, { misses: 2, at: '2026-10-04T00:00:00Z', weight: 'minor', findings: [title({ severity: 'minor' })] });
+  assert.equal(asks(), false);
+  h.correct({ 'src/b.ts': 'export const b = "used by a thief";\n' });
+  onRecord(h.tree, { misses: 2, at: '2026-10-05T00:00:00Z', findings: [title({ severity: 'minor', repeat: 'true' })] });
+  assert.equal(asks(), true, 'a minor one that came back counts no miss');
 });

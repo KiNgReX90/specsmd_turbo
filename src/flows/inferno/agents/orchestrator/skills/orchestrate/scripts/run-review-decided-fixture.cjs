@@ -11,6 +11,8 @@ const path = require('node:path');
 
 const { INTENT_TREE, STATE, git, repo, run, worktree, write } = require('./review-fixture.cjs');
 const { FIELDS } = require('./run-closed-form.cjs');
+const lib = require('./run-lib.cjs');
+const { weightOf } = require('./run-review-file.cjs');
 const { filesHash } = require('./run-review-hash.cjs');
 
 const SPEC = '.specs-inferno/intents/alpha/work-items/a-one.md';
@@ -62,10 +64,14 @@ const commit = (tree, message) => {
 const finding = (also = {}) => ({
   criterion: 'AC1 the page shows the name', file: 'src/a.ts', line: 1, evidence: 'a name with a dash is cut', fix: 'keep it whole', severity: 'major', ...also,
 });
+const weighed = (tree, findings) => weightOf({ survivors: [], findings }, lib.readLedger(tree).intents[0].rules).weight;
 const asYaml = (findings) => findings.map((one) => `  - ${Object.entries(one).map(([key, value]) => `${key}: ${value}`).join('\n    ')}\n`).join('');
 
-/** The last review of a-one as its record leaves it: the lens files with what the runner adds, and the count in the ledger, in one commit. */
-function onRecord(tree, { misses = 1, weight = 'serious', findings = [finding()], quality = null, at = '2026-10-01T00:00:00Z', tier = 'strong' } = {}) {
+/**
+ * The last review of a-one as its record leaves it: the lens files with what the runner adds, and the count in the ledger, in one
+ * commit. Its weight is the one a record gives its findings, unless `weight` says what a reading of the plan leaves instead.
+ */
+function onRecord(tree, { misses = 1, findings = [finding()], quality = null, weight = weighed(tree, [...findings, ...(quality || [])]), at = '2026-10-01T00:00:00Z', tier = 'strong' } = {}) {
   const read = git(tree, ['rev-parse', 'HEAD']);
   const signed = `tree: ${'0'.repeat(64)}\ncommit: ${read}\nreviewer: rev-${misses}\n`;
   write(tree, REVIEW, `item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n${asYaml(findings)}${signed}`);
