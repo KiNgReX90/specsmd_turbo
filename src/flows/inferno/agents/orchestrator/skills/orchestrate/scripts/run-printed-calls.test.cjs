@@ -325,6 +325,11 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "a-one", true], `run.cjs review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --detach --tree /w${tail}`],
       [["/w"], `run.cjs review --reviewer <agent-id> --detach --tree /w${tail}`],
     ],
+    forReaders: [
+      [["--reviewer <agent-id> --quality-reviewer <quality-agent-id> --breaker <breaker-agent-id>", { contract: 2, quality: 3 }],
+        "--reviewer <agent-id-1>,<agent-id-2> --quality-reviewer <quality-agent-id-1>,<quality-agent-id-2>,<quality-agent-id-3> --breaker <breaker-agent-id>"],
+      [["--reviewer <agent-id> --quality-reviewer <quality-agent-id>", {}], "--reviewer <agent-id> --quality-reviewer <quality-agent-id>"],
+    ],
     recordWaitCall: [
       [["/w", "a-one"], `node ${calls.RUNNER_PATH} review --item a-one --wait --tree /w${tail}`],
       [["/w"], `node ${calls.RUNNER_PATH} review --wait --tree /w${tail}`],
@@ -356,6 +361,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "beta", ["b-one", "b-two"], "strong", "deep"], `run.cjs dispatch-log beta --items b-one,b-two --tier strong --agent deep --tree /w --config ${CODEX}`],
       [["/w", "beta", "b-one", "strong", "deep", ["src/a.ts", "docs/**"]], `run.cjs dispatch-log beta --item b-one --tier strong --agent deep --owns 'src/a.ts,docs/**' --tree /w --config ${CODEX}`],
     ],
+    shellWord: [[["a card"], "'a card'"], [["it's 5"], "'it'\\''s 5'"]],
     shellPath: [
       [["src/a.ts"], "src/a.ts"],
       [["src/it's $a.ts"], "'src/it'\\''s $a.ts'"],

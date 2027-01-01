@@ -22,6 +22,7 @@ const lib = require('./run-lib.cjs');
 const lens = require('./run-review-quality.cjs');
 const { itemOf, itemProof, lensDispatch, review, reviewerLines } = require('./run-review.cjs');
 const { sweepHeld } = require('./run-correction.cjs');
+const { cutDelta } = require('./run-review-parts.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { beforeReview, proveLines } = require('./run-prove-owed.cjs');
 const { besideReview } = require('./run-review-beside.cjs');
@@ -53,7 +54,8 @@ function notDelta(tree, { id, delta, pending, settles }) {
   const held = sweepHeld(tree, context);
   if (held) return `${id} ${held}: run ${alone}`;
   const first = lenses.find((one) => !fs.existsSync(path.join(tree, fileOf(context, one))));
-  return first ? `${id} was never read by the ${first} lens, whose first review stays its own: run ${alone}` : null;
+  if (first) return `${id} was never read by the ${first} lens, whose first review stays its own: run ${alone}`;
+  return cutDelta(tree, delta) ? `${id} has a fix for more than one reader per lens, which stays its own: run ${alone}` : null;
 }
 
 /** The dispatch of one lens over `items`, each `{ id, delta, proof }`: its lines and its payload, with what each item was sent. `proven` holds the green lines of the whole print (run-green.cjs). */

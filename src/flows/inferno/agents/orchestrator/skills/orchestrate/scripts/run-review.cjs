@@ -56,6 +56,7 @@ const { causeAnswers } = require('./run-review-decided.cjs');
 const { struckAgain } = require('./run-review-cause.cjs');
 const { handOnly } = require('./run-review-fold.cjs');
 const { changedFiles, itemProof, lensDispatch, realAppLine, reviewerLines, short, startOf } = require('./run-review-dispatch.cjs');
+const { joinParts, lensDispatches, partwise, readersOf, sentTogether } = require('./run-review-parts.cjs');
 const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { afterAnswers, givenBy, unreadAnswer } = require('./run-answer-read.cjs');
@@ -92,7 +93,8 @@ function itemOf(ledger, id, options) {
  *
  * An item with production code gets the quality lens's dispatch beside the contract lens's,
  * and its first review in an intent under the new rules the breaker's beside both, all to go out in one
- * message, and the lenses printed are noted so the record waits for each.
+ * message, and the lenses printed are noted so the record waits for each. A large item gets more readers per
+ * lens, a part of the change each (run-review-parts.cjs).
  */
 function owed(tree, context, reason, from, paths) {
   if (context.gather) return { out: [], delta: { context, reason, from, paths, start: startOf(tree, context) } };
@@ -103,7 +105,7 @@ function owed(tree, context, reason, from, paths) {
   const { verify, refused } = beforeReview(tree, context, proof);
   if (refused) return refused;
   const lenses = lens.lensesOwed(tree, context, startOf(tree, context));
-  const sent = lenses.map((one) => lensDispatch(tree, context, one, { from, paths }, proof));
+  const sent = lensDispatches(tree, context, lenses, { from, paths }, proof);
   const [contract, quality, breaker] = sent;
   lens.noteDispatched(tree, intent.id, item.id, lenses, sent.map(({ note }) => note));
   const named = contract.payload.proof;
@@ -115,7 +117,7 @@ function owed(tree, context, reason, from, paths) {
       `review owed for ${item.id}: ${reason}`,
       ...sweptLines(tree, context.left), ...beside.start,
       ...sent.flatMap(({ lines }) => lines),
-      ...(quality ? [lens.oneMessage(lenses)] : []),
+      ...sentTogether(sent, lenses),
       ...mixedLine(tree, item.id, from, itemFiles(context)),
       ...beside.record,
       `then ${recordStartCall(tree, item.id, lenses)} records ${filesOf(lenses)} as its own process, ` +
@@ -180,8 +182,8 @@ async function record(tree, context, ledger) {
   if (waiting) return waiting;
   const call = itemRecordCall(tree, item.id, null, lenses);
   const ids = {
-    contract: () => reviewerId(context.reviewer, call),
-    quality: () => lens.qualityReviewerId(context.qualityReviewer, call),
+    contract: () => reviewerId(context.reviewer, call, readersOf(tree, context, 'contract')),
+    quality: () => lens.qualityReviewerId(context.qualityReviewer, call, readersOf(tree, context, 'quality')),
     breaker: () => breakerId(context.breaker, call),
   };
   // Beside every file this record signs stands the id it is recorded under.
@@ -279,6 +281,9 @@ function review(options) {
   const manifest = lib.readItemSpec(tree, intent.id, item.id).manifest || {};
   const editable = (manifest.ownership && manifest.ownership.editable) || [];
   const aside = setAside(tree, { intent, item }, { contract: rel, quality: qualityRel, breaker: breakerRel });
+  // What the readers of parts of a lens wrote becomes the one file of that lens before anything asks for it.
+  const parted = joinParts(tree, { intent, item, config, rel, qualityRel, breakerRel, reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, gather: options.gather }, options.held);
+  if (parted) return { ...parted, out: [...aside, ...parted.out] };
   // What a reviewer wrote for the owner leaves the lens files before anything reads one (run-review-explain.cjs).
   takeExplained(tree, config, [rel, qualityRel, breakerRel]);
   // A lens file is pending once its reviewer wrote it and before the record commits it.
@@ -459,4 +464,4 @@ function owedReviews(tree, ledger, ids, options) {
   return lines;
 }
 
-module.exports = { ...ladder, itemOf, itemProof, lensDispatch, owedReviews, realAppLine, review, reviewerLines };
+module.exports = { ...ladder, itemOf, itemProof, lensDispatch, owedReviews, realAppLine, review: partwise(review), reviewerLines };

@@ -257,16 +257,19 @@ function sweepOwed(tree, context) {
   };
 }
 
-/** The lines both readers get of what a hand-back left standing, and of a closed-list test it gives a reason against. */
-function staysLines(tree, context) {
+/**
+ * The lines both readers get of what a hand-back left standing, and of a closed-list test it gives a reason against. One of
+ * several readers of a lens (run-review-parts.cjs) gets those `mine` takes, by their file, or by null for the test.
+ */
+function staysLines(tree, context, mine = () => true) {
   const { intent, item } = context;
   if (!isNew(intent)) return [];
   const attempts = attemptsOf(tree, intent.id, item.id);
   const { stays } = linesLeft(tree, context, sweepsAt(tree, intent.id, item.id, 'HEAD', attempts), attempts);
   const why = missed(tree, intent.id, item, attempts).again.length > 0 ? noTest(tree, item, attempts) : undefined;
   return [
-    ...stays.map((hit) => `  stays ${hit.file}:${hit.line}: this hit of the sweep for '${hit.pattern}' was left standing, since ${hit.why}. Judge that reason`),
-    ...(why ? [`  stays test: no closed-list test came with this correction, since ${why}. Judge that reason`] : []),
+    ...stays.filter(({ file }) => mine(file)).map((hit) => `  stays ${hit.file}:${hit.line}: this hit of the sweep for '${hit.pattern}' was left standing, since ${hit.why}. Judge that reason`),
+    ...(why && mine(null) ? [`  stays test: no closed-list test came with this correction, since ${why}. Judge that reason`] : []),
   ];
 }
 
