@@ -18,13 +18,14 @@
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { EVERY_ROUND, lensOf } = require('./run-review-lenses.cjs');
+const { EVERY_ROUND, lensOf, lensPath } = require('./run-review-lenses.cjs');
 const lens = require('./run-review-quality.cjs');
 const { forkPoint } = require('./run-review-commits.cjs');
 const { READ_KEY, readDoc } = require('./run-review-file.cjs');
 const { pastLines } = require('./run-answer-most.cjs');
 const { itemOwns, readItemProof } = require('./run-item-proof-head.cjs');
 const { itemStart } = require('./run-review-read.cjs');
+const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { itemReviewCall, shellPath } = require('./run-call.cjs');
 const { guardLines } = require('./run-test-changes.cjs');
 const { shown } = require('./run-test-put-back.cjs');
@@ -130,13 +131,18 @@ function afterAnswers(tree, context, result) {
 
 /**
  * The files a new finding of the delta review `rel` may name though the range changed none of them: those of the answers its item's proof
- * holds and its lens was not given before, which its print asks the reader to compare. None for a review of an intent.
+ * holds and its lens was not given before, which its print asks the reader to compare, and for a contract reader who was told of the
+ * breaker's tests (run-review-breaker.cjs) those of its findings, where one the correction left out belongs. None for a review of an intent.
  */
 function comparedFiles(tree, rel) {
   const [, intentId, quality, itemId] = /^\.specs-inferno\/intents\/([^/]+)\/reviews\/(quality\/)?([^/]+)\.yaml$/.exec(rel.split(path.sep).join('/')) || [];
   if (!itemId) return [];
   const read = readBy(tree, intentId, itemId, quality ? 'quality' : 'contract');
-  return heldAnswers(tree, intentId, itemId).filter((one) => !read(one)).flatMap(({ files }) => files);
+  const told = !quality && lens.notedRanges(tree, intentId, itemId).some(({ attacks }) => attacks);
+  return [
+    ...heldAnswers(tree, intentId, itemId).filter((one) => !read(one)).flatMap(({ files }) => files),
+    ...(told ? listedIn([previousReview(tree, lensPath(intentId, itemId, 'breaker'))].filter(Boolean)) : []),
+  ];
 }
 
 module.exports = { afterAnswers, comparedFiles, givenBy, readBy, toldKeys, toldLines, unreadAnswer };

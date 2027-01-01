@@ -32,7 +32,7 @@ const { explainLines } = require('./run-review-explain.cjs');
 const { handLines } = require('./run-review-fold.cjs');
 const { hostActor } = require('./run-review-ladder.cjs');
 const { formOf } = require('./run-closed-form.cjs');
-const { attempted } = require('./run-review-answer.cjs');
+const { attempted, brokenAt } = require('./run-review-answer.cjs');
 const { breakerBody, standing, takenLines } = require('./run-review-breaker.cjs');
 const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { groundLines } = require('./run-review-ground.cjs');
@@ -75,15 +75,16 @@ function itemProof(tree, context) {
 const changedFiles = (tree, context) => lens.changedPaths(tree, startOf(tree, context), itemFiles(context));
 
 /**
- * The lines on the breaker's tests for the contract reader of the delta behind its round. None while no correction of that
- * round was tried, as in a reading of the plan alone: what the breaker found stays open then without a reader (`stillOpen`).
+ * The lines on the breaker's tests for the contract reader of a delta. None while no correction was tried since they came on
+ * record, as in a reading of the plan alone: what the breaker found stays open then without a reader (`stillOpen`). A
+ * correction that came in between a print and its record lies before the last record, and the next reader is told all the same.
  */
 function attackLines(tree, context) {
   const { item, rel, qualityRel, breakerRel } = context;
   const found = standing(tree, rel, breakerRel, item.id, { rules: item.rules });
   if (!found || found.findings.length === 0) return [];
   const asked = listedIn([rel, qualityRel].map((file) => previousReview(tree, file)).filter(Boolean));
-  return attempted(tree, context, asked) ? takenLines(tree, breakerRel, found, changedFiles(tree, context)) : [];
+  return attempted(tree, context, asked, brokenAt(tree, context)) ? takenLines(tree, breakerRel, found, changedFiles(tree, context)) : [];
 }
 
 /** The role that reads for each lens (run-review-ladder.cjs). */
