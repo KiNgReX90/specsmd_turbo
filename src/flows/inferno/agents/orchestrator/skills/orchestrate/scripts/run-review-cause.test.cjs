@@ -187,7 +187,7 @@ test('a wrong cause file is refused at the dispatch and at its record, and no re
   refused(h.record(), 'BAD_CAUSE', /there is no \.specs-inferno\/intents\/alpha\/causes\/a-one\.yaml: log the ask by run\.cjs dispatch-log alpha --tier oracle --item a-one --cause/);
 });
 
-test('a cause that lies in the plan waits for the spec to say it anew, and its closed form is held from there', () => {
+test('a cause that lies in the plan waits for the spec to say it anew, and its closed form is held from the review that reads it', () => {
   const judges = { input: 'program', form: {} };
   const wide = { ...judges, form: { Input: '- carrier list: version 4\n- account list: written by the bank' } };
   const h = missed(4, { spec: judges });
@@ -198,6 +198,8 @@ test('a cause that lies in the plan waits for the spec to say it anew, and its c
   commit(h.tree, 'the plan says it anew');
   const sent = h.send();
   assert.equal(sent.code, 0, `the rewrite takes in an input more: ${sent.all}`);
+  missedAgain(h.tree, 5);
+  assert.equal(h.cause({ misses: 5, was_wrong: 'the builder read the page' }).code, 0);
   say(h.tree, { ...judges, criteria: ['The page shows the name, or unknown'], form: { Input: `${wide.form.Input}\n- gift list: written by a shopper` } });
   commit(h.tree, 'wider once more');
   refused(h.send(), 'FORM_WIDER', /"gift list" under Input/);

@@ -13,15 +13,15 @@
  * on words would refuse good plans.
  */
 
-const { INPUTS, readForm } = require('./run-closed-form.cjs');
+const { INPUTS, isWhole, readForm, sameName, says } = require('./run-closed-form.cjs');
 const { isNew } = require('./run-rules.cjs');
 
 const VALUES = INPUTS.join(', ');
 
 /** The sentences a story may have. */
 const GOAL_SENTENCES = 4;
-/** A Goal that says nothing, as an empty section reads. */
-const NOTHING = /^\(?none\)?\.?$/i;
+/** What a cell of the table under Out reads where its way in cannot reach its place, as the template says it. */
+const NEVER = 'never';
 /** What ends a sentence: its mark before a space or the end, with the quote or bracket behind it; else an empty line, or the bullet of the next entry. */
 const ENDS = /[.!?]+["'”’)\]*_]*(?=\s|$)|\n\s*\n|\n\s*(?=[-*+]\s)/;
 
@@ -41,23 +41,24 @@ function inputFindings(input) {
 function entryFindings(field, entries, table) {
   const write = `write each as - <name>: <text>${table ? ', or as a row under | State | Event | Outcome |' : ''}`;
   if (entries.length === 0) return [`## Closed form lists no entry under ${field}: ${write}`];
-  const short = entries.flatMap(({ name, text }, index) => (name && text ? [] : [index + 1]));
+  const short = entries.flatMap((entry, index) => (isWhole(entry) ? [] : [index + 1]));
   return short.length > 0 ? [`## Closed form gives entry ${short.join(', ')} under ${field} no name or no text: ${write}`] : [];
 }
 
 /**
  * The findings on the table under Out: each way in has an outcome against each place its text can end up, and that names
- * entries of Allowed or Else. Not for `events`, whose Allowed is a table of its own. Each names its pairs.
+ * entries of Allowed or Else, or reads `never`. Not for `events`, whose Allowed is a table of its own. Each names its pairs.
  */
 function wayFindings({ input, entries, cells }) {
-  const names = (field) => entries[field].filter(({ name, text }) => name && text).map(({ name }) => name);
+  const names = (field) => entries[field].filter(isWhole).map(({ name }) => name);
+  const is = (one, other) => sameName(one) === sameName(other);
   const pairs = names('Input').flatMap((way) => names('Out').map((place) => ({
     pair: `${way} against ${place}`,
-    outcome: (cells.find((cell) => cell.input === way && cell.out === place && /[\p{L}\p{N}]/u.test(cell.outcome)) || {}).outcome,
+    outcome: (cells.find((cell) => is(cell.input, way) && is(cell.out, place) && /[\p{L}\p{N}]/u.test(cell.outcome)) || {}).outcome,
   })));
   const open = pairs.filter(({ outcome }) => !outcome);
-  const known = [...names('Allowed'), ...names('Else')];
-  const listed = (outcome) => known.includes(outcome) || outcome.split(',').every((one) => known.includes(one.trim()));
+  const known = (one) => [...names('Allowed'), ...names('Else')].some((name) => is(name, one.trim()));
+  const listed = (outcome) => is(outcome, NEVER) || known(outcome) || outcome.split(',').every(known);
   const strange = input.includes('events') || entries.Allowed.length === 0 || entries.Else.length === 0 ? []
     : pairs.filter(({ outcome }) => outcome && !listed(outcome));
   const named = (some) => some.map(({ pair }) => pair).join(', ');
@@ -89,7 +90,7 @@ function storyFindings(brief) {
   const [, goal = ''] = /^## Goal[ \t]*\n([\s\S]*?)(?=^#{1,2} |(?![\s\S]))/m.exec(brief.replace(/\r\n?/g, '\n')) || [];
   const story = goal.replace(/<!--[\s\S]*?-->|\{\{[\s\S]*?\}\}/g, '').trim();
   const sentences = story.replace(/`[^`]*`/g, '``').split(ENDS).filter((text) => /[\p{L}\p{N}]/u.test(text));
-  if (sentences.length === 0 || NOTHING.test(story)) return ['brief: ## Goal is empty'];
+  if (sentences.length === 0 || !says(story)) return ['brief: ## Goal is empty'];
   return sentences.length > GOAL_SENTENCES ? [`brief: ## Goal has ${sentences.length} sentences, at most ${GOAL_SENTENCES}`] : [];
 }
 

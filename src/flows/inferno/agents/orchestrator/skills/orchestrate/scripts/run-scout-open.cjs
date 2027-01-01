@@ -17,17 +17,20 @@ const { isDeferred } = require('./state-ledger.cjs');
 
 const listed = (value) => (Array.isArray(value) ? value : []);
 
-/** Whether one entry of a manifest covers a file, as a function of the file. The entry alone is read from the disk, since git tracks no file behind a link. */
-const covers = (tree, entry) => lib.owner([canonical(entry, tree)], null);
+/** One entry of a manifest: as it is written, its `path` with every link resolved, and whether it `covers` a file. The entry alone is read from the disk, since git tracks no file behind a link. */
+function held(tree, entry) {
+  const path = canonical(entry, tree);
+  return { entry, path, covers: lib.owner([path], null) };
+}
 
-/** What an item owns and reads by its manifest, each entry with its test. */
+/** What an item owns and reads by its manifest, each entry once. */
 function holdsOf(tree, intentId, itemId) {
   const { manifest } = lib.readItemSpec(tree, intentId, itemId);
   const context = manifest.context || {};
   const reads = [context.required, context.patterns, context.tests, manifest.reads].flatMap(listed)
     .map((entry) => (entry && typeof entry === 'object' ? entry.path : entry)).filter((entry) => typeof entry === 'string' && entry.trim() !== '');
-  const withTest = (entries) => [...new Set(entries)].map((entry) => ({ entry, covers: covers(tree, entry) }));
-  return { owns: withTest(listed(manifest.ownership && manifest.ownership.editable)), reads: withTest(reads) };
+  const each = (entries) => [...new Set(entries)].map((entry) => held(tree, entry));
+  return { owns: each(listed(manifest.ownership && manifest.ownership.editable)), reads: each(reads) };
 }
 
 /** Every item of an open intent, with what it owns and reads, or `unread` where its spec does not say. */
@@ -40,8 +43,7 @@ function openItems(tree) {
       const at = { intent: intent.id, item: item.id, status: item.status };
       try {
         return { ...at, ...holdsOf(tree, intent.id, item.id) };
-      } catch (error) {
-        if (!(error instanceof lib.RunError)) throw error;
+      } catch {
         return { ...at, unread: true };
       }
     }));
@@ -49,8 +51,8 @@ function openItems(tree) {
 
 /** The items of `open` that own or read one of `files`, each with the entries that say so. */
 function touching(open, files) {
-  const held = (entries) => (entries || []).filter((one) => files.some(one.covers)).map((one) => one.entry);
-  return open.map(({ intent, item, status, unread, owns, reads }) => ({ intent, item, status, unread: Boolean(unread), owns: held(owns), reads: held(reads) }))
+  const met = (entries) => (entries || []).filter((one) => files.some(one.covers)).map((one) => one.entry);
+  return open.map(({ intent, item, status, unread, owns, reads }) => ({ intent, item, status, unread: Boolean(unread), owns: met(owns), reads: met(reads) }))
     .filter((one) => one.unread || one.owns.length > 0 || one.reads.length > 0);
 }
 

@@ -6,18 +6,19 @@
  *
  * A repair answers a finding inside the form. One that takes in an input or an output more gives the next reviewer a
  * larger promise to judge, whose findings widen it again, and the item holds up all that waits on it. So the names
- * under Input, Out and Else and the values of `input:` stay those of the first review. What may come out, and what becomes
- * of all else, is free to change: that is the decision a repair asks for.
+ * under Input, Out and Else and the values of `input:` stay those of the first form a review read: the one in the first
+ * record of the item's review whose spec had it whole. A form no reader saw holds nobody, also where a decision came in
+ * over several commits. What may come out, and what becomes of all else, is free to change: that is the decision a repair asks for.
  *
- * The form of the first review is read from the history and stored nowhere: a fold and a rebase keep both commits in
- * the branch under whatever id, where a recorded one would be lost.
+ * That form is read from the history and stored nowhere: a fold and a rebase keep the commit of the record in the branch
+ * under whatever id, where a recorded one would be lost.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { formAt, formOf } = require('./run-closed-form.cjs');
+const { formAt, formOf, sameName } = require('./run-closed-form.cjs');
 const { planRewritten } = require('./run-review-cause.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 
@@ -26,22 +27,16 @@ const HELD = ['Input', 'Out', 'Else'];
 
 const specPath = (intentId, itemId) => `${lib.SPECS_DIR}/intents/${intentId}/work-items/${itemId}.md`;
 
-/** The commits of `range` that changed the file `rel`, the oldest first. */
-const commitsOf = (tree, range, rel) => lib.gitLines(tree, ['rev-list', '--reverse', range, '--', rel]);
-
 /**
- * The first form the item was held to, as `{ commit, form }`: the one its first review read, else the first whole one
- * since, as an item that gets its form after a review did not get wider by it. Null for an item no review on record read.
- * Once a cause says that the plan is the fault, its rewrite is the promise a repair is held to from there on.
+ * The first form of the item that a review on record read whole, as `{ commit, form }`, or null where none did. Once a
+ * cause says that the plan is the fault, its rewrite is the promise a repair is held to, so the reviews from there on count.
  */
 function firstForm(tree, intentId, itemId) {
   const review = reviewPath(intentId, itemId);
   // Most dispatches are a first one, and the walk below reads every commit of the repository.
   if (!fs.existsSync(path.join(tree, review))) return null;
-  const [reviewed] = commitsOf(tree, 'HEAD', review);
-  if (!reviewed) return null;
   const caused = planRewritten(tree, intentId, itemId);
-  for (const commit of [...(caused ? [] : [reviewed]), ...commitsOf(tree, `${caused || reviewed}..HEAD`, specPath(intentId, itemId))]) {
+  for (const commit of lib.gitLines(tree, ['rev-list', '--reverse', caused ? `${caused}..HEAD` : 'HEAD', '--', review])) {
     const form = formAt(tree, commit, intentId, itemId);
     if (form.judges && form.complete) return { commit, form };
   }
@@ -51,9 +46,14 @@ function firstForm(tree, intentId, itemId) {
 /** What `now` takes in or puts out and `before` did not, each as the refusal names it. Our own text, `own`, is nothing a code judges. */
 function added(before, now) {
   // The table under Out names a way in by its row and a place by its column, also one that stands in no list.
-  const names = (form, field) => [...new Set([...form.entries[field].map(({ name }) => name), ...form.cells.map((cell) => cell[field.toLowerCase()]).filter(Boolean)])];
+  const names = (form, field) => [...new Map([...form.entries[field].map(({ name }) => name), ...form.cells.map((cell) => cell[field.toLowerCase()]).filter(Boolean)]
+    .map((name) => [sameName(name), name])).entries()];
+  const fresh = (field) => {
+    const had = new Map(names(before, field));
+    return names(now, field).filter(([key]) => !had.has(key));
+  };
   return [
-    ...HELD.flatMap((field) => names(now, field).filter((name) => !names(before, field).includes(name)).map((name) => `"${name}" under ${field}`)),
+    ...HELD.flatMap((field) => fresh(field).map(([, name]) => `"${name}" under ${field}`)),
     ...now.input.filter((value) => value !== 'own' && !before.input.includes(value)).map((value) => `${value} in input:`),
   ];
 }

@@ -27,6 +27,7 @@ models:
 #   builder-cheap: {model: claude-sonnet-5-6, effort: high}
 #   builder-escalate: {model: claude-opus-5-6, effort: xhigh}
 #   config: {model: claude-sonnet-5-6, effort: high}
+#   cross-check: {model: claude-opus-5-5, effort: xhigh}   # checks a plan before it is built, on another model than the planner; scan.model does not move it
 #   oracle: {model: claude-opus-5-6, effort: xhigh}
 #   planner: {model: claude-opus-5-6, effort: xhigh}
 #   reviewer-quality: {model: claude-opus-5-6, effort: high}   # the quality lens beside the contract review of every item
@@ -38,6 +39,7 @@ models:
 
 # scout:                                                # optional: the scouts that read the code before the planner writes, counted by run.cjs scout-plan from the lines a statement reaches; a --config file inherits it
 #   lines: 10000                                        # the lines one scout gets, 1000 to 40000 (default 10000); a part past it goes to more scouts, small parts share one, and a file is never cut
+#   most: 12                                            # the scouts one statement sends, 1 to 40 (default 12); past it each gets more lines and a note says so, and nothing the statement reaches is dropped
 #   dossier_words: 12000                                # the words of dossiers one planner takes, 2000 to 40000 (default 12000); past it the statement is planned as more than one intent
 
 # budget:

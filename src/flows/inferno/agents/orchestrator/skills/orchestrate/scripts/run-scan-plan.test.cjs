@@ -17,6 +17,11 @@ const CODEX = ".specs-inferno/config.codex.yaml";
 const INSTALLED = { [CLAUDE_ROLE]: "---\nname: specsmd-inferno-scanner\n---\n", [CODEX_ROLE]: 'name = "specsmd_inferno_scanner"\n' };
 const PLAN = ".specs-inferno/intents/beta";
 const KINDS = ["conflict", "gap", "misreading", "deviation", "wrong_assumption"];
+/** The kinds an intent is asked besides, when it was planned under the new rules. */
+const NEW_KINDS = ["open_promise", "overlap"];
+const CROSS_ROLE = ".claude/agents/specsmd-inferno-cross-check.md";
+/** The role as the installer puts it in a host, its pins included. */
+const CROSS_TEXT = fs.readFileSync(path.resolve(__dirname, "../../../../cross-check/agent.md"), "utf8");
 
 /** An item of `words` words, its frontmatter and title included, depending on the items it names. */
 function item(id, words, depends = []) {
@@ -148,18 +153,19 @@ function collected(lines) {
   return scan(fixture, ["--collect", "--plan", "beta"]);
 }
 
-test("every one of the five kinds reaches the planner as a GAP line", () => {
-  const gaps = collected(KINDS.map((kind) => LINE(`a ${kind}`, kind)).join(""));
+test("every one of the kinds reaches the planner as a GAP line, an open promise and an overlap too", () => {
+  const all = [...KINDS, ...NEW_KINDS];
+  const gaps = collected(all.map((kind) => LINE(`a ${kind}`, kind)).join(""));
   assert.equal(gaps.code, 2, gaps.out + gaps.err);
   assert.deepEqual([...gaps.out.matchAll(/^GAP (\S+) (\S+) /gm)].map((m) => [m[1], m[2]]),
-    KINDS.map((kind, index) => [`r1-${index + 1}`, kind]));
+    all.map((kind, index) => [`r1-${index + 1}`, kind]));
 });
 
-test("a plan-time line without one of the five kinds is refused", () => {
+test("a plan-time line without one of the kinds is refused", () => {
   for (const lines of [`  - file: src/a.ts\n    line: 1\n    claim: c\n    proof: "rg x"\n`, LINE("c", "MAKER"), LINE("c", "BUILD")]) {
     const refused = collected(lines);
     assert.equal(refused.code, 2, refused.out + refused.err);
-    assert.match(refused.err, /conflict, gap, misreading, deviation or wrong_assumption/);
+    assert.match(refused.err, /conflict, gap, misreading, deviation, wrong_assumption, open_promise or overlap/);
   }
 });
 
@@ -225,11 +231,11 @@ test("a plan only some of whose items wait on an unmerged intent is cross-checke
 
 // Plan lint holds the form of `input:` and of a closed form alone. Whether the code bears the one out, and the criteria the
 // other, only a reader can say, and it is asked that of an intent planned under the new rules.
-test("the cross-check of a new intent is asked about input: and the closed form under three of its kinds, in every round, and an old one reads as it did", () => {
+test("the cross-check of a new intent is asked about input: and the closed form, and for two kinds more, in every round, and an old one reads as it did", () => {
   const asked = (flow) => {
     const state = `project:\n  name: demo\nintents:\n  - id: beta\n    title: "Beta"\n    status: pending\n${flow}    depends_on_intents: []\n    work_items:\n` +
       "      - id: b-one\n        title: \"One\"\n        status: pending\n        depends_on: []\n";
-    const fixture = repo({ files: { ...INSTALLED, [`${PLAN}/brief.md`]: "# Intent: Beta\n", [`${PLAN}/work-items/b-one.md`]: item("b-one", 40) }, state });
+    const fixture = repo({ files: { ...INSTALLED, [CROSS_ROLE]: CROSS_TEXT, [`${PLAN}/brief.md`]: "# Intent: Beta\n", [`${PLAN}/work-items/b-one.md`]: item("b-one", 40) }, state });
     const texts = [];
     for (const round of [1, 2]) {
       const [line] = dispatchLines(scan(fixture, ["--plan", "beta"]).out);
@@ -245,15 +251,24 @@ test("the cross-check of a new intent is asked about input: and the closed form 
   assert.deepEqual(oldFix, old);
   const [now, nowFix] = asked("    flow: 0.1.86\n");
   assert.deepEqual(nowFix, now);
-  assert.deepEqual(now.filter((line) => !line.includes(", also: ")), old);
+  const plain = now.filter((line) => !line.includes(", also: "));
+  assert.deepEqual(plain.slice(0, old.length), old);
+  const [promise, overlap, ...more] = plain.slice(old.length);
+  assert.deepEqual(more, []);
+  // Every way a promise can lack an end: no form, a sentence beside it, a place out and a way in it does not name.
+  assert.match(promise, /^- open_promise: an item whose input: is not only own without a complete ## Closed form; /);
+  assert.match(promise, /; a sentence outside that section with never, nothing or always over a text somebody else writes; /);
+  assert.match(promise, /; a place the code writes such a text to that the form's Out does not name; /);
+  assert.match(promise, /; a stored column that can hold such a text that its Input does not name\.$/);
+  assert.match(overlap, /^- overlap: a file an item owns that an item of another open intent owns or reads.* depends_on_intents edge or the order/);
   const also = now.filter((line) => line.includes(", also: "));
-  assert.deepEqual(also.map((line) => line.split(":")[0]), ["- conflict, also", "- gap, also", "- gap, also", "- gap, also", "- deviation, also"]);
+  assert.deepEqual(also.map((line) => line.split(":")[0]), ["- conflict, also", "- gap, also", "- deviation, also", "- open_promise, also", "- open_promise, also"]);
   assert.match(also[0], /promises more than its ## Closed form\.$/);
   assert.match(also[1], /under Allowed or Else .* no acceptance criterion of its own holds\.$/);
   // The open part is an item of its own, and so is the split of a file at the cap: a merged chain reads as one item that does both.
-  assert.match(also[2], /an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone\.$/);
-  assert.match(also[3], /an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: read the cap from the host's rule files or its check\.$/);
-  assert.match(also[4], /an item whose input: the code contradicts\. .*Storing or showing such a text as it is counts as own\.$/);
+  assert.match(also[3], /an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone\.$/);
+  assert.match(also[4], /an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: read the cap from the host's rule files or its check\.$/);
+  assert.match(also[2], /an item whose input: the code contradicts\. .*Storing or showing such a text as it is counts as own\.$/);
 });
 
 test("a plan every open item of which waits on an unmerged intent is cross-checked after that merge", () => {
@@ -295,4 +310,75 @@ test("the scanner role checks a plan once inside a budget, for the five kinds, a
   assert.match(planned, /in one batch/);
   assert.match(planned, /each earlier finding and only the parts the repair changed/);
   assert.doesNotMatch(role, /LEGAL|MAKER|BUILD|exhaustive within your range or slice/);
+});
+
+/** A plan of `items`, each `[id, complexity]`, whose intent is planned under `flow`, on a host with both roles. */
+function graded(items, { flow = "0.1.86", config = CONFIG, files = {} } = {}) {
+  const state = `project:\n  name: demo\nintents:\n  - id: beta\n    title: "Beta"\n    status: pending\n${flow ? `    flow: ${flow}\n` : ""}    depends_on_intents: []\n    work_items:\n` +
+    items.map(([id]) => `      - id: ${id}\n        title: "${id}"\n        status: pending\n        depends_on: []\n`).join("");
+  const specs = Object.fromEntries(items.map(([id, complexity]) =>
+    [`${PLAN}/work-items/${id}.md`, item(id, 30).replace("status: pending\n", `complexity: ${complexity}\nstatus: pending\n`)]));
+  return repo({ files: { ...INSTALLED, [CROSS_ROLE]: CROSS_TEXT, [`${PLAN}/brief.md`]: "# Intent: Beta\n", ...specs, ...files }, state, config });
+}
+const three = (complexity) => ["b-one", "b-two", "b-three"].map((id) => [id, complexity]);
+
+test("the printed dispatch names claude-opus-5-5 and xhigh for the cross-check of a plan, by the pin of its own role", () => {
+  const sent = scan(graded(three("low")), ["--plan", "beta"]);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  assert.match(sent.out, /^dispatch specsmd-inferno-cross-check scan cross-check brief \S+\n {2}describe intent beta cross-check\n {2}runs on claude-opus-5-5 effort xhigh, the pins of its agent \(cross-check\): name no model in the call$/m);
+});
+
+test("the model of the cross-check is its own role entry's, never scan.model, and the line says so until the agent is pinned to it", () => {
+  const sent = (config) => scan(graded(three("low"), { config: `${CONFIG}${config}` }), ["--plan", "beta"]).out;
+  assert.match(sent("scan:\n  model: model-scan\n"), /^dispatch specsmd-inferno-cross-check scan cross-check brief /m);
+  const moved = sent("roles:\n  cross-check: {model: model-own, effort: high}\n");
+  assert.match(moved, /^dispatch specsmd-inferno-cross-check model model-own scan cross-check brief /m);
+  assert.doesNotMatch(moved, /runs on/);
+  const same = sent("roles:\n  cross-check: {model: claude-opus-5-5, effort: xhigh}\n"); // cross-check, as its agent is pinned
+  assert.match(same, /^dispatch specsmd-inferno-cross-check scan cross-check brief /m);
+});
+
+test("a host without the role is told to reinstall before a new plan is checked, and Codex sends its scanner", () => {
+  const fixture = graded(three("low"), { files: { [CODEX]: "host: codex\n" } });
+  fs.rmSync(path.join(fixture.root, CROSS_ROLE));
+  const refused = scan(fixture, ["--plan", "beta"]);
+  assert.equal(refused.code, 2, refused.out);
+  assert.match(refused.err, /\[NO_SCANNER\] the cross-check role is not installed on this host: \.claude\/agents\/specsmd-inferno-cross-check\.md is missing\. reinstall the flow/);
+  const codex = scan(fixture, ["--plan", "beta", "--config", CODEX]);
+  assert.match(codex.out, /^dispatch specsmd_inferno_scanner scan cross-check brief /m);
+  assert.doesNotMatch(codex.out, /runs on/);
+});
+
+test("the budget of a cut grows with the grades of its items: three high get more than three low, which keep 12 and 6", () => {
+  const calls = (items, options) => {
+    const [line] = dispatchLines(scan(graded(items, options), ["--plan", "beta"]).out);
+    return /at most (\d+) tool calls on the code to check the plan's claims, and (\d+) more for the reuse/.exec(fs.readFileSync(line[3], "utf8")).slice(1).map(Number);
+  };
+  assert.deepEqual(calls(three("low")), [12, 6]);
+  assert.deepEqual(calls(three("medium")), [18, 6]);
+  assert.deepEqual(calls(three("high")), [30, 6]);
+  assert.deepEqual(calls(Array.from({ length: 9 }, (_, at) => [`b-${at}`, "high"])), [48, 6]);
+  assert.deepEqual(calls(three("high"), { flow: null }), [12, 6], "an intent planned before it keeps its budget");
+});
+
+test("each cut has the budget of its own items", () => {
+  const big = Math.floor(READER_WORDS / 2) + 100;
+  const fixture = graded([["b-one", "high"], ["b-two", "low"]]);
+  for (const id of ["b-one", "b-two"]) fs.appendFileSync(path.join(fixture.root, `${PLAN}/work-items/${id}.md`), "w ".repeat(big));
+  const texts = dispatchLines(scan(fixture, ["--plan", "beta"]).out).map((line) => fs.readFileSync(line[3], "utf8"));
+  assert.deepEqual(texts.map((text) => /at most (\d+) tool calls/.exec(text)[1]), ["18", "12"]);
+});
+
+test("an intent planned before it is checked by the scanner, on the line it always had", () => {
+  const scanner = fs.readFileSync(path.resolve(__dirname, "../../../../scanner/agent.md"), "utf8");
+  const sent = scan(graded(three("high"), { flow: null, files: { ".claude/agents/specsmd-inferno-scanner.md": scanner } }), ["--plan", "beta"]);
+  assert.equal(sent.code, 3, sent.out + sent.err);
+  assert.match(sent.out, /^cross-check of beta: the pass over its whole plan, 1 cross-checker\nspawn this one in one message\ndispatch specsmd-inferno-scanner scan cross-check brief \S+\n {2}describe intent beta scanner\nthen run\.cjs scan --collect --plan beta --tree \S+ collects them\n/);
+});
+
+test("the cross-check role asks every kind inside a budget, in one pass and two fix rounds, and holds nothing of a scan over a diff", () => {
+  for (const kind of [...KINDS, ...NEW_KINDS]) assert.match(CROSS_TEXT, new RegExp(`^- \`${kind}\`: `, "m"));
+  for (const rule of [/in one batch/, /grep before you read/, /line ranges only/, /When the budget is spent, stop/, /each earlier finding and only the parts the repair changed/,
+    /at most two fix rounds/]) assert.match(CROSS_TEXT, rule);
+  assert.doesNotMatch(CROSS_TEXT, /live-path|git diff|exhaustive|slice check/);
 });

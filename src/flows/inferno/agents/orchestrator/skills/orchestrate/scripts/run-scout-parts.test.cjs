@@ -11,7 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { CONFIG, repo, write } = require('./review-fixture.cjs');
-const { cutParts, partsOf } = require('./run-scout-parts.cjs');
+const { cutParts, cutWithin, partsOf } = require('./run-scout-parts.cjs');
 const lib = require('./run-lib.cjs');
 
 const lines = (count, text = 'line') => `${text}\n`.repeat(count);
@@ -121,6 +121,19 @@ test('a path to most of the app counts where it is all the statement says, and b
   assert.match(notes.join('\n'), /^lib holds 40 of the \d+ files of the tree/m);
 });
 
+test('a path to most of the app is not lost to a plain word beside it, nor to one the code map answers', () => {
+  const files = { ...Object.fromEntries(Array.from({ length: 40 }, (_, at) => [`lib/area${at}/one.ts`, lines(2)])), 'tools/report/print.ts': lines(3) };
+  const both = reached(files, 'Reformat lib/ and say so in the report');
+  assert.deepEqual([Object.keys(both.parts), both.parts.lib.length, both.notes], [['lib', 'tools/report'], 40, []]);
+  const mapped = { ...files, 'docs/map/index.md': '# Map\n- Layout: lib/\n- Report: tools/report/\n' };
+  const asked = { knowledge: { index: 'docs/map/index.md' } };
+  const twice = reached(mapped, 'Reformat lib/ and the layout', asked);
+  assert.deepEqual([Object.keys(twice.parts), twice.notes], [['lib'], []]);
+  // Where a word alone leads to most of the app, what is closer comes first as before.
+  assert.deepEqual(Object.keys(reached(mapped, 'The layout is late in the report', asked).parts), ['tools/report']);
+  assert.deepEqual(Object.keys(reached(mapped, 'The layout is late', asked).parts), ['lib']);
+});
+
 test('what no scout reads is counted nowhere: lock files, minified code, docs, bytes, and the files of the flow', () => {
   const files = {
     'src/stock/count.ts': lines(5, 'PayLater'), 'src/stock/package-lock.json': lines(9000, 'PayLater'), 'src/stock/all.min.js': lines(50, 'PayLater'),
@@ -163,6 +176,9 @@ test('a line of the map answers for its heading, a link on it is read from its o
   assert.deepEqual(reached(headed, 'The night tally is late', USING).parts, { 'src/stock': ['src/stock/count.ts'] });
   const rows = ['src/stock/', 'src/ui/', 'src/checkout/', 'src/gift-cards/'].map((folder) => `- Acme: ${folder}\n`).join('');
   assert.deepEqual(reached(index(rows), 'The Acme colours are off', USING).parts, {});
+  // Four lines of twenty are no most of them.
+  const long = `${rows}${'- Night work: docs/map/index.md\n'.repeat(16)}`;
+  assert.equal(Object.keys(reached(index(long), 'The Acme colours are off', USING).parts).length, 4);
 });
 
 test('what the map is silent on is looked up in the code, and so is all of it where the map is gone', () => {
@@ -201,6 +217,19 @@ test('a config a call names takes the code map of the project\'s own', () => {
 
 const part = (name, ...sizes) => ({ name, lines: sizes.reduce((sum, one) => sum + one, 0), files: sizes.map((one, at) => ({ file: `${name}/f${String(at).padStart(3, '0')}.ts`, lines: one })) });
 const shape = (scouts) => scouts.map((scout) => [scout.lines, scout.parts]);
+
+test('past the most scouts the lines of each rise until the cut fits, and a file is still never cut', () => {
+  const held = (cut) => cut.scouts.flatMap((scout) => scout.files).length;
+  const many = [part('a', ...Array(30).fill(1000)), part('b', 2000)];
+  assert.deepEqual(cutWithin(many, 10000, 4), { scouts: cutParts(many, 10000), lines: 10000 });
+  const two = cutWithin(many, 10000, 2);
+  assert.deepEqual([two.scouts.length, held(two)], [2, 31]);
+  assert.ok(two.lines >= 16000 && two.lines <= 18000, String(two.lines));
+  const uneven = cutWithin([part('a', 9000, 9000, 9000, 50000)], 10000, 2);
+  assert.deepEqual([uneven.scouts.length, held(uneven)], [2, 4]);
+  assert.equal(cutWithin(many, 10000, 1).scouts.length, 1);
+  assert.deepEqual(cutWithin([], 10000, 1), { scouts: [], lines: 10000 });
+});
 
 test('a part past the lines of one scout is split, and small parts go together', () => {
   assert.deepEqual(shape(cutParts([part('a', ...Array(30).fill(1000)), part('b', 2000)], 10000)),

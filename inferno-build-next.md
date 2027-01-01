@@ -1,12 +1,12 @@
 # INFERNO: what to build next
 
-Fourteen rows are open, 0gs to 0h5, from one look at the first host on 1 January 2027. The last row built, 0gr, is in history: `git show 21bf0449:inferno-build-next.md`. The rows before it: 0gq is at `git show 2e6763ce:inferno-build-next.md`, with scripts beside its handoff, 0gp is at `git show b51c0e11:inferno-build-next.md`, 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Fifteen rows are open, 0gs to 0h6, from one look at the first host on 1 January 2027. The last row built, 0gr, is in history: `git show 21bf0449:inferno-build-next.md`. The rows before it: 0gq is at `git show 2e6763ce:inferno-build-next.md`, with scripts beside its handoff, 0gp is at `git show b51c0e11:inferno-build-next.md`, 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0h6.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0h7.
 
-## BUILD NOW: rows 0gs to 0h5, in this order
+## BUILD NOW: rows 0gs to 0h6, in this order
 
 Read at main `80fb9229`. Every row holds for intents planned after the install only (row 0h3): an intent that runs on the host goes on exactly as today.
 
@@ -26,6 +26,7 @@ Read at main `80fb9229`. Every row holds for intents planned after the install o
 | 12 | 0h1 | A breaker attacks at the first review, inside the closed form, and hands all back at once. | `inferno-a-breaker-attacks-at-the-first-review-handoff.md` | the owner's word; 27% of late findings rested on made-up input |
 | 13 | 0h2 | A large item gets more readers per lens, who write one file together. | `inferno-a-large-item-gets-more-readers-with-one-file-handoff.md` | the owner's word |
 | 14 | 0h5 | A correction takes its rule files and its sweep from a command (a word stem over every tracked file, the intent's folder included), a second miss on the same words gets a closed-list test, and a red owed run stops its readers without a miss. | `inferno-a-correction-takes-its-sweep-and-rule-files-from-a-command-handoff.md` | a fourth miss at the first host, 1 January: four typed briefs, one rule file missing |
+| 15 | 0h6 | A route folder in brackets is a path for a grant, not a pattern. A defect: it holds for every intent, old or new. | `inferno-a-route-folder-in-brackets-is-a-path-not-a-pattern-handoff.md` | a grant refused on the first host, 1 January |
 
 ## The fit
 
@@ -122,7 +123,7 @@ What gives way, 40 words, none of them pinned by a test: "; one a person would j
 
 **Collisions, settled**
 
-- *Where the form at the first review is read.* From git, not from the ledger: the first commit that added `reviews/<item>.yaml`, then the first version of the spec at or after it that holds a complete form. A fold and a rebase keep both commits in the branch's history under whatever id, and a stored sha would be lost by a rebase. An archived item is never dispatched, so it is never asked. Starting at the first complete form is needed because row 0gw lets an item get its form after a review, and that is no widening.
+- *Where the form at the first review is read.* From git, not from the ledger: the first commit of `reviews/<item>.yaml` at which the spec holds a complete form. So a form no reader saw holds nobody, also where a decision came in over two commits. A fold and a rebase keep that commit in the branch's history under whatever id, and a stored sha would be lost by a rebase. An archived item is never dispatched, so it is never asked. Starting at the first complete form is needed because row 0gw lets an item get its form after a review, and that is no widening.
 - *What widens.* A new name under `Input`, a new name under `Else` (an output field), or a new value of `input:`. Anything else passes: an `Allowed` entry that goes, or one that comes, since row 0gw has the decision committed there, and an `Else` made stricter. A name that is only reworded reads as new, so the refusal says to keep the old name.
 - *Open and closed parts in one item, and a file at the ceiling.* Both are the cross-check's, not plan lint's. No config key and no script of the flow knows a host's line cap: the builder text says "when the project enforces a per-file line cap", and that check is the host's own. So the brief of the cross-check prints, under `gap`: `also an item whose input is not only own that holds a part which does not need that input: name the split`, and `also an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: read the cap from the host's rule files or its check`.
 - *The serial chain whose split stays an item of its own.* The merge is the planner's act and leaves no trace a script could read, so the red test asks two places: `inferno-flow.test.ts` that both planner files say the sentence under "Size both ways", and `S/run-scan-plan.test.cjs` that the brief prints the clause "or that splits it and adds to it in one", which is how a merged chain looks. Plan lint is not asked, as it knows no cap. Nothing later merges the two: `batch` of `frontier` takes ready items alone, and the second waits for the first.
@@ -261,7 +262,7 @@ First what is not counted yet, since the count decides the rest. Then the larges
 | `frontier` | as today | `blocked <id>: miss <n> waits for its cause, so no builder takes it until causes/<id>.yaml names it` | `ready`, as a correction |
 | `select` | nothing | nothing | nothing |
 
-By fault: `plan` sends the planner to rewrite the criterion and then a fresh escalate builder, and `widened` of row 0gu compares from the commit of that cause on, else `FORM_WIDER` would hold the rewrite. `approach` sends that builder with `change`. `reading` prints `struck <finding>: <reason>` for the next reviewer and sends the rest. `flow` sends the builder the way `change` names. A release reads `isBlocked`, so items that do not depend on it go on as today.
+By fault: `plan` sends the planner to rewrite the criterion and then a fresh escalate builder, and `widened` of row 0gu compares with the first review after that cause that reads a complete form, else `FORM_WIDER` would hold the rewrite. `approach` sends that builder with `change`. `reading` prints `struck <finding>: <reason>` for the next reviewer and sends the rest. `flow` sends the builder the way `change` names. A release reads `isBlocked`, so items that do not depend on it go on as today.
 
 **Words.** Orchestrator: none. Its trigger already names "a `run.cjs` line that names the oracle", and this line does. Oracle: two sentences for the ask, no ceiling.
 

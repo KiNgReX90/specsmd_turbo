@@ -2,7 +2,7 @@
  * Rules a host asked the flow to carry, pinned so a trim of the role texts cannot drop them, and
  * the landing of a direct build, pinned against the calls the scripts take.
  *
- * - The builder, both reviewers, the scanner and the scout send every read that needs no other read's result in
+ * - The builder, both reviewers, the scanner, the scout and the cross-check send every read that needs no other read's result in
  *   one response through the whole task, in one rule worded the same in each, which keeps a dependent
  *   read and a read owed again, and reads a cut output whole.
  * - The planner says the orchestrator reruns every probe with `run.cjs probes`.
@@ -77,6 +77,8 @@ const READERS = [
   'commands/inferno-scanner.md',
   'agents/scout/agent.md',
   'commands/inferno-scout.md',
+  'agents/cross-check/agent.md',
+  'commands/inferno-cross-check.md',
 ];
 
 /** Every line of a text that carries the reads rule, from its bold lead to the line's end. */
@@ -91,7 +93,7 @@ describe('the rules a host pins in the flow text', () => {
     expect(read(rel)).not.toContain('Plan the round before you issue it');
   });
 
-  it('every builder, both reviewers, the scanner and the scout carry the reads rule once, worded the same', () => {
+  it('every builder, both reviewers, the scanner, the scout and the cross-check carry the reads rule once, worded the same', () => {
     const rules = READERS.map((rel) => readsRule(read(rel)));
     for (const [at, rule] of rules.entries()) expect(rule, READERS[at]).toHaveLength(1);
     expect(new Set(rules.map(([rule]) => rule)).size).toBe(1);

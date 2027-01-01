@@ -6,7 +6,8 @@
  * The planner is a subagent and sends none of its own, so it read all code itself, and most runs of it passed the context
  * in which a model still reads well. The launcher runs this call first, with the statement in a file. It measures what
  * the statement reaches (run-scout-parts.cjs), gives each scout `scout.lines` of it, and prints one dispatch per scout,
- * all for one message. Each brief holds what a script can know: the files and their lines, the host's rule files on those
+ * all for one message. It sends at most `scout.most`: a plain sentence can reach a large part of a large tree, and then
+ * each scout gets more lines and is told so. Each brief holds what a script can know: the files and their lines, the host's rule files on those
  * paths, and the open intents that touch them (run-scout-open.cjs).
  *
  * `--collect <id>` reads what the scouts wrote (run-scout-file.cjs). A dossier that cites no line goes back to its scout.
@@ -27,16 +28,16 @@ const { stateDir } = require('./run-state-dir.cjs');
 const { standardsFor } = require('./run-standards.cjs');
 const { hostActor } = require('./run-review-ladder.cjs');
 const { scoutCollectCall, scoutPlanCall } = require('./run-call.cjs');
-const { cutParts, partsOf } = require('./run-scout-parts.cjs');
+const { cutWithin, partsOf } = require('./run-scout-parts.cjs');
 const { openItems, touching } = require('./run-scout-open.cjs');
 const { readDossier } = require('./run-scout-file.cjs');
 
 const { RunError } = lib;
 
 /** The keys of `scout`: what each holds without the key, and the least and the most it takes. */
-const KEYS = { lines: [10000, 1000, 40000], dossier_words: [12000, 2000, 40000] };
+const KEYS = { lines: [10000, 1000, 40000], most: [12, 1, 40], dossier_words: [12000, 2000, 40000] };
 
-/** The tool calls a scout spends on the code: these, one more per thousand lines of its part, and never more than the last. */
+/** The tool calls a scout spends on the code: these, one more per thousand lines of its part, and never more than the last, which one without files gets, since it has to find the place first. */
 const CALLS = { least: 12, perLines: 1000, most: 40 };
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -103,7 +104,7 @@ function briefText(tree, sent, scout) {
   const { files, lines } = scout;
   const others = [...new Set(sent.scouts.filter((other) => other !== scout).flatMap((other) => other.parts))]
     .map((name) => (scout.parts.includes(name) ? `the rest of ${name}` : name));
-  const calls = Math.min(CALLS.most, CALLS.least + Math.ceil(lines / CALLS.perLines));
+  const calls = files.length > 0 ? Math.min(CALLS.most, CALLS.least + Math.ceil(lines / CALLS.perLines)) : CALLS.most;
   return [
     `# INFERNO scout: part ${scout.n} of ${sent.scouts.length}`,
     '',
@@ -117,7 +118,7 @@ function briefText(tree, sent, scout) {
       : ['- files: none found, since no path, name or word of the statement is in the tree. Find by grep where the work would land, and read there.']),
     ...(others.length > 0 ? [`- other scouts read ${others.join(', ')}`] : []),
     ...sent.notes.map((note) => `- note: ${note}`),
-    `- rules ${scout.rules.length > 0 ? scout.rules.join(', ') : 'none'}`,
+    `- rules ${scout.rules.length > 0 ? scout.rules.join(', ') : files.length > 0 ? 'none' : 'none yet: name each rule file that `standards` in .specs-inferno/config.yaml puts on a file you name'}`,
     ...(scout.touching.length > 0 ? scout.touching.map(openLine) : [`- open intents: ${files.length > 0 || sent.open.length === 0
       ? 'none owns or reads a file of your part'
       : `${sent.open.join(', ')}. Name under open_intents each whose items own or read a file you find`}`]),
@@ -133,13 +134,17 @@ const dispatchLine = ({ agent, model }, { n, brief }) => `dispatch ${agent}${mod
 function scoutPlan(options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
   const config = lib.readConfig(tree, options.config);
-  const { lines: budget } = budgetsOf(config);
+  const { lines: budget, most } = budgetsOf(config);
   checkIndex(config);
   const actor = scoutOn(tree, config);
   const statement = statementIn(path.resolve(options.cwd, options.statement));
 
   const { parts, cited, notes } = partsOf(tree, statement, config);
-  const cut = cutParts(parts, budget);
+  const total = parts.reduce((sum, part) => sum + part.lines, 0);
+  const { scouts: cut, lines: each } = cutWithin(parts, budget, most);
+  if (each > budget) {
+    notes.push(`the statement reaches ${total} lines, more than ${plural(most, 'scout')} of ${budget} lines ${most === 1 ? 'reads' : 'read'} (scout.most), so each got up to ${each}`);
+  }
   const id = `${lib.stamp()}-${crypto.randomBytes(3).toString('hex')}`;
   const dir = path.join(rootOf(tree), id);
   const open = openItems(tree);
@@ -156,13 +161,12 @@ function scoutPlan(options) {
   const asked = scouts.map(({ n, brief, result, rules, touching: held }) => ({ n, brief, result, rules, open: [...new Set(held.map((one) => one.intent))] }));
   fs.writeFileSync(path.join(dir, 'dispatch.json'), `${JSON.stringify({ id, ...actor, scouts: asked })}\n`);
 
-  const total = parts.reduce((sum, part) => sum + part.lines, 0);
   return {
     exit: 3,
     whole: true,
     payload: { ok: false, owed: 'scouts', id, ...actor, parts: parts.map(({ name, files, lines }) => ({ name, files: files.length, lines })), notes, scouts: asked },
     out: [
-      `the statement reaches ${plural(total, 'line')} in ${plural(parts.length, 'part')} of the code, ${plural(scouts.length, 'scout')} at ${budget} lines each`,
+      `the statement reaches ${plural(total, 'line')} in ${plural(parts.length, 'part')} of the code, ${plural(scouts.length, 'scout')} at ${each} lines each`,
       ...parts.map((part) => `  ${part.name}: ${plural(part.lines, 'line')} in ${plural(part.files.length, 'file')}`),
       ...notes.map((note) => `  note: ${note}`),
       `spawn ${scouts.length === 1 ? 'this one' : `these ${scouts.length}`} in one message`,
@@ -199,10 +203,11 @@ function groupsOf(dossiers, most) {
 function scoutCollect(options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
   const { dossier_words: most } = budgetsOf(lib.readConfig(tree, options.config));
+  const rulesOn = (files) => standardsFor(tree, files, { config: options.config });
   const sent = sentAs(tree, options.id);
   const again = scoutCollectCall(tree, sent.id);
   const missing = sent.scouts.filter((scout) => !fs.existsSync(scout.result));
-  const read = sent.scouts.filter((scout) => !missing.includes(scout)).map((scout) => ({ ...scout, ...readDossier(tree, scout.result, scout) }));
+  const read = sent.scouts.filter((scout) => !missing.includes(scout)).map((scout) => ({ ...scout, ...readDossier(tree, scout.result, scout, rulesOn) }));
   for (const one of read) {
     if (one.words > most) one.problems.push(`it holds ${one.words} words, past the ${most} of scout.dossier_words one planner takes: keep one fact per entry, and the entries the plan needs`);
   }

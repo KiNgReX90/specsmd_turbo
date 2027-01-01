@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 
 // What the code of an item judges (run-plan-lint-form.cjs): an item of an intent planned under the new rules says
@@ -52,6 +54,14 @@ test("input: program with an empty field is refused, the field named", () => {
     const { [name]: gone, ...rest } = FORM;
     assertOneFinding(planOf("input: program", rest), card(`## Closed form has no ${name}, which an input of program owes`));
     assert.ok(gone);
+  }
+});
+
+test("a field that says nothing, and an entry that does, are findings, as an unfilled template leaves them", () => {
+  for (const none of ["-", "?", "...", "n/a", "**None.**", "<!-- count the rows -->", "{{!-- lost: what a real user loses by it --}}\n{{closed_form.lost}}"]) {
+    assertOneFinding(planOf("input: program", { ...FORM, Lost: none }), card("## Closed form has no Lost, which an input of program owes"));
+    assertOneFinding(planOf("input: program", { ...FORM, Else: `${FORM.Else}\n- card line: ${none.split("\n").at(-1)}` }),
+      card("## Closed form gives entry 2 under Else no name or no text: write each as - <name>: <text>"));
   }
 });
 
@@ -114,6 +124,25 @@ test("a cell names entries of Allowed or Else, but for events, whose Allowed is 
   for (const field of ["Allowed", "Else"]) {
     assertOneFinding(planOf("input: program", { ...cell("the amount"), [field]: "" }), card(`## Closed form has no ${field}, which an input of program owes`));
   }
+});
+
+test("a name is the same in capitals, in the lists, in the table under Out and in its cells", () => {
+  const out = (place, head, way, text) => ({ ...FORM, Out: `- ${place}: \`src/cards.ts\`\n\n| Input | ${head} |\n| --- | --- |\n| ${way} | ${text} |` });
+  for (const form of [out("balance page", "Balance page", "Card number", "Balance, BALANCE LINE"), out("Balance Page", "balance page", "card number", "balance"),
+    { ...out("balance page", "balance page", "card number", "balance"), Input: "- Card Number: typed by a person", Allowed: "- Balance: the amount of the store" }]) {
+    clean(planOf("input: program", form), form.Out);
+  }
+});
+
+test("a way in that never reaches a place says so in its cell, in the word the template gives", () => {
+  const template = fs.readFileSync(path.join(__dirname, "../../../../planner/templates/work-item.md.hbs"), "utf8");
+  const [, word] = /\{\{!-- out: .*?, or ([a-z]+) where that way in cannot reach that place --\}\}/.exec(template) || [];
+  assert.equal(word, "never");
+  const cells = (card, slip) => ({ ...FORM, Input: `${FORM.Input}\n- till slip: printed by the till`,
+    Out: `- balance page: \`src/cards.ts\`\n- mail: \`src/mail.ts\`\n\n| Input | balance page | mail |\n| --- | --- | --- |\n| card number | balance | ${card} |\n| till slip | balance | ${slip} |` });
+  clean(planOf("input: program", cells(word, "`Never`")), "the whole cell");
+  const strange = card("## Closed form gives card number against mail an outcome that names no entry of Allowed or Else");
+  for (const text of ["balance, never", "never ever"]) assertOneFinding(planOf("input: program", cells(text, "balance")), strange);
 });
 
 test("an old intent with neither passes as it did, and so does one that holds a broken form", () => {

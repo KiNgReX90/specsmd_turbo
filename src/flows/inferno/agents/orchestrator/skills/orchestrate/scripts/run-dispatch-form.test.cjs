@@ -121,6 +121,7 @@ test('what widens is a new name under Input, Out or Else, or a new value of inpu
   assert.equal(wider(tree, { Out: FORM.Out.replace('| parcel name |', '| name column |').replace('src/a.ts', 'src/b.ts') }), null, 'another outcome in a place it had');
   assert.equal(wider(tree, { Else: '- name column: the whole row goes', Lost: 'Every row.', Proof: 'Another one.' }), null, 'a stricter outcome');
   assert.equal(wider(tree, { Input: '- **`carrier  list`**: version 4 and version 5 of it' }), null, 'the same name in other marks');
+  assert.equal(wider(tree, { Input: '- Carrier List: version 5 of it' }), null, 'the same name in capitals');
   assert.equal(wider(tree, {}, 'own'), null, 'the code judges no text of another any more');
   say(tree, 'own', null);
   assert.equal(widened(tree, 'alpha', 'a-one'), null, 'the promise went whole');
@@ -130,6 +131,14 @@ test('a table that comes in under Out after the first review widens nothing wher
   const { tree } = repair({ fields: { ...FORM, Out: FORM.Out.split('\n')[0] } });
   assert.equal(wider(tree, {}), null);
   assert.equal(wider(tree, { Out: FORM.Out.replace('| Input | parcel page |', '| Input | the mail |') }), '"the mail" under Out');
+});
+
+test('a name the table of the first form alone gave is none that came in when a list takes it up', () => {
+  const table = { Out: FORM.Out.replace('| parcel page |\n| --- |', '| parcel page | the mail |\n| --- | --- |').replace('parcel name |', 'parcel name | name column |\n| share key | name column | never |') };
+  const { tree } = repair({ fields: { ...FORM, ...table } });
+  assert.equal(wider(tree, {}), null, 'the table gives them no more');
+  assert.equal(wider(tree, { ...table, Input: `${FORM.Input}\n- share key: typed by a buyer` }), null, 'its row');
+  assert.equal(wider(tree, { Out: table.Out.replace('\n', '\n- the mail: `src/b.ts`\n') }), null, 'its column');
 });
 
 test('an item that no review read, or that has none on this branch, is held to nothing', () => {
@@ -145,15 +154,26 @@ test('an item that no review read, or that has none on this branch, is held to n
   assert.equal(widened(tree, 'alpha', 'a-one'), null, 'its review was taken away, so the next one is its first');
 });
 
-test('a form that came in after the first review is held from the first one that is complete', () => {
-  for (const [input, fields] of [['own', null], ['own', FORM], ['program', { ...FORM, Else: '' }], ['program', null]]) {
-    const { tree } = repair({ input, fields });
+test('a form that came in after the first review is held from the first record of the review that had it whole', () => {
+  for (const [input, fields] of [['own', null], ['own', FORM], ['program', { ...FORM, Else: '' }], ['program', { ...FORM, Else: 'In words alone.' }], ['program', null]]) {
+    const { tree, send } = repair({ input, fields });
     const more = { Input: `${FORM.Input}\n- share key: typed by a buyer`, Else: `${FORM.Else}\n- key column: stays empty` };
-    assert.equal(wider(tree, more, '[program, person]'), null, 'not committed yet, so it is the first one');
-    commit(tree, 'the decision stands in the item');
+    const wide = { ...more, Else: `${more.Else}\n- address column: stays empty` };
+    say(tree, 'program', FORM);
+    commit(tree, 'the decision stands in the item, step one');
+    assert.equal(wider(tree, more, '[program, person]'), null, 'nobody read step one');
+    commit(tree, 'the decision stands in the item, step two');
+    const sent = send();
+    assert.equal(sent.code, 0, sent.out + sent.err);
+    assert.equal(wider(tree, wide, '[program, person]'), null, 'no reader came yet');
+    say(tree, '[program, person]', { ...FORM, ...more });
+    const read = reviewOf(tree, 2);
     assert.equal(wider(tree, more, '[program, person]'), null);
-    assert.equal(wider(tree, {}, 'program'), null, 'tighter than the first one');
-    assert.equal(wider(tree, { ...more, Else: `${more.Else}\n- address column: stays empty` }, '[program, person]'), '"address column" under Else');
+    assert.equal(wider(tree, {}, 'program'), null, 'tighter than the one that was read');
+    assert.equal(wider(tree, wide, '[program, person]'), '"address column" under Else');
+    commit(tree, 'wider');
+    reviewOf(tree, 3);
+    assert.match(widened(tree, 'alpha', 'a-one') || 'null', new RegExp(`"address column" under Else\\. .*git show ${read.slice(0, 12)}:`), 'a later review is not the first');
   }
 });
 

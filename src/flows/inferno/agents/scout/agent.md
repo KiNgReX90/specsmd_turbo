@@ -63,7 +63,7 @@ unanswered:
   - "which job expires a card"
 ```
 
-`part` is the number in your brief. `line` is a line the file has, or a range, and every entry of `files` and `reuse` carries `file`, `line` and `fact`. `entry_points` names `file` and `line` where code shows the place. `rules` holds the paths your brief lists, every one and no other. `open_intents` names every intent your brief lists. A list with nothing in it is written as `[]`, and `unanswered` may be left out. Put a text in double quotes, escaping a double quote inside it as `\"`. One fact per entry, one sentence each, no code and no file bodies.
+`part` is the number in your brief. `line` is a line the file has, or a range, and every entry of `files` and `reuse` carries `file`, `line` and `fact`. `entry_points` names `file` and `line` where code shows the place. `rules` holds the paths your brief lists, every one, and beside them only a rule file that `standards` in `.specs-inferno/config.yaml` puts on a file you name. `open_intents` names every intent your brief lists. A list with nothing in it is written as `[]`, and `unanswered` may be left out. `entry_points` is never empty beside a key file. Put a text in double quotes, escaping a double quote inside it as `\"` and a backslash as `\\`, so an expression reads `/\\d+/`. One fact per entry, one sentence each, no code and no file bodies.
 
 ## Return
 
