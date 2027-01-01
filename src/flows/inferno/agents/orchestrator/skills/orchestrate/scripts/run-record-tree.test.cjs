@@ -263,6 +263,17 @@ test('a commit that changes a file the waiting record reads ends the session, an
   assert.equal(h.calls('run').at(-1).held['src/b.ts'], 'export const b = 9; // corrected\n');
 });
 
+test('the file of the breaker is one the waiting record reads too, and a commit of it is what its mutants run on', async (t) => {
+  const h = await queue(t);
+  h.start('a-two');
+  h.commit('.specs-inferno/intents/alpha/reviews/breaker/a-two.yaml', 'item: a-two\n');
+  h.go();
+  assert.equal(h.wait('a-one').code, 0);
+  const done = h.wait('a-two');
+  assert.match(done.out, /^mutants: 1 ran, 1 caught, 0 survived/m, shown(done));
+  assert.equal(git(h.proof, ['cat-file', '-t', 'HEAD:.specs-inferno/intents/alpha/reviews/breaker/a-two.yaml']), 'blob');
+});
+
 test('a record killed there leaves its mutant and its session to its own wait, which puts both back', async (t) => {
   const h = await queue(t);
   h.go();
