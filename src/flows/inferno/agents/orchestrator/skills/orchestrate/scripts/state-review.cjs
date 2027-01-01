@@ -183,7 +183,8 @@ function refuseUnsettled(file, options, field) {
  * The weight of a fix verdict, or of the fix review a settle lands on, read from the item's
  * review beside the ledger, the one reading of its contract file and its quality file: whether
  * it counts, and whether it weighs minor, serious or repeat, by the `rules` its intent runs under, with `planBack`, whether a
- * finding on the brief or an item spec came back. Required here, not at the top:
+ * finding on the brief or an item spec came back. `options.attacks` is the record's word for whether the breaker's file counts
+ * (run-review-breaker.cjs), which else its commit tells. Required here, not at the top:
  * run-review-file loads run-lib, which loads the writer that loads this file.
  */
 function fixWeight(file, options, rules) {
@@ -195,7 +196,7 @@ function fixWeight(file, options, rules) {
   const fix = `Record the review through ${itemRecordCall(root, options.item, options.intent)}, which validates the file first.`;
   let review;
   try {
-    review = readItemReview(root, options.intent, options.item, { recorded: true, rules });
+    review = readItemReview(root, options.intent, options.item, { recorded: true, rules, attacks: options.attacks });
   } catch (error) {
     if (error.code !== 'BAD_REVIEW' && error.code !== 'ENOENT') throw error;
     throw new TransitionError(`refusing review-item: a fix verdict is weighed by the findings in ${rel}, which cannot be read. ${fix}`,

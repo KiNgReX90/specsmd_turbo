@@ -31,6 +31,7 @@ const busy = require('./run-busy.cjs');
 const { itemOwns, onceFor, proofAtHead, proofPath, provenBytes, readItemProof } = require('./run-item-proof-head.cjs');
 const { owedProof, provesItem, proving } = require('./run-real-app-prove.cjs');
 const { foreignSince, ownCasesHold } = require('./run-review-hash.cjs');
+const { filesOf } = require('./run-review-lenses.cjs');
 const { integrateAgainCall, itemReviewCall, recordStartCall, recordWaitCall, verifyItemCall, verifyItemCheapCall } = require('./run-call.cjs');
 const { isComplete } = require('./state-transition.cjs');
 
@@ -140,16 +141,16 @@ const proveLines = (tree, id, proof) => (proof.prove
   ? [`prove owed for ${id} before its clean record: ${proof.prove}; once no correction is owed, walk it with ${verifyItemCall(tree, proof.items)}`] : []);
 
 /**
- * The refusal of a clean record without the prove its item owes, or null. `both` says that the quality
- * lens records beside the contract lens. A red exits 2, as the verify-item that found it did.
+ * The refusal of a clean record without the prove its item owes, or null. `lenses` are those
+ * that record. A red exits 2, as the verify-item that found it did.
  */
-function recordRefusal(tree, { intent, item, config }, both) {
+function recordRefusal(tree, { intent, item, config }, lenses) {
   const owed = proveOwed(tree, intent.id, item.id, config);
   if (!owed) return null;
-  const record = recordStartCall(tree, item.id, both);
+  const record = recordStartCall(tree, item.id, lenses);
   refuseWalking(tree, item.id, record);
   const verify = verifyItemCall(tree, owed.items);
-  const again = `then ${record} records ${both ? 'both files' : 'it'} as its own process, and ${recordWaitCall(tree, item.id)} blocks on it`;
+  const again = `then ${record} records ${filesOf(lenses)} as its own process, and ${recordWaitCall(tree, item.id)} blocks on it`;
   return {
     exit: owed.red ? 2 : 3,
     payload: { ok: false, item: item.id, owed: 'prove', why: owed.why, red: Boolean(owed.red), verify },

@@ -106,7 +106,7 @@ function printedRanges(tree, options) {
  * intent planned under the new rules (run-red-range.cjs): its reader waits for no green.
  */
 function greenNow(options) {
-  if (['reviewer', 'quality_reviewer', 'rerun', 'detach', 'wait', 'job'].some((name) => options[name])) {
+  if (['reviewer', 'quality_reviewer', 'breaker', 'rerun', 'detach', 'wait', 'job'].some((name) => options[name])) {
     throw new lib.RunError('--green prints what is proven and records nothing, so review takes it with --item, --intent, --tree and --config alone', 'BAD_ARGS', 1);
   }
   const tree = copiedTree(options.tree || lib.repoRoot(options.cwd));

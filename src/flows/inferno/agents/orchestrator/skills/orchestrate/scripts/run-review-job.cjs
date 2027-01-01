@@ -55,7 +55,10 @@ const { handOn } = require('./run-owner.cjs');
 const { RunError } = lib;
 
 /** The flags of the call that started a record that its job runs with, as given. */
-const CARRIED = ['--tree', '--item', '--reviewer', '--quality-reviewer', '--rerun', '--intent', '--base', '--config'];
+const CARRIED = ['--tree', '--item', '--reviewer', '--quality-reviewer', '--breaker', '--rerun', '--intent', '--base', '--config'];
+
+/** The lenses beside the contract's that a record with these flags signs for. */
+const signedFor = (options) => [...(options.quality_reviewer ? ['quality'] : []), ...(options.breaker ? ['breaker'] : [])];
 
 const treeOf = (options) => options.tree || lib.repoRoot(options.cwd);
 
@@ -83,7 +86,7 @@ function refuseMerging(options) {
   const tree = treeOf(options);
   const { item: id } = options;
   refuseOpenFold(tree, options.rerun && !id ? rerunCall(tree)
-    : `${recordStartCall(tree, id, Boolean(options.quality_reviewer))}, then ${recordWaitCall(tree, id)}`);
+    : `${recordStartCall(tree, id, signedFor(options))}, then ${recordWaitCall(tree, id)}`);
 }
 
 const foreground = (options) => (options.item ? review(options) : reviewIntent(options));
@@ -106,7 +109,7 @@ function start(options) {
   // `config` is for the record before this one, which asks whether this one has a run for its session (run-record-turn.cjs).
   handOn();
   const job = jobs.detach(tree, ['review', ...carried, '--job'], paths,
-    { item: id, quality: Boolean(options.quality_reviewer), config: options.config, ...(at === tree ? {} : { at }) });
+    { item: id, quality: Boolean(options.quality_reviewer), ...(options.breaker ? { breaker: true } : {}), config: options.config, ...(at === tree ? {} : { at }) });
   return {
     exit: 0,
     payload: job,
@@ -163,7 +166,7 @@ function ended(tree, job) {
     exit: 2,
     payload: { ok: false, item: job.item, died: true },
     out: [`record of ${named(job.item)} ended without a result, so it did not finish: pid ${job.pid} -> ${job.log}`, ...lib.tail(job.log, 5),
-      ...restored, `start it again with: ${recordStartCall(tree, job.item, job.quality)}`],
+      ...restored, `start it again with: ${recordStartCall(tree, job.item, signedFor({ quality_reviewer: job.quality, breaker: job.breaker }))}`],
   };
 }
 
@@ -202,6 +205,7 @@ const NO_FOLD = {
   item: 'an item review folds nothing', items: 'an item review folds nothing',
   base: 'a call that names a base folds that one',
   reviewer: 'a record binds the tree its reviewer read', quality_reviewer: 'a record binds the tree its reviewer read',
+  breaker: 'a record binds the tree its reviewer read',
   rerun: 'the survivors run on the tree the review read',
   green: 'it prints what is proven and folds nothing',
   wait: 'it waits on a record', detach: 'it starts a record', job: 'it runs a record',
@@ -220,8 +224,8 @@ function reviewCall(options) {
   // A reviewer's read, which runs beside a live record: answered before anything puts a mutant back or notes a print (run-green.cjs).
   if (options.green) return greenNow(options);
   if (options.detach && options.wait) throw new RunError('review takes --detach or --wait, not both', 'BAD_ARGS', 1);
-  if (options.wait && (options.reviewer || options.quality_reviewer || options.rerun)) {
-    throw new RunError('review takes --wait without --reviewer, --quality-reviewer or --rerun: it waits on the record --detach started', 'BAD_ARGS', 1);
+  if (options.wait && (options.reviewer || options.quality_reviewer || options.breaker || options.rerun)) {
+    throw new RunError('review takes --wait without --reviewer, --quality-reviewer, --breaker or --rerun: it waits on the record --detach started', 'BAD_ARGS', 1);
   }
   if (options.detach && !options.reviewer && !options.rerun) {
     throw new RunError('review takes --detach only on a call that records: with --reviewer, or the intent\'s --rerun survivors', 'BAD_ARGS', 1);

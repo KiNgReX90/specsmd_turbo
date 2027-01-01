@@ -18,6 +18,7 @@
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { EVERY_ROUND, lensOf } = require('./run-review-lenses.cjs');
 const lens = require('./run-review-quality.cjs');
 const { forkPoint } = require('./run-review-commits.cjs');
 const { READ_KEY, readDoc } = require('./run-review-file.cjs');
@@ -87,10 +88,10 @@ const toldKeys = (proof) => toldAnswers(proof).flatMap(({ keys }) => keys);
  * The keys each lens was given by the print that its file, one of `files`, was written from. That is each print whose range the file
  * names, but for a first one that asked for no such line, or any print where the file names none.
  */
-function givenBy(tree, { intent, item, rel }, files) {
+function givenBy(tree, { intent, item }, files) {
   const noted = lens.notedRanges(tree, intent.id, item.id);
   return Object.fromEntries(files.map((file) => {
-    const which = file === rel ? 'contract' : 'quality';
+    const which = lensOf(file);
     const named = readDoc(tree, file)[READ_KEY];
     const prints = noted.filter((one) => one.lens === which && (named === undefined || one.range === lens.fullRange(tree, named)));
     const asked = named === undefined ? [] : prints.filter(({ bare }) => !bare);
@@ -104,7 +105,7 @@ function unreadAnswer(tree, context) {
   const { intent, item, config } = context;
   const held = heldAnswers(tree, intent.id, item.id);
   if (held.length === 0) return null;
-  const behind = ['contract', 'quality'].map((which) => {
+  const behind = EVERY_ROUND.map((which) => {
     const read = readBy(tree, intent.id, item.id, which);
     return [which, held.filter((one) => !read(one))];
   }).filter(([, some]) => some.length > 0);

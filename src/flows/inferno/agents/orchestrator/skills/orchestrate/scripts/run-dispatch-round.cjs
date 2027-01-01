@@ -98,7 +98,7 @@ const whyOf = (options) => (typeof options.why === 'string' && options.why.repla
 function unrecorded({ tree, intent }, id) {
   const noted = notedRanges(tree, intent.id, id);
   if (noted.length === 0) return null;
-  const record = itemRecordCall(tree, id, intent.id, dispatchedLenses(tree, intent.id, id).includes('quality'));
+  const record = itemRecordCall(tree, id, intent.id, dispatchedLenses(tree, intent.id, id));
   return { code: 'REVIEW_UNRECORDED', text: `its review was printed over ${noted[noted.length - 1].printed} and no record holds that round, ` +
     `so the ladder has not counted it. Run ${record} and follow the next line it prints; ${WHY}` };
 }
