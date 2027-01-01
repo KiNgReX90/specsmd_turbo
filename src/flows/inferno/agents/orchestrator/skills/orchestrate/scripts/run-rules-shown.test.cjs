@@ -1,0 +1,87 @@
+'use strict';
+
+/**
+ * Where a host sees which rules an intent runs under: `select` says it behind each intent it offers and `frontier`
+ * once under its items. And what those rules stand on beside the ledger: the item the ladder reads, the agents of the
+ * new actors, and the config section of the scouts.
+ */
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const lib = require('./run-lib.cjs');
+const { loadItems } = require('./run-frontier.cjs');
+const { hostActor } = require('./run-review.cjs');
+const { CONFIG, STATE, git, repo, run, write } = require('./run-fixture.cjs');
+
+const STAMPED = STATE.replace('    base_branch: main\n', '    base_branch: main\n    created: 2026-10-01\n    flow: 0.1.86\n');
+const shown = (result) => result.out.trim().split('\n');
+const offer = (rules) => `  alpha  Alpha  2 items: 1 low, 1 medium  rules: ${rules}`;
+
+test('select names the rules behind each intent it offers, and frontier under the items', () => {
+  for (const [state, rules] of [[STATE, 'old'], [STAMPED, '0.1.86']]) {
+    const fixture = repo({ state });
+    const select = run(fixture, ['select']);
+    assert.equal(select.code, 0, select.err);
+    assert.deepEqual(shown(select).filter((line) => /^ {2}|rules:/.test(line)), [offer(rules)]);
+    const { claimable } = JSON.parse(run(fixture, ['select', '--json']).out);
+    assert.deepEqual(claimable.map((intent) => [intent.id, intent.rules]), [['alpha', rules]]);
+
+    const frontier = run(fixture, ['frontier', 'alpha']);
+    assert.equal(frontier.code, 0, frontier.out + frontier.err);
+    assert.deepEqual(shown(frontier), ['ready a-one low behavior cheap model-cheap', 'waiting a-two on a-one', `rules: ${rules}`]);
+    assert.equal(JSON.parse(run(fixture, ['frontier', 'alpha', '--json']).out).rules, rules);
+  }
+});
+
+test('frontier still says that no item is left, and then the rules', () => {
+  const done = (state) => state.replace(/( {8}status: )pending\n( {8}depends_on: \[(?:a-one)?\]\n)/g,
+    '$1completed\n        completed_at: 2026-10-01T00:00:00Z\n        integrated_sha: abc1234\n        review: clean\n$2');
+  assert.deepEqual(shown(run(repo({ state: done(STAMPED) }), ['frontier', 'alpha'])), ['no item left in this intent', 'rules: 0.1.86']);
+});
+
+test('select reads the rules of an intent of another base from the ledger of that base', () => {
+  const fixture = repo({ state: STAMPED.replace('base_branch: main', 'base_branch: release') });
+  git(fixture.root, ['push', '-q', 'origin', 'main:release']);
+  write(fixture.root, '.specs-inferno/state.yaml', STATE.replace('base_branch: main', 'base_branch: release'));
+  git(fixture.root, ['commit', '-qam', 'the primary stands on another ledger']);
+  assert.deepEqual(JSON.parse(run(fixture, ['select', '--json']).out).claimable.map((intent) => intent.rules), ['0.1.86']);
+});
+
+test('the item frontier hands the ladder carries the rules of its intent', () => {
+  for (const [state, rules] of [[STATE, 'old'], [STAMPED, '0.1.86']]) {
+    const { root } = repo({ state });
+    const items = loadItems(root, lib.findIntent(lib.readLedger(root), 'alpha'));
+    assert.deepEqual(items.map((item) => [item.id, item.rules]), [['a-one', rules], ['a-two', rules]]);
+  }
+});
+
+test('each new actor is the agent of its role, pinned by its own role entry, and the cause by the model of the oracle', () => {
+  const config = { models: { oracle: 'model-oracle', scout: 'no', 'cross-check': 'no', breaker: 'no' }, scan: { model: 'no' }, review: { model: 'no' },
+    roles: { oracle: { model: 'role-oracle' }, scout: { model: 'role-scout' }, 'cross-check': { model: 'role-cross' }, breaker: { model: 'role-breaker' } } };
+  const named = (actor, given) => Object.values(hostActor(actor, given));
+  assert.deepEqual(named('cause', config), ['specsmd-inferno-oracle', 'model-oracle']);
+  assert.deepEqual(named('cause', { roles: config.roles }), ['specsmd-inferno-oracle', 'role-oracle']);
+  assert.deepEqual(named('scout', config), ['specsmd-inferno-scout', 'role-scout']);
+  assert.deepEqual(named('cross-check', config), ['specsmd-inferno-cross-check', 'role-cross']);
+  assert.deepEqual(named('breaker', config), ['specsmd-inferno-breaker', 'role-breaker']);
+  for (const actor of ['scout', 'cross-check', 'breaker']) assert.equal(hostActor(actor, { ...config, roles: {} }).model, null, actor);
+
+  const codex = { ...config, host: 'codex', roles: { oracle: { model: 'role-oracle' }, scanner: { model: 'role-scanner' } } };
+  assert.deepEqual(named('cause', codex), ['specsmd_inferno_oracle', 'role-oracle']);
+  assert.deepEqual(named('cross-check', codex), ['specsmd_inferno_scanner', 'role-scanner']);
+  for (const actor of ['scout', 'breaker']) assert.deepEqual(named(actor, codex), [null, null], actor);
+});
+
+test('a config file a call names takes the scout section of the project\'s own, and keeps one it holds itself', () => {
+  const { root } = repo({ config: `${CONFIG}scout:\n  lines: 8000\n` });
+  const read = (body) => {
+    fs.mkdirSync(path.join(root, '.cache'), { recursive: true });
+    write(root, '.cache/run.yaml', body);
+    return lib.readConfig(root, '.cache/run.yaml').scout;
+  };
+  assert.deepEqual(read('host: claude\n'), { lines: '8000' });
+  assert.deepEqual(read('host: claude\nscout:\n  lines: 9000\n'), { lines: '9000' });
+});

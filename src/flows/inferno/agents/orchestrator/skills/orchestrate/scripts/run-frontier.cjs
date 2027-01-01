@@ -102,6 +102,7 @@ function loadItems(tree, intent) {
         review_misses: item.review_misses,
         review_rejections: item.review_rejections,
         review_weight: item.review_weight,
+        rules: item.rules,
         context: manifest.context || {},
         ownership: manifest.ownership || {},
         reads: manifest.reads,
@@ -334,12 +335,14 @@ function frontier(intentId, options) {
   out.push(...ownership.candidateLines(closure));
   out.push(...stale.map((error) => `INVALID ${error}`));
   if (out.length === 0) out.push('no item left in this intent');
+  out.push(`rules: ${intent.rules}`);
   for (const item of deferred) out.push(`deferred ${item.id}: ${item.deferred_reason || 'no reason recorded'}`);
   out.push(...notes);
   if (steps.ends) endRun(tree);
   return {
     exit: held.length > 0 ? 3 : 0,
     payload: {
+      rules: intent.rules,
       ready: ready.map(shape),
       dispatched: at('dispatched'),
       built: at('built'),

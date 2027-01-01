@@ -27,6 +27,7 @@ const { closeIntentCall } = require('./run-call.cjs');
 const {
   FIX, REINSTALL, capturedBeforeCriterionRule, criterionRuleSince, namedCriteria,
 } = require('./state-criterion.cjs');
+const { stampCheck } = require('./run-rules.cjs');
 
 const DEFAULT_STATE_PATH = '.specs-inferno/state.yaml';
 
@@ -134,8 +135,12 @@ function check(options) {
     if (cutover === undefined) cutover = criterionRuleSince(file);
     return cutover;
   };
+  const stamp = stampCheck(file);
   for (const intent of scope) {
     const intentStatus = statusOf(lines, intent);
+    // The planner's stamp is asked while the plan waits, like the reason below: a claimed intent keeps the rules it began under.
+    const unstamped = intentStatus === 'pending' ? stamp.drift(lines, intent) : null;
+    if (unstamped) drift.push({ intent: intent.id, kind: 'intent-without-flow', detail: unstamped });
     const items = locateWorkItems(lines, intent).map((item) => ({ id: item.id, status: statusOf(lines, item) }));
     if (items.length === 0) continue;
 
@@ -191,7 +196,7 @@ function check(options) {
         'and delete the file.',
     });
   }
-  return { drift, intents: scope.length };
+  return { drift, intents: scope.length, ...stamp.note() };
 }
 
 module.exports = { check };
