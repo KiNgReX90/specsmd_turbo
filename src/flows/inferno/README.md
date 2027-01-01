@@ -22,6 +22,7 @@ The orchestrator dispatches the roles below as subagents, and nobody types them.
 |---|---|
 | `specsmd-inferno-builder`, `specsmd-inferno-builder-cheap`, `specsmd-inferno-builder-escalate` | Builds exactly one work item |
 | `specsmd-inferno-reviewer`, `specsmd-inferno-reviewer-quality` | Reviews an item cold through one lens; the first reviews the whole intent too |
+| `specsmd-inferno-breaker` | Attacks an item once, at its first review, by tests it writes and runs in its own copy, and hands back every one that broke it |
 | `specsmd-inferno-scanner` | Answers one scan question over an intent's diff, or cross-checks a plan written before the cross-check had its own role |
 | `specsmd-inferno-cross-check` | Checks a plan before it is built, on another model than the planner, and what it shares with the other open intents |
 | `specsmd-inferno-scout` | Reads one part of the code before a plan and writes the dossier the planner plans from; the planner command sends as many as `run.cjs scout-plan` counts |

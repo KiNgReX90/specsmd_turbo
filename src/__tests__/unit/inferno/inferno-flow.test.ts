@@ -69,6 +69,8 @@ describe('inferno flow', () => {
     ['agents/reviewer/agent.md', 'inferno-reviewer-agent'],
     ['commands/inferno-reviewer-quality.md', 'specsmd-inferno-reviewer-quality'],
     ['agents/reviewer-quality/agent.md', 'inferno-reviewer-quality-agent'],
+    ['commands/inferno-breaker.md', 'specsmd-inferno-breaker'],
+    ['agents/breaker/agent.md', 'inferno-breaker-agent'],
     ['commands/inferno-scanner.md', 'specsmd-inferno-scanner'],
     ['agents/scanner/agent.md', 'inferno-scanner-agent'],
     ['commands/inferno-scout.md', 'specsmd-inferno-scout'],
@@ -116,6 +118,27 @@ describe('inferno flow', () => {
     expect([...blocks[0].matchAll(/^([a-z_]+):/gm)].map((match) => match[1])).toEqual(file.RESULT_KEYS);
     expect([...blocks[0].matchAll(/^\s+-?\s*([a-z_]+):/gm)].map((match) => match[1])).toEqual(file.LINE_KEYS);
     for (const [id, question] of Object.entries(file.QUESTIONS)) expect(scanner).toContain(`- \`${id}\`: ${question}`);
+  });
+
+  it('inferno-breaker command body is identical to the canonical breaker agent body', () => {
+    const command = readFileSync(path.join(INFERNO, 'commands/inferno-breaker.md'), 'utf8');
+    const agent = readFileSync(path.join(INFERNO, 'agents/breaker/agent.md'), 'utf8');
+    expect(stripFrontmatter(command)).toBe(stripFrontmatter(agent));
+  });
+
+  // The breaker writes its tests in its own copy and hands them back in the file, whose keys the record reads and no other.
+  it('the breaker carries the tools of a tester and teaches exactly the file the record reads', () => {
+    const breaker = readFileSync(path.join(INFERNO, 'commands/inferno-breaker.md'), 'utf8');
+    const tools = (frontmatter(breaker).match(/^tools:\s*(.*)$/m)?.[1] ?? '').split(/,\s*/);
+    expect(tools.sort()).toEqual(['Bash', 'Glob', 'Grep', 'Read', 'Write']);
+    expect(breaker).toMatch(/You never build, never commit and never dispatch another agent/);
+    const file = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-review-breaker.cjs'));
+    const blocks = [...breaker.matchAll(/```yaml\n([\s\S]*?)```/g)].map((match) => match[1]);
+    expect(blocks).toHaveLength(1);
+    expect([...blocks[0].matchAll(/^([a-z_]+):/gm)].map((match) => match[1])).toEqual(file.BREAKER_KEYS);
+    const keys = (key: string) => [...blocks[0].split(`\n${key}:\n`)[1].split(/\n(?=[a-z_]+:)/)[0].matchAll(/^(?: {2}- | {4})([a-z_]+):/gm)].map((match) => match[1]);
+    expect(keys('attacks')).toEqual(['target', 'count', 'tried']);
+    expect(keys('findings')).toEqual(file.BREAKER_FINDING_KEYS);
   });
 
   it('inferno-scout command body is identical to the canonical scout agent body', () => {
@@ -476,6 +499,8 @@ describe('inferno flow', () => {
     ['agents/reviewer-quality/agent.md', 'claude-opus-5-6', 'high'],
     ['commands/inferno-scanner.md', 'claude-opus-5-6', 'high'],
     ['agents/scanner/agent.md', 'claude-opus-5-6', 'high'],
+    ['commands/inferno-breaker.md', 'claude-opus-5-6', 'high'],
+    ['agents/breaker/agent.md', 'claude-opus-5-6', 'high'],
     ['commands/inferno-scout.md', 'claude-opus-5-5', 'high'],
     ['agents/scout/agent.md', 'claude-opus-5-5', 'high'],
     ['commands/inferno-cross-check.md', 'claude-opus-5-5', 'xhigh'],
@@ -557,6 +582,7 @@ describe('inferno flow', () => {
     expect(config).toMatch(/^review:\s*\n\s*model:\s*claude-opus-5-6\b/m);
     expect(config).toMatch(/^scan:\s*\n\s*model:\s*claude-opus-5-6\b/m);
     expect(config).toMatch(/^#\s*scanner:\s*\{model:\s*claude-opus-5-6, effort:\s*high\}/m);
+    expect(config).toMatch(/^#\s*breaker:\s*\{model:\s*claude-opus-5-6, effort:\s*high\}/m);
     expect(config).toMatch(/^#\s*scout:\s*\{model:\s*claude-opus-5-5, effort:\s*high\}/m);
     // No run dispatches a tester, so the example offers no tester tier.
     expect(config).not.toMatch(/^\s*tester(?:_high)?:/m);
