@@ -31,6 +31,7 @@ const { isStruck } = require('./run-review-cause.cjs');
 const { forkPoint } = require('./run-review-commits.cjs');
 const { bad } = require('./run-review-file.cjs');
 const { LENSES, lensPath } = require('./run-review-lenses.cjs');
+const { isOpen, openRepeats } = require('./run-review-rounds.cjs');
 const { itemFiles } = require('./run-review-span.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { STEM, commandOf, hitsOf, patternProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
@@ -173,12 +174,14 @@ function findingsOf(tree, intentId, itemId) {
 const inPlan = (file) => lib.inLedger(path.posix.normalize(String(file)));
 
 /**
- * Where a finding of the last review on the code came back, and no cause strikes it: `again`, the patterns that held the round it read, none else, and
- * `tests`, the test files such a finding names, as where the closed-list test itself let the claim through.
+ * Where a finding of the last review on the code came back after a correction, and no cause strikes it: `again`, the patterns that held the
+ * round it read, none else, and `tests`, the test files such a finding names, as where the closed-list test itself let the claim through.
+ * What came back says the history of its records (run-review-rounds.cjs) and not the mark alone, which a reading of the plan may also give to one nobody tried.
  */
 function missed(tree, intentId, item, attempts) {
-  const back = item.review === 'fix' && item.review_commit
-    ? findingsOf(tree, intentId, item.id).filter((finding) => finding.repeat === 'true' && !inPlan(finding.file) && !isStruck(item, finding)).map(({ file }) => path.posix.normalize(String(file))) : [];
+  const open = item.review === 'fix' && item.review_commit ? openRepeats(tree, intentId, item.id) : [];
+  const back = open.length === 0 ? [] : findingsOf(tree, intentId, item.id)
+    .filter((finding) => !inPlan(finding.file) && !isStruck(item, finding) && isOpen(open, finding)).map(({ file }) => path.posix.normalize(String(file)));
   if (back.length === 0) return { again: [], tests: [] };
   const before = attempts.filter((record) => holds(tree, record.beforeSnapshot.head_sha, item.review_commit));
   const again = sweepsAt(tree, intentId, item.id, item.review_commit, before).filter((pattern) => patternProblem(pattern) === null);
@@ -303,6 +306,9 @@ function refuseUnplanted(tree, context, mutants) {
   throw bad(context.rel, `verdict clean, and no mutant proves the closed-list test of this correction: propose one per language, ${PLANT}`);
 }
 
+/** Whether the next correction of `item` owes a closed-list test, without which no reader goes out. */
+const asksList = (tree, intentId, item) => missed(tree, intentId, item, attemptsOf(tree, intentId, item.id)).again.length > 0;
+
 /** What the ladder says of the next correction of `item`, behind its next actor: the closed-list test it adds, or where its sweep goes. */
 function correctionLines(tree, intentId, item) {
   if (!isNew(item)) return [];
@@ -402,4 +408,4 @@ function sweepFindings(intent, item, text) {
   return problem ? [`${item.id}: sweep: ${problem}`] : [];
 }
 
-module.exports = { attemptsOf, correctionLines, correctionOf, listLines, planting, refuseUnplanted, staysLines, staysOf, sweepFindings, sweepHeld, sweepOwed };
+module.exports = { asksList, attemptsOf, correctionLines, correctionOf, listLines, planting, refuseUnplanted, staysLines, staysOf, sweepFindings, sweepHeld, sweepOwed };

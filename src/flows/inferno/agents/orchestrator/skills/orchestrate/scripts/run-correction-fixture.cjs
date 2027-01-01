@@ -10,6 +10,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const decided = require('./run-review-decided-fixture.cjs');
+const lib = require('./run-lib.cjs');
+const { decisionOwed } = require('./run-review-decided.cjs');
 const { QUALITY_CONFIG, STANDARDS } = require('./run-review-quality-fixture.cjs');
 const { git, write } = require('./review-fixture.cjs');
 
@@ -23,7 +25,11 @@ function sweeps(tree, pattern) {
   return commit(tree, `a-one sweeps ${pattern}`);
 }
 
-/** The host: `files` beside its rule files, and `correct`, one round of the warm builder: its dispatch, its edits, null for a file it takes away, its accept and its commit. */
+/**
+ * The host: `files` beside its rule files, and `correct`, one round of the warm builder: its dispatch, its edits, null for a file it takes away, its
+ * accept and its commit. Before it `decide` does what a finding that came back asks for: the oracle, and its decision in the spec, here a row more of
+ * Edge Cases, in a commit of its own.
+ */
 function shop({ files = {}, config = QUALITY_CONFIG, ...options } = {}) {
   const h = parcel({ ...options, config, files: { ...STANDARDS, ...files } });
   const passed = (result) => {
@@ -31,7 +37,16 @@ function shop({ files = {}, config = QUALITY_CONFIG, ...options } = {}) {
     return result;
   };
   const accept = (id, paths, ...extra) => h.at(['accept-dispatch', id, '--changed-paths', JSON.stringify(paths), ...extra]);
+  let asks = 0;
+  const decide = () => {
+    if (!decisionOwed(h.tree, 'alpha', lib.readLedger(h.tree).intents[0].items[0])) return;
+    passed(h.ask(...(asks > 0 ? ['--new', 'it came back once more'] : [])));
+    asks += 1;
+    write(h.tree, SPEC, fs.readFileSync(path.join(h.tree, SPEC), 'utf8').replace('| --- | --- | --- |\n', `$&| Decision ${asks} | It holds | \`src/a.test.ts\` :: decision ${asks} |\n`));
+    commit(h.tree, 'the decision stands in the item');
+  };
   const correct = (changes, { send = [], accept: extra = [] } = {}) => {
+    decide();
     const sent = passed(h.send(...send));
     const [, id] = /^dispatch (\S+)$/m.exec(sent.out);
     for (const [file, body] of Object.entries(changes)) {
@@ -42,7 +57,7 @@ function shop({ files = {}, config = QUALITY_CONFIG, ...options } = {}) {
     commit(h.tree, 'the correction of a-one\n\nItem: a-one');
     return { ...sent, id };
   };
-  return { ...h, accept, correct, passed, review: (...extra) => h.at(['review', '--item', 'a-one', ...extra]), head: () => git(h.tree, ['rev-parse', 'HEAD']) };
+  return { ...h, accept, correct, decide, passed, review: (...extra) => h.at(['review', '--item', 'a-one', ...extra]), head: () => git(h.tree, ['rev-parse', 'HEAD']) };
 }
 
 const stays = (named) => ['--stays', JSON.stringify(named)];

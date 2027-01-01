@@ -274,7 +274,9 @@ test('an old intent runs as it did, whatever its spec and its flags say', () => 
 
 // --- a second miss on the same words -----------------------------------------------------------------------------
 
-const REPEAT = { misses: 2, weight: 'serious', findings: [finding({ file: 'docs/b.md', repeat: 'true' })] };
+const REPEAT = { misses: 2, findings: [finding({ file: 'docs/b.md', repeat: 'true' })] };
+/** The record of a correction after which it came back once more. */
+const third = (also) => ({ ...REPEAT, misses: 3, at: new Date().toISOString(), ...also });
 const ASKS = new RegExp("the correction of a-one adds a closed-list test, in a test file of its own: a finding came back though the sweep for 'exploit' held that round\\. " +
   'The test takes every sentence that holds the stem, with a stem per language the app ships, out of every text that leaves the app and that no golden file and no other check holds: ');
 
@@ -370,7 +372,7 @@ test('a sentence on the list of the own spec and in its closed-list test needs n
 test('a finding that came back on the test itself is answered in that file', () => {
   const h = again();
   h.correct({ 'docs/b.md': DONE['docs/b.md'], 'src/list.test.ts': '// the forbidden forms\n' });
-  onRecord(h.tree, { ...REPEAT, findings: [finding({ file: 'src/list.test.ts', repeat: 'true' })] });
+  onRecord(h.tree, third({ findings: [finding({ file: 'src/list.test.ts', repeat: 'true' })] }));
   assert.match(h.review().out.trimEnd().split('\n').at(-1), /^the correction of a-one makes src\/list\.test\.ts a closed-list test, or adds one: a finding came back/);
   h.correct({ 'docs/b.md': 'docs\n' }, { send: ['--why', 'recorded by hand'] });
   owed(h.review(), 'its correction adds no test file and leaves src/list.test.ts as it was, and ');
@@ -381,7 +383,7 @@ test('a finding that came back on the test itself is answered in that file', () 
 test('a cause that lies in the plan is no way round the test: no accept from before that review is printed, and the next builder answers', () => {
   const h = again({ review: { misses: 4, tier: 'escalate' } });
   wrote(h.tree, { fault: 'plan', change: 'the page says in use', proof: [1, 2, 3, 4].map((round) => ({ round, finding: 'AC1 the page shows the name docs/b.md:1', commit: 'HEAD' })) });
-  h.passed(h.at(['cause', '--item', 'a-one']));
+  assert.doesNotMatch(h.passed(h.at(['cause', '--item', 'a-one'])).out, /review again at once/, 'that review would be refused');
   write(h.tree, SPEC, fs.readFileSync(path.join(h.tree, SPEC), 'utf8').replace('The page shows the name on the parcel', 'The page says in use on the parcel'));
   commit(h.tree, 'the plan anew');
   const refused = h.review();
@@ -405,6 +407,7 @@ test('a hit that a dispatch from before the review may still name keeps its acce
   assert.match(refused.out, /^no dispatch of a-one began since that review, /m);
   const bare = again();
   sweeps(bare.tree, null);
+  bare.decide();
   assert.match(bare.passed(bare.send()).out, /^its accept takes what stays: .* --stays '\{"test":"<the golden files [^"]*"\}'/m, 'a sweep taken out of the spec leaves the test alone');
 });
 
@@ -416,7 +419,7 @@ test('a test file of another item, and one the round before it added, is none of
   owed(h.review(), 'its correction adds no test file');
   const before = again();
   before.correct({ 'docs/b.md': DONE['docs/b.md'], 'src/list.test.ts': '// the list\n' });
-  onRecord(before.tree, REPEAT);
+  onRecord(before.tree, third());
   before.correct({ 'docs/b.md': 'docs\n' });
   owed(before.review(), 'its correction adds no test file');
 });
@@ -428,7 +431,7 @@ test('a repeat on something else is answered with a reason, which both readers g
   const sent = goesOut(h.review());
   assert.deepEqual(linesOf(sent, 'stays'), Array(2).fill('stays test: no closed-list test came with this correction, since the finding is a race. Judge that reason'));
   assert.equal(linesOf(sent, 'closed').length, 0);
-  onRecord(h.tree, REPEAT);
+  onRecord(h.tree, third());
   h.correct({ 'docs/b.md': 'docs\n' }, { send: ['--why', 'recorded by hand'] });
   owed(h.review(), 'its correction adds no test file');
 });

@@ -271,6 +271,45 @@ test('a secret at a new place ends with an item of its own, by an id the ledger 
   assert.equal(answering(tree, answer('a-one:N1', 'struck', 'the appended item a-three masks it') + answer('a-one:N2', 'struck')).length, 2);
 });
 
+test('one secret noted twice in other words ends with the one item appended for it, and both notes are shown to who judges that', () => {
+  const { root: tree } = repo();
+  const put = (id, ...notes) => {
+    const at = git(tree, ['rev-parse', 'HEAD']);
+    const rel = `${DIR}/reviews/${id}.yaml`;
+    write(tree, rel, `item: ${id}\nverdict: clean\nfiles: [src/a.ts]\nnotes:\n${notes.join('')}`);
+    takeNotes(tree, 'alpha', id, [rel], at);
+    const { out } = keepNotes(tree, 'alpha', id);
+    commit(tree, {}, `review ${id} clean`);
+    return out;
+  };
+  const append = (id) => commit(tree, { [LEDGER]: appended(read(tree, LEDGER), id) }, `the item ${id}`);
+  const again = note({ evidence: 'the log of the shop prints the code of a card', harm: 'high', where: 'new-place' });
+  put('a-two', HIGH);
+  append('a-three');
+  const own = /^DIRECT a-\w+:N\d: [^,]*, an item of its own at high, appended and built in this run before the intent review, whose answer names it/;
+  const [first] = put('a-one', SECRET);
+  assert.match(first, new RegExp(`${own.source}$`));
+  assert.match(noteLines(tree, 'alpha', LATER).at(-1), /with the id of the item appended for it in reason$/, 'one note, one item');
+  const why = /note a-two:N2 is a secret at a new place, .*the ledger held before the note; where another note at a new place saw the same secret, the item appended for that one counts/;
+  append('a-four');
+  const [second] = put('a-two', again);
+  assert.match(second, new RegExp(`${own.source}\\. Where it is the secret of a-one:N1, that note's item is its item too, and no second one is appended$`));
+  const struck = (id, by) => answer(id, 'struck', `the appended item ${by} masks it`);
+  const high = answer('a-two:N1', 'struck');
+  refused(tree, high + struck('a-one:N1', 'a-four') + struck('a-two:N2', 'a-three'), why);
+  assert.equal(answering(tree, high + struck('a-one:N1', 'a-four') + struck('a-two:N2', 'a-four')).length, 3);
+  const both = noteLines(tree, 'alpha', LATER);
+  assert.match(both.at(-1), /appended for it in reason, or of the one appended for another such note here, where you judge the two to be one secret$/);
+  answerNotes(tree, 'alpha', { notes: answering(tree, high + struck('a-one:N1', 'a-four') + struck('a-two:N2', 'a-four')).slice(0, 2) });
+  commit(tree, {}, 'the intent review answers two of them');
+  assert.deepEqual(noteLines(tree, 'alpha', LATER).slice(0, -1), [
+    '  note a-two:N2 high src/a.ts:1: the log of the shop prints the code of a card (a secret, where: new-place)',
+    '  note a-one:N1 high src/a.ts:1: a gift card code stands in the log (a secret, where: new-place), answered struck: the appended item a-four masks it']);
+  const shallow = path.join(path.dirname(tree), 'cut');
+  git(path.dirname(tree), ['clone', '-q', '--depth', '3', `file://${tree}`, shallow]);
+  refused(shallow, struck('a-two:N2', 'a-four'), /note a-two:N2 is a secret at a new place, and this clone does not hold the ledger it was found under: run git fetch --unshallow/);
+});
+
 test('the ledger before a secret is the one its reviewer read, and another intent\'s item of the same id is none of this one', () => {
   const { root: tree } = repo({ state: BETA });
   const at = git(tree, ['rev-parse', 'HEAD']);

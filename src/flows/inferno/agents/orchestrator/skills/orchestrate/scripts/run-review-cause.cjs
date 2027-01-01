@@ -178,7 +178,8 @@ function corrections(tree, intentId, itemId, range) {
 
 /**
  * The rounds that counted as a miss, oldest first: `round`, the `commit` that recorded its review, and the `corrections` made
- * on it. Between them each plan reading (run-review-rounds.cjs), as round `plan`: what was made behind it is of the round it read.
+ * on it, up to the next record that counted or that left none of its findings but minor ones. Between them each plan reading
+ * (run-review-rounds.cjs), as round `plan`: what was made behind it is of the round it read.
  */
 function missedRounds(tree, intentId, itemId) {
   const records = roundsOf(tree, intentId, itemId).reverse();
@@ -187,7 +188,7 @@ function missedRounds(tree, intentId, itemId) {
     if (plan) return [{ round: 'plan', commit }];
     if (misses === null || misses <= before) return [];
     before = misses;
-    const next = records.slice(index + 1).find((one) => !one.plan);
+    const next = records.slice(index + 1).find((one) => !one.plan && !(one.misses === misses && ['serious', 'repeat'].includes(one.weight)));
     return [{ round: misses, commit, corrections: corrections(tree, intentId, itemId, `${commit}..${next ? next.commit : 'HEAD'}`) }];
   });
 }
@@ -222,15 +223,16 @@ function causeAsk(tree, intent, item) {
 /** What a cause names that its history does not hold, or null: a finding its round's review did not give, or a commit this clone does not have. */
 function unproven(tree, intentId, itemId, doc) {
   const names = new Map(missedRounds(tree, intentId, itemId).map(({ round, commit }) => [round, findingsAt(tree, commit, intentId, itemId)]));
-  const unknown = (round, finding) => (names.get(round) || []).length > 0 && !names.get(round).includes(squash(finding));
-  const given = (round) => `that round's review gave ${names.get(round).join('; ')}`;
+  const unknown = (held, finding) => held.length > 0 && !held.includes(squash(finding));
   for (const [index, { round, finding, commit }] of doc.proof.entries()) {
-    if (unknown(Number(round), finding)) return `proof entry ${index + 1} names the finding ${finding}, and ${given(Number(round))}`;
+    const held = names.get(Number(round)) || [];
+    if (unknown(held, finding)) return `proof entry ${index + 1} names the finding ${finding}, and that round's review gave ${held.join('; ')}`;
     if (lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) === null) return `proof entry ${index + 1} names the commit ${commit}, which this clone does not hold`;
   }
-  const last = Number(doc.misses);
+  // What is struck is what stands now: a plan reading since the miss may have found more, or let one go.
+  const last = findingsAt(tree, 'HEAD', intentId, itemId);
   const stray = listOf(doc.struck).find(({ finding }) => unknown(last, finding));
-  return stray ? `struck names the finding ${stray.finding}, and ${given(last)}` : null;
+  return stray ? `struck names the finding ${stray.finding}, and the last review gave ${last.join('; ')}` : null;
 }
 
 const CAUSE_USAGE = 'usage: node run.cjs cause --item <id> --tree <dir> [--intent <id>]';
