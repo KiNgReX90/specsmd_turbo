@@ -21,7 +21,8 @@
  * intent changed (run-intent-fold.cjs), and `review.external`, the paths an external proof of an
  * item criterion binds: `scope`, a glob list, less `except`, a glob list (run-criterion-proofs.cjs),
  * `review.explain`, the `language` a reviewer explains each new finding to the owner in, with the host's own
- * writing `rules` for it, a path in the tree (run-review-explain.cjs),
+ * writing `rules` for it, a path in the tree (run-review-explain.cjs), `review.follow_ups`, the file of the tree an
+ * intent review puts a note of low harm in for a later plan (run-review-notes.cjs),
  * and `delivery.landings`, the globs of the branches whose merge into a run is a fold beside the
  * base's (run-landing.cjs), read from the project's own config alone, so no --config file inherits it.
  *
@@ -98,6 +99,12 @@ function validateGates(config, file) {
   }
   validateExternal(review.external, file);
   validateExplain(review.explain, file);
+  if (review.follow_ups !== undefined && !pathInTree(review.follow_ups)) {
+    throw new RunError(
+      `review.follow_ups in ${file} must be one path of a file inside the tree: "follow_ups: docs/FOLLOW-UPS.md" under review:.`,
+      'BAD_CONFIG'
+    );
+  }
   landings(config, file);
 }
 
@@ -145,7 +152,7 @@ function validateReviewWithout(config, file) {
 /** The globs a review's copy is checked out without, or none. */
 const reviewWithout = (config) => (isMap(config.worktree) && config.worktree.review_without) || [];
 
-/** A --config file inherits each verification key here, review.outside, review.external and review.explain from the project config when it sets none. */
+/** A --config file inherits each verification key here, review.outside, review.external, review.explain and review.follow_ups from the project config when it sets none. */
 function inheritGates(config, defaults) {
   const keys = [['verification', 'merge_slot'], ['verification', 'ship_cleanup'], ['verification', 'session'], ['verification', 'refused'],
     ['verification', 'ship_runs'],
@@ -155,7 +162,7 @@ function inheritGates(config, defaults) {
     ['verification', 'groups'],
     ['verification', 'rewrites'],
     ['verification', 'item_checks'],
-    ['review', 'explain'],
+    ['review', 'explain'], ['review', 'follow_ups'],
     ['verification', 'run'], ['verification', 'wrapped'], ['review', 'outside'], ['review', 'external']];
   for (const [section, key] of keys) {
     const from = defaults[section];
@@ -345,10 +352,14 @@ function reviewExternal(config) {
 /** What a reviewer explains a new finding in and by, `{ language, rules }`, or null when the host asks for none. */
 const reviewExplain = (config) => (isMap(config.review) && config.review.explain) || null;
 
+/** The file of the tree that takes a note put off for a later plan, or null when the host names none. */
+const reviewFollowUps = (config) => (isMap(config) && isMap(config.review) && config.review.follow_ups) || null;
+
 module.exports = {
   baseScoped, configFile, configWith, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates,
   groupsOf, itemChecks,
   reviewExplain,
+  reviewFollowUps,
   runConfig,
   landings,
   reviewWithout,

@@ -65,8 +65,9 @@ function jointDispatch(tree, which, items, proven) {
   const sent = items.map(({ id, delta, proof }) => ({ id, ...lensDispatch(tree, Object.assign(delta.context, { copyOf, proven }), which, delta, proof) }));
   const { agent, model } = sent[0].payload;
   const explain = explainLines(tree, config);
-  // Said once for all of them, above the first item.
-  const shared = [copy.line, ...explain];
+  // Said once for all of them, above the first item: also what a finding has to rest on, as far as it is the same for each.
+  const same = sent[0].lines.filter((line) => line.startsWith('  ground ') && sent.every(({ lines }) => lines.includes(line)));
+  const shared = [...same, copy.line, ...explain];
   const own = ({ id, lines, payload }) => [`  item ${id}`,
     ...lines.slice(1).filter((line) => !shared.includes(line) && line !== `  describe ${payload.describe}`)];
   const handles = new Set(sent.map(({ payload }) => payload.describe.split(' ')[1]));

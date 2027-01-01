@@ -14,6 +14,9 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { SAME_ITEM, deltaProblem } = require('./run-review-delta.cjs');
+const { GROUND_KEYS, lightSecret } = require('./run-review-ground.cjs');
+const { NOTES_KEY, groundsOf, notesIn, takesNotes } = require('./run-review-asks.cjs');
+const { OLD, isNew } = require('./run-rules.cjs');
 const { NO_SAYS, agree, saysProblem } = require('./run-criterion-says.cjs');
 const { CHECK_HOW } = require('./run-mutate-check.cjs');
 const { startsRunner } = require('./run-mutate-verdict.cjs');
@@ -153,16 +156,16 @@ function listOf(rel, doc, key) {
 /**
  * Every entry of a list holds `keys`, each with a value, plus at most the `optional` ones,
  * which carry a value when present. The `held` ones the caller checks itself, so its refusal
- * names what they may hold.
+ * names what they may hold, and the `silent` ones are read where they stand and asked of nobody.
  */
-function entries(rel, doc, key, keys, optional = [], held = []) {
+function entries(rel, doc, key, keys, optional = [], held = [], silent = []) {
   const known = [...keys, ...optional];
   return listOf(rel, doc, key).map((entry, index) => {
     if (!isMap(entry)) throw bad(rel, `${key} entry ${index + 1} must be a map of ${known.join(', ')}`);
     for (const name of Object.keys(entry)) {
-      if (!known.includes(name)) throw bad(rel, `unknown key ${name} in ${key} entry ${index + 1}: it holds ${known.join(', ')} only`);
+      if (!known.includes(name) && !silent.includes(name)) throw bad(rel, `unknown key ${name} in ${key} entry ${index + 1}: it holds ${known.join(', ')} only`);
     }
-    for (const name of known) {
+    for (const name of [...known, ...silent]) {
       if (held.includes(name) || (!keys.includes(name) && entry[name] === undefined)) continue;
       if (typeof entry[name] !== 'string' || entry[name].trim() === '') {
         throw bad(rel, `${key} entry ${index + 1} has no ${name}`);
@@ -226,14 +229,15 @@ function readDoc(tree, rel) {
 
 /**
  * Read and validate one item review. `recorded` is true for a file run.cjs already recorded,
- * which carries the tree and commit it added; a fresh file may not carry them.
+ * which carries the tree and commit it added; a fresh file may not carry them. `rules` are those its
+ * intent runs under (run-rules.cjs), which ask a fresh file for the ground of each finding.
  */
-function parseItemReview(tree, rel, itemId, { recorded }) {
+function parseItemReview(tree, rel, itemId, { recorded, rules = OLD }) {
   const doc = readDoc(tree, rel);
   if (!isMap(doc)) throw bad(rel, `an item review is a map of ${ITEM_KEYS.join(', ')}`);
   const own = recorded ? RECORDED_KEYS : runnerKeys(tree, rel, doc, RECORDED_KEYS);
   for (const key of Object.keys(doc)) {
-    if (ITEM_KEYS.includes(key) || key === READ_KEY || own.includes(key)) continue;
+    if (ITEM_KEYS.includes(key) || key === READ_KEY || own.includes(key) || (key === NOTES_KEY && takesNotes({ rules }))) continue;
     if (RECORDED_KEYS.includes(key)) throw bad(rel, `${key} is written when the review is recorded, so drop it`);
     throw bad(rel, `unknown key ${key}: an item review holds ${ITEM_KEYS.join(', ')} only`);
   }
@@ -241,7 +245,7 @@ function parseItemReview(tree, rel, itemId, { recorded }) {
   if (doc.verdict !== 'clean' && doc.verdict !== 'fix') throw bad(rel, 'verdict must be clean or fix');
 
   const files = boundFiles(tree, rel, doc, { recorded });
-  const { findings, mutants, survivors } = verdictParts(rel, doc, FINDING_KEYS, ['repeat']);
+  const { findings, mutants, survivors } = verdictParts(rel, doc, FINDING_KEYS, ['repeat'], groundsOf(tree, rel, 'contract', () => itemId, { recorded, rules }));
   for (const [index, finding] of findings.entries()) {
     if (finding.repeat !== undefined && finding.repeat !== 'true') {
       throw bad(rel, `findings entry ${index + 1} repeat reads ${reads(finding.repeat)}; write repeat: true when an earlier ` +
@@ -249,21 +253,23 @@ function parseItemReview(tree, rel, itemId, { recorded }) {
     }
   }
   // A delta review being recorded reads the fix and nothing else (run-review-delta.cjs).
-  const delta = recorded ? null : deltaProblem(tree, rel, findings, SAME_ITEM);
+  const delta = recorded ? null : deltaProblem(tree, rel, findings, SAME_ITEM, takesNotes({ rules }));
   if (delta) throw bad(rel, delta);
   const pins = pinsOf(rel, doc);
-  return { item: itemId, verdict: doc.verdict, files, findings, mutants, survivors, pins, reviewer: recorded ? recordedReviewer(doc) : null };
+  return { item: itemId, verdict: doc.verdict, files, findings, mutants, survivors, pins, notes: notesIn(rel, doc), reviewer: recorded ? recordedReviewer(doc) : null };
 }
 
 /**
  * What a fix review weighs on the ladder, read from the one reading of both lenses
  * (readItemReview in run-review-quality.cjs). It counts when a finding of either lens is blocker
  * or major, or a mutant survived; minor findings alone do not. A finding that repeats an earlier
- * round sends the review to the oracle, whatever it counts.
+ * round sends the review to the oracle, whatever it counts. For an intent under the new `rules` a secret in
+ * a name or a release (run-review-ground.cjs) weighs minor whatever it reads: one row and one test end it.
  */
-function weightOf(review) {
-  const serious = review.survivors.length > 0 || review.findings.some((finding) => finding.severity !== 'minor');
-  const repeat = review.findings.some((finding) => finding.repeat === 'true');
+function weightOf(review, rules = OLD) {
+  const findings = review.findings.filter((finding) => !isNew({ rules }) || !lightSecret(finding));
+  const serious = review.survivors.length > 0 || findings.some((finding) => finding.severity !== 'minor');
+  const repeat = findings.some((finding) => finding.repeat === 'true');
   return { serious, weight: repeat ? 'repeat' : serious ? 'serious' : 'minor' };
 }
 
@@ -418,17 +424,21 @@ function refuseNew(rel, doc, previous, how = () => '') {
 
 /**
  * The findings and mutants of an item or intent review, held to its verdict. A surviving
- * mutant is a finding too: a test that misses a broken criterion proves nothing.
+ * mutant is a finding too: a test that misses a broken criterion proves nothing. `grounds` says what is
+ * wrong with the ground of a finding (groundsOf); where nobody asks, one that carries a ground is read past it.
  */
-function verdictParts(rel, doc, findingKeys, optional = []) {
+function verdictParts(rel, doc, findingKeys, optional = [], grounds = null) {
   // Severity is held below, so a finding without one is refused with the three it may carry.
   const required = findingKeys.filter((key) => key !== 'severity');
-  const findings = entries(rel, doc, 'findings', required, ['severity', ...optional, 'mutant'], ['severity', ...optional]);
+  const asked = grounds ? GROUND_KEYS : [];
+  const findings = entries(rel, doc, 'findings', required, ['severity', ...optional, ...asked, 'mutant'], ['severity', ...optional, ...asked], grounds ? [] : GROUND_KEYS);
   for (const [index, finding] of findings.entries()) {
     if (!/^\d+$/.test(finding.line)) throw bad(rel, `finding line must be a line number, not ${finding.line}`);
     if (!SEVERITIES.includes(finding.severity)) {
       throw bad(rel, `findings entry ${index + 1} severity reads ${reads(finding.severity)}; it must be ${SEVERITY_FIX}`);
     }
+    const problem = grounds && grounds(finding);
+    if (problem) throw bad(rel, `findings entry ${index + 1} ${problem}`);
   }
   const mutants = mutantsOf(rel, doc);
   const survivors = mutants.filter((mutant) => mutant.caught === 'no');

@@ -13,9 +13,11 @@
  * builder edits the ledger; the next intent review reads only what changed since. The
  * dispatch names each item that settled a minor-only fix with no second item review, with the
  * range of that correction, and each criterion rewritten since its item's last review, whose words
- * no item review read. A current fix review with a surviving mutant names `--rerun
- * survivors`, which records the same review again and runs its survivors, for a survivor that
- * would now be caught with no change to the code under review.
+ * no item review read. For an intent under the new rules (run-rules.cjs) it also says what a finding
+ * has to rest on and names each open note, and the record puts the answers beside the notes
+ * (run-review-notes.cjs). A current fix review with a surviving mutant names `--rerun survivors`,
+ * which records the same review again and runs its survivors, for a survivor that would now be
+ * caught with no change to the code under review.
  */
 
 const fs = require('fs');
@@ -34,7 +36,7 @@ const { caller, recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { nameDirt } = require('./state-halt-notes.cjs');
 const { intentMutants, reopenIntentReview } = require('./run-review-mutants.cjs');
-const { mergeSlot } = require('./run-config-gates.cjs');
+const { mergeSlot, reviewFollowUps } = require('./run-config-gates.cjs');
 const { foldLines } = require('./run-intent-fold.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { caseWordsLines } = require('./run-case-words.cjs');
@@ -51,6 +53,10 @@ const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
 const { explainLines, keepExplained, takeExplained } = require('./run-review-explain.cjs');
 const { heldFrom } = require('./run-review-span.cjs');
+const { rulesFor } = require('./run-review-asks.cjs');
+const { groundLines } = require('./run-review-ground.cjs');
+const { answerNotes, noteLines } = require('./run-review-notes.cjs');
+const { isNew } = require('./run-rules.cjs');
 const { aheadLine, baseAhead, foldOwed, ownHolds, ownNamed } = require('./run-intent-ahead.cjs');
 
 const { RunError } = lib;
@@ -117,6 +123,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const copy = reviewerCopy(tree, config, 'intent', { read: readBy(tree, config, from) });
   const describe = readerHandle(tree, intent, null, agent);
   const proven = greenLines(tree, config, from, copy.dir);
+  const asks = isNew({ rules: rulesFor(tree, intent) }) ? [...groundLines({ lens: 'intent' }), ...noteLines(tree, intent, reviewFollowUps(config))] : [];
   return {
     exit: 3,
     whole: true,
@@ -143,6 +150,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
         ...changed.map((name) => `  caught ${name}, which lost or changed a line since: it runs again at this record`),
         ...caseWordsLines(tree, base, from),
         ...proven.lines,
+        ...asks,
         `  describe ${describe}`,
         copy.line,
         `  write ${path.join(tree, rel)}`,
@@ -203,13 +211,15 @@ async function record(tree, context, commit, restored, again = false) {
   // The runner runs the mutants owed here and writes what they said into the file (run-review-mutants.cjs).
   const ran = await intentMutants(tree, context);
   const review = owed.parseFor(tree, rel, intent, false, true, context.config, context.whole);
+  // Before the tree is hashed: a follow-up goes to a file of the host, which the review binds as its record leaves it.
+  const answered = answerNotes(tree, intent, review, reviewFollowUps(context.config));
   const abs = path.join(tree, rel);
   // A recorded file sent back to its reviewer still holds what the last record wrote, written anew here.
   const text = unrecorded(tree, rel);
   const outside = owed.outsideHash(tree, context.config);
   const kept = `${outside === null ? '' : `tree_outside: ${outside}\n`}${context.base_commit ? `base_commit: ${context.base_commit}\n` : ''}`;
   fs.writeFileSync(abs, `${text}${text.endsWith('\n') ? '' : '\n'}tree: ${proofs.scopeHash(tree)}\n${kept}commit: ${commit}\nreviewer: ${reviewer}\n`);
-  const paths = [rel, ...keepExplained(tree, context.config, [rel], commit)];
+  const paths = [rel, ...answered, ...keepExplained(tree, context.config, [rel], commit)];
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent}): intent review ${review.verdict}`, '--', ...paths]);
   const result = verdict(tree, context, review, `intent review ${review.verdict}, recorded at ${short(tree, commit)}`);

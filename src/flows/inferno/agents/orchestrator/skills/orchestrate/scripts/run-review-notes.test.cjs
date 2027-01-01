@@ -208,16 +208,17 @@ test('a secret at a new place ends with an item of its own, by an id the ledger 
   refused(tree, answer('a-one:N1', 'follow-up', 'the item a-two does it'), why, LATER);
   refused(tree, answer('a-one:N1', 'struck', 'it is no code of a card'), why);
   refused(tree, answer('a-one:N1', 'struck', 'the item a-one masks it'), why);
-  refused(tree, answer('a-one:N1', 'struck', 'the item a-two-more masks it'), why);
+  for (const other of ['a-two-more', 'not-a-two']) refused(tree, answer('a-one:N1', 'struck', `the item ${other} masks it`), why);
   assert.equal(answering(tree, answer('a-one:N1', 'struck', 'the appended item a-two masks it')).length, 1);
 });
 
 test('an answer stands beside its note, closes it, and puts a low follow-up on a line of the host', () => {
   const tree = noted(note({ evidence: 'a card number of 99 digits passes.' }), HIGH, note({ evidence: 'a card of no shop passes' }));
-  const at = commit(tree, { 'src/b.ts': 'export const b = 5;\n', [LATER]: '# Later\n\n- an older one' }, 'a card is spent once');
+  const older = '# Later\n\n- beta-alpha a-one:N1 src/a.ts:1: one of another intent';
+  const at = commit(tree, { 'src/b.ts': 'export const b = 5;\n', [LATER]: older }, 'a card is spent once');
   const answers = answering(tree, answer('a-one:N1', 'follow-up', 'the next plan asks it of the till') + answer('a-one:N2', 'follow-up', `built in ${at}`) + answer('a-one:N3', 'struck'), LATER);
   assert.deepEqual(answerNotes(tree, 'alpha', { notes: answers }, LATER), [NOTES, LATER]);
-  assert.equal(read(tree, LATER), '# Later\n\n- an older one\n' +
+  assert.equal(read(tree, LATER), `${older}\n` +
     '- alpha a-one:N1 src/a.ts:1: a card number of 99 digits passes. the next plan asks it of the till (contract review at abc1234)\n');
   assert.deepEqual(openNotes(tree, 'alpha'), []);
   assert.deepEqual(lib.parseYaml(read(tree, NOTES)).notes.map(({ id, answer: said, reason }) => [id, said, reason]), [
@@ -226,7 +227,7 @@ test('an answer stands beside its note, closes it, and puts a low follow-up on a
   // The same answers in a later file are read past, and the host's line stands once.
   assert.equal(answering(tree, answer('a-one:N1', 'follow-up'), null).length, 1);
   assert.deepEqual(answerNotes(tree, 'alpha', { notes: answers }, LATER), []);
-  assert.equal(read(tree, LATER).match(/a-one:N1/g).length, 1);
+  assert.equal(read(tree, LATER).match(/- alpha a-one:N1/g).length, 1);
 });
 
 test('a host without the file gets it at the first follow-up, and a record cut off writes no second line', () => {

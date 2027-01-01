@@ -26,7 +26,7 @@ const { proofOwed } = require('./run-review-aside.cjs');
 const { itemProofs } = require('./run-mutant-coverage.cjs');
 const { intentRecordCall, intentReviewCall, scanCall } = require('./run-call.cjs');
 const { reviewBase } = require('./run-base.cjs');
-const { reviewOutside } = require('./run-config-gates.cjs');
+const { reviewFollowUps, reviewOutside } = require('./run-config-gates.cjs');
 const { caseWords } = require('./run-case-words.cjs');
 const { baseRefs, foldBound, isLedger, ownFiles } = require('./run-intent-fold.cjs');
 const { reviewPath, sentBack } = require('./run-review-file.cjs');
@@ -35,6 +35,9 @@ const { lostCommit } = require('./run-review-span.cjs');
 const { deferredItems } = require('./state-defer.cjs');
 const { evidenceExists, openAfterShip } = require('./run-after-ship.cjs');
 const { walkProblem } = require('./run-criterion-proofs.cjs');
+const { rulesFor } = require('./run-review-asks.cjs');
+const { isNew } = require('./run-rules.cjs');
+const { openNotes } = require('./run-review-notes.cjs');
 
 const { RunError } = lib;
 
@@ -96,11 +99,13 @@ function scanOwed(tree, intentId) {
  * Validate a review file against the intent as it stands; `owing` false leaves out what each criterion owes.
  * `config` is the one the call runs with, which every gate mark that counts is held to (run-mutant-coverage.cjs),
  * and `whole` says the review being recorded read the whole intent, so no earlier one bounds its findings.
+ * The rules the intent runs under say which keys the file may hold, also of one on record.
  */
 function parseFor(tree, rel, intentId, recorded, owing = true, config, whole = false) {
   const items = intentItems(tree, intentId);
   return parseIntentReview(tree, rel, {
     recorded, items, scanIds: scanIds(tree, intentId) || [], proofs: owing ? itemProofs(tree, intentId, items, config) : [], config, whole,
+    rules: rulesFor(tree, intentId), followUps: reviewFollowUps(config),
   });
 }
 
@@ -195,9 +200,19 @@ function fixedWhy(tree, rel, review) {
 }
 
 /**
+ * Why a clean review that reads the tree is owed still: an item recorded a note since that it does not answer. A
+ * ledger commit moves no hash of the review, so nothing else would send it out again, and the gate would wait on it.
+ */
+function unanswered(tree, intentId) {
+  const open = isNew({ rules: rulesFor(tree, intentId) }) ? openNotes(tree, intentId) : [];
+  return open.length === 0 ? null : `note ${open.map(({ id }) => id).join(', ')} came after the review and has no answer`;
+}
+
+/**
  * The review as it holds for the tree: `owed` lists every reason it does not, empty when a
  * recorded review reads clean for the current content, and `fixed` says why a review whose hashes may
- * hold is one of them, or null: a fix review that was answered (fixedWhy), or on a branch that is its own
+ * hold is one of them, or null: a fix review that was answered (fixedWhy), a clean one with a note it does not
+ * answer (unanswered), or on a branch that is its own
  * base one of another base. That branch says nothing of what lies below it, and a review of the whole starts
  * at its own head there, so what changed since is read as a delta of that review, as after a rebase that
  * rewrote the commit it was read from. One that says fix and still reads the tree stays what it is there:
@@ -248,6 +263,9 @@ function intentReviewState(tree, config, intentId) {
   } else if (review.verdict !== 'clean') {
     fixed = fixedWhy(tree, rel, review);
     owed.push(fixed || proofOwed(tree, intentId, review, config) || 'the review says fix and its findings are not fixed');
+  } else {
+    fixed = unanswered(tree, intentId);
+    if (fixed) owed.push(fixed);
   }
   return { rel, review, owed, fixed };
 }

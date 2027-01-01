@@ -16,6 +16,7 @@ const {
 } = require('./state-ledger.cjs');
 const { itemRecordCall, itemReviewCall } = require('./run-call.cjs');
 const { ruleSince } = require('./flow-lock-rules.cjs');
+const { rulesOf } = require('./run-rules.cjs');
 
 const DEFAULT_STATE_PATH = '.specs-inferno/state.yaml';
 
@@ -133,7 +134,8 @@ function reviewItem(options) {
 
   const field = (key) => entryField(lines, item, key);
   if (verdict === 'settled') refuseUnsettled(file, options, field);
-  const { serious, weight: weighed } = verdict === 'clean' ? { serious: false, weight: 'none' } : fixWeight(file, options);
+  const { serious, weight: weighed } = verdict === 'clean' ? { serious: false, weight: 'none' }
+    : fixWeight(file, options, rulesOf({ flow: entryField(lines, intent, 'flow') }));
   const previous = missCount({
     review_misses: field('review_misses'), review_rejections: field('review_rejections'),
     review_tier: field('review_tier'), complexity: field('complexity'),
@@ -176,10 +178,10 @@ function refuseUnsettled(file, options, field) {
 /**
  * The weight of a fix verdict, or of the fix review a settle lands on, read from the item's
  * review beside the ledger, the one reading of its contract file and its quality file: whether
- * it counts, and whether it weighs minor, serious or repeat. Required here, not at the top:
+ * it counts, and whether it weighs minor, serious or repeat, by the `rules` its intent runs under. Required here, not at the top:
  * run-review-file loads run-lib, which loads the writer that loads this file.
  */
-function fixWeight(file, options) {
+function fixWeight(file, options, rules) {
   const { reviewPath, weightOf } = require('./run-review-file.cjs');
   const { readItemReview } = require('./run-review-quality.cjs');
   const root = path.dirname(path.dirname(path.resolve(file)));
@@ -187,7 +189,7 @@ function fixWeight(file, options) {
   const fix = `Record the review through ${itemRecordCall(root, options.item, options.intent)}, which validates the file first.`;
   let review;
   try {
-    review = readItemReview(root, options.intent, options.item, { recorded: true });
+    review = readItemReview(root, options.intent, options.item, { recorded: true, rules });
   } catch (error) {
     if (error.code !== 'BAD_REVIEW' && error.code !== 'ENOENT') throw error;
     throw new TransitionError(`refusing review-item: a fix verdict is weighed by the findings in ${rel}, which cannot be read. ${fix}`,
@@ -196,7 +198,7 @@ function fixWeight(file, options) {
   if (review.verdict !== 'fix') {
     throw new TransitionError(`refusing review-item: --verdict ${options.verdict}, and ${rel} says ${review.verdict}. ${fix}`, 'VERDICT_MISMATCH');
   }
-  const weighed = weightOf(review);
+  const weighed = weightOf(review, rules);
   if (options.verdict === 'settled' && weighed.weight !== 'minor') {
     throw new TransitionError(`refusing to settle ${options.item}: ${rel} weighs ${weighed.weight}, and only a minor-only fix review settles. ${fix}`,
       'NOT_SETTLED');

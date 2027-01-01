@@ -53,6 +53,8 @@ const { proofProblem } = require('./run-settle-proof.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { afterAnswers, givenBy, unreadAnswer } = require('./run-answer-read.cjs');
 const { keepExplained, takeExplained } = require('./run-review-explain.cjs');
+const { keepNotes, takeNotes } = require('./run-review-notes.cjs');
+const { isNew } = require('./run-rules.cjs');
 
 const { builtBy, nextStep } = ladder;
 
@@ -143,10 +145,12 @@ function verdictResult(tree, context, review, head) {
 /**
  * Record the review the lenses wrote, once every lens the dispatch printed has written its file:
  * the contract file under `--reviewer`, the quality file under `--quality-reviewer`. Both are
- * validated before the contract lens's mutants run, and the ledger records their one reading.
+ * validated before the contract lens's mutants run, and the ledger records their one reading. The notes
+ * beside the findings go into a file of their own in the same commit (run-review-notes.cjs).
  */
 async function record(tree, context, ledger) {
   const { intent, item, rel, qualityRel } = context;
+  const { rules } = item;
   const lenses = context.dispatched;
   // What the review on record lists, whose files a reader may have written anew since.
   const readBefore = () => listedIn([rel, qualityRel].map((file) => previousReview(tree, file)).filter(Boolean));
@@ -159,8 +163,8 @@ async function record(tree, context, ledger) {
   const call = itemRecordCall(tree, item.id, null, both);
   const reviewer = reviewerId(context.reviewer, call);
   const qualityReviewer = both ? lens.qualityReviewerId(context.qualityReviewer, call) : null;
-  const written = parseItemReview(tree, rel, item.id, { recorded: false });
-  const quality = both ? lens.parseQualityReview(tree, qualityRel, item.id, { recorded: false }) : null;
+  const written = parseItemReview(tree, rel, item.id, { recorded: false, rules });
+  const quality = both ? lens.parseQualityReview(tree, qualityRel, item.id, { recorded: false, rules }) : null;
   for (const [file, read] of [[rel, written], [qualityRel, quality]]) {
     if (!item.review && read && read.findings.some((finding) => finding.repeat === 'true')) {
       throw bad(file, 'repeat: true marks a kind an earlier round of this item reported, and this is its first review, so drop repeat: true');
@@ -179,8 +183,8 @@ async function record(tree, context, ledger) {
   if (refused) return refused;
   const past = clean ? redPast(tree, context) : [];
   const ran = await recordMutants(tree, { ...context, signs: signed.map(([file]) => file) });
-  const review = lens.mergeReviews(parseItemReview(tree, rel, item.id, { recorded: false }),
-    quality || lens.readQuality(tree, qualityRel, item.id, { recorded: true }));
+  const review = lens.mergeReviews(parseItemReview(tree, rel, item.id, { recorded: false, rules }),
+    quality || lens.readQuality(tree, qualityRel, item.id, { recorded: true, rules }), rules);
   const stamp = stampOf(tree, ranges, review.files);
   const { commit, hash } = stamp;
   // No correction was tried since the fix review on record, so its findings are open still and this one is no miss.
@@ -190,6 +194,7 @@ async function record(tree, context, ledger) {
     file: ledger.file, intent: intent.id, item: item.id, verdict: review.verdict,
     files_hash: hash, tier: (untried && item.review_tier) || builtBy(item), commit, untried,
   });
+  if (isNew(item)) takeNotes(tree, intent.id, item.id, signed.map(([file]) => file), commit);
   for (const [file, id] of signed) {
     const abs = path.join(tree, file);
     // A recorded file sent back to its reviewer still holds what the last record wrote, written anew here.
@@ -197,7 +202,8 @@ async function record(tree, context, ledger) {
     fs.writeFileSync(abs, `${text}${text.endsWith('\n') ? '' : '\n'}tree: ${hash}\ncommit: ${commit}\nreviewer: ${id}\n`);
   }
   const found = keepExplained(tree, context.config, signed.map(([file]) => file), commit);
-  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file), ...found];
+  const notes = isNew(item) ? keepNotes(tree, intent.id, item.id) : { paths: [], out: [] };
+  const paths = [path.join(lib.SPECS_DIR, 'state.yaml'), ...signed.map(([file]) => file), ...found, ...notes.paths];
   lib.git(tree, ['add', '--', ...paths]);
   lib.git(tree, ['commit', '-q', '-m', `specsmd(${intent.id}): review ${item.id} ${review.verdict}`, '--', ...paths]);
   lens.noteDispatched(tree, intent.id, item.id, null, [], given);
@@ -206,7 +212,7 @@ async function record(tree, context, ledger) {
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
     `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})`;
   const verdict = verdictResult(tree, { ...context, item: updated }, review, head);
-  return afterAnswers(tree, { ...context, item: updated }, afterRecord(tree, { ...context, item: updated }, stamp, review, { ...verdict, out: [...ran, ...past, ...verdict.out] }));
+  return afterAnswers(tree, { ...context, item: updated }, afterRecord(tree, { ...context, item: updated }, stamp, review, { ...verdict, out: [...ran, ...past, ...notes.out, ...verdict.out] }));
 }
 
 /**
@@ -217,7 +223,7 @@ function pendingFiles(tree, context) {
   const reads = [[context.rel, parseItemReview], [context.qualityRel, lens.parseQualityReview]];
   return [...new Set(reads.filter(([rel]) => context.isPending(rel)).flatMap(([rel, parse]) => {
     try {
-      return parse(tree, rel, context.item.id, { recorded: false }).files;
+      return parse(tree, rel, context.item.id, { recorded: false, rules: context.item.rules }).files;
     } catch (error) {
       if (error instanceof RunError) return [];
       throw error;
@@ -257,7 +263,7 @@ function review(options) {
 
   const exists = fs.existsSync(path.join(tree, rel)) || isPending(qualityRel);
   const pending = isPending(rel) || isPending(qualityRel);
-  const current = exists && !pending ? lens.readItemReview(tree, intent.id, item.id, { recorded: true }) : null;
+  const current = exists && !pending ? lens.readItemReview(tree, intent.id, item.id, { recorded: true, rules: item.rules }) : null;
 
   // Only this item's work has to be committed: another builder may be editing beside it, and
   // another item's reviewer may be running a mutant beside it. A dead run's mutant goes back
@@ -391,7 +397,7 @@ function owedReviews(tree, ledger, ids, options) {
     let reviewed;
     try {
       // A recorded review keeps a path that left the tree, which reads as stale below.
-      reviewed = lens.readItemReview(tree, intent.id, id, { recorded: true });
+      reviewed = lens.readItemReview(tree, intent.id, id, { recorded: true, rules: item.rules });
     } catch (error) {
       lines.push(`${id} has no readable review file, run ${command}`);
       continue;
