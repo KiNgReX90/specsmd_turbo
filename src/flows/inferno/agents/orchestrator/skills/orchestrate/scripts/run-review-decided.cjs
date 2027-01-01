@@ -23,6 +23,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { readForm } = require('./run-closed-form.cjs');
 const { acceptanceCriteria, unmarked } = require('./run-criterion-marks.cjs');
+const { missedOut, planRewritten } = require('./run-review-cause.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { qualityPath } = require('./run-review-quality.cjs');
@@ -75,6 +76,18 @@ function decides(then, now) {
   return old.criteria !== own.criteria || own.edges.some((row) => !old.edges.includes(row));
 }
 
+/** What an item owes that missed its review too often: nothing but the rewrite of its plan, once its cause lies there (run-review-cause.cjs). */
+function rewriteOwed(tree, intentId, item, spec) {
+  if (!item.cause || item.cause.fault !== 'plan') return null;
+  const since = planRewritten(tree, intentId, item.id);
+  const [then, now] = [since, 'HEAD'].map((rev) => promises(textAt(tree, rev, spec) || '').criteria);
+  if (decidedSince(tree, since, spec) || (changedAlone(tree, since, spec) && then !== now)) return null;
+  return {
+    why: `the cause of miss ${item.cause.misses} is the plan, and ${spec} promises what it did`,
+    todo: `rewrite the criterion in ${spec} as that cause says, ${squash(item.cause.change)}, ${NO_CODE}`,
+  };
+}
+
 /**
  * Whether the line a finding names, as its reviewer read it at `commit`, is gone from its file. One that names an empty line
  * asks for any change of that file. A clone that lacks that commit, as after a rebase, holds the same plan at the `record`.
@@ -95,6 +108,8 @@ const cutAt = (tree, record) => lib.git(tree, ['rev-parse', '--is-shallow-reposi
 /** What is owed before a builder takes `item`, as `{ why, todo }`, or null. */
 function owed(tree, intentId, item) {
   if (!isNew(item) || item.review !== 'fix') return null;
+  const spec = `${lib.SPECS_DIR}/intents/${intentId}/work-items/${item.id}.md`;
+  if (missedOut(item)) return rewriteOwed(tree, intentId, item, spec);
   const rel = reviewPath(intentId, item.id);
   const findings = findingsOf(tree, [rel, qualityPath(intentId, item.id)]);
   const planned = findings.filter((finding) => finding.ground === 'plan').map((finding) => ({ ...finding, file: path.posix.normalize(String(finding.file)) }));
@@ -105,7 +120,6 @@ function owed(tree, intentId, item) {
   const record = lastRecord(tree, rel);
   if (!record) return null;
 
-  const spec = `${lib.SPECS_DIR}/intents/${intentId}/work-items/${item.id}.md`;
   const form = readForm(textAt(tree, 'HEAD', spec) || '');
   const formed = form.complete && changedAlone(tree, record, spec);
   const open = planned.find((finding) => !formed && !(changedAlone(tree, record, finding.file) && sentenceGone(tree, [item.review_commit, record], finding)));

@@ -251,6 +251,10 @@ const itemDispatchCall = (tree, intent, id, tier, agent, owns = []) =>
   `${RUNNER} dispatch-log ${intent} ${landNames([].concat(id)).join(' ')} --tier ${tier} --agent ${agent}` +
   `${owns.length > 0 ? ` --owns ${shellPath(owns.join(','))}` : ''}${flag('tree', tree)}${flag('config', called.config)}`;
 
+/** The oracle's ask for the cause of an item that missed its review too often, and the record of the file it writes; of the intent the site names, as above. */
+const causeAskCall = (tree, intent, id) => `${RUNNER} dispatch-log ${intent} --tier oracle --item ${id} --cause${flag('tree', tree)}${flag('config', called.config)}`;
+const recordCauseCall = (tree, id, intent = null) => runCall('cause', tree, intent, ['--item', id]);
+
 /** The real-app check over a review's range, read from the item's own paths when one is named. */
 const realAppCall = (tree, range, id = null) => runCall('real-app', tree, null, ['--range', range, ...(id ? ['--item', id] : [])]);
 
@@ -339,4 +343,6 @@ module.exports = {
   intentReviewFoldCall,
   scoutCollectCall,
   scoutPlanCall,
+  causeAskCall,
+  recordCauseCall,
 };

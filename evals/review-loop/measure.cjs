@@ -97,7 +97,8 @@ function lensTotals(lenses) {
 }
 
 /**
- * One dispatch-log line as an oracle ask, `first` or `second`, or null for any other agent. The
+ * One dispatch-log line as an oracle ask, `first`, `second` or, where it names the misses it is about as
+ * `cause=<n>`, `cause`, or null for any other agent. The
  * log is tab separated (time, intent, item, tier, agent, batch, dispatch id); the second ask of a
  * question names the first after those as `again=<dispatch id>`, `retry=` in a log of the graded
  * routes. A JSON line is read by its agent, tier, again and retry keys.
@@ -106,6 +107,7 @@ function oracleEntry(line) {
   let agent;
   let tier;
   let again = null;
+  let cause = false;
   if (line.trim().startsWith('{')) {
     try {
       const entry = JSON.parse(line);
@@ -118,12 +120,13 @@ function oracleEntry(line) {
     const fields = line.split('\t');
     [, , , tier, agent] = fields;
     again = fields.slice(7).some((field) => /^(?:again|retry)=./.test(field));
+    cause = fields.slice(7).some((field) => /^cause=./.test(field));
   }
   if (!/oracle/i.test(String(agent || '')) && tier !== 'oracle') return null;
-  return { ask: again ? 'second' : 'first' };
+  return { ask: cause ? 'cause' : again ? 'second' : 'first' };
 }
 
-/** The first and second oracle asks over the dispatch logs of the measured intents; a log a call names itself counts whole, whichever checkout wrote it. */
+/** The oracle asks, by kind, over the dispatch logs of the measured intents; a log a call names itself counts whole, whichever checkout wrote it. */
 function oracleDispatches(tree, intents, logFile) {
   const dispatchLog = require(path.join(S, 'run-dispatch-log.cjs'));
   const logs = logFile ? [path.resolve(logFile)] : intents.map((intent) => dispatchLog.logFile(tree, intent));

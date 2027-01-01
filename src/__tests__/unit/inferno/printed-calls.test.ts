@@ -30,6 +30,7 @@ const STEPS = [
   'wait-agent',
   'carry',
   'scout-plan',
+  'cause',
 ];
 /** A script file name, or a constant run-call.cjs exports that holds one. */
 const SCRIPT = /\b(?:run|state-transition)\.cjs\b|\b(?:RUNNER|RUNNER_PATH|WRITER_SCRIPT)\b/;

@@ -22,6 +22,7 @@ const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = r
 // The tier and the ladder live with the review that moves an item up it, so frontier and
 // `run.cjs review --item` print the same actor.
 const { LAST_MISS, actorLabel, hostActor, isBlocked, nextActor, nextLines, tierOf } = require('./run-review.cjs');
+const { missedOut } = require('./run-review-cause.cjs');
 const { foldWords, integrateCall, itemReviewCall } = require('./run-call.cjs');
 const { waitFloorRefusal } = require('./run-codex-wait.cjs');
 const { RunError } = require('./run-error.cjs');
@@ -104,6 +105,9 @@ function loadItems(tree, intent) {
         review_weight: item.review_weight,
         review_commit: item.review_commit,
         rules: item.rules,
+        cause: item.cause,
+        cause_problem: item.cause_problem,
+        cause_written: item.cause_written,
         context: manifest.context || {},
         ownership: manifest.ownership || {},
         reads: manifest.reads,
@@ -308,7 +312,8 @@ function frontier(intentId, options) {
   const at = (state) => taken.filter((item) => stageOf.get(item.id).state === state).map((item) => ({ ...shape(item), ...stageOf.get(item.id).detail }));
   const out = held.map((item) => heldLine(item, tree, since, intent.id));
   for (const item of blocked) {
-    out.push(`blocked ${item.id}: the ladder ended at miss ${LAST_MISS}, so no builder takes it until the user answers`);
+    out.push(missedOut(item) ? `blocked ${item.id}: miss ${item.review_misses} waits for its cause, so no builder takes it until causes/${item.id}.yaml names it`
+      : `blocked ${item.id}: the ladder ended at miss ${LAST_MISS}, so no builder takes it until the user answers`);
     out.push(...nextLines(tree, intent.id, item, config));
   }
   for (const item of given) {
@@ -360,6 +365,8 @@ function frontier(intentId, options) {
       skipped: closure.skipped,
       invalid: stale,
     },
+    // A cut would take the end of the question an oracle is given.
+    whole: blocked.some(missedOut),
     out,
   };
 }

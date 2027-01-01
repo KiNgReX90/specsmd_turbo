@@ -71,6 +71,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs verify-item <item-id> | --items <a,b> --put-back '<file>: <title>' --because "<what was compared>" [--put-back ... --because ...] [--tree <dir>] the same with an answer for a test put back under the base's skip that it holds beside tests told as gone; refused where a lost step stands under that skip in its own words or in a value that shows, and a step there that only may be a lost one is told by its place
   node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
   node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the deltas these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes a first review or none
+  node run.cjs cause --item <id> --tree <dir> [--intent <id>] record the cause the oracle wrote of an item that missed its review four times or more: checked, logged in .specs-inferno/causes.log, committed alone, and printed for the host's lead
   node run.cjs scan [--tree <dir>] [--intent <id>]      the four scanner briefs before the intent review: 3 spawn the printed lines
   node run.cjs scan --collect [--tree <dir>]            record and commit scan.yaml: 0 recorded, 3 a result missing, 2 a line without its proof
   node run.cjs scan [--collect] --item <id> [--tree <dir>] the slice check of one item before its dispatch, once and only after a predecessor: 3 spawn, then 0 the lines for the dispatch, 2 a conflict for the planner
@@ -157,9 +158,10 @@ Options
                     review: the items whose deltas one reader per lens takes, each recorded on its own
   --why <why>       dispatch-log: send a builder out over an open review round or past the ladder's next actor: the red and its log,
                     the grant, or the user's answer, kept in the log line
-                    (in an intent planned under the new rules it opens neither a decision the item still lacks nor a wider closed form)
+                    (in an intent planned under the new rules it opens no missing cause, no decision the item still lacks and no wider closed form)
   --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max
   --new <words>     dispatch-log --tier oracle: what differs from the question an earlier ask about this item put
+  --cause           dispatch-log --tier oracle, with --item: the ask where the fault lies of an item that missed its review too often; no ask of the two
   --owns <a,b>      dispatch-log: the files this builder edits, of those its items own; the dispatch owns these alone
   --accept-outside  dispatch-log: sign a join also when it reads a path outside that none of its items does on its own
   --intent <id>     verify-item, integrate, review and probes: the intent owning the item, when the id is ambiguous;
@@ -228,6 +230,7 @@ const COMMANDS = {
   doubles: (args, options) => checkDoubles(options),
   'real-app': (args, options) => realApp(options),
   cases: (args, options) => cases(options),
+  cause: (args, options) => require('./run-review-cause.cjs').recordCause(options),
   review: (args, options) => reviewCall(options),
   scan: (args, options) => scan(options),
   mutate: (args, options) => mutate(options),
@@ -250,7 +253,7 @@ const COMMANDS = {
 };
 
 /** The steps that work inside an intent worktree, so running one is owning the tree. */
-const OWNING = new Set(['frontier', 'probes', 'verify-item', 'scan', 'review', 'integrate', 'gate', 'green', 'ship', 'dispatch-log', 'accept-dispatch', ...LANES]);
+const OWNING = new Set(['frontier', 'probes', 'verify-item', 'scan', 'review', 'integrate', 'gate', 'green', 'ship', 'dispatch-log', 'accept-dispatch', 'cause', ...LANES]);
 
 /** Options that take no value. Everything else starting with `--` takes the next argument. */
 const FLAGS = new Set([
@@ -271,13 +274,15 @@ const REPEATED = new Set([
 function parseArgs(argv) {
   const options = { cwd: process.cwd() };
   const args = [];
+  // An oracle ask for a cause has none to give yet; integrate and the gate take theirs as a text.
+  const bare = (arg) => FLAGS.has(arg) || (arg === '--cause' && argv[0] === 'dispatch-log');
   for (let i = 1; i < argv.length; i += 1) {
     const arg = argv[i];
     if (!arg.startsWith('--')) {
       args.push(arg);
       continue;
     }
-    if (FLAGS.has(arg)) {
+    if (bare(arg)) {
       options[arg.slice(2).replace(/-/g, '_')] = true;
       continue;
     }

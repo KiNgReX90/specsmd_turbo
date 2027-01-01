@@ -88,7 +88,8 @@ const save = (file, value) => atomicWrite(file, `${JSON.stringify(value)}\n`);
 /** Refuse a cause on any step but integrate and the gate, and theirs without its signer or beside a call that runs no command of the step. */
 function causeUsage(command, options) {
   if (!Object.hasOwn(STEPS, command)) {
-    if (options.cause === undefined) return;
+    // An oracle ask for a cause is another thing by the same word (run-oracle-route.cjs refuses it where no cause is owed).
+    if (options.cause === undefined || (command === 'dispatch-log' && options.tier === 'oracle')) return;
     throw new RunError(`${command} takes no --cause: only integrate or a gate run again on the code a command of it was red on records one`, 'BAD_ARGS', 1);
   }
   if (options.cause === undefined && options.by === undefined) return;

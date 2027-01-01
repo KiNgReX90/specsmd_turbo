@@ -15,7 +15,8 @@
  * oracle or the user. `--why` sends the builder out all the same and stays in the log line: a red
  * beside a running review, a grant that only verifies again, or the user's answer.
  *
- * In an intent planned under the new rules two more hold a builder back, and `--why` opens neither: a decision the item's
+ * In an intent planned under the new rules three more hold a builder back, and `--why` opens none: an item that missed its
+ * review too often and whose cause is not on record (run-review-cause.cjs), since a yes of the user is no cause; a decision the item's
  * review asks for that does not stand in the item yet (run-review-decided.cjs), since the next reviewer would read the old
  * promise, and a closed form that got wider since the first review (run-dispatch-form.cjs), since no red and no answer
  * makes one item of two.
@@ -32,8 +33,9 @@ const { askedSince } = require('./run-oracle-route.cjs');
 const { releases } = require('./run-release.cjs');
 const { reviewRuleSince } = require('./state-review.cjs');
 const { apart } = require('./run-state-dir.cjs');
-const { nextActor, nextLine } = require('./run-review-ladder.cjs');
+const { nextActor, nextLine, nextLines } = require('./run-review-ladder.cjs');
 const { widened } = require('./run-dispatch-form.cjs');
+const { missedOut } = require('./run-review-cause.cjs');
 const { decisionOwed } = require('./run-review-decided.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { dispatchedLenses, notedRanges } = require('./run-review-quality.cjs');
@@ -100,6 +102,12 @@ function unrecorded({ tree, intent }, id) {
     `so the ladder has not counted it. Run ${record} and follow the next line it prints; ${WHY}` };
 }
 
+/** The cause of an item that missed its review too often, until it is on record for this very miss. */
+function uncaused({ tree, intent, config }, id, item) {
+  if (!item || !missedOut(item) || item.cause) return null;
+  return { code: item.cause_problem ? 'BAD_CAUSE' : 'CAUSE', text: item.cause_problem || nextLines(tree, intent.id, item, config).join('\n') };
+}
+
 /** The ladder's next actor for an item, where that is no builder: the user, or the oracle until it was asked. */
 function unasked({ root, tree, intent, config }, id, item) {
   const { actor } = item ? nextActor(item, config) : {};
@@ -107,9 +115,9 @@ function unasked({ root, tree, intent, config }, id, item) {
   return { code: 'LADDER', text: `${nextLine(id, item, config, { tree, intent: intent.id })}; ${WHY}` };
 }
 
-/** The decision a repeat or a promise without an end asks for, until the plan holds it. Past the end of the ladder somebody else decides. */
+/** The decision a repeat, a promise without an end or a cause that lies in the plan asks for, until the plan holds it. */
 function undecided({ tree, intent }, id, item) {
-  const text = item && nextActor(item).actor !== 'user' ? decisionOwed(tree, intent.id, item) : null;
+  const text = item ? decisionOwed(tree, intent.id, item) : null;
   return text && { code: 'UNDECIDED', text };
 }
 
@@ -121,11 +129,12 @@ function wider({ tree, intent }, id) {
 
 /**
  * What a builder waits for, in the order it is asked: first what nobody counted yet, since the count decides the rest, then
- * the ask, then the decision that only an ask can give. `why` is whether --why sends the builder out all the same, and
+ * the cause, where the count is past every ask, then the ask, then the decision that only an ask can give. `why` is whether --why sends the builder out all the same, and
  * `old` whether an intent planned before the new rules is held to it too.
  */
 const WAITS = [
   { on: unrecorded, why: true, old: true },
+  { on: uncaused },
   { on: unasked, why: true, old: true },
   { on: undecided },
   { on: wider },

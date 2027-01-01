@@ -26,6 +26,20 @@ test("ship merges, pushes, and tears the worktree and branch down", () => {
   assert.equal(git(fixture.root, ["branch", "--list", branch]).trim(), "");
 });
 
+test("ship prints one line per cause of its own intent, which goes with the merge", () => {
+  const fixture = repo();
+  const { tree } = closed(fixture);
+  const log = ".specs-inferno/causes.log";
+  write(tree, log, "2026-10-01\talpha\ta-one\t4\tflow\tladder\tthe way round\n2026-10-01\tbeta\tb-one\t4\tplan\tplanner\tanother promise\n");
+  git(tree, ["add", log]);
+  git(tree, ["commit", "-qm", "two causes"]);
+  assert.equal(run(fixture, ["gate", "--tree", tree]).code, 0);
+  const result = run(fixture, ["ship", "alpha", "--tree", tree]);
+  assert.equal(result.code, 0, result.out + result.err);
+  assert.deepEqual(lines(result.out).filter((line) => line.startsWith("cause ")), ["cause a-one: 4 misses, flow: the way round"]);
+  assert.equal(fs.existsSync(path.join(fixture.root, log)), true);
+});
+
 test("ship merges with a dirty primary checkout and keeps its edits", () => {
   const fixture = repo();
   const { tree, branch } = closed(fixture);

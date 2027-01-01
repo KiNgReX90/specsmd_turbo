@@ -114,8 +114,9 @@ test('oracle asks are counted as first and second, in a log of the graded routes
     assert.deepEqual(oracle.byAsk, { first: 2, second: 2 });
     assert.match(stats(['--tree', fixture.root, '--base', fixture.base]).out, /Oracle dispatches\s+4: first 2, second 2/);
     fs.appendFileSync(log, `${['t7', 'alpha', 'a-one', 'oracle', 'specsmd-inferno-oracle', '', 'd-6', 'repo=another'].join('\t')}\n`);
+    fs.appendFileSync(log, `${['t8', 'alpha', 'a-one', 'oracle', 'specsmd-inferno-oracle', '', 'd-7', 'cause=4', 'repo=another'].join('\t')}\n`);
     assert.equal(readout().oracle.total, 4, 'an ask of another checkout that shares the cache folder');
-    assert.equal(readout(['--dispatch-log', log]).oracle.total, 5, 'a log the call names is read whole');
+    assert.deepEqual(readout(['--dispatch-log', log]).oracle.byAsk, { cause: 1, first: 3, second: 2 }, 'a log the call names is read whole, and an ask for a cause is no first one');
   } finally {
     fs.rmSync(log);
   }

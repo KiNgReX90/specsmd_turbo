@@ -15,7 +15,8 @@ const { writeFile } = require("./test-write.cjs");
 // never starts over when the tier changes. Miss 1 stays with the warm builder, or goes to a
 // fresh strong one from the cheap tier; miss 2 goes to a fresh escalate builder; miss 3 to the
 // oracle, whose decision the escalate builder builds; miss 4 ends the ladder at the user. A
-// minor-only fix review is no miss, and a finding that repeats goes to the oracle at once.
+// minor-only fix review is no miss, and a finding that repeats goes to the oracle at once. In an
+// intent planned under the new rules miss 4 and every later one ask for the cause and not the user.
 
 const REVIEW = ".specs-inferno/intents/alpha/reviews/a-one.yaml";
 const ledger = (fixture) => fs.readFileSync(path.join(fixture.root, ".specs-inferno/state.yaml"), "utf8");
@@ -295,6 +296,19 @@ const blockedAt = (misses) => THREE.replace(
 const A_THREE = `---\nid: a-three\ntitle: "a-three"\nintent: alpha\nstatus: pending\ndepends_on: []\n---\n\n# Work Item: a-three\n\n` +
   "## Execution Manifest\n\ncontext:\n  required:\n    - path: src/b.ts\n      reason: why\n  patterns:\n    - path: src/b.ts\n      reason: why\n" +
   "  tests:\n    - path: src/a.test.ts\n      reason: why\nownership:\n  editable:\n    - docs/three.md\n";
+
+test("under the new rules miss 4 and every later one ask for the cause, and that cause sends the escalate builder", () => {
+  const at = (misses, also = {}) => nextActor({ complexity: "medium", rules: "0.1.86", review: "fix", review_tier: "escalate", review_weight: "serious", review_misses: misses, ...also });
+  assert.equal(at(3).actor, "oracle");
+  for (const misses of [4, 5]) {
+    assert.deepEqual(at(misses), { actor: "cause", agent: "specsmd-inferno-oracle", builder: "escalate", fresh: false, misses });
+    assert.equal(at(misses, { review_weight: "repeat" }).actor, "cause");
+    assert.deepEqual(at(misses, { cause: { fault: "flow" } }), { actor: "escalate", agent: "specsmd-inferno-builder-escalate", builder: "escalate", fresh: false, misses });
+    assert.equal(at(misses, { review_weight: "minor" }).actor, "escalate", "a minor review goes to the warm builder");
+    assert.equal(at(misses, { rules: "old" }).actor, "user");
+  }
+  assert.equal(at(4, { review_tier: "strong", cause: { fault: "flow" } }).fresh, true);
+});
 
 test("miss 4 blocks the item: frontier gives out an unrelated item and holds back a dependent one", () => {
   const fixture = repo({ state: blockedAt(4), files: { ".specs-inferno/intents/alpha/work-items/a-three.md": A_THREE } });
