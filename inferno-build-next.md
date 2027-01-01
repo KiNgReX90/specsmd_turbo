@@ -330,6 +330,8 @@ By fault: `plan` sends the planner to rewrite the criterion and then a fresh esc
 6. `config.example.yaml`: a line under `roles:`. `commands/inferno-config.md` (1,666 words, no ceiling): the role where it lists roles. `README.md` of the flow: a row of its table.
 7. `text-budget.test.ts` and its twin in the fixture: nothing, since they hold builders, planner and orchestrator alone.
 
+8. Found while 0gz was built. A new step of `run.cjs`: `STEPS` in `printed-calls.test.ts`, with its usage text inside `required(...)`. A new builder in `run-call.cjs`: a row in the table of `run-printed-calls.test.cjs`. A config section that a role reads: the inherit list in `readConfig`. A file of the breaker that names its model needs nothing in the one-model case while that model is `claude-opus-5-6`. `commands/inferno-config.md` holds no list of roles, so it needs nothing.
+
 No test forces a Codex twin: the Codex installer test loops over a literal list of actors, and the eval over literal names. Neither grows.
 
 **Config keys:** `scout.lines`, the lines one scout gets, default 10000, 1000 to 40000. `scout.dossier_words`, default 12000, 2000 to 40000. `scoutPlan` checks both. **Turns red:** the one-model case of place 2 (tried with the pin), and nothing else.
