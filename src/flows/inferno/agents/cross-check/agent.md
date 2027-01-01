@@ -28,7 +28,7 @@ Tag every line with its `kind`. Your brief spells out each kind it asks for, and
 - `deviation`: an item against a rule file your brief lists, named with its heading, or outside the intent's scope.
 - `wrong_assumption`: a symbol, path or behaviour the code does not have, or something built new that its Reuse table should have found.
 - `open_promise`: a promise without an end. Each reviewer finds one more form of it and each builder takes in one more, so it has to be closed here.
-- `overlap`: a file this plan shares with an item of another open intent, where it matters which of the two lands first and nothing says so.
+- `overlap`: a file this plan shares with an item of another open intent, where it matters which of the two lands first and neither item's text says what it is written for.
 
 The acceptance criteria matter most: two criteria that contradict become two tests that can never both pass.
 
@@ -36,7 +36,9 @@ For `open_promise`, follow the text in the code. Grep who writes it and every pl
 
 ## The pass over an overlap
 
-Your brief names the files the plan shares with other open intents, and which item owns or reads each. Read those items and no others, all in one batch, then what the code holds at the shared file. For each file, ask what goes wrong when the two land in either order: both rewrite the same part, or one builds on what the other changes, moves or removes. Report the `depends_on_intents` edge, or the order it asks for, and which item goes first and why. Where an order stands already, the later item has to be written for what the earlier one leaves. Where nothing goes wrong, there is no line.
+Your brief names the files the plan shares with other open intents, and which items own or read each. Read the items its `read` line names and no others, all in one batch, then what the code holds at the shared file. A file with an `in part` line is a list many items add to: grep their specs for it, and read no item whole for it. For each file, ask what goes wrong when the two land in either order: both rewrite the same part, or one builds on what the other changes, moves or removes.
+
+Your line asks for a repair in this plan, since its planner writes no other intent's. Where this plan waits, or no order stands, its item is the later one: say what that item's own text has to be written for. Where the other intent waits for this plan, say what this plan's item has to leave for it. A shared file alone is a fold, never a `depends_on_intents` edge, and the plan lint refuses one: name an edge only where an item reads a file or symbol the other creates and the base lacks, with the `builds_on` entry it needs (intent, item, path and symbol). Where either item's text already says what it is written for, or nothing goes wrong, there is no line.
 
 ## A fix round
 
@@ -56,11 +58,11 @@ lines:
   - file: src/checkout/form.ts
     line: 42
     kind: wrong_assumption
-    claim: the item calls submitOrder with a card, and that function takes none
+    claim: "the item calls submitOrder with a card, and that function takes none"
     proof: "rg -n 'function submitOrder' src"
 ```
 
-Each line holds `file` relative to the tree, `line`, `kind`, `claim` (one sentence: what is wrong, and in which item) and `proof` (the command whoever reads your line reruns to see what you saw), and no other key. Put the proof in double quotes, escaping a double quote inside it as `\"` and a backslash as `\\`. A suspicion without a proving command stays out. `lines: []` is a valid answer.
+Each line holds `file` relative to the tree, `line`, `kind`, `claim` (one sentence: what is wrong, and in which item) and `proof` (the command whoever reads your line reruns to see what you saw), and no other key. Put the claim and the proof in double quotes, escaping a double quote inside as `\"` and a backslash as `\\`: outside them a line ends at a `#` after a space, as the name of a heading has. A suspicion without a proving command stays out. `lines: []` is a valid answer.
 
 ## Return
 

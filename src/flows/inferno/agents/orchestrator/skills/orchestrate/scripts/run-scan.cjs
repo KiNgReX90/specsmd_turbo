@@ -97,13 +97,16 @@ function pinsOf(file) {
  * The `model` a dispatch of the role names, and the line that says what its agent `runs` on. The cross-check is there to
  * read on another model than the planner. A host's agent call takes the name of a model family alone, so a launcher that
  * passed the pinned model on would get the newest of that family, and so the line says to name none. Only a config that
- * names another model than the agent is pinned to, as before a reinstall, puts that one on the dispatch.
+ * names another model than the agent is pinned to puts that one on the dispatch, and the line says how the pin follows.
  */
 function modelOf(context, file) {
   const { model } = context;
   if (!context.crossCheck) return { model, runs: null };
   const pins = pinsOf(file);
-  if (!pins.model || (model && model !== pins.model)) return { model, runs: null };
+  if (!pins.model) return { model, runs: null };
+  if (model && model !== pins.model) {
+    return { model, runs: `roles.${PLAN_ID} names ${model}, and the agent installed here is pinned to ${pins.model}: reinstall the flow on this host to pin it` };
+  }
   return { model: null, runs: `runs on ${pins.model}${pins.effort ? ` effort ${pins.effort}` : ''}, the pins of its agent (${PLAN_ID}): name no model in the call` };
 }
 

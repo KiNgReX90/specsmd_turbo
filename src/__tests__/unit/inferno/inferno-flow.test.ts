@@ -143,6 +143,9 @@ describe('inferno flow', () => {
     const taught = [...blocks[0].matchAll(/^\s+-?\s*([a-z_]+):/gm)].map((match) => match[1]);
     expect(taught.sort()).toEqual([...file.LINE_KEYS, 'kind'].sort());
     expect([...cross.matchAll(/^- `([a-z_]+)`: /gm)].map((match) => match[1])).toEqual(Object.keys(file.PLAN_KINDS));
+    // A claim names headings, and ` #` ends a line of YAML outside quotes.
+    expect(blocks[0]).toMatch(/^ {4}claim: ".*"$/m);
+    expect(blocks[0]).toMatch(/^ {4}proof: ".*"$/m);
   });
 
   // The scout reads and writes its dossier alone, and the collect reads exactly the keys it is taught.
