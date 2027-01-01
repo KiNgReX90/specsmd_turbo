@@ -6,7 +6,8 @@
  * A rule that holds back work its host completed or captured without it starts per host, at
  * the first install of a flow that carries it. The flow declares the rule in
  * `flow-rules.json`, the installer stamps the moment into the lock, and every later install
- * carries it forward. Whoever enforces the rule reads the moment here.
+ * carries it forward. Whoever enforces the rule reads the moment here, and whoever has to tell the files of the flow from
+ * those of the host reads the same lock.
  */
 
 const fs = require('fs');
@@ -54,4 +55,15 @@ function ruleSince(root, rule) {
   return lockRule(primaryCheckout(root), rule);
 }
 
-module.exports = { LOCK, lockRule, lockVersion, primaryCheckout, ruleSince };
+/**
+ * The files the installer wrote on the host `root` belongs to, and the lock itself, as git names them. A file of the host that holds no
+ * more than a block of the flow is the host's own. A lock that lists none, as in a tree cut before it was committed, leaves it to the primary checkout's.
+ */
+function flowFiles(root) {
+  const lists = ({ files }) => Object.entries(files || {});
+  const own = lists(lockIn(root));
+  const files = own.length > 0 ? own : lists(lockIn(primaryCheckout(root)));
+  return new Set([LOCK.split(path.sep).join('/'), ...files.filter(([, entry]) => !(entry && entry.block)).map(([file]) => file)]);
+}
+
+module.exports = { LOCK, flowFiles, lockRule, lockVersion, primaryCheckout, ruleSince };

@@ -42,6 +42,19 @@ test('sweep: is read from the front matter of an item alone, and a list is no pa
   assert.equal(sweepIn(spec('sweep: exploit').replace(/\n/g, '\r\n')), 'exploit');
 });
 
+test('a file of the installed flow is no hit, and a file of the host that holds a block of the flow is one', () => {
+  const FLOW = '.specsmd/inferno/agents/run.cjs';
+  const files = { [FLOW]: { sha256: 'a' }, 'AGENTS.md': { sha256: 'b', block: 'inferno' } };
+  const { root } = repo({ files: { [FLOW]: '// exploit\n', 'AGENTS.md': 'an exploit\n', '.specsmd/own.md': 'an exploit\n' } });
+  const lock = '.specsmd/inferno/flow.lock';
+  assert.deepEqual(at(hitsOf(root, 'exploit', 'HEAD')), ['.specsmd/inferno/agents/run.cjs:1', '.specsmd/own.md:1', 'AGENTS.md:1'], 'a lock that lists no file');
+  write(root, lock, JSON.stringify({ flow: 'inferno', files: { ...files, 'docs/exploit.md': { sha256: 'c' } } }));
+  assert.deepEqual(at(hitsOf(root, 'exploit')), ['.specsmd/own.md:1', 'AGENTS.md:1'], 'the lock itself is a file of the flow too');
+  const tree = path.join(path.dirname(root), 'wt');
+  git(root, ['worktree', 'add', '-q', '--detach', tree]);
+  assert.deepEqual(at(hitsOf(tree, 'exploit', 'HEAD')), ['.specsmd/own.md:1', 'AGENTS.md:1'], 'a tree cut before the lock was committed asks the checkout the flow was installed in');
+});
+
 test('a sweep reads every tracked line of a commit in any case, and no binary, by the basic expression whatever the host sets', () => {
   const { root } = repo({ files: { 'docs/one é.md': 'one\nIt is being Exploited.\n', 'src/c.ts': 'const x = "an exploit";\n  // exploits(all)\n', 'logo.bin': 'exploit\0\n' } });
   const before = git(root, ['rev-parse', 'HEAD']);

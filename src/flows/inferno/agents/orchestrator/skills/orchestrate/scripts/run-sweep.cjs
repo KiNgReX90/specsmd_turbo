@@ -11,7 +11,7 @@
  * Every tracked text file counts, the brief, the decisions and the specs of a live intent too, since a reader of the plan
  * believes them. What can never come clean does not: the line that holds a sweep, what quotes a fault as it was and nobody
  * rewrites (the ledger, the log of causes, the halt notes, and the reviews, causes, notes, explained findings, evidence and
- * scans of an intent), and a closed intent.
+ * scans of an intent), a closed intent, and the files of the installed flow, which a run may not touch.
  */
 
 const { spawnSync } = require('child_process');
@@ -21,6 +21,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { shellWord } = require('./run-call.cjs');
+const { flowFiles } = require('./flow-lock-rules.cjs');
 const { isClosed } = require('./state-ledger.cjs');
 
 const { RunError } = lib;
@@ -56,8 +57,9 @@ function sweepIn(text) {
 function counting(tree) {
   const closed = new Set(lib.readLedger(tree).intents.filter((intent) => isClosed(intent.status)).map((intent) => intent.id));
   const prefix = `${lib.SPECS_DIR}/`;
+  const flow = flowFiles(tree);
   return ({ file, text }) => {
-    if (!lib.inLedger(file)) return true;
+    if (!lib.inLedger(file)) return !flow.has(file);
     const rel = file.slice(prefix.length);
     const [, intent] = /^intents\/([^/]+)\//.exec(rel) || [];
     return !RECORDS.test(rel) && !closed.has(intent) && !/^\s*sweep:/.test(text);
