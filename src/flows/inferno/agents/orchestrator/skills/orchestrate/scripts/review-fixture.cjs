@@ -108,7 +108,7 @@ function git(cwd, args) {
 const formed = (text) => `${text}
 ## Closed form
 
-${[['Input', 'the list a carrier sends'], ['Out', 'the name on the page'], ['Allowed', '- parcel name: a row of `src/a.ts`'], ['Else', '- name: prints `unknown`'], ['Lost', '3 of 412 rows'],
+${[['Input', '- carrier list: a file a carrier sends'], ['Out', '- page: the name'], ['Allowed', '- parcel name: a row of `src/a.ts`'], ['Else', '- name: prints `unknown`'], ['Lost', '3 of 412 rows'],
     ['Harm', 'an address on the page of another'], ['Finding', 'a word no row gives'], ['Proof', '`src/a.test.ts` :: a marker never comes out']]
     .map(([name, body]) => `### ${name}\n\n${body}\n`).join('\n')}`;
 

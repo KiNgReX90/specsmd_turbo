@@ -11,7 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { git, write } = require('./review-fixture.cjs');
-const { NEW, REVIEW, SPEC, commit, finding, onRecord, say } = require('./run-review-decided-fixture.cjs');
+const { NEW, QUALITY, REVIEW, SPEC, asYaml, commit, finding, onRecord, say } = require('./run-review-decided-fixture.cjs');
 const { ATTRIBUTES, CAUSE, LOG, NAMED, causeOf, filesOf, missed, missedAgain, wrote, yamlOf } = require('./run-review-cause-fixture.cjs');
 const { FAULTS, STEPS, allStruck, causeProblem } = require('./run-review-cause.cjs');
 const { nextLines } = require('./run-review-ladder.cjs');
@@ -241,7 +241,7 @@ test('the next reviewer goes out after a cause that leaves no code to change, an
   write(h.tree, 'src/a.ts', 'export const a = 40;\n');
   commit(h.tree, 'another item on a file this one owns\n\nItem: a-two');
   review(h, 3, /^review owed for a-one: the cause of miss 4 strikes every finding of the last review$/m);
-  onRecord(h.tree, { misses: 4, weight: 'repeat', tier: 'escalate', findings: [finding({ repeat: 'true' })] });
+  onRecord(h.tree, { misses: 4, weight: 'repeat', tier: 'escalate', findings: [finding({ repeat: 'true' })], at: '2026-10-01T01:00:00Z' });
   assert.doesNotMatch(review(h, 2, /^review a-one fix for the current files/m), /review owed/, 'the review on record is newer than the cause');
   onRecord(h.tree, { misses: 5, tier: 'escalate', findings: Array.from({ length: 30 }, (_, index) => finding({ line: index + 1 })) });
   review(h, 2, /^ {2}then run\.cjs cause --item a-one /m);
@@ -253,6 +253,10 @@ test('the next reviewer goes out after a cause that leaves no code to change, an
   commit(planned.tree, 'the plan says it anew');
   const anew = review(planned, 3, /^review owed for a-one: the cause of miss 4 was the plan, which says it anew since the last review$/m);
   assert.doesNotMatch(anew, /strikes what no criterion asks/);
+  // That reading found the code short of the new text. It is of the round it found, and the builder takes it from there.
+  onRecord(planned.tree, { misses: 4, tier: 'escalate', findings: [finding()] });
+  const short = review(planned, 2, /^next escalate model-escalate specsmd-inferno-builder-escalate: /m);
+  assert.doesNotMatch(short, /review owed|^next planner/m);
 
   const alone = missed(3);
   missedAgain(alone.tree, 4, { findings: [finding({ file: SPEC, line: 18, ground: 'plan' })] });
@@ -263,6 +267,24 @@ test('the next reviewer goes out after a cause that leaves no code to change, an
   const other = missed(4);
   assert.equal(other.cause().code, 0);
   review(other, 2, /^next escalate .*the way a-one is solved can not hold its criterion/m);
+});
+
+test('a struck finding that the next reader gives again counts a miss, and a new cause is asked that says why the last was wrong', () => {
+  const read = (given) => {
+    const h = missed(4);
+    assert.equal(h.cause({ fault: 'reading', struck: [{ finding: NAMED, reason: 'no criterion asks for a dash' }] }).code, 0);
+    const lenses = /reviewer-quality/.test(h.at(['review', '--item', 'a-one']).out);
+    write(h.tree, REVIEW, `item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n${asYaml(given)}`);
+    if (lenses) write(h.tree, QUALITY, 'item: a-one\nverdict: clean\nfiles: [src/a.ts]\n');
+    return h.at(['review', '--item', 'a-one', '--reviewer', 'rev-x', ...(lenses ? ['--quality-reviewer', 'rev-y'] : [])]);
+  };
+  const again = read([finding({ repeat: 'true', ground: 'check' })]);
+  assert.match(again.out, /^review a-one fix, recorded at [0-9a-f]+ \(\S+, 5 misses\)$/m, again.all);
+  assert.match(again.out, /^next cause specsmd-inferno-oracle: a-one missed 5 reviews/m);
+  // One that is not struck was never tried, so it is no miss, and a builder takes it.
+  const other = read([finding({ repeat: 'true', ground: 'check' }), finding({ line: 2, ground: 'check' })]);
+  assert.match(other.out, /^review a-one fix, recorded at [0-9a-f]+ \(\S+, 4 misses\)$/m, other.all);
+  assert.match(other.out, /^next escalate /m);
 });
 
 test('the oracle is asked for a cause beside its two asks of a question, and only where one is owed', () => {

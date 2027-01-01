@@ -30,6 +30,7 @@ const { CUT, MOST, partPath } = require('./run-review-cut.cjs');
 const { heldIn, previousReview } = require('./run-review-delta.cjs');
 const { READ_KEY, bad, isCarried, isMap, parseItemReview, readDoc, samePin } = require('./run-review-file.cjs');
 const { lightSecret } = require('./run-review-ground.cjs');
+const { LENSES, fileOf, filesOf } = require('./run-review-lenses.cjs');
 const { RANK, SAME_QUALITY, dispatchedLenses, fullRange, notedRanges, parseQualityReview, where } = require('./run-review-quality.cjs');
 const { isNew } = require('./run-rules.cjs');
 
@@ -57,7 +58,7 @@ function cutLenses(tree, context) {
     const ids = String((lens === 'quality' ? context.qualityReviewer : context.reviewer) || '').split(',');
     const parts = print.parts.map((part, index) =>
       ({ ...part, n: index + 1, of: print.parts.length, file: partPath(tree, context.item.id, lens, index + 1), by: ids.length === print.parts.length ? ids[index] : null }));
-    return [{ lens, rel: lens === 'quality' ? context.qualityRel : context.rel, print, parts }];
+    return [{ lens, rel: fileOf(context, lens), print, parts }];
   });
 }
 
@@ -193,7 +194,7 @@ function joined(tree, { lens, rel }, docs) {
 /** What the call says while parts are missing, each `{ cut, part }`: which, and the dispatch of each as it went out. */
 function waiting(tree, context, missing) {
   const { item } = context;
-  const both = dispatchedLenses(tree, context.intent.id, item.id).includes('quality');
+  const lenses = dispatchedLenses(tree, context.intent.id, item.id);
   return {
     exit: 3, whole: true,
     payload: { ok: false, item: item.id, owed: 'part', missing: missing.map(({ part }) => part.file) },
@@ -201,7 +202,7 @@ function waiting(tree, context, missing) {
       ...missing.map(({ cut, part }) => `waiting on part ${part.n} of ${part.of} of the ${cut.lens} lens of ${item.id}`),
       `nothing is joined and nothing is recorded before every part is written. Where ${missing.length > 1 ? 'a reader of these' : 'its reader'} is no longer at work, send its dispatch again`,
       ...missing.flatMap(({ part }) => part.lines),
-      `then ${itemRecordCall(tree, item.id, null, both)} joins the parts and records ${both ? 'both files' : 'the file'}`,
+      `then ${itemRecordCall(tree, item.id, null, lenses)} joins the parts and records ${filesOf(lenses)}`,
     ],
   };
 }
@@ -232,11 +233,11 @@ function joinParts(tree, context, held) {
     }
   }
   const pending = (rel) => isPending(tree, rel);
-  if (!lenses.some(({ parts }) => parts.some(isWritten)) && ![context.rel, context.qualityRel].some(pending)) return null;
+  if (!lenses.some(({ parts }) => parts.some(isWritten)) && !LENSES.some((lens) => pending(fileOf(context, lens)))) return null;
   // A file of the lens whose parts are gone is one its session had written by itself.
   const open = lenses.filter(({ rel, parts }) => parts.some(isWritten) || !pending(rel));
   const missing = open.flatMap((cut) => cut.parts.filter((part) => !isWritten(part)).map((part) => ({ cut, part })));
-  if (context.gather) return { out: [], pending: { both: dispatchedLenses(tree, context.intent.id, context.item.id).includes('quality') } };
+  if (context.gather) return { out: [], pending: { lenses: dispatchedLenses(tree, context.intent.id, context.item.id) } };
   if (missing.length > 0) return missing.every(({ cut, part }) => stillSends(tree, context, cut, part)) ? waiting(tree, context, missing) : null;
   const written = (file) => fs.statSync(file).mtimeMs;
   const stale = open.filter(({ rel, parts }) => !pending(rel) || parts.some(({ file }) => written(file) > written(path.join(tree, rel))));

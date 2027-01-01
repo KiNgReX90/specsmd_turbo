@@ -107,20 +107,24 @@ const itemReviewCall = (tree, id, intent = null) => runCall('review', tree, inte
 /** One reader per lens for the deltas the items `ids` each owe, of `intent` when it is not the caller's. */
 const itemsReviewCall = (tree, ids, intent = null) => runCall('review', tree, intent, ['--items', ids.join(',')]);
 
-/**
- * Record the item review its reviewer wrote, under that reviewer's agent id, which only the
- * host knows; of `intent` when it is not the caller's. With `quality` the quality lens wrote
- * its own file beside it, recorded under its own reviewer's id.
- */
-const itemRecordCall = (tree, id, intent = null, quality = false) => runCall('review', tree, intent,
-  ['--item', id, '--reviewer', '<agent-id>', ...(quality ? ['--quality-reviewer', '<quality-agent-id>'] : [])]);
+/** The flag the file of each lens beside the contract's is recorded under, with what stands for the id of its reader. */
+const SIGNS = { quality: ['--quality-reviewer', '<quality-agent-id>'], breaker: ['--breaker', '<breaker-agent-id>'] };
+
+/** The reader flags of a record of `lenses`: a list of them, or true for the contract and the quality lens. */
+const signedBy = (lenses) => ['--reviewer', '<agent-id>', ...(lenses === true ? ['quality'] : lenses || []).flatMap((lens) => SIGNS[lens] || [])];
 
 /**
- * Start the record of item `id`, or of the intent review without one, as its own process; with
- * `quality` it records both lens files.
+ * Record the item review its reviewer wrote, under that reviewer's agent id, which only the
+ * host knows; of `intent` when it is not the caller's. `lenses` names the lenses that wrote a
+ * file (`signedBy`), each recorded under its own reader's id.
  */
-const recordStartCall = (tree, id = null, quality = false) => runCall('review', tree, null,
-  [...(id ? ['--item', id] : []), '--reviewer', '<agent-id>', ...(quality ? ['--quality-reviewer', '<quality-agent-id>'] : []), '--detach']);
+const itemRecordCall = (tree, id, intent = null, lenses = false) => runCall('review', tree, intent, ['--item', id, ...signedBy(lenses)]);
+
+/**
+ * Start the record of item `id`, or of the intent review without one, as its own process, of the
+ * files of `lenses` (`signedBy`).
+ */
+const recordStartCall = (tree, id = null, lenses = false) => runCall('review', tree, null, [...(id ? ['--item', id] : []), ...signedBy(lenses), '--detach']);
 
 /** Wait on the record started for item `id`, or for the intent review without one, by the runner's own path. */
 const recordWaitCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--wait']);

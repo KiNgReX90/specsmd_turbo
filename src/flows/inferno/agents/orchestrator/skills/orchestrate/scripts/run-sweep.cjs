@@ -10,8 +10,8 @@
  *
  * Every tracked text file counts, the brief, the decisions and the specs of a live intent too, since a reader of the plan
  * believes them. What can never come clean does not: the line that holds a sweep, what quotes a fault as it was and nobody
- * rewrites (the ledger, the log of causes, the halt notes, and the reviews, causes, notes, evidence and scans of an intent),
- * and a closed intent.
+ * rewrites (the ledger, the log of causes, the halt notes, and the reviews, causes, notes, explained findings, evidence and
+ * scans of an intent), and a closed intent.
  */
 
 const { spawnSync } = require('child_process');
@@ -30,7 +30,7 @@ const STEM = 'take the stem of the word that carries';
 /** A space, in each form an expression writes one: as it is, as a class of its own, or inside a list of signs. */
 const SPACE = /\s|\\s|\[\[:(?:space|blank):\]\]/;
 /** Under the ledger's folder: what a runner or a reader wrote of a fault as it was. */
-const RECORDS = /^(?:state\.yaml|causes\.log|archive\/.*|halt-notes\/.*|intents\/[^/]+\/(?:(?:reviews|causes|notes|evidence)\/.*|[^/]+\.ya?ml))$/;
+const RECORDS = /^(?:state\.yaml|causes\.log|archive\/.*|halt-notes\/.*|intents\/[^/]+\/(?:(?:reviews|causes|notes|found|evidence)\/.*|[^/]+\.ya?ml))$/;
 
 /** How a line names the sweep for `pattern`, as a shell runs it. */
 const commandOf = (pattern) => `git grep -n -i ${shellWord(pattern)}`;
@@ -75,7 +75,8 @@ function hitsOf(tree, pattern, at = null) {
     throw new RunError(`git grep does not read "${pattern}" in ${tree}: ${why}`, 'BAD_SWEEP');
   }
   const counts = counting(tree);
-  return result.stdout.split('\n').map((line) => /^([^\0]*)\0(\d+)[\0:](.*)$/.exec(line)).filter(Boolean)
+  // A `.` stops at a \r and at U+2028, which a line may hold, so the text is every sign to its end.
+  return result.stdout.split('\n').map((line) => /^([^\0]*)\0(\d+)[\0:]([^]*)$/.exec(line)).filter(Boolean)
     .map(([, file, line, text]) => ({ file: at ? file.slice(at.length + 1) : file, line: Number(line), text: text.replace(/\r$/, '') }))
     .filter(counts);
 }

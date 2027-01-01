@@ -59,6 +59,7 @@ const { real } = require('./run-state-dir.cjs');
 const { BOOTSTRAPPED, bootstrap, worktreeEntries } = require('./run-worktrees.cjs');
 const { partNames } = require('./run-review-cut.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
+const { LENSES } = require('./run-review-lenses.cjs');
 const { leftOut, readBy, sparseFlags, withoutWords } = require('./run-review-sparse.cjs');
 const { isComplete, isDeferred } = require('./state-transition.cjs');
 
@@ -386,7 +387,7 @@ function recordedCopies(tree, intent, id, asked) {
     if (copy.note.intent !== intent || copy.note.lens !== 'contract' || !copy.note.for.includes(id)) continue;
     save(noteOf(copy), { ...copy.note, since: { ...copy.note.since, [id]: lib.git(tree, ['rev-parse', 'HEAD']) } });
   }
-  return removeCopies(tree, (asked ? ['quality'] : ['contract', 'quality']).flatMap(partNames).map((name) => copyName(id, name)));
+  return removeCopies(tree, LENSES.filter((lens) => !asked || lens !== 'contract').flatMap(partNames).map((name) => copyName(id, name)));
 }
 
 /**

@@ -99,7 +99,7 @@ function unrecorded({ tree, intent }, id) {
   const noted = notedRanges(tree, intent.id, id);
   if (noted.length === 0) return null;
   const readers = (lens) => ((noted.filter((one) => one.lens === lens).at(-1) || {}).parts || [null]).length;
-  const record = forReaders(itemRecordCall(tree, id, intent.id, dispatchedLenses(tree, intent.id, id).includes('quality')), { contract: readers('contract'), quality: readers('quality') });
+  const record = forReaders(itemRecordCall(tree, id, intent.id, dispatchedLenses(tree, intent.id, id)), { contract: readers('contract'), quality: readers('quality') });
   return { code: 'REVIEW_UNRECORDED', text: `its review was printed over ${noted[noted.length - 1].printed} and no record holds that round, ` +
     `so the ladder has not counted it. Run ${record} and follow the next line it prints; ${WHY}` };
 }

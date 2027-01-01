@@ -13,6 +13,7 @@ const test = require('node:test');
 
 const lib = require('./run-lib.cjs');
 const { RULED, formed, git, write } = require('./review-fixture.cjs');
+const { BREAKER, breaking } = require('./run-review-breaker-fixture.cjs');
 const { CLEAN, QCLEAN, QUALITY, REVIEW, block, firstRound, host, ledger, shown } = require('./run-review-quality-fixture.cjs');
 const { parseItemReview, weightOf } = require('./run-review-file.cjs');
 const { mergeReviews, parseQualityReview } = require('./run-review-quality.cjs');
@@ -141,15 +142,48 @@ test('the record moves the notes of both lenses into one file, in its own commit
   assert.match(git(h.tree, ['show', '--name-only', '--format=%s', 'HEAD']), /^specsmd\(alpha\): review a-one fix\n[^]*notes\/a-one\.yaml/);
 });
 
+test('a file of notes that does not read refuses the record before it counts anything, and the named copy lets it through', () => {
+  for (const committed of [false, true]) {
+    const h = started();
+    const body = (evidence, more = '') => `${found(finding({ ground: 'check', evidence }))}${more}`;
+    assert.equal(firstRound(h, body('the card is spent twice', `notes:\n${note({ harm: 'high' })}`), QCLEAN).code, 2);
+    const first = git(h.tree, ['rev-parse', 'HEAD']);
+    const broken = `${read(h.tree, NOTES)}built in this run\n`;
+    if (committed) write(h.tree, NOTES, broken);
+    write(h.tree, 'src/a.ts', 'export const a = 3;\n');
+    git(h.tree, ['commit', '-qam', 'corrected\n\nItem: a-one']);
+    write(h.tree, NOTES, broken);
+    assert.equal(h.review().code, 3);
+    write(h.tree, REVIEW, body('still spent twice', `notes:\n${note({ evidence: 'a card of no shop passes' })}`));
+    write(h.tree, QUALITY, `${QCLEAN}# round two\n`);
+    const ledgerBefore = ledger(h.tree);
+    for (const time of ['once', 'again']) {
+      refused(h.review(), committed ? new RegExp(`git checkout ${first.slice(0, 12)} -- ${NOTES}`) : new RegExp(`git checkout HEAD -- ${NOTES}`));
+      assert.equal(ledger(h.tree), ledgerBefore, `refused ${time}, and nothing counted`);
+    }
+    git(h.tree, ['checkout', committed ? first : 'HEAD', '--', NOTES]);
+    const result = h.review();
+    assert.match(result.out, /^review a-one fix, recorded at \S+ \(\w+, 2 misses\)$/m, shown(result));
+    assert.doesNotMatch(result.out, /DIRECT/);
+    assert.deepEqual(lib.parseYaml(read(h.tree, NOTES)).notes.map(({ id }) => id), ['a-one:N1', 'a-one:N2']);
+    assert.equal(git(h.tree, ['status', '--porcelain']), '');
+  }
+});
+
 test('a note goes along with a mutant the record runs, and a malformed one is refused before anything runs', () => {
   const h = started();
   const mutant = entry({ criterion: 1, says: 'the value reads two', file: 'src/a.ts', line: 1, find: 'a = 2', replace: 'a = 3', test: '"! grep -q \'a = 3\' src/a.ts"' });
   write(h.tree, SPEC, `${read(h.tree, SPEC)}\n## Acceptance Criteria\n\n- [ ] the value reads two\n`);
   git(h.tree, ['commit', '-qam', 'the criterion']);
   const body = (one) => `${CLEAN}mutants:\n${mutant}notes:\n${one}`;
-  refused(firstRound(h, body(note({ harm: 'medium' })), QCLEAN), /notes entry 1 harm reads medium/);
+  // The criterion gives a breaker something to attack, so its file is one of the round.
+  write(h.tree, BREAKER, breaking({ targets: ['criterion 1'] }));
+  const signed = () => h.review(['--breaker', 'rev-b']);
+  write(h.tree, QUALITY, QCLEAN);
+  write(h.tree, REVIEW, body(note({ harm: 'medium' })));
+  refused(signed(), /notes entry 1 harm reads medium/);
   write(h.tree, REVIEW, body(note()));
-  const result = h.review();
+  const result = signed();
   assert.equal(result.code, 0, shown(result));
   assert.match(read(h.tree, REVIEW), /^ {4}caught: /m, 'the record wrote the file anew');
   assert.doesNotMatch(read(h.tree, REVIEW), /notes/);

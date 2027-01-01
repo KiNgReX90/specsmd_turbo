@@ -21,11 +21,12 @@
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { readForm } = require('./run-closed-form.cjs');
+const { isWhole, readForm } = require('./run-closed-form.cjs');
 const { acceptanceCriteria, unmarked } = require('./run-criterion-marks.cjs');
 const { allStruck, causePath, missedOut, planRewritten } = require('./run-review-cause.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
+const { lightSecret } = require('./run-review-ground.cjs');
 const { qualityPath } = require('./run-review-quality.cjs');
 const { roundStart } = require('./run-review-rounds.cjs');
 const { isNew } = require('./run-rules.cjs');
@@ -35,8 +36,10 @@ const DECIDES = ['Allowed', 'Else', 'Proof'];
 const NO_CODE = 'in a commit that changes no code: no builder starts before it';
 
 const squash = (text) => text.replace(/\s+/g, ' ').trim();
+/** A text as two versions of it are held together: another line break or another capital decides nothing. */
+const plain = (text) => squash(text).toLowerCase();
 /** A line as two versions of a file are held together: without its bullet and its checkbox, which a tick changes. */
-const said = (line) => squash((line || '').replace(/^\s*[-*]\s+(?:\[[ xX]\]\s+)?/, ''));
+const said = (line) => plain((line || '').replace(/^\s*[-*]\s+(?:\[[ xX]\]\s+)?/, ''));
 const textAt = (tree, rev, rel) => {
   const text = lib.git(tree, ['show', `${rev}:${rel}`], { tolerate: true });
   return text === null ? null : text.replace(/\r\n?/g, '\n');
@@ -66,15 +69,15 @@ const lastRecord = roundStart;
 const promises = (text) => {
   const edges = /\n## Edge Cases[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(text);
   return {
-    criteria: acceptanceCriteria(text).map(unmarked).sort().join('\n'),
-    edges: edges ? edges[1].split('\n').filter((line) => /^\s*\|.*[^\s|:-]/.test(line)).map(squash) : [],
+    criteria: acceptanceCriteria(text).map((one) => plain(unmarked(one))).sort().join('\n'),
+    edges: edges ? edges[1].split('\n').filter((line) => /^\s*\|.*[^\s|:-]/.test(line)).map(plain) : [],
   };
 };
 
 /** Whether the spec `now` holds another decision than it did `then`, both as text. */
 function decides(then, now) {
   const [before, after] = [readForm(then), readForm(now)];
-  if (after.complete && DECIDES.some((name) => squash(before.fields[name]) !== squash(after.fields[name]))) return true;
+  if (after.complete && DECIDES.some((name) => plain(before.fields[name]) !== plain(after.fields[name]))) return true;
   if (after.judges) return false;
   const [old, own] = [promises(then), promises(now)];
   return old.criteria !== own.criteria || own.edges.some((row) => !old.edges.includes(row));
@@ -99,7 +102,7 @@ function rewriteOwed(tree, intentId, item, spec) {
 function sentenceGone(tree, [commit, record], { file, line }) {
   const [then, now] = [textAt(tree, commit, file) || textAt(tree, record, file) || '', textAt(tree, 'HEAD', file) || ''];
   const sentence = said(then.split('\n')[Number(line) - 1]);
-  return sentence === '' ? squash(then) !== squash(now) : !now.split('\n').some((one) => said(one) === sentence);
+  return sentence === '' ? plain(then) !== plain(now) : !now.split('\n').some((one) => said(one) === sentence);
 }
 
 /** Whether the item was decided since the commit `record`: its spec changed alone, and holds another decision than it did there. */
@@ -109,9 +112,16 @@ const decidedSince = (tree, record, spec) => changedAlone(tree, record, spec) &&
 const cutAt = (tree, record) => lib.git(tree, ['rev-parse', '--is-shallow-repository']) === 'true' &&
   lib.git(tree, ['rev-list', '--parents', '-1', record]) === record;
 
-/** What the `form` in the item lacks to be a decision, behind the name of its file: nothing where it is whole, or not begun. */
-const lacking = (form) => (form.present && !form.complete ? ' (the one that stands there is not whole: every field says something, and each of Input, Out, Allowed and Else ' +
-  'has an entry - <name>: <text>)' : '');
+const listed = (names) => [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' and ');
+
+/** What the `form` in the item still lacks to be whole, field by field, behind the name of its file, or nothing. */
+function lacking(form) {
+  if (form.complete) return '';
+  const bare = Object.keys(form.entries).filter((name) => !form.entries[name].some(isWhole));
+  const empty = form.missing.filter((name) => !bare.includes(name));
+  const parts = [['an entry - <name>: <text> under', bare], ['a text under', empty]].filter(([, names]) => names.length > 0);
+  return ` (it still lacks ${parts.map(([what, names]) => `${what} ${listed(names)}`).join(', and ')})`;
+}
 
 /** What is owed before a builder takes `item`, as `{ why, todo }`, or null. */
 function owed(tree, intentId, item) {
@@ -121,8 +131,8 @@ function owed(tree, intentId, item) {
   const rel = reviewPath(intentId, item.id);
   const findings = findingsOf(tree, [rel, qualityPath(intentId, item.id)]);
   const planned = findings.filter((finding) => finding.ground === 'plan').map((finding) => ({ ...finding, file: path.posix.normalize(String(finding.file)) }));
-  // One that came back and names the plan is answered as the others of that ground are.
-  const back = findings.filter((finding) => finding.repeat === 'true');
+  // One that came back and names the plan is answered as the others of that ground are, and a secret that weighs minor asks for no decision.
+  const back = findings.filter((finding) => finding.repeat === 'true' && !lightSecret(finding));
   const repeated = item.review_weight === 'repeat' && !(back.length > 0 && back.every((finding) => finding.ground === 'plan'));
   if (!repeated && planned.length === 0) return null;
   const record = lastRecord(tree, rel);
@@ -143,7 +153,8 @@ function owed(tree, intentId, item) {
   }
   return {
     why: 'a finding repeats an earlier round, and its decision does not stand in the item',
-    todo: form.judges ? `commit what may come out into ## Closed form of ${spec}${lacking(form)}, each entry with its source, ${NO_CODE}`
+    todo: form.judges ? `commit what may come out into ## Closed form of ${spec}${lacking(form)}, each entry with its source, ` +
+      `${form.complete ? 'or, where the form is right, the new case under Proof, ' : ''}${NO_CODE}`
       : `commit it into ${spec} as an acceptance criterion that changed or a new row of Edge Cases, ${NO_CODE}`,
   };
 }
@@ -160,7 +171,8 @@ function decisionOwed(tree, intentId, item) {
  */
 function causeAnswers(tree, intentId, item) {
   if (!item.cause) return null;
-  const record = lastRecord(tree, reviewPath(intentId, item.id));
+  // The newest record of all: a reading of the plan alone is the answer to the cause as well, though it opens no round.
+  const [record] = lib.gitLines(tree, ['log', '-1', '--format=%H', '--', reviewPath(intentId, item.id)], { tolerate: true });
   if (!record || lib.gitLines(tree, ['rev-list', `${record}..HEAD`, '--', causePath(intentId, item.id)]).length === 0) return null;
   if (allStruck(tree, intentId, item)) return `the cause of miss ${item.cause.misses} strikes every finding of the last review`;
   return item.cause.fault === 'plan' && !decisionOwed(tree, intentId, item) ? `the cause of miss ${item.cause.misses} was the plan, which says it anew since the last review` : null;

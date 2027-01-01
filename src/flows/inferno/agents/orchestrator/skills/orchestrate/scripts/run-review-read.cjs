@@ -39,6 +39,7 @@
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { READ_KEY, bad, readDoc } = require('./run-review-file.cjs');
+const { lensOf } = require('./run-review-lenses.cjs');
 const { fullRange, notedRanges } = require('./run-review-quality.cjs');
 const { changedSince } = require('./run-review-span.cjs');
 const { filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
@@ -113,19 +114,18 @@ function holdStandards(tree, file, print) {
 }
 
 /**
- * The ranges the files the record signs were written from (`files`, the contract file at
- * `context.rel`), each file's `read` line held to those of its lens and the quality file to the
+ * The ranges the files the record signs were written from (`files`), each file's `read` line held to those of its lens and the quality file to the
  * rule files its dispatch named, in the order the dispatches printed them. With no range noted for
  * one of the lenses the first range noted since the last record and the ends the files name count
  * together, as the one range that ends at the newest commit all of them hold: the older of two on one
  * line. A lens that names nothing moves no end, and without any end there is no range.
  */
 function heldRanges(tree, context, files) {
-  const { intent, item, rel } = context;
+  const { intent, item } = context;
   const ranges = notedRanges(tree, intent.id, item.id);
   const read = files.map((file) => {
-    const print = holdRead(tree, file, printsOf(context, file, ranges));
-    if (file !== rel) holdStandards(tree, file, print);
+    const print = holdRead(tree, file, printsOf(file, ranges));
+    if (lensOf(file) === 'quality') holdStandards(tree, file, print);
     return print;
   });
   if (read.every(Boolean)) return ranges.filter((one) => read.includes(one));
@@ -136,7 +136,7 @@ function heldRanges(tree, context, files) {
 const endOf = ({ range }) => range.split('..')[1];
 
 /** The prints of `ranges` that asked for the review file `file`: those of its lens. */
-const printsOf = ({ rel }, file, ranges) => ranges.filter((one) => one.lens === (file === rel ? 'contract' : 'quality'));
+const printsOf = (file, ranges) => ranges.filter((one) => one.lens === lensOf(file));
 
 /**
  * Every commit the review file `file` may have been read at: the end of each range its lens's dispatches printed since
@@ -145,7 +145,7 @@ const printsOf = ({ rel }, file, ranges) => ranges.filter((one) => one.lens === 
  * record refuses is refused later (`holdRead`), so this refuses nothing.
  */
 const readEnds = (tree, context, file) =>
-  [...new Set([...printsOf(context, file, notedRanges(tree, context.intent.id, context.item.id)).map(endOf), ...namedEnds(tree, [file])])];
+  [...new Set([...printsOf(file, notedRanges(tree, context.intent.id, context.item.id)).map(endOf), ...namedEnds(tree, [file])])];
 
 /** The newest commit every one of `revs` holds, or null when there are none, they share none, or git reads one of them as no commit. */
 const heldByAll = (tree, revs) => lib.git(tree, ['merge-base', '--octopus', ...revs], { tolerate: true });

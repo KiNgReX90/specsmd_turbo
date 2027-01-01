@@ -32,7 +32,11 @@ const { explainLines } = require('./run-review-explain.cjs');
 const { handLines } = require('./run-review-fold.cjs');
 const { hostActor } = require('./run-review-ladder.cjs');
 const { formOf } = require('./run-closed-form.cjs');
+const { attempted } = require('./run-review-answer.cjs');
+const { breakerBody, standing, takenLines } = require('./run-review-breaker.cjs');
+const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { groundLines } = require('./run-review-ground.cjs');
+const { fileOf } = require('./run-review-lenses.cjs');
 const { isNew } = require('./run-rules.cjs');
 const lens = require('./run-review-quality.cjs');
 const { itemStart, readLine } = require('./run-review-read.cjs');
@@ -43,7 +47,7 @@ const { excusedLine, goneLine, itemFiles, rangeLines, splitGone } = require('./r
  * Every review is a fresh dispatch: a resumed reviewer carries the context of every round before
  * into the next, and a delta review reads the fix and nothing else. `previous` is the review file
  * a delta review answers, the one at `write`, named so the reviewer reads its findings first; a
- * first review has none. `actor` is `quality` for the quality lens, and `again` says the review has a
+ * first review has none. `actor` is `quality` for the quality lens, `breaker` for the breaker, and `again` says the review has a
  * print since the last record already (readLine).
  */
 function reviewerLines(config, subject, previous, body, actor = 'reviewer', again = false) {
@@ -67,6 +71,24 @@ function itemProof(tree, context) {
   return proofAtHead(tree, context.intent.id, context.item.id, context.config);
 }
 
+/** The files of the item that hold what it changed, where a test a correction took in stands. */
+const changedFiles = (tree, context) => lens.changedPaths(tree, startOf(tree, context), itemFiles(context));
+
+/**
+ * The lines on the breaker's tests for the contract reader of the delta behind its round. None while no correction of that
+ * round was tried, as in a reading of the plan alone: what the breaker found stays open then without a reader (`stillOpen`).
+ */
+function attackLines(tree, context) {
+  const { item, rel, qualityRel, breakerRel } = context;
+  const found = standing(tree, rel, breakerRel, item.id, { rules: item.rules });
+  if (!found || found.findings.length === 0) return [];
+  const asked = listedIn([rel, qualityRel].map((file) => previousReview(tree, file)).filter(Boolean));
+  return attempted(tree, context, asked) ? takenLines(tree, breakerRel, found, changedFiles(tree, context)) : [];
+}
+
+/** The role that reads for each lens (run-review-ladder.cjs). */
+const ACTORS = { contract: 'reviewer', quality: 'quality', breaker: 'breaker' };
+
 /**
  * What the reader of one lens reads, from the commit `start`: the `paths` HEAD holds and the ones the range deleted, `gone`, never
  * among the paths the reviewer copies into its files. A lens with a file on record reads `span`, the fix, and names that file as
@@ -75,11 +97,10 @@ function itemProof(tree, context) {
  */
 function spanOf(tree, context, which, span, proof) {
   const { item } = context;
-  const quality = which === 'quality';
-  const rel = quality ? context.qualityRel : context.rel;
+  const rel = fileOf(context, which);
   const previous = item.review && fs.existsSync(path.join(tree, rel)) ? rel : null;
   const own = proof.state === 'current' && proof.file && !previous && proof.paths.length > 0;
-  const whole = quality && !previous && Boolean(item.review);
+  const whole = which === 'quality' && !previous && Boolean(item.review);
   const start = own ? proof.from : whole ? startOf(tree, context) : span.from;
   return { start, previous, ...splitGone(tree, start, own ? [...new Set([...proof.paths, ...context.committed])] : whole ? itemFiles(context) : span.paths) };
 }
@@ -91,14 +112,15 @@ function spanOf(tree, context, which, span, proof) {
  * Each lens gets a copy of the tree at the range's end to read, break and run in, or the one `copyOf`
  * gives, and the intent tree stands in its `write` line alone (run-review-copy.cjs). `proven` holds the green lines of one print.
  * For an intent under the new rules (run-rules.cjs) it says what a finding has to rest on, by the item's closed form.
+ * The breaker reads as a lens does and gets its targets and its budget (run-review-breaker.cjs), and nothing that asks a reader to judge.
  */
 function lensDispatch(tree, context, which, span, proof) {
   const { intent, item, config, part = null } = context;
   // Before the copy is made: it refuses a host whose writing rules are not there.
   const explain = explainLines(tree, config);
   const quality = which === 'quality';
-  const rel = quality ? context.qualityRel : context.rel;
-  const { agent, model } = hostActor(quality ? 'quality' : 'reviewer', config);
+  const rel = fileOf(context, which);
+  const { agent, model } = hostActor(ACTORS[which], config);
   const named = proof.state === 'current' ? proof.file : null;
   const { start, previous, paths, gone } = part || spanOf(tree, context, which, span, proof);
   const mine = part ? part.takes : () => true;
@@ -126,19 +148,24 @@ function lensDispatch(tree, context, which, span, proof) {
   const proven = greenLines(tree, config, start, copy.dir, item.id, context.proven);
   const describe = `${readerHandle(tree, intent.id, item.id, agent)}${part ? ` ${part.n}/${part.of}` : ''}`;
   const payload = { agent, model, describe, green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: part ? part.file : rel, copy: copy.dir };
-  const grounds = isNew(item) ? groundLines({ lens: quality ? 'quality' : 'contract', form: formOf(tree, intent.id, item.id) }) : [];
+  const grounds = isNew(item) ? groundLines({ lens: which, form: formOf(tree, intent.id, item.id) }) : [];
   const write = part ? [copy.line.replace('the tree in the write line', 'the folder in the write line'), `  write ${part.file}`] : [copy.line, `  write ${path.join(tree, rel)}`];
   const last = [...grounds, `  describe ${describe}`, ...write, ...explain];
+  if (which === 'breaker') {
+    const body = breakerBody(tree, context, { ranged: [...ranged.lines, ...goneLine(gone)], spec, brief, last: [...proven.lines, ...last] });
+    return { note: [which, range, undefined, [], !again], payload: { ...payload, targets: body.targets, attacks: body.budget }, lines: reviewerLines(config, `item ${item.id}`, null, body.lines, which, again) };
+  }
   const note = (standards) => [which, range, standards, toldKeys(proof), !previous && !again];
   if (quality) {
     const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...toldLines(proof, start, readBy(tree, intent.id, item.id, which), true), ...proven.lines, ...last] });
     return { note: note(body.standards), payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };
   }
+  const attacks = previous ? attackLines(tree, context) : [];
   return {
-    note: note(), payload: { ...payload, proof: named },
+    note: [...note(), attacks.length > 0], payload: { ...payload, proof: named },
     lines: reviewerLines(config, `item ${item.id}`, previous, [
       ...lines,
-      ...(first ? listLines(tree, context) : []),
+      ...(first ? [...listLines(tree, context), ...attacks] : []),
       ...(named ? [`  proof ${named}`, ...excusedLine(proof), ...redPast(tree, context).map((line) => `  ${line}`)] : []),
       ...toldLines(proof, start, readBy(tree, intent.id, item.id, which)),
       ...proven.lines,
@@ -152,4 +179,4 @@ function lensDispatch(tree, context, which, span, proof) {
   };
 }
 
-module.exports = { itemProof, lensDispatch, realAppLine, reviewerLines, short, spanOf, startOf };
+module.exports = { changedFiles, itemProof, lensDispatch, realAppLine, reviewerLines, short, spanOf, startOf };

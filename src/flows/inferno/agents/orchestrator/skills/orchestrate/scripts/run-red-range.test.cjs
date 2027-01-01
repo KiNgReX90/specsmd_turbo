@@ -11,6 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { BRIEF, LEDGER, OLD, QUALITY, REVIEW, commit, finding, linesOf, onRecord, say, shop } = require('./run-correction-fixture.cjs');
+const { BREAKER, breaking } = require('./run-review-breaker-fixture.cjs');
 const { QUALITY_CONFIG } = require('./run-review-quality-fixture.cjs');
 const { git, write } = require('./review-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
@@ -46,10 +47,11 @@ function host(options = {}) {
     return { ...result, range: /^ {2}range (\S+)/m.exec(result.out)[1] };
   };
   const now = (...extra) => h.at(['review', '--item', 'a-one', '--green', ...extra]);
-  const record = (round) => h.review('--reviewer', `rev-c${round}`, '--quality-reviewer', `rev-q${round}`);
-  const wrote = (contract = CONTRACT, quality = LENS) => {
+  const record = (round) => h.review('--reviewer', `rev-c${round}`, '--quality-reviewer', `rev-q${round}`, '--breaker', `rev-b${round}`);
+  const wrote = (contract = CONTRACT, quality = LENS, attacks = breaking()) => {
     write(h.tree, REVIEW, contract);
     write(h.tree, QUALITY, quality);
+    write(h.tree, BREAKER, attacks);
   };
   const noted = () => JSON.parse(fs.readFileSync(path.join(h.fixture.cache, 'specsmd-inferno', path.basename(h.fixture.root), 'review-lenses', 'alpha', 'a-one.json'), 'utf8')).ranges;
   return { ...h, red, green, run, printed, now, record, wrote, noted };
@@ -168,9 +170,9 @@ test('the dispatch for a red goes out without --why, lets the print go and count
   h.printed();
   const refused = h.send();
   assert.match(refused.all, /\[REVIEW_UNRECORDED\] refusing a builder for a-one: its review was printed over/);
-  assert.equal(h.noted().length, 2);
+  assert.equal(h.noted().length, 3);
   h.red();
-  assert.equal(h.noted().length, 2, 'a rerun may still turn it green');
+  assert.equal(h.noted().length, 3, 'a rerun may still turn it green');
   const sent = h.correct({ 'src/a.ts': 'export const a = 4;\n' });
   assert.match(sent.out, /^the open review of a-one is let go: a red stopped its readers, nothing they write is recorded, and it is no miss$/m);
   assert.deepEqual(h.noted(), []);
@@ -204,22 +206,24 @@ test('a file a stopped reader still wrote is read by nobody, before the next pri
   h.wrote();
   const next = h.printed();
   const aside = linesOf(next, 'set');
-  assert.equal(aside.length, 2, next.out);
+  assert.equal(aside.length, 3, next.out);
   const [, kept] = /^set aside \S+reviews\/a-one\.yaml: a reader that a red stopped wrote it, so nobody reads it\. It is kept at (\S+)$/.exec(aside[0]) || [];
   assert.equal(fs.readFileSync(kept, 'utf8'), CONTRACT);
-  assert.deepEqual([exists(h, REVIEW), exists(h, QUALITY)], [false, false]);
+  assert.equal(fs.readFileSync(/ It is kept at (\S+-breaker-\S+)$/.exec(aside[2])[1], 'utf8'), breaking());
+  assert.deepEqual([REVIEW, QUALITY, BREAKER].map((rel) => exists(h, rel)), [false, false, false]);
   assert.notEqual(next.range, range);
-  assert.equal(linesOf(next, 'read').filter((line) => line.startsWith(`read ${next.range}: `)).length, 2, 'the new readers name their range');
+  assert.equal(linesOf(next, 'read').filter((line) => line.startsWith(`read ${next.range}: `)).length, 3, 'the new readers name their range');
 
-  h.wrote(`${CONTRACT}read: ${range}\n`, `${LENS}read: ${next.range}\n`);
+  const attacks = `${breaking()}read: ${next.range}\n`;
+  h.wrote(`${CONTRACT}read: ${range}\n`, `${LENS}read: ${next.range}\n`, attacks);
   const waits = h.record(1);
   assert.match(waits.out, /^set aside \S+reviews\/a-one\.yaml: /m, waits.all);
   assert.deepEqual([exists(h, REVIEW), exists(h, QUALITY)], [false, true], 'the other one is of the new print');
-  h.wrote(CONTRACT, `${LENS}read: ${next.range}\n`);
+  h.wrote(CONTRACT, `${LENS}read: ${next.range}\n`, attacks);
   const unsaid = h.record(1);
   assert.equal(unsaid.code, 2, unsaid.all);
   assert.match(unsaid.all, /\[BAD_REVIEW\] \S+reviews\/a-one\.yaml: it has no read line, and a reader that a red stopped may have written it: its dispatch printed /);
-  h.wrote(`${CONTRACT}read: ${next.range}\n`, `${LENS}read: ${next.range}\n`);
+  h.wrote(`${CONTRACT}read: ${next.range}\n`, `${LENS}read: ${next.range}\n`, attacks);
   assert.equal(h.record(1).code, 0);
   write(h.tree, REVIEW, `${CONTRACT}read: ${range}\n`);
   assert.doesNotMatch(h.review().all, /set aside/, 'a record ends the stop');
@@ -232,7 +236,7 @@ test('a print of the range a red stopped counts anew, as where the correction ha
   h.passed(h.send());
   h.green('--cause', 'the machine was away', '--by', 'lead');
   assert.equal(h.printed().range, range);
-  h.wrote(`${CONTRACT}read: ${range}\n`, `${LENS}read: ${range}\n`);
+  h.wrote(`${CONTRACT}read: ${range}\n`, `${LENS}read: ${range}\n`, `${breaking()}read: ${range}\n`);
   const held = h.record(1);
   assert.equal(held.code, 0, held.all);
   assert.doesNotMatch(held.all, /set aside/);

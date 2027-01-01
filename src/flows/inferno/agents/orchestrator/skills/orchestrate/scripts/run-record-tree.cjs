@@ -34,10 +34,10 @@ function needsTree(tree, { intent, item, rel }) {
 }
 
 /** The commit the mutants run on: HEAD, or the one the session handed to this process copied while it holds what this record reads. */
-function commitFor(tree, { rel, qualityRel, reads }) {
+function commitFor(tree, { rel, qualityRel, breakerRel, reads }) {
   const left = leftTo(proofTree(tree));
   if (left) {
-    const files = new Set([rel, qualityRel, ...entriesOf(tree, rel).map((entry) => entry.file)]);
+    const files = new Set([rel, qualityRel, breakerRel, ...entriesOf(tree, rel).map((entry) => entry.file)]);
     const moved = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', left.head, 'HEAD'], { tolerate: true });
     if (!moved.some((file) => files.has(file) || reads(file))) return left.head;
   }

@@ -161,6 +161,15 @@ test("every one of the kinds reaches the planner as a GAP line, an open promise 
     all.map((kind, index) => [`r1-${index + 1}`, kind]));
 });
 
+test("a claim written as the role shows it is read whole, also where it names a heading", () => {
+  const [, shown] = /```yaml\nquestion: cross-check\nlines:\n([\s\S]*?)```/.exec(CROSS_TEXT);
+  for (const claim of ["b-one names no export under Out of its ## Closed form, so nothing ends its promise", "## Closed form of b-one names no export under Out", "b-one: never has no end"]) {
+    const gaps = collected(shown.replace(/^( {4}claim: "?)[^"\n]*/m, (_, open) => `${open}${claim}`));
+    assert.equal(gaps.code, 2, gaps.out + gaps.err);
+    assert.ok(gaps.out.includes(`: ${claim} (proof: `), gaps.out + gaps.err);
+  }
+});
+
 test("a plan-time line without one of the kinds is refused", () => {
   for (const lines of [`  - file: src/a.ts\n    line: 1\n    claim: c\n    proof: "rg x"\n`, LINE("c", "MAKER"), LINE("c", "BUILD")]) {
     const refused = collected(lines);
@@ -260,7 +269,10 @@ test("the cross-check of a new intent is asked about input: and the closed form,
   assert.match(promise, /; a sentence outside that section with never, nothing or always over a text somebody else writes; /);
   assert.match(promise, /; a place the code writes such a text to that the form's Out does not name; /);
   assert.match(promise, /; a stored column that can hold such a text that its Input does not name\.$/);
-  assert.match(overlap, /^- overlap: a file an item owns that an item of another open intent owns or reads.* depends_on_intents edge or the order/);
+  assert.match(overlap, /^- overlap: a file an item owns that an item of another open intent owns or reads, and that goes wrong when the two land in either order: /);
+  // The plan lint refuses an edge over a file two intents only share, and a planner writes no other intent's plan: what is asked for is what it can do.
+  assert.match(overlap, /: say what this plan's item has to be written for, in its own text, when the other lands first, or what it has to leave when the other waits for this plan\. /);
+  assert.match(overlap, /\. Name a depends_on_intents edge, with its builds_on entry, only where an item reads a file or symbol the other creates and the base lacks: a shared file alone is a fold, never an edge\.$/);
   const also = now.filter((line) => line.includes(", also: "));
   assert.deepEqual(also.map((line) => line.split(":")[0]), ["- conflict, also", "- gap, also", "- deviation, also", "- open_promise, also", "- open_promise, also"]);
   assert.match(also[0], /promises more than its ## Closed form\.$/);
@@ -334,8 +346,10 @@ test("the model of the cross-check is its own role entry's, never scan.model, an
   const moved = sent("roles:\n  cross-check: {model: model-own, effort: high}\n");
   assert.match(moved, /^dispatch specsmd-inferno-cross-check model model-own scan cross-check brief /m);
   assert.doesNotMatch(moved, /runs on/);
+  assert.match(moved, /^ {2}describe intent beta cross-check\n {2}roles\.cross-check names model-own, and the agent installed here is pinned to claude-opus-5-5: reinstall the flow on this host to pin it$/m);
   const same = sent("roles:\n  cross-check: {model: claude-opus-5-5, effort: xhigh}\n"); // cross-check, as its agent is pinned
   assert.match(same, /^dispatch specsmd-inferno-cross-check scan cross-check brief /m);
+  assert.doesNotMatch(same, /reinstall/);
 });
 
 test("a host without the role is told to reinstall before a new plan is checked, and Codex sends its scanner", () => {
@@ -381,4 +395,9 @@ test("the cross-check role asks every kind inside a budget, in one pass and two 
   for (const rule of [/in one batch/, /grep before you read/, /line ranges only/, /When the budget is spent, stop/, /each earlier finding and only the parts the repair changed/,
     /at most two fix rounds/]) assert.match(CROSS_TEXT, rule);
   assert.doesNotMatch(CROSS_TEXT, /live-path|git diff|exhaustive|slice check/);
+  // An overlap asks for what the plan lint takes and the planner can write.
+  for (const rule of [/A shared file alone is a fold, never a `depends_on_intents` edge, and the plan lint refuses one/,
+    /only where an item reads a file or symbol the other creates and the base lacks, with the `builds_on` entry it needs/,
+    /say what that item's own text has to be written for/]) assert.match(CROSS_TEXT, rule);
+  assert.match(CROSS_TEXT, /Put the claim and the proof in double quotes/);
 });

@@ -27,6 +27,7 @@ const proofs = require('./run-proofs.cjs');
 const { configFile } = require('./run-config-gates.cjs');
 const { attemptsOf } = require('./run-correction.cjs');
 const { READ_KEY, bad, readDoc } = require('./run-review-file.cjs');
+const { lensOf } = require('./run-review-lenses.cjs');
 const { fullRange, noteDispatched, notedRanges } = require('./run-review-quality.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { readCommit } = require('./run-tree-read.cjs');
@@ -116,7 +117,7 @@ function keepStopped(tree, intent, file, name, shown = file) {
 
 /** Move the review file `rel` to the cache, put back what the last record wrote there, and say so. */
 function moveAside(tree, rel, { intent, item }) {
-  const said = keepStopped(tree, intent, path.join(tree, rel), `${item.id}-${path.basename(path.dirname(rel)) === 'quality' ? 'quality' : 'contract'}`, rel);
+  const said = keepStopped(tree, intent, path.join(tree, rel), `${item.id}-${lensOf(rel)}`, rel);
   lib.git(tree, ['reset', '-q', '--', rel], { tolerate: true });
   lib.git(tree, ['checkout', '-q', 'HEAD', '--', rel], { tolerate: true });
   return said;

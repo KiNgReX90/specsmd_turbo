@@ -26,7 +26,7 @@ const { previousReview } = require('./run-review-delta.cjs');
 const { lensDispatch, spanOf } = require('./run-review-dispatch.cjs');
 const { isMap } = require('./run-review-file.cjs');
 const { joinParts, partwise, readersOf } = require('./run-review-join.cjs');
-const { ONE_MESSAGE } = require('./run-review-quality.cjs');
+const { oneMessage } = require('./run-review-quality.cjs');
 const { heldAt } = require('./run-review-span.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
@@ -107,20 +107,20 @@ function lensDispatches(tree, context, lenses, span, proof) {
       const { name, paths, gone, criteria } = parts[index];
       return { name, paths, gone, criteria, standards: note[2], copy: payload.copy, lines };
     });
-    const [lens, range, standards, told, bare] = sent[0].note;
+    const [lens, range, standards, told, bare, attacks] = sent[0].note;
     const all = standards && [...new Set(sent.flatMap(({ note }) => note[2]))];
     return {
-      lines: sent.flatMap(({ lines }) => lines), readers: parts.length, note: [lens, range, all, told, bare, noted],
+      lines: sent.flatMap(({ lines }) => lines), readers: parts.length, note: [lens, range, all, told, bare, attacks, noted],
       payload: { ...sent[0].payload, ...(all ? { standards: all } : {}), paths: parts.flatMap(({ paths }) => paths), gone: parts.flatMap(({ gone }) => gone), parts: sent.map(({ payload }) => payload) },
     };
   });
 }
 
-/** The line under the dispatches of a print, `sent` by `lensDispatches`: they go out together, and how the record names their readers. */
-function sentTogether(sent) {
-  if (sent.every(({ readers }) => readers === 1)) return sent.length > 1 ? [ONE_MESSAGE] : [];
+/** The line under the dispatches of a print, one of each of `lenses` as `lensDispatches` gives it: they go out together, and how the record names their readers. */
+function sentTogether(sent, lenses) {
+  if (sent.every(({ readers }) => readers === 1)) return sent.length > 1 ? [oneMessage(lenses)] : [];
   const many = sent.reduce((sum, { readers }) => sum + readers, 0);
-  return [`send all ${many} dispatches in one message: the readers of one lens each read a part of the change, beside the other lens, and each writes its own file. ` +
+  return [`send all ${many} dispatches in one message: the readers of one lens each read a part of the change, beside those of the others, and each writes its own file. ` +
     'The review call joins them. Name the ids of the readers of one lens in the order of their parts, with a comma between'];
 }
 

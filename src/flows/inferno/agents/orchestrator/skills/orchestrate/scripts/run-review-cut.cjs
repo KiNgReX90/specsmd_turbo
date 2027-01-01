@@ -24,14 +24,15 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { reviewReaderLines } = require('./run-config-gates.cjs');
+const { EVERY_ROUND } = require('./run-review-lenses.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
 
 /** The most readers one lens of an item gets. */
 const MOST = 4;
-/** The lenses that are cut. */
-const CUT = ['contract', 'quality'];
+/** The lenses that are cut: those that read a change. The breaker attacks what the whole item promises. */
+const CUT = EVERY_ROUND;
 /** The words of a spec that weigh as one line of the change. */
 const WORDS_PER_LINE = 10;
 

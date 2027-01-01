@@ -16,6 +16,9 @@
  * severity. Every reader of an item's review reads that one reading (readItemReview), so the
  * ledger's hash, the weight on the ladder, the settle rule and the builder's findings agree.
  *
+ * At the first review of an item the breaker attacks beside them, in a file of its own that the one reading holds too
+ * (run-review-breaker.cjs).
+ *
  * The lens is owed by an item with production code in its change (qualityLens), and by an item
  * whose quality file exists, so a lens that read the item once re-reads it in every delta. The
  * review step notes which lenses it dispatched (noteDispatched) in the machine's run cache,
@@ -30,7 +33,9 @@ const { bad, boundFiles, entries, isMap, listOf, parseItemReview, readDoc, reade
   require('./run-review-file.cjs');
 const { deltaProblem, listedIn, previousReview } = require('./run-review-delta.cjs');
 const { NOTES_KEY, groundsOf, notesIn, takesNotes } = require('./run-review-asks.cjs');
+const { breakerPath, owedBy, standing, withAttacks } = require('./run-review-breaker.cjs');
 const { lightSecret } = require('./run-review-ground.cjs');
+const { EVERY_ROUND, LENSES, fileOf, filesOf, lensPath } = require('./run-review-lenses.cjs');
 const { OLD, isNew } = require('./run-rules.cjs');
 const { itemRecordCall } = require('./run-call.cjs');
 const { standardsFor } = require('./run-standards.cjs');
@@ -53,10 +58,10 @@ const NAME_STANDARDS = '  name under standards: in the file each rule file above
 
 /** The line printed under two dispatches: the lenses read the change side by side. */
 const ONE_MESSAGE = 'send both dispatches in one message: the two lenses read the change side by side, and each writes its own file';
+/** The line under the dispatches of `lenses`. */
+const oneMessage = (lenses) => (lenses.length > 2 ? 'send all three dispatches in one message: the lenses and the breaker read the change side by side, and each writes its own file' : ONE_MESSAGE);
 
-function qualityPath(intentId, itemId) {
-  return path.join(lib.SPECS_DIR, 'intents', intentId, 'reviews', 'quality', `${itemId}.yaml`);
-}
+const qualityPath = (intentId, itemId) => lensPath(intentId, itemId, 'quality');
 
 // --- which items the lens reads ------------------------------------------------------------
 
@@ -110,8 +115,18 @@ function qualityOwed(tree, context, start) {
     fs.existsSync(path.join(tree, context.qualityRel));
 }
 
+/** Whether the breaker goes out beside the quality lens: at the first review alone, for an intent under the new rules, on a host that has the agent, at an item that names something to attack. */
+function breakerOwed(tree, { intent, item, config }) {
+  // Required here, not at the top: the ladder reads an item's review through this file.
+  const { hostActor } = require('./run-review-ladder.cjs');
+  return isNew(item) && !item.review && hostActor('breaker', config).agent !== null && owedBy(tree, intent.id, item.id).targets.length > 0;
+}
+
 /** The lenses a review of the item, whose work starts at `start`, goes out to. */
-const lensesOwed = (tree, context, start) => ['contract', ...(qualityOwed(tree, context, start) ? ['quality'] : [])];
+function lensesOwed(tree, context, start) {
+  if (!qualityOwed(tree, context, start)) return ['contract'];
+  return ['contract', 'quality', ...(breakerOwed(tree, context) ? ['breaker'] : [])];
+}
 
 // --- what the dispatch carries ---------------------------------------------------------------
 
@@ -151,8 +166,6 @@ function qualityBody(tree, context, { ranged, read, spec, brief, last }) {
 
 // --- the lenses dispatched ---------------------------------------------------------------------
 
-const LENSES = ['contract', 'quality'];
-
 function dispatchRecord(tree, intentId, itemId) {
   return path.join(lib.cacheDir(tree), 'review-lenses', intentId, `${itemId}.json`);
 }
@@ -165,22 +178,25 @@ function readNote(tree, intentId, itemId) {
 
 /**
  * Note the lenses a review dispatch printed, so the record step waits for each of them, and under
- * `ranges` each `[lens, range, standards, answers, bare, parts]` of `printed`, the rule files a quality dispatch named, the
- * answers it gave (run-answer-read.cjs), whether it asked for no read line and, where more readers share the lens, what
- * each of them got (run-review-parts.cjs), after the ranges noted since the last record (run-review-read.cjs). `lenses` null keeps the lenses noted; `given`, the record's, drops the
- * ranges, with what the readers of parts of a lens wrote, and holds per lens the answers its file was written with, noted under
+ * `ranges` each `[lens, range, standards, answers, bare, attacks, parts]` of `printed`, the rule files a quality dispatch named,
+ * the answers it gave (run-answer-read.cjs), whether it asked for no read line, whether it told of the breaker's tests and, where
+ * more readers share the lens, what each of them got (run-review-parts.cjs), after the ranges noted since the last record
+ * (run-review-read.cjs). `lenses` null keeps the lenses noted; `given`, the record's, drops the ranges, what the readers of a part
+ * wrote and the breaker, which reads no later round, and holds per lens the answers its file was written with, noted under
  * `answers` beside those of earlier records.
  */
 function noteDispatched(tree, intentId, itemId, lenses, printed = [], given = null) {
-  const ranges = [...(given ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range, standards, answers = [], bare = false, parts = null]) =>
-    ({ lens, range: fullRange(tree, range), printed: range, standards, ...(answers.length > 0 ? { answers } : {}), ...(bare ? { bare } : {}), ...(parts ? { parts } : {}) }))];
-  const { answers: read = {} } = readNote(tree, intentId, itemId);
+  const ranges = [...(given ? [] : notedRanges(tree, intentId, itemId)), ...printed.map(([lens, range, standards, answers = [], bare = false, attacks = false, parts = null]) =>
+    ({ lens, range: fullRange(tree, range), printed: range, standards, ...(answers.length > 0 ? { answers } : {}), ...(bare ? { bare } : {}), ...(attacks ? { attacks } : {}), ...(parts ? { parts } : {}) }))];
+  const { answers: read = {}, lenses: noted } = readNote(tree, intentId, itemId);
   for (const [lens, keys] of Object.entries(given || {})) read[lens] = [...new Set([...(read[lens] || []), ...keys])];
   if (given) dropParts(tree, itemId);
   const file = dispatchRecord(tree, intentId, itemId);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify({ lenses: lenses || readNote(tree, intentId, itemId).lenses, ranges, answers: read })}\n`, 'utf8');
+  fs.writeFileSync(file, `${JSON.stringify({ lenses: lenses || (given ? noted.filter((lens) => EVERY_ROUND.includes(lens)) : noted), ranges, answers: read })}\n`, 'utf8');
 }
+
+const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
 
 /** A range as the full commits it names, an end this history does not hold kept as written. */
 const fullRange = (tree, range) => range.split('..')
@@ -211,8 +227,7 @@ function dispatchedLenses(tree, intentId, itemId) {
  */
 function lensesWaiting(tree, context, { start, dispatch }) {
   const { item, rel, qualityRel, dispatched } = context;
-  const fileOf = (lens) => (lens === 'quality' ? qualityRel : rel);
-  const missing = dispatched.filter((lens) => !context.isPending(fileOf(lens)));
+  const missing = dispatched.filter((lens) => !context.isPending(fileOf(context, lens)));
   if (missing.length === 0) return null;
   const recorded = item.review ? [rel, qualityRel].map((file) => previousReview(tree, file)).filter(Boolean) : [];
   let span = { from: start(), paths: itemFiles(context) };
@@ -221,7 +236,7 @@ function lensesWaiting(tree, context, { start, dispatch }) {
     const listed = listedIn(recorded);
     span = { from, paths: [...new Set([...listed, ...changedSince(tree, context, from, listed)])] };
   }
-  const files = missing.map(fileOf);
+  const files = missing.map((lens) => fileOf(context, lens));
   const sent = missing.map((lens) => [lens, dispatch(lens, span)]);
   noteDispatched(tree, context.intent.id, item.id, null, sent.map(([, one]) => one.note));
   return {
@@ -229,11 +244,11 @@ function lensesWaiting(tree, context, { start, dispatch }) {
     whole: true,
     payload: { ok: false, item: item.id, owed: 'lens', missing: files },
     out: [
-      `refusing to record the review of ${item.id}: ${files.join(' and ')} ${files.length > 1 ? 'are' : 'is'} not written, and nothing is ` +
+      `refusing to record the review of ${item.id}: ${listed(files)} ${files.length > 1 ? 'are' : 'is'} not written, and nothing is ` +
         'recorded before every lens dispatched has written its file. Send this dispatch again',
       ...sweptLines(tree, context.left),
       ...sent.flatMap(([, one]) => one.lines),
-      `then ${itemRecordCall(tree, item.id, null, dispatched.includes('quality'))} records ${dispatched.length > 1 ? 'both files' : 'it'}`,
+      `then ${itemRecordCall(tree, item.id, null, dispatched)} records ${filesOf(dispatched)}`,
     ],
   };
 }
@@ -362,25 +377,31 @@ function mergeReviews(contract, quality, rules = OLD) {
   };
 }
 
-/** The one reading of an item's review, both lenses, as every reader of it takes it. */
-function readItemReview(tree, intentId, itemId, options) {
-  const contract = parseItemReview(tree, reviewPath(intentId, itemId), itemId, options);
-  return mergeReviews(contract, readQuality(tree, qualityPath(intentId, itemId), itemId, options), options.rules);
+/**
+ * The one reading of an item's review, both lenses and what the breaker found beside them, as every reader of it takes it. The
+ * breaker's file counts as long as it is of the round of the contract file, or as `attacks` says, its record's word for it (`standing`).
+ */
+function readItemReview(tree, intentId, itemId, { attacks, ...options }) {
+  const rel = reviewPath(intentId, itemId);
+  const review = mergeReviews(parseItemReview(tree, rel, itemId, options), readQuality(tree, qualityPath(intentId, itemId), itemId, options), options.rules);
+  return withAttacks(review, standing(tree, rel, breakerPath(intentId, itemId), itemId, { ...options, stands: attacks }));
 }
 
-/** How a finding of either lens names itself to the builder. */
+/** How a finding of a lens, or of the breaker, names itself to the builder. */
 function findingLabel(finding) {
   if (finding.criterion !== undefined) return finding.criterion;
+  if (finding.target !== undefined) return `${finding.id} ${finding.target}`;
   return `${finding.id} ${finding.check}${finding.rule ? ` (${finding.rule})` : ''}`;
 }
 
 module.exports = {
-  CHECKS, ONE_MESSAGE, RANK, QUALITY_FINDING_KEYS, QUALITY_KEYS, SAME_QUALITY, changedPaths, dispatchedLenses, findingLabel, isConfig, isDoc,
+  CHECKS, LENSES, ONE_MESSAGE, RANK, QUALITY_FINDING_KEYS, QUALITY_KEYS, SAME_QUALITY, changedPaths, dispatchedLenses, findingLabel, isConfig, isDoc,
   lensesWaiting, lintCommands, mergeReviews, noteDispatched, parseQualityReview, qualityBody, qualityLens, qualityOwed, qualityPath,
   qualityReviewerId, qualityStands, readItemReview, readQuality,
   fullRange,
   lensesOwed,
   notedRanges,
+  oneMessage,
   readNote,
   where,
 };

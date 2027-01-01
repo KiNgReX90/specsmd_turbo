@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const correction = require('./run-correction-fixture.cjs');
+const { attacksOn, breaking } = require('./run-review-breaker-fixture.cjs');
 const { dispatches } = require('./run-review-items-fixture.cjs');
 const { QUALITY_CONFIG, STANDARDS } = require('./run-review-quality-fixture.cjs');
 const { RULED, STATE, git, run, write } = require('./review-fixture.cjs');
@@ -22,7 +23,7 @@ const CRITERIA = [
   'The cart adds a gift card: `src/cart.test.ts` :: adds one', 'The mail names the shop: `src/mail.test.ts` :: names it', 'The shop has one name everywhere',
 ];
 const AGENTS = { contract: 'specsmd-inferno-reviewer', quality: 'specsmd-inferno-reviewer-quality' };
-const lensFile = (lens, item = 'a-one') => `.specs-inferno/intents/alpha/reviews/${lens === 'quality' ? 'quality/' : ''}${item}.yaml`;
+const lensFile = (lens, item = 'a-one') => `.specs-inferno/intents/alpha/reviews/${lens === 'contract' ? '' : `${lens}/`}${item}.yaml`;
 
 /** A test runner for `breaks`: one test that reads line 1 of a file. */
 const HOLDS = `const line = require('fs').readFileSync(process.argv[2], 'utf8').split('\\n')[0];
@@ -58,10 +59,11 @@ function shop({ each = 300, limit = 400, old = false, config = QUALITY_CONFIG, f
   if (dispatched) h.correct({ ...built(each), ...also });
   else change({ ...built(each), ...also });
   let last = {};
+  let attacks = null;
   const call = (...extra) => h.at(['review', '--item', 'a-one', ...extra]);
   /** The dispatches of a print by lens, each `{ lines, paths, file }`. */
-  const sentIn = (out) => Object.fromEntries(Object.entries(AGENTS).map(([lens, agent]) => [lens, dispatches(out)
-    .filter(([line]) => new RegExp(`^dispatch ${agent}(?: |$)`).test(line)).map((lines) => ({
+  const linesOf = (out, agent) => dispatches(out).filter(([line]) => new RegExp(`^dispatch ${agent}(?: |$)`).test(line));
+  const sentIn = (out) => Object.fromEntries(Object.entries(AGENTS).map(([lens, agent]) => [lens, linesOf(out, agent).map((lines) => ({
       lines, file: lines.map((line) => /^ {2}write (.*)$/.exec(line)).find(Boolean)[1], paths: /^ {2}range \S+ paths (.*)$/m.exec(lines.join('\n'))[1].split(' '),
       range: /^ {2}range (\S+)/m.exec(lines.join('\n'))[1],
     }))]));
@@ -69,6 +71,7 @@ function shop({ each = 300, limit = 400, old = false, config = QUALITY_CONFIG, f
     const result = call(...extra);
     assert.equal(result.code, 3, result.all);
     last = sentIn(result.out);
+    [attacks = null] = linesOf(result.out, 'specsmd-inferno-breaker');
     return { ...result, ...last };
   };
   /** The body of one reader's file: its verdict, the files it read, and `more` of its own. */
@@ -83,12 +86,20 @@ function shop({ each = 300, limit = 400, old = false, config = QUALITY_CONFIG, f
     return one.file;
   };
   const edit = (file, by) => write(path.dirname(file), path.basename(file), by(fs.readFileSync(file, 'utf8')));
-  /** Every reader of the print that said nothing yet says clean. */
-  const rest = () => Object.entries(last).forEach(([lens, sent]) => sent.forEach((one, at) => {
-    if (!fs.existsSync(one.file) || (one.file.startsWith(h.tree) && git(h.tree, ['status', '--porcelain', '--', path.relative(h.tree, one.file)]) === '')) say(lens, at + 1);
-  }));
+  const readLine = (lines) => lines.map((line) => /^ {2}read (\S+): /.exec(line)).filter(Boolean).map(([, range]) => `read: ${range}\n`).join('');
+  const waits = (rel) => git(h.tree, ['status', '--porcelain', '--', rel]) === '';
+  /** Every reader of the print that said nothing yet says clean, and the breaker broke nothing. */
+  const rest = () => {
+    Object.entries(last).forEach(([lens, sent]) => sent.forEach((one, at) => {
+      if (one.file.startsWith(h.tree) ? waits(lensFile(lens)) : !fs.existsSync(one.file)) say(lens, at + 1);
+    }));
+    if (!attacks || !waits(lensFile('breaker'))) return;
+    const targets = attacks.map((line) => /^ {2}target (.+?) says /.exec(line)).filter(Boolean).map(([, target]) => target);
+    write(h.tree, lensFile('breaker'), `${breaking({ targets, attacks: attacksOn(targets, 8) })}${readLine(attacks)}`);
+  };
   const ids = (lens, round) => last[lens].map((_, at) => `${lens}-${round}-${at + 1}`).join(',');
-  const record = (round = 1, ...extra) => call('--reviewer', ids('contract', round), ...(last.quality.length > 0 ? ['--quality-reviewer', ids('quality', round)] : []), ...extra);
+  const record = (round = 1, ...extra) => call('--reviewer', ids('contract', round), ...(last.quality.length > 0 ? ['--quality-reviewer', ids('quality', round)] : []),
+    ...(attacks ? ['--breaker', `breaker-${round}`] : []), ...extra);
   const held = (lens) => fs.readFileSync(path.join(h.tree, lensFile(lens)), 'utf8');
   return { ...h, body, call, change, edit, held, ids, print, record, rest, say, sentIn, run: (args) => run(h.fixture, args) };
 }

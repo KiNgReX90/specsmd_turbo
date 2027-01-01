@@ -50,7 +50,9 @@ const PLAN_KINDS = {
     "nothing or always over a text somebody else writes; a place the code writes such a text to that the form's Out does not name; " +
     'a stored column that can hold such a text that its Input does not name.',
   overlap: 'a file an item owns that an item of another open intent owns or reads, and that goes wrong when the two land in either order: ' +
-    'name the depends_on_intents edge or the order it asks for.',
+    "say what this plan's item has to be written for, in its own text, when the other lands first, or what it has to leave when the other waits for this plan. " +
+    'Name a depends_on_intents edge, with its builds_on entry, only where an item reads a file or symbol the other creates and the base lacks: ' +
+    'a shared file alone is a fold, never an edge.',
 };
 /** The kinds only an intent planned under the new rules is asked for (run-rules.cjs). A result file may hold any. */
 const NEW_KINDS = ['open_promise', 'overlap'];

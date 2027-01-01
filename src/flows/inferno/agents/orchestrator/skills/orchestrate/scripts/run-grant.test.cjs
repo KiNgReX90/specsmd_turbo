@@ -158,7 +158,7 @@ test('the folder of a route in brackets is a path a grant takes, and a class tha
   }
   assert.deepEqual(f.call('grant', dispatch, '--path', page, '--tree', f.root).data.granted.map((entry) => entry.path), taken);
   f.write('src/b*.ts', 'export {};\n');
-  for (const file of ['src/*/page.ts', 'src/[a-z]/page.ts', 'src/[!a-c]/page.ts', 'src/[[a-z]]/page.ts', 'src/[id/page.ts', 'src/{a,b}.ts', 'src/b*.ts', 'src/a?.ts']) {
+  for (const file of ['src/*/page.ts', 'src/[a-z]/page.ts', 'src/[!a-c]/page.ts', 'src/[!x]/page.ts', 'src/[[a-z]]/page.ts', 'src/[id/page.ts', 'src/{a,b}.ts', 'src/b*.ts', 'src/a?.ts']) {
     const refused = f.call('grant', dispatch, '--path', file, '--tree', f.root);
     assert.equal(refused.code, 2, `${file}: ${refused.out}`);
     assert.match(refused.out, /a grant is one exact path, never a pattern/, file);

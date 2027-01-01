@@ -22,6 +22,7 @@ const lib = require('./run-lib.cjs');
 const lens = require('./run-review-quality.cjs');
 const { itemOf, itemProof, lensDispatch, review, reviewerLines } = require('./run-review.cjs');
 const { sweepHeld } = require('./run-correction.cjs');
+const { cutDelta } = require('./run-review-parts.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { beforeReview, proveLines } = require('./run-prove-owed.cjs');
 const { besideReview } = require('./run-review-beside.cjs');
@@ -30,20 +31,21 @@ const { itemFiles, lostCommit } = require('./run-review-span.cjs');
 const { explainLines } = require('./run-review-explain.cjs');
 const { builderHandle } = require('./run-describe.cjs');
 const { jointCopy, sweptLines } = require('./run-review-copy.cjs');
+const { EVERY_ROUND, fileOf } = require('./run-review-lenses.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
 const { itemRecordCall, itemReviewCall, itemsReviewCall, recordStartCall, recordWaitCall } = require('./run-call.cjs');
 
 const { RunError } = lib;
 
 /** The flags of a call that records, waits or asks for one item, each of which takes `--item`. */
-const ONE_ITEM = ['item', 'reviewer', 'quality_reviewer', 'detach', 'wait', 'job', 'green', 'rerun'];
+const ONE_ITEM = ['item', 'reviewer', 'quality_reviewer', 'breaker', 'detach', 'wait', 'job', 'green', 'rerun'];
 
 const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
 
 /** Why item `id` has no delta one reader could take beside others, or null when it owes one. */
 function notDelta(tree, { id, delta, pending, settles }) {
   const alone = itemReviewCall(tree, id);
-  if (pending) return `${id} has a review file nobody recorded: run ${itemRecordCall(tree, id, null, pending.both)}`;
+  if (pending) return `${id} has a review file nobody recorded: run ${itemRecordCall(tree, id, null, pending.lenses)}`;
   if (settles) return `${id} owes no reader, since its correction may settle: run ${alone}`;
   if (!delta) return `${id} owes no review of a change: run ${alone} for what comes next`;
   const { context, lenses } = delta;
@@ -51,8 +53,9 @@ function notDelta(tree, { id, delta, pending, settles }) {
   if (lostCommit(tree, context.item.review_commit)) return `${id} is owed whole again, which stays its own: run ${alone}`;
   const held = sweepHeld(tree, context);
   if (held) return `${id} ${held}: run ${alone}`;
-  const first = lenses.find((one) => !fs.existsSync(path.join(tree, one === 'quality' ? context.qualityRel : context.rel)));
-  return first ? `${id} was never read by the ${first} lens, whose first review stays its own: run ${alone}` : null;
+  const first = lenses.find((one) => !fs.existsSync(path.join(tree, fileOf(context, one))));
+  if (first) return `${id} was never read by the ${first} lens, whose first review stays its own: run ${alone}`;
+  return cutDelta(tree, delta) ? `${id} has a fix for more than one reader per lens, which stays its own: run ${alone}` : null;
 }
 
 /** The dispatch of one lens over `items`, each `{ id, delta, proof }`: its lines and its payload, with what each item was sent. `proven` holds the green lines of the whole print (run-green.cjs). */
@@ -132,14 +135,13 @@ function reviewItems({ items: named, ...options }) {
   if (refused) return { ...refused, out: [...gathered.flatMap(({ out }) => out), ...refused.out] };
 
   const proven = new Map();
-  const dispatches = ['contract', 'quality'].map((which) => [which, items.filter(({ delta }) => delta.lenses.includes(which))])
+  const dispatches = EVERY_ROUND.map((which) => [which, items.filter(({ delta }) => delta.lenses.includes(which))])
     .filter(([, read]) => read.length > 0).map(([which, read]) => jointDispatch(tree, which, read, proven));
   for (const { id, delta: { context, lenses } } of items) {
     const sent = dispatches.flatMap(({ sent: all }) => all.filter((one) => one.id === id).map(({ note }) => note));
     lens.noteDispatched(tree, context.intent.id, id, lenses, sent);
   }
   const beside = besideReview(tree, items[0].delta.context.config, isNew(items[0].delta.context.intent));
-  const both = ({ delta }) => delta.lenses.includes('quality');
   const readers = dispatches.length > 1 ? 'the same two ids, those of these readers' : 'the same id, that of this reader';
   return {
     exit: 3,
@@ -155,7 +157,7 @@ function reviewItems({ items: named, ...options }) {
       ...items.flatMap(({ id, delta }) => mixedLine(tree, id, delta.from, itemFiles(delta.context))),
       ...beside.record,
       `then record each item by its own call, one after another, all under ${readers}:`,
-      ...items.map((one) => `then ${recordStartCall(tree, one.id, both(one))} records ${both(one) ? 'both files' : 'the file'} of ${one.id}, and ${recordWaitCall(tree, one.id)} blocks on it`),
+      ...items.map((one) => `then ${recordStartCall(tree, one.id, one.delta.lenses)} records ${one.delta.lenses.length > 1 ? 'both files' : 'the file'} of ${one.id}, and ${recordWaitCall(tree, one.id)} blocks on it`),
       ...items.filter(({ proof }) => proof.state !== 'current')
         .map(({ id, before }) => `no proof for ${id}, so its reviewer runs the item's tests itself: ${before.verify} writes one, and the same call again names it`),
       ...items.flatMap(({ id, proof }) => proveLines(tree, id, proof)),

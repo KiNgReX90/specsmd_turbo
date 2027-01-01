@@ -41,8 +41,9 @@ test('an item over the limit gets two readers per lens, no file with two of them
     assert.equal(new Set(copies).size, 2, 'none breaks a line in the copy of another');
     for (const copy of copies) assert.ok(fs.existsSync(path.join(copy, CART)), copy);
   }
-  assert.match(sent.out, /^send all 4 dispatches in one message: /m);
-  assert.match(sent.out, /^then run\.cjs review --item a-one --reviewer <agent-id-1>,<agent-id-2> --quality-reviewer <quality-agent-id-1>,<quality-agent-id-2> --detach /m);
+  assert.equal(sent.out.match(/^dispatch specsmd-inferno-breaker /gm).length, 1, 'the breaker attacks the whole item');
+  assert.match(sent.out, /^send all 5 dispatches in one message: /m);
+  assert.match(sent.out, /^then run\.cjs review --item a-one --reviewer <agent-id-1>,<agent-id-2> --quality-reviewer <quality-agent-id-1>,<quality-agent-id-2> --breaker <breaker-agent-id> --detach /m);
 });
 
 test('under the limit, and on the default of an item of that size, one reader per lens reads all of it', () => {
@@ -54,8 +55,8 @@ test('under the limit, and on the default of an item of that size, one reader pe
       assert.equal(sent[lens][0].file, path.join(h.tree, lensFile(lens)));
       assert.doesNotMatch(text(sent[lens][0]), /^ {2}(?:part|criteria \d|answers) /m);
     }
-    assert.match(sent.out, /^send both dispatches in one message: /m);
-    assert.match(sent.out, / --reviewer <agent-id> --quality-reviewer <quality-agent-id> --detach /);
+    assert.match(sent.out, /^send all three dispatches in one message: /m);
+    assert.match(sent.out, / --reviewer <agent-id> --quality-reviewer <quality-agent-id> --breaker <breaker-agent-id> --detach /);
   }
 });
 
@@ -175,7 +176,7 @@ test('while a part is missing nothing is joined, and its dispatch is printed aga
   assert.match(waits.out, / --reviewer <agent-id-1>,<agent-id-2> /);
   for (const lens of ['contract', 'quality']) assert.equal(pending(h, lens), false, lens);
   assert.ok(fs.existsSync(sent.contract[0].file), 'what was written stays');
-  h.say('contract', 2);
+  h.rest();
   assert.equal(h.record().code, 0);
 });
 

@@ -9,6 +9,9 @@
  * about, or a secret that gets out. What rests on nothing sends nothing back: it is a minor, which its warm builder
  * corrects, or a note, which the intent review answers (run-review-notes.cjs).
  *
+ * The breaker (run-review-breaker.cjs) attacks what the item promises, so each finding of it names one, a minor too, and never
+ * the two that only a reader of the whole finds: a promise without an end, and a machine that fails.
+ *
  * A dispatch prints `groundLines` and the record of its file asks `groundProblem` of each finding, both for an intent
  * under the new rules alone (run-rules.cjs). This file loads nothing, so every reader of a finding can ask it.
  */
@@ -30,8 +33,10 @@ const listed = (words) => `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
 const reads = (value) => (typeof value === 'string' ? value : 'no text');
 const absent = (value) => value === undefined || value === '';
 
-/** The grounds a finding may name on an item whose closed form is complete, or is not. */
-const open = (formed) => GROUNDS.filter((ground) => ground !== (formed ? 'plan' : 'form'));
+/** The grounds no attack of the breaker rests on. */
+const READ_ONLY = ['plan', 'world'];
+/** The grounds `lens` may name on an item whose closed form is complete, or is not. */
+const open = (formed, lens) => GROUNDS.filter((ground) => ground !== (formed ? 'plan' : 'form') && !(lens === 'breaker' && READ_ONLY.includes(ground)));
 
 /** What is wrong with the secret a finding names, or null. */
 function secretProblem({ where, severity }, lens) {
@@ -54,17 +59,22 @@ function groundProblem(finding, { lens, form, planFile }) {
   const { ground, where, severity, check, mutant } = finding;
   if (mutant !== undefined) return null;
   const formed = Boolean(form && form.complete);
-  const names = listed(open(formed));
+  const names = listed(open(formed, lens));
+  const attacks = lens === 'breaker';
   const sourced = lens === 'quality' && SOURCED.includes(check);
   if (ground !== 'secret' && !absent(where)) return 'carries where, which says where a finding of ground secret stands';
   if (absent(ground)) {
     if (sourced) return `has no ground, and a finding of ${check} names who or what brings the fault about: ${names}, but for check. One nobody can name goes under notes, with harm: high or low`;
+    if (attacks) return `has no ground, and a ${severity} names why it sends the item back: ${names}`;
     return severity === 'minor' ? null : `has no ground, and a ${severity} names why it sends the item back: ${names}. What only a test, a document or a comment has wrong is minor`;
   }
-  if (!GROUNDS.includes(ground)) return `ground reads ${reads(ground)}; it must be ${names}`;
+  if (!GROUNDS.includes(ground) || (attacks && READ_ONLY.includes(ground))) return `ground reads ${reads(ground)}; it must be ${names}`;
   if (ground === 'secret') return secretProblem(finding, lens);
   if (ground === 'check' && sourced) return `ground reads check, and a finding of ${check} names who or what brings the fault about; one nobody can name goes under notes`;
-  if (ground === 'form' && !formed) return 'ground reads form, and the item has no closed form that says what may come back; a promise of the item without an end is ground: plan';
+  if (ground === 'form' && !formed) {
+    return 'ground reads form, and the item has no closed form that says what may come back; ' +
+      (attacks ? `it must be ${names}` : 'a promise of the item without an end is ground: plan');
+  }
   if (ground !== 'plan') return null;
   if (formed) return 'ground reads plan, and the item has a closed form, which says what may come back: a case that breaks it is ground: form';
   return planFile(finding.file) ? null : `ground reads plan and names ${finding.file}; it names the sentence that promises too much, in the item's spec or the brief, and the case that breaks it under evidence`;
@@ -83,24 +93,27 @@ const NOTE = 'goes under notes: at the top of the file, a list of file, line, ev
  */
 function groundLines({ lens, form }) {
   const intent = lens === 'intent';
+  const attacks = lens === 'breaker';
   const formed = Boolean(form && form.complete);
-  const names = intent ? GROUNDS : open(formed);
+  const names = intent ? GROUNDS : open(formed, lens);
   const when = (holds) => (intent ? `, where the owner has ${holds ? 'a' : 'no'} closed form` : '');
   const lines = [
-    `of every blocker and major: write ground: ${listed(names)} under it; one without is refused, and a minor needs none`,
-    `check: ${CHECK}`,
+    attacks ? `of every finding: write ground: ${listed(names)} under it; one without is refused, a minor too`
+      : `of every blocker and major: write ground: ${listed(names)} under it; one without is refused, and a minor needs none`,
+    `check: ${attacks ? 'a criterion or an edge case of the item does not hold, on a start and an act it names itself' : CHECK}`,
     names.includes('form') && `form${when(true)}: what its ## Closed form says under Finding. Any input you invent counts. The fix names a line of Allowed, never a new form to recognise`,
     names.includes('plan') && `plan${when(false)}: a sentence of the item promises over a set without an end. file and line name that sentence, in the spec or the brief, never the code; ` +
       'one case that breaks it is enough, under evidence, and no others of its kind are listed',
-    'maker, program or outsider: another real fault, outside every criterion. evidence names the user\'s steps, the program that writes the input with its version, ' +
+    `maker, program or outsider: another real fault, outside every criterion. ${attacks ? 'shown' : 'evidence'} names the user's steps, the program that writes the input with its version, ` +
       'or the outsider who can reach it. The program that reads the input does not count',
-    'world: a network, a disk, a clock or a process fails. evidence names the call and what the user then sees',
+    names.includes('world') && 'world: a network, a disk, a clock or a process fails. evidence names the call and what the user then sees',
     `secret: a password, a token or a key of a user can get out, also where nobody is known to bring it about. Never minor. Say where it stands by where: ${listed(placesFor(lens))}. ` +
       (intent ? 'A new place is an item of its own, so the fix says what to append' : 'Any other place is an item of its own: write it under notes with where: new-place and harm: high'),
     lens === 'quality' && `at every severity, a minor too: a finding of ${listed(SOURCED)} carries one other than check`,
-    intent ? 'none: what only a test, a document or a comment has wrong, and what nobody can say who brings about, is minor'
+    attacks && `none: an attack on an input nobody can say who writes, and a real form that ends as the closed form's Else, send nothing back: each ${NOTE}. The intent review answers every note`,
+    !attacks && (intent ? 'none: what only a test, a document or a comment has wrong, and what nobody can say who brings about, is minor'
       : 'none: what only a test, a document or a comment has wrong is minor. A fault on an input nobody can say who writes, a real form that ends as the closed form\'s Else, ' +
-        `and what would be a new minor in a delta review send nothing back: each ${NOTE}. The intent review answers every note`,
+        `and what would be a new minor in a delta review send nothing back: each ${NOTE}. The intent review answers every note`),
   ];
   return lines.filter(Boolean).map((line) => `  ground ${line}`);
 }
