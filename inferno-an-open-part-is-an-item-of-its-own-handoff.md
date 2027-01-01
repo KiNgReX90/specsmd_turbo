@@ -17,7 +17,7 @@ Row 0gu, read at main `80fb9229`. Written on 2027-01-01. Holds for new intents o
 
 1. **Planner:** an open part (an `input` of `person`, `program` or `events`, row 0gt) is an item of its own, wherever the rest of the item can be finished without it. An item that needs only the closed part does not depend on the open one.
 2. **Repair tightens, never widens.** While an item is in repair its `## Closed form` may get tighter: an `Allowed` entry goes, an `Else` gets stricter, one row is added for a new kind of key in a name or a release. A new `Input`, a new output field or a new output is a new item. `S/run-dispatch-round.cjs`, or the commit check the orchestrator runs before a correction, compares the section at the item's first review with the one now and refuses a correction that adds an input or an output, with the line that says so.
-3. **A ceiling split is an item of its own before.** When an item would add to a file at the host's ceiling, the planner plans the split as its own small item, with that item in `depends_on`. The "File size cap" section of all three builders (`agents/builder/agent.md`, `agents/builder-cheap/agent.md` and `agents/builder-escalate/agent.md`, today "Any file you touched that it reports over the cap OR at the ceiling gets split ... in this item") then splits only a file its own item took over the cap; a file that stood at the ceiling before is the planned split item's. The planner's line on a ceiling file split by the first item that touches it fits when that first item is the split itself. No Codex half.
+3. **A ceiling split is an item of its own before.** When an item would add to a file at the host's ceiling, the planner plans the split as its own small item, with that item in `depends_on`. The "File size cap" section of all three builders (`agents/builder/agent.md`, `agents/builder-cheap/agent.md` and `agents/builder-escalate/agent.md`, today "Any file you touched that it reports over the cap OR at the ceiling gets split ... in this item") then splits only a file its own item took over the cap; a file that stood at the ceiling before is the planned split item's. Two lines of `agents/planner/agent.md` change with it: "A ceiling file is split by the first item that touches it" becomes "A ceiling file is split by a small item of its own, planned before the first item that adds to it", and "Size both ways" gets "The merge of adjacent steps never folds that split item into the next one." No Codex half.
 4. The orchestrator's brief text for a correction says the same as point 2, in one line.
 
 ## The red tests
@@ -25,6 +25,7 @@ Row 0gu, read at main `80fb9229`. Written on 2027-01-01. Holds for new intents o
 - Plan lint, or the cross-check, on a new intent whose one item holds `input: program` and closed parts beside it that no other part needs: reported, with the split named.
 - A correction on a new intent that adds an `Input` line or an output field to the closed form: refused. One that removes an `Allowed` entry: passes.
 - A plan in which an item adds to a file at the ceiling with no split item before it: reported.
+- A serial chain whose first item is such a split and whose second adds to the file: the split stays an item of its own, not merged.
 
 ## What must not change
 
