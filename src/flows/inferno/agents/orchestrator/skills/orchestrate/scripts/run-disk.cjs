@@ -46,11 +46,14 @@ function seen(act) {
   }
 }
 
+/** The bytes `stat` takes on disk. A file is never more than it holds: XFS keeps blocks ready behind one just written, and takes them back. */
+const taken = (stat) => (stat.isFile() ? Math.min(stat.blocks * 512, Math.ceil(stat.size / 4096) * 4096) : stat.blocks * 512);
+
 /** The bytes on disk of all that stands in the worktree `root`, without what git keeps there. */
 function sizeOf(root) {
   const { dev } = fs.lstatSync(root);
   const links = new Map();
-  let blocks = 0;
+  let bytes = 0;
   for (const todo = [root]; todo.length > 0;) {
     const dir = todo.pop();
     for (const name of seen(() => fs.readdirSync(dir)) || []) {
@@ -58,17 +61,17 @@ function sizeOf(root) {
       const stat = dir === root && name === '.git' ? null : seen(() => fs.lstatSync(file));
       if (!stat || stat.dev !== dev) continue;
       if (stat.isDirectory()) todo.push(file);
-      if (stat.isDirectory() || stat.nlink < 2) blocks += stat.blocks;
+      if (stat.isDirectory() || stat.nlink < 2) bytes += taken(stat);
       else links.set(stat.ino, { stat, here: ((links.get(stat.ino) || {}).here || 0) + 1 });
     }
   }
-  for (const { stat, here } of links.values()) blocks += here >= stat.nlink ? stat.blocks : 0;
-  return blocks * 512;
+  for (const { stat, here } of links.values()) bytes += here >= stat.nlink ? taken(stat) : 0;
+  return bytes;
 }
 
 /** The bytes of the files git holds in `tree`, as they stand there. */
 const heldSize = (tree) => lib.git(tree, ['ls-files', '-z']).split('\0').filter(Boolean)
-  .reduce((sum, file) => sum + (seen(() => fs.lstatSync(path.join(tree, file)).blocks) || 0), 0) * 512;
+  .reduce((sum, file) => sum + (seen(() => taken(fs.lstatSync(path.join(tree, file)))) || 0), 0);
 
 const sizesFile = (tree) => path.join(path.resolve(tree, lib.git(tree, ['rev-parse', '--git-common-dir'])), SIZES);
 const sizesIn = (file) => {

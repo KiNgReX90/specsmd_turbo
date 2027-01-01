@@ -337,7 +337,7 @@ test('the worktree step counts a new intent tree with its install, and not one i
   assert.ok(!fs.existsSync(sizes));
 });
 
-test('a size leaves out what a new copy takes no room for: links into a store elsewhere, and the repository itself', () => {
+test('a size leaves out what a new copy takes no room for: links into a store elsewhere, and the repository itself, and what the disk holds ready behind a fresh file', (t) => {
   const { sizeOf } = require('./run-disk.cjs');
   const dir = tempDir('inferno-size-');
   const big = 'x'.repeat(2e6);
@@ -351,6 +351,14 @@ test('a size leaves out what a new copy takes no room for: links into a store el
   fs.linkSync(path.join(dir, 'tree/own.bin'), path.join(dir, 'tree/src/own.bin'));
   const own = sizeOf(path.join(dir, 'tree'));
   assert.ok(own > base + 1.9e6 && own < base + 2.2e6, 'a file with two names in it counts once');
+  // XFS may keep more blocks behind a file it just wrote than the file fills, and takes them back later.
+  const { lstatSync } = fs;
+  const ready = t.mock.method(fs, 'lstatSync', (file) => {
+    const stat = lstatSync(file);
+    return stat.isFile() ? Object.assign(stat, { blocks: stat.blocks * 2 }) : stat;
+  });
+  assert.ok(sizeOf(path.join(dir, 'tree')) < own + 1e5);
+  ready.mock.restore();
   write(dir, 'tree/.git/objects/pack.bin', big);
   assert.ok(sizeOf(path.join(dir, 'tree')) < own + 1e5);
 });
