@@ -5,6 +5,9 @@
  * under the new rules says in `input:` who wrote it, and one that judges anything but our own text holds the
  * closed form of run-closed-form.cjs, whole. Until a builder took the item, as its criteria.
  *
+ * The brief of such an intent opens with its story (`## Goal`), which the planner's handoff shows the owner: it has to be
+ * there and short enough to be read, at most GOAL_SENTENCES sentences. What it says binds nobody, only the items do.
+ *
  * It holds the form alone. Whether the code bears out what `input:` says, and whether each entry has a criterion
  * of its own, is read by the cross-check (run-scan-plan.cjs): any other criterion would meet a count, and a match
  * on words would refuse good plans.
@@ -14,6 +17,13 @@ const { INPUTS, readForm } = require('./run-closed-form.cjs');
 const { isNew } = require('./run-rules.cjs');
 
 const VALUES = INPUTS.join(', ');
+
+/** The sentences a story may have. */
+const GOAL_SENTENCES = 4;
+/** A Goal that says nothing, as an empty section reads. */
+const NOTHING = /^\(?none\)?\.?$/i;
+/** What ends a sentence: its mark before a space or the end, with the quote or bracket behind it; else an empty line, or the bullet of the next entry. */
+const ENDS = /[.!?]+["'”’)\]*_]*(?=\s|$)|\n\s*\n|\n\s*(?=[-*+]\s)/;
 
 /** The findings on the values of `input:`. */
 function inputFindings(input) {
@@ -50,4 +60,13 @@ function formFindings(intent, item, text) {
   return findings.map((finding) => `${item.id}: ${finding}`);
 }
 
-module.exports = { formFindings };
+/** The findings on the `brief`, as text, of an intent planned under these rules: the story under its Goal. A comment, a mark of the template and a code span are no word of it. */
+function storyFindings(brief) {
+  const [, goal = ''] = /^## Goal[ \t]*\n([\s\S]*?)(?=^#{1,2} |(?![\s\S]))/m.exec(brief.replace(/\r\n?/g, '\n')) || [];
+  const story = goal.replace(/<!--[\s\S]*?-->|\{\{[\s\S]*?\}\}/g, '').trim();
+  const sentences = story.replace(/`[^`]*`/g, '``').split(ENDS).filter((text) => /[\p{L}\p{N}]/u.test(text));
+  if (sentences.length === 0 || NOTHING.test(story)) return ['brief: ## Goal is empty'];
+  return sentences.length > GOAL_SENTENCES ? [`brief: ## Goal has ${sentences.length} sentences, at most ${GOAL_SENTENCES}`] : [];
+}
+
+module.exports = { formFindings, storyFindings };

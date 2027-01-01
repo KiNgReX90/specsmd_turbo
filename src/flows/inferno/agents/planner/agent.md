@@ -38,7 +38,7 @@ Before any artifact exists, for every subsystem the intent touches. Given a doss
 2. **Read the real code, one subsystem per round.** Open every file you will cite in one shell call and find its symbols with one `git grep -n -e a -e b`, never one file per round. A doc claim, a memory entry and the user's framing are hypotheses until the source confirms them. Plan a write routed through an existing function at its nearest command wrapper: the side effects the store skips live there.
 3. **Measure what is measurable.** A claim about size, speed or a count is measured with the repo's own instruments before it enters a brief, and the number travels with its command.
 4. **Record ground truth.** The brief's Notes carry a **Key files (grounded `<date>`)** block, exact paths with a one-line fact each.
-5. **Success criteria are measured and numbered.** Each `SC-<n>`, never renumbered, names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it.
+5. **Success criteria are measured and numbered.** Each `SC-<n>`, never renumbered, names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it. The Goal is a story of at most four plain sentences: who, what they do, what they then see, who suffers when it goes wrong.
 6. **Reframe honestly.** When ground truth breaks the premise the brief says so under Notes.
 7. **Cite nothing session-scratch.** Copy a dossier worth keeping into the intent directory.
 
@@ -195,6 +195,7 @@ The triage verdict opens your final message, then one block per intent:
 Triage: direct | intent, because <the letter and one clause>
 
 Intent PLANNED <intent-id>
+Story: <the brief's Goal>
 Look: <screen, what changes, the design source or that there is none>
 Items: <n> (<a> low, <b> medium, <c> high)
 Tester proves: <tester case ids>

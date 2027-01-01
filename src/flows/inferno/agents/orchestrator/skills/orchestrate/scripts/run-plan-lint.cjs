@@ -29,7 +29,8 @@
  *     its edge (run-plan-edges.cjs). Only when the plan is written: a run under way never stops
  *     because a piece reached the base early;
  *   - an item of an intent planned under the new rules says what its code judges in `input:`, and holds the
- *     closed form that owes, until a builder took it (run-plan-lint-form.cjs);
+ *     closed form that owes, until a builder took it. The brief of such an intent opens with a Goal of at
+ *     most four sentences (both run-plan-lint-form.cjs);
  *   - an item's own `finalize_check` has an exit code that can mean what it says, until a builder
  *     took the item (run-plan-lint-check.cjs);
  *   - an after-ship mark is spelled `(after ship)` and sits on a success criterion of the brief
@@ -67,7 +68,7 @@ const { MARK, NEAR } = require('./run-after-ship.cjs');
 const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs');
 const { edgeFindings, edgeLines, holdLines } = require('./run-plan-edges.cjs');
 const { checkFindings } = require('./run-plan-lint-check.cjs');
-const { formFindings } = require('./run-plan-lint-form.cjs');
+const { formFindings, storyFindings } = require('./run-plan-lint-form.cjs');
 const { provesFindings } = require('./run-cases.cjs');
 const { editableErrors } = require('./run-owned.cjs');
 const { isNew } = require('./run-rules.cjs');
@@ -373,7 +374,8 @@ function lintPlan(tree, intent, configOf) {
   if (!brief && !isNew(intent)) return { form: 'old', findings: [], overlaps: [], open: 0, criteria: 0 };
   if (!brief) return { form: 'new', findings: [briefFile(tree, intent.id) ? 'brief: no success criterion is numbered SC-<n>' : 'brief: the intent has no brief.md'], overlaps: [] };
   // The Tester proves line names case ids alone (run-cases-proves.cjs).
-  findings.push(...provesFindings(fs.readFileSync(briefFile(tree, intent.id), 'utf8'), configOf));
+  const text = fs.readFileSync(briefFile(tree, intent.id), 'utf8');
+  findings.push(...provesFindings(text, configOf), ...(isNew(intent) ? storyFindings(text) : []));
 
   const specs = new Map(intent.items.map((item) => [item.id, readSpec(tree, intent.id, item.id)]));
   const unread = intent.items.filter((item) => specs.get(item.id) && !isComplete(item.status) && !isDeferred(item.status))

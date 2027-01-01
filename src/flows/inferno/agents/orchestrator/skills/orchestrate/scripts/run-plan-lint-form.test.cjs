@@ -2,7 +2,8 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 // What the code of an item judges (run-plan-lint-form.cjs): an item of an intent planned under the new rules says
-// it in `input:`, and one that judges a text of somebody else, or the order of events, holds its closed form.
+// it in `input:`, and one that judges a text of somebody else, or the order of events, holds its closed form. And the
+// brief of such an intent opens with a Goal of at most four sentences, the story its owner reads.
 
 const { BRIEF, DEPENDS, ITEMS, NEW_ITEMS, assertOneFinding, findings, lint, plan, run, write } = require("./run-plan-lint-fixture.cjs");
 
@@ -116,4 +117,35 @@ test("a new intent whose brief numbers no criterion, or that has no brief, is re
     const old = lint(plan({ brief }));
     assert.deepEqual([old.code, old.out], [0, "plan of gift-cards was written before the plan lint, so it is not linted\n"], old.err);
   }
+});
+
+const GOAL = "A shopper sees the balance of a gift card.";
+const told = (goal, flow = NEW) => plan({ brief: BRIEF.replace(`${GOAL}\n`, () => goal), items: flow ? NEW_ITEMS : ITEMS, flow });
+const STORY = "A shopper holds a gift card. They type its number and see what is left! Is it empty? " +
+  "When the page is wrong, they stand at the till with a card that `src/cards.ts` calls full.";
+
+test("a new brief whose Goal is empty, or is left out, is refused at plan-lint and at frontier", () => {
+  const empty = /^FINDING brief: ## Goal is empty$/;
+  for (const none of ["", "(none)\n", "None.\n", "<!-- who it is,\nwhat they do -->\n", "{{!-- goal: a story --}}\n{{goal}}\n", "`src/cards.ts`\n"]) assertOneFinding(told(none), empty);
+  assertOneFinding(plan({ brief: BRIEF.replace(`## Goal\n\n${GOAL}\n\n`, ""), items: NEW_ITEMS, flow: NEW }), empty);
+  const stopped = run(told(""), ["frontier", "gift-cards"]);
+  assert.deepEqual([stopped.code, stopped.out, stopped.err], [2, "FINDING brief: ## Goal is empty\n", ""]);
+});
+
+test("a new brief whose Goal is longer than four sentences is refused, and one of four passes", () => {
+  const long = (count) => new RegExp(`^FINDING brief: ## Goal has ${count} sentences, at most 4$`);
+  clean(told(`${STORY}\n`), "four");
+  clean(told(`${STORY.replaceAll(" ", "\n")}\n`), "four, a word a line");
+  clean(told(`${STORY.replace("full.", "full")}\n`), "the last one without its period");
+  clean(told("Version 2.5 of the page reads `a. b. c. d. e.` and card.ts of shop.example... and says so.\n"), "a period inside a word or a code span ends nothing");
+  assertOneFinding(told(`${STORY} It is over.\n`), long(5));
+  assertOneFinding(told(`${STORY} It is over\n`), long(5));
+  assertOneFinding(told(`${STORY.replace("gift card.", 'gift \"card.\"')} (It is over.) **It is.**\n`), long(6));
+  assertOneFinding(told("- a card\n- a number\n- a balance\n- a till\n- a shopper\n"), long(5));
+  assertOneFinding(told("A card\n\nA number\n\nA balance\n\nA till\n\nA shopper\n"), long(5));
+});
+
+test("the Goal of an old intent is its own, empty or long", () => {
+  for (const goal of ["", `${STORY} It is over. So it is.\n`]) clean(told(goal, null), "an old intent");
+  clean(plan({ brief: BRIEF.replace(`${GOAL}\n`, ""), flow: "0.1.85" }), "an intent of the version before");
 });
