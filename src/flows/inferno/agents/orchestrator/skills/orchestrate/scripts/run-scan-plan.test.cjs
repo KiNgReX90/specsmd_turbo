@@ -223,6 +223,36 @@ test("a plan only some of whose items wait on an unmerged intent is cross-checke
   assert.doesNotMatch(fs.readFileSync(shipped[0][3], "utf8"), /^- held: /m, "the piece is on the base, so a path that is missing is a finding");
 });
 
+// Plan lint holds the form of `input:` and of a closed form alone. Whether the code bears the one out, and the criteria the
+// other, only a reader can say, and it is asked that of an intent planned under the new rules.
+test("the cross-check of a new intent is asked about input: and the closed form under three of its kinds, in every round, and an old one reads as it did", () => {
+  const asked = (flow) => {
+    const state = `project:\n  name: demo\nintents:\n  - id: beta\n    title: "Beta"\n    status: pending\n${flow}    depends_on_intents: []\n    work_items:\n` +
+      "      - id: b-one\n        title: \"One\"\n        status: pending\n        depends_on: []\n";
+    const fixture = repo({ files: { ...INSTALLED, [`${PLAN}/brief.md`]: "# Intent: Beta\n", [`${PLAN}/work-items/b-one.md`]: item("b-one", 40) }, state });
+    const texts = [];
+    for (const round of [1, 2]) {
+      const [line] = dispatchLines(scan(fixture, ["--plan", "beta"]).out);
+      texts.push(fs.readFileSync(line[3], "utf8"));
+      answer(line[3], LINE(`a gap of round ${round}`));
+      if (round === 1) assert.equal(scan(fixture, ["--collect", "--plan", "beta"]).code, 2);
+    }
+    // The kinds as the brief lists them: between its question and what is no finding.
+    return texts.map((text) => text.split("tagged with its kind:\n")[1].split("\n- not a finding: ")[0].split("\n"));
+  };
+  const [old, oldFix] = asked("");
+  assert.deepEqual(old.map((line) => line.split(":")[0]), KINDS.map((kind) => `- ${kind}`));
+  assert.deepEqual(oldFix, old);
+  const [now, nowFix] = asked("    flow: 0.1.86\n");
+  assert.deepEqual(nowFix, now);
+  assert.deepEqual(now.filter((line) => !line.includes(", also: ")), old);
+  const also = now.filter((line) => line.includes(", also: "));
+  assert.deepEqual(also.map((line) => line.split(":")[0]), ["- conflict, also", "- gap, also", "- deviation, also"]);
+  assert.match(also[0], /promises more than its ## Closed form\.$/);
+  assert.match(also[1], /under Allowed or Else .* no acceptance criterion of its own holds\.$/);
+  assert.match(also[2], /an item whose input: the code contradicts\. .*Storing or showing such a text as it is counts as own\.$/);
+});
+
 test("a plan every open item of which waits on an unmerged intent is cross-checked after that merge", () => {
   const held = scan(page({ balance: { builds: [CARDS] }, history: { after: ["balance"] } }), ["--plan", "page"]);
   assert.equal(held.code, 3, held.out + held.err);

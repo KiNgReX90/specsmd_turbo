@@ -4,6 +4,7 @@ title: "{{title}}"
 intent: {{intent}}
 kind: {{kind}}
 complexity: {{complexity}}
+input: [{{#each input}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}]
 mode: autopilot
 status: {{status}}
 depends_on: [{{#each depends_on}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}]
@@ -24,6 +25,53 @@ created: {{created}}
 - [ ] {{this}}
 {{/each}}
 
+{{!-- input, in the front matter: who wrote what the changed code parses, classifies, cuts, filters or rewrites, also when it sits in our own database. own for our own text and for one that is only stored or shown as it is, else one or more of person, program and events, the last for a promise over the order of events --}}
+{{!-- closed_form: owed by every input but own, and left out for own. Each field says something, never None., and input, allowed and else are entries of a name and a text. Each entry of allowed, and else, has an acceptance criterion of its own; every other criterion names the start, the act, the value that must show and what stays as it is. No other sentence of the item, the description included, promises more than this section --}}
+{{#if closed_form}}
+## Closed form
+
+### Input
+
+{{!-- input: who writes the text, with the version --}}
+{{#each closed_form.input}}
+- {{this.name}}: {{this.text}}
+{{/each}}
+
+### Allowed
+
+{{!-- allowed: the closed list of what may come out, each entry with its source, and never what is refused. For events a table under | State | Event | Outcome |, one row per cell it allows --}}
+{{#each closed_form.allowed}}
+- {{this.name}}: {{this.text}}
+{{/each}}
+
+### Else
+
+{{!-- else: per output field the one fixed outcome of everything Allowed does not hold; for events the one outcome of every cell its table does not hold --}}
+{{#each closed_form.else}}
+- {{this.name}}: {{this.text}}
+{{/each}}
+
+### Lost
+
+{{!-- lost: what a real user loses by it, counted on real rows --}}
+{{closed_form.lost}}
+
+### Harm
+
+{{!-- harm: who suffers when it goes wrong. When nobody does, the promise goes --}}
+{{closed_form.harm}}
+
+### Finding
+
+{{!-- finding: what a reviewer may send back: anything in the output that no source allows, with any input, and a real allowed name that drops out. A strange form that ends as the fixed outcome is none --}}
+{{closed_form.finding}}
+
+### Proof
+
+{{!-- proof: on the output. One test plants a marker in every field of every input form and searches everything the item writes for it, and one over real rows holds every allowed form --}}
+{{closed_form.proof}}
+
+{{/if}}
 ## Edge Cases
 
 {{#if edge_cases}}

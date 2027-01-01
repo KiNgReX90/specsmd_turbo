@@ -15,6 +15,7 @@ const lib = require('./run-lib.cjs');
 const { loadItems } = require('./run-frontier.cjs');
 const { hostActor } = require('./run-review.cjs');
 const { CONFIG, STATE, git, repo, run, write } = require('./run-fixture.cjs');
+const { DEPENDS, NEW_ITEMS, plan, run: runPlan } = require('./run-plan-lint-fixture.cjs');
 
 const STAMPED = STATE.replace('    base_branch: main\n', '    base_branch: main\n    created: 2026-10-01\n    flow: 0.1.86\n');
 const shown = (result) => result.out.trim().split('\n');
@@ -28,18 +29,24 @@ test('select names the rules behind each intent it offers, and frontier under th
     assert.deepEqual(shown(select).filter((line) => /^ {2}|rules:/.test(line)), [offer(rules)]);
     const { claimable } = JSON.parse(run(fixture, ['select', '--json']).out);
     assert.deepEqual(claimable.map((intent) => [intent.id, intent.rules]), [['alpha', rules]]);
-
-    const frontier = run(fixture, ['frontier', 'alpha']);
-    assert.equal(frontier.code, 0, frontier.out + frontier.err);
-    assert.deepEqual(shown(frontier), ['ready a-one low behavior cheap model-cheap', 'waiting a-two on a-one', `rules: ${rules}`]);
-    assert.equal(JSON.parse(run(fixture, ['frontier', 'alpha', '--json']).out).rules, rules);
   }
+  const given = (rules, lines, call) => {
+    const frontier = call([]);
+    assert.equal(frontier.code, 0, frontier.out + frontier.err);
+    assert.deepEqual(shown(frontier), [...lines, `rules: ${rules}`]);
+    assert.equal(JSON.parse(call(['--json']).out).rules, rules);
+  };
+  const old = repo({ state: STATE });
+  given('old', ['ready a-one low behavior cheap model-cheap', 'waiting a-two on a-one'], (args) => run(old, ['frontier', 'alpha', ...args]));
+  // frontier lints the plan first, and a new intent passes that only in the form of today.
+  const now = plan({ items: NEW_ITEMS, flow: '0.1.86' });
+  given('0.1.86', ['ready card-store low behavior cheap', 'waiting show-balance on card-store'], (args) => runPlan(now, ['frontier', 'gift-cards', ...args]));
 });
 
 test('frontier still says that no item is left, and then the rules', () => {
-  const done = (state) => state.replace(/( {8}status: )pending\n( {8}depends_on: \[(?:a-one)?\]\n)/g,
-    '$1completed\n        completed_at: 2026-10-01T00:00:00Z\n        integrated_sha: abc1234\n        review: clean\n$2');
-  assert.deepEqual(shown(run(repo({ state: done(STAMPED) }), ['frontier', 'alpha'])), ['no item left in this intent', 'rules: 0.1.86']);
+  const done = { status: 'completed', extra: '\n        completed_at: 2026-10-01T00:00:00Z\n        integrated_sha: abc1234\n        review: clean' };
+  const state = Object.fromEntries(Object.entries(DEPENDS).map(([id, entry]) => [id, { ...entry, ...done }]));
+  assert.deepEqual(shown(runPlan(plan({ items: NEW_ITEMS, state, flow: '0.1.86' }), ['frontier', 'gift-cards'])), ['no item left in this intent', 'rules: 0.1.86']);
 });
 
 test('select reads the rules of an intent of another base from the ledger of that base', () => {

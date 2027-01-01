@@ -24,6 +24,7 @@ const { NOT_A_FINDING, PLAN_ID, PLAN_KINDS, numbered } = require('./run-scan-fil
 const { planCuts, planItems } = require('./run-scan-slices.cjs');
 const rounds = require('./run-scan-rounds.cjs');
 const { heldItems } = require('./state-holds.cjs');
+const { isNew } = require('./run-rules.cjs');
 
 const { RunError } = lib;
 
@@ -75,10 +76,31 @@ function heldLines(tree, intentId) {
       'That one of these is missing from the tree is no finding.'));
 }
 
-/** The question, its five kinds, and what is no finding: the same for every round. */
-const kindLines = () => [
+/**
+ * What each kind takes in besides, for an intent planned under the new rules: plan lint held its items to the form of
+ * `input:` and `## Closed form` (run-plan-lint-form.cjs), and only a reader can hold them to the code and to each other.
+ */
+const ALSO = {
+  conflict: ['a sentence of an item, its Description included, that promises more than its ## Closed form.'],
+  gap: ["an entry under Allowed or Else of an item's ## Closed form that no acceptance criterion of its own holds."],
+  deviation: ['an item whose input: the code contradicts. own says the changed code parses, classifies, cuts, filters or rewrites no text a person or ' +
+    'another program wrote, also when that text sits in our own database, and promises nothing over the order of events. ' +
+    'Storing or showing such a text as it is counts as own.'],
+};
+
+/** The rules the plan's intent runs under, as the ledger gives them; none for a plan no ledger holds. */
+function rulesIn(tree, intentId) {
+  const intent = fs.existsSync(lib.statePath(tree)) && lib.readLedger(tree).intents.find((entry) => entry.id === intentId);
+  return intent ? intent.rules : undefined;
+}
+
+/** The question, its five kinds, and what is no finding: the same for every round. `rules` are the intent's (run-rules.cjs). */
+const kindLines = (rules) => [
   `- question ${PLAN_ID}: report each problem as one line, tagged with its kind:`,
-  ...Object.entries(PLAN_KINDS).map(([kind, what]) => `- ${kind}: ${what}`),
+  ...Object.entries(PLAN_KINDS).flatMap(([kind, what]) => [
+    `- ${kind}: ${what}`,
+    ...((isNew({ rules }) && ALSO[kind]) || []).map((also) => `- ${kind}, also: ${also}`),
+  ]),
   `- not a finding: ${NOT_A_FINDING}`,
 ];
 
@@ -101,7 +123,7 @@ function passBrief(tree, context, entry, entries) {
       : []),
     ...heldLines(tree, context.intent),
     standardsLine(tree, context, entry.items),
-    ...kindLines(),
+    ...kindLines(rulesIn(tree, context.intent)),
     `- budget: at most ${CALLS.claims} tool calls on the code to check the plan's claims, and ${CALLS.reuse} more for the reuse ` +
       'check: for every command, table, screen, setting or module an item creates, grep for an existing one that fits. ' +
       `${RULES} ${SPENT}`,
@@ -135,7 +157,7 @@ function fixBrief(tree, context, entry, round, earlier, changes) {
     ...repairLines(changes, round),
     ...heldLines(tree, context.intent),
     standardsLine(tree, context, entry.items),
-    ...kindLines(),
+    ...kindLines(rulesIn(tree, context.intent)),
     `- budget: at most ${CALLS.fix} tool calls on the code. ${RULES} ${SPENT}`,
     `- result ${entry.result}`,
     '',

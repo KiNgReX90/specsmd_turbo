@@ -48,7 +48,7 @@ function fieldLines(text) {
     if (/^\s*```/.test(line)) fenced = !fenced;
     const heading = fenced ? null : /^(#{1,3})\s+(.+?)\s*$/.exec(line);
     if (heading && heading[1].length < 3) {
-      inside = heading[1].length === 2 && heading[2].toLowerCase() === 'closed form';
+      inside = heading[2].toLowerCase() === 'closed form';
       present = present || inside;
       field = null;
     } else if (heading) field = inside ? FIELDS.find((name) => name.toLowerCase() === heading[2].toLowerCase()) : null;
