@@ -267,7 +267,7 @@ function acceptDispatch(tree, options) {
 }
 
 /** A completion with what its hand-back leaves standing (run-correction.cjs), beside what an earlier accept of it named. */
-const withStays = (completion, stays) => (stays ? { ...completion, stays: { ...completion.stays, ...stays, lines: [...((completion.stays || {}).lines || []), ...stays.lines] } } : completion);
+const withStays = (completion, stays) => (stays ? { ...completion, stays: { ...completion.stays, ...stays, files: { ...(completion.stays || {}).files, ...stays.files } } } : completion);
 
 /** The record of an accepted dispatch. The caller holds the tree's sequence lock. */
 function frozen(tree, options) {

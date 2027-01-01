@@ -279,7 +279,7 @@ const laneAcceptCall = (lane, tree) => nodeCall(lane, tree, null, ['--accept', '
 const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
   ['--accept-intermittent', ...tests.flatMap((test) => ['--test', shellWord(test)]), '--reason', '"<why>"', '--by', '<who>']);
 
-/** Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows, and with the JSON `stays` of what its sweep leaves standing. */
+/** Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows, and with `stays`, the JSON of the files that keep lines of its sweep. */
 const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>', stays = null) => runCall('accept-dispatch', tree, null,
   [id, '--changed-paths', shellWord(changed), ...(stays ? ['--stays', shellWord(stays)] : [])]);
 
