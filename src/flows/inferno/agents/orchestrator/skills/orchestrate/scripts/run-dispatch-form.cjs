@@ -6,7 +6,7 @@
  *
  * A repair answers a finding inside the form. One that takes in an input or an output more gives the next reviewer a
  * larger promise to judge, whose findings widen it again, and the item holds up all that waits on it. So the names
- * under Input and Else and the values of `input:` stay those of the first review. What may come out, and what becomes
+ * under Input, Out and Else and the values of `input:` stay those of the first review. What may come out, and what becomes
  * of all else, is free to change: that is the decision a repair asks for.
  *
  * The form of the first review is read from the history and stored nowhere: a fold and a rebase keep both commits in
@@ -21,7 +21,7 @@ const { formAt, formOf } = require('./run-closed-form.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 
 /** The fields whose entries are what an item takes in and puts out. */
-const HELD = ['Input', 'Else'];
+const HELD = ['Input', 'Out', 'Else'];
 
 const specPath = (intentId, itemId) => `${lib.SPECS_DIR}/intents/${intentId}/work-items/${itemId}.md`;
 
@@ -47,7 +47,8 @@ function firstForm(tree, intentId, itemId) {
 
 /** What `now` takes in or puts out and `before` did not, each as the refusal names it. Our own text, `own`, is nothing a code judges. */
 function added(before, now) {
-  const names = (form, field) => form.entries[field].map(({ name }) => name);
+  // The table under Out names a way in by its row and a place by its column, also one that stands in no list.
+  const names = (form, field) => [...new Set([...form.entries[field].map(({ name }) => name), ...form.cells.map((cell) => cell[field.toLowerCase()]).filter(Boolean)])];
   return [
     ...HELD.flatMap((field) => names(now, field).filter((name) => !names(before, field).includes(name)).map((name) => `"${name}" under ${field}`)),
     ...now.input.filter((value) => value !== 'own' && !before.input.includes(value)).map((value) => `${value} in input:`),

@@ -38,7 +38,7 @@ ROLES = {
         ".claude/commands/specsmd-inferno.md",
         ".specsmd/inferno/agents/orchestrator/agent.md",
     ]]),
-    "claude planner": (CLAUDE_CHARTER + 3267, [CLAUDE], [[".claude/agents/specsmd-inferno-planner.md"]]),
+    "claude planner": (CLAUDE_CHARTER + 3304, [CLAUDE], [[".claude/agents/specsmd-inferno-planner.md"]]),
     "claude builder": (CLAUDE_CHARTER + 2353, [CLAUDE], [
         [".claude/agents/specsmd-inferno-builder.md"],
         [".claude/agents/specsmd-inferno-builder-cheap.md"],

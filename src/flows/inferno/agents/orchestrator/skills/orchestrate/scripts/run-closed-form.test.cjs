@@ -15,9 +15,10 @@ const { FIELDS, INPUTS, formAt, formOf, readForm } = require('./run-closed-form.
 const { tempDir } = require('./test-temp.cjs');
 const { writeFile } = require('./test-write.cjs');
 
-/** The seven fields of an Acme Shop item that prints the name of a parcel out of the list a carrier sends. */
+/** The eight fields of an Acme Shop item that prints the name of a parcel out of the list a carrier sends. */
 const FORM = {
   Input: '- carrier list: written by the program of the carrier, version 4',
+  Out: '- parcel page: `src/page.ts`\n- the mail to the buyer: `src/mail.ts`, outside the item\n\n| Input | parcel page | `the mail to the buyer` |\n| --- | --- | --- |\n| carrier list | parcel name | address  column |',
   Allowed: '- parcel name: the `name` of a row of `src/parcels.ts`\n- the word none: a row without a parcel',
   Else: '- name column: prints `unknown`\n- address column: stays empty',
   Lost: '3 of 412 real rows print `unknown`.',
@@ -54,7 +55,7 @@ None.
 const entriesFor = (input, fields) => readForm(spec(input, formText({ ...FORM, ...fields }))).entries;
 
 test('the names the plan, the dispatch and the review share', () => {
-  assert.deepEqual(FIELDS, ['Input', 'Allowed', 'Else', 'Lost', 'Harm', 'Finding', 'Proof']);
+  assert.deepEqual(FIELDS, ['Input', 'Out', 'Allowed', 'Else', 'Lost', 'Harm', 'Finding', 'Proof']);
   assert.deepEqual(INPUTS, ['own', 'person', 'program', 'events']);
 });
 
@@ -83,12 +84,12 @@ test('input: counts in the front matter alone, and another key no reader takes h
 test('an item without the section has no field of it, and is not complete', () => {
   const form = readForm(spec('input: own'));
   assert.deepEqual([form.present, form.complete, form.missing], [false, false, FIELDS]);
-  assert.deepEqual(form.entries, { Input: [], Allowed: [], Else: [] });
-  assert.deepEqual(Object.keys(form), ['input', 'judges', 'present', 'fields', 'entries', 'missing', 'complete']);
+  assert.deepEqual([form.entries, form.cells], [{ Input: [], Out: [], Allowed: [], Else: [] }, []]);
+  assert.deepEqual(Object.keys(form), ['input', 'judges', 'present', 'fields', 'entries', 'cells', 'missing', 'complete']);
   assert.deepEqual(readForm('').missing, FIELDS);
 });
 
-test('a form with all seven fields is complete, and gives each as it was written', () => {
+test('a form with all eight fields is complete, and gives each as it was written', () => {
   const form = readForm(spec('input: program', formText()));
   assert.deepEqual([form.present, form.complete, form.missing], [true, true, []]);
   assert.deepEqual(form.fields, FORM);
@@ -108,7 +109,7 @@ test('a field that is absent, empty or says None. is missing, by its name', () =
 
 test('the section ends at the next one, and a heading or a fence inside it opens no field', () => {
   const noted = formText({ ...FORM, Else: '- name column: prints `unknown`\n\n```text\n### Lost\n## Notes\n```' });
-  const form = readForm(spec('input: program', `${noted}\n### Notes\n\nA word beside the seven.\n`));
+  const form = readForm(spec('input: program', `${noted}\n### Notes\n\nA word beside the eight.\n`));
   assert.equal(form.fields.Else, '- name column: prints `unknown`\n\n```text\n### Lost\n## Notes\n```');
   assert.equal(form.fields.Lost, FORM.Lost);
   assert.equal(form.fields.Proof, FORM.Proof, 'what stands under another heading is none of the field before it');
@@ -122,9 +123,10 @@ test('the headings are read in any case, and a file with the line ends of anothe
   assert.deepEqual(readForm(text.replace(/\n/g, '\r\n')), readForm(text));
 });
 
-test('Input, Allowed and Else give their bullets as entries of a name and a text', () => {
+test('Input, Out, Allowed and Else give their bullets as entries of a name and a text', () => {
   assert.deepEqual(entriesFor('input: program', {}), {
     Input: [{ name: 'carrier list', text: 'written by the program of the carrier, version 4' }],
+    Out: [{ name: 'parcel page', text: '`src/page.ts`' }, { name: 'the mail to the buyer', text: '`src/mail.ts`, outside the item' }],
     Allowed: [{ name: 'parcel name', text: 'the `name` of a row of `src/parcels.ts`' }, { name: 'the word none', text: 'a row without a parcel' }],
     Else: [{ name: 'name column', text: 'prints `unknown`' }, { name: 'address column', text: 'stays empty' }],
   });
@@ -170,6 +172,26 @@ test('a table is read nowhere else: for another input, in another field, or with
   assert.deepEqual(entriesFor('input: events', { Else: TABLE }).Else, []);
   const grid = '| | pay | cancel |\n| --- | --- | --- |\n| open | paid | closed |';
   assert.deepEqual(entriesFor('input: events', { Allowed: grid }).Allowed, [], 'a grid names no event in its rows');
+});
+
+/** The cells of the table `rows` under Out, behind its one place. */
+const cellsFor = (rows, input = 'input: program') => readForm(spec(input, formText({ ...FORM, Out: `- parcel page: \`src/page.ts\`\n\n${rows.join('\n')}` }))).cells;
+
+test('the table under Out gives a cell per way in and place, each by the names its row and its column say', () => {
+  assert.deepEqual(readForm(spec('input: program', formText())).cells, [
+    { input: 'carrier list', out: 'parcel page', outcome: 'parcel name' },
+    { input: 'carrier list', out: 'the mail to the buyer', outcome: 'address column' },
+  ]);
+  const RULE = '|:---|---|:---:|';
+  assert.deepEqual(cellsFor(['| **INPUT** | page | **mail** |', RULE, '| a \\| b | `x` | |', '| input | y |', '|  | z | `src/**/a/**` |']), [
+    { input: 'a | b', out: 'page', outcome: 'x' }, { input: 'a | b', out: 'mail', outcome: '' },
+    { input: 'input', out: 'page', outcome: 'y' }, { input: 'input', out: 'mail', outcome: '' },
+    { input: '', out: 'page', outcome: 'z' }, { input: '', out: 'mail', outcome: 'src/**/a/**' },
+  ]);
+  assert.deepEqual(cellsFor(['| Input | page |', '| --- | --- |', '| list | name |'], 'input: events'), [{ input: 'list', out: 'page', outcome: 'name' }], 'for events too');
+  assert.deepEqual(cellsFor(['| Place | page |', '| --- | --- |', '| list | name |']), [], 'a table without its Input column');
+  assert.deepEqual(cellsFor(['No table.']), []);
+  assert.deepEqual(readForm(spec('input: program', formText({ ...FORM, Allowed: FORM.Out }))).cells, readForm(spec('input: program', formText())).cells, 'one in another field');
 });
 
 const REL = '.specs-inferno/intents/parcels/work-items/parcel-name.md';

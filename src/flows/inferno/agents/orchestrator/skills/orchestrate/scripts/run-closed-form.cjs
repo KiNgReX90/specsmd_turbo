@@ -6,8 +6,8 @@
  *
  * A rule over a text somebody else writes, or over the order of events, has no end: each reviewer finds one more
  * form of it and each builder takes in one more. So an item says in its front matter who wrote what its code
- * judges, and one that judges anything but our `own` text holds a section that lists what may come out of it,
- * with one outcome for all else. A reader asks here for either, so that plan lint, a dispatch and a review
+ * judges, and one that judges anything but our `own` text holds a section that lists what may come out of it, and
+ * where, with one outcome for all else. A reader asks here for either, so that plan lint, a dispatch and a review
  * never hold an item to two readings of it.
  *
  * It reads and refuses nothing: a value it does not know is given as it stands, for plan lint to refuse
@@ -20,7 +20,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 
 /** The fields of the section, each a `### <field>` heading, in the order the template renders them. */
-const FIELDS = ['Input', 'Allowed', 'Else', 'Lost', 'Harm', 'Finding', 'Proof'];
+const FIELDS = ['Input', 'Out', 'Allowed', 'Else', 'Lost', 'Harm', 'Finding', 'Proof'];
 /** Who wrote what the code judges. A text the code only stores or shows as it is counts as `own`. */
 const INPUTS = ['own', 'person', 'program', 'events'];
 
@@ -60,14 +60,20 @@ function fieldLines(text) {
 /** The name of an entry as its readers compare it: without the marks of its code spans. */
 const named = (text) => text.replace(/`/g, '').replace(/\s+/g, ' ').trim();
 
+/** A text without the bold around its first words. */
+const unbold = (text) => text.replace(/^\*\*(.+?)\*\*/, '$1');
+
 /** A bullet as an entry: cut at its first colon before a space, outside a code span. Bold around the name is dropped. */
 function entryOf(bullet) {
-  const text = bullet.replace(/^\*\*(.+?)\*\*/, '$1');
+  const text = unbold(bullet);
   const at = text.replace(/`[^`]*`/g, (span) => '_'.repeat(span.length)).search(/:(?=\s|$)/);
   return at < 0 ? { name: named(text), text: '' } : { name: named(text.slice(0, at)), text: text.slice(at + 1).trim() };
 }
 
 const isRow = (line) => /^\s*\|/.test(line);
+/** The cells of a table row, and whether they are the rule under its header. */
+const cellsOf = (line) => line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim());
+const isRule = (cells) => cells.every((cell) => /^:?-+:?$/.test(cell));
 
 /** The entries of a list: a bullet as deep as the first one, with the lines that go on under it. */
 function bullets(lines) {
@@ -91,13 +97,25 @@ function tableRows(lines) {
   const found = [];
   let columns = null;
   for (const line of lines) {
-    const cells = line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim());
+    const cells = cellsOf(line);
     const [state, event] = ['state', 'event'].map((column) => cells.findIndex((cell) => cell.toLowerCase() === column));
     if (state >= 0 && event >= 0) columns = [state, event];
-    else if (columns && !cells.every((cell) => /^:?-+:?$/.test(cell))) {
+    else if (columns && !isRule(cells)) {
       const [from, on] = columns.map((column) => named(cells[column] || ''));
       found.push({ name: from && on ? `${from} + ${on}` : '', text: cells.filter((cell, index) => !columns.includes(index)).join(' | ') });
     }
+  }
+  return found;
+}
+
+/** The cells of the table of ways in against places, whose first column is `Input`: one per way in and place, its outcome '' where the cell is empty. */
+function wayCells(lines) {
+  const found = [];
+  let places = null;
+  for (const cells of lines.map(cellsOf)) {
+    const [input, ...rest] = cells.map((cell) => named(unbold(cell)));
+    if (places && !isRule(cells)) found.push(...places.map((out, at) => ({ input, out, outcome: rest[at] || '' })));
+    else if (!places && input.toLowerCase() === 'input') places = rest;
   }
   return found;
 }
@@ -106,8 +124,9 @@ function tableRows(lines) {
  * What the text of a work item says of its input, as a whole:
  *   - `input`, the values of the front matter's `input:`, and `judges`, whether any of them is not `own`;
  *   - `present`, whether it holds the section, and `fields`, the text under each of FIELDS, '' for one it lacks;
- *   - `entries` of Input, Allowed and Else, each `{ name, text }`, from the bullets `- <name>: <text>`. For `events`
+ *   - `entries` of Input, Out, Allowed and Else, each `{ name, text }`, from the bullets `- <name>: <text>`. For `events`
  *     a row of a table under Allowed is one too, named `<state> + <event>`;
+ *   - `cells`, each `{ input, out, outcome }`, of the table under Out: what becomes of a way in at a place it can end up;
  *   - `missing`, the fields that are absent or say nothing (all of them without the section), and `complete`, whether there is none.
  */
 function readForm(content) {
@@ -125,9 +144,11 @@ function readForm(content) {
     fields,
     entries: {
       Input: listed('Input'),
+      Out: listed('Out'),
       Allowed: [...listed('Allowed'), ...(input.includes('events') ? tableRows(under('Allowed').filter(isRow)) : [])],
       Else: listed('Else'),
     },
+    cells: wayCells(under('Out').filter(isRow)),
     missing,
     complete: missing.length === 0,
   };
