@@ -197,7 +197,7 @@ test("a plan without writes prints no caller and dispatches as before", () => {
   assert.ok(writes);
   const result = run(shop({ id: "c-store", ...plain, required: ["src/store/cards.rs"] }), ["frontier", "acme"]);
   assert.equal(result.code, 0, result.out + result.err);
-  assert.deepEqual(result.out.trim().split("\n").map((line) => line.split(" ").slice(0, 4).join(" ")), ["ready c-store medium behavior"]);
+  assert.deepEqual(result.out.trim().split("\n").map((line) => line.split(" ").slice(0, 4).join(" ")), ["ready c-store medium behavior", "rules: old"]);
 });
 
 test("a writes entry in a wrong shape is refused the way a wrong reads entry is", () => {

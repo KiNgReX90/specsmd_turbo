@@ -110,7 +110,7 @@ function select(options) {
       // An id neither the ledger nor the archive knows is a name nobody planned, so it blocks too.
       const side = sideOf(intent);
       const { whole, on: unmet, never, waits: holds } = heldItems(side.specs, side.ledger, intent);
-      const entry = { id: intent.id, title: intent.title, items: grades(intent), base: side.other };
+      const entry = { id: intent.id, title: intent.title, items: grades(intent), base: side.other, rules: intent.rules };
       if (whole) blocked.push({ ...entry, unmet, never });
       else claimable.push({ ...entry, cases: testerCases(root, intent), holds });
       continue;
@@ -193,7 +193,7 @@ function select(options) {
   for (const entry of owed) out.push(`owed ${entry.id}  after ship: ${entry.where} -> ${entry.evidence}`);
   out.push(claimable.length > 0 ? 'claimable' : 'no claimable intent');
   for (const entry of claimable) {
-    out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}${holdsText(entry.holds, entry.base)}`);
+    out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}${holdsText(entry.holds, entry.base)}  rules: ${entry.rules}`);
   }
   for (const entry of waiting) out.push(waitingLine(entry));
   for (const entry of blocked) {

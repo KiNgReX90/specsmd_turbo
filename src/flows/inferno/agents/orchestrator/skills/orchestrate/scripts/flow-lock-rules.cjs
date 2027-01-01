@@ -30,20 +30,28 @@ function primaryCheckout(root) {
   return path.basename(dir) === '.git' ? path.dirname(dir) : root;
 }
 
-/** The moment the lock in `dir` records for `rule`, in milliseconds, or null when it holds none. */
-function lockRule(dir, rule) {
+/** What the lock in `dir` holds, or nothing for one that is gone or does not read. */
+function lockIn(dir) {
   try {
-    const lock = JSON.parse(fs.readFileSync(path.join(dir, LOCK), 'utf8'));
-    const since = Date.parse((lock.rules && lock.rules[rule]) || '');
-    return Number.isNaN(since) ? null : since;
+    return JSON.parse(fs.readFileSync(path.join(dir, LOCK), 'utf8')) || {};
   } catch (error) {
-    return null;
+    return {};
   }
 }
+
+/** The moment the lock in `dir` records for `rule`, in milliseconds, or null when it holds none. */
+function lockRule(dir, rule) {
+  const { rules } = lockIn(dir);
+  const since = Date.parse((rules && rules[rule]) || '');
+  return Number.isNaN(since) ? null : since;
+}
+
+/** The version of the flow the lock in `dir` was written for, as the installer wrote it, or an empty text. */
+const lockVersion = (dir) => String(lockIn(dir).version || '');
 
 /** When `rule` started on the host `root` belongs to, or null when its lock records none. */
 function ruleSince(root, rule) {
   return lockRule(primaryCheckout(root), rule);
 }
 
-module.exports = { LOCK, lockRule, primaryCheckout, ruleSince };
+module.exports = { LOCK, lockRule, lockVersion, primaryCheckout, ruleSince };

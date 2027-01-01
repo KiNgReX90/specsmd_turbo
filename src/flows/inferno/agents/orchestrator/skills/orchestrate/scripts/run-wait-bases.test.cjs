@@ -57,7 +57,7 @@ const pageLines = (fixture) => run(fixture, ['select']).out.split('\n').filter((
 test('an intent of another base waits until the other intent is on that base, and every line says which base that is', () => {
   const fixture = host();
   onMain(fixture);
-  assert.deepEqual(pageLines(fixture), ['page  page  2 items: 2 low  holds balance for cards, to reach release']);
+  assert.deepEqual(pageLines(fixture), ['page  page  2 items: 2 low  holds balance for cards, to reach release  rules: old']);
   const claim = run(fixture, ['claim', 'page']);
   assert.match(claim.out, /^held balance on intent cards, to reach release$/m, shown(claim));
 
@@ -89,14 +89,14 @@ test('a whole intent that waits for another base is blocked by the ledger claim 
   // Shipped and archived there, and still open in the primary's ledger.
   onRelease(fixture, STATE, (ledger) => ledger.replace(cards('in_progress'), ''));
   onRelease(fixture, ARCHIVE, (archive) => `${archive}${cards('completed')}`);
-  assert.deepEqual(pageLines(fixture), ['page  page  1 items: 1 low']);
+  assert.deepEqual(pageLines(fixture), ['page  page  1 items: 1 low  rules: old']);
 });
 
 test('select reads the specs claim reads, those of the intent\'s base', () => {
   const fixture = host({ frame: {}, balance: {} });
   assert.deepEqual(pageLines(fixture), ['blocked page  waiting on cards, to reach release']);
   onRelease(fixture, `${PAGE}/balance.md`, (spec) => `${spec}${buildsOn([CARDS])}`);
-  assert.deepEqual(pageLines(fixture), ['page  page  2 items: 2 low  holds balance for cards, to reach release']);
+  assert.deepEqual(pageLines(fixture), ['page  page  2 items: 2 low  holds balance for cards, to reach release  rules: old']);
   assert.match(run(fixture, ['claim', 'page']).out, /^held balance on intent cards/m);
   const again = host({ frame: {}, balance: {} });
   onRelease(again, `${PAGE}/balance.md`, (spec) => `${spec}${buildsOn([CARDS])}`);
@@ -116,12 +116,12 @@ test('the base the config names goes without a name, and an intent its base does
   })) {
     const fixture = host();
     onRelease(fixture, 'docs/b.md', () => 'older\n', before);
-    assert.deepEqual(pageLines(fixture), ['page  page  2 items: 2 low  holds balance for cards, to reach release'], when);
+    assert.deepEqual(pageLines(fixture), ['page  page  2 items: 2 low  holds balance for cards, to reach release  rules: old'], when);
   }
   const bare = host();
   onRelease(bare, 'docs/b.md', () => 'no archive yet\n', (clone) => git(clone, ['rm', '-rq', ARCHIVE]));
   write(bare.root, ARCHIVE, `intents:\n${cards('completed')}`);
-  assert.deepEqual(pageLines(bare), ['page  page  2 items: 2 low  holds balance for cards, to reach release'], 'the archive of the primary is no archive of release');
+  assert.deepEqual(pageLines(bare), ['page  page  2 items: 2 low  holds balance for cards, to reach release  rules: old'], 'the archive of the primary is no archive of release');
 });
 
 test('select fetches another base once and reads its specs in one call, whatever stands on it', () => {
