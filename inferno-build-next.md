@@ -25,6 +25,366 @@ Read at main `80fb9229`. Every row holds for intents planned after the install o
 | 11 | 0h1 | A breaker attacks at the first review, inside the closed form, and hands all back at once. | `inferno-a-breaker-attacks-at-the-first-review-handoff.md` | the owner's word; 27% of late findings rested on made-up input |
 | 12 | 0h2 | A large item gets more readers per lens, who write one file together. | `inferno-a-large-item-gets-more-readers-with-one-file-handoff.md` | the owner's word |
 
+## The fit
+
+Read at tip `ebb25a6e` on 2027-01-01, row 0gu as `1e391aef` left it, by reading alone: no test ran and no code was written. Where this section and a handoff differ, this section holds, and the row says why. House bar: 500 lines a file. Counts are `wc -l` and `wc -w` of today.
+
+A second reader held it against the handoffs and the code the same day, and ran the suites of the fold and of `frontier` and `select`.
+
+Four rules hold for every row below.
+
+- **A role text is installed per host, a rule holds per intent.** An old and a new intent run on one host under the same role text. So what a new rule asks is a line a script prints for a new intent only. A role text says at most that such a line binds.
+- **A new key is read by every parser and asked only of a new intent.** It is asked only while a file is being recorded (`recorded: false`), so a file on record parses after the install as it did before.
+- **A module that is full gives something up first.** `S/run-review.cjs` stands at 500 lines. Row 0gy moves its dispatch part out before any other row adds to it.
+- **A new config key joins the list a `--config` file inherits by,** or a headless run loses it. Both lists are literal: `inheritGates` in `S/run-config-gates.cjs` for `review.follow_ups` and `review.reader_lines`, and the sections in `readConfig` of `S/run-lib.cjs` for `scout`, which row 0h3 adds there.
+
+### 0h3
+
+**Where it goes in**
+
+- New leaf `S/run-rules.cjs`. It loads `flow-lock-rules.cjs` (49 lines) and nothing else, since `state-check.cjs` must load it without `run-lib.cjs`. Exports: `RULES_FROM = '0.1.86'`, `OLD = 'old'`, `rulesOf(intent)`, `isNew(entry)`, `installedVersion(root)`, `flowRuleSince(stateFile)`.
+- `S/run-lib.cjs` (471): `readLedger` puts `flow` (the field as written, or null) and `rules` on each intent, and copies `rules` onto each of its items. That copy is what makes an appended item follow its intent, and it lets `nextActor(item)` and `isBlocked(item)` keep their one argument.
+- `S/state-check.cjs` (197): `check` gets one more kind, `intent-without-flow`. The line logic goes into `run-rules.cjs`, as `state-criterion.cjs` does for the triage letter.
+- `src/flows/inferno/flow-rules.json`: `{"rules": ["review", "triage", "flow"]}`. The installer then records the moment of the cutover in the lock with no change to `src/lib/install/lock.js` (79).
+- `src/package.json` moves from 0.1.85 to **0.1.86**. `src/package-lock.json` still says 0.1.74, nothing reads it for this, and it stays.
+- `S/run-intents.cjs` (461): `select` adds `  rules: <value>` at the end of each `claimable` line. `S/run-frontier.cjs` (363): one line `rules: <value>` after the items, pushed after the line `no item left in this intent` is decided: that one prints only while the list is empty. Both carry `rules` in the payload.
+- `S/run-review-ladder.cjs` (211): `ROLES.claude` gets `cause: 'oracle'`, `scout: 'scout'`, `'cross-check': 'cross-check'`, `breaker: 'breaker'`, and `ROLES.codex` gets `cause: 'oracle'` and `'cross-check': 'scanner'`. In `PINS`, `cause` reads `models.oracle` and the three new roles read their `roles:` entry alone, as `quality` does. Laying all rows of this table here keeps the two lanes off one file later.
+
+**Collisions, settled**
+
+- *Which version is the one.* `flow.lock` holds `version`, which is always the `version` of `src/package.json`: from the registry, from a tarball and from `--source` alike. Only `source_commit` differs, and it reads `unknown` for a tarball. The package says 0.1.85 today and an installed host may already say so. Without a move, every stamp would read 0.1.85 and be old. So the package has to move, and it moves in this row, since rows that land after it only add to the same unreleased version. The release step that patches the number later gives 0.1.87, which compares as newer, so the constant never has to follow it. A dev build is numbered from the last one on npm and not from this file, as `0.1.<n>-dev.<m>`. So `installedVersion` gives the first three numbers, and `RULES_FROM` where those are lower though the lock holds the moment of `flow`. This holds only when all twelve rows reach main in one merge. If they land in parts, a host could plan under the first part and meet the rest halfway, so `RULES_FROM` then moves to the version of the last part.
+- *Who writes the stamp.* The handoff says the planner. Its text is at its ceiling with zero words free, and it must already run `state-transition.cjs check --intent <id>` to exit 0. So the check refuses and prints the exact line, and the planner adds it: `intent <id> has no flow: add "flow: 0.1.86" under its created line`. No word of the planner's text changes. The check writes nothing itself, because it is a reader today.
+- *Which entry is refused.* Only one with status `pending`, no `flow`, and a `created` at or after the lock's moment for `flow`. Earlier or already claimed reads `old` and passes. This is the shape `capturedBeforeCriterionRule` has for the triage letter, but for an entry without a readable `created`: that rule holds it, and here it reads `old`, since nothing says it is new. A `created` that is a bare date counts from its midnight, as it does there, so an intent of the install day without a time reads `old`.
+- *A missing lock, or one without that moment.* The check refuses nothing, prints `rules: old, since flow.lock records no flow cutover: reinstall the flow`, and the intent reads `old`. The triage rule refuses in that case, and this one does not, since there is no version to print.
+- *An intent planned on a branch and landed in a host installed meanwhile.* Claimed, or created before the install: old, for good. Still pending and created after the install: the check asks for the line while the plan can still be repaired.
+- *A `flow` that does not read as three numbers* is refused, and so is one below `RULES_FROM` on a pending entry created since the cutover, which would buy the old rules. One that differs from the installed version passes and is never rewritten, since a host may install again while an intent waits.
+- *The other writers.* `claim`, `unclaim`, `block-intent`, `unblock-intent`, `reviewItem`, `defer`, `rewire-item`, `complete`, `close` and `archive` edit single lines or move the whole block, so each carries the field already. A test proves it for each one.
+
+**Contract.** `rulesOf(intent)` gives `'old'` or the version as text, `'old'` for a missing, malformed or lower version, compared as three numbers. `isNew(entry)` takes an intent or an item of `readLedger` and is false when `rules` is absent. Parsers that see no intent take `options.rules`, default `'old'`.
+
+**A host sees** the two `rules:` lines and one refusal with the line to add. No config key. An old intent sees only `rules: old`.
+
+**Turns red:** the cases that compare the whole output in `run-frontier-defer`, `run-frontier-writes`, `run-select-defer` and `run-select-holds`, seven in all, tried with both lines on a copy of the flow. Right, since the handoff asks for the line. `flow-lock-rules.test.ts` names no exact set of rules and stays green, and gets a case for `flow`.
+
+### 0gt
+
+**Where it goes in**
+
+- New leaf `S/run-closed-form.cjs`, the one reader of `input:` and `## Closed form`. Plan lint, the round check, the review files, the scans and the breaker all ask it. Exports: `FIELDS = ['Input', 'Allowed', 'Else', 'Lost', 'Harm', 'Finding', 'Proof']`, `INPUTS = ['own', 'person', 'program', 'events']`, `readForm(text)`, `formOf(tree, intentId, itemId)`, `formAt(tree, rev, intentId, itemId)`.
+- New `S/run-plan-lint-form.cjs`, exports `formFindings(tree, intent, item, text)` and, from row 0gx, `storyFindings(brief)`. `lintPlan` in `S/run-plan-lint.cjs` (450) calls it in one line, for a new intent and an item no builder took yet. Today a brief without one `SC-<n>` ends the lint at once (`form: 'old'`, exit 0, tried on a toy repository), so a new intent would pass this row and row 0gx unread. For a new intent that return becomes `FINDING brief: no success criterion is numbered SC-<n>`.
+- `templates/work-item.md.hbs`: `input:` under `complexity:`, and `## Closed form` right after `## Acceptance Criteria`, printed only when it is given. Each field is a `### <Field>` heading. Entries are bullets `- <name>: <text>`.
+- `agents/planner/agent.md` and `commands/inferno-planner.md`: one paragraph, below.
+
+**Contract.** `readForm` takes the whole spec text and gives `{ input, judges, present, fields, entries, missing, complete }`:
+
+- `input`: a list, from a scalar or a list in the front matter. Empty when absent. `judges`: true when `input` holds anything but `own`.
+- `fields`: text per field name. `missing`: the names of fields that are absent or empty. `complete`: `present` and nothing missing.
+- `entries`: `{ Input, Allowed, Else }`, each a list of `{ name, text }`. For `events`, `Allowed` may be a table, and then each row is an entry whose name is `<state> + <event>`.
+
+Printed findings: `FINDING <item>: input is missing: one or more of own, person, program, events` and `FINDING <item>: ## Closed form has no <Field>, which an input of <value> owes`. A value outside the four, and `own` beside another value, are findings too.
+
+**Collisions, settled**
+
+- *The nine ordered sections.* `sectionFindings` checks the order of `ITEM_SECTIONS` and ignores a heading it does not know, so the new one needs no place in that list. It stays out, since an item on `own` has none.
+- *"Each line of Allowed has a criterion of its own."* It stays a text and is read by the cross-check. A count would be met by any other criterion, and a match on words would refuse good plans.
+- *`frontier` runs the same lint.* An item a builder took is skipped there, so a plan that runs is not refused later.
+
+**Words.** Planner: 3,165 now, ceiling 3,165. The handoff's paragraph has about 160 words. Plan lint names the fields, so 70 are enough:
+
+> **A promise without an end gets a closed form.** `input:` in an item's front matter says who wrote the text, or the order of events, its code judges: `own`, or `person`, `program`, `events`; text it only stores or shows is `own`. Any other value owes `## Closed form`, whose fields plan lint names. Each line of Allowed, and Else, has its own criterion, and no other sentence promises more.
+
+What gives way, 40 words, none of them pinned by a test: "; one a person would judge by looking is a case for the tester" (said again under acceptance criteria), "The Description says what changes and why, Technical Notes the settled decisions, one line each, and neither what the code does." (both template comments say it), and "Paths and facts, no narration." The ceiling rises by 30 to **3,195**, in `text-budget.test.ts` and in `evals/fixtures/acme-shop/scripts/flow-text-budget.py` in one commit.
+
+**A host sees** two new findings on new plans. No config key. An old intent sees nothing.
+
+**Turns red:** none beside the ceiling, which moves in the same commit.
+
+### 0gu
+
+**Where it goes in**
+
+- New `S/run-dispatch-form.cjs`, exports `widened(tree, intentId, itemId)`, which gives `null` or the sentence of the refusal. `refuseRound` in `S/run-dispatch-round.cjs` (111) asks it last, for a new intent.
+- `kindLines` in `S/run-scan-plan.cjs` (235) takes the intent's rules and prints two more lines for a new one. Row 0h0 keeps them.
+- Planner text: the clause "and is an item of its own wherever the rest can be finished without it" (14 words) in the paragraph of row 0gt. The ceiling sentence becomes: "**A ceiling file is split by a small item of its own, planned before the first item that adds to it** and named in its `depends_on`, with the new module paths in the split's `ownership.editable`." That is 15 more. "Size both ways" gets "The merge of adjacent steps never folds that split item into the next one.", 14 words, and the ceiling sentence moves up to stand before it, since "that split item" means nothing to who has not read it. Ceiling **3,238**.
+- "File size cap" in `agents/builder/agent.md`, `agents/builder-cheap/agent.md`, `agents/builder-escalate/agent.md` and their three twins `commands/inferno-builder*.md`.
+
+**Collisions, settled**
+
+- *Where the form at the first review is read.* From git, not from the ledger: the first commit that added `reviews/<item>.yaml`, then the first version of the spec at or after it that holds a complete form. A fold and a rebase keep both commits in the branch's history under whatever id, and a stored sha would be lost by a rebase. An archived item is never dispatched, so it is never asked. Starting at the first complete form is needed because row 0gw lets an item get its form after a review, and that is no widening.
+- *What widens.* A new name under `Input`, a new name under `Else` (an output field), or a new value of `input:`. Anything else passes: an `Allowed` entry that goes, or one that comes, since row 0gw has the decision committed there, and an `Else` made stricter. A name that is only reworded reads as new, so the refusal says to keep the old name.
+- *Open and closed parts in one item, and a file at the ceiling.* Both are the cross-check's, not plan lint's. No config key and no script of the flow knows a host's line cap: the builder text says "when the project enforces a per-file line cap", and that check is the host's own. So the brief of the cross-check prints, under `gap`: `also an item whose input is not only own that holds a part which does not need that input: name the split`, and `also an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: read the cap from the host's rule files or its check`.
+- *The serial chain whose split stays an item of its own.* The merge is the planner's act and leaves no trace a script could read, so the red test asks two places: `inferno-flow.test.ts` that both planner files say the sentence under "Size both ways", and `S/run-scan-plan.test.cjs` that the brief prints the clause "or that splits it and adds to it in one", which is how a merged chain looks. Plan lint is not asked, as it knows no cap. Nothing later merges the two: `batch` of `frontier` takes ready items alone, and the second waits for the first.
+- *The builders' "File size cap".* It changes, since an item that touches a file at the ceiling splits it today also when it adds nothing, and for that one no split is planned. One text serves both kinds of intent, so it turns on what only a new item has: "over the cap OR at the ceiling gets split" becomes "over the cap, or at the ceiling while the spec has no `input:`, gets split". That is 6 more, and "to squeeze back under the number" becomes "to fit", 4 less. So the six texts stand at 2,312 to 2,350 words under 2,353. A file the plan missed still gets split once the item takes it over the cap. No test pins either phrase.
+- *The orchestrator's line for a correction.* It is the refusal's own text. The orchestrator has 3 words free under 3,385.
+
+**Contract.** Code `FORM_WIDER`. Text: `refusing a builder for <id>: its closed form got wider since its first review: <new names>. A new input or output is an item of its own: append it, and take it out of this form`. `--why` does not open it.
+
+**A host sees** one refusal and two lines in a brief. An old intent sees nothing. **Turns red:** none.
+
+### 0gv
+
+**Where it goes in**
+
+- New leaf `S/run-review-ground.cjs`. Exports: `GROUNDS = ['check', 'form', 'plan', 'maker', 'program', 'outsider', 'world', 'secret']`, `WHERES = ['name', 'release', 'address', 'new-place']`, `HARMS = ['high', 'low']`, `GROUND_KEYS = ['ground', 'where']`, `groundProblem(finding, { lens, form, planFile })`, `lightSecret(finding)`, `groundLines({ lens, form })`.
+- New `S/run-review-notes.cjs`. Exports: `NOTE_KEYS`, `takeNotes(tree, intentId, itemId, rels)`, `keepNotes(...)`, `openNotes(tree, intentId)`, `answerNotes(tree, intentId, doc)`.
+- `S/run-review-file.cjs` (457): `verdictParts` accepts `GROUND_KEYS` as optional keys beside `repeat`, and calls `groundProblem` when `options.rules` is new and the file is being recorded. `weightOf(review, rules)` counts a `lightSecret` as minor for a new intent alone, `old` being the default, since an old file may carry `ground` too. `fixWeight` in `S/state-review.cjs` calls it as well, and reads the rules from the `flow` of the entry it holds.
+- `S/run-review-quality.cjs` (374): the same through `parseQualityReview`. `S/run-intent-review-file.cjs` (148): the same, and `notes:` joins `INTENT_KEYS` as an answer list, built like `scannerOf`.
+- `S/run-review-aside.cjs` (234): `deferredOf` accepts `GROUND_KEYS`, since `state-defer-finding.cjs` (126) copies the whole finding.
+- `lensDispatch` and `run-intent-review.cjs` (326) print `groundLines` for a new intent.
+- `S/run-config-gates.cjs` (356): `review.follow_ups`.
+
+**The rules, as the script asks them**
+
+- A `blocker` or `major` without `ground`, or with another value: refused. A `minor` may carry one and needs none, but for `secret` and the three kinds of the next line.
+- `form` needs a closed form that is complete. `plan` needs an item without one, and its `file` is the item's spec or the brief. In an intent review both are judged by the form of the finding's `owner` item. Quality findings of `correctness`, `errors` or `security` carry a ground other than `check` at every severity: one without a source is a note.
+- `secret` is never `minor`, and needs `where`. The handoff says "never below high": the flow's words are blocker, major and minor, so `high` reads as major.
+- A survivor the runner writes (it carries `mutant`) needs no ground.
+- What has no ground and is only a test, a document or a comment is a `minor`. All-minor reviews count no miss today and settle after one correction, so `weightOf` needs no new case for them. A delta takes no new `minor` (`deltaProblem`), so there it is a note with `harm: low`.
+- A secret at `name` or `release` weighs minor whatever its severity, and a `repeat` on it counts for nothing. So the warm builder corrects it, `verify-item` runs, and the item settles with no new reading. The intent review gets it under the `settled` line it prints today.
+- A secret at `new-place` is refused under `findings`, because a finding sends the item back. It goes under `notes` with `harm: high`.
+
+**Notes.** A lens file of a new intent may hold `notes:`, each with `file`, `line`, `evidence`, `harm` and, for a secret, `where`. The record moves them into `.specs-inferno/intents/<intent>/notes/<item>.yaml`, one file per item, appended, committed with the record, each with an id `<item>:N<n>`. They cannot stay in the lens file, since a delta review writes that file anew, and not in one file per intent, since two records may run at once. `found/<item>.yaml` is the same pattern today.
+
+The intent review prints `  note <id> <harm> <file>:<line>: <evidence>` for each open one, and its file answers each under `notes:` with `id`, `answer` and `reason`. An open one is refused as an unanswered scan line is. `answer` is `struck` or `follow-up`. A note with `where: new-place` may not be `follow-up`: its `reason` names the id of the item that was appended for it, and the parser checks that the ledger holds that id. So the intent cannot end before the item exists. A note may also come in after the intent review, with the delta of a late fix. Then `intentReviewState` in `S/run-intent-owed.cjs` names it, as `fixed` and not as owed alone: else `gate` asks for a review that `review` calls clean, and the two wait on each other.
+
+**Collision with "NEVER park work".** The orchestrator's text forbids a follow-up line in a ledger or a report, and no config key names a follow-up file today. So `review.follow_ups` is new: a path inside the tree, default none. It is asked for `harm: low` alone. Without it such a note can only be `struck`, which keeps today's rule for every host that did not choose otherwise. With it the record appends one line to that file. It does so before it takes its tree hash and in its one commit, since the file lies outside the ledger and would else void the review that wrote it. A note with `harm: high` is built in this run, so it parks nothing and needs no key. The record of its item prints `DIRECT <id>: <evidence>, built in this run before the intent review`, and its `follow-up` holds only when `reason` names a commit of this branch since the note that changes a file outside the ledger.
+
+**Every reader of a finding, checked**
+
+- `SAME_ITEM` and `SAME_QUALITY` leave `ground` out. A delta that names another ground for the same finding is still the same finding.
+- `mergeReviews` keeps the finding with the higher severity and so its ground. Of two at one severity the contract lens's stays.
+- The ladder, the oracle route, settle and late read the weight alone. `run-review-explain.cjs` (235) keys its text by finding, not by ground. `evals/review-loop/stats.cjs` (141) reads severities through `weightOf` and prints the same for old files.
+
+**Words.** Both reviewers' texts have no ceiling (2,560 and 1,662). The table is printed, so each gets one sentence: "When the dispatch prints `ground` lines, they bind every finding: what each `blocker` and `major` carries, and what goes under `notes` instead." The yaml blocks stay as they are, which keeps the pins on `FINDING_KEYS` green. Oracle (2,200, no ceiling): its last sentence on the set **stays**, since an old item still needs it and a test pins it. After it comes: "An item with a `## Closed form`, or an ask that names one, binds both: list in your decision what may come out, each entry with its source, for that section. A case that breaks the form is a finding, and a case that ends as its fixed outcome is none."
+
+**A host sees** `ground` lines in a dispatch, `notes/` files and one optional key. An old intent sees nothing, and a file of it that carries `ground` is accepted. `notes:` in it is refused as an unknown key, as today. **Turns red:** none.
+
+### 0gw
+
+**Where it goes in**
+
+- New `S/run-review-decided.cjs`, exports `decisionOwed(tree, intentId, item)`, which gives `null` or the reason.
+- `refuseRound` in `S/run-dispatch-round.cjs` (111). `nextLine` and `nextStep` in `S/run-review-ladder.cjs` (211). `dispatchOracle` in `S/run-oracle-route.cjs` (134).
+
+**What counts as decided.** The record is the last commit that wrote `reviews/<item>.yaml`. Since then a commit whose files all lie in the ledger changed the item's spec, and the spec now shows:
+
+- for an `input` that is not only `own`: a complete form whose `Allowed`, `Else` or `Proof` differs from the one at the record, spaces aside. `Proof` counts since the form may be right and the code wrong, and then only the case is new;
+- for `own`: a changed criterion or a new row of Edge Cases;
+- for a finding of ground `plan`: a complete form, or the line the finding names, as it read at the review's commit, gone from its file. That file may be the brief, whose change then counts as the item's.
+
+It is owed when the weight is `repeat`, or when a finding of the review on record has ground `plan`.
+
+**The order in `refuseRound`, for a new intent.** One refusal at a time, the first that holds:
+
+| | Asked | Code | `--why` opens it |
+| --- | --- | --- | --- |
+| 1 | a printed review nobody recorded | `REVIEW_UNRECORDED` | yes |
+| 2 | miss 4 or later without its cause (row 0gs) | `CAUSE` | no |
+| 3 | the oracle not asked since the review | `LADDER` | yes |
+| 4 | the decision not in the item | `UNDECIDED` | no |
+| 5 | the form got wider (row 0gu) | `FORM_WIDER` | no |
+
+First what is not counted yet, since the count decides the rest. Then the largest question, since its answer may rewrite the item. Then the ask, before the decision that only an ask can give. `no_builder` still returns at once. So the early return on `--why` moves: for an old intent it stays the first line, for a new one it skips 1 and 3 alone.
+
+**Collisions, settled**
+
+- *With `planAsked`.* A finding on a plan file already goes to the orchestrator today, with "commit that fix yourself, in one commit that changes no code". A finding of ground `plan` names the spec, so it takes that road, and row 0gw only adds the refusal.
+- *With row 0gs.* From miss 4 on the cause file stands in for the decision, so 4 is not asked there, except for `fault: plan`, where the spec must have changed since the cause was committed.
+- *The same ask.* An answer without an `Allowed` list goes back as a message, which the log does not count today. What has to change is the other road: `--new` for an item whose decision is owed, and which was asked about since the review on record, is refused with `this is the same ask: send the answer back to the same oracle as a message`. So no second ask is spent on it. The first ask of a later round still goes out with `--new`: refusal 3 waits for it, and `--again` may be spent.
+- *The two sentences of point 5.* They stand in no file of the flow. They are a host's own text. Their meaning goes into `nextLine` for a new intent: `then commit what may come out into ## Closed form of <spec>, each entry with its source, in a commit that changes no code: no builder starts before it`. The orchestrator's text does not change.
+
+**A host sees** one refusal and a longer oracle line. An old intent sees nothing. **Turns red:** none. The ladder's tests run on entries without `flow:`, so they read old and pin today's words.
+
+### 0gs
+
+**The contradiction, settled: new intents only.** The handoff's last line gives an item at four misses on an installing host the ask. Its head, the table above and row 0h3 say new intents only, and row 0h3 carries the owner's word that what runs goes on as it does. The last line falls. An old intent keeps the actor `user` and `--why`.
+
+**Where it goes in**
+
+- New `S/run-review-cause.cjs`, exports `FAULTS = ['plan', 'approach', 'reading', 'flow']`, `causePath(intentId, itemId)`, `readCause(tree, intentId, itemId)`, `causeProblem(doc)`, `causeAsk(tree, intent, item, config)`, `causeLines(tree, intentId)`.
+- `S/run-lib.cjs`: an item of a new intent with four or more misses gets `cause`, the parsed file when its `misses` equal the item's, else null. Nobody else pays for the read. A file that is wrong never throws there, since every call reads the ledger: `cause` is then null, `cause_problem` holds the text, and `refuseRound` and `nextLine` say it. `run-review-cause.cjs` loads `run-lib`, so `run-lib` loads it inside the function.
+- `S/run-review-ladder.cjs`: `nextActor` gives `cause` in place of `user` for a new item, and `nextStep` treats it as it treats `user`. `S/run-frontier.cjs:309` and the head of `S/run-dispatch-round.cjs` follow. `S/run-oracle-route.cjs`: `dispatch-log --tier oracle --item <id> --cause`, logged with `cause=<misses>` and left out of the count of asks.
+- `S/run-ship.cjs` (333) and `close-intent` in `S/state-cli.cjs` (312) print `causeLines` once the intent is closed: `cause <item>: <misses> misses, <fault>: <change>`. `ship` reads them before its teardown takes the tree, where it reads `asideLines`, and under `archive/intents/<id>/` for an archived intent.
+- `S/run-review.cjs`, `step`: a cause may change no code, where every finding is struck or the criterion now says what the code does. Today the same `fix` is then printed for good. For a new item whose cause for this count was committed after the record, `step` owes the delta.
+
+**A better place for the file.** The handoff puts `<item>.cause.yaml` beside the reviews. It goes to `.specs-inferno/intents/<intent>/causes/<item>.yaml`. `REVIEW_FILE` in `S/run-mutate-left.cjs` reads every `reviews/<x>.yaml` as the review of an item `<x>`, `run-review-warm.cjs` takes every file under `reviews/` for a lens file, and the history reader under `evals/review-loop/` counts it as a round. `found/` and `notes/` are folders of their own too.
+
+**Contract.** Keys `misses`, `fault`, `proof`, `change`, from the second cause on `was_wrong`, and with `reading` also `struck`, a list of `finding` and `reason` with at least one entry: `change` is a text, and no script could tell from it which findings go. `proof` is a list with one entry per round: `round`, `finding`, `commit`. A `finding` reads as its `FINDING` line prints it, `<label> <file>:<line>`. The ask names the spec, and each round's review and correction by commit, since every round writes over the review file. The oracle writes the file untracked at the `write` path of the ask. The orchestrator commits it with the ledger only. `refuseRound` refuses a wrong file with the field named, code `BAD_CAUSE`, and one that is not committed with `commit it`. The oracle may write this one file: its text says it never edits a tracked file, and this one is not tracked yet.
+
+**What each reader says at miss 4**
+
+| | Old intent | New, no cause | New, with the cause |
+| --- | --- | --- | --- |
+| `nextActor.actor` | `user` | `cause` | `escalate` |
+| `nextActor.builder`, `builtBy` | `escalate` | `escalate` | `escalate` |
+| `isBlocked` | true | true | false |
+| `nextLine` | as today | `next cause <model> <agent>: <id> missed <n> reviews, so no builder takes it: ask where the fault lies, and not for a repair`, then the ask | by `fault`, below |
+| `frontier` | as today | `blocked <id>: miss <n> waits for its cause, so no builder takes it until causes/<id>.yaml names it` | `ready`, as a correction |
+| `select` | nothing | nothing | nothing |
+
+By fault: `plan` sends the planner to rewrite the criterion and then a fresh escalate builder, and `widened` of row 0gu compares from the commit of that cause on, else `FORM_WIDER` would hold the rewrite. `approach` sends that builder with `change`. `reading` prints `struck <finding>: <reason>` for the next reviewer and sends the rest. `flow` sends the builder the way `change` names. A release reads `isBlocked`, so items that do not depend on it go on as today.
+
+**Words.** Orchestrator: none. Its trigger already names "a `run.cjs` line that names the oracle", and this line does. Oracle: two sentences for the ask, no ceiling.
+
+**A host sees** the ask, the folder and a line per cause at the close. An old intent sees nothing. **Turns red:** none. The pins on "put it before the user" and "the ladder ended at miss" run on old entries.
+
+### 0gx
+
+**Where it goes in.** `templates/brief.md.hbs`: a comment under `## Goal`. `S/run-plan-lint-form.cjs`: `storyFindings`, for a new intent. Planner text: 25 words beside success criteria, "The Goal is a story of at most four plain sentences: who, what they do, what they then see, who suffers when it goes wrong.", and the handoff line `Story: <the brief's Goal>` under `Intent PLANNED`, 4 words. Ceiling **3,267**.
+
+**Collisions, settled**
+
+- *Counting sentences.* A sentence ends at `.`, `!` or `?` before a space or the end, outside code spans. "No file names" stays a comment in the template, since a product's name may look like a file.
+- *The launcher reads the handoff block.* It finds `Intent PLANNED` by its first line and passes the block on, so a second line changes nothing there. The launcher's text has no ceiling.
+- *No reviewer judges by it.* The template comment says so. No dispatch names the Goal.
+
+**Contract.** Findings `FINDING brief: ## Goal is empty` and `FINDING brief: ## Goal has <n> sentences, at most 4`. **A host sees** the `Story:` line. An old intent sees nothing. **Turns red:** none. Codex's planner has no such line, and no test asks for one.
+
+### 0gy
+
+**What the code does today.** Less is wrong than the handoff says. `foreign` and `restOf` in `S/run-review-hash.cjs` (461) already leave a clean review standing over a fold that no hand touched, so **point 3 and the second red test are true today** (the 19 cases of `run-review-fold.test.cjs` are green on both). What is left: a file with one hand-resolved hunk owes `review_commit..HEAD` over every file of the item.
+
+**Where it goes in**
+
+- First, a move with no change in behaviour: `reviewerLines`, `realAppLine`, `itemProof` and `lensDispatch` go from `S/run-review.cjs` (500) to a new `S/run-review-dispatch.cjs`, and `run-review.cjs` exports them on. That frees about 90 lines for rows 0gv, 0h1 and 0h2.
+- New `S/run-review-fold.cjs`, exports `handOnly(tree, context)`, which gives null or `[{ sha, files }]`, and `handLines(hunks)`. `run-review-hash.cjs` exports one function more, `leftSince(tree, context, from, files)`: each commit since `from` that `foreign` does not clear, as `{ commit, parents, files }`. `handOnly` gives the hunks when every such commit is one `handFolds` of `run-fold.cjs` (454) names, else null. It passes the base on, since without one `handFolds` takes any merge for a fold.
+- `step` in `S/run-review.cjs` asks it once, where a **clean** review of a new intent does not hold any more.
+
+**Settled**
+
+- The review owed is a delta whose dispatch prints `  hand <sha> <file>: read only what git show --remerge-diff <sha> -- <file> shows; the rest stands as the clean review read it`. It stands in place of the `resolvedLines` that `lensDispatch` prints today, which tell the reader to read the fold as part of the change. Its `files` list stays the last review's, since the record binds that list, and a shorter one would leave files bound to nothing.
+- No hash per hunk, against the handoff. Git already tells the hand's hunks from the merge's own, and a second hash would have to follow every later rule of the first.
+- *`rerere`*: git's replay differs from a clean merge, so it counts as by hand, and it is read. *A rebase*: the commit the review read is gone, `lostCommit` owes the whole item, as today. *An octopus*: `foldOf` takes two parents only, so it reads as an ordinary commit and owes as today. *A fold amended after its resolution*: it is one merge commit, and `--remerge-diff` shows all of it. *Any other commit on top that touches the item*: an ordinary delta, as today.
+- *A settled review* keeps today's road, since a correction nobody read again lies in its range.
+- *The tests.* `carryCalls` in `S/run-fold-hand.cjs` (125) already sends such an item through a dispatch without a builder, its acceptance and `verify-item`, so its own checks run on the folded tree before the review. Nothing is added, and the host's tests that `run-test-*` select stay as they are.
+- *`run-review-warm.cjs`* (128) is about who reads, not what. The delta still takes a fresh reviewer.
+
+**A host sees** smaller deltas after a fold. An old intent is read as today. **Turns red:** none. If a test reads the source text of `run-review.cjs` for a moved line, it follows the line: `inferno-flow.test.ts` does so for the `proof` line.
+
+### 0gz
+
+**Where it goes in**
+
+- New `S/run-scout.cjs`, exports `scoutPlan(options)` and `scoutCollect(options)`, and new `S/run-scout-parts.cjs`, exports `partsOf(tree, statement, config)` and `cutParts(parts, budget)`. In `S/run.cjs` (361): `scout-plan --statement <file>`, which makes an id and a folder of its own and prints the call `scout-plan --collect <id>`. Two launchers may plan in one checkout, and without the id one would collect the other's dossiers.
+- New role: `agents/scout/agent.md` (name `inferno-scout-agent`) and `commands/inferno-scout.md` (name `specsmd-inferno-scout`), the same body, `claude-opus-5-5`, effort `high`, tools Read, Grep, Glob, Bash, Write. It carries the line `**Reads in one response.**` word for word.
+- The launcher `claude/commands/inferno-planner.md` (1,283 words, no ceiling): a step before the planner's dispatch. It runs in the main thread, so it can run the script and send all scouts in one message.
+
+**Contract.** Printed per scout: `dispatch specsmd-inferno-scout part <n> brief <file>`. A brief names the tree, the part's files with their line counts, the host rule files that fit them from `standards:`, the open intents and items that own or read a file of the part, the budget of calls, and the result path. Result: yaml with `part`, `files` (`file`, `line`, `fact`), `entry_points`, `reuse`, `rules`, `open_intents`. `--collect` refuses an entry of `files` or `reuse` without a line that exists, and prints `dossier <path>` per part, which the launcher gives the planner.
+
+**Collisions, settled**
+
+- *The dossier's place.* The handoff says the intent's folder. That folder has no name before the planner gives the intent its id. So dossiers lie in `scout/<id>/` under `stateDir(tree)` of `run-state-dir.cjs`, outside the tree, as the briefs of the scans do, and the planner copies what it keeps, by its rule on session scratch.
+- *"A direct build needs no scouts."* The triage is the planner's, after the launcher. So the script always prints at least one scout, as the handoff's own test asks for 300 lines. One small reading is the price, and what it found goes into the `direct:` recipe. No scout goes out again for that recipe.
+- *The code map.* `knowledge.index` stands in the config example already, and no script reads it. It is the key. Absent, the script greps the paths and names of the statement.
+- *Old or new.* It runs before an intent exists, so it asks no rule. Every intent planned after the install is new.
+- *Too large.* `--collect` prints `split: the dossiers hold <n> words, past <m>: plan this statement as more than one intent, one per <parts>`, and the launcher sends one planner per part.
+- *Codex.* Its launcher is a text of its own and never calls the step. Its planner reads the code itself, as today.
+
+**Words.** Planner: "You are a subagent and cannot spawn one, so research runs inline." becomes "You are a subagent and cannot spawn one: the dossiers your dispatch names come first, and what they leave open you research inline." 11 more. The sentence on a verified dossier stays. Ceiling **3,278**, the last rise.
+
+**Every place a new role stands,** the same list for rows 0gz, 0h0 and 0h1. The installer needs no change: it installs each `commands/*.md` with a `name:` as an agent, and renders the pins from `roles:` by file name.
+
+1. `agents/<role>/agent.md` and `commands/inferno-<role>.md`.
+2. `src/__tests__/unit/inferno/inferno-flow.test.ts`: the name table, the table of pins, and a test that both bodies are the same. Its case "names one Opus model, in every pin and in every text" allows `claude-opus-5-6` alone, so for the owner's `claude-opus-5-5` it leaves out the lines that pin or name `scout` and `cross-check`, and holds those to 5.5. All other texts stay on one model.
+3. `src/__tests__/unit/installer/role-pins.test.ts`: its list of role files, the default pins, and the list of roles with the short cache.
+4. `src/__tests__/unit/inferno/host-pins.test.ts`: `READERS`, both files of the role.
+5. `evals/install-eval.sh`: the loop over agent files, the loop over agents that are no command, and a `claude_pin` line.
+6. `config.example.yaml`: a line under `roles:`. `commands/inferno-config.md` (1,666 words, no ceiling): the role where it lists roles. `README.md` of the flow: a row of its table.
+7. `text-budget.test.ts` and its twin in the fixture: nothing, since they hold builders, planner and orchestrator alone.
+
+No test forces a Codex twin: the Codex installer test loops over a literal list of actors, and the eval over literal names. Neither grows.
+
+**Config keys:** `scout.lines`, the lines one scout gets, default 10000, 1000 to 40000. `scout.dossier_words`, default 12000, 2000 to 40000. `scoutPlan` checks both. **Turns red:** the one-model case of place 2 (tried with the pin), and nothing else.
+
+### 0h0
+
+**Where it goes in**
+
+- New role `cross-check`, by the list under row 0gz: `claude-opus-5-5`, effort `xhigh`. Its text is the scanner's parts on plan time, the result file and the reads rule.
+- `S/run-scan.cjs` (299): for `--plan` on a new intent the actor is `cross-check`, else `scanner`. `hostActor` maps it, and the agent and model stand on the printed dispatch line, so no text has to say which to send. `refuseUninstalled` then looks for the new file.
+- `S/run-scan-slices.cjs` (126): `planItems` also gives `complexity`. `S/run-scan-plan.cjs` (235): new `claimsFor(items)`, from which the brief of a new intent takes its number. An old one keeps 12.
+- `S/run-scan-file.cjs` (162): `PLAN_KINDS` gets `open_promise` and `overlap`.
+- New `S/run-scan-overlap.cjs`, exports `overlapsOf(tree, intentId)`, which gives `[{ file, item, other: { intent, item }, how }]` with `how` of `owns` or `reads`, and `overlapBrief(...)`. The `overlaps` of `run-plan-lint.cjs` compares items of one intent and stays as it is.
+
+**Settled**
+
+- *The budget.* `claims = 12 + 2 per medium + 6 per high` over the cut, at most 48. A cut of lows keeps 12, three highs get 30. The 6 calls for reuse stay, since they follow the number of things created and not the grade. The fix round keeps its 12.
+- *The scanner's text* keeps its part on the cross-check. An old intent and a Codex host still send the scanner there, and `inferno-flow.test.ts` pins its questions.
+- *`scan.model`* names the model of the scans over a diff. It does not move the new role: that is `roles.cross-check` alone. Otherwise a host that set it would pull the plan check back onto one model with the planner.
+- *The two lines of row 0gu* move from `gap` to `open_promise` here.
+- *The kinds* are printed in the brief of a new intent only and read in any result file.
+- *The extra reader* goes out in the first round only, as `cross-check-overlap`. Its entry lists under `items` the ids of this intent alone, and the brief names the others: `planChange` in `S/run-scan.cjs` holds that list against the plan, so a foreign id would read as an item dropped and the collect would be refused for good. The fix rounds check its findings like the others. Open means neither completed nor archived.
+- *The slice check* before an item's build stays with the scanner.
+
+**A host sees** another agent name on the plan check, and one reader more when two open intents share a file. Config: `roles.cross-check` alone. An old intent sees the scanner, as today. **Turns red:** the one-model case, as in row 0gz. Nothing else when `CALLS.claims` stays the base of 12.
+
+### 0h1
+
+**Where it goes in**
+
+- New role `breaker`, by the list under row 0gz: `claude-opus-5-6`, effort `high`, as the quality lens. The handoff names no model, and this is the pin of the role it stands beside. Tools Read, Grep, Glob, Bash, Write.
+- New `S/run-review-breaker.cjs`, exports `BREAKER_KEYS = ['item', 'verdict', 'attacks', 'findings']`, `BREAKER_FINDING_KEYS = ['id', 'target', 'severity', 'ground', 'file', 'line', 'test', 'shown', 'fix']`, `breakerPath(intentId, itemId)`, `parseBreaker(tree, rel, itemId, options)`, `targetsOf(spec, form)`, `breakerBody(...)`.
+- `S/run-review-quality.cjs` (374): `LENSES` becomes `['contract', 'quality', 'breaker']`. `lensesOwed` adds it, and `readItemReview` merges it. `S/run-review.cjs`: a third file in `owed` and `record`. `S/run-call.cjs` (336): `itemRecordCall` takes `true` or the list of lenses as its fourth argument, and prints `--breaker <agent-id>`.
+- `S/run-mutate-left.cjs`: `REVIEW_FILE` also takes `reviews/breaker/`. `refuseWarmItem` in `S/run-review-warm.cjs` (128) tells the lens by the path, where today every file but the quality one reads as the contract's.
+- *Every other place that knows two lenses:* `lensesWaiting` (`fileOf`) would never wait for a missing breaker file, and `rangeLines` in `S/run-review-span.cjs` would write its note over the contract's. `printsOf` and `heldRanges` in `S/run-review-read.cjs` would hold the file to the quality reader's print and refuse it for its `standards`, and `givenBy` in `S/run-answer-read.cjs` has the same test. `recordedCopies` in `S/run-review-copy.cjs` would leave its copy behind. `placeOf` in `S/run-review-explain.cjs` has a pattern for `reviews/(quality/)?`.
+- *The flag.* `--breaker` goes wherever `quality_reviewer` is read today: `S/run.cjs`, `CARRIED` and the refusals in `S/run-review-job.cjs`, `ONE_ITEM` in `S/run-review-items.cjs` and `S/run-green.cjs`. Left out of `CARRIED`, a detached record runs without it. `recordStartCall` and each caller of `itemRecordCall` pass the lenses and no longer a boolean.
+
+**Settled**
+
+- *When.* A new intent, no review on record, and the quality lens owed too. An item of documents alone has nothing to run, and gets neither.
+- *Its file* is `reviews/breaker/<item>.yaml`. A later round writes no new one, so its findings would keep the item on `fix` for good. They count only while the file's `commit` is the commit of the contract file. The delta after it prints for the contract reader `  breaker <file>: each of its tests stands in the item and passes, else that is a finding`, and under it the ids whose test text the script does not find in the item's files, spaces aside. Without that line nobody sees a test the builder left out, since a delta reader gets its own last file alone. A formatter may change a test, so the script names and the reader judges.
+- *Targets.* `criterion <n>`, `edge <n>`, or `input <name>` for a name under `Input`. Another target is refused, which is how an input outside the form is refused. Grounds: `check`, `form`, `secret`, `maker`, `program`, `outsider`. `groundProblem` of row 0gv judges them. `world` and `plan` are the reviewers'.
+- *Budget.* Attacks per target by grade: 3 low, 5 medium, 8 high. `attacks` lists each target with its count, and a target without an entry is refused. An entry below its budget is refused without `tried`, the forms of attack it ran out of, or a count of 1 would pass.
+- *The test text* stands in the file, since the copy the breaker worked in is removed at the record. The correction prints `TEST <id> <target>: <file>` and the builder takes it in as it stands.
+- *With the mutants.* Its tests are no mutants and the record does not run them. `verify-item` does, once the builder took them in.
+- *With `--items`.* That call prints deltas alone, and no delta has a breaker.
+- *Codex.* `ROLES.codex` has no breaker, so `hostActor` gives no agent and the lens is not owed.
+
+**Words.** Orchestrator: none, since "send its dispatches" holds for three. **A host sees** a third dispatch at a first review. Config: `roles.breaker` alone. An old intent sees two. **Turns red:** none, if the calls for two lenses keep their text.
+
+### 0h2
+
+**Where it goes in**
+
+- New `S/run-review-parts.cjs`, exports `readersFor(tree, context, span)`, `cutFiles(tree, files, count)`, `partPath(tree, itemId, lens, n)`, `joinParts(tree, context, lens)`.
+- `owed` in `S/run-review.cjs` prints one dispatch per part. `review` calls `joinParts` before it asks whether a file is pending. `S/run-config-gates.cjs`: the key. `S/run-review-warm.cjs` (128): each id of a list is checked, in `roundsOf` too.
+
+**Settled**
+
+- *The measure.* Changed lines of the item's diff plus a tenth of the spec's words, divided by `review.reader_lines`, rounded up, at most 4 readers. Where `handOnly` of row 0gy gave hunks, their lines count and not the span's, or a large fold with one resolved hunk would get four. Default 1500, from 300 to 10000. The default is a judgment, not a count: 1,500 changed lines are about 20,000 tokens, and with the code around them a reader stays well below 150,000. The builder counts it once over the items on record of a checkout and writes the share with more than one reader into the changelog line.
+- *The cut.* Files that import each other inside the diff stay together, as the chains of a plan do in `run-scan-slices.cjs`. A group larger than the limit goes to one reader whole.
+- *Where a part is written.* Not in the tree: under `stateDir(tree)`, as `<item>-<lens>-<n>.yaml`. A part under `reviews/` would read as the review of another item, and it would make the tree dirty for the checks that run beside the review. `joinParts` writes the one lens file, and from there on every reader of today sees what it sees now.
+- *A part missing.* Exit 3, `waiting on part <n> of <m> of the <lens> lens of <id>`, and nothing is joined.
+- *A part of an earlier round, or one that is refused.* `owed` removes the parts before it prints, and the record once it stands. Each call until then reads every part with its lens's own parser and joins anew, so a refusal names the part and its reader, and not the joined file.
+- *The join.* `files` is the union. A finding on a file and line another part gives too is kept once, with the higher severity. Ids are numbered again. `clean` only when each part is clean. Notes are joined.
+- *Mutants.* The contract dispatch of a part prints `criteria <n>, <n>`: each criterion goes to the part that holds its test file, else the first part. So each gets one mutant, and the check on a first review runs over the joined file.
+- *Reviewer ids.* `--reviewer <id>,<id>`, in the order of the parts, stored as given. `AGENT_ID` in `S/run-review-file.cjs` has no comma (`a1,b2` is refused today, tried), so `reviewerId` and `recordedReviewer` split on it and hold each id.
+- *With the others.* The breaker is not split: its targets bound it. A delta is measured again, so a small fix and a hand-resolved hunk get one reader. In `--items`, an item whose delta needs two readers is sent back to its own call.
+
+**A host sees** more dispatches on a large item. An old intent keeps one reader per lens. **Turns red:** none.
+
+### Lanes
+
+Two builders at most, one per lane, each in a tree of its own. Lane P is the plan, lane R the review.
+
+| Step | Lane P | Lane R |
+| --- | --- | --- |
+| 1 | 0h3, alone | waits |
+| 2 | 0gt | 0gy |
+| 3 | 0gu | 0gv |
+| 4 | 0gx, then 0gz | 0gw |
+| 5 | 0h0 | 0gs |
+| 6 | waits | 0h1, then 0h2 |
+
+- **0h3 before all.** Every row asks `rulesOf`, and it lays the rows of `ROLES`, so lane P never opens `run-review-ladder.cjs`. The section `scout` it lays in `run-lib.cjs` for the same reason.
+- **0gy before 0gv, 0h1 and 0h2,** since it empties `run-review.cjs`. That is another order than the table: it needs nothing but 0h3, and it gives the others their room.
+- **0gv waits for 0gt,** whose `run-closed-form.cjs` it asks.
+- **0gw waits for 0gu and 0gv.** 0gu is the one row of lane P that opens `run-dispatch-round.cjs`, so it has to be merged first. 0gs follows 0gw in the same three files.
+- **0gt, 0gu, 0gx and 0gz stay in one lane,** since each moves the planner's text and its ceiling: 3,195, 3,238, 3,267, 3,278.
+- **0gz, 0h0 and 0h1 never run side by side.** They share the list of places of a new role. 0h1 waits for 0h0 to be merged.
+- **0h2 last.** It changes `owed` and `record` as 0h1 leaves them.
+- **`CHANGELOG.md` is the one file both lanes touch.** Each row adds one line under `## [Unreleased]`, and a fold keeps both.
+
 ## Seen while judging the tip, not built
 
 They have no handoff, so they are not to be built until a host meets one.
