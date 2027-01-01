@@ -269,6 +269,50 @@ test('the next reviewer goes out after a cause that leaves no code to change, an
   review(other, 2, /^next escalate .*the way a-one is solved can not hold its criterion/m);
 });
 
+test('the line over a plan written anew promises a review at once only while a reading is owed for it, and each rewrite owes one', () => {
+  const AT_ONCE = /where the code does what it says already, run review again at once$/m;
+  const ANEW = /^review owed for a-one: the cause of miss 4 was the plan, which says it anew since the last review$/m;
+  const h = missed(4);
+  const review = (code) => {
+    const result = h.at(['review', '--item', 'a-one']);
+    assert.equal(result.code, code, result.all);
+    return result.out;
+  };
+  const rewrite = (criterion) => {
+    say(h.tree, { criteria: [criterion] });
+    commit(h.tree, criterion);
+    assert.match(nextLines(h.tree, 'alpha', itemOf(h.tree), {})[1], AT_ONCE, 'the rewrite waits for its reader');
+    assert.match(review(3), ANEW);
+  };
+  const read = () => onRecord(h.tree, { misses: 4, tier: 'escalate' });
+  assert.match(h.cause({ fault: 'plan', change: 'the name, or unknown' }).out, AT_ONCE, 'the rewrite it asks for will owe a reading');
+  rewrite('The page shows the name, or unknown');
+  read();
+  const line = /^next escalate .*the spec says it anew: a fresh builder takes a-one over with the new text, then commit and run review again$/m;
+  assert.match(review(2), line, 'the code is short of the new text, so a review at once would say the same');
+  const [, id] = /^dispatch (\S+)$/m.exec(h.send('--why', 'recorded by hand').out);
+  assert.equal(h.at(['accept-dispatch', id, '--changed-paths', '[]']).code, 0);
+  assert.match(review(2), line, 'a builder found nothing to change');
+  say(h.tree, { criteria: ['The page shows the name, or unknown'], more: ' As decided.' });
+  commit(h.tree, 'another word, and the same promise');
+  assert.match(review(2), line);
+  rewrite('The page shows the name up to its dash, or unknown');
+  read();
+  assert.match(review(2), line);
+});
+
+test('a cause strikes what the last review holds, also what a reading of the plan found after the miss, and nothing it let go', () => {
+  const h = missed(4);
+  say(h.tree, { more: ' As decided.' });
+  commit(h.tree, 'the plan alone');
+  onRecord(h.tree, { misses: 4, tier: 'escalate', findings: [finding({ line: 2 })] });
+  const strikes = (named) => h.cause({ fault: 'reading', struck: [{ finding: named, reason: 'no criterion asks for a dash' }] });
+  refused(strikes(NAMED), 'BAD_CAUSE', /struck names the finding AC1 the page shows the name src\/a\.ts:1, and the last review gave AC1 the page shows the name src\/a\.ts:2\. /);
+  const kept = strikes(NAMED.replace(/1$/, '2'));
+  assert.equal(kept.code, 0, kept.all);
+  assert.match(kept.out, /^next reviewer: the cause of miss 4 strikes every finding of a-one/m);
+});
+
 test('a struck finding that the next reader gives again counts a miss, and a new cause is asked that says why the last was wrong', () => {
   const read = (given) => {
     const h = missed(4);
