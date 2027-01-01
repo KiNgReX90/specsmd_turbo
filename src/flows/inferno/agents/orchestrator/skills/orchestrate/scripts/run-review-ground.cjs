@@ -1,0 +1,108 @@
+'use strict';
+
+/**
+ * The ground of a finding: why it may send an item back.
+ *
+ * A reviewer that may invent any input always finds one more, over a text another program writes above all. So a
+ * `blocker` and a `major` name what they rest on: a check of today that fails, the item's closed form
+ * (run-closed-form.cjs), a sentence of the plan that promises too much, somebody or something that brings the fault
+ * about, or a secret that gets out. What rests on nothing sends nothing back: it is a minor, which its warm builder
+ * corrects, or a note, which the intent review answers (run-review-notes.cjs).
+ *
+ * A dispatch prints `groundLines` and the record of its file asks `groundProblem` of each finding, both for an intent
+ * under the new rules alone (run-rules.cjs). This file loads nothing, so every reader of a finding can ask it.
+ */
+
+const GROUNDS = ['check', 'form', 'plan', 'maker', 'program', 'outsider', 'world', 'secret'];
+/** Where a secret stands. Any place but a name, a release or an address is a new one, and an item of its own. */
+const WHERES = ['name', 'release', 'address', 'new-place'];
+/** What a note costs when it is real: `high` is built in the same run. */
+const HARMS = ['high', 'low'];
+/** The keys a finding of either lens and of the intent review carries beside its own. */
+const GROUND_KEYS = ['ground', 'where'];
+
+/** The places a finding may name for a secret. A lens of an item writes one at a new place as a note, and an intent review, which takes none, as a finding. */
+const placesFor = (lens) => WHERES.filter((where) => lens === 'intent' || where !== 'new-place');
+/** The checks of the quality lens that look past what the tests reach, where a reader could always invent one more input. */
+const SOURCED = ['correctness', 'errors', 'security'];
+
+const listed = (words) => `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
+const reads = (value) => (typeof value === 'string' ? value : 'no text');
+const absent = (value) => value === undefined || value === '';
+
+/** The grounds a finding may name on an item whose closed form is complete, or is not. */
+const open = (formed) => GROUNDS.filter((ground) => ground !== (formed ? 'plan' : 'form'));
+
+/** What is wrong with the secret a finding names, or null. */
+function secretProblem({ where, severity }, lens) {
+  const places = placesFor(lens);
+  if (where === 'new-place' && !places.includes(where)) {
+    return 'is a secret at a new place, which is an item of its own and no correction of this one: write it under notes, with where: new-place and harm: high';
+  }
+  if (!places.includes(where)) {
+    return `ground reads secret and ${absent(where) ? 'the finding has no where' : `where reads ${reads(where)}`}; say where it stands by where: ${listed(places)}`;
+  }
+  return severity === 'minor' ? 'ground reads secret and its severity minor; a secret that gets out is never below major' : null;
+}
+
+/**
+ * What is wrong with the ground of `finding`, or null, as the text that follows `findings entry <n>`. `lens` is the reader
+ * that wrote it, `form` the closed form of its item, and `planFile` says whether a path is that item's spec or the brief.
+ * A survivor the runner writes carries `mutant` and rests on the test that did not see it.
+ */
+function groundProblem(finding, { lens, form, planFile }) {
+  const { ground, where, severity, check, mutant } = finding;
+  if (mutant !== undefined) return null;
+  const formed = Boolean(form && form.complete);
+  const names = listed(open(formed));
+  const sourced = lens === 'quality' && SOURCED.includes(check);
+  if (ground !== 'secret' && !absent(where)) return 'carries where, which says where a finding of ground secret stands';
+  if (absent(ground)) {
+    if (sourced) return `has no ground, and a finding of ${check} names who or what brings the fault about: ${names}, but for check. One nobody can name goes under notes, with harm: high or low`;
+    return severity === 'minor' ? null : `has no ground, and a ${severity} names why it sends the item back: ${names}. What only a test, a document or a comment has wrong is minor`;
+  }
+  if (!GROUNDS.includes(ground)) return `ground reads ${reads(ground)}; it must be ${names}`;
+  if (ground === 'secret') return secretProblem(finding, lens);
+  if (ground === 'check' && sourced) return `ground reads check, and a finding of ${check} names who or what brings the fault about; one nobody can name goes under notes`;
+  if (ground === 'form' && !formed) return 'ground reads form, and the item has no closed form that says what may come back; a promise of the item without an end is ground: plan';
+  if (ground !== 'plan') return null;
+  if (formed) return 'ground reads plan, and the item has a closed form, which says what may come back: a case that breaks it is ground: form';
+  return planFile(finding.file) ? null : `ground reads plan and names ${finding.file}; it names the sentence that promises too much, in the item's spec or the brief, and the case that breaks it under evidence`;
+}
+
+/** Whether `finding` is a secret in a name or a release: one row and one test of the warm builder end it, and the intent review reads them. */
+const lightSecret = ({ ground, where }) => ground === 'secret' && (where === 'name' || where === 'release');
+
+const CHECK = 'a check of today fails: a criterion without proof, a planted fault nobody catches, a test switched off or bent, a test double, a loose wire, ' +
+  'a screen that does not read again, a rule of the host\'s rule files, lint, or work that grows with the data without need';
+const NOTE = 'goes under notes: at the top of the file, a list of file, line, evidence and harm: high or low';
+
+/**
+ * The lines of a dispatch that say what a finding has to rest on. `form` is the closed form of the item under review; an intent
+ * review has none of its own, and there the item that owns a finding decides.
+ */
+function groundLines({ lens, form }) {
+  const intent = lens === 'intent';
+  const formed = Boolean(form && form.complete);
+  const names = intent ? GROUNDS : open(formed);
+  const when = (holds) => (intent ? `, where the owner has ${holds ? 'a' : 'no'} closed form` : '');
+  const lines = [
+    `of every blocker and major: write ground: ${listed(names)} under it; one without is refused, and a minor needs none`,
+    `check: ${CHECK}`,
+    names.includes('form') && `form${when(true)}: what its ## Closed form says under Finding. Any input you invent counts. The fix names a line of Allowed, never a new form to recognise`,
+    names.includes('plan') && `plan${when(false)}: a sentence of the item promises over a set without an end. file and line name that sentence, in the spec or the brief, never the code; ` +
+      'one case that breaks it is enough, under evidence, and no others of its kind are listed',
+    'maker, program or outsider: another real fault, outside every criterion. evidence names the user\'s steps, the program that writes the input with its version, ' +
+      'or the outsider who can reach it. The program that reads the input does not count',
+    'world: a network, a disk, a clock or a process fails. evidence names the call and what the user then sees',
+    `secret: a password, a token or a key of a user can get out, also where nobody is known to bring it about. Never minor. Say where it stands by where: ${listed(placesFor(lens))}. ` +
+      (intent ? 'A new place is an item of its own, so the fix says what to append' : 'Any other place is an item of its own: write it under notes with where: new-place and harm: high'),
+    lens === 'quality' && `at every severity, a minor too: a finding of ${listed(SOURCED)} carries one other than check`,
+    intent ? 'none: what only a test, a document or a comment has wrong, and what nobody can say who brings about, is minor'
+      : 'none: what only a test, a document or a comment has wrong is minor. A fault on an input nobody can say who writes, a real form that ends as the closed form\'s Else, ' +
+        `and what would be a new minor in a delta review send nothing back: each ${NOTE}. The intent review answers every note`,
+  ];
+  return lines.filter(Boolean).map((line) => `  ground ${line}`);
+}
+
+module.exports = { GROUNDS, GROUND_KEYS, HARMS, WHERES, groundLines, groundProblem, lightSecret };
