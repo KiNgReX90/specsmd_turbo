@@ -36,6 +36,7 @@ const { missCount } = require('./state-review.cjs');
 const { askedBefore } = require('./run-oracle-route.cjs');
 const { decisionOwed, decisionStep } = require('./run-review-decided.cjs');
 const { causeAskCall, itemDispatchCall, itemReviewCall, recordCauseCall } = require('./run-call.cjs');
+const { correctionLines } = require('./run-correction.cjs');
 const { LAST_MISS, allStruck, causeAsk, struckLines } = require('./run-review-cause.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { planFile } = require('./run-review-delta.cjs');
@@ -246,7 +247,7 @@ function nextStep(tree, intent, item, config) {
   }
   // The oracle's line says the same behind its ask. Below it a finding on the plan alone may hold the builder back (run-dispatch-round.cjs).
   const first = ended || next.actor === 'oracle' ? null : decisionOwed(tree, intent, item);
-  const lines = [...(first ? [`next orchestrator: ${first}`] : []), dispatchLine(tree, intent, item, config), line, ...struckLines(item)];
+  const lines = [...(first ? [`next orchestrator: ${first}`] : []), dispatchLine(tree, intent, item, config), line, ...struckLines(item), ...correctionLines(tree, intent, item)];
   const { plan, code } = planAsked(tree, intent, item.id);
   if (plan.length === 0) return { next, lines };
   const rerun = itemReviewCall(tree, item.id, intent);

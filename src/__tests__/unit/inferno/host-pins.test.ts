@@ -310,7 +310,7 @@ describe('the orchestrator takes each step the way the runner takes it', () => {
     [CLAUDE, [
       'In one message, run the integrate start it prints, which lands nothing, and send its dispatches',
       'Once `integrate --wait` exits other than 4, the `then` line records the files',
-      'one correction that holds every finding and every red of that run',
+      'one correction that holds every finding and every red of that run; a red that stops readers goes first.',
       'After a clean review, land it with `run.cjs integrate --item {item-id} --tree {path} --detach`',
     ]],
     [CODEX, [

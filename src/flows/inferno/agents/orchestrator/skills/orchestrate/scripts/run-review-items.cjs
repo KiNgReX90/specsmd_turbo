@@ -21,6 +21,8 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const lens = require('./run-review-quality.cjs');
 const { itemOf, itemProof, lensDispatch, review, reviewerLines } = require('./run-review.cjs');
+const { sweepHeld } = require('./run-correction.cjs');
+const { isNew } = require('./run-rules.cjs');
 const { beforeReview, proveLines } = require('./run-prove-owed.cjs');
 const { besideReview } = require('./run-review-beside.cjs');
 const { mixedLine } = require('./run-review-commits.cjs');
@@ -47,6 +49,8 @@ function notDelta(tree, { id, delta, pending, settles }) {
   const { context, lenses } = delta;
   if (!context.item.review) return `${id} owes its first review, which stays its own: run ${alone}`;
   if (lostCommit(tree, context.item.review_commit)) return `${id} is owed whole again, which stays its own: run ${alone}`;
+  const held = sweepHeld(tree, context);
+  if (held) return `${id} ${held}: run ${alone}`;
   const first = lenses.find((one) => !fs.existsSync(path.join(tree, one === 'quality' ? context.qualityRel : context.rel)));
   return first ? `${id} was never read by the ${first} lens, whose first review stays its own: run ${alone}` : null;
 }
@@ -134,7 +138,7 @@ function reviewItems({ items: named, ...options }) {
     const sent = dispatches.flatMap(({ sent: all }) => all.filter((one) => one.id === id).map(({ note }) => note));
     lens.noteDispatched(tree, context.intent.id, id, lenses, sent);
   }
-  const beside = besideReview(tree, items[0].delta.context.config);
+  const beside = besideReview(tree, items[0].delta.context.config, isNew(items[0].delta.context.intent));
   const both = ({ delta }) => delta.lenses.includes('quality');
   const readers = dispatches.length > 1 ? 'the same two ids, those of these readers' : 'the same id, that of this reader';
   return {

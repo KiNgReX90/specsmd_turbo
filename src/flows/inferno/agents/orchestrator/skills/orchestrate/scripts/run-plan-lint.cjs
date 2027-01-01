@@ -69,6 +69,7 @@ const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs'
 const { edgeFindings, edgeLines, holdLines } = require('./run-plan-edges.cjs');
 const { checkFindings } = require('./run-plan-lint-check.cjs');
 const { formFindings, storyFindings } = require('./run-plan-lint-form.cjs');
+const { sweepFindings } = require('./run-correction.cjs');
 const { provesFindings } = require('./run-cases.cjs');
 const { editableErrors } = require('./run-owned.cjs');
 const { isNew } = require('./run-rules.cjs');
@@ -403,7 +404,7 @@ function lintPlan(tree, intent, configOf) {
     }
     delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, configOf, started.has(item.id)));
     if (!started.has(item.id)) {
-      findings.push(...formFindings(intent, item, spec.content));
+      findings.push(...formFindings(intent, item, spec.content), ...sweepFindings(intent, item, spec.content));
       marked.push({ id: item.id, criteria: acceptanceCriteria(spec.content) });
     }
     const manifest = spec.manifest || {};

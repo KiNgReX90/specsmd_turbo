@@ -285,6 +285,9 @@ function struckNote(item) {
   return lines.length === 0 ? [] : [`  the cause of miss ${item.cause.misses} strikes what no criterion asks: give a finding below again only where a criterion asks for it`, ...lines.map((line) => `  ${line}`)];
 }
 
+/** Whether the cause of `item` strikes `finding`, as one that asks what no criterion asks. */
+const isStruck = (item, finding) => listOf(item.cause && item.cause.struck).some((entry) => squash(entry.finding) === findingName(finding));
+
 /** Whether the cause strikes everything the review on record holds, so that no builder has a thing to do. */
 function allStruck(tree, intentId, item) {
   const gone = listOf(item.cause && item.cause.struck).map(({ finding }) => squash(finding));
@@ -294,6 +297,6 @@ function allStruck(tree, intentId, item) {
 }
 
 module.exports = {
-  FAULTS, LAST_MISS, STEPS, allStruck, causeAsk, causeLines, causePath, causeProblem, missedOut, planRewritten, putCauses, readCause, recordCause, struckLines,
+  FAULTS, LAST_MISS, STEPS, allStruck, causeAsk, causeLines, causePath, causeProblem, isStruck, missedOut, planRewritten, putCauses, readCause, recordCause, struckLines,
   struckNote,
 };

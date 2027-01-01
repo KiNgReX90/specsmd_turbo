@@ -258,7 +258,7 @@ test('the next reviewer goes out after a cause that leaves no code to change, an
   missedAgain(alone.tree, 4, { findings: [finding({ file: SPEC, line: 18, ground: 'plan' })] });
   const proof = causeOf().proof.map((entry) => (entry.round === 4 ? { ...entry, finding: NAMED.replace('src/a.ts:1', `${SPEC}:18`) } : entry));
   assert.equal(alone.cause({ fault: 'plan', change: 'the name, or unknown', proof }).code, 0);
-  review(alone, 2, /^next planner: the cause of miss 4 is the plan.*\nnext orchestrator: a finding asks to change \S+a-one\.md, .* before that builder starts$/m);
+  review(alone, 2, /^next planner: the cause of miss 4 is the plan.*\nwhen this correction changes .*\nnext orchestrator: a finding asks to change \S+a-one\.md, .* before that builder starts$/m);
 
   const other = missed(4);
   assert.equal(other.cause().code, 0);

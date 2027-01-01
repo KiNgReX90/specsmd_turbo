@@ -47,6 +47,7 @@ const { NO_VERDICT } = require('./run-exit.cjs');
 const rerun = require('./run-gate-rerun.cjs');
 const { caller, integrateAgainCall } = require('./run-call.cjs');
 const { PREFLIGHT } = require('./run-jobs.cjs');
+const { stopLines } = require('./run-red-range.cjs');
 const { readTree } = require('./run-tree-read.cjs');
 const busy = require('./run-busy.cjs');
 const proofTree = require('./run-proof-tree.cjs');
@@ -351,7 +352,9 @@ function checkAndLand(tree, options, initial, lands) {
   const step = { name: 'integrate', commands: [...commands.filter(runs), ...(last ? [last] : [])], ids, since: options.since };
   const again = rerun.rerunOf(tree, config, options, codeHash, step, reading);
   lead.push(...again.out);
-  const settle = (verdict) => rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, ...verdict }).notes;
+  const settle = (verdict) => rerun.settle(tree, config, options.config, again, { hash: codeHash, dir, head, ...verdict }).notes;
+  // First of a red, where the cap on an answer cuts nothing: whose readers it stops, when nothing lands (run-red-range.cjs).
+  const stopping = (failed) => (ids.length > 0 ? [] : stopLines(tree, config, failed.map(({ command }) => command)));
 
   // Every command runs, red or not, and one red result names every failure. Stopping at the
   // first failure cost one orchestrator round trip and one builder correction per failing
@@ -371,12 +374,14 @@ function checkAndLand(tree, options, initial, lands) {
   results.push(...checked.ran);
   const failures = results.filter((entry) => entry.result === 'fail');
   if (failures.length > 0) {
+    const settled = settle({ failed: failures });
     return red([
+      ...stopping(failures),
       ...lead,
       ...gate.describe(results),
       ...checked.notes,
       failedLine(failures, commands.length, integrateAgainCall(tree, ids, options.since)),
-      ...settle({ failed: failures }),
+      ...settled,
     ], failures.every(unsure));
   }
   const unrun = noVerdict(results, checked, lead, ids, options, { tree, branch, folded, total: commands.length });
@@ -392,7 +397,10 @@ function checkAndLand(tree, options, initial, lands) {
   if (checked.last) {
     results.push(checked.last);
     out.push(...gate.describe(results.slice(-1)));
-    if (checked.last.result === 'fail') return red([...out, ...checked.notes, ...settle({ failed: checked.last })], unsure(checked.last));
+    if (checked.last.result === 'fail') {
+      const settled = settle({ failed: checked.last });
+      return red([...stopping([checked.last]), ...out, ...checked.notes, ...settled], unsure(checked.last));
+    }
   } else if (selection) {
     out.push(`SKIP e2e (${selection.reason})`);
   }

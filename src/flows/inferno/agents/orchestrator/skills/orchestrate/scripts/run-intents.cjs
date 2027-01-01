@@ -39,6 +39,8 @@ const { leavesOut, refuseRound, refuseWaiting, whyOf } = require('./run-dispatch
 const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-doors.cjs');
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
+const { correctionOf, staysOf } = require('./run-correction.cjs');
+const { stoppedBy } = require('./run-red-range.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
 const { toMake } = require('./run-config-record.cjs');
 const { heldItems } = require('./state-holds.cjs');
@@ -393,14 +395,16 @@ function dispatchLog(intentId, options) {
   refuseLost(tree, intentId, items, plan);
   if (options.no_builder) refuseNoBuilder(tree, items, plan);
   refuseWaiting(tree, intentId, requested, options);
-  refuseRound(root, tree, intentId, items, options);
+  const stopped = options.no_builder ? null : stoppedBy(tree, lib.findIntent(lib.readLedger(tree), intentId), items, lib.readConfig(tree, options.config));
+  refuseRound(root, tree, intentId, items, options, stopped);
   const base = foldBase(tree, options);
   refuseUnmeasured(tree, intentId, items, options, base);
   refuseOverlap(tree, intentId, items, plan);
   refuseUndispatched(tree, items, plan, base);
   if (!options.accept_outside) refuseBroughtOutside(tree, intentId, items, plan, editable, base);
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
-  const standards = standardsFor(tree, editable, { config: options.config }).map((file) => `standards ${file}`);
+  const correction = correctionOf(tree, intentId, items, { plan, editable, options });
+  const standards = standardsFor(tree, correction.paths, { config: options.config }).map((file) => `standards ${file}`);
   const record = dispatch.recordDispatch(tree, {
     intent: intentId,
     items,
@@ -408,7 +412,9 @@ function dispatchLog(intentId, options) {
     editable,
     owns,
     tier,
+    keeps: { ...correction.keeps, ...(stopped ? stopped.keeps : {}) },
   });
+  const letGo = stopped ? stopped.letGo() : [];
   const batch = options.batch || (items.length > 1 ? items.join(',') : '');
   // The seventh field, the dispatch id, tells this runner's line from the six of the runner before signed records.
   const why = whyOf(options);
@@ -428,7 +434,7 @@ function dispatchLog(intentId, options) {
     exit: 0,
     whole: true,
     payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, left_out: left, describe, paste },
-    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...meetLines(tree, record.assignment.ownership.editable)],
+    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, ...letGo, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...correction.lines(record), ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }
 
@@ -450,7 +456,7 @@ function acceptDispatch(dispatchId, options) {
   const held = dispatch.readJson(dispatch.recordFile(tree, dispatchId));
   if (held) refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
   const door = acceptDoor(tree, foldBase(tree, options));
-  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door });
+  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door, stays: staysOf(tree, held, options.stays) });
   return {
     exit: 0,
     payload: { dispatch_id: record.dispatchId, phase: record.phase, tree },

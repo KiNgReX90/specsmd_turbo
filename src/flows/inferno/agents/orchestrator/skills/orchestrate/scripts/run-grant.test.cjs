@@ -150,8 +150,8 @@ test('the folder of a route in brackets is a path a grant takes, and a class tha
   const dispatch = f.start('--item', 'a');
   const page = 'src/routes/watch/case/[id]/+page.svelte';
   f.write(page, '<p></p>\n');
-  f.write('src/routes/[item-name]/page.ts', 'export {};\n');
-  const taken = [page, 'src/routes/[...rest]/page.ts', 'src/routes/[[lang]]/page.ts', 'src/routes/[user-id]/page.ts', 'src/routes/[item-name]/page.ts'];
+  f.write('src/shop/[item-name]/page.ts', 'export {};\n');
+  const taken = [page, 'src/routes/[...rest]/page.ts', 'src/routes/[[lang]]/page.ts', 'src/routes/[user-id]/page.ts', 'src/shop/[item-name]/page.ts'];
   for (const file of taken) {
     const granted = f.call('grant', dispatch, '--path', file, '--tree', f.root);
     assert.equal(granted.code, 0, `${file}: ${granted.out}`);

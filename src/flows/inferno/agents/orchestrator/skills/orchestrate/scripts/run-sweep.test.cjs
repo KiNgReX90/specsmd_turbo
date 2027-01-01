@@ -1,0 +1,91 @@
+'use strict';
+
+/**
+ * A sweep (run-sweep.cjs): the stem of the words that carry a claim, held to every tracked line but those that can
+ * never come clean.
+ */
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const { STATE, git, repo, write } = require('./review-fixture.cjs');
+const { commandOf, hitsOf, patternProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
+
+const ALPHA = '.specs-inferno/intents/alpha';
+const commit = (root, message) => {
+  git(root, ['add', '-A']);
+  git(root, ['commit', '-qm', message]);
+  return git(root, ['rev-parse', 'HEAD']);
+};
+const at = (hits) => hits.map(({ file, line }) => `${file}:${line}`);
+
+test('a pattern is the stem of a word, and a sentence, a sign or nothing is none', () => {
+  for (const pattern of ['exploit', 'oldName', 'run-oracle-route.cjs', 'exploit\\|misus', '^REVIEW_', 'gift.card', '404', 'één']) assert.equal(patternProblem(pattern), null, pattern);
+  for (const sentence of ['is being exploited', 'old  name', 'old\tname', 'old\\sname', 'old\\s*name', 'old[[:space:]]name', 'old[ -]name', 'old\nname']) {
+    assert.match(patternProblem(sentence) || 'null', /is a sentence, and the same claim stands in other forms: take the stem of the word that carries it/, sentence);
+  }
+  for (const [pattern, why] of [['', /names no word/], ['...', /names no word/], [' ', /names no word/], ['-Xmx', /starts with a dash/], [undefined, /names no word/], [true, /names no word/]]) {
+    assert.match(patternProblem(pattern) || 'null', why, String(pattern));
+  }
+});
+
+test('sweep: is read from the front matter of an item alone, and a list is no pattern', () => {
+  const spec = (line) => `---\nid: a\n${line}\nstatus: pending\n---\n\n# Work Item\n\nsweep: other\n`;
+  assert.equal(sweepIn(spec('sweep: exploit')), 'exploit');
+  assert.equal(sweepIn(spec('sweep: "exploit\\\\|misus" # both')), 'exploit\\|misus');
+  assert.equal(sweepIn(spec('sweep: 404')), '404');
+  for (const none of ['mode: autopilot', 'sweep:', 'sweep: ""', 'sweep: []']) assert.equal(sweepIn(spec(none)), null, none);
+  assert.match(patternProblem(sweepIn(spec('sweep: [exploit, misus]'))) || 'null', /lists several: put \\\| between them/);
+  assert.equal(sweepIn('# Work Item\n\nsweep: other\n'), null);
+  assert.equal(sweepIn(spec('sweep: exploit').replace(/\n/g, '\r\n')), 'exploit');
+});
+
+test('a sweep reads every tracked line of a commit in any case, and no binary, by the basic expression whatever the host sets', () => {
+  const { root } = repo({ files: { 'docs/een é.md': 'one\nIt is being Exploited.\n', 'src/c.ts': 'const x = "an exploit";\n  // exploits(all)\n', 'logo.bin': 'exploit\0\n' } });
+  const before = git(root, ['rev-parse', 'HEAD']);
+  for (const [key, value] of [['grep.patternType', 'perl'], ['grep.column', 'true'], ['grep.lineNumber', 'false'], ['color.ui', 'always']]) git(root, ['config', key, value]);
+  write(root, 'src/c.ts', 'nothing\n');
+  write(root, 'src/new.ts', 'an exploit nobody added\n');
+  assert.deepEqual(hitsOf(root, 'exploit', 'HEAD'), [
+    { file: 'docs/een é.md', line: 2, text: 'It is being Exploited.' },
+    { file: 'src/c.ts', line: 1, text: 'const x = "an exploit";' }, { file: 'src/c.ts', line: 2, text: '  // exploits(all)' }]);
+  assert.deepEqual(at(hitsOf(root, 'exploits(all)', 'HEAD')), ['src/c.ts:2'], 'a bracket is a sign of its own in a basic expression');
+  assert.deepEqual(at(hitsOf(root, 'an exploit"\\|Exploited', 'HEAD')), ['docs/een é.md:2', 'src/c.ts:1']);
+  assert.deepEqual(at(hitsOf(root, 'exploit')), ['docs/een é.md:2', 'src/new.ts:1'], 'the tree as it stands, a file nobody added too');
+  assert.deepEqual(hitsOf(root, 'nowhere', 'HEAD'), []);
+  assert.throws(() => hitsOf(root, 'exploit\\(', 'HEAD'), { code: 'BAD_SWEEP', message: /git grep does not read "exploit\\\("/ });
+  commit(root, 'taken out');
+  assert.deepEqual(at(hitsOf(root, 'an exploit', before)), ['src/c.ts:1'], 'by the commit and not by the tree');
+});
+
+test('the plan of a live intent is swept, and what can never come clean is not', () => {
+  const line = 'the claim that it is exploited\n';
+  const closed = STATE.replace('intents:\n', 'intents:\n  - id: gone\n    title: "Gone"\n    status: completed\n    base_branch: main\n    depends_on_intents: []\n    work_items: []\n');
+  const files = [`${ALPHA}/brief.md`, `${ALPHA}/decisions.md`, `${ALPHA}/reviews/a-one.yaml`, `${ALPHA}/reviews/quality/a-one.yaml`, `${ALPHA}/review.yaml`, `${ALPHA}/scan.yaml`,
+    `${ALPHA}/notes/a-one.yaml`, `${ALPHA}/evidence/log.md`, `${ALPHA}/causes/a-one.yaml`, '.specs-inferno/causes.log', '.specs-inferno/halt-notes/a-one.md', '.specs-inferno/intents/gone/brief.md', '.specs-inferno/archive/intents/old/brief.md',
+    '.specs-inferno/standards/legal.md', 'docs/c.md'];
+  const { root } = repo({ state: closed, files: Object.fromEntries(files.map((file) => [file, line])) });
+  const spec = path.join(root, ALPHA, 'work-items/a-one.md');
+  write(root, `${ALPHA}/brief.md`, `# Intent\n\n${line}`);
+  write(root, `${ALPHA}/work-items/a-one.md`, `${fs.readFileSync(spec, 'utf8').replace('status: pending\n', 'status: pending\nsweep: exploit\n')}\n${line}`);
+  write(root, '.specs-inferno/state.yaml', `${closed}# ${line}`);
+  commit(root, 'the claim stands everywhere');
+  const end = fs.readFileSync(spec, 'utf8').split('\n').length - 1;
+  assert.deepEqual(at(hitsOf(root, 'exploit', 'HEAD')),
+    [`${ALPHA}/brief.md:3`, `${ALPHA}/decisions.md:1`, `${ALPHA}/work-items/a-one.md:${end}`, '.specs-inferno/standards/legal.md:1', 'docs/c.md:1']);
+});
+
+test('the command a line prints is one a shell runs as the script does', () => {
+  assert.equal(commandOf('exploit'), "git grep -n -i 'exploit'");
+  assert.equal(commandOf("it's"), "git grep -n -i 'it'\\''s'");
+});
+
+test('how often a stem stands in a text is read as a sweep reads a line', () => {
+  const { root } = repo();
+  for (const [pattern, text, times] of [['exploit', 'Exploited, and exploits.', 2], ['exploit\\|misbruik', 'Misbruikt', 1], ['exploit', '', 0], ['a.c', 'abc', 1], ['a+', 'aa', 0], ['exploit', 'line one\nexploit', 1]]) {
+    assert.equal(timesIn(root, pattern, text), times, `${pattern} in ${text}`);
+  }
+  assert.equal(git(root, ['status', '--porcelain']), '', 'nothing is left in the tree');
+});
