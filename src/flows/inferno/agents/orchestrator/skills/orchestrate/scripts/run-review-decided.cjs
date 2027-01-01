@@ -27,6 +27,7 @@ const { allStruck, causePath, missedOut, planRewritten } = require('./run-review
 const { previousReview } = require('./run-review-delta.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { qualityPath } = require('./run-review-quality.cjs');
+const { roundStart } = require('./run-review-rounds.cjs');
 const { isNew } = require('./run-rules.cjs');
 
 /** The fields of a closed form that hold a decision. */
@@ -55,8 +56,11 @@ function changedAlone(tree, record, rel) {
   });
 }
 
-/** The commit that wrote the review `rel` on record, or nothing where none did. */
-const lastRecord = (tree, rel) => lib.git(tree, ['log', '-1', '--format=%H', '--', rel], { tolerate: true });
+/**
+ * The commit that wrote the review `rel` on record, or nothing where none did. A reading of the plan alone wrote it anew in
+ * the round it found, and undoes no decision made in it, so the record is then the one that opened that round.
+ */
+const lastRecord = roundStart;
 
 /** What the code of an item on our own text promises: its criteria without their marks, in any order, and the rows of Edge Cases. */
 const promises = (text) => {
