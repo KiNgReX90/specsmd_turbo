@@ -15,7 +15,7 @@ const { readLedger } = lib;
 const { CONFIG, INTENT_TREE, RULED, STATE, git, repo, worktree, write } = require('./review-fixture.cjs');
 const { tempDir } = require('./test-temp.cjs');
 const { reviewReaderLines } = require('./run-config-gates.cjs');
-const { cutFiles, readersFor } = require('./run-review-cut.cjs');
+const { changedIn, cutFiles, readersFor } = require('./run-review-cut.cjs');
 
 /** A folder that holds `files`, each by its path and text, and what cutFiles makes of them, each `lines` long unless `sizes` says so. */
 function cut(files, count, { lines = 100, sizes = {} } = {}) {
@@ -78,6 +78,21 @@ test('files that import each other past one share go to one reader whole, and wh
   };
   const parts = cut(files, 3, { sizes: { 'src/a.ts': 900, 'src/b.ts': 900, 'src/c.ts': 300, 'docs/one.md': 200, 'docs/two.md': 250 } });
   assert.deepEqual(parts, [['src/a.ts', 'src/b.ts', 'src/c.ts'], ['docs/one.md', 'docs/two.md']]);
+});
+
+test('a change of thousands of files, and a file a program wrote, are cut in seconds', () => {
+  const tree = tempDir('inferno-cut-');
+  const files = Array.from({ length: 3000 }, (_, at) => ({ file: `src/m${at % 40}/f${at}.ts`, lines: 20 }));
+  const imports = (at) => Array.from({ length: 20 }, (_, n) => `import { a${n} } from '@app/m${(at + n) % 40}/x${n}';\n`).join('');
+  files.forEach(({ file }, at) => write(tree, file, imports(at)));
+  const odd = { blank: '\n'.repeat(60000), spaces: `import ${' '.repeat(60000)}x`, coded: `"${'QUJD/'.repeat(60000)}",\n` };
+  for (const [name, text] of Object.entries(odd)) write(tree, `odd/${name}.ts`, text);
+  const all = [...files, ...Object.keys(odd).map((name) => ({ file: `odd/${name}.ts`, lines: 20 }))];
+  const from = Date.now();
+  const parts = cutFiles(tree, all, 4);
+  const took = Date.now() - from;
+  assert.equal(new Set(parts.flat()).size, all.length);
+  assert.ok(took < 10000, `${took} ms`);
 });
 
 test('what is left under half a share gets no reader of its own, and goes to the one with the least', () => {
@@ -153,6 +168,8 @@ test('where a fold a hand resolved is all there is to read, its lines count and 
   const hand = [{ sha: git(tree, ['rev-parse', '--short', 'HEAD']), files: ['src/b.ts'] }];
   assert.equal(readersFor(tree, context, span), 4);
   assert.equal(readersFor(tree, { ...context, hand }, span), 1);
+  const [{ file, lines }, ...others] = changedIn(tree, { ...context, hand }, span);
+  assert.deepEqual([file, lines > 1, others], ['src/b.ts', true, []], 'the line that stands and the ones that went');
 });
 
 test('review.reader_lines is one whole number from 200 to 10000, and a --config file inherits it', () => {

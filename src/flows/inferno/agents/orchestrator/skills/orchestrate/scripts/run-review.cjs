@@ -281,8 +281,9 @@ function review(options) {
   const manifest = lib.readItemSpec(tree, intent.id, item.id).manifest || {};
   const editable = (manifest.ownership && manifest.ownership.editable) || [];
   const aside = setAside(tree, { intent, item }, { contract: rel, quality: qualityRel, breaker: breakerRel });
-  // What the readers of parts of a lens wrote becomes the one file of that lens before anything asks for it.
-  const parted = joinParts(tree, { intent, item, config, rel, qualityRel, breakerRel, reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, gather: options.gather }, options.held);
+  // What the readers of parts of a lens wrote becomes the one file of that lens before anything asks for it. What the item claims takes a walk over its commits, and only a closed-list test asks it here.
+  const parts = { intent, item, config, rel, qualityRel, breakerRel, editable, get claimed() { return reviewClaims(tree, this).claimed; } };
+  const parted = joinParts(tree, Object.assign(parts, { reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, gather: options.gather }), options.held);
   if (parted) return { ...parted, out: [...aside, ...parted.out] };
   // What a reviewer wrote for the owner leaves the lens files before anything reads one (run-review-explain.cjs).
   takeExplained(tree, config, [rel, qualityRel, breakerRel]);
