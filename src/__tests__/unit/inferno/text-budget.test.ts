@@ -32,7 +32,7 @@ const ROLES: Array<[string, () => number, number]> = [
   ['the builder', () => count('.claude/agents/specsmd-inferno-builder.md'), 2353],
   ['the cheap builder', () => count('.claude/agents/specsmd-inferno-builder-cheap.md'), 2353],
   ['the escalate builder', () => count('.claude/agents/specsmd-inferno-builder-escalate.md'), 2353],
-  ['the Claude planner', () => count('.claude/agents/specsmd-inferno-planner.md'), 3238],
+  ['the Claude planner', () => count('.claude/agents/specsmd-inferno-planner.md'), 3304],
   ['the orchestrator', () => count('.specsmd/inferno/agents/orchestrator/agent.md'), 3385],
   [
     'the Codex orchestrator, skill and procedure',

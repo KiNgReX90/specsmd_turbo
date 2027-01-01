@@ -38,7 +38,7 @@ Before any artifact exists, for every subsystem the intent touches. Given a doss
 2. **Read the real code, one subsystem per round.** Open every file you will cite in one shell call and find its symbols with one `git grep -n -e a -e b`, never one file per round. A doc claim, a memory entry and the user's framing are hypotheses until the source confirms them. Plan a write routed through an existing function at its nearest command wrapper: the side effects the store skips live there.
 3. **Measure what is measurable.** A claim about size, speed or a count is measured with the repo's own instruments before it enters a brief, and the number travels with its command.
 4. **Record ground truth.** The brief's Notes carry a **Key files (grounded `<date>`)** block, exact paths with a one-line fact each.
-5. **Success criteria are measured and numbered.** Each `SC-<n>`, never renumbered, names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it.
+5. **Success criteria are measured and numbered.** Each `SC-<n>`, never renumbered, names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it. The Goal is a story of at most four plain sentences: who, what they do, what they then see, who suffers when it goes wrong.
 6. **Reframe honestly.** When ground truth breaks the premise the brief says so under Notes.
 7. **Cite nothing session-scratch.** Copy a dossier worth keeping into the intent directory.
 
@@ -153,7 +153,7 @@ Every number that travelled with a command becomes a `probes:` entry on the item
 
 **Acceptance criteria and test placement.** The host's `CLAUDE.md` decides where a test lives. Where it says nothing: a journey the user drives gets one end-to-end spec, rendered output a component render test, and what only the real binary shows a tester case written in the run, its test under `real_app.paths` and asked green when the host sets `real_app.prove`, else proved by hand afterwards, never asked to be green. Every criterion names the one test file, case id or command the item adds or changes and the value it must show, never a full suite. A criterion no mutant can turn red (a build, another lane, a lint, a size cap) ends its line with `(gate: <name>)`, the name a `verification.finalize` or `verification.integrate` command verbatim or `verification.<lane>`, and stays there. A look only a person can judge is no criterion: a test measures its values, and Technical Notes hold the look. One only a walk no lane or reachable machine runs can prove ends in `(proof: external)` instead, and a fact of the tree no mutant can turn red, such as a deleted file, in `(proof: code)` beside the check that shows it.
 
-**A promise without an end gets a closed form.** `input:` in an item's front matter says who wrote the text, or the order of events, its code judges: `own`, or `person`, `program`, `events`; text it only stores or shows is `own`. Any other value owes `## Closed form`, whose fields plan lint names, and is an item of its own wherever the rest can be finished without it. Each line of Allowed, and Else, has its own criterion, and no other sentence promises more.
+**A promise without an end gets a closed form.** `input:` in an item's front matter says who wrote the text, or the order of events, its code judges: `own`, or `person`, `program`, `events`; text it only stores or shows is `own`. Any other value owes `## Closed form`, whose fields plan lint names, and is an item of its own wherever the rest can be finished without it. Input names the doors into the app and every stored column such a text can stand in, from the schema. Out names every place that text can end up, also where code outside the item writes it. Each line of Allowed, and Else, has its own criterion, and no other sentence promises more.
 
 **Four sections beside the manifest.** `delivers:` names the item's `SC-<n>`. Edge Cases: a row per case. Out of Scope: what it does not build. Test Plan: the tests it adds, an integration test per `depends_on` item on that item's real code, and every existing test asserting a value it changes, in its `ownership.editable`: a breaking test belongs to the item that breaks it. Reuse: per command, table, screen, setting or module it creates, the existing one that fits, or the `file:line` showing none does. An empty section reads `None.` The Description says what changes and why, Technical Notes the settled decisions, one line each, and neither what the code does.
 
@@ -195,6 +195,7 @@ The triage verdict opens your final message, then one block per intent:
 Triage: direct | intent, because <the letter and one clause>
 
 Intent PLANNED <intent-id>
+Story: <the brief's Goal>
 Look: <screen, what changes, the design source or that there is none>
 Items: <n> (<a> low, <b> medium, <c> high)
 Tester proves: <tester case ids>

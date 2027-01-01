@@ -21,6 +21,7 @@ const NEW = STATE.replace('    base_branch: main\n', '    base_branch: main\n   
 /** The closed form of an Acme Shop item that prints the name of a parcel out of the list a carrier sends. */
 const FORM = {
   Input: '- carrier list: written by the program of the carrier, version 4',
+  Out: '- parcel page: `src/a.ts`\n\n| Input | parcel page |\n| --- | --- |\n| carrier list | parcel name |',
   Allowed: '- `parcel name`: the `name` of a row of `src/a.ts`\n- the word none: a row without a parcel',
   Else: '- name column: prints `unknown`',
   Lost: '3 of 412 real rows print `unknown`.',
@@ -104,20 +105,31 @@ test('an old intent whose form got wider sends its builder as it did', () => {
   }
 });
 
-test('what widens is a new name under Input or Else, or a new value of input:, and nothing else', () => {
+test('what widens is a new name under Input, Out or Else, or a new value of input:, and nothing else', () => {
   const { tree } = repair();
   assert.equal(wider(tree, {}), null, 'as it was');
   assert.equal(wider(tree, { Input: '- share key: typed by a buyer' }), '"share key" under Input', 'one in the place of another');
   assert.equal(wider(tree, { Else: `${FORM.Else}\n- address column: stays empty` }), '"address column" under Else');
+  assert.equal(wider(tree, { Out: FORM.Out.replace('\n', '\n- the mail to the buyer: `src/b.ts`\n') }), '"the mail to the buyer" under Out');
+  assert.equal(wider(tree, { Out: FORM.Out.replace('| parcel page |\n| --- |', '| parcel page | the mail |\n| --- | --- |').replace('parcel name |', 'parcel name | name column |') }),
+    '"the mail" under Out', 'a place its table alone names');
+  assert.equal(wider(tree, { Out: `${FORM.Out}\n| share key | name column |` }), '"share key" under Input', 'a way in its table alone names');
   assert.equal(wider(tree, {}, '[program, person, events]'), 'person in input:, events in input:');
   assert.equal(wider(tree, { Input: `${FORM.Input}\n- a list nobody gave a text` }), '"a list nobody gave a text" under Input');
   // Tighter, or a decision on what may come out, which the ladder asks for.
   assert.equal(wider(tree, { Allowed: `${FORM.Allowed}\n- a dash: a row of a parcel that is lost` }), null, 'an allowed entry more');
+  assert.equal(wider(tree, { Out: FORM.Out.replace('| parcel name |', '| name column |').replace('src/a.ts', 'src/b.ts') }), null, 'another outcome in a place it had');
   assert.equal(wider(tree, { Else: '- name column: the whole row goes', Lost: 'Every row.', Proof: 'Another one.' }), null, 'a stricter outcome');
   assert.equal(wider(tree, { Input: '- **`carrier  list`**: version 4 and version 5 of it' }), null, 'the same name in other marks');
   assert.equal(wider(tree, {}, 'own'), null, 'the code judges no text of another any more');
   say(tree, 'own', null);
   assert.equal(widened(tree, 'alpha', 'a-one'), null, 'the promise went whole');
+});
+
+test('a table that comes in under Out after the first review widens nothing where its names stood in the lists', () => {
+  const { tree } = repair({ fields: { ...FORM, Out: FORM.Out.split('\n')[0] } });
+  assert.equal(wider(tree, {}), null);
+  assert.equal(wider(tree, { Out: FORM.Out.replace('| Input | parcel page |', '| Input | the mail |') }), '"the mail" under Out');
 });
 
 test('an item that no review read, or that has none on this branch, is held to nothing', () => {

@@ -5,6 +5,9 @@
  * under the new rules says in `input:` who wrote it, and one that judges anything but our own text holds the
  * closed form of run-closed-form.cjs, whole. Until a builder took the item, as its criteria.
  *
+ * The brief of such an intent opens with its story (`## Goal`), which the planner's handoff shows the owner: it has to be
+ * there and short enough to be read, at most GOAL_SENTENCES sentences. What it says binds nobody, only the items do.
+ *
  * It holds the form alone. Whether the code bears out what `input:` says, and whether each entry has a criterion
  * of its own, is read by the cross-check (run-scan-plan.cjs): any other criterion would meet a count, and a match
  * on words would refuse good plans.
@@ -14,6 +17,13 @@ const { INPUTS, readForm } = require('./run-closed-form.cjs');
 const { isNew } = require('./run-rules.cjs');
 
 const VALUES = INPUTS.join(', ');
+
+/** The sentences a story may have. */
+const GOAL_SENTENCES = 4;
+/** A Goal that says nothing, as an empty section reads. */
+const NOTHING = /^\(?none\)?\.?$/i;
+/** What ends a sentence: its mark before a space or the end, with the quote or bracket behind it; else an empty line, or the bullet of the next entry. */
+const ENDS = /[.!?]+["'”’)\]*_]*(?=\s|$)|\n\s*\n|\n\s*(?=[-*+]\s)/;
 
 /** The findings on the values of `input:`. */
 function inputFindings(input) {
@@ -35,10 +45,33 @@ function entryFindings(field, entries, table) {
   return short.length > 0 ? [`## Closed form gives entry ${short.join(', ')} under ${field} no name or no text: ${write}`] : [];
 }
 
+/**
+ * The findings on the table under Out: each way in has an outcome against each place its text can end up, and that names
+ * entries of Allowed or Else. Not for `events`, whose Allowed is a table of its own. Each names its pairs.
+ */
+function wayFindings({ input, entries, cells }) {
+  const names = (field) => entries[field].filter(({ name, text }) => name && text).map(({ name }) => name);
+  const pairs = names('Input').flatMap((way) => names('Out').map((place) => ({
+    pair: `${way} against ${place}`,
+    outcome: (cells.find((cell) => cell.input === way && cell.out === place && /[\p{L}\p{N}]/u.test(cell.outcome)) || {}).outcome,
+  })));
+  const open = pairs.filter(({ outcome }) => !outcome);
+  const known = [...names('Allowed'), ...names('Else')];
+  const listed = (outcome) => known.includes(outcome) || outcome.split(',').every((one) => known.includes(one.trim()));
+  const strange = input.includes('events') || entries.Allowed.length === 0 || entries.Else.length === 0 ? []
+    : pairs.filter(({ outcome }) => outcome && !listed(outcome));
+  const named = (some) => some.map(({ pair }) => pair).join(', ');
+  return [
+    ...(open.length > 0 ? [`## Closed form has no outcome for ${named(open)}: fill the table under Out, a row per entry of Input and a column per place: | Input | <place> |`] : []),
+    ...(strange.length > 0 ? [`## Closed form gives ${named(strange)} an outcome that names no entry of Allowed or Else`] : []),
+  ];
+}
+
 /** The findings on `item`, whose work item reads `text`. None for an intent planned before these rules. */
 function formFindings(intent, item, text) {
   if (!isNew(intent)) return [];
-  const { input, entries, missing } = readForm(text);
+  const form = readForm(text);
+  const { input, entries, missing } = form;
   const findings = inputFindings(input);
   const owes = input.filter((value) => value !== 'own' && INPUTS.includes(value));
   if (owes.length > 0) {
@@ -46,8 +79,18 @@ function formFindings(intent, item, text) {
     for (const [field, listed] of Object.entries(entries)) {
       if (!missing.includes(field)) findings.push(...entryFindings(field, listed, field === 'Allowed' && owes.includes('events')));
     }
+    findings.push(...wayFindings(form));
   }
   return findings.map((finding) => `${item.id}: ${finding}`);
 }
 
-module.exports = { formFindings };
+/** The findings on the `brief`, as text, of an intent planned under these rules: the story under its Goal. A comment, a mark of the template and a code span are no word of it. */
+function storyFindings(brief) {
+  const [, goal = ''] = /^## Goal[ \t]*\n([\s\S]*?)(?=^#{1,2} |(?![\s\S]))/m.exec(brief.replace(/\r\n?/g, '\n')) || [];
+  const story = goal.replace(/<!--[\s\S]*?-->|\{\{[\s\S]*?\}\}/g, '').trim();
+  const sentences = story.replace(/`[^`]*`/g, '``').split(ENDS).filter((text) => /[\p{L}\p{N}]/u.test(text));
+  if (sentences.length === 0 || NOTHING.test(story)) return ['brief: ## Goal is empty'];
+  return sentences.length > GOAL_SENTENCES ? [`brief: ## Goal has ${sentences.length} sentences, at most ${GOAL_SENTENCES}`] : [];
+}
+
+module.exports = { formFindings, storyFindings };

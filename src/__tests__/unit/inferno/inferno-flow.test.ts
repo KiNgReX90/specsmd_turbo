@@ -534,6 +534,16 @@ describe('inferno flow', () => {
     expect(paragraphs.join('\n')).not.toContain('by the first item that touches it');
   });
 
+  // The owner reads what an intent is for in the handoff, in the brief's own words, and nobody judges the work by it.
+  it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s opens an intent with a story, and hands it over under its first line', (rel) => {
+    const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+    expect(text).toContain('The Goal is a story of at most four plain sentences: who, what they do, what they then see, who suffers when it goes wrong.');
+    expect(text).toMatch(/^Intent PLANNED <intent-id>\nStory: <the brief's Goal>\nLook: /m);
+    const brief = readFileSync(path.join(INFERNO, 'agents/planner/templates/brief.md.hbs'), 'utf8');
+    const [, comment] = /^## Goal\n\n\{\{!-- (goal: .*?) --\}\}\n\{\{goal\}\}\n\n## Users$/m.exec(brief) || [];
+    for (const says of ['at most four', 'no file name', 'No reviewer judges the work by it']) expect(comment, says).toContain(says);
+  });
+
   // An item planned under the new rules says `input:`, and its plan split the file before it. One without it splits the file itself, as it did.
   it.each(['builder', 'builder-cheap', 'builder-escalate'].flatMap((role) => [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]))(
     '%s splits a file it took over the cap, and one at the ceiling only while its spec has no input:', (rel) => {

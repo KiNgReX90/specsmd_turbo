@@ -272,11 +272,18 @@ test("work item template renders input: under the grade, and a closed form its r
   assert.deepEqual(asked, FIELDS.map((name) => [name, name.toLowerCase()]), "each field says under its heading what it holds");
 
   const rendered = block.replace(/^\{\{(?:!--.*--|#each .*|\/each)\}\}\n/gm, "")
-    .replace(/\{\{this\.(\w+)\}\}/g, "a $1").replace(/\{\{closed_form\.(\w+)\}\}/g, "a word on $1");
+    .replace(/\{\{this\.(\w+)\}\}/g, "a $1").replace(/\{\{closed_form\.(\w+)\}\}/g, "a word on $1")
+    .replace(/\{\{[#/]each[^}]*\}\}/g, "").replace(/\{\{this\}\}/g, "an outcome");
   const form = readForm(`---\ninput: [program]\n---\n\n${rendered}`);
   assert.deepEqual([form.complete, form.missing], [true, []]);
   for (const entries of Object.values(form.entries)) assert.deepEqual(entries, [{ name: "a name", text: "a text" }]);
+  assert.deepEqual(form.cells, [{ input: "a input", out: "a name", outcome: "an outcome" }], "the table of ways in against places");
   assert.deepEqual([form.fields.Lost, form.fields.Proof], ["a word on lost", "a word on proof"]);
+  const says = (name) => new RegExp(`^\\{\\{!-- ${name}: (.*) --\\}\\}$`, "m").exec(block)[1];
+  assert.match(says("input"), /every stored column such a text can stand in, from the schema, so that a row an earlier version wrote is a way in too/);
+  assert.match(says("out"), /every place the text can end up, also where code outside the item writes it/);
+  assert.match(says("proof"), /the item's first test, which walks the table of input against out end to end and is seen red before any other line/);
+  assert.match(says("proof"), /a marker in every field of every input form and in every stored column input names, and searches every place out names/);
 
   const comment = before.split("\n").find((line) => line.startsWith("{{!-- closed_form: "));
   assert.match(comment, /Each entry of allowed, and else, has an acceptance criterion of its own/);
@@ -289,6 +296,7 @@ test("the planner text says what owes a closed form, beside the acceptance crite
   assert.ok(agent[at - 1].startsWith("**Acceptance criteria and test placement.**"));
   for (const token of ["`input:`", "`own`", "`person`", "`program`", "`events`", "`## Closed form`"]) assert.ok(agent[at].includes(token), token);
   assert.match(agent[at], /only stores or shows is `own`/);
+  assert.match(agent[at], /\. Input names the doors into the app and every stored column such a text can stand in, from the schema\. Out names every place that text can end up, also where code outside the item writes it\. /);
   assert.match(agent[at], /Each line of Allowed, and Else, has its own criterion, and no other sentence promises more\.$/);
 });
 

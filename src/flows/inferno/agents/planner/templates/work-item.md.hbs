@@ -26,15 +26,28 @@ created: {{created}}
 {{/each}}
 
 {{!-- input, in the front matter: who wrote what the changed code parses, classifies, cuts, filters or rewrites, also when it sits in our own database. own for our own text and for one that is only stored or shown as it is, else one or more of person, program and events, the last for a promise over the order of events --}}
-{{!-- closed_form: owed by every input but own, and left out for own. Each field says something, never None., and input, allowed and else are entries of a name and a text. Each entry of allowed, and else, has an acceptance criterion of its own; every other criterion names the start, the act, the value that must show and what stays as it is. No other sentence of the item, the description included, promises more than this section --}}
+{{!-- closed_form: owed by every input but own, and left out for own. Each field says something, never None., and input, out, allowed and else are entries of a name and a text. Each entry of allowed, and else, has an acceptance criterion of its own; every other criterion names the start, the act, the value that must show and what stays as it is. No other sentence of the item, the description included, promises more than this section --}}
 {{#if closed_form}}
 ## Closed form
 
 ### Input
 
-{{!-- input: who writes the text, with the version --}}
+{{!-- input: every way in, and who writes the text there, with the version: the doors into the app and every stored column such a text can stand in, from the schema, so that a row an earlier version wrote is a way in too --}}
 {{#each closed_form.input}}
 - {{this.name}}: {{this.text}}
+{{/each}}
+
+### Out
+
+{{!-- out: every place the text can end up, also where code outside the item writes it (a document, an export, a request to another service), each with the file that writes it. Below them the table of input against out: a row per way in, a column per place, and in each cell the entry of allowed or else that comes out there, several with a comma between them --}}
+{{#each closed_form.out}}
+- {{this.name}}: {{this.text}}
+{{/each}}
+
+| Input |{{#each closed_form.out}} {{this.name}} |{{/each}}
+| --- |{{#each closed_form.out}} --- |{{/each}}
+{{#each closed_form.ways}}
+| {{this.input}} |{{#each this.outcomes}} {{this}} |{{/each}}
 {{/each}}
 
 ### Allowed
@@ -68,7 +81,7 @@ created: {{created}}
 
 ### Proof
 
-{{!-- proof: on the output. One test plants a marker in every field of every input form and searches everything the item writes for it, and one over real rows holds every allowed form --}}
+{{!-- proof: on the output. It names the item's first test, which walks the table of input against out end to end and is seen red before any other line: it plants a marker in every field of every input form and in every stored column input names, and searches every place out names for it. One over real rows holds every allowed form --}}
 {{closed_form.proof}}
 
 {{/if}}
