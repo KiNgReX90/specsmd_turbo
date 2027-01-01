@@ -189,10 +189,19 @@ function reachOf(root, statement, config = {}) {
   const take = (place) => {
     for (const folder of place.folders) {
       const held = under(tree, folder).length;
-      if (holdsTheApp(tree, held)) wide.set(folder, held);
+      if (holdsTheApp(tree, held) && !reach.folders.has(folder)) wide.set(folder, held);
       else reach.folders.add(folder);
     }
     for (const file of place.files) reach.files.add(file);
+  };
+  /** A path to most of the app says where the work lands only where nothing read so far says it closer. */
+  const settleWide = () => {
+    const alone = reach.folders.size + reach.files.size === 0;
+    for (const [folder, held] of wide) {
+      if (alone) reach.folders.add(folder);
+      else notes.push(`${folder} holds ${held} of the ${tree.tracked.length} files of the tree, so beside what else the statement reaches it picks no part`);
+    }
+    wide.clear();
   };
   const map = mapOf(tree, config, notes);
 
@@ -241,6 +250,8 @@ function reachOf(root, statement, config = {}) {
     if (!/\s/.test(name) && !STOP.has(fold(name))) takeNamed(fold(name), name);
   }
 
+  // A folder the person wrote as a path gives way to a closer path and to a name, and to no plain word.
+  settleWide();
   const { pairs, singles } = plainWords(proseOf(statement));
   const told = new Set();
   const look = (text, key) => {
@@ -254,12 +265,7 @@ function reachOf(root, statement, config = {}) {
   for (const pair of pairs) if (look(pair.join(' '), fold(pair.join('')))) pair.forEach((word) => told.add(fold(word)));
   for (const word of unique(singles.filter((one) => !told.has(fold(one))))) look(word, fold(word));
 
-  // A path to most of the app says where the work lands only where nothing else of the statement does.
-  const alone = reach.folders.size + reach.files.size === 0;
-  for (const [folder, held] of wide) {
-    if (alone) reach.folders.add(folder);
-    else notes.push(`${folder} holds ${held} of the ${tree.tracked.length} files of the tree, so beside what else the statement reaches it picks no part`);
-  }
+  settleWide();
   const folders = [...reach.folders].sort();
   return {
     folders,

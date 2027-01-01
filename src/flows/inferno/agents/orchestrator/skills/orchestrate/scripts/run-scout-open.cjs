@@ -40,8 +40,7 @@ function openItems(tree) {
       const at = { intent: intent.id, item: item.id, status: item.status };
       try {
         return { ...at, ...holdsOf(tree, intent.id, item.id) };
-      } catch (error) {
-        if (!(error instanceof lib.RunError)) throw error;
+      } catch {
         return { ...at, unread: true };
       }
     }));

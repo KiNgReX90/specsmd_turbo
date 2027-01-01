@@ -68,6 +68,7 @@ test('a line no file holds is refused, and so are a file that is not there and o
   refused({ file: 'src/pay' }, /names a file the tree does not hold/);
   refused({ file: '../statement.txt', line: 1 }, /names a file the tree does not hold/);
   refused({ fact: '""' }, /has no fact/);
+  refused({ file: '[src/a.ts]' }, /files entry 1 has no file$/m);
 });
 
 test('what there is to reuse owes a line as well, and a place in the code named for a screen', () => {
@@ -104,8 +105,33 @@ test('a dossier of another shape is refused with the shape it needs', () => {
 
 test('a dossier without one key file is refused, unless it says what it could not answer', () => {
   assert.match(told(dossier({ files: [] })).out, /^REFUSED part 1: files is empty/m);
-  assert.equal(told(dossier({ files: [], more: 'unanswered:\n  - nothing in this part bears on the statement\n' })).code, 0);
+  for (const more of ['unanswered: []\n', 'unanswered:\n']) assert.match(told(dossier({ files: [], more })).out, /^REFUSED part 1: files is empty/m, more);
+  assert.equal(told(dossier({ files: [], points: [], more: 'unanswered:\n  - nothing in this part bears on the statement\n' })).code, 0);
   assert.equal(told(dossier().replace(/^reuse: .*$/m, 'reuse:')).code, 0);
+});
+
+test('key files without the place a user sees the change are refused, since that none shows it is an answer too', () => {
+  assert.match(told(dossier({ points: [] })).out, /^REFUSED part 1: entry_points is empty: .*`no screen, route or log shows it`/m);
+  assert.equal(told(dossier({ points: [{ change: 'the nightly count', where: 'no screen, route or log shows it' }] })).code, 0);
+});
+
+test('a text without a letter says nothing, in an entry and under unanswered', () => {
+  const refused = (given, pattern) => assert.match(told(dossier(given)).out, pattern);
+  refused({ files: [{ ...ENTRY, fact: '"-"' }] }, /^REFUSED part 1: files entry 1 \(src\/pay\/one\.ts\) has no fact$/m);
+  refused({ files: [{ ...ENTRY, fact: 404 }] }, /has no fact$/m);
+  refused({ points: [{ change: 'the form', where: '"?"' }] }, /^REFUSED part 1: entry_points entry 1 has no where$/m);
+  refused({ files: [], points: [], more: 'unanswered:\n  - "..."\n' }, /^REFUSED part 1: unanswered entry 1 says nothing: write the question$/m);
+  refused({ more: 'unanswered:\n  - which job counts\n  - "-"\n' }, /^REFUSED part 1: unanswered entry 2 says nothing/m);
+  refused({ more: 'unanswered: which job counts\n' }, /^REFUSED part 1: unanswered is no list$/m);
+  assert.equal(told(dossier({ files: [{ ...ENTRY, fact: '"ÉÉN"' }], more: 'unanswered:\n  - which job counts\n' })).code, 0);
+  assert.equal(told(dossier({ more: 'unanswered:\n' })).code, 0);
+});
+
+test('a fact that quotes an expression is read where its backslash is doubled, as the role is taught', () => {
+  assert.match(told(dossier({ files: [{ ...ENTRY, fact: '"keeps /\\d+/ alone"' }] })).out, /^REFUSED part 1: it cannot be read: unsupported escape \\d/m);
+  assert.equal(told(dossier({ files: [{ ...ENTRY, fact: '"keeps /\\\\d+/ alone"' }] })).code, 0);
+  const role = fs.readFileSync(path.resolve(__dirname, '../../../../scout/agent.md'), 'utf8');
+  assert.match(role, /escaping a double quote inside it as `\\"` and a backslash as `\\\\`/);
 });
 
 const RULES = { files: { '.specs-inferno/standards/ts.md': '# Rules\n' }, config: 'standards:\n  - file: ts.md\n    paths: ["**/*.ts"]\n' };
@@ -116,6 +142,37 @@ test('the rule files are the ones the dispatch named, never guessed and none lef
   assert.equal(told(dossier({ rules: '[.specs-inferno/standards/ts.md]' }), RULES).code, 0);
 });
 
+test('a rule file the host puts on a file the dossier names is accepted, and any other is not', () => {
+  const config = 'standards:\n  - file: sql.md\n    paths: ["**/*.sql"]\n';
+  const options = { files: { 'src/stock/count.sql': lines(9), '.specs-inferno/standards/sql.md': '# Rules\n' }, config };
+  const rules = '[.specs-inferno/standards/sql.md]';
+  assert.match(told(dossier({ rules }), options).out, /rules names \.specs-inferno\/standards\/sql\.md, which the dispatch did not/);
+  const sql = { file: 'src/stock/count.sql', line: 2 };
+  for (const given of [{ files: [ENTRY, { ...sql, fact: 'counts' }] }, { reuse: [{ ...sql, need: 'a count', fact: 'counts' }] }, { points: [{ ...sql, change: 'the count', where: 'the nightly log' }] }]) {
+    assert.equal(told(dossier({ ...given, rules }), options).code, 0, JSON.stringify(given));
+    assert.equal(told(dossier(given), options).code, 0, 'it owes none the dispatch did not name');
+  }
+  // What the dispatch named stays owed, also where the key files turned out to lie elsewhere.
+  const both = { files: { ...options.files, ...RULES.files }, config: `${RULES.config}${config.replace('standards:\n', '')}` };
+  assert.equal(told(dossier({ files: [{ ...sql, fact: 'counts' }], rules: '[.specs-inferno/standards/ts.md]' }), both).code, 0);
+  assert.match(told(dossier({ files: [{ ...sql, file: '../count.sql', fact: 'counts' }], rules }), options).out, /names a file the tree does not hold/);
+});
+
+test('the collect reads the rule files of the config its own call names', () => {
+  const standards = (file) => `standards:\n  - file: ${file}\n    paths: ["**/*.sql"]\n`;
+  const { fixture, sent, results } = scouts(['pay'], {
+    files: {
+      'src/stock/count.sql': lines(9), '.specs-inferno/wide.yaml': `${CONFIG}${standards('wide.md')}`,
+      '.specs-inferno/standards/own.md': '# Rules\n', '.specs-inferno/standards/wide.md': '# Rules\n',
+    },
+    config: standards('own.md'),
+  });
+  give(results[0], dossier({ files: [{ file: 'src/stock/count.sql', line: 2, fact: 'counts' }], rules: '[.specs-inferno/standards/wide.md]' }));
+  const id = /--collect (\S+)/.exec(sent.out)[1];
+  assert.equal(run(fixture, ['scout-plan', '--collect', id, '--tree', fixture.root, '--config', '.specs-inferno/wide.yaml']).code, 0);
+  assert.equal(run(fixture, ['scout-plan', '--collect', id, '--tree', fixture.root]).code, 2);
+});
+
 test('an open intent the dispatch named may not fall out of the dossier', () => {
   const options = {
     state: ledgerOf([intentEntry('cards', { items: { 'card-store': {} } })]),
@@ -124,6 +181,8 @@ test('an open intent the dispatch named may not fall out of the dossier', () => 
   assert.match(told(dossier(), options).out, /^REFUSED part 1: open_intents leaves out cards$/m);
   assert.match(told(dossier({ open: [{ intent: 'cards' }] }), options).out, /open_intents entry 1 has no fact/);
   assert.equal(told(dossier({ open: [{ intent: 'cards', item: 'card-store', fact: 'moves the form to a page of its own' }] }), options).code, 0);
+  const numbered = { state: ledgerOf([intentEntry('404', { items: { lost: {} } })]) };
+  assert.equal(told(dossier({ open: [{ intent: '404', fact: 'its spec cannot be read' }] }), numbered).code, 0);
 });
 
 test('dossiers that hold are named for the planner, and the ones not written yet are waited for', () => {
