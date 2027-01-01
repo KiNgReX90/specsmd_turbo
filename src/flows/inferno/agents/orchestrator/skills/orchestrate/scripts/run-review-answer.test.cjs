@@ -245,7 +245,7 @@ test('a new finding on the new text of the spec is no miss, and goes to no build
   const result = readAgain(h, `${CLEAN.replace('clean', 'fix')}findings:\n${onPlan('', SPEC, 'the new line promises every day')}`);
   assert.match(result.out, PLAN);
   assert.equal(field(h, 'review_misses'), '1');
-  assert.match(result.out, /^next orchestrator: a finding asks to change \S+a-one\.md, which no builder may edit/m);
+  assert.match(result.out, /^next orchestrator: a finding says that \S+a-one\.md:\d+ promises over a set without an end: .*That commit is the whole correction/m);
   assert.doesNotMatch(result.out, /builder of a-one|^next (?!orchestrator)|dispatch-log/m);
 });
 

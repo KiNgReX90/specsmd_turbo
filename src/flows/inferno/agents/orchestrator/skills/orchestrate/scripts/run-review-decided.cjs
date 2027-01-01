@@ -171,7 +171,8 @@ function decisionOwed(tree, intentId, item) {
  */
 function causeAnswers(tree, intentId, item) {
   if (!item.cause) return null;
-  const record = lastRecord(tree, reviewPath(intentId, item.id));
+  // The newest record of all: a reading of the plan alone is the answer to the cause as well, though it opens no round.
+  const [record] = lib.gitLines(tree, ['log', '-1', '--format=%H', '--', reviewPath(intentId, item.id)], { tolerate: true });
   if (!record || lib.gitLines(tree, ['rev-list', `${record}..HEAD`, '--', causePath(intentId, item.id)]).length === 0) return null;
   if (allStruck(tree, intentId, item)) return `the cause of miss ${item.cause.misses} strikes every finding of the last review`;
   return item.cause.fault === 'plan' && !decisionOwed(tree, intentId, item) ? `the cause of miss ${item.cause.misses} was the plan, which says it anew since the last review` : null;
