@@ -311,6 +311,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
     ],
     intentReviewCall: [[["/w"], `run.cjs review --tree /w${tail}`]],
     intentReviewFoldCall: [[["/w"], `run.cjs review --fold --tree /w${tail}`]],
+    clearCopiesCall: [[["/w"], `run.cjs review --clear-copies --tree /w${tail}`]],
     causeAskCall: [[["/w", "alpha", "a-one"], `run.cjs dispatch-log alpha --tier oracle --item a-one --cause --tree /w --config ${CODEX}`]],
     recordCauseCall: [
       [["/w", "a-one"], `run.cjs cause --item a-one --tree /w${tail}`],

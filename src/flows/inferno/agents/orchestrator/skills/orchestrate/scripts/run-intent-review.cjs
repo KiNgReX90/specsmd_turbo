@@ -48,6 +48,7 @@ const { strayedNames } = require('./run-mutant-strayed.cjs');
 const { dropMoved, holdsOn, newRound, noteIntentDispatch, onItsBase, openPrint, printRead } = require('./run-intent-read.cjs');
 const { refuseWarmIntent } = require('./run-review-warm.cjs');
 const { removeCopies, reviewerCopy, sweptLines } = require('./run-review-copy.cjs');
+const { roomOwed } = require('./run-review-room.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
 const { readerHandle } = require('./run-describe.cjs');
 const { greenLines } = require('./run-green.cjs');
@@ -115,12 +116,14 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const rewritten = rewrittenNames(tree, intent, items);
   // The caught mutants whose find stands on a line their run never read, or whose test changed since, which this review's record runs again.
   const { strayed, changed } = strayedNames(tree, intent, items);
+  const room = roomOwed(tree, config, ['intent'], intentReviewCall(tree));
+  if (room) return { ...room, out: [...folded, ...room.out] };
   const held = readDispatch(tree, intent);
   const again = Boolean(openPrint(tree, rel, held));
   noteIntentDispatch(tree, context, range, held, {
     base: given, base_commit: given && readFrom(tree, config, intent, base), whole: !previous,
   });
-  const copy = reviewerCopy(tree, config, 'intent', { read: readBy(tree, config, from) });
+  const copy = reviewerCopy(tree, config, 'intent', { read: readBy(tree, config, from), serves: { intent } });
   const describe = readerHandle(tree, intent, null, agent);
   const proven = greenLines(tree, config, from, copy.dir);
   const asks = isNew({ rules: rulesFor(tree, intent) }) ? [...groundLines({ lens: 'intent' }), ...noteLines(tree, intent, reviewFollowUps(config))] : [];

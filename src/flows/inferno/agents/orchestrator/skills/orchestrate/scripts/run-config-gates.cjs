@@ -23,7 +23,8 @@
  * `review.explain`, the `language` a reviewer explains each new finding to the owner in, with the host's own
  * writing `rules` for it, a path in the tree (run-review-explain.cjs), `review.follow_ups`, the file of the tree an
  * intent review puts a note of low harm in for a later plan (run-review-notes.cjs), `review.reader_lines`, the lines
- * of a change one reader of a lens takes before the item gets more of them (run-review-cut.cjs),
+ * of a change one reader of a lens takes before the item gets more of them (run-review-cut.cjs), `review.disk_reserve_gb`,
+ * what the copies reviewers read in leave free of their disk (run-review-room.cjs),
  * and `delivery.landings`, the globs of the branches whose merge into a run is a fold beside the
  * base's (run-landing.cjs), read from the project's own config alone, so no --config file inherits it.
  *
@@ -49,7 +50,9 @@ const pathInTree = (value) => command(value) && !/^(?:[\d.]+|true|false|null|~)$
   !['.', '..'].includes(path.normalize(value).split(path.sep)[0]);
 /** The lines one reader of a lens takes: without the key, and the least and the most the key holds. */
 const READER_LINES = { standard: 500, least: 200, most: 10000 };
-const inReaderLines = (value) => typeof value === 'string' && /^\d+$/.test(value) && Number(value) >= READER_LINES.least && Number(value) <= READER_LINES.most;
+/** The GB of a disk the copies of reviewers leave free, in the same way. */
+const DISK_RESERVE = { standard: 10, least: 1, most: 1000 };
+const within = (value, { least, most }) => typeof value === 'string' && /^\d+$/.test(value) && Number(value) >= least && Number(value) <= most;
 /** The configs whose verification.base_scoped a --config file took from the project config, which may name commands it does not run. */
 const inheritedScoped = new WeakSet();
 /** The same for verification.groups. */
@@ -109,9 +112,10 @@ function validateGates(config, file) {
       'BAD_CONFIG'
     );
   }
-  if (review.reader_lines !== undefined && !inReaderLines(review.reader_lines)) {
+  for (const [key, range] of [['reader_lines', READER_LINES], ['disk_reserve_gb', DISK_RESERVE]]) {
+    if (review[key] === undefined || within(review[key], range)) continue;
     throw new RunError(
-      `review.reader_lines in ${file} must be a whole number from ${READER_LINES.least} to ${READER_LINES.most}: "reader_lines: ${READER_LINES.standard}" under review:.`,
+      `review.${key} in ${file} must be a whole number from ${range.least} to ${range.most}: "${key}: ${range.standard}" under review:.`,
       'BAD_CONFIG'
     );
   }
@@ -162,7 +166,7 @@ function validateReviewWithout(config, file) {
 /** The globs a review's copy is checked out without, or none. */
 const reviewWithout = (config) => (isMap(config.worktree) && config.worktree.review_without) || [];
 
-/** A --config file inherits each verification key here, review.outside, review.external, review.explain, review.follow_ups and review.reader_lines from the project config when it sets none. */
+/** A --config file inherits each verification key here, review.outside, review.external, review.explain, review.follow_ups, review.reader_lines and review.disk_reserve_gb from the project config when it sets none. */
 function inheritGates(config, defaults) {
   const keys = [['verification', 'merge_slot'], ['verification', 'ship_cleanup'], ['verification', 'session'], ['verification', 'refused'],
     ['verification', 'ship_runs'],
@@ -172,7 +176,7 @@ function inheritGates(config, defaults) {
     ['verification', 'groups'],
     ['verification', 'rewrites'],
     ['verification', 'item_checks'],
-    ['review', 'explain'], ['review', 'follow_ups'], ['review', 'reader_lines'],
+    ['review', 'explain'], ['review', 'follow_ups'], ['review', 'reader_lines'], ['review', 'disk_reserve_gb'],
     ['verification', 'run'], ['verification', 'wrapped'], ['review', 'outside'], ['review', 'external']];
   for (const [section, key] of keys) {
     const from = defaults[section];
@@ -368,9 +372,13 @@ const reviewFollowUps = (config) => (isMap(config) && isMap(config.review) && co
 /** The lines of a change, with a tenth of the words of its spec, that one reader of a lens takes. */
 const reviewReaderLines = (config) => Number((isMap(config) && isMap(config.review) && config.review.reader_lines) || READER_LINES.standard);
 
+/** The GB of its disk a print of a reviewer's copy leaves free. */
+const reviewDiskReserve = (config) => Number((isMap(config) && isMap(config.review) && config.review.disk_reserve_gb) || DISK_RESERVE.standard);
+
 module.exports = {
   baseScoped, configFile, configWith, inheritGates, mergeSlot, reviewExternal, reviewOutside, rewritesOf, shipCleanup, shipRuns, validateGates,
   groupsOf, itemChecks,
+  reviewDiskReserve,
   reviewExplain,
   reviewFollowUps,
   reviewReaderLines,

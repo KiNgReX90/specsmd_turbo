@@ -22,7 +22,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
-const { forReaders, itemRecordCall } = require('./run-call.cjs');
+const { forReaders, itemRecordCall, itemReviewCall } = require('./run-call.cjs');
 const { reviewExplain } = require('./run-config-gates.cjs');
 const { planting } = require('./run-correction.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
@@ -32,6 +32,7 @@ const { CUT, MOST, joinedPath, partPath } = require('./run-review-cut.cjs');
 const { heldIn, previousReview } = require('./run-review-delta.cjs');
 const { READ_KEY, bad, isCarried, isMap, parseItemReview, readDoc, samePin } = require('./run-review-file.cjs');
 const { lightSecret } = require('./run-review-ground.cjs');
+const { itemRoom } = require('./run-review-room.cjs');
 const { LENSES, fileOf, filesOf } = require('./run-review-lenses.cjs');
 const { RANK, SAME_QUALITY, dispatchedLenses, fullRange, notedRanges, parseQualityReview, where } = require('./run-review-quality.cjs');
 const { isNew } = require('./run-rules.cjs');
@@ -223,6 +224,14 @@ function stillSends(tree, context, { lens, print, parts }, { name, copy }) {
   return true;
 }
 
+/** The refusal of the parts that would go out again while the disk has no room for the copies they lack (run-review-room.cjs), or null. */
+function noRoom(tree, context, missing) {
+  const again = missing.filter(({ part }) => part.copy);
+  const head = again.length > 0 && lib.git(tree, ['rev-parse', 'HEAD']);
+  const holdsStill = again.length > 0 && again.every(({ cut }) => cut.print.range.split('..')[1] === head);
+  return holdsStill ? itemRoom(tree, context, again.map(({ part }) => part.name), itemReviewCall(tree, context.item.id)) : null;
+}
+
 /**
  * Join the parts of each lens of the item into its file, once each of them is written. Returns null where the review call goes on: no
  * lens was printed in parts, none has written yet, or the files stand joined. While a part is missing, and with `gather` where
@@ -245,6 +254,8 @@ function joinParts(tree, context, held) {
   const open = lenses.filter(({ rel, parts }) => parts.some(isWritten) || !pending(rel));
   const missing = open.flatMap((cut) => cut.parts.filter((part) => !isWritten(part)).map((part) => ({ cut, part })));
   if (context.gather) return { out: [], pending: { lenses: dispatchedLenses(tree, context.intent.id, context.item.id) } };
+  const room = noRoom(tree, context, missing);
+  if (room) return room;
   if (missing.length > 0) return missing.every(({ cut, part }) => stillSends(tree, context, cut, part)) ? waiting(tree, context, missing) : null;
   const note = ({ lens }) => joinedPath(tree, context.item.id, lens);
   const stale = open.map((cut) => ({ cut, from: holds(cut) })).filter(({ cut, from }) => !pending(cut.rel) || joinedFrom(note(cut)) !== from);

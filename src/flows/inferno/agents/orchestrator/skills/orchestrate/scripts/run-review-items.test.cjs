@@ -72,16 +72,15 @@ test('an item with no code gets the contract reader alone, and its record names 
   assert.deepEqual(sent.map(({ lens, items }) => [lens, items.map(({ item }) => item)]), [['contract', ['a-four', 'a-one']], ['quality', ['a-one']]]);
 });
 
-test('an item that owes a first review or none, or whose file waits for its record, is refused by name before anything is made or noted', () => {
+test('an item that owes no review, or whose file waits for its record, is refused by name before anything is made or noted', () => {
   const h = deltas({ reviewed: ['a-one', 'a-two', 'a-three'] });
   h.wrote('a-two');
   write(h.tree, lensFile('a-two'), `# read again\n${fs.readFileSync(path.join(h.tree, lensFile('a-two')), 'utf8')}`);
   h.wrote('a-three', '# again\n');
   assert.equal(h.record('a-three', 'second').code, 0);
-  const refused = h.call('--items', 'a-one,a-five,a-two,a-three');
+  const refused = h.call('--items', 'a-one,a-two,a-three');
   assert.equal(refused.code, 2, shown(refused));
-  assert.match(refused.err, /^ERROR \[NO_DELTA\] refusing one reader over a-one, a-five, a-two, a-three, and nothing is printed: a-five owes its first review, which stays its own: run run\.cjs review --item a-five --tree /);
-  assert.match(refused.err, /; a-two has a review file nobody recorded: run run\.cjs review --item a-two --reviewer <agent-id> --quality-reviewer <quality-agent-id> --tree /);
+  assert.match(refused.err, /^ERROR \[NO_DELTA\] refusing one reader over a-one, a-two, a-three, and nothing is printed: a-two has a review file nobody recorded: run run\.cjs review --item a-two --reviewer <agent-id> --quality-reviewer <quality-agent-id> --tree /);
   assert.match(refused.err, /; a-three owes no review of a change: run run\.cjs review --item a-three --tree \S+ for what comes next; then run\.cjs review --item a-one --tree \S+ for a-one$/m);
   assert.equal(refused.out, '');
   assert.deepEqual(detached(h.tree), []);
