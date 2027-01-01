@@ -19,7 +19,8 @@
  * - A new one: a `blocker` or a `major`, on a file the range lists, or on the brief or an item spec
  *   of the intent (planFile): what the spec says of the lines the fix changed is the delta's to
  *   judge, whether the range changed the spec or not. So is a test the print gives with an answer, to be
- *   compared with what stands now (run-answer-read.cjs). Never a new `minor`, and never one on any
+ *   compared with what stands now, and a test of the breaker the print asks for, on the file of its finding
+ *   (`comparedFiles` in run-answer-read.cjs). Never a new `minor`, and never one on any
  *   other file the fix did not change.
  *
  * Only a file being recorded is held to this. A review already on record, of the released flow

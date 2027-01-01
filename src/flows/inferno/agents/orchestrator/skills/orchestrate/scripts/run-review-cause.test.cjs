@@ -12,6 +12,7 @@ const test = require('node:test');
 
 const { git, write } = require('./review-fixture.cjs');
 const { NEW, QUALITY, REVIEW, SPEC, asYaml, commit, finding, onRecord, say } = require('./run-review-decided-fixture.cjs');
+const { BREAKER, breaking, broken } = require('./run-review-breaker-fixture.cjs');
 const { ATTRIBUTES, CAUSE, LOG, NAMED, causeOf, filesOf, missed, missedAgain, wrote, yamlOf } = require('./run-review-cause-fixture.cjs');
 const { FAULTS, STEPS, allStruck, causeProblem } = require('./run-review-cause.cjs');
 const { nextLines } = require('./run-review-ladder.cjs');
@@ -143,6 +144,19 @@ test('a cause counts once its record wrote it, and one that is written anew wait
   assert.equal(h.send().code, 0);
   const ledger = text(h.tree, '.specs-inferno/state.yaml');
   assert.equal('cause' in lib.readLedger(h.tree, ledger).intents[0].items[0], false, 'a ledger of another commit says nothing of the files here');
+});
+
+test('a proof names what the breaker broke in the round it attacked, and in no round after it', () => {
+  const h = missed(1);
+  const [signed] = /^tree: [^]*$/m.exec(text(h.tree, REVIEW));
+  write(h.tree, BREAKER, `${breaking({ findings: [broken()] })}${signed}`);
+  git(h.tree, ['add', '-A']);
+  git(h.tree, ['commit', '-q', '--amend', '--no-edit']);
+  for (const misses of [2, 3, 4]) missedAgain(h.tree, misses);
+  const naming = (round) => ({ proof: causeOf().proof.map((one) => (one.round === round ? { ...one, finding: 'B1 criterion 1 src/a.ts:1' } : one)) });
+  refused(h.cause(naming(2)), 'BAD_CAUSE', /proof entry 2 names the finding B1 criterion 1 src\/a\.ts:1, and that round's review gave AC1 the page shows the name src\/a\.ts:1/);
+  const recorded = h.cause(naming(1));
+  assert.equal(recorded.code, 0, recorded.all);
 });
 
 test('the same cause recorded twice logs one line, one for the next miss stands behind the first, and the old file opens nothing', () => {

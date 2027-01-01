@@ -12,11 +12,12 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { ATTACK, BREAKER, breaking, broken } = require('./run-review-breaker-fixture.cjs');
-const { LEDGER, OLD, QUALITY, REVIEW, SPEC: ITEM, commit, finding, linesOf, say, shop } = require('./run-correction-fixture.cjs');
+const { LEDGER, OLD, QUALITY, REVIEW, SPEC: ITEM, commit, finding, linesOf, rules, say, shop } = require('./run-correction-fixture.cjs');
 const { asYaml } = require('./run-review-decided-fixture.cjs');
 const { QUALITY_CONFIG, block } = require('./run-review-quality-fixture.cjs');
 const { TOLD, explain, found } = require('./run-review-explain-fixture.cjs');
 const { git, write } = require('./review-fixture.cjs');
+const { writeFile } = require('./test-write.cjs');
 const lib = require('./run-lib.cjs');
 
 const READER = 'specsmd-inferno-breaker';
@@ -276,6 +277,60 @@ test('what it broke stays open through a correction that came in after the contr
   const recorded = h.review(...ids(2, ['reviewer', 'quality-reviewer']));
   assert.match(recorded.out, /^review a-one fix, recorded at /m, recorded.all);
   assert.deepEqual(linesOf(recorded, 'TEST'), [`TEST B1 criterion 1: ${BREAKER}`], recorded.out);
+  // That record lies behind the correction, and the next reader is told of it all the same.
+  const next = later(h, 3);
+  assert.equal(linesOf(next.sent, 'breaker').length, 2, next.sent.out);
+  assert.match(next.recorded.out, /^review a-one clean, recorded at /m, next.recorded.all);
+  assert.equal(h.review().code, 0);
+});
+
+test('a commit of the item from before its record corrects nothing of what the breaker broke', () => {
+  const h = built();
+  h.review();
+  write(h.tree, 'src/a.ts', 'export const a = 3;\n');
+  commit(h.tree, 'one line more\n\nItem: a-one');
+  wrote(h, { three: broke(broken()) });
+  assert.match(h.review(...ids(1)).out, /^review a-one fix, recorded at /m);
+  const { sent, recorded } = later(h, 2);
+  assert.equal(linesOf(sent, 'breaker').length, 0, sent.out);
+  assert.deepEqual(linesOf(recorded, 'TEST'), [`TEST B1 criterion 1: ${BREAKER}`], recorded.all);
+});
+
+test('a test the correction left out is a major on the file of its finding, also where nothing of that file changed', () => {
+  const h = built();
+  const plan = finding({ ground: 'check', file: ITEM, line: text(h, ITEM).split('\n').indexOf('The page of a parcel.') + 1 });
+  first(h, broke(broken()), { one: fix([plan]) });
+  const missing = (also = {}) => fix([finding({ ground: 'check', evidence: 'the test of B1 stands nowhere in the item', fix: 'take it in', ...also })]);
+  say(h.tree, PLAN);
+  commit(h.tree, 'the plan alone');
+  const early = later(h, 2, { one: missing() });
+  assert.match(early.recorded.err, /BAD_REVIEW\] .*findings entry 1 names src\/a\.ts, which the range \S+ did not change/, 'nobody was told of B1 yet');
+  wrote(h, { round: 2 });
+  assert.equal(h.review(...ids(2, ['reviewer', 'quality-reviewer'])).code, 2);
+
+  h.correct({ [TESTS]: '// nothing of B1\n' });
+  const sent = h.review();
+  assert.match(linesOf(sent, 'breaker')[0], /, else that is a finding: a major of ground: check, on the file this one names for that test, its id and this file under evidence, and never a minor or a note\. /);
+  for (const [also, pattern] of [[{ severity: 'minor' }, /findings entry 1 is new and minor/], [{ file: 'src/b.ts' }, /findings entry 1 names src\/b\.ts, which the range \S+ did not change: .* in src\/a2\.test\.ts, src\/a\.ts\./]]) {
+    wrote(h, { round: 3, one: missing(also) });
+    assert.match(h.review(...ids(3, ['reviewer', 'quality-reviewer'])).err, pattern);
+  }
+  const { criterion, ...own } = finding({ id: 'Q1', check: 'fit', ground: 'check' });
+  wrote(h, { round: 3, two: `${fix([own])}standards: [.specs-inferno/standards/code.md]\n` });
+  assert.match(h.review(...ids(3, ['reviewer', 'quality-reviewer'])).err, /quality\/a-one\.yaml: findings entry 1 names src\/a\.ts, which the range/, 'the quality reader was told of none');
+  wrote(h, { round: 3, one: missing() });
+  const recorded = h.review(...ids(3, ['reviewer', 'quality-reviewer']));
+  assert.equal(recorded.code, 2, recorded.all);
+  assert.deepEqual(linesOf(recorded, 'FINDING'), ['FINDING AC1 the page shows the name src/a.ts:1: the test of B1 stands nowhere in the item. fix: take it in']);
+});
+
+test('the builder gets the rule files of what the breaker broke in its round, and of a later round none for it', () => {
+  const h = built();
+  first(h, broke(broken({ file: 'docs/b.md' })));
+  assert.deepEqual(rules(h.correct({ 'src/a.ts': 'export const a = 3;\n', [TESTS]: ATTACK })), ['code.md', 'docs.md']);
+  assert.equal(later(h, 2, { one: fix([finding({ ground: 'form' })]) }).recorded.code, 2);
+  assert.ok(exists(h, BREAKER));
+  assert.deepEqual(rules(h.passed(h.send())), ['code.md']);
 });
 
 test('a file the breaker writes again after its record is refused, so that no finding goes out of sight with it', () => {
@@ -324,11 +379,14 @@ test('a record in a job of its own signs the breaker\'s file too', () => {
   const h = built();
   h.review();
   wrote(h, { three: broke(broken()) });
-  const started = h.review(...ids(1), '--detach');
+  const started = h.review(...ids(1), '--detach', '--json');
   assert.equal(started.code, 0, started.all);
   const ended = h.review('--wait');
   assert.equal(ended.code, 2, ended.all);
   assert.match(ended.out, /^TEST B1 criterion 1: /m);
   assert.match(head(h), /review a-one fix$/);
   assert.match(text(h, BREAKER), /\nreviewer: breaker-1\n$/);
+  writeFile(JSON.parse(started.out).result, '');
+  const died = h.review('--wait');
+  assert.match(died.out, /^start it again with: .* --reviewer <agent-id> --quality-reviewer <quality-agent-id> --breaker <breaker-agent-id> --detach /m, died.all);
 });

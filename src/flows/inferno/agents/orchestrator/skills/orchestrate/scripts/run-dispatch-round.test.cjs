@@ -9,6 +9,7 @@ const { git, write } = require('./review-fixture.cjs');
 const { fixture } = require('./run-attribution-fixture.cjs');
 const { refuseRound } = require('./run-dispatch-round.cjs');
 const decided = require('./run-review-decided-fixture.cjs');
+const { shop } = require('./run-correction-fixture.cjs');
 const { CODEX, QCLEAN, QUALITY, QUALITY_CONFIG, REVIEW, contractFix, host, ledger, shown } = require('./run-review-quality-fixture.cjs');
 
 const logged = (h, tier = 'strong', extra = []) => h.at(['dispatch-log', 'alpha', '--item', 'a-one', '--tier', tier, '--agent', 'specsmd-inferno-builder', ...extra]);
@@ -44,6 +45,12 @@ test('a builder dispatch over a printed review that no record holds is refused, 
   assert.equal(logLines(h).length, 1, 'a refused dispatch leaves no log line');
   assert.equal(h.review().code, 2, 'the fix is recorded');
   assert.equal(logged(h).code, 0, 'the record lifts it');
+});
+
+test('the refusal over a first review names the agent of each of its three readers', () => {
+  const h = shop({ spec: { input: 'program', form: {} } });
+  assert.equal(h.review().code, 3);
+  assert.match(h.send().all, /REVIEW_UNRECORDED.* review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --breaker <breaker-agent-id> --tree /);
 });
 
 test('a red beside the printed review goes out under --why, which the log line keeps, and blank words are none', () => {
