@@ -14,8 +14,9 @@ const { BUILT, CUT, UPPER, expects, handedBack, lastOf, lines, owing, passed, re
 const { OLD } = require('./run-correction-fixture.cjs');
 const { git, write } = require('./review-fixture.cjs');
 const dispatch = require('./run-dispatch.cjs');
-const { beyondList, keyOf, linesOf, withMore } = require('./run-owed-list.cjs');
+const { beyondList, keyOf, linesOf, withMore, withRuns } = require('./run-owed-list.cjs');
 const { carriedOut, first, on, second } = require('./run-carry-fixture.cjs');
+const { writeFile } = require('./test-write.cjs');
 
 const numbered = (record, item = 'a-one') => linesOf(record, item).map(({ n, entry }) => [n, entry.says, entry.test]);
 const again = (h, ...entries) => h.accept(h.first.id, Object.keys(BUILT), ...owing(...entries));
@@ -119,13 +120,19 @@ test('an old intent reads the flag past, as it does --stays', () => {
   }
 });
 
-test('a carry brings the list, goes on over one that began here, and refuses by name a file that lacks a line of it', (t) => {
+/** A machine of a new intent that sent its item a out, which then wrote its file. */
+function sentOut(t) {
   const f = first(t, { a: ['a.cjs'] });
   const state = path.join(f.root, '.specs-inferno/state.yaml');
   f.write('.specs-inferno/state.yaml', fs.readFileSync(state, 'utf8').replace('  - id: alpha\n', '  - id: alpha\n    flow: 0.1.86\n'));
   f.git('commit', '-qam', 'planned under the new rules');
   const id = f.start('--item', 'a');
   f.write('a.cjs', 'module.exports = 2;\n');
+  return { f, id };
+}
+
+test('a carry brings the list, goes on over one that began here, and refuses by name a file that lacks a line of it', (t) => {
+  const { f, id } = sentOut(t);
   const entry = { item: 'a', says: 'the value is two', file: 'a.cjs', line: 1, find: '= 2', replace: '= 3', test: 'node -e 0' };
   const accepting = (...owes) => assert.equal(f.call('accept-dispatch', id, '--changed-paths', '["a.cjs"]', ...(owes.length > 0 ? owing(...owes) : []), '--tree', f.root).code, 0);
   const listOf = (m) => on(m, () => dispatch.readRecord(m.root, id)).owedRuns;
@@ -139,7 +146,7 @@ test('a carry brings the list, goes on over one that began here, and refuses by 
   assert.deepEqual(listOf(there), [entry]);
   const lacking = there.take(bare.file, bare.digest);
   assert.equal(lacking.code, 2, lacking.out);
-  assert.match(lacking.out, /holds an owed run here that the file does not, or what its run said: the value is two, so taking the file in would lose/);
+  assert.match(lacking.out, /holds an owed run here that the file does not: the value is two, so taking the file in would lose/);
   assert.deepEqual(listOf(there), [entry], 'and it stays');
   const fresh = second(t, f);
   assert.equal(fresh.take(bare.file, bare.digest).code, 0);
@@ -157,5 +164,70 @@ test('what one list holds beyond another is its first line the other does not go
   assert.equal(beyondList(list(one), list(one, two)), null);
   assert.equal(beyondList(list(one, two), list(one)), 'two');
   assert.equal(beyondList(list(one, two), list(one, three)), 'two');
-  assert.equal(beyondList(list(one, { item: 'a', run: keyOf(one), holds: 'no' }), list(one)), 'one', 'a run by the words of its line');
+  assert.equal(beyondList(list(one, { item: 'a', run: keyOf(one), holds: 'no' }, two), list(one, two)), null, 'what a run said is no entry');
+});
+
+test('a list that comes in takes the verdicts of the one here along, by their time, and any verdict stands over a run that read none', () => {
+  const [one, two] = ['one', 'two'].map((says) => ({ item: 'a', says }));
+  const ran = (of, holds, hour) => ({ item: 'a', run: keyOf(of), holds, ...(hour ? { time: `2027-01-02T0${hour}:00:00.000Z` } : {}) });
+  const joined = (theirs, mine) => withRuns({ owedRuns: theirs }, mine).owedRuns;
+  const last = (theirs, mine) => linesOf({ owedRuns: joined(theirs, mine) }, 'a').map(({ run }) => run && [run.holds, run.time.slice(11, 13)]);
+  assert.deepEqual(last([one, two, ran(one, 'yes', 3)], [ran(one, 'no', 2), ran(two, 'yes', 1)]), [['yes', '03'], ['yes', '01']]);
+  assert.deepEqual(last([one, ran(one, 'yes', 3)], [ran(one, 'no', 4)]), [['no', '04']], 'the newest of two holds');
+  assert.deepEqual(last([one, ran(one, null, 5)], [ran(one, 'yes', 4)]), [['yes', '04']]);
+  assert.equal(joined([one], [ran(one, 'yes', 3), ran(one, 'yes', 3)]).length, 2, 'a run that two dispatches here hold goes along once');
+  const theirs = [one, ran(one, 'yes', 3)];
+  assert.equal(joined(theirs, [ran(one, null, 4), ran(two, 'yes', 4), theirs[1]]), theirs, 'nothing of a run without a verdict, of an entry it lacks, and of one it holds');
+});
+
+/** Two machines of one intent whose item a owes `entry`, the second with the records of the first: `carried(from, to)` takes what one holds to the other. */
+function twoMachines(t, entry) {
+  const { f, id } = sentOut(t);
+  assert.equal(f.call('accept-dispatch', id, '--changed-paths', '["a.cjs"]', ...owing(entry), '--tree', f.root).code, 0);
+  f.land('a.cjs');
+  const there = second(t, f);
+  let count = 0;
+  const carried = (from, to) => {
+    count += 1;
+    const out = carriedOut(from, `carry-${count}.json`);
+    const took = to.take(out.file, out.digest);
+    assert.equal(took.code, 0, took.out);
+    return took.data.dispatches.length;
+  };
+  carried(f, there);
+  return { f, there, id, carried, runs: (m) => m.call('review', '--item', 'a', '--run-owed', '--tree', m.root), listOf: (m) => on(m, () => dispatch.readRecord(m.root, id)).owedRuns };
+}
+const TWO = { item: 'a', says: 'the value is two', file: 'a.cjs', line: 1, find: '= 2', replace: '= 3', check: true };
+
+test('a run that read nothing here keeps no verdict of the other machine out', (t) => {
+  const { f, there, runs, carried, listOf } = twoMachines(t, { ...TWO, test: 'test -f "$XDG_CACHE_HOME/browser" || exit 127; grep -q "= 2" a.cjs' });
+  writeFile(path.join(there.cache, 'browser'), '');
+  assert.equal(runs(f).code, 3);
+  assert.equal(runs(there).code, 0);
+  assert.equal(carried(there, f), 1);
+  assert.deepEqual(runs(f).data, { ok: true, item: 'a', runs: [] }, 'the line is closed here too');
+  assert.equal(carried(there, f), 0, 'the same file once more writes nothing');
+  assert.deepEqual(listOf(f), listOf(there));
+});
+
+test('two verdicts on one line, one on each machine, both go along, and the newest holds on either', (t) => {
+  const { f, there, runs, carried, listOf } = twoMachines(t, { ...TWO, test: 'test -f "$XDG_CACHE_HOME/blind" || grep -q "= 2" a.cjs' });
+  writeFile(path.join(f.cache, 'blind'), '');
+  assert.equal(runs(f).code, 2, 'its check sees no break here');
+  assert.equal(runs(there).code, 0);
+  assert.equal(carried(there, f), 1);
+  assert.deepEqual(listOf(f).slice(1).map(({ holds }) => holds), ['no', 'yes']);
+  assert.equal(carried(f, there), 1);
+  assert.deepEqual(listOf(there), listOf(f));
+  assert.deepEqual([runs(f).data.runs, runs(there).data.runs], [[], []]);
+});
+
+test('a dispatch that came after the carry holds what ran here on the one before it', (t) => {
+  const { f, there, runs, carried, id } = twoMachines(t, { ...TWO, test: 'grep -q "= 2" a.cjs' });
+  const next = there.start('--item', 'a', '--why', 'one more');
+  assert.notEqual(next, id);
+  there.accepted(next, []);
+  assert.equal(runs(f).code, 0);
+  carried(there, f);
+  assert.deepEqual(on(f, () => dispatch.lastRecord(f.root, 'alpha', 'a')).owedRuns.slice(1).map(({ holds }) => holds), ['yes']);
 });

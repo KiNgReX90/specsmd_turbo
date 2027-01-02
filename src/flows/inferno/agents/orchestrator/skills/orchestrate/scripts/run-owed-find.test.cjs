@@ -110,6 +110,23 @@ test('a line that had run when the reader was sent out takes the key no more, an
   assert.deepEqual([left.verdict, left.findings, left.notes.length], ['clean', undefined, 1]);
 });
 
+test('a file is held to the print of the range it names, and one that names none to any', () => {
+  const h = printed();
+  const range = (sent) => /^ {2}range (\S+)/m.exec(sent.out)[1];
+  const before = range(h.review());
+  h.correct({ 'src/a2.test.ts': '// more of it\n' }, { send: ['--why', 'one more'] });
+  passed(h.review('--run-owed'));
+  const after = range(goesOut(h.review()));
+  assert.notEqual(after, before);
+  const read = (names) => within(h, (tree) => {
+    const [intent] = lib.readLedger(tree).intents;
+    const doc = { verdict: 'fix', findings: [{ file: 'src/a.ts', line: '3', evidence: 'x', fix: 'y', owed_run: '1' }], ...names };
+    return withoutOwed(tree, { intent, item: intent.items[0] }, 'contract', doc, (problem) => new Error(problem)).verdict;
+  });
+  assert.throws(() => read({ read: after }), /which its dispatch did not print as one that waits/, 'it had run by then');
+  assert.deepEqual([read({ read: before }), read({})], ['clean', 'clean']);
+});
+
 test('a survivor the file still holds keeps its verdict, and so does one that says clean over a finding', () => {
   const h = printed();
   const left = (doc) => within(h, (tree) => {
@@ -132,7 +149,7 @@ test('a part of a cut lens is held to the same, and a finding another part gives
   const sent = h.print();
   assert.equal(sent.contract.length, 2);
   for (const one of sent.contract) assert.ok(one.lines.some((text) => text.startsWith('  owed run 1: a cart holds one card | src/cart.ts:1 ')), one.lines.join('\n'));
-  assert.deepEqual(sent.contract.map((one) => one.lines.some((text) => text.startsWith('  judge whether the break'))), [true, false]);
+  assert.deepEqual(sent.contract.map((one) => one.lines.some((text) => text.startsWith('  judge of each owed run '))), [true, false]);
   h.say('contract', 1, `findings:\n${wrong('src/cart.ts', 1)}    owed_run: 1\n`);
   h.say('contract', 2, `findings:\n${wrong('src/cart.ts', 1, 'major', 'the cart is empty')}`);
   h.rest();

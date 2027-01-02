@@ -11,6 +11,10 @@
  * A run counts while the files it read have the bytes it read: the one it broke, those its command names, and where none of these
  * is a test file every test file of the item too. They are known by their blobs, so a rebase, a fold and another machine void
  * nothing that left them alone. One that showed a line does not hold is past once anything of the item changed.
+ *
+ * A command that is red on the code before any break proves nothing on its line: the fault may be the code's or the test's, or the
+ * machine lacks what the command needs, as a browser. Nothing tells the two apart but its log, so such a line stays owed, on this
+ * machine or another, and its builder comes second.
  */
 
 const fs = require('fs');
@@ -115,20 +119,23 @@ function blobsAt(tree, at, files) {
 /** What the runner writes itself under the ledger, which a command may name and no run is held to. */
 const written = (file) => lib.inLedger(file) && !/\/(?:work-items\/[^/]+|brief)\.md$/.test(file);
 
-/** The blobs a run of `entry` at the commit `at` read, `owned` the files of its item. */
-function boundTo(tree, at, entry, owned) {
-  const names = namedPaths(entry.test);
+/** What tells the blobs a run of an entry at the commit `at` read, `owned` the files of its item. It lists the tree once for all of them. */
+function boundTo(tree, at, owned) {
   const all = lib.git(tree, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', at]).split('\0').filter((file) => file !== '' && !written(file));
-  const named = all.filter((file) => names.has(file));
-  const tests = named.some(isTestFile) ? [] : all.filter((file) => isTestFile(file) && lib.ownedBy(file, owned, tree));
-  return blobsAt(tree, at, [...new Set([entry.file, ...named, ...tests])].sort());
+  let tests = null;
+  return (entry) => {
+    const names = namedPaths(entry.test);
+    const named = all.filter((file) => names.has(file));
+    if (!named.some(isTestFile)) tests = tests || all.filter((file) => isTestFile(file) && lib.ownedBy(file, owned, tree));
+    return blobsAt(tree, at, [...new Set([entry.file, ...named, ...(named.some(isTestFile) ? [] : tests)])].sort());
+  };
 }
 
-/** The files that are no longer what the last `run` of a line read: those it is bound to, and for one that does not hold whatever its builder may have corrected. */
+/** The files that are no longer what the last `run` of a line read: those it is bound to, and for one that does not hold or is red on the code whatever its builder may have corrected. */
 function movedSince(tree, record, run) {
   const now = blobsAt(tree, 'HEAD', Object.keys(run.files));
   const moved = Object.keys(now).filter((file) => now[file] !== run.files[file]);
-  if (moved.length > 0 || run.holds !== 'no') return moved;
+  if (moved.length > 0 || !(run.holds === 'no' || run.red)) return moved;
   return lib.gitLines(tree, ['diff', '--name-only', '--no-renames', run.at, 'HEAD'], { tolerate: true })
     .filter((file) => !lib.inLedger(file) && lib.ownedBy(file, record.assignment.ownership.editable, tree));
 }
@@ -139,7 +146,7 @@ function stateOf(tree, record, { run }) {
   const moved = movedSince(tree, record, run);
   if (moved.length > 0) return { state: 'stale', words: `${listed(moved)} changed since it ran` };
   if (run.holds === 'yes') return { state: 'ran' };
-  if (run.holds === 'no') return { state: 'fails', words: `${run.why} (log ${run.log})` };
+  if (run.holds === 'no' || run.red) return { state: run.red ? 'red' : 'fails', words: `${run.why} (log ${run.log})` };
   return { state: 'unread', words: `its last run read nothing: ${run.why}` };
 }
 
@@ -155,16 +162,21 @@ const openRuns = (tree, intent, item) => owedLines(tree, intent, item).filter(({
 
 // --- what comes next ---------------------------------------------------------------------------------------------
 
-/** What ends each way `open`, the open lines of an item, can stand: the builder of one that does not hold, the break or the command given anew, then the runs. */
+const MACHINE = 'a machine that lacks what a command needs, as a browser or a service, is no fault of the builder: the same call runs there or later';
+
+/** What ends each way `open`, the open lines of an item, can stand: the builder of one that does not hold, the machine or the builder of one that is red on the code, the break or the command given anew, then the runs. */
 function waysOn(tree, { intent, item, config }, open) {
   // Required here, not at the top: run-review-ladder loads run-review-decided, which loads the modules this one is loaded by.
   const { dispatchLine } = require('./run-review-ladder.cjs');
-  const fails = open.some(({ state }) => state === 'fails');
+  const [fails, red, unread] = ['fails', 'red', 'unread'].map((kind) => open.some(({ state }) => state === kind));
+  const correct = () => dispatchLine(tree, intent.id, item, config).replace(/ --why .*$/, '');
   const anew = open.filter(({ state, run }) => state === 'unread' && run.anew);
   const { dispatchId, phase, completion } = anew.length > 0 ? dispatch.lastRecord(tree, intent.id, item.id) : {};
   const reported = phase === 'accepted' ? JSON.stringify(completion.reported) : undefined;
   return [
-    ...(fails ? [`a line that does not hold is its builder's to correct, in the code or in the test. ${dispatchLine(tree, intent.id, item, config).replace(/ --why .*$/, '')}`] : []),
+    ...(fails ? [`a line that does not hold is its builder's to correct, in the code or in the test. ${correct()}`] : []),
+    ...(red || unread ? [MACHINE] : []),
+    ...(red && !fails ? [`where the log of a command that is red on the code shows a fault of the code or of the test, that is its builder's to correct. ${correct()}`] : []),
     ...(anew.length > 0 ? [`owed run ${listed(anew.map(({ n }) => String(n)))} ${anew.length > 1 ? 'need' : 'needs'} another break or another command: ` +
       acceptDispatchCall(tree, dispatchId, reported, null, placed(anew.map(({ entry }) => ({ item: entry.item, says: entry.says }))))] : []),
     `${fails ? 'once its correction is committed, ' : ''}run ${owedRunsCall(tree, item.id)}`,

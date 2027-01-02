@@ -6,11 +6,14 @@
  *
  * The lines go through the batch a record runs its mutants in (run-mutant-runs.cjs), in the tree the item's commit is proven in
  * (run-record-tree.cjs), so its control run, its restore, the host's session and every guard hold. A line holds where its command is
- * green on the code and red on the break. It does not where the command stays green on the break, or is red on the code as it
- * stands. Any other end of a run is no verdict, and the line stays owed. A command that is red on the code stops a batch of
- * switched entries whole, so the lines beside it start again without it.
+ * green on the code and red on the break, and it does not where the command stays green on the break. Any other end of a run is no
+ * verdict, and the line stays owed: a command that is red on the code as it stands too, since a machine may lack what it needs.
  *
- * A verdict goes onto the record that answers for the item, with the hash of the entry it ran and the blobs of what it read.
+ * In the tree beside, the lines go together, so they share one build and one turn in the host's line. Where a command stops that
+ * batch or leaves a file changed, that tree is put back and each line goes again alone, so no line pays for another's command. In
+ * the intent tree others write too and nothing is put back, so there each goes alone from the start.
+ *
+ * A verdict goes at once onto the record that answers for the item, with the hash of the entry it ran and the blobs of what it read.
  */
 
 const lib = require('./run-lib.cjs');
@@ -33,45 +36,59 @@ const { RunError } = lib;
 
 const GREEN = 'its test stayed green on the break';
 const RED = 'it is red on the code as it stands';
-/** What a stopped batch says of the one test that stopped it (run-mutate-batch.cjs `control`). */
-const STOPPED = [
-  [/^the test (.+) is red with every switch off \(exit \d+ -> (.+?)\)/s, ([, test, log]) => ({ test, said: { holds: 'no', why: RED, log } })],
-  [/^the control run of (.+) has no verdict, (.+) \(-> (.+?)\), so no entry has one/s, ([, test, why, log]) => ({ test, said: { holds: null, why, log, anew: true } })],
-];
-const logIn = (why) => (/ -> ([^)]+)\)/.exec(why) || [])[1];
+/** What a batch says that a signal to this very call stopped, behind which nothing starts any more. */
+const halted = ({ stopped }) => /^the batch stopped on /.test(stopped || '');
+const isRed = (why) => redAlready(why) || /^the test .+ is red with every switch off /s.test(why);
+/** Whether the control run of a shared build, and so the command of a line that went alone, read no verdict. */
+const unread = (stopped) => /^the control run of /.test(stopped || '');
+const logIn = (why) => (/-> ([^)]+)\)/.exec(why) || [])[1];
 
-/** What the run of `entry` says of its line: `holds`, yes, no or null for no verdict, and then `why`, with `anew` where no run of these words ever gives one. */
-function saidOf({ said, caught, why, log, skipped, unrun }) {
-  if (said) return said;
+/**
+ * What the batch `result` says of the line `entry` broke: `holds`, yes, no or null for no verdict, and then `why`. `red` is set for a
+ * command that is red on the code, `anew` where no run of these words ever gives a verdict, and `idle` where it never ran.
+ */
+function saidOf({ caught, why, log, skipped, unrun }, { busy, left, stopped }) {
+  if (left) return { holds: null, why: `its command left ${left.slice(0, 5).join(', ')} changed, and it has to leave the tree as it found it`, anew: true };
   if (caught === 'yes') return { holds: 'yes', log };
   if (caught === 'no') return { holds: 'no', why: GREEN, log };
-  if (redAlready(why)) return { holds: 'no', why: RED, log: logIn(why) };
-  const words = (skipped || why || 'not run').replace(/\bcriterion (?=owed run \d)/g, '');
-  return { holds: null, why: words, log, anew: !unrun && words !== 'not run' && !endedByMachine(words) };
+  const own = skipped || (why === 'not run' ? null : why) || (unread(stopped) || isRed(stopped) ? stopped : null);
+  if (!own) return { holds: null, why: busy || stopped || why, idle: true };
+  if (isRed(own)) return { holds: null, red: true, why: RED, log: logIn(own) };
+  return { holds: null, why: own.replace(/\bcriterion (?=owed run \d)/g, ''), log, anew: !unrun && !endedByMachine(own) };
 }
 
-/** Run `entries` on `tree` until each has its say. Returns the lines to print; where the tree is not free no entry says anything, and `busy` says why. */
-async function runEach(tree, entries, { config, configFile }, { rel, signs }) {
+/** The entry of a batch that breaks the line `n`. */
+const planted = ({ n, entry: { file, line, find, replace, test, check } }) => ({ criterion: `owed run ${n}`, file, line, find, replace, test, ...(check ? { check: 'true' } : {}) });
+
+/** Run the lines of `open` on `tree` and give `say` what each run said. Returns what the runs warn of. */
+async function runEach(tree, open, { config, configFile, back }, review, say) {
   const out = [];
-  for (const entry of entries) {
-    const why = sealCheck(config, entry.file, entry.test);
-    if (why) entry.said = { holds: null, why: `it ${why}`, anew: true };
-  }
-  let left = entries.filter(({ said }) => !said);
-  while (left.length > 0) {
-    const result = await runEntries(tree, left, { configFile, rel, signs, stops: true });
+  const go = async (entries) => {
+    const result = await runEntries(tree, entries, { configFile, ...review, answers: true });
     out.push(...(result.warned || []));
-    if (result.busy) return { out, busy: result.busy };
-    if (!result.stopped) break;
-    const [pattern, read] = STOPPED.find(([one]) => one.test(result.stopped)) || [];
-    const { test, said } = pattern ? read(pattern.exec(result.stopped)) : {};
-    const stopped = left.filter((entry) => entry.test === test);
-    // A signal or a machine without room stops every line that had no say yet, and this command runs them again.
-    const unsaid = left.filter((entry) => entry.caught === undefined || entry.why === 'not run');
-    (stopped.length > 0 ? stopped : unsaid).forEach((entry) => Object.assign(entry, { said: stopped.length > 0 ? said : { holds: null, why: result.stopped } }));
-    left = unsaid.filter((entry) => !entry.said);
+    if (result.left && back) back();
+    return result;
+  };
+  const lines = open.filter((line) => {
+    const why = sealCheck(config, line.entry.file, line.entry.test);
+    if (why) say(line, { holds: null, why: `it ${why}`, anew: true });
+    return !why;
+  });
+  if (back && lines.length > 1) {
+    const entries = lines.map(planted);
+    const result = await go(entries);
+    if (!result.left && (!result.stopped || halted(result))) {
+      lines.forEach((line, index) => say(line, saidOf(entries[index], result)));
+      return out;
+    }
   }
-  return { out };
+  let result = {};
+  for (const line of lines) {
+    const entry = planted(line);
+    if (!halted(result)) result = await go([entry]);
+    say(line, saidOf(entry, result));
+  }
+  return out;
 }
 
 /** One line of a run: what it says of the line `n`. */
@@ -105,25 +122,24 @@ async function runOwed(options) {
     throw new RunError(afterRecovery(restored, `refusing to run what ${item.id} owes over uncommitted work in ${dirty.slice(0, 5).join(', ')}: ` +
       'a run counts for the code of a commit, so commit the item first, then run this command again.'), 'DIRTY');
   }
-  const entries = open.map(({ n, entry: { file, line, find, replace, test, check } }) => ({ criterion: `owed run ${n}`, file, line, find, replace, test, ...(check ? { check: 'true' } : {}) }));
   const signs = LENSES.map((lens) => lensPath(intent.id, item.id, lens));
-  let ran;
-  const moved = await besideTree(tree, { item, config, configFile: options.config, files: entries.map(({ file }) => file), reads: mine, commands: entries.map(({ test }) => test) }, async (dir, at) => {
+  const said = new Map();
+  const out = await besideTree(tree, { item, config, configFile: options.config, files: open.map(({ entry }) => entry.file), reads: mine, commands: open.map(({ entry }) => entry.test) }, async (dir, at) => {
     at.ready();
-    ran = await runEach(dir, entries, at, { rel: reviewPath(intent.id, item.id), signs });
     const head = lib.git(dir, ['rev-parse', 'HEAD']);
-    ran.runs = ran.busy ? [] : entries.map((entry, index) => ({ run: open[index].key, item: item.id, ...saidOf(entry), files: boundTo(dir, head, open[index].entry, owned), at: head }));
-    return [];
+    const bound = boundTo(dir, head, owned);
+    return runEach(dir, open, at, { rel: reviewPath(intent.id, item.id), signs }, (line, { idle, ...one }) => {
+      said.set(line, one);
+      if (!idle) dispatch.recordRuns(tree, intent.id, item.id, [{ run: line.key, item: item.id, ...one, files: bound(line.entry), at: head, time: new Date().toISOString() }]);
+    });
   });
-  const said = ran.busy ? open.map(() => ({ holds: null, why: ran.busy })) : ran.runs;
-  if (ran.runs.length > 0) dispatch.recordRuns(tree, intent.id, item.id, ran.runs);
   const now = owedLines(tree, intent, item).filter(({ state }) => state !== 'ran');
   const pending = signs.some((rel) => lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0);
-  const exit = said.some(({ holds }) => holds === 'no') ? 2 : now.length > 0 ? 3 : 0;
+  const exit = [...said.values()].some(({ holds }) => holds === 'no') ? 2 : now.length > 0 ? 3 : 0;
   return {
     exit, whole: true,
-    payload: { ok: exit === 0, item: item.id, runs: open.map(({ n, entry: { says } }, index) => ({ n, says, holds: said[index].holds, why: said[index].why || null, log: said[index].log || null })) },
-    out: [...restored, ...moved, ...ran.out, ...open.map((line, index) => lineOf(line, said[index])),
+    payload: { ok: exit === 0, item: item.id, runs: open.map((line) => ({ n: line.n, says: line.entry.says, holds: said.get(line).holds, why: said.get(line).why || null, log: said.get(line).log || null })) },
+    out: [...restored, ...out, ...open.map((line) => lineOf(line, said.get(line))),
       ...(now.length > 0 ? waysOn(tree, context, now) : []), `then ${reviewOn(tree, intent, item, pending ? dispatchedLenses(tree, intent.id, item.id) : null)}`],
   };
 }

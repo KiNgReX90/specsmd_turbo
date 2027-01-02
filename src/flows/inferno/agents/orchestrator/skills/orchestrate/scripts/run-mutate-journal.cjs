@@ -273,6 +273,17 @@ function holdSignals() {
   return release;
 }
 
+const stamps = new Set();
+
+/** The stamp in the names of a batch's logs, its own also where this process began another within the same second. */
+function ownStamp() {
+  const first = `${lib.stamp()}-${process.pid}`;
+  let stamp = first;
+  for (let n = 2; stamps.has(stamp); n += 1) stamp = `${first}-${n}`;
+  stamps.add(stamp);
+  return stamp;
+}
+
 /**
  * The files one batch mutates, with the journal that covers all of them. `write` records a
  * file's new lines in the journal before it writes them; `putBack` writes the original back;
@@ -283,7 +294,7 @@ function holdSignals() {
 function openSession(tree) {
   const journal = journalPath(tree);
   fs.mkdirSync(path.dirname(journal), { recursive: true });
-  const stamp = `${lib.stamp()}-${process.pid}`;
+  const stamp = ownStamp();
   const who = owner();
   const files = new Map();
   const seal = { running: null, paths: [] };

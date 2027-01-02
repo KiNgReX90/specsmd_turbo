@@ -20,11 +20,13 @@ const { isDeferred } = require('./state-transition.cjs');
 
 const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
 
-/** A line with its break and its command. */
-const whole = ({ entry: { says, file, line, find, replace, test } }) => `${says} | ${file}:${line} ${find} to ${replace} | ${test}`;
+/** A line with its break and its command, and whether that is a plain check, whose exit alone is its verdict. */
+const whole = ({ entry: { says, file, line, find, replace, test, check } }) => `${says} | ${file}:${line} ${find} to ${replace} | ${test}${check ? ' | check' : ''}`;
+/** What no script sees of a command: any change of the file turns the cheapest one red. */
+const ANY_CHANGE = 'one that any change turns red, as a diff, a hash or a syntax check, proves nothing';
 
-/** The key a print notes of a line for its break, and the one that says it still waited. */
-const breakKey = ({ entry: { says, file, find, replace } }) => JSON.stringify(['owed run', says, file, find, replace]);
+/** The key a print notes of a line for its break and the command that has to see it, and the one that says it still waited. */
+const breakKey = ({ entry: { says, file, find, replace, test, check = false } }) => JSON.stringify(['owed run', says, file, find, replace, test, check]);
 const waitKey = ({ entry: { says } }) => JSON.stringify(['owed run', says, 'owed']);
 
 /** What is closed about an item, as the lines below name it: its form, its list, and the set of the cause that is on record for it. */
@@ -46,7 +48,7 @@ function toReader(tree, { intent, item }, which, first) {
       ...all.map((line) => (line.state === 'ran' ? `  owed run ${line.n} ran: ${line.entry.says}, log ${line.run.log} | ${whole(line).slice(line.entry.says.length + 3)}` : `  owed run ${line.n}: ${whole(line)}`)),
       ...(open.length > 0 ? ['  an owed run is no finding: a finding on one carries owed_run: <n>, and the item is not clean before it ran'] : []),
       ...(sets.length > 0 ? [`  by a run: each line of the closed ${listed(sets)} has a run or stands among the owed runs; one that was only read is a finding, ground: check`] : []),
-      ...(judges && all.length > 0 ? ['  judge whether the break of each owed run breaks the line it says: one that does not is a finding, ground: check, and carries no owed_run'] : []),
+      ...(judges && all.length > 0 ? [`  judge of each owed run whether its break breaks the line it says, and whether its command is red because that line broke: ${ANY_CHANGE}. Where either is not so, that is a finding, ground: check, and carries no owed_run`] : []),
     ],
   };
 }
@@ -76,7 +78,7 @@ function toBuilder(tree, intent, items, id) {
   if (open.length === 0 && closed.length === 0) return [];
   return [
     'paste this into the dispatch:',
-    ...open.map((line) => `owed run ${line.n} of ${line.item}: ${whole(line)}: ${line.words}`),
+    ...open.map((line) => `owed run ${line.n} of ${line.item}: ${whole(line)}: ${line.words}${line.state === 'red' ? ', yours to correct only where that shows a fault of the code or of the test' : ''}`),
     ...(closed.length === 0 ? [] : [
       `each line of the closed ${listed(closed.map(({ item, sets }) => `${listed(sets)} of ${item}`))} is closed by a run, red on a planted break and green on the code, never by reading. ` +
         'One that cannot run now is named in the notes of its hand-back as an owed run: the line, the file and the line number to break, the text there, the break and the command',
@@ -91,7 +93,7 @@ function toIntentReview(tree, intentId) {
   return !intent ? [] : intent.items.filter((item) => !isDeferred(item.status)).flatMap((item) => {
     const { contract: read = [] } = readNote(tree, intentId, item.id).answers || {};
     return owedLines(tree, intent, item).filter((line) => line.run && !read.includes(breakKey(line)))
-      .map((line) => `  owed run ${line.n} of ${item.id} ran: ${whole(line)}: judge whether that break breaks the line`);
+      .map((line) => `  owed run ${line.n} of ${item.id} ran: ${whole(line)}: judge whether that break breaks the line, and whether the command is red because that line broke: ${ANY_CHANGE}`);
   });
 }
 
