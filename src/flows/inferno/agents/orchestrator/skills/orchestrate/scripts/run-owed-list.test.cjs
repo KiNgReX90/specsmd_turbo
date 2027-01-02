@@ -10,25 +10,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { BUILT, CUT, UPPER, expects, handedBack, lines, owing, passed, shop } = require('./run-owed-runs-fixture.cjs');
+const { BUILT, CUT, UPPER, expects, handedBack, lastOf, lines, owing, passed, recordOf, shop, within } = require('./run-owed-runs-fixture.cjs');
 const { OLD } = require('./run-correction-fixture.cjs');
 const { git, write } = require('./review-fixture.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { beyondList, keyOf, linesOf, withMore } = require('./run-owed-list.cjs');
 const { carriedOut, first, on, second } = require('./run-carry-fixture.cjs');
 
-/** `act` on the dispatch records of the host `h`. */
-function records(h, act) {
-  const kept = process.env.XDG_CACHE_HOME;
-  process.env.XDG_CACHE_HOME = h.fixture.cache;
-  try {
-    return act(h.tree);
-  } finally {
-    if (kept === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = kept;
-  }
-}
-const recordOf = (h, id = h.first.id) => records(h, (tree) => dispatch.readRecord(tree, id));
-const lastOf = (h, item = 'a-one') => records(h, (tree) => dispatch.lastRecord(tree, 'alpha', item));
 const numbered = (record, item = 'a-one') => linesOf(record, item).map(({ n, entry }) => [n, entry.says, entry.test]);
 const again = (h, ...entries) => h.accept(h.first.id, Object.keys(BUILT), ...owing(...entries));
 
@@ -114,7 +102,7 @@ test('a dispatch of two items needs the item of each entry, and each takes its o
 test('a new dispatch of the item takes the whole list along, with what its runs said', () => {
   const h = handedBack();
   const run = { run: keyOf(CUT), item: 'a-one', holds: 'yes', files: {} };
-  records(h, (tree) => dispatch.saveDispatch(tree, withMore(dispatch.readRecord(tree, h.first.id), [run])));
+  within(h, (tree) => dispatch.saveDispatch(tree, withMore(dispatch.readRecord(tree, h.first.id), [run])));
   passed(h.send());
   assert.notEqual(lastOf(h).dispatchId, h.first.id);
   assert.deepEqual(lastOf(h).owedRuns, [CUT, UPPER, run]);

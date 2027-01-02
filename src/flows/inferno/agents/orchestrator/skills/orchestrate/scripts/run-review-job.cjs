@@ -29,6 +29,9 @@
  * and the review files are written. So every record refuses an open fold first (`refuseMerging`): the
  * call before it starts a job, and the job again once its turn came. A settle does so itself, since the
  * call that settles names no reviewer (run-review.cjs).
+ *
+ * `review --item <id> --run-owed` runs the lines of a closed set that wait on a run (run-owed-turn.cjs). It plants as a record does, so it
+ * is one to every step above, with the same start, wait and turn. It writes no review and commits nothing, so an open fold does not stop it.
  */
 
 const fs = require('fs');
@@ -39,11 +42,12 @@ const jobs = require('./run-jobs.cjs');
 const { review } = require('./run-review.cjs');
 const { reviewItems } = require('./run-review-items.cjs');
 const { clearCopies } = require('./run-review-room.cjs');
+const { owesRun, runOwed } = require('./run-owed-turn.cjs');
 const { rerunCall, reviewIntent } = require('./run-intent-review.cjs');
 const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { recoverInterrupted } = require('./run-mutate.cjs');
 const { TransitionError } = require('./state-transition.cjs');
-const { recordStartCall, recordWaitCall } = require('./run-call.cjs');
+const { owedRunsCall, recordStartCall, recordWaitCall } = require('./run-call.cjs');
 const busy = require('./run-busy.cjs');
 const { mutantsDue } = require('./run-review-due.cjs');
 const { greenNow } = require('./run-green.cjs');
@@ -64,6 +68,8 @@ const signedFor = (options) => [...(options.quality_reviewer ? ['quality'] : [])
 const treeOf = (options) => options.tree || lib.repoRoot(options.cwd);
 
 const named = (id) => (id ? `item ${id}` : 'the intent review');
+/** What a job with these flags is, for its own lines. */
+const jobOf = (id, { run_owed: owed }) => (owed ? `run of what ${id} owes` : `record of ${named(id)}`);
 
 /** The job files of the record of item `id`, or of the intent review without one, beside the gate's. */
 function recordPaths(tree, id) {
@@ -90,7 +96,7 @@ function refuseMerging(options) {
     : `${recordStartCall(tree, id, signedFor(options))}, then ${recordWaitCall(tree, id)}`);
 }
 
-const foreground = (options) => (options.item ? review(options) : reviewIntent(options));
+const foreground = (options) => (options.run_owed ? runOwed(options) : options.item ? review(options) : reviewIntent(options));
 
 /** Start the record as its own process, with the flags it was called with; it writes its own result. */
 function start(options) {
@@ -109,12 +115,12 @@ function start(options) {
   });
   // `config` is for the record before this one, which asks whether this one has a run for its session (run-record-turn.cjs).
   handOn();
-  const job = jobs.detach(tree, ['review', ...carried, '--job'], paths,
-    { item: id, quality: Boolean(options.quality_reviewer), ...(options.breaker ? { breaker: true } : {}), config: options.config, ...(at === tree ? {} : { at }) });
+  const job = jobs.detach(tree, ['review', ...carried, ...(options.run_owed ? ['--run-owed'] : []), '--job'], paths,
+    { item: id, quality: Boolean(options.quality_reviewer), ...(options.breaker ? { breaker: true } : {}), ...(options.run_owed ? { run_owed: true } : {}), config: options.config, ...(at === tree ? {} : { at }) });
   return {
     exit: 0,
     payload: job,
-    out: [...made, `record of ${named(id)} started pid ${job.pid}`, ...behind, `log ${paths.log}`, `result ${paths.result}`, `wait with: ${recordWaitCall(tree, id)}`],
+    out: [...made, `${jobOf(id, options)} started pid ${job.pid}`, ...behind, `log ${paths.log}`, `result ${paths.result}`, `wait with: ${recordWaitCall(tree, id)}`],
   };
 }
 
@@ -126,7 +132,7 @@ async function inTurn(tree, options) {
   try {
     waitTurn(plantsIn(tree, options.item));
     busy.refuseRacing(tree);
-    refuseMerging(options);
+    if (!options.run_owed) refuseMerging(options);
     const { exit, payload, out, whole } = await foreground(options);
     return { exit, payload, out, whole };
   } catch (error) {
@@ -166,8 +172,8 @@ function ended(tree, job) {
   return {
     exit: 2,
     payload: { ok: false, item: job.item, died: true },
-    out: [`record of ${named(job.item)} ended without a result, so it did not finish: pid ${job.pid} -> ${job.log}`, ...lib.tail(job.log, 5),
-      ...restored, `start it again with: ${recordStartCall(tree, job.item, signedFor({ quality_reviewer: job.quality, breaker: job.breaker }))}`],
+    out: [`${jobOf(job.item, job)} ended without a result, so it did not finish: pid ${job.pid} -> ${job.log}`, ...lib.tail(job.log, 5),
+      ...restored, `start it again with: ${job.run_owed ? owedRunsCall(tree, job.item) : recordStartCall(tree, job.item, signedFor({ quality_reviewer: job.quality, breaker: job.breaker }))}`],
   };
 }
 
@@ -189,7 +195,7 @@ function wait(options) {
       return {
         exit: 4,
         payload: { running: true, ...job, elapsed_minutes: elapsed, ...(ahead.length > 0 ? { waits_for: ahead.map((one) => one.item) } : {}) },
-        out: [`record of ${named(id)} still running pid ${job.pid}, ${elapsed} min so far`,
+        out: [`${jobOf(id, job)} still running pid ${job.pid}, ${elapsed} min so far`,
           ...(ahead.length > 0 ? [`it waits its turn behind ${busy.recordsNamed(ahead)}`] : []), `log ${job.log}`, `call ${recordWaitCall(tree, id)} again`],
       };
     }
@@ -217,8 +223,20 @@ function refuseFoldBeside(options) {
   if (beside) throw new RunError(`review takes --fold without --${beside.replace(/_/g, '-')}: ${NO_FOLD[beside]}`, 'BAD_ARGS', 1);
 }
 
+/** What `--run-owed` runs is no review, so a flag that asks for one, or that names no single item, would be dropped in silence. */
+const NO_RUN = ['items', 'reviewer', 'quality_reviewer', 'breaker', 'rerun', 'fold', 'base', 'green', 'clear_copies', 'wait'];
+
+function refuseRunBeside(options) {
+  if (!options.run_owed) return;
+  const beside = NO_RUN.find((name) => options[name] !== undefined);
+  if (!beside && options.item) return;
+  throw new RunError(`review takes --run-owed with --item${beside ? ` and without --${beside.replace(/_/g, '-')}` : ''}: it runs the lines of one item that wait on a run, and reviews nothing. ` +
+    'Add --detach to start it as its own process, and --wait without it waits on that', 'BAD_ARGS', 1);
+}
+
 /** `run.cjs review`: misuse refused first, then the job's own run, the wait, the start, or the call as it always ran. */
 function reviewCall(options) {
+  refuseRunBeside(options);
   refuseFoldBeside(options);
   if (options.clear_copies) return clearCopies(options);
   // One reader over several items is a print alone: each item is recorded by its own call.
@@ -229,15 +247,16 @@ function reviewCall(options) {
   if (options.wait && (options.reviewer || options.quality_reviewer || options.breaker || options.rerun)) {
     throw new RunError('review takes --wait without --reviewer, --quality-reviewer, --breaker or --rerun: it waits on the record --detach started', 'BAD_ARGS', 1);
   }
-  if (options.detach && !options.reviewer && !options.rerun) {
+  if (options.detach && !options.reviewer && !options.rerun && !options.run_owed) {
     throw new RunError('review takes --detach only on a call that records: with --reviewer, or the intent\'s --rerun survivors', 'BAD_ARGS', 1);
   }
   if (options.job) return asJob(options);
   if (options.wait) return wait(options);
   const queued = options.detach ? options.item : null;
-  if (options.reviewer || options.rerun) {
+  if (options.run_owed && !owesRun(options)) return foreground(options);
+  if (options.reviewer || options.rerun || options.run_owed) {
     busy.refuseRacing(treeOf(options), queued);
-    refuseMerging(options);
+    if (!options.run_owed) refuseMerging(options);
   }
   if (options.detach) {
     if (mutantsDue(treeOf(options), options)) busy.refuseBusy(treeOf(options), 'record', queued);

@@ -34,7 +34,7 @@ const snapshots = require('./run-snapshot.cjs');
 const grants = require('./run-grant.cjs');
 const { carryInCall, carryOutCall, chainDispatchCall } = require('./run-call.cjs');
 const { broken, signedCopy, signedHere } = require('./run-dispatch-sign.cjs');
-const { inheritedList, withEntries } = require('./run-owed-list.cjs');
+const { inheritedList, withEntries, withMore } = require('./run-owed-list.cjs');
 const { keepListing, listed, nextSnapshot } = require('./run-listings.cjs');
 
 const { dispatchDirectory, hash, readJson, refuse, snapshotDelta, withSequenceLock } = snapshots;
@@ -66,14 +66,26 @@ function saveDispatch(tree, record) {
     signedCopy(tree, { version: 3, intent, item, dispatchId: record.dispatchId })])];
   // A record that stands goes last: a run killed before that leaves the one its current files name.
   if (fs.existsSync(file)) writes.push(writes.shift());
-  for (const [target, body] of writes) {
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    const pending = `${target}.${crypto.randomUUID()}.tmp`;
-    fs.writeFileSync(pending, `${JSON.stringify(body)}\n`, { mode: 0o600 });
-    fs.renameSync(pending, target);
-  }
+  for (const [target, body] of writes) putWhole(target, body);
   return signed;
 }
+
+/** Write `body` to `target` through a rename, so nobody reads half of it. */
+function putWhole(target, body) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const pending = `${target}.${crypto.randomUUID()}.tmp`;
+  fs.writeFileSync(pending, `${JSON.stringify(body)}\n`, { mode: 0o600 });
+  fs.renameSync(pending, target);
+}
+
+/**
+ * Put `runs` of `item` on the list of the record that answers for it now (run-owed-list.cjs). That record's own file alone is
+ * written: an item it covers too may have gone on with a dispatch of its own since, and its current file names that one.
+ */
+const recordRuns = (tree, intent, item, runs) => withSequenceLock(tree, () => {
+  const record = lastRecord(tree, intent, item);
+  putWhole(recordFile(tree, record.dispatchId), signedCopy(tree, withMore(record, runs)));
+});
 
 function validateSigned(tree, record) {
   if (!signedHere(tree, record) || ![2, 3].includes(record.version) || record.tree !== fs.realpathSync(tree) || !record.dispatchId) {
@@ -377,6 +389,7 @@ module.exports = {
   readRecord,
   recordDispatch,
   recordFile,
+  recordRuns,
   saveDispatch,
   signedCopy,
   validateDispatch,

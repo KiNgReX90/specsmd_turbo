@@ -70,6 +70,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs verify-item <item-id> | --items <a,b> --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again
   node run.cjs verify-item <item-id> | --items <a,b> --put-back '<file>: <title>' --because "<what was compared>" [--put-back ... --because ...] [--tree <dir>] the same with an answer for a test put back under the base's skip that it holds beside tests told as gone; refused where a lost step stands under that skip in its own words or in a value that shows, and a step there that only may be a lost one is told by its place
   node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] [--breaker <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
+  node run.cjs review --item <id> --run-owed [--detach] [--tree <dir>] run each line of its closed set that no run closes yet, red on its break and green on the code: 0 all hold, 2 one does not, 3 some stay owed, 4 still running (from --wait)
   node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the reviews these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes none, or one that stays its own
   node run.cjs review --clear-copies --tree <dir>       remove each reviewer's copy of this repository whose review its own tree holds on record, when a print says the disk has no room: 0, with what stays and why
   node run.cjs cause --item <id> --tree <dir> [--intent <id>] record the cause the oracle wrote of an item that missed its review four times or more: checked, logged in .specs-inferno/causes.log, committed alone, and printed for the host's lead
@@ -275,6 +276,7 @@ const FLAGS = new Set([
   '--green',
   '--fold',
   '--clear-copies',
+  '--run-owed',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */
 const REPEATED = new Set([

@@ -5,13 +5,21 @@
  *
  * A line of a closed form, a closed list or the closed set of a cause is closed by a run, red on a planted break and green on the
  * code, and never by reading. One that cannot run when its builder hands back is an owed run: `accept-dispatch --owed-runs` puts it
- * on the list of its item (run-owed-list.cjs), with the break and the command its run takes.
+ * on the list of its item (run-owed-list.cjs), with the break and the command its run takes. `review --run-owed` runs them
+ * (run-owed-turn.cjs), and nothing else closes one.
+ *
+ * A run counts while the files it read have the bytes it read: the one it broke, those its command names, and where none of these
+ * is a test file every test file of the item too. They are known by their blobs, so a rebase, a fold and another machine void
+ * nothing that left them alone. One that showed a line does not hold is past once anything of the item changed.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { acceptDispatchCall, forReaders, itemReviewCall, owedRunsCall, recordStartCall, recordWaitCall } = require('./run-call.cjs');
+const dispatch = require('./run-dispatch.cjs');
+const { namedPaths } = require('./run-mutant-tests.cjs');
 const { occurrences } = require('./run-mutate-entries.cjs');
 const { keyOf, linesOf } = require('./run-owed-list.cjs');
 const { isNew } = require('./run-rules.cjs');
@@ -93,4 +101,85 @@ function owedOf(tree, record, text) {
 const entryLines = (record, entries = []) => entries.map((entry) =>
   `owed run ${linesOf(record, entry.item).find(({ key }) => key === keyOf(entry)).n} of ${entry.item}: ${entry.says}`);
 
-module.exports = { entryLines, owedOf };
+// --- how the lines of an item stand ------------------------------------------------------------------------------
+
+const listed = (words) => (words.length > 3 ? `${words.slice(0, 3).join(', ')} and ${words.length - 3} more` : words.join(' and '));
+
+/** The blob of each of `files` at the commit `at`, null for what is no file there. */
+function blobsAt(tree, at, files) {
+  const rows = files.length === 0 ? [] : lib.git(tree, ['ls-tree', '-z', '--full-tree', at, '--', ...files]).split('\0').filter(Boolean);
+  const held = new Map(rows.map((row) => row.split('\t')).map(([head, file]) => [file, head.split(' ')]));
+  return Object.fromEntries(files.map((file) => [file, held.has(file) && held.get(file)[1] === 'blob' ? held.get(file)[2] : null]));
+}
+
+/** What the runner writes itself under the ledger, which a command may name and no run is held to. */
+const written = (file) => lib.inLedger(file) && !/\/(?:work-items\/[^/]+|brief)\.md$/.test(file);
+
+/** The blobs a run of `entry` at the commit `at` read, `owned` the files of its item. */
+function boundTo(tree, at, entry, owned) {
+  const names = namedPaths(entry.test);
+  const all = lib.git(tree, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', at]).split('\0').filter((file) => file !== '' && !written(file));
+  const named = all.filter((file) => names.has(file));
+  const tests = named.some(isTestFile) ? [] : all.filter((file) => isTestFile(file) && lib.ownedBy(file, owned, tree));
+  return blobsAt(tree, at, [...new Set([entry.file, ...named, ...tests])].sort());
+}
+
+/** The files that are no longer what the last `run` of a line read: those it is bound to, and for one that does not hold whatever its builder may have corrected. */
+function movedSince(tree, record, run) {
+  const now = blobsAt(tree, 'HEAD', Object.keys(run.files));
+  const moved = Object.keys(now).filter((file) => now[file] !== run.files[file]);
+  if (moved.length > 0 || run.holds !== 'no') return moved;
+  return lib.gitLines(tree, ['diff', '--name-only', '--no-renames', run.at, 'HEAD'], { tolerate: true })
+    .filter((file) => !lib.inLedger(file) && lib.ownedBy(file, record.assignment.ownership.editable, tree));
+}
+
+/** How a line stands: `state`, `ran` for one whose run holds and counts, and for any other the `words` that say why it is open. */
+function stateOf(tree, record, { run }) {
+  if (!run) return { state: 'unrun', words: 'it never ran' };
+  const moved = movedSince(tree, record, run);
+  if (moved.length > 0) return { state: 'stale', words: `${listed(moved)} changed since it ran` };
+  if (run.holds === 'yes') return { state: 'ran' };
+  if (run.holds === 'no') return { state: 'fails', words: `${run.why} (log ${run.log})` };
+  return { state: 'unread', words: `its last run read nothing: ${run.why}` };
+}
+
+/** Every line of `item` on the list of the record that answers for it, with how it stands. None for an old intent. */
+function owedLines(tree, intent, item) {
+  if (!isNew(intent)) return [];
+  const record = dispatch.lastRecord(tree, intent.id, item.id);
+  return linesOf(record, item.id).map((line) => ({ ...line, ...stateOf(tree, record, line) }));
+}
+
+/** Those of them that no run closes. */
+const openRuns = (tree, intent, item) => owedLines(tree, intent, item).filter(({ state }) => state !== 'ran');
+
+// --- what comes next ---------------------------------------------------------------------------------------------
+
+/** What ends each way `open`, the open lines of an item, can stand: the builder of one that does not hold, the break or the command given anew, then the runs. */
+function waysOn(tree, { intent, item, config }, open) {
+  // Required here, not at the top: run-review-ladder loads run-review-decided, which loads the modules this one is loaded by.
+  const { dispatchLine } = require('./run-review-ladder.cjs');
+  const fails = open.some(({ state }) => state === 'fails');
+  const anew = open.filter(({ state, run }) => state === 'unread' && run.anew);
+  const { dispatchId, phase, completion } = anew.length > 0 ? dispatch.lastRecord(tree, intent.id, item.id) : {};
+  const reported = phase === 'accepted' ? JSON.stringify(completion.reported) : undefined;
+  return [
+    ...(fails ? [`a line that does not hold is its builder's to correct, in the code or in the test. ${dispatchLine(tree, intent.id, item, config).replace(/ --why .*$/, '')}`] : []),
+    ...(anew.length > 0 ? [`owed run ${listed(anew.map(({ n }) => String(n)))} ${anew.length > 1 ? 'need' : 'needs'} another break or another command: ` +
+      acceptDispatchCall(tree, dispatchId, reported, null, placed(anew.map(({ entry }) => ({ item: entry.item, says: entry.says }))))] : []),
+    `${fails ? 'once its correction is committed, ' : ''}run ${owedRunsCall(tree, item.id)}`,
+  ];
+}
+
+/** The call that goes on with the review of an item: the record of what its readers wrote, by a reader per part of a lens, or the review itself. */
+function reviewOn(tree, intent, item, pending) {
+  if (!pending) return itemReviewCall(tree, item.id);
+  // Required here, not at the top: run-review-quality loads the modules this one is loaded by.
+  const { dispatchedLenses, notedRanges } = require('./run-review-quality.cjs');
+  const noted = notedRanges(tree, intent.id, item.id);
+  const readers = (lens) => ((noted.filter((one) => one.lens === lens).at(-1) || {}).parts || [null]).length;
+  return forReaders(`${recordStartCall(tree, item.id, dispatchedLenses(tree, intent.id, item.id))}, then ${recordWaitCall(tree, item.id)}`,
+    { contract: readers('contract'), quality: readers('quality') });
+}
+
+module.exports = { boundTo, entryLines, openRuns, owedLines, owedOf, reviewOn, waysOn };

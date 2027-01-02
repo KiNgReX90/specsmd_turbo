@@ -90,4 +90,4 @@ function heldToTest(tree, where) {
   };
 }
 
-module.exports = { heldToTest, testsChanged };
+module.exports = { heldToTest, namedPaths, testsChanged };

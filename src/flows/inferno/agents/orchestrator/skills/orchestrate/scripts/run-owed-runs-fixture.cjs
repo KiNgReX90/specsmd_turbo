@@ -13,6 +13,7 @@ const { BREAKER, breaking } = require('./run-review-breaker-fixture.cjs');
 const { CHECK } = require('./run-review-mutants-fixture.cjs');
 const { RULES_READ } = require('./run-review-quality-fixture.cjs');
 const { git, write } = require('./review-fixture.cjs');
+const dispatch = require('./run-dispatch.cjs');
 
 /** The code of a-one: what the two criteria print, and the two lines of its closed form that wait on a run. */
 const CODE = `export const shown = 'name';
@@ -30,7 +31,7 @@ const BUILT = {
   'checks/upper.expect': 'src/a.ts upper = false\n',
 };
 /** Two lines no test ran when the builder handed back: each with the break that its check has to be red on. */
-const CUT = { item: 'a-one', says: 'a name of more than 30 letters is cut', file: 'src/a.ts', line: 3, find: 'cut = 30', replace: 'cut = 300', test: expects('cut') };
+const CUT = { item: 'a-one', says: 'a name of more than 30 letters is cut', file: 'src/a.ts', line: 3, find: 'cut = 30', replace: 'cut = 60', test: expects('cut') };
 const UPPER = { item: 'a-one', says: 'a name keeps its capitals', file: 'src/a.ts', line: 4, find: 'upper = false', replace: 'upper = true', test: expects('upper') };
 const owing = (...entries) => ['--owed-runs', JSON.stringify(entries)];
 
@@ -66,4 +67,17 @@ const passed = (result, code = 0) => {
   return result;
 };
 
-module.exports = { BREAKER, BUILT, CODE, CUT, EDITABLE, HAS, MUTANTS, QUALITY, REVIEW, TARGETS, UPPER, breaking, expects, handedBack, item, lines, owing, parcel, passed, shop, signed, status, wrote };
+/** `act` on the tree of the host `h`, with its cache. */
+function within(h, act) {
+  const kept = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = h.fixture.cache;
+  try {
+    return act(h.tree);
+  } finally {
+    if (kept === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = kept;
+  }
+}
+const recordOf = (h, id = h.first.id) => within(h, (tree) => dispatch.readRecord(tree, id));
+const lastOf = (h, id = 'a-one') => within(h, (tree) => dispatch.lastRecord(tree, 'alpha', id));
+
+module.exports = { BREAKER, BUILT, CODE, CUT, EDITABLE, HAS, MUTANTS, QUALITY, REVIEW, TARGETS, UPPER, breaking, expects, handedBack, item, lastOf, lines, owing, parcel, passed, recordOf, shop, signed, status, within, wrote };

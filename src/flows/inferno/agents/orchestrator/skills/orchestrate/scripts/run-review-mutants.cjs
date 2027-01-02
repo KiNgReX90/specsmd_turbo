@@ -489,4 +489,4 @@ async function intentMutants(tree, context) {
   return [...fallen, ...strayed, ...ranLines(result, entries, owes)];
 }
 
-module.exports = { intentMutants, itemMutants, reopenIntentReview };
+module.exports = { endedByMachine, intentMutants, itemMutants, redAlready, reopenIntentReview };

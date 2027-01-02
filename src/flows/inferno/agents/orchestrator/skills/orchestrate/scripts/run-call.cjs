@@ -101,6 +101,9 @@ const gateEarlyCauseCall = (tree) => runCall('gate', tree, null, ['--detach', '-
 /** Wait on the started gate and its lanes, by the runner's own path. */
 const gateWaitCall = (tree) => nodeCall('gate', tree, null, ['--wait']);
 
+/** Run every line of item `id` that waits on a run, as its own process, and wait on it. */
+const owedRunsCall = (tree, id) => `${runCall('review', tree, null, ['--item', id, '--run-owed', '--detach'])}, then ${recordWaitCall(tree, id)}`;
+
 /** The cold review of one item, of `intent` when it is not the caller's. */
 const itemReviewCall = (tree, id, intent = null) => runCall('review', tree, intent, ['--item', id]);
 
@@ -282,9 +285,12 @@ const laneAcceptCall = (lane, tree) => nodeCall(lane, tree, null, ['--accept', '
 const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
   ['--accept-intermittent', ...tests.flatMap((test) => ['--test', shellWord(test)]), '--reason', '"<why>"', '--by', '<who>']);
 
-/** Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows, and with `stays`, the JSON of the files that keep lines of its sweep. */
-const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>', stays = null) => runCall('accept-dispatch', tree, null,
-  [id, '--changed-paths', shellWord(changed), ...(stays ? ['--stays', shellWord(stays)] : [])]);
+/**
+ * Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows, and with `stays`, the
+ * JSON of the files that keep lines of its sweep, and `owed`, that of the lines that wait on a run.
+ */
+const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>', stays = null, owed = null) => runCall('accept-dispatch', tree, null,
+  [id, '--changed-paths', shellWord(changed), ...(stays ? ['--stays', shellWord(stays)] : []), ...(owed ? ['--owed-runs', shellWord(owed)] : [])]);
 
 /** Add `file` to the ownership of the running dispatch `id`, for its item `item` alone where the site knows whose the path is (`grantCalls` in run-grant.cjs). */
 const grantCall = (tree, id, file, item = null) => runCall('grant', tree, null, [id, '--path', shellPath(file), ...(item ? ['--item', item] : [])]);
@@ -361,4 +367,5 @@ module.exports = {
   causeAskCall,
   recordCauseCall,
   clearCopiesCall,
+  owedRunsCall,
 };
