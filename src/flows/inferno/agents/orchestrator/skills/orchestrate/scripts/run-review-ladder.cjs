@@ -240,7 +240,8 @@ function nextStep(tree, intent, item, config) {
   const next = nextActor(item, config);
   const line = nextLine(item.id, item, config, { tree, intent });
   if (next.actor === 'cause') return { next, lines: [line, ...(item.cause_problem || item.cause_written ? [] : causeAsk(tree, intent, item))] };
-  const ended = next.misses >= LAST_MISS;
+  // A minor review ends nothing, whatever the count: its finding on the plan goes to the orchestrator alone.
+  const ended = sentBack(item) && next.misses >= LAST_MISS;
   if (item.cause && allStruck(tree, intent, item)) {
     return {
       next: { actor: 'reviewer', agent: null, builder: null, fresh: false, misses: next.misses },
