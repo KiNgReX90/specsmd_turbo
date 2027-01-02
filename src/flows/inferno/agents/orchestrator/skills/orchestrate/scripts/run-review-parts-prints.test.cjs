@@ -13,7 +13,7 @@ const test = require('node:test');
 const lib = require('./run-lib.cjs');
 const { CART, CART_TEST, MAIL, MAIL_TEST, breaks, lensFile, rows, shop, wrong } = require('./run-review-parts-fixture.cjs');
 const { EDGES, finding, onRecord, sweeps } = require('./run-correction-fixture.cjs');
-const { git, run } = require('./review-fixture.cjs');
+const { git, run, write } = require('./review-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 const LENSES = ['contract', 'quality'];
@@ -134,6 +134,143 @@ test('a copy that is gone is not made anew once HEAD moved on: the round is prin
   const again = h.print();
   assert.doesNotMatch(again.out, /^waiting on part /m);
   assert.deepEqual(again.contract.map(({ range }) => range.split('..')[1]), [head(h), head(h)]);
+});
+
+// --- a file of the lens that no join made --------------------------------------------------------------
+
+/** What the reader of the print `one` says, in the file of its lens in the tree and not in the one its dispatch named. */
+const astray = (h, lens, one, by = (body) => body) => write(h.tree, lensFile(lens), by(h.body(one)));
+const pending = (h, lens) => git(h.tree, ['status', '--porcelain', '--', lensFile(lens)]) !== '';
+const same = (before, h) => assert.equal(git(h.tree, ['rev-parse', 'HEAD']), before, 'nothing is recorded');
+
+test('a file of a lens in parts that no join made is recorded by nobody: it is set aside, and each part is still to come', () => {
+  for (const lens of LENSES) {
+    const h = shop();
+    const sent = h.print();
+    h.rest();
+    for (const { file } of sent[lens]) fs.rmSync(file);
+    astray(h, lens, sent[lens][0]);
+    const before = git(h.tree, ['rev-parse', 'HEAD']);
+    const refused = h.record();
+    assert.equal(refused.code, 3, refused.all);
+    same(before, h);
+    for (const n of [1, 2]) assert.match(refused.out, new RegExp(`^waiting on part ${n} of 2 of the ${lens} lens of a-one$`, 'm'));
+    const [, kept] = new RegExp(`^set aside ${lensFile(lens)}: the ${lens} lens of a-one went out in parts, and no join wrote this file, .* It is kept at (\\S+)$`, 'm').exec(refused.out) || [];
+    assert.ok(kept, refused.out);
+    assert.equal(fs.readFileSync(kept, 'utf8'), h.body(sent[lens][0]), 'what somebody wrote is not lost');
+    assert.equal(pending(h, lens), false);
+    h.rest();
+    assert.equal(h.record().code, 0);
+  }
+});
+
+test('such a file records nothing where no dispatch can go out again either, and beside one part that is written', () => {
+  const h = shop();
+  const sent = h.print();
+  h.rest();
+  fs.rmSync(sent.contract[1].file);
+  git(h.tree, ['worktree', 'remove', '--force', /^ {2}copy (\S+):/m.exec(sent.contract[1].lines.join('\n'))[1]]);
+  h.change({ [CART]: rows('cart', 300).replace('cart5 = 5', 'cart5 = 55') }, 'moved');
+  astray(h, 'contract', sent.contract[0]);
+  const before = git(h.tree, ['rev-parse', 'HEAD']);
+  const anew = h.record();
+  assert.equal(anew.code, 3, anew.all);
+  same(before, h);
+  assert.match(anew.out, /^set aside /m);
+});
+
+test('a refusal of the same call says where the file it set aside is kept', () => {
+  const h = shop();
+  const sent = h.print();
+  astray(h, 'contract', sent.contract[0]);
+  write(h.tree, CART, 'not committed\n');
+  const refused = h.call();
+  assert.equal(refused.code, 2, refused.all);
+  assert.match(refused.err, /ERROR \[DIRTY\] refusing to review a-one over uncommitted work in src\/cart\.ts/);
+  assert.match(refused.err, /^set aside \S+a-one\.yaml: .* It is kept at \S+$/m);
+});
+
+test('the reader of a print that had the whole lens is recorded at the range it read, also once a later print is in parts', () => {
+  for (const line of ['named', 'first']) {
+    const h = shop();
+    if (line === 'named') {
+      h.print();
+      h.say('contract', 1, findings(wrong(CART, 3)));
+      h.rest();
+      assert.match(h.record().out, /^review a-one fix, /m);
+      h.change({ [CART]: rows('cart', 300).replace('cart5 = 5', 'cart5 = 55') }, 'small');
+    } else {
+      h.change({ [CART]: rows('cart', 3), [MAIL]: rows('mail', 3) }, 'small');
+    }
+    const whole = h.print();
+    assert.equal(whole.contract.length, 1, whole.out);
+    const read = head(h);
+    h.change(large, 'grown');
+    assert.equal(h.print().contract.length, 2);
+    for (const lens of LENSES) astray(h, lens, whole[lens][0]);
+    const done = h.call('--reviewer', 'whole-c', '--quality-reviewer', 'whole-q', ...(line === 'named' ? [] : ['--breaker', 'whole-b']));
+    assert.doesNotMatch(done.out, /^set aside /m);
+    assert.match(done.all, line === 'named' ? new RegExp(`^review a-one clean, recorded at ${read} `, 'm') : /breaker/, done.all);
+  }
+});
+
+test('a file that names the range of a print in parts is none of the reader a later print has for the whole lens', () => {
+  const { h, sent } = correcting();
+  const before = head(h);
+  h.change({ [CART]: rows('cart', 300).replace('cart5 = 5', 'cart5 = 55'), [MAIL]: rows('mail', 300) }, 'smaller');
+  assert.equal(h.print().contract.length, 1);
+  h.rest();
+  astray(h, 'contract', sent.contract[0]);
+  const refused = h.record(2);
+  assert.equal(refused.code, 3, refused.all);
+  assert.doesNotMatch(refused.out, new RegExp(`recorded at ${before}`));
+  assert.match(refused.out, /^set aside /m);
+  h.rest();
+  assert.equal(h.record(2).code, 0);
+});
+
+test('a file without a read line whose first print was in parts is asked for its range where a later one had one reader', () => {
+  const h = shop();
+  h.print();
+  h.change({ [CART]: rows('cart', 30), [MAIL]: rows('mail', 30) }, 'smaller');
+  const one = h.print();
+  assert.equal(one.contract.length, 1, one.out);
+  h.rest();
+  astray(h, 'contract', one.contract[0], (body) => body.replace(/^read: .*\n/m, ''));
+  const before = git(h.tree, ['rev-parse', 'HEAD']);
+  const refused = h.record();
+  assert.equal(refused.code, 2, refused.all);
+  same(before, h);
+  assert.ok(refused.err.includes(`${lensFile('contract')}: it has no read line`) && refused.err.includes(one.contract[0].range), refused.err);
+  astray(h, 'contract', one.contract[0]);
+  assert.equal(h.record().code, 0);
+});
+
+test('a file the join made stays the one that is recorded: after a red mutant, a fold and a killed record, and with its parts gone', () => {
+  const h = shop();
+  const sent = h.print();
+  h.say('contract', 1, mutants(breaks(1, CART)));
+  h.say('contract', 2, mutants(breaks(2, MAIL, { find: 'mail7 = 0' })));
+  h.rest();
+  assert.match(h.record().err, /mutants entry 1: find occurs 0 times /);
+  const file = path.join(h.tree, lensFile('contract'));
+  h.edit(file, (body) => body.replace('find: "mail7 = 0"', 'find: "mail0 = 0"').replace('find: mail7 = 0', 'find: mail0 = 0'));
+  const made = h.held('contract');
+  // The base moves, and the intent takes it in while the file waits for its record.
+  const root = h.fixture.root;
+  writeFile(path.join(root, 'docs/other.md'), 'another intent\n');
+  git(root, ['add', '-A']);
+  git(root, ['commit', '-q', '-m', 'another intent landed']);
+  git(h.tree, ['merge', '-q', '--no-edit', git(root, ['rev-parse', 'HEAD'])]);
+  for (const { file: part } of [...sent.contract, ...sent.quality]) fs.rmSync(part);
+  const asked = h.call();
+  assert.doesNotMatch(asked.all, /^(?:set aside|waiting on part) /m);
+  assert.equal(h.held('contract'), made);
+  const started = h.record(1, '--detach');
+  assert.equal(started.code, 0, started.all);
+  const done = h.call('--wait');
+  assert.equal(done.code, 0, done.all);
+  assert.match(done.out, /^review a-one clean, /m);
 });
 
 // --- a review another machine recorded --------------------------------------------------------------

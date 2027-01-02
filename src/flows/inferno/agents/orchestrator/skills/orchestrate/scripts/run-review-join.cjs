@@ -20,6 +20,10 @@
  * newer range (`roundOf`). No reader is told to name a range it did not read. A print from before the review on record, as when
  * another machine recorded the round first, is over, and so is what its readers wrote.
  *
+ * A file of the lens that no join made counts only where it answers a print that gave the whole lens to one reader. Any other is what
+ * one reader of a part wrote in the wrong place, or a hand, and nobody can say that the rest was read: it is set aside, and every part
+ * is still to come (`strayAside`). What the join made is known by its note, which stays when the parts go and leaves with the file.
+ *
  * The record names a reader per part, `--reviewer a,b`, and the file keeps them as given (`readersOf`, run-review-warm.cjs).
  */
 
@@ -32,7 +36,7 @@ const { forReaders, itemRecordCall, itemReviewCall } = require('./run-call.cjs')
 const { reviewExplain } = require('./run-config-gates.cjs');
 const { planting } = require('./run-correction.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
-const { keepStopped, stoppedRanges } = require('./run-red-range.cjs');
+const { keepStopped, moveAside, stoppedRanges } = require('./run-red-range.cjs');
 const { asksAnswer, itemCopy } = require('./run-review-copy.cjs');
 const { CUT, MOST, joinedPath, partPath } = require('./run-review-cut.cjs');
 const { heldIn, previousReview } = require('./run-review-delta.cjs');
@@ -269,6 +273,33 @@ function waiting(tree, context, missing, owed) {
   };
 }
 
+/**
+ * Take the file of `lens` out of the way of its record where no join made it and no print to one reader asked for it, and say so, or null.
+ * One whose parts are all there, by `lenses`, is joined over whatever stands.
+ */
+function strayAside(tree, context, lens, lenses) {
+  const { intent, item } = context;
+  const [rel, note] = [fileOf(context, lens), joinedPath(tree, item.id, lens)];
+  const noted = notedRanges(tree, intent.id, item.id).filter((one) => one.lens === lens);
+  if (!noted.some(({ parts }) => parts) || lenses.some((cut) => cut.lens === lens && cut.parts.every((part) => isWritten(part) && !part.late))) return null;
+  if (!isPending(tree, rel)) {
+    fs.rmSync(note, { force: true });
+    return null;
+  }
+  if (fs.existsSync(note)) return null;
+  const whole = noted.filter(({ parts }) => !parts);
+  const doc = docOf({ file: path.join(tree, rel) });
+  // The record refuses what does not read, and a range nobody printed.
+  if (whole.length > 0 && !isMap(doc)) return null;
+  const { [READ_KEY]: read } = doc || {};
+  if (whole.length > 0 && read === undefined && noted[0].parts) {
+    throw bad(rel, `it has no ${READ_KEY} line, and the first dispatch of the ${lens} lens went out in parts: its reviewer names the range its own dispatch printed under ${READ_KEY}, ${whole.at(-1).printed}`);
+  }
+  const answers = read === undefined ? noted.slice(0, 1) : noted.filter(({ range }) => typeof read === 'string' && range === fullRange(tree, read));
+  if (whole.length > 0 && (answers.length === 0 || answers.some(({ parts }) => !parts))) return null;
+  return moveAside(tree, rel, context, `the ${lens} lens of ${item.id} went out in parts, and no join wrote this file, so nobody can say that each part was read`);
+}
+
 /** What the parts of a lens hold, in one word. */
 const holds = ({ parts }) => crypto.createHash('sha256').update(JSON.stringify(parts.map(({ file }) => fs.readFileSync(file, 'utf8')))).digest('hex');
 /** The note of the last join of a lens, or null. */
@@ -300,6 +331,11 @@ function noRoom(tree, context, owed) {
  * one call asks for several items, it returns the result of that call. `held` is what `partwise` tells of it all.
  */
 function joinParts(tree, context, held) {
+  const whole = cutLenses(tree, context);
+  for (const lens of isNew(context.intent) && !context.gather ? CUT : []) {
+    const said = strayAside(tree, context, lens, whole);
+    if (said) held.out.push(said);
+  }
   const lenses = cutLenses(tree, context);
   Object.assign(held, { tree, context, lenses });
   held.out.push(...passedOver(tree, context));
@@ -313,7 +349,7 @@ function joinParts(tree, context, held) {
   }
   const pending = (rel) => isPending(tree, rel);
   if (!lenses.some(({ parts }) => parts.some(isWritten)) && !LENSES.some((lens) => pending(fileOf(context, lens)))) return null;
-  // A file of the lens whose parts are gone is one its session had written by itself.
+  // A file that waits without its parts is one the join made before they went.
   const open = lenses.filter(({ rel, parts }) => parts.some(isWritten) || !pending(rel));
   const missing = open.flatMap((cut) => cut.parts.filter((part) => !isWritten(part) || part.late).map((part) => ({ cut, part })));
   if (context.gather) return { out: [], pending: { lenses: dispatchedLenses(tree, context.intent.id, context.item.id) } };
@@ -391,7 +427,10 @@ const partwise = (review) => (options) => {
   };
   const done = (result) => ({ ...result, out: [...held.out, ...whoAnswers(result.out, held.lenses || [])].map(call) });
   const failed = (error) => {
-    throw toldError(error, held, call);
+    const told = toldError(error, held, call);
+    // What this call set aside is told with its refusal too, since nothing else says where it is kept.
+    if (error instanceof RunError) told.message = [told.message, ...held.out].join('\n');
+    throw told;
   };
   try {
     const result = review({ ...options, held });
