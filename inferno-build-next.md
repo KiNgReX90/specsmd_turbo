@@ -17,13 +17,13 @@ A new finding from a host gets one handoff file of its own and one row in this f
 
 All sixteen were defects. Where the code does not follow the words of the handoff:
 
-- *Defect 2.* A file of the whole lens that no join made is set aside, kept, and both parts are asked again. One is taken: that of a reader whose dispatch was for the whole lens, as its print noted.
+- *Defect 2.* A file of the whole lens that no join made is set aside, kept, and every part is still to come. One is taken: that of a reader whose dispatch was for the whole lens, as its print noted.
 - *Defect 3.* A reading counts where it leaves the plan open. One that leaves only a minor finding there keeps the count, one that leaves nothing begins it anew, and so does a builder's turn whose review counts a miss. Otherwise two rounds were still without an end: heavy and minor in turn, and a minor one that comes back behind a builder with nothing to change. So an item pays a miss for a minor finding on its plan that nobody mended in three rounds.
 - *Defect 4.* The planner returns a lone `Triage:` line, the launcher sends the scouts for an intent, and the same planner goes on.
 - *Defect 6.* What the pattern matches is judged, as asked, and plan lint asks the same of `sweep:`.
 - *Defect 12.* The dispatch prints `rules: <version>` for a new intent and nothing for an old one, so an old dispatch stays the same to the byte. The builder reads the absence as the old rule.
 - *Defect 14.* A copy stays where its plan took another name since the print: the review that moved along is an older one.
-- *Defect 16.* A bare word behind an option of a tool still counts, since only the tool knows whether it is the subcommand (`npm --silent test`). So do the files of a test runner the words do not name, such as `pytest tests`, and the whole of a line the shell reader does not read. `S/run-heavy.cjs` holds the rule.
+- *Defect 16.* The narrow reading holds for three forms in which one word names for certain what runs: a script file an interpreter reads, one that is the program itself, and an npm script behind `run`. Every other command is judged whole, as it was, such as `eslint src/cart.test.ts` and `npx shop-close --lane tests`: behind a tool or a wrapper nobody but that program knows an argument from what it runs, and a first version that guessed there let some 120 of 200 heavy commands past the queue. `S/run-heavy.cjs` holds the rule.
 
 ### The fit of 0h8
 
