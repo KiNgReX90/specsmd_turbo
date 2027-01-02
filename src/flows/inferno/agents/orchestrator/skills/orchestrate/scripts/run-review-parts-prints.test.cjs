@@ -316,6 +316,16 @@ test('a file the join made waits for its record also where a new print goes out 
   }
 });
 
+test('a file the one reader of a new print writes over the one the join made is recorded as its own, over the range it read', () => {
+  const at = waiting();
+  const { h, sent } = at;
+  const range = overJoined(at, false);
+  write(h.tree, lensFile('contract'), `${h.body({ ...sent.contract[0], paths: sent.contract.flatMap(({ paths }) => paths) })}read: ${range}\n`);
+  const done = h.call('--reviewer', 'whole', '--quality-reviewer', 'quality-1-1,quality-1-2', '--breaker', 'breaker-1');
+  assert.doesNotMatch(done.all, /NO_REVIEWER|^set aside /m);
+  assert.match(h.held('contract'), /^reviewer: whole$/m, done.all);
+});
+
 test('a file the reader of one part writes over the one the join made counts for no other part, whatever note lies there', () => {
   for (const how of ['a new print', 'the parts gone', 'the parts there']) {
     const at = waiting();
