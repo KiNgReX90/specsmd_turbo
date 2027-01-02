@@ -76,12 +76,13 @@ function mayUse(tree, item, { match }) {
     const home = homeOf(tree);
     const { intents } = lib.readLedger(home);
     const intent = intents.find((entry) => entry.status !== 'completed' && entry.items.some((one) => one.id === item));
-    const host = hostOf(lib.readConfig(home, jobs.readJson(recordPaths(home, item).job).config));
+    const job = jobs.readJson(recordPaths(home, item).job);
+    const host = hostOf(lib.readConfig(home, job.config));
     const place = (test) => commandOf(host, tree, test);
-    return runsOne(home, intent.id, item, (entry) => {
+    return runsOne(home, intent, item, (entry) => {
       const { check, exit, command } = sendCheck(host, placed(host, entry, place), place);
       return (!check || exit === true) && reach(match, command) !== null;
-    });
+    }, Boolean(job.run_owed));
   } catch (error) {
     return true;
   }

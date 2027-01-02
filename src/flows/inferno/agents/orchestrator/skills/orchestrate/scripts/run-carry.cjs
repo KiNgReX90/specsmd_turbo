@@ -32,6 +32,7 @@ const { hiddenFor, readGit } = require('./run-carry-files.cjs');
 const { bareLines, mergeLines, readLines } = require('./run-dispatch-log.cjs');
 const { grantsOf, sameGrant } = require('./run-grant.cjs');
 const { keepListing, numberPast } = require('./run-listings.cjs');
+const { beyondList } = require('./run-owed-list.cjs');
 const { carryInCall, carryOutCall, shellPath } = require('./run-call.cjs');
 const { namePaths } = require('./run-tree-read.cjs');
 const { refuseOtherRecord, refuseOtherTree } = require('./run-worktrees.cjs');
@@ -205,6 +206,8 @@ function heldHere(tree, intent, records, from) {
     if (!other || startOf(record) !== startOf(other)) throw lacks('was recorded here and the file does not hold it');
     if (acceptOf(record) && acceptOf(record) !== acceptOf(other)) throw lacks('is accepted here and not so in the file');
     const [granted] = grantsBeyond(record, other);
+    const waits = beyondList(record, other);
+    if (waits) throw lacks(`holds an owed run here that the file does not, or what its run said: ${waits}`);
     if (granted) throw lacks(`is granted ${granted.path}${granted.item ? ` for ${granted.item}` : ''} here and not in the file`);
     held.set(record.dispatchId, record);
   }
@@ -242,7 +245,7 @@ function takeIn(tree, intent, carried, from) {
   for (const record of records) {
     const { dispatchId: id } = record;
     const here = held.get(id);
-    const whole = here && acceptOf(here) === acceptOf(record) && grantsBeyond(record, here).length === 0;
+    const whole = here && acceptOf(here) === acceptOf(record) && grantsBeyond(record, here).length === 0 && !beyondList(record, here);
     if (whole && dispatch.answers(tree, intent, itemsOf(record).filter((item) => newest.get(item) === id), id)) continue;
     // `tree` stands before the snapshots: who clears the folder once the tree is gone reads a record no further than that.
     dispatch.saveDispatch(tree, whole ? here : {

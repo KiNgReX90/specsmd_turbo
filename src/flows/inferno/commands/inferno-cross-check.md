@@ -32,7 +32,7 @@ Tag every line with its `kind`. Your brief spells out each kind it asks for, and
 
 The acceptance criteria matter most: two criteria that contradict become two tests that can never both pass.
 
-For `open_promise`, follow the text in the code. Grep who writes it and every place it goes to: a document, an export, a log, a request to another service. Read the schema for each column it can stand in, since a row an earlier version wrote comes back in through there. What the item's Closed form does not name is your line, with the file that shows it.
+For `open_promise`, follow the text in the code. Grep who writes it and every place it goes to: a document, an export, a log, a request to another service. Read the schema for each column it can stand in, since a row an earlier version wrote comes back in through there. What the item's Closed form does not name is your line, with the file that shows it, and so is a line of it that no criterion closes by a run.
 
 ## The pass over an overlap
 

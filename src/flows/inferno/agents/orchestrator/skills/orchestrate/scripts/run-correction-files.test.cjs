@@ -36,10 +36,10 @@ function lists(h, ...entries) {
 const idOf = (sent) => /^dispatch (\S+)$/m.exec(sent.out)[1];
 const asksTest = (out, count) => assert.match(out, new RegExp(`the correction of a-one names no file and owes a closed-list test, in a test file of its own that holds the stem: git grep -n -i 'exploit' hits ${count} lines, past the 50 where a sweep ends\\. ` +
   'The test takes every sentence that holds the stem, with a stem per language the app ships, '));
-/** Nothing of the sweep is asked any more, in no dispatch and in no review. */
+/** Nothing of the sweep is asked any more, in no dispatch and in no review. The accept of a line that waits on a run (run-owed-say.cjs) is no ask of it. */
 function asksNothing(h, why) {
   const sent = h.passed(h.send('--why', 'one more'));
-  assert.doesNotMatch(sent.out, /sweep|closed-list|accept-dispatch/, why);
+  assert.doesNotMatch(sent.out.replace(/^its accept takes those: run\.cjs accept-dispatch \S+ --changed-paths '[^']*' --owed-runs '[^']*' --tree \S+$/m, ''), /sweep|closed-list|accept-dispatch/, why);
   goesOut(h.review());
 }
 

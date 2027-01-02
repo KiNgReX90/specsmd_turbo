@@ -210,9 +210,10 @@ const verdictOf = (row) => (row.caught === null ? { caught: 'none', why: row.why
  * owed. Returns `{ busy }` or `{ ran, builds, warned }`, `warned` the lines on paths another item's
  * work may have moved. A batch that could not put back a file of its own, or that stopped before
  * every entry had its run, records nothing: it throws, and so does an entry given another test, its
- * first kept as `was`, that is the check of the seal its file lies under.
+ * first kept as `was`, that is the check of the seal its file lies under. A caller that `stops` itself
+ * gets what stopped the batch under `stopped` in the place of that, with what each entry says that ran before it.
  */
-async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhere }) {
+async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhere, stops = false }) {
   const clear = (entry) => {
     delete entry.caught;
     delete entry.why;
@@ -252,23 +253,23 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
     const mine = own.length > 0 && payload.beside ? `${listed(own)} ${own.length === 1 ? 'is' : 'are'} the batch's own and not back; ` : '';
     throw new RunError(`the runner's mutants could not put every file back: ${mine}${result.out.join('; ')}. Nothing is recorded`, 'MUTATE_RESTORE', 2);
   }
-  if (payload.stopped && /red with every switch off|control run of/.test(payload.stopped)) {
+  if (payload.stopped && !stops && /red with every switch off|control run of/.test(payload.stopped)) {
     throw bad(rel, `the runner's mutants stopped, every file is back and nothing is recorded: ${payload.stopped}. ` +
       'Name a test command that passes on the code as it stands, or report its red as a finding');
   }
-  if (payload.stopped) {
+  if (payload.stopped && !stops) {
     throw new RunError(`the runner's mutants stopped: ${payload.stopped}. Every file is back and nothing is recorded: run the same command again`,
       'MUTATE_STOPPED', 2);
   }
   // An entry whose test never ran keeps no caught and stays owed: the batch skipped it, as an earlier run of its
   // test found no command, or the host lost its session or refused its run (`unrun`).
-  runnable.forEach((entry, index) => {
-    const row = payload.entries[index];
-    if (!row.skipped && !row.unrun) return Object.assign(entry, verdictOf(row), { ran: true, resealed: resealed(config, entry.file) });
+  (payload.entries || []).forEach((row, index) => {
+    const entry = runnable[index];
+    if (!row.skipped && !row.unrun) return Object.assign(entry, verdictOf(row), { ran: true, log: row.log, resealed: resealed(config, entry.file) });
     clear(entry);
     return Object.assign(entry, { skipped: row.why, unrun: row.unrun });
   });
-  return { ran: runnable.length, builds: payload.builds, warned: [...(payload.notes || []), ...notices(payload)] };
+  return { ran: runnable.length, builds: payload.builds, warned: [...(payload.notes || []), ...notices(payload)], stopped: payload.stopped };
 }
 
 const listed = (items) => items.slice(0, 5).join(', ') + (items.length > 5 ? ` and ${items.length - 5} more` : '');

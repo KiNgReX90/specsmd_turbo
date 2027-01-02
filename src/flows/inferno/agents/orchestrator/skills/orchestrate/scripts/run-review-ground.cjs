@@ -108,7 +108,7 @@ function groundProblem(finding, { lens, form, planFile }) {
 /** Whether `finding` is a secret in a name or a release: one row and one test of the warm builder end it, and the intent review reads them. */
 const lightSecret = ({ ground, where }) => ground === 'secret' && (where === 'name' || where === 'release');
 
-const CHECK = 'a check of today fails: a criterion without proof, a planted fault nobody catches, a test switched off or bent, a test double, a loose wire, ' +
+const CHECK = 'a check of today fails: a criterion without proof, a line of a closed form, list or set that was read and not closed by a run, a planted fault nobody catches, a test switched off or bent, a test double, a loose wire, ' +
   'a screen that does not read again, a rule of the host\'s rule files, lint, or work that grows with the data without need';
 const NOTE = 'goes under notes: at the top of the file, a list of file, line, evidence and harm: high or low';
 

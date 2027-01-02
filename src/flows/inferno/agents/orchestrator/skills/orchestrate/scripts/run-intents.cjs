@@ -43,6 +43,8 @@ const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-d
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 const { correctionOf, staysOf } = require('./run-correction.cjs');
+const { entryLines, owedOf } = require('./run-owed-runs.cjs');
+const { toBuilder } = require('./run-owed-say.cjs');
 const { stoppedBy } = require('./run-red-range.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
 const { toMake } = require('./run-config-record.cjs');
@@ -439,7 +441,7 @@ function dispatchLog(intentId, options) {
     exit: 0,
     whole: true,
     payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, left_out: left, describe, paste },
-    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, ...letGo, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...correction.lines(record), ...meetLines(tree, record.assignment.ownership.editable)],
+    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, ...letGo, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...correction.lines(record), ...(options.no_builder ? [] : toBuilder(tree, lib.findIntent(lib.readLedger(tree), intentId), items, record.dispatchId)), ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }
 
@@ -461,11 +463,12 @@ function acceptDispatch(dispatchId, options) {
   const held = dispatch.readJson(dispatch.recordFile(tree, dispatchId));
   if (held) refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
   const door = acceptDoor(tree, foldBase(tree, options));
-  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door, stays: staysOf(tree, held, options.stays) });
+  const owed = owedOf(tree, held, options.owed_runs);
+  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door, stays: staysOf(tree, held, options.stays), owed });
   return {
     exit: 0,
     payload: { dispatch_id: record.dispatchId, phase: record.phase, tree },
-    out: [`accepted dispatch ${record.dispatchId}`],
+    out: [`accepted dispatch ${record.dispatchId}`, ...entryLines(record, owed)],
   };
 }
 

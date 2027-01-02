@@ -33,7 +33,7 @@ If the dispatch lacks the range, a `target` line, the `copy` line or the `write`
 
 ## What you attack
 
-Read the spec whole, its `## Closed form` above all, then `git diff <range>` over the paths, then the tests the item has, so that you attack what they leave out. The targets are closed, and the script takes no other: each acceptance criterion, each row of the Edge Cases, and each way in that the closed form names under `Input`.
+Read the spec whole, its `## Closed form` above all, then `git diff <range>` over the paths, then the tests the item has, so that you attack what they leave out. The targets are closed, and the script takes no other: each acceptance criterion, each row of the Edge Cases, and each way in that the closed form names under `Input`. Close a line of a closed set by a run, red on a planted break and green on the code, never by reading; one that cannot run now is an owed run, no finding.
 
 An attack is one act on one target with one input, and a test that says what must come out of it: `Allowed` and `Else` say so where the item has a closed form, its criterion or its edge case elsewhere. For an input you may invent any text the writer named there can write: empty, far too long, in another script or case, with the signs the code cuts at, twice, half, in another order. An input nobody named under `Input` writes is no finding, however badly the code takes it. A real form that ends as the closed form's `Else` is none either: that is what it is for.
 

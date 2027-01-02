@@ -57,6 +57,7 @@ const { heldFrom } = require('./run-review-span.cjs');
 const { rulesFor } = require('./run-review-asks.cjs');
 const { groundLines } = require('./run-review-ground.cjs');
 const { answerNotes, noteLines } = require('./run-review-notes.cjs');
+const { toIntentReview } = require('./run-owed-say.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { aheadLine, baseAhead, foldOwed, ownHolds, ownNamed } = require('./run-intent-ahead.cjs');
 
@@ -126,7 +127,7 @@ function dispatch(tree, context, reasons, from, folded, previous = null, base = 
   const copy = reviewerCopy(tree, config, 'intent', { read: readBy(tree, config, from), serves: { intent } });
   const describe = readerHandle(tree, intent, null, agent);
   const proven = greenLines(tree, config, from, copy.dir);
-  const asks = isNew({ rules: rulesFor(tree, intent) }) ? [...groundLines({ lens: 'intent' }), ...noteLines(tree, intent, reviewFollowUps(config))] : [];
+  const asks = isNew({ rules: rulesFor(tree, intent) }) ? [...groundLines({ lens: 'intent' }), ...toIntentReview(tree, intent), ...noteLines(tree, intent, reviewFollowUps(config))] : [];
   return {
     exit: 3,
     whole: true,

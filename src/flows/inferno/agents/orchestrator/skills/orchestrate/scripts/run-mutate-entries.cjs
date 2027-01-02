@@ -85,4 +85,4 @@ function readBatch(tree, file) {
   return doc.map((raw, index) => entry(tree, raw, index + 1));
 }
 
-module.exports = { committedFile, readBatch };
+module.exports = { committedFile, occurrences, readBatch };
