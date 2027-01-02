@@ -77,6 +77,8 @@ function mayUse(tree, item, { match }) {
     const { intents } = lib.readLedger(home);
     const intent = intents.find((entry) => entry.status !== 'completed' && entry.items.some((one) => one.id === item));
     const job = jobs.readJson(recordPaths(home, item).job);
+    // Without a tree beside the runs of a closed set go one by one (run-owed-turn.cjs), and the first may wait in the line this session holds.
+    if (job.run_owed && home === tree) return false;
     const host = hostOf(lib.readConfig(home, job.config));
     const place = (test) => commandOf(host, tree, test);
     return runsOne(home, intent, item, (entry) => {

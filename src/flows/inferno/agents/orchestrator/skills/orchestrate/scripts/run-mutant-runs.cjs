@@ -210,10 +210,11 @@ const verdictOf = (row) => (row.caught === null ? { caught: 'none', why: row.why
  * owed. Returns `{ busy }` or `{ ran, builds, warned }`, `warned` the lines on paths another item's
  * work may have moved. A batch that could not put back a file of its own, or that stopped before
  * every entry had its run, records nothing: it throws, and so does an entry given another test, its
- * first kept as `was`, that is the check of the seal its file lies under. A caller that `stops` itself
- * gets what stopped the batch under `stopped` in the place of that, with what each entry says that ran before it.
+ * first kept as `was`, that is the check of the seal its file lies under. A caller that answers for its batch
+ * itself (`answers`) gets what stopped it under `stopped` in the place of that, or the paths its tests left changed
+ * under `left`, with what each entry says that ran. It may run more in the same call, so its session goes to no other record.
  */
-async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhere, stops = false }) {
+async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhere, answers = false }) {
   const clear = (entry) => {
     delete entry.caught;
     delete entry.why;
@@ -238,7 +239,7 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
   const file = batchFile(tree, runnable);
   let result;
   try {
-    result = await batch({ tree, batch: file, config: configFile, pending: state.pending });
+    result = await batch({ tree, batch: file, config: configFile, pending: state.pending, keeps: answers });
   } catch (error) {
     if (!(error instanceof RunError) || (error.code !== 'DIRTY' && error.code !== 'MUTATE_RUNNING')) throw error;
     toRun.forEach(clear);
@@ -249,15 +250,17 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
   const { payload } = result;
   const own = payload.restored === false ? ownLeft(tree, payload, { runnable, configFile, rel }) : [];
   // `beside` set: every path left may be another dispatch's work; without it, each is the batch's own.
-  if (payload.restored === false && (payload.failed || !payload.beside || own.length > 0)) {
+  const spoiled = payload.restored === false && (payload.failed || !payload.beside || own.length > 0);
+  if (spoiled && answers && !payload.failed) return { left: payload.left };
+  if (spoiled) {
     const mine = own.length > 0 && payload.beside ? `${listed(own)} ${own.length === 1 ? 'is' : 'are'} the batch's own and not back; ` : '';
     throw new RunError(`the runner's mutants could not put every file back: ${mine}${result.out.join('; ')}. Nothing is recorded`, 'MUTATE_RESTORE', 2);
   }
-  if (payload.stopped && !stops && /red with every switch off|control run of/.test(payload.stopped)) {
+  if (payload.stopped && !answers && /red with every switch off|control run of/.test(payload.stopped)) {
     throw bad(rel, `the runner's mutants stopped, every file is back and nothing is recorded: ${payload.stopped}. ` +
       'Name a test command that passes on the code as it stands, or report its red as a finding');
   }
-  if (payload.stopped && !stops) {
+  if (payload.stopped && !answers) {
     throw new RunError(`the runner's mutants stopped: ${payload.stopped}. Every file is back and nothing is recorded: run the same command again`,
       'MUTATE_STOPPED', 2);
   }

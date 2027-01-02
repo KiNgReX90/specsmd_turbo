@@ -343,8 +343,9 @@ async function runAll(session, sealed, entries, plans, groups) {
     if (!out.stopped) leaveJoined(hs, plans);
     const here = part(false);
     // An open session holds its machine, so it goes before an entry that runs elsewhere. It goes to no record that waits for this
-    // batch while one of those goes through the wrapper: that one may wait for the very machine, and then neither would go on.
-    if (!out.stopped) out = closeOnce(hs, !here.some((e) => wrapped(hs, e)));
+    // batch while one of those goes through the wrapper, nor while its caller may run another batch behind it (`keeps`): that one may wait
+    // for the very machine, and then neither would go on.
+    if (!out.stopped) out = closeOnce(hs, !groups.keeps && !here.some((e) => wrapped(hs, e)));
     if (!out.stopped) out = await runPart(hs, here, plans, state);
   } finally {
     const closed = closeOnce(hs);
@@ -435,7 +436,7 @@ async function batch(options) {
   const plans = planAll(tree, entries, hosted);
   const served = entries.filter((e) => !e.check || e.exit);
   const tests = sessionTests(hosted, served, plans);
-  const groups = { hosted, host, config, tests, joins: joinTests(hosted, served, tests) };
+  const groups = { hosted, host, config, tests, joins: joinTests(hosted, served, tests), keeps: options.keeps };
   // What git calls changed before the first write: the batch file and the review being recorded.
   const before = snapshot(tree);
   const session = openSession(tree);

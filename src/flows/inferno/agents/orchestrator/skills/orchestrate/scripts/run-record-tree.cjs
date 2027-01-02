@@ -53,8 +53,9 @@ function hostCommands({ mutate = {} }) {
 
 /**
  * `run` in the tree the commit of `tree` is proven in, stood at the one that holds `files` (`commitFor`), and what its move and then
- * `run` print. `run` takes that tree and its `config`, `configFile` and `ready`, which installs it before the first command. Of what
- * runs there, `commands` and the host's own, none may name the intent tree by its path. Without such a tree it runs in `tree` itself.
+ * `run` print. `run` takes that tree and its `config`, `configFile`, `ready`, which installs it before the first command, and `back`,
+ * which undoes there what a command left. Of what runs there, `commands` and the host's own, none may name the intent tree by its path.
+ * Without such a tree it runs in `tree` itself, where others write too, so there is no `back`.
  */
 async function besideTree(tree, { item, config, configFile, files, reads, commands }, run) {
   // Required here, not at the top: run-proof-tree loads run-worktrees, which loads run-intents and so run-review.
@@ -62,11 +63,11 @@ async function besideTree(tree, { item, config, configFile, files, reads, comman
   if (!apart(tree)) return run(tree, { config, configFile, ready: () => {} });
   let before = [];
   try {
-    const { dir, selected, out } = stand(tree, 'record', { head: commitFor(tree, files, reads), selected: configFile, config, items: [item.id] });
+    const { dir, selected, out, back } = stand(tree, 'record', { head: commitFor(tree, files, reads), selected: configFile, config, items: [item.id] });
     before = out;
     const own = lib.readConfig(dir, selected);
     refusePaths(tree, dir, own, [...hostCommands(own), ...commands]);
-    return [...out, ...await run(dir, { config: own, configFile: selected, ready: () => install(dir, own) })];
+    return [...out, ...await run(dir, { config: own, configFile: selected, ready: () => install(dir, own), back })];
   } catch (error) {
     if (error instanceof lib.RunError) error.message = afterRecovery(before, error.message);
     throw error;

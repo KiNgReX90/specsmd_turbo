@@ -33,7 +33,8 @@ const madeLine = (dir, config) => `made ${dir}: from now on what proves a commit
 
 /**
  * Stand the proof tree of `tree` at `head` for `step`, marked as in use until `leave`. `selected` is the
- * config the call named. Returns its `dir`, `selected` as that tree has it, and `out`, what it did first.
+ * config the call named. Returns its `dir`, `selected` as that tree has it, `out`, what it did first, and `back`, which
+ * stands it there again over what a command of that step left: nobody else writes in it.
  */
 function stand(tree, step, { head, selected, config, items = [] }) {
   const dir = proofTree(tree);
@@ -43,8 +44,15 @@ function stand(tree, step, { head, selected, config, items = [] }) {
   // Once more behind the mark: of two steps that looked at the same moment each sees the other here.
   busy.refuseStanding(dir);
   const out = made ? [madeLine(dir, config)] : recoverInterrupted(dir);
-  move(dir, head);
-  return { dir, selected: copyConfig(tree, dir, selected), out };
+  const go = () => {
+    move(dir, head);
+    return copyConfig(tree, dir, selected);
+  };
+  const back = () => {
+    lib.git(dir, ['checkout', '-qf', 'HEAD']);
+    go();
+  };
+  return { dir, selected: go(), out, back };
 }
 
 /** Make the proof tree of `tree` when it is not there yet, for a job that is about to be filed as working in it. Returns the line that says so. */

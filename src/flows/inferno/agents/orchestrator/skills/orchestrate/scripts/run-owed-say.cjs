@@ -76,7 +76,7 @@ function toBuilder(tree, intent, items, id) {
   if (open.length === 0 && closed.length === 0) return [];
   return [
     'paste this into the dispatch:',
-    ...open.map((line) => `owed run ${line.n} of ${line.item}: ${whole(line)}: ${line.words}`),
+    ...open.map((line) => `owed run ${line.n} of ${line.item}: ${whole(line)}: ${line.words}${line.state === 'red' ? ', yours to correct only where that shows a fault of the code or of the test' : ''}`),
     ...(closed.length === 0 ? [] : [
       `each line of the closed ${listed(closed.map(({ item, sets }) => `${listed(sets)} of ${item}`))} is closed by a run, red on a planted break and green on the code, never by reading. ` +
         'One that cannot run now is named in the notes of its hand-back as an owed run: the line, the file and the line number to break, the text there, the break and the command',

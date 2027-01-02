@@ -166,6 +166,13 @@ test('a line that does not hold lets its builder out without a word, who gets it
   assert.match(goesOut(h.review()).out, /^review owed for a-one: /m);
 });
 
+test('a command that is red on the code lets its builder out too, since its log may show the fault is the code\'s', () => {
+  const h = handedBack({ owes: [{ ...CUT, test: expects('wrong') }], built: { 'checks/wrong.expect': 'src/a.ts cut = never\n' } });
+  goesOut(h.review());
+  passed(h.review('--run-owed'), 3);
+  assert.match(passed(h.send()).out, /^owed run 1 of a-one: .*: it is red on the code as it stands \(log \S+\), yours to correct only where that shows a fault of the code or of the test$/m);
+});
+
 test('a builder of an item with a closed set is told to hand back what it cannot run, and how its accept takes that', () => {
   const h = handedBack({ owes: null });
   const sent = passed(h.send());

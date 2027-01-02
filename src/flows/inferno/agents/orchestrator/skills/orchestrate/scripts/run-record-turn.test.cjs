@@ -18,6 +18,7 @@ const {
 } = require('./run-review-job-fixture.cjs');
 const { writeFile } = require('./test-write.cjs');
 const { homeDir } = require('./run-state-dir.cjs');
+const { BUILT, CUT, handedBack, owing, passed } = require('./run-owed-runs-fixture.cjs');
 const jobs = require('./run-jobs.cjs');
 const { closeOnce } = require('./run-mutate-session.cjs');
 const { handOn } = require('./run-record-turn.cjs');
@@ -109,6 +110,16 @@ test('where the mutants run in a tree beside, the session goes by the review in 
   assert.equal(handed(/^node remote\.cjs /), false);
   fs.rmSync(path.join(tree, REVIEW));
   assert.equal(handed(/^node remote\.cjs /), true, 'a review nobody can read yet may hold one');
+});
+
+test('the runs of a closed set are left a session where they go together, in a tree beside, and none where the first may wait for it alone', async (t) => {
+  const h = handedBack({ config: `${CONFIG}${READY}` });
+  passed(h.review('--run-owed'));
+  passed(h.accept(h.first.id, Object.keys(BUILT), ...owing({ ...CUT, replace: 'cut = 90' })));
+  for (const [at, goes] of [[`${h.tree}.proof`, true], [h.tree, false]]) {
+    const hand = await inTurn(t, h.fixture, { tree: h.tree, at, fields: { run_owed: true } });
+    assert.deepEqual([hand(/^node checks\//), hand(WRAPPED)], [goes, false], at);
+  }
 });
 
 test('the session is left to nobody when the oldest record that waits has no run for it, though a later one has', async (t) => {
