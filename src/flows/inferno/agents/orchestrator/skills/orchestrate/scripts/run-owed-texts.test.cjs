@@ -14,6 +14,8 @@ const test = require('node:test');
 const FLOW = path.resolve(__dirname, '..', '..', '..', '..', '..');
 const CLOSED = /\bclosed[ -](?:sets?|forms?|lists?)\b/i;
 const CLOSES = 'Close a line of a closed set by a run, red on a planted break and green on the code, never by reading; one that cannot run now is an owed run, no finding.';
+/** What the readers hear of the same line: a dispatch of an intent that was planned before the rule lists none. */
+const READS = CLOSES.replace('one that cannot run now is an owed run, no finding.', 'one that cannot run now is an owed run, no finding, where its dispatch lists one.');
 
 const textsUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
   const at = path.join(dir, entry.name);
@@ -28,9 +30,10 @@ test('every text of the flow that names a closed set, form or list says that a r
   assert.deepEqual(naming.filter(([, text]) => !/\bby a run\b/.test(text)).map(([file]) => file), []);
 });
 
-test('those who build, read and attack such a line are told so in one and the same sentence', () => {
-  for (const role of ['builder', 'builder-cheap', 'builder-escalate', 'reviewer', 'breaker']) {
-    const text = fs.readFileSync(path.join(FLOW, 'agents', role, 'agent.md'), 'utf8');
-    assert.equal(text.split(CLOSES).length - 1, 1, role);
+test('those who build, read and attack such a line are told so in one sentence, the readers of what their dispatch lists', () => {
+  for (const [role, said] of [['builder', CLOSES], ['builder-cheap', CLOSES], ['builder-escalate', CLOSES], ['reviewer', READS], ['breaker', READS]]) {
+    for (const file of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
+      assert.equal(fs.readFileSync(path.join(FLOW, file), 'utf8').split(said).length - 1, 1, file);
+    }
   }
 });

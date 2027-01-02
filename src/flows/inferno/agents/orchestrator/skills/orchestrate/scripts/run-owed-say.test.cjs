@@ -27,7 +27,8 @@ function recorded(h) {
   return passed(h.review(...signed()));
 }
 const BY_A_RUN = '  by a run: each line of the closed form has a run or stands among the owed runs; one that was only read is a finding, ground: check';
-const JUDGE = '  judge whether the break of each owed run breaks the line it says: one that does not is a finding, ground: check, and carries no owed_run';
+const ANY = 'whether the command is red because that line broke: one that any change turns red, as a diff, a hash or a syntax check, proves nothing';
+const JUDGE = `  judge of each owed run whether its break breaks the line it says, and ${ANY.replace('the command', 'its command')}. Where either is not so, that is a finding, ground: check, and carries no owed_run`;
 
 // --- to the readers ----------------------------------------------------------------------------------------------
 
@@ -44,6 +45,16 @@ test('a line that ran is printed with its log and its break, and only the contra
     assert.ok(other.includes(ran), other.join('\n'));
     assert.deepEqual([BY_A_RUN, JUDGE].map((line) => other.includes(line)), [false, false]);
   }
+});
+
+test('a plain check is told as one, with its exit alone for a verdict, to each who judges or builds the line', () => {
+  const h = handedBack({ owes: [{ ...CUT, test: 'git diff --quiet', check: true }] });
+  const told = (result) => lines(result, 'owed run 1').map((line) => line.split(' | ').slice(1, 4));
+  const plain = ['src/a.ts:3 cut = 30 to cut = 60', 'git diff --quiet'];
+  for (const line of told(goesOut(h.review()))) assert.deepEqual(line, [...plain, 'check']);
+  assert.deepEqual(within(h, (tree) => toBuilder(tree, intentOf(tree), ['a-one'], 'x'))[1].split(' | ').slice(3), ['check: it never ran']);
+  passed(h.review('--run-owed'));
+  for (const line of told(goesOut(h.review()))) assert.deepEqual(line, [...plain, 'check']);
 });
 
 test('with every line run no finding is asked to carry the key, and of a cut lens the first reader alone judges', () => {
@@ -195,12 +206,21 @@ test('a break that no contract reader of the item saw goes to the intent review,
   passed(h.accept(h.first.id, Object.keys(BUILT), ...owing({ ...CUT, replace: 'cut = 90' })));
   assert.deepEqual(unseen(), [], 'nothing is said of one that never ran');
   passed(h.review('--run-owed'));
-  const said = `  owed run 1 of a-one ran: ${CUT.says} | src/a.ts:3 cut = 30 to cut = 90 | ${CUT.test}: judge whether that break breaks the line`;
+  const said = `  owed run 1 of a-one ran: ${CUT.says} | src/a.ts:3 cut = 30 to cut = 90 | ${CUT.test}: judge whether that break breaks the line, and ${ANY}`;
   assert.deepEqual(unseen(), [said]);
   write(h.tree, '.specs-inferno/intents/alpha/scan.yaml', 'lines: []\n');
   commit(h.tree, 'the scan is read');
   const sent = h.at(['review']);
   assert.ok(sent.out.split('\n').includes(said), sent.all);
+});
+
+test('so does another command for a break its reader saw, which may be one that any change turns red', () => {
+  const h = handedBack();
+  recorded(h);
+  passed(h.accept(h.first.id, Object.keys(BUILT), ...owing({ ...CUT, test: 'git diff --quiet', check: true })));
+  passed(h.review('--run-owed'));
+  assert.deepEqual(within(h, (tree) => toIntentReview(tree, 'alpha')), [
+    `  owed run 1 of a-one ran: ${CUT.says} | src/a.ts:3 cut = 30 to cut = 60 | git diff --quiet | check: judge whether that break breaks the line, and ${ANY}`]);
 });
 
 // --- an old intent ----------------------------------------------------------------------------------------------
