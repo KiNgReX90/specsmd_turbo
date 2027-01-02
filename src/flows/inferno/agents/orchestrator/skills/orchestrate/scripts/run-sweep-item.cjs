@@ -122,7 +122,10 @@ function unlisted(tree, { rel, text }, inTest, pattern, hits) {
   });
 }
 
-/** What gives the hits of a pattern for an item of `intentId` at the commit `at`, or without one in the tree as it stands, each read once, and as `beside` its lines in the plans of other open intents. */
+/**
+ * What gives the hits of a pattern for an item of `intentId` at the commit `at`, or without one in the tree as it stands, each read
+ * once, and as `beside` its lines in the plans of other open intents.
+ */
 function reader(tree, at, intentId) {
   const held = new Map();
   const swept = (pattern) => held.get(pattern) || held.set(pattern, sweepOf(tree, pattern, at, intentId)).get(pattern);

@@ -116,17 +116,6 @@ test('a hit in the plan of another open intent refuses nothing, and the readers 
   assert.match(h.review().all, /\[BAD_SWEEP\] .*'Beta' hits no line, and never did/, 'a stem that only another plan holds sweeps nothing');
 });
 
-test('the lines of another open intent\'s plan do not end a sweep', () => {
-  const many = Array.from({ length: 60 }, (_, at) => `Rule ${at} on an exploit.\n`).join('');
-  const h = shop({ ...OWNS, files: { ...CLAIM, '.specs-inferno/intents/beta/brief.md': many } });
-  sweeps(h.tree, 'exploit');
-  const told = h.passed(h.send());
-  assert.match(told.out, /^sweep git grep -n -i 'exploit' hits 2 lines in docs\/b\.md and src\/b\.ts\. /m);
-  assert.doesNotMatch(told.out, /closed-list test/);
-  h.correct(DONE, { send: ['--why', 'its own work'] });
-  assert.match(goesOut(h.review()).out, /^ {2}elsewhere \.specs-inferno\/intents\/beta\/brief\.md: 60 lines of what /m);
-});
-
 test('dispatch-log tells the builder what its sweep hits, which files it does not own and what the plan holds', () => {
   const h = shop({ files: CLAIM });
   const sent = h.passed(h.send());

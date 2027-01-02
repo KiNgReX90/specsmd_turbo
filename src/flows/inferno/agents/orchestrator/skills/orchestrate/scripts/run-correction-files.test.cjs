@@ -273,3 +273,13 @@ test('one reader over several items hears that a test is owed, and an old intent
   assert.doesNotMatch(old.correct({ 'src/a.ts': 'export const a = 3;\n' }, { accept: ['--stays', 'no json'] }).out, /sweep|closed-list/);
   assert.doesNotMatch(goesOut(old.review()).out, /^ {2}(?:stays|closed list)/m);
 });
+
+test('the lines of another open intent\'s plan do not end a sweep', () => {
+  const h = shop({ ...OWNS, files: { ...CLAIM, '.specs-inferno/intents/beta/brief.md': rules(60) } });
+  sweeps(h.tree, 'exploit');
+  const told = h.passed(h.send());
+  assert.match(told.out, /^sweep git grep -n -i 'exploit' hits 2 lines in docs\/b\.md and src\/b\.ts\. /m);
+  assert.doesNotMatch(told.out, /closed-list test/);
+  h.correct(DONE, { send: ['--why', 'its own work'] });
+  assert.match(goesOut(h.review()).out, /^ {2}elsewhere \.specs-inferno\/intents\/beta\/brief\.md: 60 lines of what /m);
+});

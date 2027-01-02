@@ -58,7 +58,10 @@ function sweepIn(text) {
   return held === null || held === undefined || held === '' ? null : String(held);
 }
 
-/** What tells where a line stands for an item of the intent `own`, by its file and its text: it `counts`, it is in the plan of another intent, `beside`, or null. */
+/**
+ * What tells where a line stands for an item of the intent `own`, by its file and its text: it `counts`, it is in the plan of
+ * another intent, `beside`, or it is neither, null.
+ */
 function placing(tree, own) {
   const closed = new Set(lib.readLedger(tree).intents.filter((intent) => isClosed(intent.status)).map((intent) => intent.id));
   const prefix = `${lib.SPECS_DIR}/`;
@@ -72,7 +75,10 @@ function placing(tree, own) {
   };
 }
 
-/** What git greps for `pattern`, each `{ file, line, text }`: in the commit `at`, or without one in the tree as it stands, where a file git does not know yet counts too. With `-o` among `flags` the text is what it matched. */
+/**
+ * What git greps for `pattern`, each `{ file, line, text }`: in the commit `at`, or without one in the tree as it stands, where a file
+ * git does not know yet counts too. With `-o` among `flags` the text is what it matched.
+ */
 function grepOf(tree, pattern, at, flags = []) {
   const args = ['-c', 'core.quotePath=false', 'grep', '-z', '-n', '-i', '-I', '-G', '--no-color', '--no-column', '--full-name', '--no-recurse-submodules', ...flags,
     ...(at ? [] : ['--untracked']), '-e', pattern, ...(at ? [at] : [])];
@@ -87,7 +93,10 @@ function grepOf(tree, pattern, at, flags = []) {
     .map(([, file, line, text]) => ({ file: at ? file.slice(at.length + 1) : file, line: Number(line), text: text.replace(/\r$/, '') }));
 }
 
-/** The lines `pattern` hits in the commit `at`, or in the tree as it stands for null, for an item of the intent `own`: `hits`, those that count, and `beside`, those in the plans of other open intents. */
+/**
+ * The lines `pattern` hits in the commit `at`, or in the tree as it stands for null, for an item of the intent `own`: `hits`, those
+ * that count, and `beside`, those in the plans of other open intents.
+ */
 function sweepOf(tree, pattern, at, own) {
   const [place, lines] = [placing(tree, own), { counts: [], beside: [] }];
   for (const line of grepOf(tree, pattern, at)) (lines[place(line)] || []).push(line);
@@ -122,9 +131,9 @@ function unworded(tree, pattern, texts) {
 }
 
 /**
- * What is wrong with a `pattern` that matches a sentence on a line that counts for the intent `own`, in one of the commits `ats` gives, behind the name of its place, or
- * null. A space at the end of a match is none, as of a sign behind the stem, and neither is a part that may be left out: where one word
- * of the match is a match too, the pattern hits that word in every other form.
+ * What is wrong with a `pattern` that matches a sentence on a line that counts for the intent `own`, in one of the commits `ats` gives,
+ * behind the name of its place, or null. A space at the end of a match is none, as of a sign behind the stem, and neither is a part
+ * that may be left out: where one word of the match is a match too, the pattern hits that word in every other form.
  */
 function sentenceProblem(tree, pattern, own, ats) {
   if (PLAIN.test(pattern)) return null;
