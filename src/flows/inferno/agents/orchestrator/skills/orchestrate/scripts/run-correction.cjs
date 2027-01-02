@@ -352,7 +352,8 @@ function staysOf(tree, record, text) {
     const has = places.map((hits) => hits.filter((hit) => hit.file === file).length);
     if (!has.some(Boolean)) {
       throw refused(stood.some(({ over }) => over) ? `the sweep of ${items.join(', ')} ended past ${END} lines, so no file is named, ${key} neither: test says what holds them`
-        : `no sweep of ${items.join(', ')} hits ${key}`);
+        : reads.some((read) => stood.some(({ rest }) => rest.flatMap(read.beside).some((hit) => hit.file === file))) ? `${key} is the plan of another open intent, whose own session changes it: leave it out`
+          : `no sweep of ${items.join(', ')} hits ${key}`);
     }
     const { lines, why } = isObject(entry) ? entry : {};
     if (!has.includes(lines) || lines === 0) throw refused(`${key} holds ${counted(has.find(Boolean), 'line')} of the sweep${Number.isInteger(lines) ? `, not ${lines}` : ', and its entry gives no count'}`);

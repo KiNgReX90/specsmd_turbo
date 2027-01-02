@@ -113,6 +113,17 @@ test('the copy of an intent review goes by the intent the branch builds, and a n
   assert.match(cleared(h)(intent), /: a copy whose note names no review\. /);
 });
 
+test('a copy of before stays where the plan took another name since its print, for the review that moved along is an older one', () => {
+  const h = before(['a-one']);
+  git(h.tree, ['mv', '.specs-inferno/intents/alpha', '.specs-inferno/intents/gamma']);
+  const state = path.join(h.tree, '.specs-inferno/state.yaml');
+  writeFile(state, fs.readFileSync(state, 'utf8').replace('- id: alpha', '- id: gamma'));
+  git(h.tree, ['add', '-A']);
+  git(h.tree, ['commit', '-qm', 'another name']);
+  const line = cleared(h);
+  for (const dir of copiesOf(h.tree, 'a-one')) assert.match(line(dir), /^left .*: a copy whose note names no review\. /);
+});
+
 test('a copy of before that a process is at work in, that stands on a branch or that is still being made stays', { skip: !LINUX && 'needs /proc' }, async (t) => {
   const h = before(['a-one', 'a-two']);
   const [busy, branched] = copiesOf(h.tree, 'a-one');

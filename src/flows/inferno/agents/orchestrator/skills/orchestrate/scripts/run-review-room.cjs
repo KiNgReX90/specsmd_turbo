@@ -93,9 +93,11 @@ function servedBy({ dir, note }, homes) {
   if (found.length !== 1) return null;
   const [[intent, id, lens]] = found;
   const before = itemAt(home, at, intent, id);
+  // A plan that was renamed or moved since stood under another name then, and its older review reads here as one that came after the print.
+  if (!before) return null;
   const rel = lensPath(intent, id, lens);
   const asked = lens === 'contract' && recordedSince(home, rel, at, { intent, id }) && awaitsAnswer(home, rel);
-  return { intent, lens, for: [id], at, landed: before && isComplete(before.status) ? [id] : [], since: asked ? { [id]: 'HEAD' } : {} };
+  return { intent, lens, for: [id], at, landed: isComplete(before.status) ? [id] : [], since: asked ? { [id]: 'HEAD' } : {} };
 }
 
 /**

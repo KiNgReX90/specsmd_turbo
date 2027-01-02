@@ -279,6 +279,9 @@ test('the lines of another open intent\'s plan do not end a sweep', () => {
   sweeps(h.tree, 'exploit');
   const told = h.passed(h.send());
   assert.match(told.out, /^sweep git grep -n -i 'exploit' hits 2 lines in docs\/b\.md and src\/b\.ts\. /m);
+  const named = h.accept(idOf(told), [], '--stays', '{".specs-inferno/intents/beta/brief.md":{"lines":60,"why":"it names them"}}');
+  assert.equal(named.code, 1);
+  assert.match(named.all, /--stays: \.specs-inferno\/intents\/beta\/brief\.md is the plan of another open intent, whose own session changes it: leave it out\. /);
   assert.doesNotMatch(told.out, /closed-list test/);
   h.correct(DONE, { send: ['--why', 'its own work'] });
   assert.match(goesOut(h.review()).out, /^ {2}elsewhere \.specs-inferno\/intents\/beta\/brief\.md: 60 lines of what /m);
