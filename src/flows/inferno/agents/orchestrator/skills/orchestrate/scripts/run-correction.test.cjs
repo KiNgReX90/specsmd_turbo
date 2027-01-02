@@ -94,6 +94,28 @@ test('a hit in the plan of the intent is refused too, its file named, and is the
   goesOut(h.review());
 });
 
+test('a hit in the plan of another open intent refuses nothing, and the readers get one line on it', () => {
+  const [brief, spec] = ['.specs-inferno/intents/beta/brief.md', '.specs-inferno/intents/beta/work-items/b-one.md'];
+  const h = shop({ ...OWNS, files: { ...CLAIM, [brief]: '# Intent: Beta\n\nA fault that is exploited goes first.\n', [spec]: 'The exploit.\nThe exploits.\n' } });
+  sweeps(h.tree, 'exploit');
+  write(h.tree, BRIEF, '# Intent: Alpha\n\nA fault that is exploited goes first.\n');
+  commit(h.tree, 'the brief says it too');
+  h.correct(DONE);
+  const held = h.review();
+  owed(held, `no builder edits the plan, so commit ${BRIEF} yourself, in a commit that changes no code`);
+  assert.doesNotMatch(held.out, /beta/, 'nobody is sent into the plan of another session');
+  const told = h.passed(h.send('--why', 'its own work'));
+  assert.ok(told.out.includes(`the plan holds 1 more, which no builder edits: ${BRIEF}:3. Commit`), told.out);
+  write(h.tree, BRIEF, '# Intent: Alpha\n\nA fault is reported first.\n');
+  commit(h.tree, 'the brief is right');
+  const sent = goesOut(h.review());
+  assert.deepEqual([...new Set(linesOf(sent, 'elsewhere'))], [`elsewhere ${brief} and ${spec}: 3 lines of what git grep -n -i 'exploit' hits stand in the plan of another open intent, ` +
+    'whose own session changes it. That is no finding of this item']);
+  assert.equal(linesOf(sent, 'elsewhere').length, 2, 'one line for each reader');
+  sweeps(h.tree, 'Beta');
+  assert.match(h.review().all, /\[BAD_SWEEP\] .*'Beta' hits no line, and never did/, 'a stem that only another plan holds sweeps nothing');
+});
+
 test('dispatch-log tells the builder what its sweep hits, which files it does not own and what the plan holds', () => {
   const h = shop({ files: CLAIM });
   const sent = h.passed(h.send());
@@ -137,7 +159,7 @@ test('a sentence, and a pattern no line ever matched, is refused with the words 
     assert.ok(result.all.includes(text), result.all);
   };
   refused(h.send('--sweep', 'is being exploited'), '"is being exploited" is a sentence, and the same claim stands in other forms: take the stem of the word that carries it');
-  refused(h.send('--sweep', 'explot'), "git grep -n -i 'explot' hits no line, and never did since the intent began, the files of the flow and the reviews on record aside, so it would pass whatever stands: take the stem of the word that carries the claim");
+  refused(h.send('--sweep', 'explot'), "git grep -n -i 'explot' hits no line, and never did since the intent began, the files of the flow, the plans of other intents and the reviews on record aside, so it would pass whatever stands: take the stem of the word that carries the claim");
   assert.equal(linesOf(h.passed(h.send()), 'sweep').length, 0, 'a refused one is on no record');
   sweeps(h.tree, 'is being exploited');
   refused(h.send(), `${SPEC}: sweep: "is being exploited" is a sentence`);
@@ -146,6 +168,22 @@ test('a sentence, and a pattern no line ever matched, is refused with the words 
   refused(h.review(), "'explot' hits no line, and never did");
   sweeps(h.tree, 'exploit');
   h.correct(DONE);
+  goesOut(h.review());
+});
+
+test('a sentence in signs is refused by what it matches, where a correction took that out already too, and a stem ends it', () => {
+  const h = shop(OWNS);
+  const refused = (result, text) => {
+    assert.equal(result.code, 2, result.all);
+    assert.ok(result.all.includes(text), result.all);
+  };
+  const says = (pattern, where) => `"${pattern}" is a sentence, since it matches "being exploited" in ${where}, and the same claim stands in other forms: take the stem of the word that carries it`;
+  refused(h.send('--sweep', 'being\\Wexploited'), `ERROR [BAD_SWEEP] --sweep ${says('being\\Wexploited', 'docs/b.md:2')}`);
+  sweeps(h.tree, 'exploit');
+  h.correct(DONE);
+  sweeps(h.tree, 'being.exploited');
+  for (const again of [h.review(), h.send('--why', 'its own work')]) refused(again, `ERROR [BAD_SWEEP] ${SPEC}: sweep: ${says('being.exploited', 'docs/b.md:2')}`);
+  sweeps(h.tree, 'exploit');
   goesOut(h.review());
 });
 
@@ -163,11 +201,17 @@ test('a stem that somebody took out before this item began is no wrong one, by t
 
 test('plan lint refuses a sweep of a spec that is no stem, under the new rules alone', () => {
   const spec = (pattern) => ITEMS['card-store'].replace('complexity: low\n', `complexity: low\ninput: [own]\nsweep: ${pattern}\n`);
-  const asked = (pattern, flow) => lint(plan({ items: { 'card-store': spec(pattern), 'show-balance': NEW_ITEMS['show-balance'] }, flow }));
+  const asked = (pattern, flow) => {
+    const tree = plan({ items: { 'card-store': spec(pattern), 'show-balance': NEW_ITEMS['show-balance'] }, flow });
+    git(tree.root, ['init', '-q']);
+    return lint(tree);
+  };
   const refused = asked('is being exploited', '0.1.86');
   assert.equal(refused.code, 2, refused.out);
   assert.match(refused.out, /^FINDING card-store: sweep: "is being exploited" is a sentence, and the same claim stands in other forms: take the stem/m);
-  for (const [pattern, flow] of [['exploit', '0.1.86'], ['is being exploited', '0.1.85']]) assert.doesNotMatch(asked(pattern, flow).out, /sweep/);
+  assert.match(asked('gift.card', '0.1.86').out, /^FINDING card-store: sweep: "gift\.card" is a sentence, since it matches "Gift card" in \.specs-inferno\/intents\/gift-cards\/brief\.md:3, and the same claim /m);
+  assert.match(asked("'exploit\\('", '0.1.86').out, /^FINDING card-store: sweep: git grep does not read "exploit\\\("/m);
+  for (const [pattern, flow] of [['exploit', '0.1.86'], ['is being exploited', '0.1.85'], ['gift.card', '0.1.85']]) assert.doesNotMatch(asked(pattern, flow).out, /sweep/);
 });
 
 test('an earlier dispatch that left the cache takes no review and no dispatch away', () => {

@@ -17,7 +17,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { forkPoint } = require('./run-review-commits.cjs');
-const { STEM, commandOf, hitsOf, patternProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
+const { STEM, commandOf, hitsOf, patternProblem, sentenceProblem, sweepIn, sweepOf, timesIn } = require('./run-sweep.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
 
 const { RunError } = lib;
@@ -71,8 +71,8 @@ function forkOf(tree, { intent, config }) {
 }
 
 /**
- * Refuse a pattern of `sweeps` that is none, or that no line matched: not at HEAD, not where a dispatch of the item or its last
- * review stood, and not at the fork of the intent, since a sibling may take a word out before this item begins.
+ * Refuse a pattern of `sweeps` that is none, that matches a sentence, or that no line matched: at HEAD, where a dispatch of the item or its
+ * last review stood, and at the fork of the intent, since a sibling may take a word out before this item begins.
  */
 function refuseIdle(tree, context, sweeps, attempts, hits) {
   const { intent, item } = context;
@@ -83,9 +83,11 @@ function refuseIdle(tree, context, sweeps, attempts, hits) {
     if (problem) throw refuse(`${place}${problem}`);
     const before = [...new Set([...attempts.map((record) => record.beforeSnapshot.head_sha), item.review_commit].filter(Boolean))]
       .filter((commit) => lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null);
-    const held = (commit) => commit !== null && hitsOf(tree, pattern, commit).length > 0;
+    const sentence = sentenceProblem(tree, pattern, intent.id, () => [...new Set([lib.git(tree, ['rev-parse', 'HEAD']), ...before, forkOf(tree, context)])].filter(Boolean));
+    if (sentence) throw refuse(`${place}${sentence}`);
+    const held = (commit) => commit !== null && hitsOf(tree, pattern, commit, intent.id).length > 0;
     if (hits(pattern).length > 0 || before.some(held) || held(forkOf(tree, context))) continue;
-    throw refuse(`${place}${commandOf(pattern)} hits no line, and never did since the intent began, the files of the flow and the reviews on record aside, so it would pass whatever stands: ${STEM} the claim`);
+    throw refuse(`${place}${commandOf(pattern)} hits no line, and never did since the intent began, the files of the flow, the plans of other intents and the reviews on record aside, so it would pass whatever stands: ${STEM} the claim`);
   }
 }
 
@@ -120,10 +122,14 @@ function unlisted(tree, { rel, text }, inTest, pattern, hits) {
   });
 }
 
-/** What gives the hits of a pattern at the commit `at`, or without one in the tree as it stands, each read once. */
-function reader(tree, at) {
+/**
+ * What gives the hits of a pattern for an item of `intentId` at the commit `at`, or without one in the tree as it stands, each read
+ * once, and as `beside` its lines in the plans of other open intents.
+ */
+function reader(tree, at, intentId) {
   const held = new Map();
-  return (pattern) => held.get(pattern) || held.set(pattern, hitsOf(tree, pattern, at)).get(pattern);
+  const swept = (pattern) => held.get(pattern) || held.set(pattern, sweepOf(tree, pattern, at, intentId)).get(pattern);
+  return Object.assign((pattern) => swept(pattern).hits, { beside: (pattern) => swept(pattern).beside });
 }
 
 /** Whether a record, or what its accept kept, says the sweep for `pattern` had ended. */
@@ -162,11 +168,11 @@ const namedOf = (tree, intentId, ids, read) => new Map(ids.map((id) => standing(
 /**
  * How the sweeps of an item stand in HEAD, with the files that hold a line of it: `open`, those no accepted hand-back names with the
  * count they have now, none once the sweep has ended, and `stays`, the others. One hand-back covers a chain, so what the
- * other items of it count in such a file counts too.
+ * other items of it count in such a file counts too. `beside` are the lines in the plans of other open intents, which the item owes nothing for.
  */
 function linesLeft(tree, context, attempts, asked = null) {
   const { intent, item } = context;
-  const read = reader(tree, lib.git(tree, ['rev-parse', 'HEAD']));
+  const read = reader(tree, lib.git(tree, ['rev-parse', 'HEAD']), intent.id);
   refuseIdle(tree, context, sweepsAt(tree, intent.id, item.id, 'HEAD', attempts, asked), attempts, read);
   const own = standing(tree, intent.id, item.id, read, asked);
   const chain = attempts.length > 0 && own.lines.size > 0 ? dispatch.itemsOf(attempts[0]).filter((id) => id !== item.id) : [];
@@ -177,7 +183,8 @@ function linesLeft(tree, context, attempts, asked = null) {
     return { file, hits, named: kept.get(file) };
   });
   const holds = ({ hits, named }) => named !== undefined && named.lines === hits.length;
-  return { ...own, open: own.over ? [] : files.filter((one) => !holds(one)), stays: files.filter(holds) };
+  const beside = new Map(own.over ? [] : own.rest.flatMap(read.beside).map((hit) => [`${hit.file}:${hit.line}`, hit]));
+  return { ...own, beside: [...beside.values()], open: own.over ? [] : files.filter((one) => !holds(one)), stays: files.filter(holds) };
 }
 
 module.exports = { END, LIST, attemptsOf, hasList, keptIn, linesLeft, namedOf, reader, refuse, sawEnd, specAt, squash, standing, sweepsAt };

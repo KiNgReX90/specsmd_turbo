@@ -233,8 +233,8 @@ test('one reader over several items is told what they share once, and under an i
   const [contract] = dispatches(h.call('--items', 'a-one,a-two').out);
   const grounds = (lines) => lines.filter((line) => line.startsWith('  ground ')).map((line) => /^ {2}ground ([\w-]+)/.exec(line)[1]);
   assert.deepEqual(grounds(contract.slice(0, contract.indexOf('  item a-one'))), ['check', 'maker', 'world', 'secret', 'none']);
-  assert.deepEqual(grounds(itemLines(contract, 'a-one')), ['of', 'plan']);
-  assert.deepEqual(grounds(itemLines(contract, 'a-two')), ['of', 'form']);
+  assert.deepEqual(grounds(itemLines(contract, 'a-one')), ['of', 'plan', 'address']);
+  assert.deepEqual(grounds(itemLines(contract, 'a-two')), ['of', 'form', 'address']);
 });
 
 test('an intent planned before the rules is reviewed as it was', () => {

@@ -174,17 +174,35 @@ test('a note recorded after a clean intent review is owed an answer, by the gate
   assert.match(h.sent().out, /intent review clean for the current tree/);
 });
 
+test('a secret in an address is judged by the closed form of its owner, and its fix names a line of Allowed', () => {
+  const h = host();
+  const spec = `${DIR}/work-items/a-one.md`;
+  h.sent();
+  const address = { ground: 'secret', where: 'address', fix: 'only the parcel name may stand there' };
+  const refused = h.record(fix(address));
+  assert.match(shown(refused), /findings entry 1 is a secret in an address, and the item has no closed form .* or write where: new-place, an item of its own/);
+  write(h.tree, spec, formed(read(h.tree, spec)));
+  commit(h.tree, 'its closed form');
+  h.sent();
+  assert.match(shown(h.record(fix({ ...address, fix: 'leave the key out' }))), /findings entry 1 is a secret in an address, and its fix names no line of Allowed in the closed form: .* Allowed holds parcel name/);
+  assert.equal(h.record(fix(address)).code, 2, 'recorded');
+  assert.match(git(h.tree, ['log', '-1', '--format=%s']), /review/);
+  const old = host([], { state: STATE });
+  old.sent();
+  assert.equal(old.record(fix({ where: 'address', fix: 'leave the key out' })).code, 2, 'an intent planned before the rules is asked for neither');
+});
+
 test('a finding put after the release keeps its ground, and its review reads on with it', () => {
   const h = host();
   h.sent();
-  assert.equal(h.record(fix({ ground: 'secret', where: 'address' })).code, 2);
+  assert.equal(h.record(fix({ ground: 'secret', where: 'new-place' })).code, 2);
   write(h.tree, '.specs-inferno/standards/defer-findings.yaml', 'severities: [major]\n');
   write(h.tree, `${DIR}/after-release.md`, 'src/a.ts:1 is for the next plan\n');
   commit(h.tree, 'after the release');
   const { deferFinding } = require('./state-defer-finding.cjs');
   deferFinding({ file: path.join(h.tree, '.specs-inferno/state.yaml'), intent: 'alpha', entry: 1, to: 'after-release.md', reason: 'the user put it after the release' });
   const [kept] = lib.parseYaml(read(h.tree, REVIEW)).deferred;
-  assert.deepEqual([kept.ground, kept.where], ['secret', 'address']);
+  assert.deepEqual([kept.ground, kept.where], ['secret', 'new-place']);
   if (git(h.tree, ['status', '--porcelain']) !== '') commit(h.tree, 'deferred');
   assert.match(h.sent().out, /^intent review clean for the current tree/);
 });

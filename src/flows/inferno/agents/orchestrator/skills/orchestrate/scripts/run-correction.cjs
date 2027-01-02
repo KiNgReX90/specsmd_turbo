@@ -33,7 +33,7 @@ const { LENSES, lensPath } = require('./run-review-lenses.cjs');
 const { isOpen, openRepeats } = require('./run-review-rounds.cjs');
 const { itemFiles } = require('./run-review-span.cjs');
 const { isNew } = require('./run-rules.cjs');
-const { commandOf, patternProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
+const { commandOf, patternProblem, sentenceProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
 const { END, LIST, attemptsOf, hasList, keptIn, linesLeft, namedOf, reader, refuse, sawEnd, specAt, squash, standing, sweepsAt } = require('./run-sweep-item.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
 
@@ -187,14 +187,14 @@ function sweepOwed(tree, context) {
 }
 
 /**
- * The lines both readers get of what a hand-back left standing, and of a closed-list test it gives a reason against. One of
- * several readers of a lens (run-review-parts.cjs) gets those `mine` takes, by their file, or by null for the test.
+ * The lines both readers get of what a hand-back left standing, of what stands in the plan of another open intent, and of a closed-list
+ * test it gives a reason against. One of several readers of a lens (run-review-parts.cjs) gets those `mine` takes, by their file, or by null for the rest.
  */
 function staysLines(tree, context, mine = () => true) {
   const { intent, item } = context;
   if (!isNew(intent)) return [];
   const attempts = attemptsOf(tree, intent.id, item.id);
-  const { stays, tested, reasons } = linesLeft(tree, context, attempts);
+  const { stays, tested, reasons, rest, beside } = linesLeft(tree, context, attempts);
   const why = missed(tree, intent.id, item, attempts).again.length > 0 ? noTest(tree, item, attempts) : undefined;
   const ends = [...new Set(reasons.values())].filter((one) => one !== why).map((one) => [one, [...reasons.keys()].filter((pattern) => reasons.get(pattern) === one)]);
   const said = ({ file, hits, named }) => {
@@ -205,6 +205,8 @@ function staysLines(tree, context, mine = () => true) {
   return [
     ...stays.filter(({ file }) => mine(file)).map(said),
     ...(mine(null) ? [
+      ...(beside.length > 0 ? [`  elsewhere ${filesIn(beside)}: ${counted(beside.length, 'line')} of what ${listed(rest.map(commandOf))} ${rest.length > 1 ? 'hit' : 'hits'} ${beside.length > 1 ? 'stand' : 'stands'} ` +
+        'in the plan of another open intent, whose own session changes it. That is no finding of this item'] : []),
       ...(why ? [`  stays test: no closed-list test came with this correction, since ${why}. Judge that reason`] : []),
       ...ends.map(([one, patterns]) => `  stays test: ${patterns.every((pattern) => tested.includes(pattern)) ? `what the closed-list test for ${quoted(patterns)} leaves out is held elsewhere`
         : `the sweep for ${quoted(patterns)} ended past ${END} lines and no closed-list test came`}, since ${one}. Judge that reason`),
@@ -226,7 +228,7 @@ function listedNow(tree, context) {
   const attempts = attemptsOf(tree, intent.id, item.id);
   const { again, tests } = missed(tree, intent.id, item, attempts);
   if (again.length > 0) return !noTest(tree, item, attempts) && addsTest(tree, context, tests) ? again : [];
-  const { tested } = standing(tree, intent.id, item.id, reader(tree, 'HEAD'));
+  const { tested } = standing(tree, intent.id, item.id, reader(tree, 'HEAD', intent.id));
   const { mutants } = (tested.length > 0 && previousReview(tree, lensPath(intent.id, item.id, 'contract'))) || {};
   return tested.filter((pattern) => !(Array.isArray(mutants) ? mutants : []).some(plants(tree, [pattern])));
 }
@@ -342,7 +344,7 @@ function staysOf(tree, record, text) {
   const { test, ...files } = named;
   if (test !== undefined && !says(test)) throw refused('test has no reason');
   // A review reads HEAD, and an accepted dispatch is named again for what one refused. What a builder left just now is in no commit yet.
-  const reads = (record.phase === 'accepted' ? ['HEAD', null] : [null]).map((at) => reader(tree, at));
+  const reads = (record.phase === 'accepted' ? ['HEAD', null] : [null]).map((at) => reader(tree, at, intent));
   const stood = reads.flatMap((read) => items.map((id) => standing(tree, intent, id, read)));
   const places = reads.map((read) => [...namedOf(tree, intent, items, read).values()]);
   const entries = Object.entries(files).map(([key, entry]) => {
@@ -361,11 +363,17 @@ function staysOf(tree, record, text) {
   return { files: Object.fromEntries(entries), ...(test === undefined ? {} : { test: squash(test), ended: [...ended] }) };
 }
 
-/** The findings of plan lint on the `sweep:` of an item whose work item reads `text`. */
-function sweepFindings(intent, item, text) {
+/** The findings of plan lint on the `sweep:` of an item whose work item reads `text`, judged by what stands in `tree`, its plan too. */
+function sweepFindings(tree, intent, item, text) {
   const pattern = isNew(intent) ? sweepIn(text) : null;
-  const problem = pattern === null ? null : patternProblem(pattern);
-  return problem ? [`${item.id}: sweep: ${problem}`] : [];
+  if (pattern === null) return [];
+  try {
+    const problem = patternProblem(pattern) || sentenceProblem(tree, pattern, intent.id, () => [null]);
+    return problem ? [`${item.id}: sweep: ${problem}`] : [];
+  } catch (error) {
+    if (error instanceof RunError) return [`${item.id}: sweep: ${error.message}`];
+    throw error;
+  }
 }
 
 module.exports = { asksList, correctionLines, correctionOf, listLines, planting, refuseUnplanted, staysLines, staysOf, sweepFindings, sweepHeld, sweepOwed };

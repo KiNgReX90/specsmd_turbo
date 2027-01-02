@@ -103,8 +103,10 @@ function stoppedRanges(tree, { intent, item }) {
     .filter((stop) => stop && stop.at === (item.review_commit || null)).flatMap(({ ranges }) => ranges);
 }
 
-/** Move `file`, what a stopped reader wrote, to the cache under `name`, and say so of it as `shown`. */
-function keepStopped(tree, intent, file, name, shown = file) {
+const STOPPED = 'a reader that a red stopped wrote it, so nobody reads it';
+
+/** Move `file`, what a stopped reader wrote, or what else nobody records as `why` says, to the cache under `name`, and say so of it as `shown`. */
+function keepStopped(tree, intent, file, name, shown = file, why = STOPPED) {
   const dir = path.join(lib.cacheDir(tree), 'stopped-reviews', intent.id);
   fs.mkdirSync(dir, { recursive: true });
   const stem = `${name}-${lib.stamp()}`;
@@ -112,12 +114,12 @@ function keepStopped(tree, intent, file, name, shown = file) {
   for (let more = 2; fs.existsSync(kept); more += 1) kept = path.join(dir, `${stem}-${more}.yaml`);
   fs.copyFileSync(file, kept);
   fs.rmSync(file);
-  return `set aside ${shown}: a reader that a red stopped wrote it, so nobody reads it. It is kept at ${kept}`;
+  return `set aside ${shown}: ${why}. It is kept at ${kept}`;
 }
 
 /** Move the review file `rel` to the cache, put back what the last record wrote there, and say so. */
-function moveAside(tree, rel, { intent, item }) {
-  const said = keepStopped(tree, intent, path.join(tree, rel), `${item.id}-${lensOf(rel)}`, rel);
+function moveAside(tree, rel, { intent, item }, why) {
+  const said = keepStopped(tree, intent, path.join(tree, rel), `${item.id}-${lensOf(rel)}`, rel, why);
   lib.git(tree, ['reset', '-q', '--', rel], { tolerate: true });
   lib.git(tree, ['checkout', '-q', 'HEAD', '--', rel], { tolerate: true });
   return said;
@@ -161,4 +163,4 @@ function redNow(tree, config, options, starts, end = 'HEAD') {
   return { red, lines: red.map(({ command, log }) => `  red ${command} ${log}`) };
 }
 
-module.exports = { keepStopped, redNow, setAside, stopLines, stoppedBy, stoppedRanges };
+module.exports = { keepStopped, moveAside, redNow, setAside, stopLines, stoppedBy, stoppedRanges };
