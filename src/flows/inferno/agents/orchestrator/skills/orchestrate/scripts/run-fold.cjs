@@ -446,7 +446,7 @@ function handFolds(tree, from, base = null, read = decidedByHand) {
 module.exports = {
   autoMerge, baseLines, bytesOf, carried, changesOf, commitHolding, foldRanges, foldReader, foldedAlone, heldAt, hunksOf,
   decidedByHand,
-  digestsOf,
+  digestOf, digestsOf,
   handFolds, ownPart,
   mergeBytes,
   resolvedIn,

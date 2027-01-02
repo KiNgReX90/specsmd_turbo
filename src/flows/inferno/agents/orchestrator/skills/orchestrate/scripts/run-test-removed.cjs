@@ -29,7 +29,8 @@ const { acceptDispatchCall } = require('./run-call.cjs');
 const { edgeRows } = require('./run-criterion-lines.cjs');
 const { acceptanceCriteria } = require('./run-criterion-marks.cjs');
 const { opens, wordsOf } = require('./run-criterion-says.cjs');
-const { foldRanges } = require('./run-fold.cjs');
+const { digestOf, foldRanges } = require('./run-fold.cjs');
+const { listed } = require('./run-listings.cjs');
 const { namedPaths } = require('./run-mutant-tests.cjs');
 const { WAYS, bare, keyOf, placesOf, squash, titleIs, wayOf } = require('./run-removed-names.cjs');
 const { isNew } = require('./run-rules.cjs');
@@ -81,7 +82,7 @@ function namesIn(file, text) {
   const code = text.replace(NOISE, (one) => (one.startsWith('`') ? one : /^["']/.test(one) ? '""' : ' '));
   let [out, at] = ['', 0];
   for (const mark of code.matchAll(opens)) {
-    if (mark.index < at) continue;
+    if (mark.index < at || (!mark[1] && /[\w)]/.test(code[mark.index - 1] ?? ''))) continue;
     const to = mark[1] && !mark[2] ? mark.index + mark[0].length : behind(code, mark.index + mark[0].length - 1);
     const marks = mark[1] ? [mark[1]] : [...code.slice(mark.index + 1, to).matchAll(/(?:^|,)\s*([\w.]+)/g)].map(([, name]) => name);
     out += `${code.slice(at, mark.index)}${marks.some((name) => tests.test(name)) ? '\x01' : ' '}`;
@@ -112,7 +113,7 @@ const isMuted = (at, { file, title }) => title !== null && (namedIn(at('', file)
 
 /**
  * What the item took out of the test files among `files` since `from`, its start, read through `git`, its scratch index (run-item-proof.cjs): each as
- * { file, title, assertion }, `assertion` the code of one out of a test that stays. `own` are the commits of the item since, `base` is the branch whose
+ * { file, title, assertion, path }, `assertion` the code of one out of a test that stays, and `path` the groups a test stands in, with its title. `own` are the commits of the item since, `base` is the branch whose
  * folds are no work of it, and `ids` are the items themselves.
  */
 function takenOut(tree, git, { from, files, own, base, ids }) {
@@ -123,7 +124,7 @@ function takenOut(tree, git, { from, files, own, base, ids }) {
   const { at, blob } = codeOver(git, from, [], tests.filter(isScript), new Map(tests.map((file) => [file, there.has(file) ? 'M' : 'D'])));
   const taken = new Map();
   const add = (file, title, assertion, by) => {
-    const one = { file, title: squash(title), ...(assertion === undefined ? {} : { assertion }) };
+    const one = { file, title: squash(title), ...(assertion === undefined ? {} : { assertion }), ...(by === undefined ? {} : { path: by }) };
     const key = JSON.stringify([file, by ?? one.title, assertion && bare(assertion)]);
     if (!taken.has(key)) taken.set(key, one);
   };
@@ -154,7 +155,7 @@ function takenOut(tree, git, { from, files, own, base, ids }) {
       stood: stoodIn(at(one.state, one.file), { state: one.state, title: one.title, open: one.call ? one.call.open : one.open, row: one.call ? null : one.place, code: one.path ?? one.code }),
     })), (one) => (one.row === null ? { path: one.path } : {}))) {
       // Of those that one title names there, each goes by the groups it stands in.
-      const twice = by && title !== null && namedIn(at(state, file)).by.get(title).filter(({ group }) => !group).length > 1;
+      const twice = by && title !== null && [state, ...ranges.map(({ tip }) => tip)].some((rev) => (namedIn(at(rev, file)).by.get(title) || []).filter(({ group }) => !group).length > 1);
       add(file, twice ? JSON.parse(by).join(' > ') : title ?? row ?? written, undefined, by);
     }
     const [lost, atNext] = ['', states[index + 1] ?? ''].map((end) => lostAssertions({ at: atEnd(end), files: scripts, from: state, ranges: [...ranges, ...others] }));
@@ -230,7 +231,7 @@ function testsOf(file, text) {
   return { runs: all.filter(([, state]) => state === 0).map(([title]) => title), all: all.map(([title]) => title) };
 }
 
-const GLOB = /[*?{[]/;
+const GLOB = /[*?{[]|[@+]\(/;
 /** Each glob that one with a choice in it stands for, `{a,b}.test.ts` or `@(a|b).test.ts`, with any sign where it takes one of a few. */
 const spread = (word) => {
   const [all, before, some, after] = /^(.*?)\{([^{}]*)\}(.*)$/s.exec(word.replace(/[@+?*]\(([^()]*)\)/g, (_, one) => `{${one.replace(/\|/g, ',')}}`).replace(/\[[^\]]*\]/g, '?')) || [];
@@ -287,25 +288,26 @@ const saysOf = (one) => ({ gone: nameOf(one), ...(one.assertion === undefined ? 
 
 /**
  * What answers for each of `taken` among the `named` entries: one by its own words, one that means it alone by the title its run prints, for an assertion
- * one for its test, or for a file that is gone one for all of it. An entry for a test is one for what its own hand-back took out of it, so it answers
- * for no assertion that stood at the commit a later one began from, `until` gives that of an entry.
+ * one for its test, or for a file that is gone one for all of it. An entry is one for what its own hand-back took out, so it answers for nothing that
+ * stood again where a later one began: `later` gives those commits of an entry for a file.
  */
-function answersTo(tree, taken, named, until) {
+function answersTo(tree, taken, named, later) {
   const texts = new Map();
-  const stoodLater = (entry, { file, title, assertion }) => {
-    const sha = entry && until.get(entry);
-    if (!sha) return false;
+  const readAt = (sha, file) => {
     const key = `${sha}:${file}`;
-    if (!texts.has(key)) texts.set(key, assertionsIn(readTests(lib.git(tree, ['show', key], { tolerate: true }) || '')));
-    return texts.get(key).some((one) => squash(one.title ?? '') === title && bare(one.said) === bare(assertion));
+    if (!texts.has(key)) texts.set(key, sha !== '' ? lib.git(tree, ['show', key], { tolerate: true }) || '' : fs.existsSync(path.join(tree, file)) ? fs.readFileSync(path.join(tree, file), 'utf8') : '');
+    return texts.get(key);
   };
+  /** How often a state holds `one`, '' for the tree. */
+  const timesAt = (sha, { file, title, assertion, path: by }) => {
+    const text = readAt(sha, file);
+    if (assertion !== undefined) return assertionsIn(readTests(text)).filter((one) => squash(one.title ?? '') === title && bare(one.said) === bare(assertion)).length;
+    return by === undefined ? count(testsOf(file, text).all, title) : namedIn(readTests(text)).all.filter((one) => one.path === by).length;
+  };
+  const inTime = (entry, one) => (entry && later(entry, one.file).some((sha) => timesAt(sha, one) > timesAt('', one)) ? undefined : entry);
   const isOf = (entry, one) => bare(entry.assertion ?? '') === bare(one.assertion ?? '') && placesOf(entry.gone).some(([file, title]) => file === one.file && titleIs(title, one.title));
   const byTitle = (one) => named.get(keyOf(saysOf(one))) ?? [...named.values()].filter((entry) => isOf(entry, one) && taken.filter((other) => isOf(entry, other)).length < 2).at(-1);
-  const byTest = (one) => {
-    const entry = one.assertion === undefined ? undefined : byTitle({ ...one, assertion: undefined });
-    return stoodLater(entry, one) ? undefined : entry;
-  };
-  return (one) => byTitle(one) ?? byTest(one) ?? (fs.existsSync(path.join(tree, one.file)) ? undefined : named.get(keyOf({ gone: one.file })));
+  return (one) => inTime(byTitle(one), one) ?? inTime(one.assertion === undefined ? undefined : byTitle({ ...one, assertion: undefined }), one) ?? (fs.existsSync(path.join(tree, one.file)) ? undefined : inTime(named.get(keyOf({ gone: one.file })), one));
 }
 
 const SHOWN = 3;
@@ -343,8 +345,12 @@ function removedNow(tree, { ledger, items, files, from, base, commands, journeys
   const taken = read(all, (git) => takenOut(tree, git, { from, files: all, own: own.map(({ sha }) => sha), base, ids }));
   if (taken.length === 0) return [];
   const named = new Map(attempts.flatMap((record) => (record.completion || {}).removed || []).map((entry) => [keyOf(entry), entry]));
-  const began = attempts.map((record) => (record.beforeSnapshot || {}).head_sha);
-  const until = new Map(attempts.flatMap((record, index) => ((record.completion || {}).removed || []).map((entry) => [entry, began.slice(index + 1).find((sha) => sha && sha !== began[index])])));
+  const homes = new Map(attempts.flatMap((record, index) => ((record.completion || {}).removed || []).map((entry) => [entry, index])));
+  /** The commits that a hand-back after that of `entry` began from, where its tree held `file` as that commit does: what was not committed yet no commit tells. */
+  const later = (entry, file) => [...new Set(attempts.slice(homes.get(entry) + 1).map((record) => record.beforeSnapshot).filter((snapshot) => {
+    const held = snapshot && lib.git(tree, ['rev-parse', '--verify', '--quiet', `${snapshot.head_sha}:${file}`], { tolerate: true });
+    return held && (listed(tree, snapshot).files[file] || {}).hash === digestOf(tree, held, file);
+  }).map((snapshot) => snapshot.head_sha))];
   const specs = items.map((entry) => path.relative(tree, entry.spec.file));
   let stood = null;
   const context = {
@@ -356,7 +362,7 @@ function removedNow(tree, { ledger, items, files, from, base, commands, journeys
       return stood;
     },
   };
-  const entryOf = answersTo(tree, taken, named, until);
+  const entryOf = answersTo(tree, taken, named, later);
   const answers = taken.map((one) => {
     const entry = entryOf(one);
     return { one, says: saysOf(one), entry, problem: entry ? problemOf(entry, context) : null };

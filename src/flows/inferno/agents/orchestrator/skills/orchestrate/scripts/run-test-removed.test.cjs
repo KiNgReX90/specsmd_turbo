@@ -11,7 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { NEW, OLD, SPEC, commit, goesOut, shop } = require('./run-correction-fixture.cjs');
-const { write } = require('./review-fixture.cjs');
+const { git, write } = require('./review-fixture.cjs');
 const { placesOf, titleIs } = require('./run-removed-names.cjs');
 const { removedLines } = require('./run-test-removed.cjs');
 const { lostAssertions } = require('./run-test-assertions.cjs');
@@ -165,7 +165,7 @@ test('a named test has to run in the proof of the item', () => {
   refused(again(at(KEY)), `held_by names no test of ${TESTS}`);
   const other = handed(built(), { [TESTS]: head + WEIGHS + GUESSES + off.replace('skip: true', 'todo: true') }, at(`${TESTS}: the note stays by hand`));
   refused(other.result, 'held_by names a test that does not run');
-  for (const [check, runs] of [['echo src/*.test.cjs', true], ['echo src/{address,parcel}.test.cjs', true], ['echo src/**/*.test.cjs', true], ['echo src/*.test.[cm]js', true], ["echo 'src/*.@(test|spec).cjs'", true], ['echo src/p*.test.cjs', false], ['ls src', true]]) {
+  for (const [check, runs] of [['echo src/*.test.cjs', true], ['echo src/{address,parcel}.test.cjs', true], ['echo src/**/*.test.cjs', true], ['echo src/*.test.[cm]js', true], ["echo 'src/@(parcel|address).test.cjs'", true], ['echo src/p*.test.cjs', false], ['ls src', true]]) {
     const wide = built({ check });
     const end = handed(wide, { [TESTS]: head + WEIGHS + GUESSES, [MORE]: head + KEPT_NOW }, at(`${MORE}: the second offer leaves what the maker typed`));
     if (runs) wide.passed(end.result);
@@ -242,9 +242,9 @@ describe('a sum', () => {
 `;
   const h = built({ tests });
   const gone = ['a sum > is exact', 'is exact', 'adds 31 to 32', 'is paid'].map((title) => ({ gone: `${TESTS}: ${title}`, held_by: `${TESTS}: x` }));
-  const said = (also) => removedLines(h.tree, { state: 'current', from: 'the start', removed: [...gone, { gone: `${TESTS}: is exact`, assertion: 'assert.equal(1, 1)', left: 'x' }], ...also }, h.head()).map((line) => /^ {2}removed [^:]*: (.*?) \|/.exec(line)[1]);
+  const said = (also) => removedLines(h.tree, { state: 'current', from: 'the start', removed: [...gone, ...['assert.equal(1, 1)', 'assert.equal(2, 2)'].map((assertion) => ({ gone: `${TESTS}: is exact`, assertion, left: 'x' }))], ...also }, h.head()).map((line) => /^ {2}removed [^:]*: (.*?) \|/.exec(line)[1]);
   assert.deepEqual(said(), ['a sum > is exact', 'is exact', 'adds 31 to 32', 'is exact']);
-  assert.equal(said({ from: h.head() }).length, 5, 'the whole range holds them all');
+  assert.equal(said({ from: h.head() }).length, 6, 'the whole range holds them all');
   assert.deepEqual(said({ state: 'stale' }), []);
 });
 
@@ -255,6 +255,8 @@ test('a file that goes whole may go by one criterion where its tests stood befor
   refused(again({ gone: TESTS, ended_by: 'A carrier is guessed' }), 'ended_by names no criterion');
   h.passed(again({ gone: TESTS, ended_by: 'The page shows the name on the parcel' }));
   assert.equal(proofOf(h).tests_changed.removed.length, 3);
+  const stands = built({ began: true });
+  refused(handed(stands, { [TESTS]: head + KEEPS + WEIGHS }, { gone: TESTS, ended_by: 'The page shows the name on the parcel' }).result, `its hand-back names ${TESTS}, which is none of what is gone`);
 });
 
 test('a name holds as long as what it names: a later correction that takes that test out is asked for both', () => {
@@ -283,6 +285,38 @@ test('a name for a test answers for what its own hand-back took out of it, and f
   refused(result, 'a-one took 1 out of its tests', `  ${KEY} | assert.equal(parcel.note, 'fragile')\n    edge 1 still stands`);
 });
 
+test('what was put back and goes again is asked again, and a round on other files asks for no name again', () => {
+  const h = built();
+  const none = head + KEEPS.replace(/  assert\..*\n/g, '') + WEIGHS + GUESSES;
+  const round = (body, ...named) => {
+    const { result } = handed(h, { [TESTS]: body }, ...named);
+    if (result.code === 0) commit(h.tree, 'the correction of a-one\n\nItem: a-one');
+    return result;
+  };
+  h.passed(round(none, { gone: KEY, held_by: KEY }));
+  h.passed(handed(h, { 'src/a.ts': 'export const a = 5;\n' }).result);
+  commit(h.tree, 'the correction of a-one\n\nItem: a-one');
+  h.passed(round(head + KEEPS + WEIGHS + GUESSES));
+  refused(round(head + KEEPS.replace("  assert.equal(parcel.note, 'fragile');\n", '') + WEIGHS + GUESSES), 'a-one took 1 out of its tests', `  ${KEY} | assert.equal(parcel.note, 'fragile')\n`);
+});
+
+test('a round that begins before the one before it is committed asks for no name again', () => {
+  const h = built();
+  h.passed(handed(h, { [TESTS]: head + WEIGHS + GUESSES }, { gone: KEY, held_by: `${TESTS}: weighs a parcel without a weight` }).result);
+  git(h.tree, ['commit', '-q', '--allow-empty', '-m', 'another step of the intent']);
+  h.passed(handed(h, { 'src/a.ts': 'export const a = 6;\n' }).result);
+});
+
+test('two tests of one title that the base brought are known by their groups', () => {
+  const two = (...groups) => `${head}const { describe } = require('node:test');\n${groups.map((name) => `describe('${name}', () => {\n  test('is paid', () => { assert.equal('${name}'.length > 2, true); });\n});\n`).join('')}`;
+  const h = built({ editable: ['src/a.ts', TESTS, MORE] });
+  write(h.fixture.root, MORE, two('an order', 'a parcel'));
+  commit(h.fixture.root, 'the base brings two tests');
+  git(h.tree, ['merge', '-q', '--no-edit', 'main']);
+  const { result } = handed(h, { [MORE]: two('an order') });
+  refused(result, 'a-one took 1 out of its tests', `  ${MORE}: a parcel > is paid\n`);
+});
+
 test('an assertion is gone where nothing in its test says the same of something or something else of the same', () => {
   const lost = (was, now) => {
     const reads = new Map([['before', was], ['', now]].map(([state, body]) => [state, readTests(`test('a', () => { ${body} });\n`)]));
@@ -296,6 +330,11 @@ test('an assertion is gone where nothing in its test says the same of something 
     ['expect(await isSent(order)).toBe(true);', 'const sent = await isSent(order); expect(sent).toBe(true);', []],
     ['expect(await ask(3)).toBe(true);', 'const sent = await ask(3); expect(sent).toBe(true);', []],
     ['expect(parcel.noteKept).toBe(true);', 'expect(parcel.open).toBe(true);', ['expect(parcel.noteKept).toBe(true)']],
+    ['expect(parcel.isNoted).toBe(true);', 'expect(parcel.isOpen).toBe(true);', ['expect(parcel.isNoted).toBe(true)']],
+    ["expect(keeps('note')).toBe(true);", "expect(keeps('size')).toBe(true);", ["expect(keeps('note')).toBe(true)"]],
+    ["expect(keeps('note')).toBe(true);", "expect(holds('note')).toBe(true);", []],
+    ["expect(keeps('note')).toBe(true);", 'expect(parcel.keepsNote).toBe(true);', []],
+    ['expect(rowsOf(order)).toBe(3);', 'const all: number = rowsOf(order); expect(all).toBe(3);', []],
     ['expect(paid).toBe(true);', 'expect(true).toBe(true);', ['expect(paid).toBe(true)']],
     ['assert.ok(parcel.note);', 'assert.ok(parcel.id);', ['assert.ok(parcel.note)']],
     ["expect(parcel.note).toBe('fragile');", "expect(other.word).toBe('fragile');", []],
@@ -366,7 +405,7 @@ test('a language that marks its tests knows one by the name behind its marks', (
   const old = {
     [java]: 'class ParcelTest {\n  @Test\n  @DisplayName("keeps (its) note")\n  void keepsNote() { check(1); }\n\n  @ParameterizedTest(name = "{0}") // ORDER-12 (slow)\n  @CsvSource(textBlock = \"\"\"\n    1, (2\n  \"\"\")\n  @Tags({@Tag(of("a"))})\n  public void weighs(int a) { check(a); }\n}\n',
     [kotlin]: 'class OrderTest {\n  @Test\n  fun `pays the order`() { check(1) }\n\n  @Test fun ships() = check(2)\n}\n',
-    [sharp]: 'class ImportTests {\n  [Theory] [InlineData(1)]\n  public async Task ReadsRows(int a) { Check(a); }\n\n  [NUnit.Framework.Test, Order(1)] [InlineData(new[] { 1, 2 }, 3)]\n  public void Ends() { Check(2); }\n}\n',
+    [sharp]: 'class ImportTests {\n  [Theory] [InlineData(1)]\n  public async Task ReadsRows(int a) { Check(a); }\n\n  [NUnit.Framework.Test, Order(1)] [InlineData(new[] { 1, 2 }, 3)]\n  public void Ends() { Check(2); rows[lastTest].Check(3); }\n}\n',
   };
   const h = built({ check: 'node --version', editable: ['src/a.ts', TESTS, ...Object.keys(old)], files: old });
   const { result, again } = handed(h, {

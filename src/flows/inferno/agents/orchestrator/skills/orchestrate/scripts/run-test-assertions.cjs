@@ -31,15 +31,31 @@ function takesIn(whole, part) {
 const COMMON = /^[.\w$]*(?:\((?:true|false|null|undefined|-?\d+|''|"")?\)[.\w$]*)*$/;
 const LITERAL = /^(?:true|false|null|undefined|\d.*|["'`].*)?$/s;
 const NAME = /^[A-Za-z_$][\w$]*$/;
-/** The words of the names in what an assertion looks at, without that of the object it asks: `order.isPaid` has `is` and `paid`. */
-const wordsIn = (subject) => (subject.replace(/^[A-Za-z_$][\w$]*(?=\??\.|\[)/, '').replace(/(["'`])(?:(?!\1)[^\\]|\\.)*\1/gs, '').match(/[A-Za-z_$][\w$]*/g) || [])
-  .flatMap((name) => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[\s_$]+/)).filter((word) => word !== '' && word !== 'await');
-/** Whether `other` may look at what `one` did, by another name: both are one plain name, they share a word, or the test `within` holds the old one by the new name. */
+/** The texts and the numbers in what an assertion looks at: `noteOf('door', 3)`. */
+const VALUES = /(["'`])(?:(?!\1)[^\\]|\\.)*\1|(?<![\w$.])\d[\w.]*/gs;
+const valuesIn = (subject) => subject.match(VALUES) || [];
+/** Words in a name that say nothing of what it is about. */
+const FILLER = /^(?:is|has|get|find|query|by|all|to|of|await)?$/;
+/** The words of the names in what an assertion looks at, without that of the object it asks: `order.isPaid` has `paid`. */
+const wordsIn = (subject) => (subject.replace(/^[A-Za-z_$][\w$]*(?=\??\.|\[)/, '').replace(VALUES, '').match(/[A-Za-z_$][\w$]*/g) || [])
+  .flatMap((name) => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[\s_$]+/)).filter((word) => !FILLER.test(word));
+/** Whether the code `text` gives what `subject` says the name `name`: `const sent = await isSent(order)`. */
+function isGiven(text, name, subject) {
+  const at = text.indexOf(`=${subject}`);
+  const [, given] = at > 0 && NAME.test(name) ? /([\w$]+)(?::[^=;(]*)?$/.exec(text.slice(Math.max(0, at - 200), at)) || [] : [];
+  return given !== undefined && given.endsWith(name);
+}
+/**
+ * Whether `other` may look at what `one` did, by another name: both are one plain name, both ask by a same text or number, they share a word where
+ * one of them asks by none, or the test `within` gives the old one that name.
+ */
 function akin(one, other, within) {
   if (LITERAL.test(other.subject)) return false;
   if (NAME.test(one.subject) && NAME.test(other.subject)) return true;
-  const words = new Set(wordsIn(one.subject));
-  return wordsIn(other.subject).some((word) => words.has(word)) || within().includes(`${other.subject}=${one.subject}`);
+  const [values, asked, words] = [valuesIn(one.subject), valuesIn(other.subject), wordsIn(one.subject)];
+  if (asked.some((value) => values.includes(value))) return true;
+  if ((values.length === 0 || asked.length === 0) && wordsIn(other.subject).some((word) => words.includes(word))) return true;
+  return isGiven(within(), other.subject, one.subject);
 }
 
 const squash = (text) => text.replace(/\s+/g, ' ').trim();
