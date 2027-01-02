@@ -265,3 +265,18 @@ test('one reader over two items is told the resolution of each under its own lin
     assert.deepEqual(two.map((id) => itemLines(reader, id).filter((line) => /^ {2}(hand|fold) /.test(line))), [[handLine(sha, 'src/a.ts')], [handLine(sha, 'src/b.ts')]]);
   }
 });
+
+test('beside a first review a fold counts for what the hand made of it, and not for what main brought', () => {
+  // Main changes the first line, where the two meet, and adds more at the end than one reader takes.
+  const text = (first, end = 0) => `${first}\n${'as it was\n'.repeat(12)}${'a line of main\n'.repeat(end)}`;
+  const h = deltas({ reviewed: [], files: { 'src/a.ts': text('of a-one') } });
+  write(h.tree, '.specs-inferno/state.yaml', planned(ledger(h.tree)));
+  commit(h.tree, { 'src/a.ts': text('built a-one') }, 'planned since the rule, and a-one built');
+  h.wrote('a-one');
+  assert.equal(h.record('a-one', 'a-one').code, 0);
+  commit(h.f.root, { 'src/a.ts': text('theirs', 600) }, 'main moved');
+  const sha = merged(h.tree, 'main', { 'src/a.ts': text('both', 600) });
+  const sent = h.call('--items', 'a-one,a-five');
+  assert.equal(sent.code, 3, shown(sent));
+  for (const reader of dispatches(sent.out)) assert.ok(itemLines(reader, 'a-one').includes(handLine(sha, 'src/a.ts')), sent.out);
+});

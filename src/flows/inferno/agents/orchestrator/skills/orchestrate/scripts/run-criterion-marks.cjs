@@ -56,6 +56,9 @@ const proofs = require('./run-proofs.cjs');
 
 const MARK = /(?:^|\s)\(gate:\s*(.*?)\s*\)\.?$/;
 const PROOF_MARK = /(?:^|\s)\(proof:\s*(external|code)\s*\)\.?$/;
+/** The facts a criterion combines, each with its values (run-facts.cjs), unless a code span shows it. It proves nothing, so what reads a criterion for its proof reads it without. */
+const FACTS_MARK = /(?<!`)\(facts:([^()]*)\)/gi;
+const unfacted = (text) => text.replace(FACTS_MARK, '');
 /** Any spelling of a mark, so one the reader does not take is named instead of passed over. */
 const GATE_NEAR = /\(\s*gate\s*:|\(\s*gate\b[^()]*\)\.?\s*$/i;
 const PROOF_NEAR = /\(\s*proof\s*:|\(\s*proof\b[^()]*\)\.?\s*$/i;
@@ -131,15 +134,15 @@ function markGap(tree, config, name) {
   return command === null || integrateProof(tree, config, command) ? null : 'unproven';
 }
 
+/** The lines under `## Acceptance Criteria`, and the criterion one of them holds, null for a line that is no entry of the list. */
+const CRITERIA = /\n## Acceptance Criteria[ \t]*\n([\s\S]*?)(?=\n## |$)/;
+const criteriaLines = (content) => (CRITERIA.exec(content) || ['', ''])[1].split('\n');
+/** The number of the first of those lines in the text, counted from 1. */
+const criteriaStart = (content) => content.slice(0, Math.max(0, content.search(CRITERIA))).split('\n').length + 2;
+const criterionOn = (line) => (/^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(line) || [null, null])[1];
+
 /** The criteria under `## Acceptance Criteria`, one per list line, checkbox or not. */
-function acceptanceCriteria(content) {
-  const section = /\n## Acceptance Criteria[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(content);
-  if (!section) return [];
-  return section[1].split('\n')
-    .map((line) => /^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(line))
-    .filter(Boolean)
-    .map((match) => match[1]);
-}
+const acceptanceCriteria = (content) => criteriaLines(content).map(criterionOn).filter((text) => text !== null);
 
 /** The two homes of a spec, live and archived, from its path in either. */
 function homes(rel) {
@@ -211,6 +214,6 @@ function lateMarks(tree, intentId, itemId, specFile, criteria) {
 }
 
 module.exports = {
-  acceptanceCriteria, gateCommand, gateHeld, gateMark, homes, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark, unmarked, unread,
+  FACTS_MARK, acceptanceCriteria, criteriaLines, criteriaStart, criterionOn, gateCommand, gateHeld, gateMark, homes, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark, unfacted, unmarked, unread,
   unreadFindings,
 };

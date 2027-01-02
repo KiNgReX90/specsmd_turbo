@@ -17,7 +17,7 @@ const lib = require('./run-lib.cjs');
 const writer = require('./state-transition.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { standardsFor } = require('./run-standards.cjs');
-const { builderLines } = require('./run-rules.cjs');
+const { builderLines, refuseFlags } = require('./run-rules.cjs');
 const { frontier, tierOf } = require('./run-frontier.cjs');
 const { waitWords } = require('./run-plan-edges.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
@@ -44,6 +44,8 @@ const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 const { correctionOf, staysOf } = require('./run-correction.cjs');
 const { entryLines, owedOf } = require('./run-owed-runs.cjs');
+const { removedOf } = require('./run-removed-names.cjs');
+const facts = require('./run-facts.cjs');
 const { toBuilder } = require('./run-owed-say.cjs');
 const { stoppedBy } = require('./run-red-range.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
@@ -441,9 +443,12 @@ function dispatchLog(intentId, options) {
     exit: 0,
     whole: true,
     payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, left_out: left, describe, paste },
-    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, ...letGo, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...correction.lines(record), ...(options.no_builder ? [] : toBuilder(tree, lib.findIntent(lib.readLedger(tree), intentId), items, record.dispatchId)), ...meetLines(tree, record.assignment.ownership.editable)],
+    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, ...letGo, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...correction.lines(record), ...(options.no_builder ? [] : forBuilder(tree, lib.findIntent(lib.readLedger(tree), intentId), items, record)), ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }
+
+/** What the builder of `items` gets besides: the tables its criteria need, and the lines that wait on a run. */
+const forBuilder = (tree, intent, items, record) => [...facts.toBuilder(tree, intent, items, record), ...toBuilder(tree, intent, items, record.dispatchId)];
 
 /** The branch whose fold is the base's, read as verify-item reads it. */
 const foldBase = (tree, options) => options.base || resolveBase(lib.readConfig(tree, options.config), null, tree);
@@ -461,10 +466,14 @@ function acceptDispatch(dispatchId, options) {
   }
   if (!Array.isArray(changed)) throw new RunError('accept-dispatch requires --changed-paths as a JSON array', 'BAD_ARGS', 1);
   const held = dispatch.readJson(dispatch.recordFile(tree, dispatchId));
-  if (held) refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
+  if (held) {
+    refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
+    const flags = [['stays', '--stays'], ['owed_runs', '--owed-runs'], ['removed', '--removed']].filter(([name]) => options[name] !== undefined).map(([, flag]) => flag);
+    if (flags.length > 0) refuseFlags(lib.findIntent(lib.readLedger(tree), held.assignment.intent), `accept-dispatch ${dispatchId}`, flags);
+  }
   const door = acceptDoor(tree, foldBase(tree, options));
   const owed = owedOf(tree, held, options.owed_runs);
-  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door, stays: staysOf(tree, held, options.stays), owed });
+  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door, stays: staysOf(tree, held, options.stays), owed, removed: removedOf(options.removed) });
   return {
     exit: 0,
     payload: { dispatch_id: record.dispatchId, phase: record.phase, tree },

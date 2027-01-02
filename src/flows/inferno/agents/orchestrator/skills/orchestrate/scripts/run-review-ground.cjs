@@ -25,7 +25,7 @@ const WHERES = ['name', 'release', 'address', 'new-place'];
 /** What a note costs when it is real: `high` is built in the same run. */
 const HARMS = ['high', 'low'];
 /** The keys a finding of either lens and of the intent review carries beside its own. */
-const GROUND_KEYS = ['ground', 'where'];
+const GROUND_KEYS = ['ground', 'where', 'guard', 'run'];
 
 /**
  * The places a finding may name for a secret: an address on an item whose closed form is complete alone. A lens of an item writes one at a new
@@ -42,7 +42,7 @@ const absent = (value) => value === undefined || value === '';
 /** The grounds no attack of the breaker rests on. */
 const READ_ONLY = ['plan', 'world'];
 /** The grounds `lens` may name on an item whose closed form is complete, or is not. */
-const open = (formed, lens) => GROUNDS.filter((ground) => ground !== (formed ? 'plan' : 'form') && !(lens === 'breaker' && READ_ONLY.includes(ground)));
+const open = (formed, lens) => GROUNDS.filter((ground) => (formed || ground !== 'form') && !(lens === 'breaker' && READ_ONLY.includes(ground)));
 
 /** A text as a name is looked for in it: without the marks of its code spans, and a name in capitals is the same one. */
 const plain = (text) => text.replace(/`/g, '').replace(/\s+/g, ' ').toLowerCase();
@@ -75,14 +75,39 @@ function secretProblem({ where, severity, fix }, lens, form) {
   return `is a secret in an address, and its fix names no line of Allowed in the closed form: say which of them may stand there, never a new form to recognise. Allowed holds ${allowed.join('; ')}`;
 }
 
+/** What says that nothing ran: a sentence that opens so, and a word or two, which name no command with what it showed. */
+const NOT_RUN = /^(?:(?:i|we)\s+)?(?:no|not|never|none|nothing|did\s+not|didn't|have\s+not|haven't|could\s+not|couldn't)\s+(?:was\s+|been\s+|be\s+|yet\s+)*(?:run|ran|rerun|executed|execute|tried|try|needed|possible)\b/i;
+const showsRun = (run) => typeof run === 'string' && Buffer.byteLength(run.trim()) > 15 && !NOT_RUN.test(run.trim());
+
+/**
+ * What is wrong with a finding that asks for a stronger guard, `guard: true`, or null. With no wrong state that somebody meets nothing of the product
+ * is wrong, and it would cost a round with two fresh readers: it is a note then, and the next item on those facts takes it up (run-review-notes.cjs).
+ */
+function guardProblem({ guard, run, ground, severity }, lens) {
+  if (guard === undefined && run === undefined) return null;
+  if (lens === 'breaker') return 'carries guard or run, and an attack is a run already, which stands under shown: leave both out';
+  if (guard === undefined) return 'carries run, which stands beside guard: true alone: what you ran goes under evidence';
+  if (guard !== 'true') return `guard reads ${reads(guard)}; it is true on a finding that asks for a stronger guard, and left out of any other`;
+  if (ground === 'secret') return 'is a secret, which sends an item back without a word on the guard that let it out: leave guard and run out';
+  if (lens === 'intent' && severity === 'minor') return null;
+  if (!showsRun(run)) {
+    return `asks for a stronger guard and ${run === undefined ? 'has no run' : `its run reads ${reads(run).trim() === '' ? 'nothing' : reads(run)}, which names no run and what it showed`}: run names the command you ran on this commit and the wrong state the guard let through. ` +
+      `Without one ${lens === 'intent' ? 'it is minor' : 'it sends nothing back: write it under notes, with guard: true and harm: low'}`;
+  }
+  return ground === 'check' ? 'asks for a stronger guard and its ground reads check: name who reaches that wrong state, maker, program or outsider, or leave guard and run out where the criterion asks for what the guard let through' : null;
+}
+
 /**
  * What is wrong with the ground of `finding`, or null, as the text that follows `findings entry <n>`. `lens` is the reader
- * that wrote it, `form` the closed form of its item, and `planFile` says whether a path is that item's spec or the brief.
+ * that wrote it, `form` the closed form of its item, `planFile` says whether a path is that item's spec or the brief, and
+ * `kept` whether the plan can answer a finding whose fix gives a `Kept:` line (run-kept.cjs), null for one that gives none.
  * A survivor the runner writes carries `mutant` and rests on the test that did not see it.
  */
-function groundProblem(finding, { lens, form, planFile }) {
+function groundProblem(finding, { lens, form, planFile, kept = () => null }) {
   const { ground, where, severity, check, mutant } = finding;
   if (mutant !== undefined) return null;
+  const weak = guardProblem(finding, lens);
+  if (weak) return weak;
   const formed = Boolean(form && form.complete);
   const names = listed(open(formed, lens));
   const attacks = lens === 'breaker';
@@ -101,7 +126,15 @@ function groundProblem(finding, { lens, form, planFile }) {
       (attacks ? `it must be ${names}` : 'a promise of the item without an end is ground: plan');
   }
   if (ground !== 'plan') return null;
-  if (formed) return 'ground reads plan, and the item has a closed form, which says what may come back: a case that breaks it is ground: form';
+  const asks = kept(finding);
+  if (asks !== null) {
+    return asks ? null : 'ground reads plan and its fix gives a Kept: line, which goes under a criterion: file and line name that criterion in the spec of the item, by its path from the root of the tree, ' +
+      'and the fix gives the line as Kept: <table>.<column>, another one than stands there. A fix for any other sentence gives no such line';
+  }
+  if (formed) {
+    return 'ground reads plan, and the item has a closed form, which says what may come back: a case that breaks it is ground: form. ' +
+      'Here plan is only for a criterion that promises a value at a later moment without a Kept: line that says where: file and line name it, and the fix gives the line Kept: <table>.<column>';
+  }
   return planFile(finding.file) ? null : `ground reads plan and names ${finding.file}; it names the sentence that promises too much, in the item's spec or the brief, and the case that breaks it under evidence`;
 }
 
@@ -110,6 +143,9 @@ const lightSecret = ({ ground, where }) => ground === 'secret' && (where === 'na
 
 const CHECK = 'a check of today fails: a criterion without proof, a line of a closed form, list or set that was read and not closed by a run, a planted fault nobody catches, a test switched off or bent, a test double, a loose wire, ' +
   'a screen that does not read again, a rule of the host\'s rule files, lint, or work that grows with the data without need';
+const KEPT = 'a criterion promises a value or a sentence at a later moment than the act that made it, a retry, a restart, a second run of the same input, another screen or an export, and no line Kept: under it ' +
+  'names the column that keeps it or the sum over stored rows. file and line name that criterion in the spec, and the fix gives the line: Kept: <table>.<column>. ' +
+  'A criterion that says the value is absent then, and what shows instead, owes none';
 const NOTE = 'goes under notes: at the top of the file, a list of file, line, evidence and harm: high or low';
 
 /**
@@ -127,8 +163,9 @@ function groundLines({ lens, form }) {
       : `of every blocker and major: write ground: ${listed(names)} under it; one without is refused, and a minor needs none`,
     `check: ${attacks ? 'a criterion or an edge case of the item does not hold, on a start and an act it names itself' : CHECK}`,
     names.includes('form') && `form${when(true)}: what its ## Closed form says under Finding. Any input you invent counts. The fix names a line of Allowed, never a new form to recognise`,
-    names.includes('plan') && `plan${when(false)}: a sentence of the item promises over a set without an end. file and line name that sentence, in the spec or the brief, never the code; ` +
+    names.includes('plan') && (intent || !formed) && `plan${when(false)}: a sentence of the item promises over a set without an end. file and line name that sentence, in the spec or the brief, never the code; ` +
       'one case that breaks it is enough, under evidence, and no others of its kind are listed',
+    names.includes('plan') && `plan: ${KEPT}`,
     `maker, program or outsider: another real fault, outside every criterion. ${attacks ? 'shown' : 'evidence'} names the user's steps, the program that writes the input with its version, ` +
       'or the outsider who can reach it. The program that reads the input does not count',
     names.includes('world') && 'world: a network, a disk, a clock or a process fails. evidence names the call and what the user then sees',
@@ -141,6 +178,9 @@ function groundLines({ lens, form }) {
     !attacks && (intent ? 'none: what only a test, a document or a comment has wrong, and what nobody can say who brings about, is minor'
       : 'none: what only a test, a document or a comment has wrong is minor. A fault on an input nobody can say who writes, a real form that ends as the closed form\'s Else, ' +
         `and what would be a new minor in a delta review send nothing back: each ${NOTE}. The intent review answers every note`),
+    !attacks && `guard: a finding whose one fault is that a guard or a test could hold more than its criterion asks, such as a list that misses a member, carries guard: true, and run: the command you ran on this commit ` +
+      `and the wrong state the guard let through, which its ground, maker, program or outsider, says who reaches. Without such a run it ${intent ? 'is minor' : 'goes under notes with guard: true and harm: low, for the next item on those facts'}. ` +
+      'What a criterion asks and its test does not hold stays ground: check without guard, a typed copy of a set its criterion derives among them',
   ];
   return lines.filter(Boolean).map((line) => `  ground ${line}`);
 }

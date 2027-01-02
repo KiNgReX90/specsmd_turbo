@@ -18,6 +18,7 @@ const { CLEAN, QCLEAN, QUALITY, REVIEW, block, firstRound, host, ledger, shown }
 const { parseItemReview, weightOf } = require('./run-review-file.cjs');
 const { mergeReviews, parseQualityReview } = require('./run-review-quality.cjs');
 const { deltas, dispatches, itemLines } = require('./run-review-items-fixture.cjs');
+const { OLD } = require('./run-rules.cjs');
 
 const NEW = '0.1.86';
 const SPEC = '.specs-inferno/intents/alpha/work-items/a-one.md';
@@ -75,6 +76,27 @@ test('the quality file is held to the same, and its correctness findings to a gr
   assert.equal(h.review().code, 2);
 });
 
+test('a heavy finding on the strength of a guard is refused without a run, recorded with one, and recorded as a note', () => {
+  const h = started();
+  const guard = { ground: 'program', guard: 'true', evidence: 'the list of what the page may read misses the courier' };
+  refused(firstRound(h, found(finding(guard)), QCLEAN), /findings entry 1 asks for a stronger guard and has no run: run names the command you ran on this commit .*: write it under notes, with guard: true and harm: low/);
+  write(h.tree, REVIEW, CLEAN);
+  write(h.tree, QUALITY, found(quality({ ...guard, check: 'cost' })));
+  refused(h.review(), /quality\/a-one\.yaml.*findings entry 1 asks for a stronger guard and has no run/);
+  write(h.tree, QUALITY, QCLEAN);
+  write(h.tree, REVIEW, found(finding({ ...guard, run: '"node --test src stays green while the page prints the note of a courier"' })));
+  const result = h.review();
+  assert.equal(result.code, 2, shown(result));
+  assert.match(read(h.tree, REVIEW), /^ {4}guard: "?true"?\n {4}run: "?node --test src stays green/m);
+  assert.match(ledger(h.tree), /review_misses: 1\n/, 'on record, and not one more refusal');
+
+  const other = started();
+  assert.equal(firstRound(other, `${CLEAN}notes:\n${note({ guard: 'true', evidence: guard.evidence })}`, QCLEAN).code, 0);
+  assert.match(read(other.tree, NOTES), /harm: low\n {4}guard: "?true"?/);
+  assert.doesNotMatch(ledger(other.tree), /review_misses: [1-9]/, 'it sent nothing back');
+  assert.equal(held(started(), [finding({ guard: 'true' })], { rules: OLD }), 1, 'an older intent is read past the key, as past ground and where');
+});
+
 test('a secret without where, or below major, is refused, and one at a new place belongs under notes', () => {
   const h = started();
   assert.match(held(h, [finding({ ground: 'secret' })]), /findings entry 1 ground reads secret and the finding has no where/);
@@ -92,6 +114,27 @@ test('form asks the closed form of the item, and plan its spec or the brief', ()
   write(h.tree, SPEC, formed(read(h.tree, SPEC)));
   assert.equal(held(h, [finding({ ground: 'form' })]), 1);
   assert.match(held(h, [finding({ ground: 'plan', file: SPEC })]), /ground reads plan, and the item has a closed form/);
+});
+
+test('beside a closed form plan is taken for a criterion without its Kept: line, by its own line and a fix that gives it', () => {
+  const h = started();
+  write(h.tree, SPEC, formed(read(h.tree, SPEC)).replace('## Execution Manifest', '## Acceptance Criteria\n\n- [ ] A card says its balance again after a restart\n\n## Execution Manifest'));
+  const lines = read(h.tree, SPEC).split('\n');
+  const line = lines.findIndex((one) => one.startsWith('- [ ] ')) + 1;
+  const asks = (own) => held(h, [finding({ ground: 'plan', file: SPEC, line, fix: '"Kept: cards.balance"', ...own })]);
+  const wrong = /ground reads plan and its fix gives a Kept: line, which goes under a criterion: file and line name that criterion in the spec of the item/;
+  assert.equal(asks({}), 1);
+  assert.match(asks({ fix: 'say less' }), /ground reads plan, and the item has a closed form/);
+  // No commit ever changes a file by another name than git's, so a finding that names one could never be answered.
+  const elsewhere = [{ line: 1 }, { file: '.specs-inferno/intents/alpha/brief.md' }, { file: 'work-items/a-one.md' }, { file: 'a-one.md' }, { file: path.join(h.tree, SPEC) }];
+  for (const own of elsewhere) assert.match(asks(own), wrong, JSON.stringify(own));
+  write(h.tree, SPEC, [...lines.slice(0, line), '  Kept: cards.balance', ...lines.slice(line)].join('\n'));
+  assert.match(asks({}), wrong, 'the criterion has its line');
+  write(h.tree, SPEC, [...lines.slice(0, line), '  Kept: cards.spent', ...lines.slice(line)].join('\n'));
+  assert.equal(asks({}), 1, 'the criterion has another line');
+  write(h.tree, SPEC, lines.join('\n').replace(/\n## Closed form[\s\S]*$/, '\n'));
+  assert.equal(asks({}), 1, 'an item without a closed form');
+  for (const own of elsewhere) assert.match(asks(own), wrong, `without a closed form: ${JSON.stringify(own)}`);
 });
 
 test('what only a document has wrong is a minor without a ground: recorded, and no miss', () => {
@@ -232,7 +275,7 @@ test('one reader over several items is told what they share once, and under an i
   h.commit({ [spec]: formed(read(h.tree, spec)) }, 'the closed form of a-two');
   const [contract] = dispatches(h.call('--items', 'a-one,a-two').out);
   const grounds = (lines) => lines.filter((line) => line.startsWith('  ground ')).map((line) => /^ {2}ground ([\w-]+)/.exec(line)[1]);
-  assert.deepEqual(grounds(contract.slice(0, contract.indexOf('  item a-one'))), ['check', 'maker', 'world', 'secret', 'none']);
+  assert.deepEqual(grounds(contract.slice(0, contract.indexOf('  item a-one'))), ['check', 'plan', 'maker', 'world', 'secret', 'none', 'guard']);
   assert.deepEqual(grounds(itemLines(contract, 'a-one')), ['of', 'plan', 'address']);
   assert.deepEqual(grounds(itemLines(contract, 'a-two')), ['of', 'form', 'address']);
 });

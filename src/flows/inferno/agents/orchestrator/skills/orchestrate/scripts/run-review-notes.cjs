@@ -14,7 +14,8 @@
  * The intent review's file answers each open note: `struck` with why it is none, or `follow-up`. For a high one that names the
  * commit that built it, and for a low one it goes, in the same commit, to the file the host names for follow-ups, and on a
  * host that names none a low note can only be struck. The answer stands beside its note from there on, so a later delta of
- * the intent review answers only what came since.
+ * the intent review answers only what came since. A low one that asks for a stronger guard goes there as the criterion the next item on
+ * those facts owes, so its answer names them: the scouts, the planner and the cross-check of a later plan read that file.
  *
  * Only an intent under the new rules (run-rules.cjs) has notes, and each caller asks that first. A file of notes that does
  * not read is refused by name, never taken for one without notes, and the refusal names the copy to put back. The record of
@@ -32,8 +33,8 @@ const { atomicWrite } = require('./state-store.cjs');
 
 const { RunError } = lib;
 
-/** The keys of a note as its reviewer writes it, `where` for a secret alone. */
-const NOTE_KEYS = ['file', 'line', 'evidence', 'harm', 'where'];
+/** The keys of a note as its reviewer writes it, `where` for a secret alone, and `guard` for one that asks for a stronger guard (run-review-ground.cjs). */
+const NOTE_KEYS = ['file', 'line', 'evidence', 'harm', 'where', 'guard'];
 const ANSWER_KEYS = ['id', 'answer', 'reason'];
 const ANSWERS = ['struck', 'follow-up'];
 /** The keys of a note on record: who wrote it and the commit it was read at, then the note, then its answer. */
@@ -114,12 +115,15 @@ const openNotes = (tree, intentId) => allNotes(tree, intentId).filter((note) => 
 
 /** The notes of `doc`, the lens file `rel` as data, held to their shape. */
 function notesOf(rel, doc) {
-  return entries(rel, doc, 'notes', NOTE_KEYS.slice(0, 4), ['where']).map((note, index) => {
+  return entries(rel, doc, 'notes', NOTE_KEYS.slice(0, 4), NOTE_KEYS.slice(4)).map((note, index) => {
     const at = `notes entry ${index + 1}`;
     if (!/^\d+$/.test(note.line)) throw bad(rel, `${at} line must be a line number, not ${note.line}`);
     if (!HARMS.includes(note.harm)) throw bad(rel, `${at} harm reads ${note.harm}; it must be high, which is built in this run, or low`);
     if (note.where !== undefined && !WHERES.includes(note.where)) throw bad(rel, `${at} where reads ${note.where}; for a secret it is ${WHERES.join(', ')}`);
+    if (note.where !== undefined && note.guard !== undefined) throw bad(rel, `${at} is a secret, by its where, and carries guard; a secret is no note on the strength of a guard: leave guard out, and write harm: high`);
     if (note.where !== undefined && note.harm !== 'high') throw bad(rel, `${at} is a secret, by its where, and its harm reads low; a secret that gets out is harm: high`);
+    if (note.guard !== undefined && note.guard !== 'true') throw bad(rel, `${at} guard reads ${note.guard}; it is true on a note that asks for a stronger guard, and left out of any other`);
+    if (note.guard !== undefined && note.harm !== 'low') throw bad(rel, `${at} asks for a stronger guard, and its harm reads ${note.harm}; where a run shows a wrong state it is a finding with guard: true and run, and else harm: low`);
     return { ...note, file: relativePath(rel, note.file, at) };
   });
 }
@@ -177,6 +181,9 @@ function takeNotes(tree, intentId, itemId, rels, commit) {
 }
 
 const atNewPlace = ({ where }) => where === 'new-place';
+const onGuard = ({ guard }) => guard === 'true';
+/** A fact as an answer names it: a column of its table, a file, a call, or whatever stands in a code span. */
+const FACT = /[\p{L}\p{N}_$-]+\.[\p{L}_$][\p{L}\p{N}_$-]+|[\p{L}_$][\p{L}\p{N}_$]*\(|`[^`]+`/u;
 
 /** What a high note owes the run before the intent review. `noted` are the ids of the notes at a new place before it. */
 function directLine({ id, evidence, where }, noted) {
@@ -213,12 +220,13 @@ function noteLines(tree, intentId, followUps) {
   const open = notes.filter((note) => note.answer === undefined);
   if (open.length === 0) return [];
   const places = open.some(atNewPlace) ? notes.filter(atNewPlace) : [];
-  const said = ({ id, harm, file, line, evidence, where }) => `  note ${id} ${harm} ${file}:${line}: ${evidence}${where ? ` (a secret, where: ${where})` : ''}`;
+  const said = ({ id, harm, file, line, evidence, where, guard }) => `  note ${id} ${harm} ${file}:${line}: ${evidence}${where ? ` (a secret, where: ${where})` : ''}${guard ? ' (asks for a stronger guard)' : ''}`;
   const low = followUps ? `follow-up puts a low one in ${followUps} for a later plan, and for a high one` : 'a low one is struck, since this host names no file for follow-ups. For a high one follow-up';
   return [
     ...open.map(said),
     ...places.filter((note) => !open.includes(note)).map((note) => `${said(note)}, answered ${note.answer}: ${oneLine(note.reason)}`),
     `  answer each note under notes: with id, answer and reason; one without an answer is refused. struck says why it is no fault. ${low} names in reason the commit that built it` +
+      `${followUps && open.some(onGuard) ? '. One that asks for a stronger guard is answered follow-up, unless it is untrue: reason is the criterion the next item on those facts owes, and names them, each as <table>.<column> or by the file or the call that gives it' : ''}` +
       `${places.length > 0 ? '. One at new-place is struck, with the id of the item appended for it in reason' : ''}` +
       `${places.length > 1 ? ', or of the one appended for another such note here, where you judge the two to be one secret' : ''}`,
   ];
@@ -283,6 +291,9 @@ function answerProblem(tree, intentId, notes, note, { answer, reason }, followUp
   }
   if (!followUps) return 'is answered follow-up, and the host config names no file for one under review.follow_ups: answer it struck, with why';
   refuseFile(tree, followUps);
+  if (onGuard(note) && !FACT.test(reason)) {
+    return 'asks for a stronger guard, and its answer names no fact: give in reason the criterion the next item on those facts owes, and name them, each as <table>.<column> or by the file or the call that gives it';
+  }
   return null;
 }
 
@@ -318,8 +329,8 @@ function noteAnswers(tree, rel, doc, followUps) {
 function fileFollowUps(tree, intentId, file, notes) {
   const abs = path.join(tree, file);
   const text = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
-  const lines = notes.filter(({ id }) => !text.includes(`- ${intentId} ${id} `)).map(({ id, file: at, line, evidence, lens, commit, reason }) =>
-    `- ${intentId} ${id} ${at}:${line}: ${evidence.replace(/\.$/, '')}. ${oneLine(reason)} (${lens} review at ${String(commit).slice(0, 7)})`);
+  const lines = notes.filter(({ id }) => !text.includes(`- ${intentId} ${id} `)).map(({ id, file: at, line, evidence, lens, commit, reason, guard }) =>
+    `- ${intentId} ${id} ${at}:${line}: ${evidence.replace(/\.$/, '')}. ${oneLine(reason)} (${lens} review at ${String(commit).slice(0, 7)}${guard ? ', asks for a stronger guard' : ''})`);
   if (lines.length === 0) return;
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${lines.join('\n')}\n`);

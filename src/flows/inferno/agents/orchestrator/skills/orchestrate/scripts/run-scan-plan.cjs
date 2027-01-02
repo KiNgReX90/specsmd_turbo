@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { heldFollowUps } = require('./run-config-gates.cjs');
 const { standardsFor } = require('./run-standards.cjs');
 const { planOracleCall, scanCall } = require('./run-call.cjs');
 const { NEW_KINDS, NOT_A_FINDING, PLAN_ID, PLAN_KINDS, numbered } = require('./run-scan-file.cjs');
@@ -95,7 +96,17 @@ function heldLines(tree, intentId) {
  */
 const ALSO = {
   conflict: ['a sentence of an item, its Description included, that promises more than its ## Closed form.'],
-  gap: ["an entry under Allowed or Else of an item's ## Closed form that no acceptance criterion of its own holds."],
+  gap: ["an entry under Allowed or Else of an item's ## Closed form that no acceptance criterion of its own holds.",
+    'a criterion whose outcome turns on two or more facts the code combines without its (facts: <fact> = <value> | <value>; ...) mark, or whose mark lacks an input the code reads for it, a stored column, a file ' +
+      'or a call, or a value the code or the schema gives one, the absent and the failed one among them.',
+    'a fact the plan names that two sources can answer, with no one sentence that says which of them wins and what the fact reads when that one is absent or fails.',
+    'a guard on what the code reads or shows that the plan words as a list of what may not, where it owes the closed list of what may.',
+    'a criterion that promises a value or a sentence at a later moment than the act that made it, as one that says it again after a second import, a retry, a restart, on another screen or in an export, ' +
+      'with no line Kept: under it that names the table and column that keep it, or the sum that gives it from stored rows alone. One that says the value is absent then, and what shows instead, owes none.',
+    'a Kept: line that names a column no item writes and the code of today does not fill, or a sum over anything but stored rows.',
+    'a closed set in a criterion whose entries all name code or schema, such as the types a value may hold, the columns a reader may touch or the members behind a name, with no line Derived: under it ' +
+      'that gives the command that prints the set from them. A set that is a decision, such as what may come out under Allowed of a closed form, is typed with the source of each entry, and owes none.',
+    'a Derived: line whose command prints another set than its criterion means, or stops at a name that leads to more members.'],
   open_promise: ['an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone.',
     "an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: " +
       "read the cap from the host's rule files or its check."],
@@ -120,6 +131,12 @@ const askLines = (kinds, also = {}) => [
 /** What a reader of the plan is asked, the same for every round: every kind under the new rules, and the five of before for an older intent. */
 const kindLines = (rules) => (isNew({ rules }) ? askLines(Object.keys(PLAN_KINDS), ALSO) : askLines(Object.keys(PLAN_KINDS).filter((kind) => !NEW_KINDS.includes(kind))));
 
+/** Where reviews of earlier intents left what the next item on the same facts owes, for a plan under the new rules on a host that keeps such a file. */
+function followUpsLine(tree, context) {
+  const file = isNew({ rules: rulesIn(tree, context.intent) }) && heldFollowUps(tree, lib.readConfig(tree, context.options.config));
+  return file ? [`- follow-ups ${file}: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your cut. A line that asks for a stronger guard on what an item of it touches is a gap where neither a criterion nor the code of today takes it up.`] : [];
+}
+
 /** The brief of one cut. `shared` is what the plan shares with other open intents, or null for an intent of the old rules, which is told nothing of them. */
 function passBrief(tree, context, entry, entries, shared) {
   const plan = `${lib.SPECS_DIR}/intents/${context.intent}`;
@@ -142,6 +159,7 @@ function passBrief(tree, context, entry, entries, shared) {
     ...(shared ? openLines(shared) : []),
     ...heldLines(tree, context.intent),
     standardsLine(tree, context, entry.items),
+    ...followUpsLine(tree, context),
     ...kindLines(rulesIn(tree, context.intent)),
     `- budget: at most ${claims} tool calls on the code to check the plan's claims, and ${CALLS.reuse} more for the reuse ` +
       'check: for every command, table, screen, setting or module an item creates, grep for an existing one that fits. ' +
@@ -309,4 +327,4 @@ function planCollect(tree, context, sent, results) {
   };
 }
 
-module.exports = { CALLS, claimsFor, planCollect, planDispatch, rulesIn };
+module.exports = { ALSO, CALLS, claimsFor, planCollect, planDispatch, rulesIn };

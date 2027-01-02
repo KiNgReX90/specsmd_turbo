@@ -52,7 +52,7 @@ review:
   # explain:                      # optional: each reviewer also explains a new finding to an owner who does not know the code, and the record keeps that text in found/<item>.yaml of the intent, or found/intent.yaml; a --config file inherits it
   #   language: Dutch             # the reader's language
   #   rules: docs/REVIEW-EXPLAINED.md   # optional: the host's own writing rules for these texts, a committed file
-  # follow_ups: docs/FOLLOW-UPS.md   # optional: the file of the tree where the intent review puts a note of low harm off to, one line each, in the commit of its record; without it such a note can only be struck; a --config file inherits it
+  # follow_ups: docs/FOLLOW-UPS.md   # optional: the file of the tree where the intent review puts a note of low harm off to, one line each, in the commit of its record; without it such a note can only be struck; the scouts, the planner and the cross-check of a later plan read it; a --config file inherits it
   # disk_reserve_gb: 10           # optional: the GB that stay free on the disk the reviewers' copies of a tree land on, 1 to 1000 (default 10); a review whose copies would take more prints no dispatch, and names every copy that stands there and the call that removes the recorded ones; a --config file inherits it
   # reader_lines: 500             # optional: what one reader of a lens takes of an item, its changed lines and a tenth of the words of its spec, 200 to 10000 (default 500, within which 40 of 77 items on record measure, so one reader, and 37 measure past it, so two or more); past it each lens gets another reader, at most four, each over its own files, and the record takes their ids as --reviewer a,b; a --config file inherits it
 

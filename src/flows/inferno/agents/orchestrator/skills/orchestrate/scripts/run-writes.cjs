@@ -168,4 +168,4 @@ function addCallers(tree, items, open, closure) {
   return closure;
 }
 
-module.exports = { addCallers, callLine, writesErrors };
+module.exports = { OUTSIDE, addCallers, callLine, writesErrors };

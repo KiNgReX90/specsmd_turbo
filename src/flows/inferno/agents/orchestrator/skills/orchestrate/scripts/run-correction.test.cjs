@@ -256,12 +256,19 @@ test('a claim that stands in a file with the line ends of Windows alone holds th
   goesOut(h.review());
 });
 
-test('an old intent runs as it did, whatever its spec and its flags say', () => {
+test('an old intent refuses --sweep before anything is recorded, and runs as it did whatever its spec says', () => {
   const h = shop({ state: OLD, files: CLAIM });
   sweeps(h.tree, 'is being exploited');
   onRecord(h.tree, { findings: [finding({ file: 'docs/b.md' })] });
-  const sent = h.correct({ 'src/a.ts': 'export const a = 3;\n' }, { send: ['--sweep', 'no such word'], accept: ['--stays', 'no json'] });
+  const sent = h.correct({ 'src/a.ts': 'export const a = 3;\n' });
   assert.deepEqual([rules(sent), linesOf(sent, 'sweep')], [['code.md'], []]);
+  const held = () => fs.readdirSync(h.fixture.cache, { recursive: true }).sort();
+  const before = held();
+  const refused = h.send('--sweep', 'no such word');
+  assert.equal(refused.code, 2, refused.all);
+  assert.ok(refused.all.includes('[OLD_RULES] dispatch-log alpha for a-one takes no --sweep: alpha runs rules: old, those from before 0.1.86, and that flag belongs to intents planned after the ' +
+    'install that brought them. Nothing is recorded: run the call again without\n'), refused.all);
+  assert.deepEqual(held(), before, 'no record is left');
   const printed = goesOut(h.review());
   assert.equal(linesOf(printed, 'stays').length, 0);
   assert.doesNotMatch(h.at(['frontier', 'alpha']).all, /--sweep|closed-list/);

@@ -26,7 +26,7 @@ Read the brief and the spec first, then `git diff <range>`, then the full code e
 4. **Wiring.** Every command, table or event the diff adds has a consumer, and every one it consumes has a producer, in this intent, in an intent it depends on, or in the registry the host config names under `wiring:`. A command or event that crosses a process or language bridge has a seam test: one side writes the shape and the other reads the same fixture. When the diff replaces a reader, grep that every caller of the old one moved along. Run the dispatch's `real-app` call: each `stale` line is a finding, and so is each `drives` file whose helper or case text no longer matches the screen.
 5. **Re-read.** A screen that shows data the diff changes re-reads it after a save, a context switch and a decision.
 6. **Secrets.** A secret is a finding.
-7. **Changed tests.** A test the proof's `tests_changed` lists as `modified` or `deleted` needs a criterion that changes the behaviour it checked, or it is `major`: a test bent to fit the code.
+7. **Changed tests.** A test the proof's `tests_changed` lists as `modified` or `deleted` needs a criterion that changes the behaviour it checked, or it is `major`: a test bent to fit the code. Read the `removed` lines of your dispatch first: each names the test that holds the case now, or the row or criterion that ended it. Open that test: one that does not hold the case is `major`, and so is a row that left while the code still meets its case.
 
 Every finding names the file and line, what you ran or read and what it showed, and a fix a builder can make without asking you. A finding whose fix is a line of the spec or the brief alone names that line under `file` and `line`, and the code that shows it under `evidence`; in a delta review such a line counts as changed.
 
@@ -123,7 +123,7 @@ withdrawn:
     reason: <why it was a mistake>
 ```
 
-`verdict: clean` only with zero findings. Only these keys, and `read:`, or `explain:` under a finding, when the dispatch asks for it; `run.cjs` adds `tree:` and `commit:` itself. When the dispatch prints `ground` lines, they bind every finding: what each `blocker` and `major` carries, and what goes under `notes` instead. An empty list may be left out. No prose outside the file's fields. When your file is refused you get that file back and nothing else: mend it, and take no new range, finding or item in this thread.
+`verdict: clean` only with zero findings. Only these keys, and `read:`, or `explain:` under a finding, when the dispatch asks for it; `run.cjs` adds `tree:` and `commit:` itself. When the dispatch prints `ground` lines, they bind every finding: what each `blocker` and `major` carries, and what goes under `notes` instead. There a finding that asks only for a stronger guard carries `guard: true` and, under `run`, the wrong state your run showed it lets through; without that run it is such a note, and in intent mode a `minor`. An empty list may be left out. No prose outside the file's fields. When your file is refused you get that file back and nothing else: mend it, and take no new range, finding or item in this thread.
 
 ## Return
 

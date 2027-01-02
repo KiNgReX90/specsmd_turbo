@@ -1,6 +1,6 @@
 'use strict';
 
-// `run.cjs review --items a,b,c` takes items that owe their first review too: one reader per lens reads them all at one
+// `run.cjs review --items a,b,c` takes items of a new intent that owe their first review too, while one reader can carry them: one reader per lens reads them all at one
 // commit, in one copy per lens whose note names them. Each item keeps its own lines, file and record, its breaker reads in a
 // copy of its own, and the one id signs the first reviews of that print and no other.
 
@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { git, write } = require('./review-fixture.cjs');
+const { git, run, write } = require('./review-fixture.cjs');
 const { jointCopy, recordedCopies, removeCopies } = require('./run-review-copy.cjs');
 const { OWNS, deltas, detached, dispatches, itemLines, lensFile, noteFile, noteOf, recordedOnly } = require('./run-review-items-fixture.cjs');
 const { FREE } = require('./test-disk.cjs');
@@ -21,10 +21,11 @@ const LENSES = ['contract', 'quality'];
 const copyOf = (lines) => lines.filter((line) => line.startsWith('  copy ')).map((line) => /^ {2}copy (\S+): /.exec(line)[1]);
 const readOf = (lines) => /^ {2}read (\S+): /.exec(lines.find((line) => line.startsWith('  read ')))[1];
 const ruled = (text) => text.replace('    base_branch: main\n', '    flow: 0.1.86\n    base_branch: main\n');
+const CONFIG_FILE = '.specs-inferno/config.yaml';
 const specOf = (id) => `.specs-inferno/intents/alpha/work-items/${id}.md`;
 
 test('one reader over three items that owe their first review reads in one copy per lens, whose note names the three, and signs them all', () => {
-  const h = deltas({ reviewed: [] });
+  const h = deltas({ reviewed: [], state: ruled });
   const printed = h.call('--items', THREE.join(','));
   assert.equal(printed.code, 3, shown(printed));
   const sent = dispatches(printed.out);
@@ -44,8 +45,11 @@ test('one reader over three items that owe their first review reads in one copy 
   const alone = dispatches(h.call('--item', 'a-two').out);
   sent.forEach((lines, at) => {
     const [own] = copyOf(alone[at]);
-    const expected = alone[at].slice(1).filter((line) => !/^ {2}(describe|copy|read) /.test(line)).map((line) => line.replaceAll(own, copies[at][0]));
+    const ground = alone[at].filter((line) => line.startsWith('  ground '));
+    const expected = alone[at].slice(1).filter((line) => !/^ {2}(describe|copy|read|ground) /.test(line)).map((line) => line.replaceAll(own, copies[at][0]));
     assert.deepEqual(itemLines(lines, 'a-two'), expected);
+    assert.ok(ground.length > 0);
+    assert.deepEqual(lines.filter((line) => line.startsWith('  ground ')), ground, 'what a finding rests on is said once for the three');
   });
   assert.deepEqual(copies.map(([copy]) => noteOf(copy).for), [['a-one', 'a-three'], ['a-one', 'a-three']], 'another reader has it now');
   assert.equal(h.call('--items', THREE.join(',')).code, 3);
@@ -61,7 +65,7 @@ test('one reader over three items that owe their first review reads in one copy 
 });
 
 test('two readers of items at one commit keep a copy each', () => {
-  const h = deltas({ reviewed: [] });
+  const h = deltas({ reviewed: [], state: ruled });
   const copies = [['--items', 'a-one,a-two'], ['--items', 'a-three,a-five'], ['--item', 'a-four']].map((ask) => copyOf(dispatches(h.call(...ask).out)[0])[0]);
   assert.equal(new Set(copies).size, 3);
   assert.deepEqual(copies.slice(0, 2).map((copy) => noteOf(copy).for), [['a-one', 'a-two'], ['a-five', 'a-three']]);
@@ -71,7 +75,7 @@ test('two readers of items at one commit keep a copy each', () => {
 test('a first review beside deltas goes out to the same reader, whichever of them is recorded first', () => {
   const order = ['a-five', 'a-one', 'a-two'];
   for (const ids of [order, [...order].reverse()]) {
-    const h = deltas({ reviewed: ['a-one', 'a-two'] });
+    const h = deltas({ reviewed: ['a-one', 'a-two'], state: ruled });
     const printed = h.call('--items', order.join(','));
     assert.equal(printed.code, 3, shown(printed));
     const sent = dispatches(printed.out);
@@ -88,7 +92,7 @@ test('a first review beside deltas goes out to the same reader, whichever of the
 });
 
 test('the id of such a reader signs the first reviews of that print alone: none it was not sent, and none it read after a record of its own', () => {
-  const h = deltas({ reviewed: [] });
+  const h = deltas({ reviewed: [], state: ruled });
   assert.equal(h.call('--items', 'a-one,a-two').code, 3);
   assert.equal(h.call('--item', 'a-three').code, 3);
   for (const id of THREE) h.wrote(id);
@@ -114,7 +118,7 @@ test('the id of such a reader signs the first reviews of that print alone: none 
 });
 
 test('two first reviews sent out apart are not signed by one id, though an older print sent the two together', () => {
-  const h = deltas({ reviewed: [] });
+  const h = deltas({ reviewed: [], state: ruled });
   assert.equal(h.call('--items', 'a-one,a-two').code, 3);
   h.changed(['a-five'], 'moved');
   for (const id of ['a-one', 'a-two']) h.wrote(id, `read: ${readOf(dispatches(h.call('--item', id).out)[0])}\n`);
@@ -125,7 +129,7 @@ test('two first reviews sent out apart are not signed by one id, though an older
   assert.match(second.err, /reviews\/a-two\.yaml under rev-apart, whose id record \S+ of \S+reviews\/a-one\.yaml carries/);
 
   // Sent together once more at a later commit, the line of that print names both.
-  const joint = deltas({ reviewed: [] });
+  const joint = deltas({ reviewed: [], state: ruled });
   assert.equal(joint.call('--item', 'a-one').code, 3);
   joint.changed(['a-five'], 'moved');
   const [lines] = dispatches(joint.call('--items', 'a-one,a-two').out);
@@ -137,7 +141,7 @@ test('two first reviews sent out apart are not signed by one id, though an older
   }
 
   // A reader that left the line of a delta out answers the first print, as its record takes it.
-  const mixed = deltas({ reviewed: ['a-two'] });
+  const mixed = deltas({ reviewed: ['a-two'], state: ruled });
   assert.equal(mixed.call('--items', 'a-one,a-two').code, 3);
   for (const id of ['a-one', 'a-two']) {
     mixed.wrote(id);
@@ -196,6 +200,89 @@ test('a first review that is cut for more readers, or whose sweep still hits, ke
   assert.deepEqual(detached(h.tree), []);
   process.env.XDG_CACHE_HOME = h.f.cache;
   assert.deepEqual(require('./run-review-quality.cjs').notedRanges(h.tree, 'alpha', 'a-one'), []);
+});
+
+test('an old intent keeps a reader per item for its first reviews, and still sends the deltas of several items to one', () => {
+  const h = deltas({ reviewed: ['a-one', 'a-two'] });
+  const first = (id) => `${id} owes its first review, which stays its own: run run\\.cjs review --item ${id} --tree \\S+`;
+  const none = deltas({ reviewed: [] });
+  const refused = none.call('--items', THREE.join(','));
+  assert.equal(refused.code, 2, shown(refused));
+  assert.match(refused.err, new RegExp(`NO_DELTA.* and nothing is printed: ${THREE.map(first).join('; ')}$`, 'm'));
+  const mixed = h.call('--items', 'a-one,a-five,a-two');
+  assert.equal(mixed.code, 2, shown(mixed));
+  assert.match(mixed.err, new RegExp(`NO_DELTA.* and nothing is printed: ${first('a-five')}; then run\\.cjs review --items a-one,a-two --tree \\S+ for a-one and a-two$`, 'm'));
+  for (const { tree } of [none, h]) assert.deepEqual(detached(tree), []);
+  const joint = h.call('--items', 'a-one,a-two');
+  assert.equal(joint.code, 3, shown(joint));
+  assert.equal(dispatches(joint.out).length, 2);
+});
+
+/** What a file of `count` lines holds. */
+const long = (name, count) => Array.from({ length: count }, (_, at) => `export const ${name}${at} = ${at};\n`).join('');
+/** The config of the host `h` with a reader of `lines`. */
+const withReader = (h, lines) => ({ [CONFIG_FILE]: fs.readFileSync(path.join(h.tree, CONFIG_FILE), 'utf8').replace(/review:\n(?: {2}reader_lines: .*\n)?/, `review:\n  reader_lines: ${lines}\n`) });
+
+test('first reviews go to one reader only while it can carry them all, and the refusal names calls that each fit', () => {
+  const h = deltas({ reviewed: [], state: ruled });
+  const built = (lines, more = {}) => h.commit({ ...withReader(h, lines), 'src/a.ts': long('a', 90), 'src/b.ts': long('b', 90), 'src/c.ts': long('c', 90), ...more }, `built for ${lines}`);
+
+  // Ninety lines each and a spec of some thirty words: two of them fit in 200, and three do not.
+  built(200);
+  const refused = h.call('--items', 'a-one,a-two,a-three');
+  assert.equal(refused.code, 2, shown(refused));
+  assert.match(refused.err, /NO_DELTA.* and nothing is printed: together they are \d{3} lines of change and spec for one reader, and review\.reader_lines is 200: run run\.cjs review --items a-one,a-two --tree \S+ for a-one and a-two; then run\.cjs review --item a-three --tree \S+ for a-three$/m);
+  assert.deepEqual(detached(h.tree), []);
+  for (const ids of ['a-one,a-two', 'a-two,a-three']) assert.equal(h.call('--items', ids).code, 3);
+
+  // The same three for a reader of 300.
+  built(300);
+  const printed = h.call('--items', 'a-one,a-two,a-three');
+  assert.equal(printed.code, 3, shown(printed));
+  const sent = dispatches(printed.out);
+  assert.deepEqual(sent.map(([line]) => line.replace(/^.* items /, '')), ['a-one,a-two,a-three', 'a-one,a-two,a-three']);
+  assert.deepEqual(sent.flatMap(copyOf).length, 2);
+
+  // What stays its own goes out of the sum, and the rest is named as calls that fit too.
+  built(200, { [specOf('a-five')]: fs.readFileSync(path.join(h.tree, specOf('a-five')), 'utf8').replace('status: pending\n', 'status: pending\nsweep: voucher\n'), 'docs/shop.md': 'a voucher\n' });
+  const both = h.call('--items', 'a-one,a-five,a-two,a-three');
+  assert.match(both.err, /nothing is printed: a-five holds 1 line its sweep hits [^;]*; then run\.cjs review --items a-one,a-two --tree \S+ for a-one and a-two; then run\.cjs review --item a-three --tree \S+ for a-three$/m);
+});
+
+test('the sum is taken per lens, over what each item owes it, and deltas alone have no limit together', () => {
+  // a-four is documents, which the quality lens never reads, and a-five is one file longer than a reader takes, which no cut makes less.
+  const h = deltas({ reviewed: ['a-one', 'a-two'], state: ruled });
+  h.commit({ ...withReader(h, 200), 'src/a.ts': long('a', 150), 'src/b.ts': long('b', 150), 'src/c.ts': long('c', 20), 'docs/d.md': 'a line\n'.repeat(150), 'src/e.ts': long('e', 250) }, 'built further');
+  const fixes = h.call('--items', 'a-one,a-two');
+  assert.equal(fixes.code, 3, shown(fixes));
+  assert.equal(h.call('--items', 'a-three,a-four').code, 3);
+  const refused = h.call('--items', 'a-one,a-three,a-two,a-four,a-five');
+  assert.match(refused.err, /review\.reader_lines is 200: run run\.cjs review --items a-one,a-two --tree \S+ for a-one and a-two; then run\.cjs review --items a-three,a-four --tree \S+ for a-three and a-four; then run\.cjs review --item a-five --tree \S+ for a-five$/m);
+  assert.equal(h.call('--item', 'a-five').code, 3);
+
+  // A first review that fits beside one delta and not beside two.
+  assert.equal(h.call('--items', 'a-one,a-three').code, 3);
+  const beside = h.call('--items', 'a-one,a-two,a-three');
+  assert.match(beside.err, /run run\.cjs review --items a-one,a-two --tree \S+ for a-one and a-two; then run\.cjs review --item a-three --tree \S+ for a-three$/m);
+});
+
+test('a file an item took away counts for its reader, and an item with a current proof counts for what that proof read', () => {
+  const gone = deltas({ reviewed: [], state: ruled, files: { 'src/old.ts': long('old', 190) } });
+  const spec = fs.readFileSync(path.join(gone.tree, specOf('a-one')), 'utf8');
+  gone.commit({ ...withReader(gone, 200), [specOf('a-one')]: spec.replace('editable:\n', 'editable:\n    - src/old.ts\n') }, 'a-one owns one file more');
+  assert.equal(gone.call('--items', 'a-one,a-two').code, 3);
+  fs.rmSync(path.join(gone.tree, 'src/old.ts'));
+  gone.commit({}, 'and takes it away');
+  assert.match(gone.call('--items', 'a-one,a-two').err, /and review\.reader_lines is 200: run run\.cjs review --item a-one --tree \S+ for a-one; then run\.cjs review --item a-two --tree \S+ for a-two$/m);
+
+  const h = deltas({ reviewed: [], state: ruled });
+  h.commit({ ...withReader(h, 200), 'src/a.ts': long('a', 120), 'src/b.ts': long('b', 120) }, 'another item built on these files first');
+  h.commit({ 'src/a.ts': long('a', 121) }, 'a-one');
+  assert.match(h.call('--items', 'a-one,a-two').err, /together they are 2\d\d lines /);
+  const proved = run(h.f, ['verify-item', 'a-one', '--since', 'HEAD~1', '--tree', h.tree]);
+  assert.equal(proved.code, 0, shown(proved));
+  const printed = h.call('--items', 'a-one,a-two');
+  assert.equal(printed.code, 3, shown(printed));
 });
 
 test('the joint copy of first reviews lets an item go at its first record, also one a killed call left, and never where git cannot tell', () => {

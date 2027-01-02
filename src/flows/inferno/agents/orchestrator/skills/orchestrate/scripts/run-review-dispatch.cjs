@@ -20,6 +20,7 @@ const { readerHandle } = require('./run-describe.cjs');
 const { readBy, toldKeys, toldLines } = require('./run-answer-read.cjs');
 const { resolvedLines } = require('./run-fold-hand.cjs');
 const { listLines, staysLines } = require('./run-correction.cjs');
+const facts = require('./run-facts.cjs');
 const { greenLines } = require('./run-green.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
 const { redPast } = require('./run-prove-owed.cjs');
@@ -42,6 +43,7 @@ const { isNew } = require('./run-rules.cjs');
 const lens = require('./run-review-quality.cjs');
 const { itemStart, readLine } = require('./run-review-read.cjs');
 const { excusedLine, goneLine, itemFiles, rangeLines, splitGone } = require('./run-review-span.cjs');
+const { removedLines } = require('./run-test-removed.cjs');
 
 /**
  * The lines that reach the reviewer of a review owed, `subject` naming the item or the intent.
@@ -113,7 +115,8 @@ function spanOf(tree, context, which, span, proof) {
  * (run-review-fold.cjs).
  * Each lens gets a copy of the tree at the range's end to read, break and run in, or the one `copyOf`
  * gives, and the intent tree stands in its `write` line alone (run-review-copy.cjs). `proven` holds the green lines of one print.
- * For an intent under the new rules (run-rules.cjs) it says what a finding has to rest on, by the item's closed form, and which lines wait on a run (run-owed-say.cjs).
+ * For an intent under the new rules (run-rules.cjs) it says what a finding has to rest on, by the item's closed form, and which lines wait on a run (run-owed-say.cjs),
+ * and to the contract reader which combinations of facts no test names (run-facts.cjs).
  * The breaker reads as a lens does and gets its targets and its budget (run-review-breaker.cjs), and nothing that asks a reader to judge.
  */
 function lensDispatch(tree, context, which, span, proof) {
@@ -171,11 +174,13 @@ function lensDispatch(tree, context, which, span, proof) {
       ...(first ? [...listLines(tree, context), ...attacks] : []),
       ...(named ? [`  proof ${named}`, ...excusedLine(proof), ...redPast(tree, context).map((line) => `  ${line}`)] : []),
       ...toldLines(proof, start, readBy(tree, intent.id, item.id, which)),
+      ...removedLines(tree, proof, start, mine),
       ...proven.lines,
       ...(first ? [...realAppLine(copy.dir || tree, config, range, item.id), ...caseWordsLines(tree, base, start)] : []),
       `  spec ${spec}`,
       // A first review numbers its mutants and pins by these, and repeats their words (run-criterion-says.cjs).
       ...(item.review ? [] : criteriaLines(acceptanceCriteria(fs.readFileSync(specFile, 'utf8')), part ? part.criteria : undefined)),
+      ...facts.toReader(tree, context, { only: part && part.criteria, share: part && paths, range: previous ? read : null, changed: () => changedFiles(tree, context) }),
       `  brief ${brief}`,
       ...last,
     ], 'reviewer', again),

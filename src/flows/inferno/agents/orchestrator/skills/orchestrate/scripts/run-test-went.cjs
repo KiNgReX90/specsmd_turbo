@@ -458,10 +458,13 @@ function wentOver({ at, from, ran, git, files, items, answers, helps }) {
   /** Whether `one` runs on under another title. */
   const runsOn = (one) => fileAt('', one.file).tests.some((other) => other.title !== null && !ran.stood(other.title) && carries(other, one, true) && broughtBy(one, other.title));
 
-  const judged = ({ call, file, state }) => {
-    const one = fileAt(state, file).tests.find(({ open }) => open === call.open);
-    if (one?.made !== false) return { by: 'unread' };
-    if (!runsOn(one) && !theirs(one)) return { by: 'half' };
+  const oneOf = ({ call, file, state }) => fileAt(state, file).tests.find(({ open }) => open === call.open);
+  /** Why a test is not accounted for, whatever a step of it came back under: that takes every test that ran, and is the long part. */
+  const lacks = (one) => (one?.made !== false ? { by: 'unread' } : !runsOn(one) && !theirs(one) ? { by: 'half' } : null);
+  const judged = (gone) => {
+    const one = oneOf(gone);
+    const { state } = gone;
+    if (lacks(one)) return lacks(one);
     // What it did itself says more than what another did.
     const back = anyBack() && (comesBack({ one, state }) || anyBack());
     return back && { by: 'step', step: back.step.key, ...(back.place && { at: back.place }), ...(back.one && back.one.title !== one.title && { of: back.one.title }) };
@@ -487,7 +490,7 @@ function wentOver({ at, from, ran, git, files, items, answers, helps }) {
     });
     return goneOf(weighed(ask), ask.live);
   };
-  return Object.assign((gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => read(() => judged(gone))), { read, weigh: (ask) => read(() => weigh(ask)), meant: states.meant });
+  return Object.assign((gone) => held(told, `${gone.state}:${gone.file}:${gone.call.open}`, () => read(() => judged(gone))), { read, lacks: (gone) => read(() => lacks(oneOf(gone))), weigh: (ask) => read(() => weigh(ask)), meant: states.meant });
 }
 
 module.exports = { wentOver };

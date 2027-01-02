@@ -145,6 +145,15 @@ test('each brief names the tree, the statement, the rule files on its own paths,
   }
 });
 
+test('each scout hears where earlier reviews left what the next item on its facts owes, on a host that keeps the file', () => {
+  const config = `${CONFIG}review:\n  follow_ups: docs/FOLLOW-UPS.md\n`;
+  const heard = (files, options) => plan(host({ 'src/pay/form.ts': lines(30), ...files }, options), 'src/pay/').sent.flatMap(({ text }) => text.split('\n').filter((line) => line.startsWith('- follow-ups ')));
+  const left = { 'docs/FOLLOW-UPS.md': '- alpha a-one:N1 src/pay/form.ts:3: the list misses a field. the form sends nothing but orders.total\n' };
+  assert.deepEqual(heard(left, { config }), ['- follow-ups docs/FOLLOW-UPS.md: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your part, and write each line on one of them that the code of today does not answer as a fact, with its line there']);
+  assert.deepEqual(heard({}, { config }), []);
+  assert.deepEqual(heard(left), []);
+});
+
 test('a large part gives its scout no more than 40 calls, and a note of the reading stands in the brief', () => {
   const many = Object.fromEntries(Array.from({ length: 31 }, (_, at) => [`src/pages/p${at}.ts`, 'use(AppFrame);\n']));
   const { sent, out } = plan(host({ ...many, 'src/large/one.ts': lines(40000) }), 'AppFrame in src/large/');

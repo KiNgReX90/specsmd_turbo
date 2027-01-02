@@ -296,7 +296,7 @@ test("the planner text says what owes a closed form, beside the acceptance crite
   assert.ok(agent[at - 1].startsWith("**Acceptance criteria and test placement.**"));
   for (const token of ["`input:`", "`own`", "`person`", "`program`", "`events`", "`## Closed form`"]) assert.ok(agent[at].includes(token), token);
   assert.match(agent[at], /only stores or shows is `own`/);
-  assert.match(agent[at], /\. Input names the doors into the app and every stored column such a text can stand in, from the schema\. Out names every place that text can end up, also where other code writes it\. /);
+  assert.match(agent[at], /\. Input names every door and stored column of such a text, from the schema, Out every place it can end up, other code's too\. /);
   assert.match(agent[at], /Each line of Allowed, and Else, has its own criterion, closed by a run; nothing else promises more\.$/);
 });
 

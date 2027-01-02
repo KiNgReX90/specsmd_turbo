@@ -121,4 +121,4 @@ function saysProblem(itemId, criteria, n, says) {
 const NO_SAYS = 'has no says: repeat the opening words of the criterion it names, as the dispatch shows them beside its number, ' +
   'so a number counted wrong is caught';
 
-module.exports = { NO_SAYS, SAYS_MIN, agree, criteriaLines, opened, opening, renamed, saysProblem, wordsOf };
+module.exports = { NO_SAYS, SAYS_MIN, agree, criteriaLines, opened, opening, opens, renamed, saysProblem, wordsOf };

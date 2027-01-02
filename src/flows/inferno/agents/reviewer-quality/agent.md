@@ -87,7 +87,7 @@ lint:
     taken: [<the ids of the findings it gave>]
 ```
 
-`verdict: clean` only with zero findings. Only these keys, and `read:`, or `explain:` under a finding, when the dispatch asks for it: a key the schema does not hold is refused, and so is `tree:`, `commit:` or `reviewer:`, which `run.cjs` adds when it records. When the dispatch prints `ground` lines, they bind every finding: what each `blocker` and `major` carries, and what goes under `notes` instead. An empty list may be left out. No prose outside the file's fields. When your file is refused you get that file back and nothing else: mend it, and take no new range, finding or item in this thread.
+`verdict: clean` only with zero findings. Only these keys, and `read:`, or `explain:` under a finding, when the dispatch asks for it: a key the schema does not hold is refused, and so is `tree:`, `commit:` or `reviewer:`, which `run.cjs` adds when it records. When the dispatch prints `ground` lines, they bind every finding: what each `blocker` and `major` carries, and what goes under `notes` instead. There a finding that asks only for a stronger guard carries `guard: true` and, under `run`, the wrong state your run showed it lets through; without that run it is such a note. An empty list may be left out. No prose outside the file's fields. When your file is refused you get that file back and nothing else: mend it, and take no new range, finding or item in this thread.
 
 ## Return
 

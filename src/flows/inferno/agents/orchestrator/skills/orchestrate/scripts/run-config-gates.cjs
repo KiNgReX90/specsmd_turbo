@@ -33,6 +33,7 @@
  * no booleans, so `merge_slot` is read as `true` or `false`, bare or quoted.
  */
 
+const fs = require('fs');
 const path = require('path');
 
 const { RunError } = require('./run-error.cjs');
@@ -368,6 +369,8 @@ const reviewExplain = (config) => (isMap(config.review) && config.review.explain
 
 /** The file of the tree that takes a note put off for a later plan, or null when the host names none. */
 const reviewFollowUps = (config) => (isMap(config) && isMap(config.review) && config.review.follow_ups) || null;
+/** That file where the tree holds it, for who plans the next item on the same facts, or null. */
+const heldFollowUps = (tree, config) => [reviewFollowUps(config)].find((file) => file && fs.existsSync(path.join(tree, file))) || null;
 
 /** The lines of a change, with a tenth of the words of its spec, that one reader of a lens takes. */
 const reviewReaderLines = (config) => Number((isMap(config) && isMap(config.review) && config.review.reader_lines) || READER_LINES.standard);
@@ -380,7 +383,7 @@ module.exports = {
   groupsOf, itemChecks,
   reviewDiskReserve,
   reviewExplain,
-  reviewFollowUps,
+  heldFollowUps, reviewFollowUps,
   reviewReaderLines,
   runConfig,
   landings,

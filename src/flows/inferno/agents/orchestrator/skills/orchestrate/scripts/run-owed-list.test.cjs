@@ -109,15 +109,26 @@ test('a new dispatch of the item takes the whole list along, with what its runs 
   assert.deepEqual(lastOf(h).owedRuns, [CUT, UPPER, run]);
 });
 
-test('an old intent reads the flag past, as it does --stays', () => {
+test('an old intent refuses the flag, and --stays too, before anything is written, and its plain accept goes on', () => {
   const h = handedBack({ state: OLD, owes: null });
-  const plain = passed(h.accept(h.first.id, Object.keys(BUILT)));
-  const record = recordOf(h);
-  for (const text of ['{', JSON.stringify([CUT])]) {
-    const said = passed(h.accept(h.first.id, Object.keys(BUILT), '--owed-runs', text));
-    assert.equal(said.all, plain.all);
-    assert.deepEqual(recordOf(h), record);
-  }
+  const accepted = recordOf(h);
+  const [, id] = /^dispatch (\S+)$/m.exec(passed(h.send()).out);
+  write(h.tree, 'src/a.ts', 'export const a = 2;\n');
+  const open = recordOf(h, id);
+  const refused = (flags, named, belong, of = id) => {
+    const said = h.accept(of, ['src/a.ts'], ...flags);
+    assert.equal(said.code, 2, said.all);
+    assert.ok(said.all.includes(`[OLD_RULES] accept-dispatch ${of} takes no ${named}: alpha runs rules: old, those from before 0.1.86, and ${belong} to intents planned after the install that brought them. ` +
+      'Nothing is recorded: run the call again without\n'), said.all);
+  };
+  const stays = ['--stays', JSON.stringify({ 'docs/b.md': { lines: 1, why: 'it names them' } })];
+  for (const text of ['{', '[]', JSON.stringify([CUT])]) refused(['--owed-runs', text], '--owed-runs', 'that flag belongs');
+  refused(stays, '--stays', 'that flag belongs');
+  refused([...stays, '--owed-runs', '[]'], '--stays and no --owed-runs', 'those flags belong');
+  refused(['--owed-runs', '[]'], '--owed-runs', 'that flag belongs', h.first.id);
+  assert.deepEqual([recordOf(h, id), recordOf(h)], [open, accepted], 'neither the open one nor the one accepted before');
+  passed(h.accept(id, ['src/a.ts']));
+  assert.equal(recordOf(h, id).phase, 'accepted');
 });
 
 /** A machine of a new intent that sent its item a out, which then wrote its file. */

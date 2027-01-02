@@ -32,7 +32,7 @@ const { bad } = require('./run-review-file.cjs');
 const { LENSES, lensPath } = require('./run-review-lenses.cjs');
 const { isOpen, openRepeats } = require('./run-review-rounds.cjs');
 const { itemFiles } = require('./run-review-span.cjs');
-const { isNew } = require('./run-rules.cjs');
+const { isNew, refuseFlags } = require('./run-rules.cjs');
 const { commandOf, patternProblem, sentenceProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
 const { END, LIST, attemptsOf, hasList, keptIn, linesLeft, namedOf, reader, refuse, sawEnd, specAt, squash, standing, sweepsAt } = require('./run-sweep-item.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
@@ -295,10 +295,11 @@ const patternsOf = (read) => [...new Set(read.flatMap(({ rest }) => rest))];
  * by, what its record `keeps`, its sweep and the patterns whose sweep has ended, and the `lines` it prints for that record. A first
  * builder gets the rule files of its own `editable`. A correction, one of an item with a review on record or an accepted
  * dispatch, gets those of every file it may touch: what the dispatches before it were granted, what the findings on record
- * name, and what its sweep hits.
+ * name, and what its sweep hits. An old intent has no use for a sweep, so the flag is refused there.
  */
 function correctionOf(tree, intentId, items, { plan, editable, options }) {
   const ledger = lib.findIntent(lib.readLedger(tree), intentId);
+  if (options.sweep !== undefined) refuseFlags(ledger, `dispatch-log ${intentId} for ${items.join(', ')}`, ['--sweep']);
   if (!isNew(ledger) || options.no_builder) return { paths: editable, keeps: {}, lines: () => [] };
   const asked = options.sweep === undefined ? null : options.sweep;
   if (asked !== null && patternProblem(asked)) throw refuse(`--sweep ${patternProblem(asked)}`);
@@ -325,11 +326,11 @@ function correctionOf(tree, intentId, items, { plan, editable, options }) {
 /**
  * What `--stays` of an accept says, as its record keeps it: `files`, each with how many `lines` of its sweeps stay and `why`, and
  * `test`, the word on a closed-list test, with the patterns whose sweep had `ended` when it was given. A count has to be the one
- * the file has now. Undefined without the flag and for an old intent.
+ * the file has now. Undefined without the flag, which accept-dispatch refuses for an old intent before this reads it (`refuseFlags` in run-rules.cjs).
  */
 function staysOf(tree, record, text) {
   const { intent, items } = (record || {}).assignment || {};
-  if (text === undefined || !intent || !isNew(lib.findIntent(lib.readLedger(tree), intent))) return undefined;
+  if (text === undefined || !intent) return undefined;
   const refused = (problem) => new RunError(problem ? `--stays: ${problem}. ${USAGE}` : USAGE, 'BAD_ARGS', 1);
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const says = (why) => typeof why === 'string' && !/^(?:<[^<>]*>)?$/.test(squash(why));
@@ -377,4 +378,4 @@ function sweepFindings(tree, intent, item, text) {
   }
 }
 
-module.exports = { asksList, correctionLines, correctionOf, listLines, planting, refuseUnplanted, staysLines, staysOf, sweepFindings, sweepHeld, sweepOwed };
+module.exports = { asksList, correctionLines, correctionOf, findingsOf, inPlan, listLines, planting, refuseUnplanted, staysLines, staysOf, sweepFindings, sweepHeld, sweepOwed };

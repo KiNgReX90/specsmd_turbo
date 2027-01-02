@@ -63,6 +63,15 @@ test("a criterion that lists a file the item behind it may edit is a finding tha
   assert.deepEqual(findings(stopped.out), [finding("src/cards.ts, test/cards.test.ts")]);
 });
 
+test("a value in the facts mark of a new intent takes nothing back, and in an old one the line is read as it was", () => {
+  const marked = (flow) => {
+    const own = Object.fromEntries(Object.entries(items(`${LISTS} prints \`src/cards.ts\` (facts: paid = yes | no; card = open | lost)`)).map(([id, body]) => [id, body.replace("complexity: low\n", "complexity: low\ninput: own\n")]));
+    return plan({ items: own, flow });
+  };
+  finds(marked("0.1.86"), "src/cards.ts", "the mark is no word of the claim");
+  clean(marked("0.1.85"), "an old intent");
+});
+
 test("the same list is clean without the dependency, with its files owned by an earlier item, and where it prints nothing", () => {
   const apart = { ...items(`${LISTS} prints \`src/cards.ts\``), "show-balance": item({ id: "show-balance", delivers: ["SC-2"], owns: "src/cards.ts", adds: "`test/cards.test.ts` :: shows the balance" }) };
   clean(plan({ items: apart, state: { "card-store": {}, "show-balance": {} } }), "no dependency");

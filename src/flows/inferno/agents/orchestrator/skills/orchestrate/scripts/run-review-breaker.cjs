@@ -23,6 +23,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { edgeRows } = require('./run-criterion-lines.cjs');
 const { acceptanceCriteria } = require('./run-criterion-marks.cjs');
 const { formOf, isWhole, says } = require('./run-closed-form.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
@@ -49,11 +50,7 @@ const breakerPath = (intentId, itemId) => lensPath(intentId, itemId, 'breaker');
 const sameTarget = (text) => text.replace(/`/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** The cases of the Edge Cases table, its first column, in order. */
-function edgeCases(spec) {
-  const [, body] = /\n## Edge Cases[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(spec) || [null, ''];
-  return body.split('\n').filter((line) => /^\s*\|/.test(line) && !/^[\s|:-]+$/.test(line)).slice(1)
-    .map((line) => line.trim().replace(/^\|/, '').split(/(?<!\\)\|/)[0].trim());
-}
+const edgeCases = (spec) => edgeRows(spec).map(([first]) => first);
 
 /**
  * The targets of an item, `{ target, says }`: `criterion <n>`, `edge <n>` and `input <name>`, from the text of its spec and

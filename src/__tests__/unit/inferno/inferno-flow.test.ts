@@ -213,6 +213,26 @@ describe('inferno flow', () => {
     expect(launcher).not.toMatch(/\((?:a|c|d|e)\)/);
   });
 
+  // The launcher asks for the triage alone, so the planner's own text has to know that stop: one that follows a text without it
+  // plans before any scout went out.
+  it('the planner stops at its triage line when its dispatch asks for that alone, and waits for no user', () => {
+    const planner = readFileSync(path.join(INFERNO, 'agents/planner/agent.md'), 'utf8');
+    const handoff = planner.slice(planner.indexOf('\n## Handoff\n'));
+    expect(handoff).toContain('When your dispatch asks for the triage alone, answer a new intent with its `Triage:` line and stop until resumed.');
+    expect(frontmatter(planner)).toMatch(/^description: .* and never pauses for the user\.$/m);
+    expect(planner).not.toContain('pauses for nobody');
+  });
+
+  // Nothing refuses a builder that reads too wide or hands file contents back, so its text is all that holds it.
+  it.each(['builder', 'builder-cheap', 'builder-escalate'])('the %s widens its context on evidence alone and keeps what it read to one line', (role) => {
+    for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
+      const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+      const search = text.split('\n## Autonomous search\n')[1].split('\n## ')[0];
+      expect(search, rel).toContain('Expand context on implementation evidence, not curiosity.');
+      expect(search, rel).toContain('Keep `context_expansion` to one line, never pasted file contents.');
+    }
+  });
+
   // The planner launcher lints every captured plan, then cross-checks it before it hands the
   // plan over, on each host by calls that run from the project root.
   it.each([
@@ -647,6 +667,90 @@ describe('inferno flow', () => {
     expect(text).toMatch(/GAP is a class/);
     expect(text).toMatch(/cross-check GAP names one instance/);
     expect(text).toMatch(/Test plumbing is never chased/);
+  });
+
+  // No script sees that a sentence promises its value at a later moment, so the cross-check is asked for the line that says where it is
+  // kept, and the planner writes that line as plan lint reads it.
+  it('a value promised at a later moment names where it is kept: the planner writes the line and the cross-check asks for it', () => {
+    const { ALSO } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-scan-plan.cjs')) as { ALSO: { gap: string[] } };
+    const [asked, ...more] = ALSO.gap.filter((text) => text.startsWith('a criterion that promises a value or a sentence at a later moment'));
+    expect(more).toEqual([]);
+    for (const words of ['says it again after a second import', 'a retry', 'a restart', 'on another screen', 'in an export', 'no line Kept: under it', 'stored rows alone', 'the value is absent then, and what shows instead, owes none']) expect(asked).toContain(words);
+    expect(ALSO.gap.some((text) => text.startsWith('a Kept: line that names a column no item writes'))).toBe(true);
+    for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md']) {
+      const [criteria] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('**Acceptance criteria and test placement.**'));
+      expect(criteria, rel).toContain('A value promised at a later moment (a retry, a second import, another screen) has its own line under the criterion, `Kept: <table>.<column>` or a sum over such columns; ' +
+        'where nothing keeps it, the criterion says it is absent then, and what shows.');
+    }
+  });
+
+  // Nor does one see that a closed set mirrors the code. A finding that a guard could be stronger is a note without a run, and what the intent
+  // review leaves of it is read where the next item on its facts is planned.
+  it('a set that mirrors the code carries its command, and a finding on the strength of a guard its run: each role says so once', () => {
+    const { ALSO } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-scan-plan.cjs')) as { ALSO: { gap: string[] } };
+    const [asked, ...more] = ALSO.gap.filter((text) => text.startsWith('a closed set in a criterion whose entries all name code or schema'));
+    expect(more).toEqual([]);
+    for (const words of ['the types a value may hold', 'the columns a reader may touch', 'the members behind a name', 'no line Derived: under it', 'typed with the source of each entry, and owes none']) expect(asked).toContain(words);
+    for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md']) {
+      const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+      const [criteria] = text.split('\n').filter((line) => line.startsWith('**Acceptance criteria and test placement.**'));
+      expect(criteria, rel).toContain('A closed set that mirrors code or schema has one too, `Derived:` and, in a code span, the command that prints it: its test derives it too. A decided set stays typed, with sources.');
+      expect(text, rel).toMatch(/and the config's `review\.follow_ups` file for every path the intent will own; .*, and an open follow-up on its facts becomes a criterion\./);
+    }
+    for (const rel of ['agents/reviewer/agent.md', 'commands/inferno-reviewer.md', 'agents/reviewer-quality/agent.md', 'commands/inferno-reviewer-quality.md']) {
+      // Behind the sentence on the `ground` lines, which an intent of the old rules prints none of.
+      const sentence = 'what goes under `notes` instead. There a finding that asks only for a stronger guard carries `guard: true` and, under `run`, the wrong state your run showed it lets through; without that run it is such a note';
+      expect(readFileSync(path.join(INFERNO, rel), 'utf8').split(`${sentence}${rel.includes('quality') ? '.' : ', and in intent mode a `minor`.'}`), rel).toHaveLength(2);
+    }
+  });
+
+  // verify-item refuses a test or an assertion that is gone without a name, so its builder is told to write one and its reader to open it.
+  it('every builder names what holds the case of a test it took out, and the contract reviewer opens that test first', () => {
+    for (const role of ['builder', 'builder-cheap', 'builder-escalate']) {
+      for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
+        const [rules] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Where your dispatch says `rules: <version>`, five things hold too.'));
+        expect(rules, rel).toContain('Each test or assertion you take out owes a line in `notes`, `removed <file>: <title>[ | <assertion>] ->` with the `<file>: <title>` that holds its case now, the spec row that left, or the criterion that ended it.');
+      }
+    }
+    expect(readFileSync(path.join(INFERNO, 'agents/orchestrator/agent.md'), 'utf8')).toContain('for each `ready` item before verify-item, its notes\' `removed` lines as `--removed` JSON.');
+    for (const rel of ['agents/reviewer/agent.md', 'commands/inferno-reviewer.md']) {
+      const [rule] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('7. **Changed tests.**'));
+      expect(rule, rel).toContain('Read the `removed` lines of your dispatch first: each names the test that holds the case now, or the row or criterion that ended it. Open that test:');
+    }
+  });
+
+  // The scripts read the facts of a criterion from its mark alone, so the mark the planner is shown is one they take. A
+  // correction closes the sentence a finding names, so every builder is told to give the rule behind it one place first. Both say the
+  // four rules on facts: the whole product over what the code reads, the source that wins, the closed guard and the one owner.
+  it('the planner marks a criterion over facts as the scripts read it, and planner and builders say the four rules on facts', () => {
+    const { factsIn } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-facts.cjs'));
+    for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md', 'agents/planner/templates/work-item.md.hbs']) {
+      const [mark] = /\(facts: order[^()]*\)/.exec(readFileSync(path.join(INFERNO, rel), 'utf8')) || [];
+      expect(factsIn(`\n## Acceptance Criteria\n\n- [ ] The page says it ${mark}\n`), rel).toEqual([expect.objectContaining({
+        criterion: 1, problem: null, facts: [{ name: 'order.paid', values: ['yes', 'no', 'failed'] }, { name: 'parcel.status', values: rel.endsWith('.hbs') ? ['packed', 'sent', 'absent'] : ['sent', 'absent'] }],
+      })]);
+    }
+    for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md']) {
+      const [criteria] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('**Acceptance criteria and test placement.**'));
+      for (const sentence of [
+        'Its test builds every combination, red on one without an outcome and on a read outside them.',
+        'Where two sources answer one, a sentence says which wins and what holds when it is absent or fails.',
+        'A guard lists what may be read or shown, never what may not.',
+        'A rule over them in several files gets one owner.',
+      ]) expect(criteria, rel).toContain(sentence);
+    }
+    for (const role of ['builder', 'builder-cheap', 'builder-escalate']) {
+      for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
+        // A paragraph of its own: every builder holds to them, and not only the one of an item that came back twice.
+        const [facts] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Where your dispatch says `rules: <version>`, five things hold too.'));
+        for (const sentence of [
+          'Where your dispatch says `rules: <version>`, five things hold too. A test over inputs the code combines builds every combination of their values, absent and failed too, and is red on a read outside them.',
+          "A fact two sources answer follows the plan's sentence on which wins, and without one is a judgment call.",
+          'A guard lists what may be read or shown, never what may not.',
+          'A rule over the same facts in several files moves to one owner before its fix.',
+        ]) expect(facts, rel).toContain(sentence);
+      }
+    }
   });
 
   // An item without an end holds up what it is packed with, and a split inside an item makes its review larger. So both stand

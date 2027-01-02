@@ -14,6 +14,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { formOf } = require('./run-closed-form.cjs');
+const { asksKept, asksWell } = require('./run-kept.cjs');
 const { groundProblem } = require('./run-review-ground.cjs');
 const { planFile } = require('./run-review-delta.cjs');
 const { OLD, isNew } = require('./run-rules.cjs');
@@ -53,7 +54,11 @@ function groundsOf(tree, rel, lens, itemOf, { recorded, rules }) {
   return (finding) => {
     const itemId = itemOf(finding);
     const inPlan = (file) => planFile(rel, file) && (path.posix.basename(file) === `${itemId}.md` || !/\/work-items\/[^/]+$/.test(file));
-    return groundProblem(finding, { lens, form: formOf(tree, intentId, itemId), planFile: (file) => inPlan(path.posix.normalize(file)) });
+    const isPlan = (file) => inPlan(path.posix.normalize(String(file)));
+    // Held to the whole path: the decision is looked for in the file a finding names, and one of another name is never found.
+    const kept = (one) => (asksKept(one) ? isPlan(one.file) && path.posix.basename(one.file) === `${itemId}.md` &&
+      asksWell(fs.readFileSync(lib.readItemSpec(tree, intentId, itemId).file, 'utf8'), one) : null);
+    return groundProblem(finding, { lens, form: formOf(tree, intentId, itemId), planFile: isPlan, kept });
   };
 }
 

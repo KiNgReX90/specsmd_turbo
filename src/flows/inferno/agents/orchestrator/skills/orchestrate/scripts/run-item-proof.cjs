@@ -51,6 +51,8 @@
  *                    that could not be weighed. One that was answered stands in `guarded`
  *                    with its `answer`, { test, because, read, gone, may, rest } (run-test-answer.cjs). Null when
  *                    `diff` is, and with no `guarded` in a proof of the runner that failed a guard too.
+ *                    `removed`, for an intent planned under the new rules, holds each test and assertion the item took out, with the
+ *                    name its hand-back gave it, and verify-item refuses one without before its first check (run-test-removed.cjs)
  *   read_most        only where an answer was read for within another limit than the usual one: that
  *                    limit in millions, which the next verify-item takes from here (run-answer-most.cjs)
  *   load             beside it, how much that read was: { files, steps, weight }
@@ -85,7 +87,7 @@ const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { baseTips, offLines } = require('./run-test-put-back.cjs');
 const { answerFlags, answeredLines, answersOver, ownFlags, refuseAlone, refuseUnknown, unansweredLines } = require('./run-test-answer.cjs');
 const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readItemProof, sha256 } = require('./run-item-proof-head.cjs');
-const { realAppPaths } = require('./run-real-app.cjs');
+const { realAppPaths, realAppProve } = require('./run-real-app.cjs');
 const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
@@ -101,6 +103,7 @@ const busy = require('./run-busy.cjs');
 const { outsideSince } = require('./run-since-outside.cjs');
 const { leaveProve, proveTree } = require('./run-prove-beside.cjs');
 const { inParts, partsOf } = require('./run-item-split.cjs');
+const { removedNow } = require('./run-test-removed.cjs');
 
 const { RunError } = lib;
 
@@ -339,12 +342,19 @@ function verified(tree, itemId, options) {
   const lastProofs = () => items.map((entry) => readItemProof(tree, entry.intent, entry.id));
   refuseUnknown(tree, options, files);
   refuseAlone(options, items.map((entry) => entry.id), lastProofs());
+  const settings = options.config || path.join(lib.SPECS_DIR, 'config.yaml');
+  const drivers = realAppPaths(config, settings);
+  const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
+  const planned = checksOf(config, items, [...files, ...outside]);
+  const removed = removedNow(tree, {
+    ledger, items, files, from, base, commands: planned.map((one) => String(one.check)), read: (over, use) => withScratchIndex(tree, over, use),
+    journeys: (file) => realAppProve(config, settings) !== null && files.includes(file) && lib.matchesAny(file, drivers),
+  });
   // The prove of committed work walks its commit in a tree beside this one, taken before the first check (run-prove-beside.cjs).
   const beside = proveTree(tree, config, { selected: options.config, items: items.map((entry) => entry.id), files, owns, base, cheap: Boolean(options.no_prove) });
   if (beside) out.push(...beside.out);
   if (options[PREFLIGHT]) return { exit: 0, payload: null, out: beside ? beside.out : [] };
   // Each check runs where the host's verification.run sends it, or here without the key (run-item-check.cjs).
-  const planned = checksOf(config, items, [...files, ...outside]);
   busy.begin(tree, 'verify-item', {
     items: items.map((entry) => entry.id), reads: checksRead(config, items, options.no_prove || beside ? [] : files, [...editable, ...claimed], planned),
   });
@@ -377,11 +387,10 @@ function verified(tree, itemId, options) {
   if (unrun.length > 0) return noVerdict(unrun.map((one) => one.command), unrun.map((one) => one.line), ran.runs.length);
 
   // The proof: what ran, and the item's diff since the same baseline the ownership was read from.
-  const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
   const answers = answersOver(options, lastProofs());
-  const drivers = realAppPaths(config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'));
   const read = from ? readDiff(tree, from, itemFiles(tree, from, editable, claimed), base, items.map((entry) => entry.id), answers, (file) => lib.matchesAny(file, drivers))
     : { diff: null, tests_changed: null };
+  if (removed && read.tests_changed) read.tests_changed.removed = removed;
   const { switched_off: switchedOff, guarded } = read.tests_changed || { switched_off: [], guarded: [] };
   if (switchedOff.length > 0) failed = true;
   // How they are answered goes first: a long answer is cut at its end.
