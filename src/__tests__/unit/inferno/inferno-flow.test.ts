@@ -659,12 +659,18 @@ describe('inferno flow', () => {
     for (const says of ['at most four', 'no file name', 'No reviewer judges the work by it']) expect(comment, says).toContain(says);
   });
 
-  // An item planned under the new rules says `input:`, and its plan split the file before it. One without it splits the file itself, as it did.
+  // The plan of a new intent split the file before the item, and the dispatch of its builder says so by the line dispatch-log
+  // prints for it. Without that line, in an older intent or a direct build, the item splits the file itself, as it did. The
+  // spec does not tell them apart: an item appended to an older intent carries every key of today.
   it.each(['builder', 'builder-cheap', 'builder-escalate'].flatMap((role) => [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]))(
-    '%s splits a file it took over the cap, and one at the ceiling only while its spec has no input:', (rel) => {
+    '%s splits a file it took over the cap, and one at the ceiling unless its dispatch names the new rules', (rel) => {
       const text = readFileSync(path.join(INFERNO, rel), 'utf8');
       const [cap] = text.split('\n').filter((line) => line.startsWith('When the project enforces a per-file line cap'));
-      expect(cap).toContain('Any file you touched that it reports over the cap, or at the ceiling while the spec has no `input:`, gets split along a responsibility boundary in this item');
+      expect(cap).toContain('Any file you touched that it reports over the cap, or at the ceiling unless your dispatch says `rules: <version>`, gets split along a responsibility boundary in this item');
+      expect(text).not.toContain('`input:`');
+      const { builderLines } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-rules.cjs'));
+      expect(builderLines({ rules: '0.1.86' })).toEqual([expect.stringMatching(/^paste this into the dispatch/), 'rules: 0.1.86']);
+      for (const older of [{ rules: 'old' }, {}]) expect(builderLines(older)).toEqual([]);
     }
   );
 

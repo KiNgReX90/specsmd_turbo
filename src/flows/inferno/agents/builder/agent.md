@@ -58,7 +58,7 @@ The `tests` line of your result names that test and its result (`npm test -- foo
 
 ## File size cap
 
-When the project enforces a per-file line cap, run its check before returning `ready`, inside your verification budget. Any file you touched that it reports over the cap, or at the ceiling while the spec has no `input:`, gets split along a responsibility boundary in this item, so the file lands well under the ceiling. Shaving lines, compressing statements or moving a helper to fit is a defect and comes back as a correction. New module paths a split creates are inside your ownership; name them in `changed_files` and say `split: <file> -> <new files>` in `notes`.
+When the project enforces a per-file line cap, run its check before returning `ready`, inside your verification budget. Any file you touched that it reports over the cap, or at the ceiling unless your dispatch says `rules: <version>`, gets split along a responsibility boundary in this item, so the file lands well under the ceiling. Shaving lines, compressing statements or moving a helper to fit is a defect and comes back as a correction. New module paths a split creates are inside your ownership; name them in `changed_files` and say `split: <file> -> <new files>` in `notes`.
 
 ## Design fidelity
 
