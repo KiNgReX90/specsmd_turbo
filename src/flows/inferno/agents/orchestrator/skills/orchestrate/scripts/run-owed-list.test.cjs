@@ -16,6 +16,7 @@ const { git, write } = require('./review-fixture.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { beyondList, keyOf, linesOf, withMore, withRuns } = require('./run-owed-list.cjs');
 const { carriedOut, first, on, second } = require('./run-carry-fixture.cjs');
+const { writeFile } = require('./test-write.cjs');
 
 const numbered = (record, item = 'a-one') => linesOf(record, item).map(({ n, entry }) => [n, entry.says, entry.test]);
 const again = (h, ...entries) => h.accept(h.first.id, Object.keys(BUILT), ...owing(...entries));
@@ -200,7 +201,7 @@ const TWO = { item: 'a', says: 'the value is two', file: 'a.cjs', line: 1, find:
 
 test('a run that read nothing here keeps no verdict of the other machine out', (t) => {
   const { f, there, runs, carried, listOf } = twoMachines(t, { ...TWO, test: 'test -f "$XDG_CACHE_HOME/browser" || exit 127; grep -q "= 2" a.cjs' });
-  fs.writeFileSync(path.join(there.cache, 'browser'), '');
+  writeFile(path.join(there.cache, 'browser'), '');
   assert.equal(runs(f).code, 3);
   assert.equal(runs(there).code, 0);
   assert.equal(carried(there, f), 1);
@@ -211,7 +212,7 @@ test('a run that read nothing here keeps no verdict of the other machine out', (
 
 test('two verdicts on one line, one on each machine, both go along, and the newest holds on either', (t) => {
   const { f, there, runs, carried, listOf } = twoMachines(t, { ...TWO, test: 'test -f "$XDG_CACHE_HOME/blind" || grep -q "= 2" a.cjs' });
-  fs.writeFileSync(path.join(f.cache, 'blind'), '');
+  writeFile(path.join(f.cache, 'blind'), '');
   assert.equal(runs(f).code, 2, 'its check sees no break here');
   assert.equal(runs(there).code, 0);
   assert.equal(carried(there, f), 1);

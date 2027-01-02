@@ -20,6 +20,7 @@ const { keyOf } = require('./run-owed-list.cjs');
 const { boundTo, owedLines } = require('./run-owed-runs.cjs');
 const { runOwed } = require('./run-owed-turn.cjs');
 const { mutantsDue, runsOne } = require('./run-review-due.cjs');
+const { writeFile } = require('./test-write.cjs');
 
 const BESIDE = `${QUALITY_CONFIG}${READY}`;
 const runs = (record) => (record.owedRuns || []).filter((one) => one.run);
@@ -63,7 +64,7 @@ test('a command that stays green on the break says the line does not hold, and i
 
 /** A command whose suite fails on a machine without the browser, which stands in the cache of this one once `installs` ran. */
 const inBrowser = (command) => `[ -f "$XDG_CACHE_HOME/browser" ] || { echo '# fail 1'; exit 1; }; ${command}`;
-const installs = (h) => fs.appendFileSync(path.join(h.fixture.cache, 'browser'), '');
+const installs = (h) => writeFile(path.join(h.fixture.cache, 'browser'), '');
 
 test('a command that is red on the code keeps its line owed: the machine comes first, its builder behind what the log shows, and the same call closes it later', () => {
   const h = handedBack({ owes: [{ ...CUT, test: inBrowser(CUT.test) }, UPPER] });
