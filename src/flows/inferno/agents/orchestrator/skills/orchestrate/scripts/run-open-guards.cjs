@@ -22,7 +22,7 @@ const SAYS = '(?:forbidden|banned|denied|disallowed|prohibited|blacklist|denylis
 /** What may stand between the name and its list: the call or the type that makes one of it. */
 const MAKES = '(?:new )?&?(?:[\\p{L}.]{0,30}(?:set|list|of|freeze|array|vec)!?(?:<[^>]{0,40}>)? ?\\(?)? ?';
 /** A name that says so, and the list of quoted words it is given, or a pattern of several. */
-const NAMED = new RegExp(`(?<!${WORD})${WORD}*${SAYS}${WORD}*[^=]{0,40}=(?![=>]) ?${MAKES}(?:[\\[({] ?['"\`]|/[^/]*\\|)`, 'iu');
+const NAMED = new RegExp(`(?<!${WORD})${WORD}*${SAYS}${WORD}*[^=]{0,40}= ?${MAKES}(?:[\\[({] ?['"\`]|/[^/]*\\|)`, 'iu');
 /** A text that may not match one of several words. */
 const MATCHED = /(?:\bdoesNotMatch|\bassertNotRegex|\bassertDoesNotMatch|\brefute_match|\.not ?\.toMatch) ?\([^;]*[\p{L}\p{N}_)\]]\|[\p{L}\p{N}_(\\[]/u;
 

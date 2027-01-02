@@ -55,6 +55,12 @@ test('a closed list, a single name and a walk over files are no such guard', () 
   ]) assert.deepEqual(openGuards(text), [], text);
 });
 
+test('a guard is named by its own line, and a line no person wrote is not read', () => {
+  const list = "const FORBIDDEN = ['note', 'door'];";
+  assert.deepEqual(openGuards(`describe('the page', () => {\n  ${list}\n});`), [2]);
+  assert.deepEqual(openGuards(`${list}${'x();'.repeat(300)}\n${list}`), [2]);
+});
+
 test('a file no person wrote ends in no time', () => {
   const long = 200000;
   const texts = [`for${' '.repeat(long)}`, `for${'\n'.repeat(long)}`, '_'.repeat(long), `forbidden = set${' '.repeat(long)}`, 'if(!e[t]){n(t)}'.repeat(long / 15), '!e[t'.repeat(long / 4),
