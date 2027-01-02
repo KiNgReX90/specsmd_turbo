@@ -44,6 +44,7 @@ const { heldIn, previousReview } = require('./run-review-delta.cjs');
 const { READ_KEY, bad, isCarried, isMap, parseItemReview, readDoc, samePin } = require('./run-review-file.cjs');
 const { lightSecret } = require('./run-review-ground.cjs');
 const { itemRoom } = require('./run-review-room.cjs');
+const { heldAt } = require('./run-review-span.cjs');
 const { LENSES, fileOf, filesOf } = require('./run-review-lenses.cjs');
 const { withoutOwed } = require('./run-owed-find.cjs');
 const { RANK, SAME_QUALITY, dispatchedLenses, fullRange, notedRanges, parseQualityReview, where } = require('./run-review-quality.cjs');
@@ -73,8 +74,8 @@ function docOf({ file }) {
 
 /**
  * The note of the join that made the file of `lens` waiting for its record, or null: what the parts held (`from`), the range and the
- * files it covers, and how many `readers` wrote it. A file that no longer covers that is none the join made: a reader of one part
- * wrote over it. One that does not read is left to the record, which refuses it, and a note of an earlier version holds no more than `from`.
+ * files it covers, and how many `readers` wrote it. A file that no longer covers that, but for what left the tree since, is none the join
+ * made: a reader of one part wrote over it. One that does not read is left to the record, which refuses it, and a note of an earlier version holds no more than `from`.
  */
 function standsJoined(tree, context, lens) {
   const [rel, file] = [fileOf(context, lens), joinedPath(tree, context.item.id, lens)];
@@ -82,7 +83,10 @@ function standsJoined(tree, context, lens) {
   const [from, covers] = fs.readFileSync(file, 'utf8').split('\n');
   const note = { from, ...(covers ? JSON.parse(covers) : {}) };
   const doc = docOf({ file: path.join(tree, rel) });
-  return !note.files || !isMap(doc) || ((doc[READ_KEY] ?? null) === note.read && note.files.every((one) => listIn(doc, 'files').includes(one))) ? note : null;
+  if (!note.files || !isMap(doc)) return note;
+  const left = note.files.filter((one) => !listIn(doc, 'files').includes(one));
+  const gone = left.every((one) => !fs.existsSync(path.join(tree, one))) && (left.length === 0 || heldAt(tree, 'HEAD', left).length === 0);
+  return (doc[READ_KEY] ?? null) === note.read && gone ? note : null;
 }
 
 /** Remove what the readers of an earlier print wrote of the parts of the item, but for the note of a joined file that still waits for its record. */

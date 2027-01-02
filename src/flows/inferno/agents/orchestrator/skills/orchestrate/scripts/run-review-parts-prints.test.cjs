@@ -316,6 +316,18 @@ test('a file the join made waits for its record also where a new print goes out 
   }
 });
 
+test('a file the join made stays so once its reader takes off it what a later commit deleted', () => {
+  const { h, all } = waiting();
+  all.forEach(({ file }) => fs.rmSync(file));
+  fs.rmSync(path.join(h.tree, MAIL_TEST));
+  git(h.tree, ['commit', '-q', '-m', 'dropped\n\nItem: a-one', '--', MAIL_TEST]);
+  assert.match(h.record().err, new RegExp(`files lists ${MAIL_TEST}, which is not in the tree`));
+  for (const lens of LENSES) h.edit(path.join(h.tree, lensFile(lens)), (body) => body.split('\n').filter((line) => !/^\s*- "?src\/mail\.test\.ts"?$/.test(line)).join('\n'));
+  assert.ok(!doc(h, 'contract').files.includes(MAIL_TEST));
+  const done = h.record();
+  assert.match(done.out, /^review a-one clean, recorded at /m, done.all);
+});
+
 test('a file the one reader of a new print writes over the one the join made is recorded as its own, over the range it read', () => {
   const at = waiting();
   const { h, sent } = at;
