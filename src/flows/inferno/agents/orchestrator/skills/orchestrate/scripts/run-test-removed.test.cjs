@@ -171,8 +171,9 @@ test('a journey holds a case where the real app runs it for the item', () => {
   for (const [settings, changes, runs] of [
     [`real_app:\n  paths: [${MORE}]\n  prove: "true"\n`, journey, true],
     [`real_app:\n  paths: [${MORE}]\n`, journey, false],
+    [`real_app:\n  paths: [${MORE}]\n  prove: "true"\n`, {}, false],
   ]) {
-    const h = built({ config: settings });
+    const h = built({ config: settings, files: changes[MORE] ? {} : journey });
     const { result } = handed(h, { [TESTS]: head + WEIGHS + GUESSES, ...changes }, { gone: KEY, held_by: `${MORE}: the second offer leaves what the maker typed` });
     if (runs) assert.doesNotMatch(result.all, /held_by/);
     else refused(result, 'held_by names a test in a file that no check of the item runs');
@@ -209,7 +210,9 @@ test('two tests by one title are two, and a name that meets none of them is told
   const { result, again } = handed(h, { [TESTS]: head + WEIGHS }, { gone: `${TESTS}: is paid`, held_by: `${TESTS}: weighs a parcel without a weight` });
   refused(result, 'a-one took 2 out of its tests', `  ${TESTS}: an order > is paid\n`, `  ${TESTS}: a parcel > is paid\n`, `its hand-back names ${TESTS}: is paid, which is none of what is gone, or more than one of it`);
   const held_by = `${TESTS}: weighs a parcel without a weight`;
-  h.passed(again({ gone: `${TESTS}: an order > is paid`, held_by }, { gone: `${TESTS}: a parcel > is paid`, held_by }));
+  refused(again({ gone: `${TESTS}: an order > is paid`, held_by }), 'a-one took 1 out of its tests', `  ${TESTS}: a parcel > is paid\n`);
+  // What an accept of the same hand-back named before stands beside what this one names.
+  h.passed(again({ gone: `${TESTS}: a parcel > is paid`, held_by }));
 });
 
 test('a file that goes whole may go by one criterion where its tests stood before the item', () => {
@@ -262,7 +265,7 @@ test('a name is read as a file, its run or a report writes it', () => {
   for (const [said, title, same] of [
     ['is paid', 'is paid', true], ['"is paid"', 'is paid', true], ['an order > is paid', 'is paid', true], ['an order :: is paid', 'is paid', true], ['is unpaid', 'is paid', false], ['paid', 'is paid', false],
     ['pays 3 orders at once', '`pays ${count} orders at once`', true], ['pays 3 parcels at once', '`pays ${count} orders at once`', false], ['a table > adds 1 to 2', 'adds %i to %i', true],
-    ['adds to', 'adds %i to %i of it', false], ['anything', '`${name}`', false], ['pays $sum', 'pays $sum', true],
+    ['adds to', 'adds %i to %i of it', false], ['adds 1 and 2 of it', 'adds %i to %i of it', false], ['anything', '`${name}`', false], ['pays $sum', 'pays $sum', true],
   ]) assert.equal(titleIs(said, title), same, `${said} by ${title}`);
   for (const says of ['src/a.test.ts: is paid', 'src/a.test.ts:12: is paid', 'src/a.test.ts :: is paid', 'src/a.test.ts::is paid', 'src/a.test.ts > is paid']) {
     assert.ok(placesOf(says).some(([file, title]) => file === 'src/a.test.ts' && title === 'is paid'), says);
@@ -288,6 +291,16 @@ test('a row out of a table is a test, and one that says another outcome is not',
   const h = built({ tests: table(...rows) });
   const { result } = handed(h, { [TESTS]: table(rows[0], "['a heavy parcel', 5]") });
   refused(result, 'a-one took 1 out of its tests', `  ${TESTS}: a parcel abroad\n`);
+  // One whose title says its outcome is the same row with another one, where they share a value.
+  const sums = (...lines) => `${head}for (const [a, b, sum] of [\n${lines.map((line) => `  ${line},\n`).join('')}]) {\n  test(\`\${a} and \${b} give \${sum}\`, () => { assert.equal(a + b > 0, sum > 0); });\n}\n`;
+  const plain = handed(built({ tests: sums('[11, 12, 23]', '[31, 32, 63]', '[51, 52, 103]') }), { [TESTS]: sums('[11, 12, 24]', '[31, 32, 63]') });
+  refused(plain.result, 'a-one took 1 out of its tests', `  ${TESTS}: 51 and 52 give 103\n`);
+});
+
+test('a test that the item puts under a skip is told as switched off, and as no removal', () => {
+  const { result } = handed(built(), { [TESTS]: head + KEEPS + WEIGHS.replace("weight', () =>", "weight', { skip: true }, () =>") + GUESSES });
+  assert.doesNotMatch(result.all, /out of its tests/);
+  assert.match(result.all, /weighs a parcel without a weight/);
 });
 
 test('a test of another language is known by its name', () => {
