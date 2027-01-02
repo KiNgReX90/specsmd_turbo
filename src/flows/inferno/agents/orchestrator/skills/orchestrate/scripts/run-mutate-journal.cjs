@@ -255,9 +255,10 @@ function restore(tree, rel, abs, original) {
 
 /**
  * Hold the signals that would end this process, until `release` runs after the restore.
- * `release.received()` names the first one held. Node runs the listener only on its event
- * loop, never inside a spawnSync, so a caller that wants to see it between runs waits first
- * (`openSession`'s `received`).
+ * `release.received()` names the first one held so far, at once when there is one. Node runs the
+ * listener only on its event loop, never inside a spawnSync, so else it waits `SETTLE_MS` and one
+ * tick of that loop first, since on a loaded machine the thread that took a signal may hand it
+ * over late, and the next run would start after it.
  */
 function holdSignals() {
   let received = null;
@@ -269,7 +270,10 @@ function holdSignals() {
   const release = () => {
     for (const signal of SIGNALS) process.removeListener(signal, hold);
   };
-  release.received = () => received;
+  release.received = async () => {
+    if (!received) await new Promise((resolve) => setTimeout(() => setImmediate(resolve), SETTLE_MS));
+    return received;
+  };
   return release;
 }
 
@@ -313,15 +317,7 @@ function openSession(tree) {
     tree,
     seal,
     save,
-    /**
-     * The first signal held so far, at once when there is one. Else it waits `SETTLE_MS` and one tick
-     * of the event loop first, since on a loaded machine the thread that took a signal may hand it
-     * over late, and the next run would start after it.
-     */
-    async received() {
-      if (!release.received()) await new Promise((resolve) => setTimeout(() => setImmediate(resolve), SETTLE_MS));
-      return release.received();
-    },
+    received: release.received,
     log: (label) => path.join(path.dirname(journal), `mutate-batch-${stamp}-${label}.log`),
     original: (rel) => touch(rel).original.toString('utf8'),
     /** Write `changed` (line number to text) over the original of `rel`. */

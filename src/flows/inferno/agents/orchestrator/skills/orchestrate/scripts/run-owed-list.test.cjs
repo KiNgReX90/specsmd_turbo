@@ -165,6 +165,8 @@ test('what one list holds beyond another is its first line the other does not go
   assert.equal(beyondList(list(one, two), list(one)), 'two');
   assert.equal(beyondList(list(one, two), list(one, three)), 'two');
   assert.equal(beyondList(list(one, { item: 'a', run: keyOf(one), holds: 'no' }, two), list(one, two)), null, 'what a run said is no entry');
+  assert.equal(beyondList(list(one, three), list(one, two, three)), null, 'whatever stands between them there');
+  assert.equal(beyondList(list(one, two, one), list(one, two)), 'one', 'one that was given again counts again');
 });
 
 test('a list that comes in takes the verdicts of the one here along, by their time, and any verdict stands over a run that read none', () => {
@@ -178,6 +180,19 @@ test('a list that comes in takes the verdicts of the one here along, by their ti
   assert.equal(joined([one], [ran(one, 'yes', 3), ran(one, 'yes', 3)]).length, 2, 'a run that two dispatches here hold goes along once');
   const theirs = [one, ran(one, 'yes', 3)];
   assert.equal(joined(theirs, [ran(one, null, 4), ran(two, 'yes', 4), theirs[1]]), theirs, 'nothing of a run without a verdict, of an entry it lacks, and of one it holds');
+});
+
+test('the list that comes in keeps its own order whatever a clock says, and a verdict of this machine goes by its time only against one it never met', () => {
+  const [one, two] = ['one', 'two'].map((says) => ({ item: 'a', says }));
+  const ran = (of, holds, hour) => ({ item: 'a', run: keyOf(of), holds, time: `2027-01-02T0${hour}:00:00.000Z` });
+  const joined = (theirs, mine) => withRuns({ owedRuns: theirs }, mine);
+  const last = (...lists) => linesOf(joined(...lists), 'a').map(({ run }) => run && run.holds);
+  // The no was read here, where the clock runs ahead; its correction went to the other machine, which read the yes behind it.
+  const theirs = [one, two, ran(one, 'no', 6), ran(one, 'yes', 5)];
+  assert.deepEqual(last(theirs, [ran(one, 'no', 6), ran(two, 'yes', 7)]), ['yes', 'yes']);
+  assert.deepEqual(joined(theirs, [ran(two, 'yes', 7)]).owedRuns, [...theirs, ran(two, 'yes', 7)]);
+  assert.deepEqual(last(theirs, [ran(one, 'no', 3), ran(one, 'no', 6)]), ['yes', null], 'nor does an older one from before it');
+  assert.deepEqual(last([one, ran(one, 'no', 6)], [ran(one, 'no', 6), ran(one, 'yes', 5)]), ['yes'], 'read here behind the one that comes in');
 });
 
 /** Two machines of one intent whose item a owes `entry`, the second with the records of the first: `carried(from, to)` takes what one holds to the other. */
@@ -216,10 +231,28 @@ test('two verdicts on one line, one on each machine, both go along, and the newe
   assert.equal(runs(f).code, 2, 'its check sees no break here');
   assert.equal(runs(there).code, 0);
   assert.equal(carried(there, f), 1);
-  assert.deepEqual(listOf(f).slice(1).map(({ holds }) => holds), ['no', 'yes']);
+  assert.deepEqual(listOf(f).filter(({ run }) => run).map(({ holds }) => holds), ['no', 'yes']);
   assert.equal(carried(f, there), 1);
   assert.deepEqual(listOf(there), listOf(f));
   assert.deepEqual([runs(f).data.runs, runs(there).data.runs], [[], []]);
+});
+
+test('a line given anew on both machines refuses either file, until one of them was given both', (t) => {
+  const { f, there, id, runs, carried, listOf } = twoMachines(t, { ...TWO, test: 'no-such-command' });
+  const give = (m, command) => assert.equal(m.call('accept-dispatch', id, '--changed-paths', '["a.cjs"]', ...owing({ ...TWO, test: command }), '--tree', m.root).code, 0);
+  const [HERE, THERE] = ['grep -q "= 2" a.cjs', 'grep -qF "= 2" a.cjs'];
+  give(f, HERE);
+  give(there, THERE);
+  for (const [from, to] of [[f, there], [there, f]]) {
+    const out = carriedOut(from, `one-${from === f}.json`);
+    assert.match(to.take(out.file, out.digest).out, /holds an owed run here that the file does not: the value is two/);
+  }
+  give(f, THERE);
+  assert.equal(carried(f, there), 1);
+  assert.deepEqual(listOf(there), listOf(f));
+  assert.equal(runs(there).code, 0);
+  assert.equal(carried(there, f), 1);
+  assert.deepEqual(runs(f).data.runs, []);
 });
 
 test('a dispatch that came after the carry holds what ran here on the one before it', (t) => {
