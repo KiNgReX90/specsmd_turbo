@@ -11,7 +11,7 @@
  * as every record before this rule is.
  *
  * Two machines may each run a line of one record. Neither verdict is lost by a carry: the list that comes in takes those of the one
- * here along, and the newest holds. An entry is another matter, since a hand-back of one dispatch is given in one place.
+ * here along. An entry is another matter: a file that lacks one of this machine is refused, until the other one was given it too.
  */
 
 const { hash } = require('./run-snapshot.cjs');
@@ -43,28 +43,43 @@ const inheritedList = (items, recordOf) => withMore({}, items.flatMap((item) => 
 
 const isRun = (one) => one.run !== undefined;
 
-/** The words of the first entry on the list of `record` that the one of `other` does not go on from, or null where it holds them all. */
+/** The words of the first entry on the list of `record` that the one of `other` lacks, or null where it holds them all, as often as they were given. */
 function beyondList(record, other) {
   const [mine, theirs] = [record, other].map((one) => listOf(one).filter((entry) => !isRun(entry)));
-  const more = mine.find((entry, index) => theirs[index] === undefined || keyOf(entry) !== keyOf(theirs[index]));
+  const keys = theirs.map(keyOf);
+  const more = mine.find((entry) => {
+    const at = keys.indexOf(keyOf(entry));
+    if (at >= 0) keys.splice(at, 1);
+    return at < 0;
+  });
   return more ? more.says : null;
 }
 
-/** Those of `runs` that the list of `record` lacks and that ran an entry on it, each once. */
+/** Those of `runs` that the list of `record` lacks and that ran an entry on it. */
 function lackedRuns(record, runs) {
   const held = new Set(listOf(record).map(keyOf));
-  return runs.filter((one) => held.has(one.run) && !held.has(keyOf(one)) && held.add(keyOf(one)));
+  return runs.filter((one) => held.has(one.run) && !held.has(keyOf(one)));
 }
 
 /** The runs on the list of `record`. */
 const runsOf = (record) => listOf(record).filter(isRun);
 
-/** `record` as another machine brought it, with the verdicts of `runs`, which this one read, in the order of their time. A run without a verdict gives way to any. */
+/**
+ * `record` as another machine brought it, its list in the order it has, with the verdicts of `runs`, which this machine holds. Those on
+ * one line stand behind that list, where the last one holds, or in front of it. They go behind a last verdict there that this machine
+ * holds too, and in front where the last of this machine is on that list already. Only two that no list ever held together go by their
+ * time, since the clocks of two machines differ. A run without a verdict gives way to any.
+ */
 function withRuns(record, runs) {
-  const mine = lackedRuns(record, runs).filter(({ holds }) => holds !== null);
-  if (mine.length === 0) return record;
-  const when = ({ holds, time }) => (holds === null || !time ? 0 : Date.parse(time));
-  return { ...record, owedRuns: [...listOf(record).filter((one) => !isRun(one)), ...[...runsOf(record), ...mine].sort((one, other) => when(one) - when(other))] };
+  const [theirs, mine] = [runsOf(record), runs].map((list) => new Map(list.filter(({ holds }) => holds !== null).map((one) => [keyOf(one), one])));
+  const lacked = lackedRuns(record, [...mine.values()]);
+  if (lacked.length === 0) return record;
+  const last = (held, run) => [...held].filter(([, one]) => one.run === run).at(-1);
+  const behind = ({ run }) => {
+    const [brought, own] = [last(theirs, run), last(mine, run)];
+    return !brought || (!theirs.has(own[0]) && (mine.has(brought[0]) || (own[1].time || '') > (brought[1].time || '')));
+  };
+  return { ...record, owedRuns: [...lacked.filter((one) => !behind(one)), ...listOf(record), ...lacked.filter(behind)] };
 }
 
 module.exports = { beyondList, inheritedList, keyOf, lackedRuns, linesOf, runsOf, withEntries, withMore, withRuns };
