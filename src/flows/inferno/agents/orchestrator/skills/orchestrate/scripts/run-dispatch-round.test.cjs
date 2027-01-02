@@ -187,6 +187,28 @@ test('after a repeat --why sends no builder out before the decision stands in th
   assert.equal(sent.code, 0, sent.all);
 });
 
+test('after a repeat one case more sends no builder out, and a new outcome or a criterion does, with a closed form and without', () => {
+  const dash = '| A name with a dash | It is shown whole | `src/a.test.ts` :: dash |';
+  const edges = [...decided.EDGES, dash];
+  const proof = `${decided.FORM.Proof}\n\`src/a.test.ts\` :: a name with a dash`;
+  for (const [spec, more, through] of [
+    [JUDGES, { ...JUDGES, form: { Proof: proof }, edges }, { ...JUDGES, form: { Else: decided.FORM.Else.replace('unknown', 'no name'), Proof: proof } }],
+    [JUDGES, { ...JUDGES, form: { Proof: proof } }, { ...JUDGES, criteria: ['The name comes from the row, and never from the page'] }],
+    [{}, { edges }, { edges, criteria: ['The page shows the whole name, a dash too'] }],
+  ]) {
+    const h = parcel({ spec });
+    onRecord(h.tree, REPEAT);
+    assert.equal(h.ask().code, 0);
+    say(h.tree, more);
+    decided.commit(h.tree, 'one case more');
+    for (const extra of [[], ['--why', 'the form is right']]) held(h.send(...extra), 'UNDECIDED', 'a finding repeats an earlier round, and its decision does not stand in the item');
+    say(h.tree, through);
+    decided.commit(h.tree, 'the decision');
+    const sent = h.send();
+    assert.equal(sent.code, 0, sent.all);
+  }
+});
+
 test('a first review with a finding of ground plan holds the builder back, whatever --why says, until the item has its closed form', () => {
   const h = parcel();
   onRecord(h.tree, PLAN);

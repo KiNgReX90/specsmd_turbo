@@ -8,7 +8,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { git, write } = require('./review-fixture.cjs');
+const { RULED, STATE, git, write } = require('./review-fixture.cjs');
 const { listedIn, planFile } = require('./run-review-delta.cjs');
 const { QCLEAN, QUALITY, REVIEW, contractFix, firstRound, host, ledger, shown } = require('./run-review-quality-fixture.cjs');
 const { recordedByHand } = require('./run-review-mutants-fixture.cjs');
@@ -61,6 +61,21 @@ test('the oracle and the user keep their rung over a finding on the spec, and th
     assert.equal(again.code, 2, shown(again));
     assert.match(again.out, new RegExp(`^next ${actor}\\b.*\\nnext orchestrator: `, 'm'));
     assert.equal(JSON.parse(h.review(['--json']).out).next.actor, actor);
+  }
+});
+
+test('a minor finding on the spec names the orchestrator and no builder past the last miss too, as the count ends nothing there', () => {
+  for (const state of [STATE, RULED]) {
+    const h = host({ state });
+    assert.equal(firstRound(h, contractFix('minor', SPEC, 3), QCLEAN).code, 2);
+    for (const misses of [3, 4, 5]) {
+      standing(h, 'escalate', misses);
+      const again = h.review();
+      assert.equal(again.code, 2, shown(again));
+      assert.equal(nexts(again.out).length, 1, `${misses}: ${shown(again)}`);
+      assert.match(again.out, own);
+      assert.equal(JSON.parse(h.review(['--json']).out).next.actor, 'orchestrator');
+    }
   }
 });
 

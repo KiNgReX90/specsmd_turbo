@@ -11,9 +11,12 @@
  *
  * Read from the history and stored nowhere. The record is the last commit that wrote the item's review. Since then a
  * commit whose files all lie in the ledger changed the spec, and the spec shows:
- *   - where the code judges what somebody else wrote: a complete closed form (run-closed-form.cjs) whose Allowed, Else
- *     or Proof is another one. Proof counts since the form may be right and the code wrong, and then only the case is new;
- *   - where it judges our own text: a criterion that changed, or a new row of Edge Cases;
+ *   - where the code judges what somebody else wrote: a complete closed form (run-closed-form.cjs) whose Allowed or Else is
+ *     another one, or whose table says another outcome for a way in at a place. Where the form is right and the code is not, a
+ *     criterion that changed;
+ *   - where it judges our own text: a criterion that changed, or such a form that came in.
+ *     In either a case more, under Proof or in a row of Edge Cases, is no decision: a kind that came back is not ended by
+ *     taking in one more of its forms, and the next reviewer finds the one after it;
  *   - for a finding of ground `plan`: a complete form, or the line that it names, as its reviewer read it, gone from its
  *     file. That file may be the brief, whose change then counts as the item's.
  */
@@ -32,8 +35,9 @@ const { roundStart } = require('./run-review-rounds.cjs');
 const { isNew } = require('./run-rules.cjs');
 
 /** The fields of a closed form that hold a decision. */
-const DECIDES = ['Allowed', 'Else', 'Proof'];
+const DECIDES = ['Allowed', 'Else'];
 const NO_CODE = 'in a commit that changes no code: no builder starts before it';
+const NO_CASE = '. One case more under Proof or a row of Edge Cases decides nothing';
 
 const specOf = (intentId, itemId) => `${lib.SPECS_DIR}/intents/${intentId}/work-items/${itemId}.md`;
 const squash = (text) => text.replace(/\s+/g, ' ').trim();
@@ -66,22 +70,17 @@ function changedAlone(tree, record, rel) {
  */
 const lastRecord = roundStart;
 
-/** What the code of an item on our own text promises: its criteria without their marks, in any order, and the rows of Edge Cases. */
-const promises = (text) => {
-  const edges = /\n## Edge Cases[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(text);
-  return {
-    criteria: acceptanceCriteria(text).map((one) => plain(unmarked(one))).sort().join('\n'),
-    edges: edges ? edges[1].split('\n').filter((line) => /^\s*\|.*[^\s|:-]/.test(line)).map(plain) : [],
-  };
-};
+/** What an item promises: its criteria without their marks, in any order. */
+const promises = (text) => acceptanceCriteria(text).map((one) => plain(unmarked(one))).sort().join('\n');
+
+/** Whether a way in comes out at a place it stood against before as something else. A row or a column more is none: the form got wider (run-dispatch-form.cjs). */
+const turned = (before, after) => before.cells.some((cell) => after.cells.some((one) => one.input === cell.input && one.out === cell.out && plain(one.outcome) !== plain(cell.outcome)));
 
 /** Whether the spec `now` holds another decision than it did `then`, both as text. */
 function decides(then, now) {
   const [before, after] = [readForm(then), readForm(now)];
-  if (after.complete && DECIDES.some((name) => plain(before.fields[name]) !== plain(after.fields[name]))) return true;
-  if (after.judges) return false;
-  const [old, own] = [promises(then), promises(now)];
-  return old.criteria !== own.criteria || own.edges.some((row) => !old.edges.includes(row));
+  if (after.complete && (DECIDES.some((name) => plain(before.fields[name]) !== plain(after.fields[name])) || turned(before, after))) return true;
+  return (after.complete || !after.judges) && promises(then) !== promises(now);
 }
 
 /** What an item owes that missed its review too often: nothing but the rewrite of its plan, once its cause lies there (run-review-cause.cjs). */
@@ -109,7 +108,7 @@ const decidedSince = (tree, record, spec) => changedAlone(tree, record, spec) &&
 
 /** Whether the spec promises something else than it did at the commit `since`, by the criterion or the decision of a commit that changes no code. */
 const saidAnew = (tree, since, spec) => decidedSince(tree, since, spec) ||
-  (changedAlone(tree, since, spec) && new Set([since, 'HEAD'].map((rev) => promises(textAt(tree, rev, spec) || '').criteria)).size > 1);
+  (changedAlone(tree, since, spec) && new Set([since, 'HEAD'].map((rev) => promises(textAt(tree, rev, spec) || ''))).size > 1);
 
 /** Whether this clone was cut off at `record`, so that everything older and everything in it reads as one commit. */
 const cutAt = (tree, record) => lib.git(tree, ['rev-parse', '--is-shallow-repository']) === 'true' &&
@@ -156,9 +155,9 @@ function owed(tree, intentId, item) {
   }
   return {
     why: 'a finding repeats an earlier round, and its decision does not stand in the item',
-    todo: form.judges ? `commit what may come out into ## Closed form of ${spec}${lacking(form)}, each entry with its source, ` +
-      `${form.complete ? 'or, where the form is right, the new case under Proof, ' : ''}${NO_CODE}`
-      : `commit it into ${spec} as an acceptance criterion that changed or a new row of Edge Cases, ${NO_CODE}`,
+    todo: (form.judges ? `commit what may come out into ## Closed form of ${spec}${lacking(form)}, each entry with its source, ` +
+      `${form.complete ? 'under Allowed or Else, or, where the form is right, an acceptance criterion that changed, ' : ''}${NO_CODE}`
+      : `commit it into ${spec} as an acceptance criterion that changed, ${NO_CODE}`) + NO_CASE,
   };
 }
 

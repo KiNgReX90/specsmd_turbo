@@ -38,7 +38,7 @@ const clone = (fixture, name, ...flags) => {
   return at;
 };
 
-test('each record of the review reads newest first, and a plan reading is the one that kept the round before it', () => {
+test('each record of the review reads newest first, and a plan reading that counted no miss kept the round before it', () => {
   const { fixture, tree } = parcel();
   assert.deepEqual(roundsOf(tree, 'alpha', 'a-one'), []);
   assert.equal(roundStart(tree, REVIEW), null);
@@ -84,6 +84,17 @@ test('a decision stands over the reading of it, and a finding on the plan that c
   assert.notEqual(owed(tree), null, 'a round of its own');
 });
 
+test('a finding on the plan that came back over its own change asks for a decision made since that reading', () => {
+  const { tree } = parcel();
+  const plan = (also) => finding({ file: SPEC, line: 18, ground: 'check', ...also });
+  onRecord(tree, { misses: 1, findings: [finding(), plan()], at: AT });
+  decide(tree, { criteria: CRITERIA });
+  reading(tree, [finding(), plan({ repeat: 'true' })]);
+  assert.match(owed(tree) || 'null', /^a finding repeats an earlier round/, 'the change it was found in again is no answer to it');
+  decide(tree, { criteria: ['The page shows the name of the row'] });
+  assert.equal(owed(tree), null);
+});
+
 test('a promise without an end that a reading finds in the new text is owed from that reading on', () => {
   const { tree } = parcel();
   onRecord(tree, BACK);
@@ -113,6 +124,47 @@ test('the ask for a cause names each plan reading, and the corrections behind it
   const recorded = h.record();
   assert.equal(recorded.code, 0, recorded.all);
   assert.match(git(h.tree, ['show', `HEAD:${CAUSE}`]), /round: "plan"/);
+});
+
+test('the ask for a cause names a plan reading whose finding came back too, and says which miss one counted', () => {
+  const { tree } = parcel();
+  const plan = (also) => finding({ file: SPEC, line: 18, ground: 'check', ...also });
+  onRecord(tree, { misses: 1, findings: [finding(), plan()], at: AT });
+  const read = (word, findings) => {
+    decide(tree, { more: ` ${word}.` });
+    reading(tree, findings);
+    return git(tree, ['rev-parse', 'HEAD']).slice(0, 12);
+  };
+  const kept = read('Once', [finding(), plan({ evidence: 'another promise' })]);
+  const back = read('Twice', [finding(), plan({ evidence: 'another promise', repeat: 'true' })]);
+  for (const misses of [2, 3, 4]) onRecord(tree, { misses, at: `2026-10-1${misses}T00:00:00Z` });
+  const asked = () => causeAsk(tree, 'alpha', itemOf(tree)).filter((line) => /^ {2}(?:round|plan reading)/.test(line)).map((line) => line.replace(/, (?:and under proof|and no correction).*/, ''));
+  const line = (commitOf) => `  plan reading, no miss: its review stands at ${commitOf}`;
+  const rounds = asked();
+  assert.deepEqual(rounds.slice(1, 3), [line(kept), line(back)], rounds.join('\n'));
+  assert.deepEqual(rounds.map((one) => one.split(':')[0]), ['  round 1', '  plan reading, no miss', '  plan reading, no miss', '  round 2', '  round 3', '  round 4']);
+  const other = parcel().tree;
+  onRecord(other, { misses: 3, findings: [plan()], at: AT });
+  for (const word of ['one', 'two', 'three']) {
+    decide(other, { more: ` ${word}.` });
+    reading(other, [plan({ evidence: `promise ${word}` })]);
+  }
+  const counted = git(other, ['rev-parse', 'HEAD']).slice(0, 12);
+  assert.equal(causeAsk(other, 'alpha', itemOf(other)).find((one) => one.startsWith('  round 4')),
+    `  round 4, which read a change of the plan alone: its review stands at ${counted}, and no correction was made on it`);
+});
+
+test('a correction made behind a reading that left minor findings alone is of the miss before that reading', () => {
+  const { tree } = parcel();
+  onRecord(tree, { misses: 1, findings: [finding({ severity: 'minor' }), finding({ file: SPEC, line: 18, ground: 'check' })], at: AT });
+  decide(tree, { more: ' Once.' });
+  reading(tree, [finding({ severity: 'minor' })]);
+  assert.equal(itemOf(tree).review_weight, 'minor');
+  write(tree, 'src/a.ts', 'export const a = 21;\n');
+  const made = commit(tree, 'the correction\n\nItem: a-one').slice(0, 7);
+  onRecord(tree, { misses: 2, at: LATER });
+  const first = causeAsk(tree, 'alpha', itemOf(tree)).find((line) => line.startsWith('  round 1'));
+  assert.match(first, new RegExp(`, its corrections are ${made}[0-9a-f]*$`));
 });
 
 test('a correction is of the miss it was made on over a round that counted none and left the findings of that miss open', () => {
@@ -173,6 +225,23 @@ test('an open repeat keeps its weight while its finding comes back, also where t
   onRecord(tree, { ...BACK, misses: 3, at: LATER });
   onRecord(tree, { ...BACK, misses: 4, at: LATER, findings: [finding({ ...other, repeat: 'true' })] });
   assert.deepEqual(reading(tree, [finding()]), [4, 'serious', LATER], 'the miss before the last one');
+});
+
+test('a miss a reading of the plan counted tried nothing in the code: what stood open there as a repeat still does, and no more', () => {
+  const plan = (n, also) => finding({ file: SPEC, line: 18, ground: 'check', evidence: `promise ${n}`, ...also });
+  const rows = (tree, code) => [1, 2, 3].map((n) => {
+    decide(tree, { more: ` Promise ${n}.` });
+    return reading(tree, [code(n), plan(n)]).slice(0, 2);
+  });
+  const back = parcel().tree;
+  onRecord(back, BACK);
+  assert.deepEqual(rows(back, () => finding()), [[2, 'repeat'], [2, 'repeat'], [3, 'repeat']]);
+  assert.deepEqual(reading(back, [finding()], { held: true }).slice(0, 2), [3, 'repeat'], 'its builder never went out');
+  const untried = parcel().tree;
+  onRecord(untried, { misses: 1, findings: [finding(), plan(0)] });
+  const marked = (tree) => [1, 2, 3].map((n) => reading(tree, [finding({ repeat: 'true' }), plan(0, { repeat: 'true' })]).slice(0, 2));
+  assert.deepEqual(marked(untried), [[1, 'repeat'], [1, 'repeat'], [2, 'repeat']]);
+  assert.deepEqual(reading(untried, [finding()], { held: true }).slice(0, 2), [2, 'serious'], 'marked beside the one on the plan, and nobody tried it');
 });
 
 test('the mark left out counts for a finding of either lens and on the plan, and for no light secret nor an old intent', () => {

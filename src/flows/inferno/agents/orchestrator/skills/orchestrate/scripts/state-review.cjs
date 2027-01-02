@@ -59,6 +59,11 @@ function missCount(item) {
   return (Number(item.review_rejections) || 0) + (below[item.review_tier] || 0);
 }
 
+/** The reading of the plan alone, of those in a row that each left a finding on it, from which on each counts as a miss. */
+const COUNTED_READING = 3;
+/** How many such readings in a row stand behind the review on record: the second and every later one ask the oracle. */
+const planReadings = (item) => Number(item.plan_readings) || 0;
+
 /** One field of a ledger entry as a plain string, or null when the entry has none. */
 function entryField(lines, entry, key) {
   const idx = findKeyLine(lines, entry.start, entry.end, entry.keyIndent, key);
@@ -103,8 +108,11 @@ function refuseUnreviewed(lines, item, itemId, alreadyComplete, stateFile, optio
  * beside it, says that the plan changed since. The round stays the one it was and keeps its
  * `reviewed_at`, so what was asked and decided in it still stands (run-review-rounds.cjs). Only a
  * finding on the plan that came back was tried by that change: it weighs repeat, and opens a round of
- * its own. Under the new rules (run-rules.cjs) what stood open as a repeat stays one over such a review,
- * also where its reader left the mark out (openRepeats in run-review-rounds.cjs). The weight comes from
+ * its own. So that a plan which promises something else each time it is rewritten is not read for good,
+ * `plan_readings` counts those in a row that left a finding on it: the second opens a round of its own too,
+ * for the oracle, and each from the third on counts as a miss. A correction, a reading that leaves nothing on
+ * the plan and a cause begin it anew. Under the new rules (run-rules.cjs) what stood open as a repeat stays one
+ * over such a review, also where its reader left the mark out (openRepeats in run-review-rounds.cjs). The weight comes from
  * the review file itself (weightOf in run-review-file.cjs), so no caller can forget it. `settled` is
  * written only over a recorded `fix` that weighs minor, and its review file must still say so; it keeps
  * the count and the weight. `run.cjs review --item` is the caller: it validates the reviewer's file and
@@ -138,7 +146,7 @@ function reviewItem(options) {
 
   const field = (key) => entryField(lines, item, key);
   if (verdict === 'settled') refuseUnsettled(file, options, field);
-  const { serious, weight: weighed, planBack } = verdict === 'clean' ? { serious: false, weight: 'none' }
+  const { serious, weight: weighed, planBack, planOpen } = verdict === 'clean' ? { serious: false, weight: 'none' }
     : fixWeight(file, options, rulesOf({ flow: entryField(lines, intent, 'flow') }));
   const previous = missCount({
     review_misses: field('review_misses'), review_rejections: field('review_rejections'),
@@ -146,12 +154,15 @@ function reviewItem(options) {
   });
   const back = Boolean(options.plan) && planBack;
   const weight = options.untried && !back && weighed === 'repeat' && field('review_weight') !== 'repeat' ? (serious ? 'serious' : 'minor') : weighed;
-  const misses = previous + (serious && !options.untried ? 1 : 0);
-  const reviewedAt = (options.plan && !back && field('reviewed_at')) || nowIso(options.now);
+  const readings = verdict === 'fix' && options.untried ? readingsNow(planReadings({ plan_readings: field('plan_readings') }), previous, options.plan, planOpen) : 0;
+  const counts = options.untried ? Boolean(options.plan) && readings >= COUNTED_READING : serious;
+  const misses = previous + (counts ? 1 : 0);
+  const reviewedAt = (options.plan && !back && readings < 2 && field('reviewed_at')) || nowIso(options.now);
   // Each insert lands directly under `status:`, so write back to front to leave the order
-  // review, review_hash, review_commit, review_tier, review_misses, review_weight, reviewed_at.
+  // review, review_hash, review_commit, review_tier, review_misses, review_weight, plan_readings, reviewed_at.
   for (const [key, value] of [
     ['reviewed_at', reviewedAt],
+    ...(readings > 0 ? [['plan_readings', String(readings)]] : []),
     ['review_weight', weight],
     ['review_misses', String(misses)],
     ['review_tier', tier],
@@ -165,9 +176,21 @@ function reviewItem(options) {
   }
   // The per-tier count of the released flow gives way to the one count.
   removeField(lines, item, 'review_rejections');
+  if (readings === 0) removeField(lines, item, 'plan_readings');
   writeState(file, lines);
 
-  return { changed: true, item: options.item, verdict, tier, misses, weight, reviewed_at: reviewedAt };
+  return { changed: true, item: options.item, verdict, tier, misses, weight, reviewed_at: reviewedAt, plan_readings: readings, counted: counts };
+}
+
+/**
+ * The readings in a row behind a review that no correction went before: `stood` stand on record, `misses` counted so far,
+ * `plan` says whether this one read a change of the plan, and `open` whether it left a finding on it. Where the last of them
+ * ended the ladder a cause stands in between, and its rewrite is read like the first.
+ */
+function readingsNow(stood, misses, plan, open) {
+  if (!plan) return stood;
+  const { LAST_MISS } = require('./run-review-cause.cjs');
+  return open ? (stood >= COUNTED_READING && misses >= LAST_MISS ? 0 : stood) + 1 : 0;
 }
 
 /** A settle lands only on a recorded fix review whose findings were all minor. */
@@ -184,9 +207,9 @@ function refuseUnsettled(file, options, field) {
  * The weight of a fix verdict, or of the fix review a settle lands on, read from the item's
  * review beside the ledger, the one reading of its contract file and its quality file: whether
  * it counts, and whether it weighs minor, serious or repeat, by the `rules` its intent runs under, with `planBack`, whether a
- * finding on the brief or an item spec came back. `options.attacks` is the record's word for whether the breaker's file counts
- * (run-review-breaker.cjs), which else its commit tells. Required here, not at the top:
- * run-review-file loads run-lib, which loads the writer that loads this file.
+ * finding on the brief or an item spec came back, and `planOpen`, whether one there weighs more than minor.
+ * `options.attacks` is the record's word for whether the breaker's file counts (run-review-breaker.cjs), which else its
+ * commit tells. Required here, not at the top: run-review-file loads run-lib, which loads the writer that loads this file.
  */
 function fixWeight(file, options, rules) {
   const { reviewPath, weightOf } = require('./run-review-file.cjs');
@@ -216,7 +239,8 @@ function fixWeight(file, options, rules) {
     throw new TransitionError(`refusing to settle ${options.item}: ${rel} weighs ${weighed.weight}, and only a minor-only fix review settles. ${fix}`,
       'NOT_SETTLED');
   }
-  return { ...weighed, planBack: review.findings.some((finding) => finding.repeat === 'true' && planFile(rel, path.posix.normalize(finding.file))) };
+  const onPlan = review.findings.filter((finding) => planFile(rel, path.posix.normalize(finding.file)));
+  return { ...weighed, planBack: onPlan.some((finding) => finding.repeat === 'true'), planOpen: weightOf({ survivors: [], findings: onPlan }, rules).weight !== 'minor' };
 }
 
-module.exports = { REINSTALL, completedBeforeReviewRule, missCount, refuseUnreviewed, reviewItem, reviewLands, reviewRuleSince };
+module.exports = { REINSTALL, completedBeforeReviewRule, missCount, planReadings, refuseUnreviewed, reviewItem, reviewLands, reviewRuleSince };

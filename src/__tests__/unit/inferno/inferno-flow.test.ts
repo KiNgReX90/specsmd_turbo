@@ -483,6 +483,18 @@ describe('inferno flow', () => {
     expect(text).toMatch(/^ {2}set: .*the search that found its sources/m);
   });
 
+  // A cause ask wants one file left in the asker's tree, and the closed form of an item binds its reviewer, where the set never does.
+  it.each(['agents/oracle/agent.md', 'commands/inferno-oracle.md'])('%s lets one file stand in the tree and says of one thing that it binds the reviewer', (file) => {
+    const lines = readFileSync(path.join(INFERNO, file), 'utf8').split('\n');
+    const fence = lines.find((line) => line.startsWith('- NEVER edit a tracked file')) ?? '';
+    expect(fence).toContain('`git status` in the asker\'s tree is the same after you as before, but for the file a cause ask\'s `write` line names, which you write by a command.');
+    expect(lines.find((line) => line.startsWith('A question that asks for the cause')) ?? '').toContain('the one file its `write` line names, untracked and left in place');
+    const binds = lines.find((line) => line.includes('binds the builder\'s proof')) ?? '';
+    expect(binds).toContain('The set binds the builder\'s proof and never the reviewer: ');
+    expect(binds).toContain('What binds the reviewer too is the `## Closed form` of an item that has one, or whose ask names one: ');
+    expect(binds).not.toMatch(/binds both/);
+  });
+
   // It never edits: a fix-now block goes to the builder tier, after the oracle's
   // decision when the block says hard (2026-09-10). No editing tool is on the
   // list, and the constraint fences the rest.
