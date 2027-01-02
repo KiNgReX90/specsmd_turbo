@@ -38,7 +38,7 @@ const clone = (fixture, name, ...flags) => {
   return at;
 };
 
-test('each record of the review reads newest first, and a plan reading is the one that kept the round before it', () => {
+test('each record of the review reads newest first, and a plan reading that counted no miss kept the round before it', () => {
   const { fixture, tree } = parcel();
   assert.deepEqual(roundsOf(tree, 'alpha', 'a-one'), []);
   assert.equal(roundStart(tree, REVIEW), null);
@@ -82,6 +82,17 @@ test('a decision stands over the reading of it, and a finding on the plan that c
   assert.match(owed(shallow), /^this clone is cut off at the review on record, .*: run git fetch --unshallow$/, 'a clone that holds the reading and not its round');
   onRecord(tree, { ...BACK, at: LATER });
   assert.notEqual(owed(tree), null, 'a round of its own');
+});
+
+test('a finding on the plan that came back over its own change asks for a decision made since that reading', () => {
+  const { tree } = parcel();
+  const plan = (also) => finding({ file: SPEC, line: 18, ground: 'check', ...also });
+  onRecord(tree, { misses: 1, findings: [finding(), plan()], at: AT });
+  decide(tree, { criteria: CRITERIA });
+  reading(tree, [finding(), plan({ repeat: 'true' })]);
+  assert.match(owed(tree) || 'null', /^a finding repeats an earlier round/, 'the change it was found in again is no answer to it');
+  decide(tree, { criteria: ['The page shows the name of the row'] });
+  assert.equal(owed(tree), null);
 });
 
 test('a promise without an end that a reading finds in the new text is owed from that reading on', () => {
@@ -141,6 +152,19 @@ test('the ask for a cause names a plan reading whose finding came back too, and 
   const counted = git(other, ['rev-parse', 'HEAD']).slice(0, 12);
   assert.equal(causeAsk(other, 'alpha', itemOf(other)).find((one) => one.startsWith('  round 4')),
     `  round 4, which read a change of the plan alone: its review stands at ${counted}, and no correction was made on it`);
+});
+
+test('a correction made behind a reading that left minor findings alone is of the miss before that reading', () => {
+  const { tree } = parcel();
+  onRecord(tree, { misses: 1, findings: [finding({ severity: 'minor' }), finding({ file: SPEC, line: 18, ground: 'check' })], at: AT });
+  decide(tree, { more: ' Once.' });
+  reading(tree, [finding({ severity: 'minor' })]);
+  assert.equal(itemOf(tree).review_weight, 'minor');
+  write(tree, 'src/a.ts', 'export const a = 21;\n');
+  const made = commit(tree, 'the correction\n\nItem: a-one').slice(0, 7);
+  onRecord(tree, { misses: 2, at: LATER });
+  const first = causeAsk(tree, 'alpha', itemOf(tree)).find((line) => line.startsWith('  round 1'));
+  assert.match(first, new RegExp(`, its corrections are ${made}[0-9a-f]*$`));
 });
 
 test('a correction is of the miss it was made on over a round that counted none and left the findings of that miss open', () => {

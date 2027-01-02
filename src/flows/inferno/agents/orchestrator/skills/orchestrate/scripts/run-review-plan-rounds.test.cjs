@@ -84,6 +84,7 @@ test('readings of the plan alone that each find a new thing in it go to the orac
   assert.match(third.out, /\(cheap, 2 misses\), plan reading 3 in a row, so it counts as a miss$/m);
   assert.deepEqual(stands(h), [2, '3']);
   assert.match(third.out, /^next oracle /m, 'the answer of the oracle did not hold');
+  refused(builder(h, 'cheap'), 'LADDER');
   refused(ask(h), 'ORACLE_ROUTE');
   went(ask(h, '--again', /^dispatch (\S+)$/m.exec(asked.out)[1]));
 
