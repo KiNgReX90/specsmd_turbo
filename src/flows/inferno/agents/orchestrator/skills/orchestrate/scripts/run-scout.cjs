@@ -123,7 +123,7 @@ function briefText(tree, sent, scout) {
       : ['- files: none found, since no path, name or word of the statement is in the tree. Find by grep where the work would land, and read there.']),
     ...(others.length > 0 ? [`- other scouts read ${others.join(', ')}`] : []),
     ...sent.notes.map((note) => `- note: ${note}`),
-    ...(sent.followUps ? [`- follow-ups ${sent.followUps}: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your part, and write each line on one of them as a fact, with its line there`] : []),
+    ...(sent.followUps ? [`- follow-ups ${sent.followUps}: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your part, and write each line on one of them that the code of today does not answer as a fact, with its line there`] : []),
     `- rules ${scout.rules.length > 0 ? scout.rules.join(', ') : files.length > 0 ? 'none' : 'none yet: name each rule file that `standards` in .specs-inferno/config.yaml puts on a file you name'}`,
     ...(scout.touching.length > 0 ? scout.touching.map(openLine) : [`- open intents: ${files.length > 0 || sent.open.length === 0
       ? 'none owns or reads a file of your part'

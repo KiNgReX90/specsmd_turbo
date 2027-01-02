@@ -21,8 +21,7 @@
  */
 
 const lib = require('./run-lib.cjs');
-const { criteriaWith, isStruck } = require('./run-criterion-lines.cjs');
-const { unmarked } = require('./run-criterion-marks.cjs');
+const { criteriaWith, criterionAt, isStruck, plain, saying } = require('./run-criterion-lines.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
 const { OUTSIDE } = require('./run-writes.cjs');
@@ -58,13 +57,8 @@ const keptIn = (content) => criteriaIn(content).filter((one) => !isStruck(one)).
 /** Where a work item's text says its values are kept, line by line. */
 const keptAt = (content) => keptIn(content).filter(isSound).map(({ says }) => says);
 
-const plain = (text) => text.replace(/[`*]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-const saying = ({ said }) => plain(unmarked(said.join(' ')));
 const keeping = ({ kept }) => kept.filter(isSound).map(({ says }) => plain(says));
 const namesOf = (texts) => texts.flatMap(columnsOf).map(({ name }) => plain(name));
-
-/** The criterion that line `line` of a work item's text is of, counted from 1, by its sentence or by its `Kept:` line, or nothing. */
-const criterionAt = (content, line) => criteriaIn(content).find((one) => one.criterion > 0 && !isStruck(one) && [one, ...one.kept].some(({ lines }) => lines.includes(Number(line))));
 
 /** What a fix says behind `Kept:`, or null for one that gives no such line. */
 const given = ({ fix }) => (/\bKept:([\s\S]*)$/.exec(String(fix || '')) || [null, null])[1];
@@ -73,7 +67,7 @@ const asksKept = (finding) => given(finding) !== null;
 
 /** Whether the plan can answer a finding about the line: it names a criterion of the spec `content`, and a line that does not stand there, or the one that does as wrong. */
 function asksWell(content, finding) {
-  const criterion = criterionAt(content, finding.line);
+  const criterion = criterionAt(criteriaIn(content), finding.line);
   const [asked, has] = [plain(given(finding)), criterion ? keeping(criterion) : []];
   if (!criterion || namesOf([asked]).length === 0) return has.length > 0;
   return !(has.some((says) => asked.startsWith(says)) && namesOf([asked]).every((name) => namesOf(has).includes(name)));
@@ -84,7 +78,7 @@ function asksWell(content, finding) {
  * column where it had none, where the old one went, or where that line names what the fix asked for. Null where `then` has no criterion there.
  */
 function answers(then, now, finding) {
-  const before = criterionAt(then, finding.line);
+  const before = criterionAt(criteriaIn(then), finding.line);
   if (!before) return null;
   const [old, asked] = [keeping(before), namesOf([plain(given(finding))])];
   const holds = (lines) => asked.every((name) => namesOf(lines).includes(name));

@@ -14,31 +14,51 @@
  *
  * Which of the two a set is only a reader sees, so the cross-check is asked for a mirror without its line (run-scan-plan.cjs). Plan lint holds the
  * line to its form (`derivedFindings`). The builder is told what its test owes (`builderLine`), and the contract reader where a test looks by its
- * words as if it holds a typed copy (`readerLines`): a literal with half or more of the entries the criterion names in code spans, or of the values
- * of one of its facts (run-facts.cjs), which is where both get their lines. A copy written some other way is missed, so the line says what to look for.
+ * words as if it holds a typed copy (`readerLines`): a literal, or the first words of a table's rows, with half or more of the entries the criterion
+ * names in code spans, or of the values of one of its facts (run-facts.cjs), which is where both get their lines. The keys of a map are a row of data as
+ * often as a list, so they count for none. A copy written some other way is missed, so the line says what to look for. Where a review asks for an end to
+ * such a set, the line is the decision that gives it one (run-review-decided.cjs).
  */
 
 const fs = require('fs');
 
 const lib = require('./run-lib.cjs');
-const { criteriaWith, isStruck } = require('./run-criterion-lines.cjs');
+const { criteriaWith, criterionAt, isStruck, saying } = require('./run-criterion-lines.cjs');
 const { isNew } = require('./run-rules.cjs');
 
 const FORM = 'Derived: `<command>`';
-/** The command a line gives, in its code span, or null. */
-const commandOf = (says) => ((/(`+)(.+?)\1/.exec(says) || [])[2] || '').trim() || null;
-/** A command that prints what somebody typed into it, and the one the form shows. */
-const TYPES = /^(?:echo|printf)\b/;
-const isShape = (command) => /^<[^<>]*>$/.test(command);
+/** A name alone, which a line may show beside its command, and the one the form shows. */
+const NAME = /^(?:[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*|<[^<>]*>)$/u;
+/** The commands a line gives, each in a code span. Beside one of several words a span of one word is a folder or a file. */
+function commandsOf(says) {
+  const spans = [...says.matchAll(/(`+)(.+?)\1/g)].map(([, , span]) => span.trim()).filter((span) => span && !NAME.test(span));
+  const wide = spans.filter((span) => /\s/.test(span));
+  return wide.length > 0 ? wide : spans;
+}
+/** A command that prints what somebody typed into it, and hands it to no other. */
+const TYPES = /^(?:echo|printf)\b(?!.*(?:[|;`]|\$\(|&&))/s;
 
-/** The `Derived:` lines of a work item's text, each with the number and the `text` of its `criterion`, its `command` and the `problem` of one that gives none or that nothing reads. */
-function derivedIn(content) {
-  const gives = (text) => /^[\s*_]*`[^`]+`/.test(text);
-  return criteriaWith(content, 'Derived', gives).filter((one) => !isStruck(one)).flatMap(({ criterion, said, kept }) => kept.map(({ says, problem }) => {
-    const command = problem ? null : commandOf(says);
-    const none = command === null || isShape(command) ? 'gives no command in a code span' : TYPES.test(command) ? 'types the set itself' : null;
-    return { criterion, text: said.join(' '), command, problem: problem || none, stands: problem === null };
-  }));
+const criteriaIn = (content) => criteriaWith(content, 'Derived', (text) => /^[\s*_]*`[^`]+`/.test(text));
+
+/** A line of a criterion with its `command`, and the `problem` of one that gives none or that nothing reads. */
+function checked({ says, problem }) {
+  const [command = null, ...more] = problem ? [] : commandsOf(says);
+  const none = command === null ? 'gives no command in a code span, where a name alone is none' : more.length > 0 ? 'gives more than one command, and each has a line of its own'
+    : TYPES.test(command) ? 'types the set itself' : null;
+  return { command, problem: problem || none, stands: problem === null };
+}
+
+/** The `Derived:` lines of a work item's text, each with the number and the `text` of its `criterion`. */
+const derivedIn = (content) => criteriaIn(content).filter((one) => !isStruck(one)).flatMap(({ criterion, said, kept }) => kept.map((line) => ({ criterion, text: said.join(' '), ...checked(line) })));
+
+/** The commands a work item's text derives its sets by, where a line that stands gives one. */
+const derivedAt = (content) => derivedIn(content).filter(({ problem }) => !problem).map(({ command }) => command);
+
+/** Whether the criterion on line `line` of the spec as it read `then` has a command in the one of `now` that it had not: a set that a command prints has an end. */
+function derivesSince(then, now, line) {
+  const before = criterionAt(criteriaIn(then), line);
+  const sound = ({ kept }) => kept.map(checked).filter(({ problem }) => !problem).map(({ command }) => command);
+  return Boolean(before) && criteriaIn(now).some((one) => !isStruck(one) && saying(one) === saying(before) && sound(one).some((command) => !sound(before).includes(command)));
 }
 
 /** The findings of plan lint on the lines of `item`, whose work item reads `text`. None for an intent of the old rules. */
@@ -56,9 +76,10 @@ const builderLine = (item, { criterion, command }) =>
 
 // --- a typed copy ------------------------------------------------------------------------------------------------
 
-/** A literal of one level, whatever brackets its language writes, and a word in quotes. */
+/** A literal of one level, whatever brackets its language writes, a table of such rows, and a word in quotes that is no key of a map. */
 const LITERAL = /[[({]([^[\](){}]{2,4000})[\])}]/g;
-const QUOTED = /(["'`])((?:(?!\1)[^\\\n]){1,80})\1/g;
+const TABLE = /[[({]((?:\s*[[({][^[\](){}]{1,400}[\])}]\s*,?){2,200})\s*[\])}]/g;
+const QUOTED = /(["'`])((?:(?!\1)[^\\\n]){1,80})\1(?!\s*(?::|=>))/g;
 /** A name as a criterion shows a member, a type or a column in a code span. */
 const MEMBER = /^[\p{L}_$][\p{L}\p{N}_$-]*(?:\.[\p{L}_$][\p{L}\p{N}_$-]*)*$/u;
 const lastOf = (name) => name.split('.').at(-1);
@@ -69,12 +90,13 @@ const setsOf = (text, facts) => [[...text.replace(/\(facts:[^()]*\)/gi, '').matc
 
 /** The lines of a test's `text`, counted from 1, that open a literal with half or more of the entries of one of `sets`, two at least. */
 function copiesIn(text, sets) {
-  return [...text.matchAll(LITERAL)].flatMap((match) => {
-    // `order.total` and `total` are one member, whichever of the two writes the name in front.
-    const words = new Set([...match[1].matchAll(QUOTED)].map(([, , word]) => lastOf(word)));
-    const holds = (entries) => entries.filter((one) => words.has(lastOf(one))).length >= Math.max(2, Math.ceil(entries.length / 2));
-    return sets.some(holds) ? [text.slice(0, match.index).split('\n').length] : [];
-  });
+  // `order.total` and `total` are one member, whichever of the two writes the name in front, and so are two that end alike.
+  const named = sets.map((entries) => [...new Set(entries.map(lastOf))]);
+  const isCopy = (found) => named.some((members) => members.filter((one) => found.includes(one)).length >= Math.max(2, Math.ceil(members.length / 2)));
+  const wordsIn = (part) => [...part.matchAll(QUOTED)].map(([, , word]) => lastOf(word));
+  const firsts = (rows) => [...rows.matchAll(LITERAL)].flatMap(([, row]) => wordsIn(row).slice(0, 1));
+  const at = [[LITERAL, wordsIn], [TABLE, firsts]].flatMap(([shape, read]) => [...text.matchAll(shape)].filter((match) => isCopy(read(match[1]))).map(({ index }) => index));
+  return [...new Set(at.sort((a, b) => a - b).map((index) => text.slice(0, index).split('\n').length))];
 }
 
 /** What the contract reader gets of one such set, whose test stands in `files`, `read` giving the text of one. `range` says that it reads a correction. */
@@ -89,4 +111,4 @@ function readerLines({ criterion, text, command }, facts, files, read, range) {
   ];
 }
 
-module.exports = { builderLine, copiesIn, derivedFindings, derivedIn, derivedOf, readerLines, setsOf };
+module.exports = { builderLine, copiesIn, derivedAt, derivedFindings, derivedIn, derivedOf, derivesSince, readerLines, setsOf };

@@ -77,6 +77,7 @@ test('a note is a file, a line, evidence and a harm, and where for a secret alon
     [{ harm: 'high', where: 'log' }, /notes entry 1 where reads log; for a secret it is name, release, address, new-place/],
     [{ where: 'name' }, /notes entry 1 is a secret, by its where, and its harm reads low; .*harm: high/],
     [{ guard: 'yes' }, /notes entry 1 guard reads yes; it is true on a note that asks for a stronger guard, and left out of any other/],
+    ...['high', 'low'].map((harm) => [{ guard: 'true', where: 'new-place', harm }, /notes entry 1 is a secret, by its where, and carries guard; .*: leave guard out, and write harm: high/]),
     [{ guard: 'true', harm: 'high' }, /notes entry 1 asks for a stronger guard, and its harm reads high; where a run shows a wrong state it is a finding with guard: true and run, and else harm: low/],
     [{ file: '../other/a.ts' }, /a path outside the tree/],
     [{ severity: 'minor' }, /unknown key severity in notes entry 1/],
@@ -237,6 +238,8 @@ test('a note that asks for a stronger guard is a follow-up that names its facts,
   assert.equal(answering(tree, answer('a-one:N1', 'struck', 'the list holds the courier'), LATER).length, 1);
   refused(tree, answer('a-one:N1', 'follow-up', 'over parcels.courier'), /names no file for one under review\.follow_ups/);
   assert.equal(answering(noted(note()), answer('a-one:N1', 'follow-up', 'a later plan does it'), LATER).length, 1, 'any other note as it was');
+  answerNotes(tree, 'alpha', { notes: answering(tree, answer('a-one:N1', 'follow-up', 'the page reads nothing but parcels.courier'), LATER) }, LATER);
+  assert.match(read(tree, LATER), /misses the courier\. the page reads nothing but parcels\.courier \(contract review at abc1234, asks for a stronger guard\)\n$/, 'by which a later plan knows it');
 });
 
 test('a high note is a follow-up only by a commit of this branch that built it since', () => {

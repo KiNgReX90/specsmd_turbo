@@ -134,7 +134,7 @@ const kindLines = (rules) => (isNew({ rules }) ? askLines(Object.keys(PLAN_KINDS
 /** Where reviews of earlier intents left what the next item on the same facts owes, for a plan under the new rules on a host that keeps such a file. */
 function followUpsLine(tree, context) {
   const file = isNew({ rules: rulesIn(tree, context.intent) }) && heldFollowUps(tree, lib.readConfig(tree, context.options.config));
-  return file ? [`- follow-ups ${file}: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your cut. One that an item of it touches and no criterion takes up is a gap.`] : [];
+  return file ? [`- follow-ups ${file}: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your cut. A line that asks for a stronger guard on what an item of it touches is a gap where neither a criterion nor the code of today takes it up.`] : [];
 }
 
 /** The brief of one cut. `shared` is what the plan shares with other open intents, or null for an intent of the old rules, which is told nothing of them. */

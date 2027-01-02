@@ -124,9 +124,13 @@ test('a finding that asks for a stronger guard shows by a run what the guard let
     for (const lens of ['contract', 'quality']) {
       assert.match(guard({ severity }, { lens }), /^asks for a stronger guard and has no run: run names the command you ran on this commit and the wrong state the guard let through\. Without one it sends nothing back: write it under notes, with guard: true and harm: low$/);
     }
-    for (const run of ['', ' ', 'none', 'not run, since the list is short', 'no run was needed here', 'n/a', 'read it', ['a b c']]) assert.match(guard({ severity, run }), /^asks for a stronger guard and its run shows nothing: /, String(run));
+    for (const run of ['', ' ', 'none', 'None.', '-', 'n/a', 'not run, since the list is short', 'No run was needed here', 'nothing was run here', 'I did not run it', ['a b c']]) {
+      assert.match(guard({ severity, run }), /^asks for a stronger guard and its run reads .+, which says that nothing ran: run names the command /, String(run));
+    }
   }
-  assert.match(guard({ run: RUN, ground: 'check' }), /^asks for a stronger guard and its ground reads check: name who reaches that wrong state, maker, program or outsider$/);
+  for (const run of ['No red in npx vitest run while the page prints the courier', 'Not refused: node guard.cjs lets the courier through', '运行守卫后页面仍显示快递员', 'src/guard.test.ts: green']) assert.equal(guard({ run }), null, run);
+  assert.match(guard({ run: RUN, ground: 'check' }), /^asks for a stronger guard and its ground reads check: name who reaches that wrong state, maker, program or outsider, or leave guard and run out where the criterion asks for what the guard let through$/);
+  for (const lens of ['contract', 'intent']) assert.match(guard({ run: RUN, ground: 'secret', where: 'new-place' }, { lens }), /^is a secret, which sends an item back without a word on the guard that let it out: leave guard and run out$/);
   assert.match(guard({ run: RUN, ground: undefined }), /^has no ground/, 'the run does not stand in for its ground');
   for (const wrong of ['false', 'yes', '']) assert.match(guard({ guard: wrong, run: RUN }), new RegExp(`^guard reads ${wrong}; it is true on a finding that asks for a stronger guard`));
   assert.match(problem({ ground: 'check', run: RUN }), /^carries run, which stands beside guard: true alone: what you ran goes under evidence$/);
@@ -141,7 +145,7 @@ test('each reader but the breaker hears when a guard sends an item back', () => 
   const line = (options) => named(options).get('guard');
   const contract = line({ lens: 'contract', form: null });
   assert.match(contract, /^ {2}ground guard: a finding whose one fault is that a guard or a test could hold more than its criterion asks, .* carries guard: true, and run: the command you ran on this commit and the wrong state the guard let through, /);
-  assert.match(contract, / Without such a run it goes under notes with guard: true and harm: low, for the next item on those facts\. What a criterion asks and its test does not hold stays ground: check$/);
+  assert.match(contract, / Without such a run it goes under notes with guard: true and harm: low, for the next item on those facts\. What a criterion asks and its test does not hold stays ground: check without guard, a typed copy of a set its criterion derives among them$/);
   assert.equal(line({ lens: 'quality', form: FORM }), contract);
   assert.match(line({ lens: 'intent' }), / Without such a run it is minor\. /);
   assert.equal(line({ lens: 'breaker', form: FORM }), undefined);

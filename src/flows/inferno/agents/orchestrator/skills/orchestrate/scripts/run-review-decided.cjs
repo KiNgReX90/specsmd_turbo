@@ -18,7 +18,7 @@
  *     In either a case more, under Proof or in a row of Edge Cases, is no decision: a kind that came back is not ended by
  *     taking in one more of its forms, and the next reviewer finds the one after it;
  *   - for a finding of ground `plan`: a complete form, or the line that it names, as its reviewer read it, gone from its
- *     file. That file may be the brief, whose change then counts as the item's. One that asks where a value is kept
+ *     file, or a command under its criterion that prints its set (run-derived.cjs). That file may be the brief, whose change then counts as the item's. One that asks where a value is kept
  *     (run-kept.cjs) is answered by the `Kept:` line under its criterion, or by that criterion gone, and by no form.
  */
 
@@ -27,6 +27,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { isWhole, readForm } = require('./run-closed-form.cjs');
 const { acceptanceCriteria, unmarked } = require('./run-criterion-marks.cjs');
+const { derivedAt, derivesSince } = require('./run-derived.cjs');
 const { answers, asksKept, keptAt } = require('./run-kept.cjs');
 const { allStruck, causePath, missedOut, planRewritten } = require('./run-review-cause.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
@@ -72,8 +73,8 @@ function changedAlone(tree, record, rel) {
  */
 const lastRecord = roundStart;
 
-/** What an item promises: its criteria without their marks, and where a value of one is kept, in any order. */
-const promises = (text) => [...acceptanceCriteria(text).map(unmarked), ...keptAt(text).map((says) => `Kept: ${says}`)].map(plain).sort().join('\n');
+/** What an item promises: its criteria without their marks, where a value of one is kept, and what derives the set of one, in any order. */
+const promises = (text) => [...acceptanceCriteria(text).map(unmarked), ...keptAt(text).map((says) => `Kept: ${says}`), ...derivedAt(text).map((command) => `Derived: ${command}`)].map(plain).sort().join('\n');
 
 /** Whether a way in comes out at a place it stood against before as something else. A row or a column more is none: the form got wider (run-dispatch-form.cjs). */
 const turned = (before, after) => before.cells.some((cell) => after.cells.some((one) => one.input === cell.input && one.out === cell.out && plain(one.outcome) !== plain(cell.outcome)));
@@ -105,11 +106,12 @@ function sentenceGone(tree, [commit, record], { file, line }) {
   return sentence === '' ? plain(then) !== plain(now) : !now.split('\n').some((one) => said(one) === sentence);
 }
 
-/** Whether what a finding of the plan names is answered: where it asks for a `Kept:` line, by the criterion it names, and else by its sentence, gone. */
+/** Whether what a finding of the plan names is answered: where it asks for a `Kept:` line, by the criterion it names, and else by its sentence, gone, or by a command that prints its set. */
 function isAnswered(tree, revs, finding) {
   const then = textAt(tree, revs[0], finding.file) || textAt(tree, revs[1], finding.file) || '';
-  const kept = asksKept(finding) ? answers(then, textAt(tree, 'HEAD', finding.file) || '', finding) : null;
-  return kept === null ? sentenceGone(tree, revs, finding) : kept;
+  const now = textAt(tree, 'HEAD', finding.file) || '';
+  const kept = asksKept(finding) ? answers(then, now, finding) : null;
+  return kept === null ? sentenceGone(tree, revs, finding) || derivesSince(then, now, finding.line) : kept;
 }
 
 /** Whether the item was decided since the commit `record`: its spec changed alone, and holds another decision than it did there. */
@@ -167,7 +169,7 @@ function owed(tree, intentId, item) {
   if (open) {
     return {
       why: `a finding says that ${open.file}:${open.line} promises over a set without an end`,
-      todo: `commit what may come out into ## Closed form of ${spec}${lacking(form)}, each entry with its source, or take that sentence out of ${open.file}, ${NO_CODE}`,
+      todo: `commit what may come out into ## Closed form of ${spec}${lacking(form)}, each entry with its source, or take that sentence out of ${open.file}, ${open.file === spec ? 'or, for a set that the code or the schema holds, put the command that prints it under that criterion, as the line Derived: \`<command>\`, ' : ''}${NO_CODE}`,
     };
   }
   return {

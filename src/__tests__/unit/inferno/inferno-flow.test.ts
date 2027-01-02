@@ -694,11 +694,13 @@ describe('inferno flow', () => {
     for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md']) {
       const text = readFileSync(path.join(INFERNO, rel), 'utf8');
       const [criteria] = text.split('\n').filter((line) => line.startsWith('**Acceptance criteria and test placement.**'));
-      expect(criteria, rel).toContain('A closed set that mirrors code or schema has one too, `Derived:` and, in a code span, the command that prints it: its test derives it too. A decided set stays typed, with its sources.');
-      expect(text, rel).toMatch(/and the config's `review\.follow_ups` file for every path the intent will own; .*, and a follow-up on its facts becomes a criterion\./);
+      expect(criteria, rel).toContain('A closed set that mirrors code or schema has one too, `Derived:` and, in a code span, the command that prints it: its test derives it too. A decided set stays typed, with sources.');
+      expect(text, rel).toMatch(/and the config's `review\.follow_ups` file for every path the intent will own; .*, and an open follow-up on its facts becomes a criterion\./);
     }
     for (const rel of ['agents/reviewer/agent.md', 'commands/inferno-reviewer.md', 'agents/reviewer-quality/agent.md', 'commands/inferno-reviewer-quality.md']) {
-      expect(readFileSync(path.join(INFERNO, rel), 'utf8').split('A finding that asks only for a stronger guard carries `guard: true` and, under `run`, the wrong state your run showed it lets through; without that run it is such a note.'), rel).toHaveLength(2);
+      // Behind the sentence on the `ground` lines, which an intent of the old rules prints none of.
+      const sentence = 'what goes under `notes` instead. There a finding that asks only for a stronger guard carries `guard: true` and, under `run`, the wrong state your run showed it lets through; without that run it is such a note';
+      expect(readFileSync(path.join(INFERNO, rel), 'utf8').split(`${sentence}${rel.includes('quality') ? '.' : ', and in intent mode a `minor`.'}`), rel).toHaveLength(2);
     }
   });
 

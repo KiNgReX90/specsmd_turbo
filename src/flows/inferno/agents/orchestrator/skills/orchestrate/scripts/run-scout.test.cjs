@@ -149,7 +149,7 @@ test('each scout hears where earlier reviews left what the next item on its fact
   const config = `${CONFIG}review:\n  follow_ups: docs/FOLLOW-UPS.md\n`;
   const heard = (files, options) => plan(host({ 'src/pay/form.ts': lines(30), ...files }, options), 'src/pay/').sent.flatMap(({ text }) => text.split('\n').filter((line) => line.startsWith('- follow-ups ')));
   const left = { 'docs/FOLLOW-UPS.md': '- alpha a-one:N1 src/pay/form.ts:3: the list misses a field. the form sends nothing but orders.total\n' };
-  assert.deepEqual(heard(left, { config }), ['- follow-ups docs/FOLLOW-UPS.md: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your part, and write each line on one of them as a fact, with its line there']);
+  assert.deepEqual(heard(left, { config }), ['- follow-ups docs/FOLLOW-UPS.md: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your part, and write each line on one of them that the code of today does not answer as a fact, with its line there']);
   assert.deepEqual(heard({}, { config }), []);
   assert.deepEqual(heard(left), []);
 });

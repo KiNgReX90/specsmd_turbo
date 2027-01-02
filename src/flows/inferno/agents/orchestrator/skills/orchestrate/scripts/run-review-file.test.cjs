@@ -94,7 +94,7 @@ test('a heavy finding on the strength of a guard is refused without a run, recor
   assert.equal(firstRound(other, `${CLEAN}notes:\n${note({ guard: 'true', evidence: guard.evidence })}`, QCLEAN).code, 0);
   assert.match(read(other.tree, NOTES), /harm: low\n {4}guard: "?true"?/);
   assert.doesNotMatch(ledger(other.tree), /review_misses: [1-9]/, 'it sent nothing back');
-  assert.equal(held(started(), [finding({ guard: 'true' })], { rules: OLD }), 1, 'an older intent is read as it was, past the key');
+  assert.equal(held(started(), [finding({ guard: 'true' })], { rules: OLD }), 1, 'an older intent is read past the key, as past ground and where');
 });
 
 test('a secret without where, or below major, is refused, and one at a new place belongs under notes', () => {

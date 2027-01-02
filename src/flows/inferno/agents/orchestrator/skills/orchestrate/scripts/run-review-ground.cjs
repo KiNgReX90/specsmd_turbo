@@ -75,8 +75,10 @@ function secretProblem({ where, severity, fix }, lens, form) {
   return `is a secret in an address, and its fix names no line of Allowed in the closed form: say which of them may stand there, never a new form to recognise. Allowed holds ${allowed.join('; ')}`;
 }
 
-/** Whether `run` says what ran and what it showed, and not that nothing did. */
-const showsRun = (run) => typeof run === 'string' && run.trim().split(/\s+/).length > 2 && !/^(?:none|no|not|never|n\/a)\b/i.test(run.trim());
+/** What says that nothing ran: a bare word, and a sentence that opens so. */
+const NOTHING = /^[^\p{L}\p{N}]*(?:none|no|nothing|never|n\/?a|tbd|todo)?[^\p{L}\p{N}]*$/iu;
+const NOT_RUN = /^(?:(?:i|we)\s+)?(?:no|not|never|none|nothing|did\s+not|didn't|have\s+not|haven't|could\s+not|couldn't)\s+(?:was\s+|been\s+|be\s+|yet\s+)*(?:run|ran|rerun|tried|try|needed|possible)\b/i;
+const showsRun = (run) => typeof run === 'string' && !NOTHING.test(run) && !NOT_RUN.test(run.trim());
 
 /**
  * What is wrong with a finding that asks for a stronger guard, `guard: true`, or null. With no wrong state that somebody meets nothing of the product
@@ -87,12 +89,13 @@ function guardProblem({ guard, run, ground, severity }, lens) {
   if (lens === 'breaker') return 'carries guard or run, and an attack is a run already, which stands under shown: leave both out';
   if (guard === undefined) return 'carries run, which stands beside guard: true alone: what you ran goes under evidence';
   if (guard !== 'true') return `guard reads ${reads(guard)}; it is true on a finding that asks for a stronger guard, and left out of any other`;
+  if (ground === 'secret') return 'is a secret, which sends an item back without a word on the guard that let it out: leave guard and run out';
   if (lens === 'intent' && severity === 'minor') return null;
   if (!showsRun(run)) {
-    return `asks for a stronger guard and ${run === undefined ? 'has no run' : 'its run shows nothing'}: run names the command you ran on this commit and the wrong state the guard let through. ` +
+    return `asks for a stronger guard and ${run === undefined ? 'has no run' : `its run reads ${reads(run).trim() === '' ? 'nothing' : reads(run)}, which says that nothing ran`}: run names the command you ran on this commit and the wrong state the guard let through. ` +
       `Without one ${lens === 'intent' ? 'it is minor' : 'it sends nothing back: write it under notes, with guard: true and harm: low'}`;
   }
-  return ground === 'check' ? 'asks for a stronger guard and its ground reads check: name who reaches that wrong state, maker, program or outsider' : null;
+  return ground === 'check' ? 'asks for a stronger guard and its ground reads check: name who reaches that wrong state, maker, program or outsider, or leave guard and run out where the criterion asks for what the guard let through' : null;
 }
 
 /**
@@ -178,7 +181,7 @@ function groundLines({ lens, form }) {
         `and what would be a new minor in a delta review send nothing back: each ${NOTE}. The intent review answers every note`),
     !attacks && `guard: a finding whose one fault is that a guard or a test could hold more than its criterion asks, such as a list that misses a member, carries guard: true, and run: the command you ran on this commit ` +
       `and the wrong state the guard let through, which its ground, maker, program or outsider, says who reaches. Without such a run it ${intent ? 'is minor' : 'goes under notes with guard: true and harm: low, for the next item on those facts'}. ` +
-      'What a criterion asks and its test does not hold stays ground: check',
+      'What a criterion asks and its test does not hold stays ground: check without guard, a typed copy of a set its criterion derives among them',
   ];
   return lines.filter(Boolean).map((line) => `  ground ${line}`);
 }

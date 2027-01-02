@@ -305,7 +305,7 @@ test("a new plan is held to what earlier reviews left, on a host that keeps the 
   };
   const KEY = `review:\n  follow_ups: ${LATER}\n`;
   const FILE = { [LATER]: "- alpha a-one:N1 src/a.ts:1: the list misses the courier. the page reads nothing but parcels.courier\n" };
-  assert.deepEqual(brief(KEY, FILE), [`- follow-ups ${LATER}: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your cut. One that an item of it touches and no criterion takes up is a gap.`]);
+  assert.deepEqual(brief(KEY, FILE), [`- follow-ups ${LATER}: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your cut. A line that asks for a stronger guard on what an item of it touches is a gap where neither a criterion nor the code of today takes it up.`]);
   assert.deepEqual(brief(KEY, {}), [], "no review left anything yet");
   assert.deepEqual(brief("", FILE), [], "a host without the key");
   assert.deepEqual(brief(KEY, FILE, ""), [], "an old intent");

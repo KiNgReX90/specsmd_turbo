@@ -120,6 +120,7 @@ function notesOf(rel, doc) {
     if (!/^\d+$/.test(note.line)) throw bad(rel, `${at} line must be a line number, not ${note.line}`);
     if (!HARMS.includes(note.harm)) throw bad(rel, `${at} harm reads ${note.harm}; it must be high, which is built in this run, or low`);
     if (note.where !== undefined && !WHERES.includes(note.where)) throw bad(rel, `${at} where reads ${note.where}; for a secret it is ${WHERES.join(', ')}`);
+    if (note.where !== undefined && note.guard !== undefined) throw bad(rel, `${at} is a secret, by its where, and carries guard; a secret is no note on the strength of a guard: leave guard out, and write harm: high`);
     if (note.where !== undefined && note.harm !== 'high') throw bad(rel, `${at} is a secret, by its where, and its harm reads low; a secret that gets out is harm: high`);
     if (note.guard !== undefined && note.guard !== 'true') throw bad(rel, `${at} guard reads ${note.guard}; it is true on a note that asks for a stronger guard, and left out of any other`);
     if (note.guard !== undefined && note.harm !== 'low') throw bad(rel, `${at} asks for a stronger guard, and its harm reads ${note.harm}; where a run shows a wrong state it is a finding with guard: true and run, and else harm: low`);
@@ -328,8 +329,8 @@ function noteAnswers(tree, rel, doc, followUps) {
 function fileFollowUps(tree, intentId, file, notes) {
   const abs = path.join(tree, file);
   const text = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
-  const lines = notes.filter(({ id }) => !text.includes(`- ${intentId} ${id} `)).map(({ id, file: at, line, evidence, lens, commit, reason }) =>
-    `- ${intentId} ${id} ${at}:${line}: ${evidence.replace(/\.$/, '')}. ${oneLine(reason)} (${lens} review at ${String(commit).slice(0, 7)})`);
+  const lines = notes.filter(({ id }) => !text.includes(`- ${intentId} ${id} `)).map(({ id, file: at, line, evidence, lens, commit, reason, guard }) =>
+    `- ${intentId} ${id} ${at}:${line}: ${evidence.replace(/\.$/, '')}. ${oneLine(reason)} (${lens} review at ${String(commit).slice(0, 7)}${guard ? ', asks for a stronger guard' : ''})`);
   if (lines.length === 0) return;
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${lines.join('\n')}\n`);

@@ -11,12 +11,12 @@
  * would make it a criterion, and the word in a sentence is no such line. One that gives what such a line gives, where nothing reads it, is named.
  */
 
-const { criteriaLines, criteriaStart, criterionOn } = require('./run-criterion-marks.cjs');
+const { criteriaLines, criteriaStart, criterionOn, unmarked } = require('./run-criterion-marks.cjs');
 
 /** Every word that opens such a line. Each ends the line of another, which else goes on until a blank one. */
 const LABELS = ['Kept', 'Derived'];
 /** What opens a line, whatever marks it as bold or as code, and what was meant to. */
-const opens = (label) => new RegExp(`^[\\s*_\`]*${label}:[*_\`]*\\s*(.*)$`);
+const opens = (label) => new RegExp(`^[\\s*_\`]*${label}:(?:[*_]|\`(?=\\s|$))*\\s*(.*)$`);
 const near = (label) => new RegExp(`^[\\s*_\`>+-]*(?:\\d+[.)]\\s+)?${label}[*_\`]*\\s*:(.*)$`, 'i');
 
 /** Whether the line stands in a sentence, where nothing reads it: with what it `gives` behind it, and in the same quotes where the criterion shows it. Without that it is a word, and the cross-check asks for the line. */
@@ -28,6 +28,13 @@ function isBehind(said, label, gives) {
 }
 
 const isStruck = ({ said }) => said.length > 0 && said[0].startsWith('~~');
+
+/** A text as two versions of it are held together. */
+const plain = (text) => text.replace(/[`*]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+/** What a criterion says, by which it is the same one in a later version of its spec. */
+const saying = ({ said }) => plain(unmarked(said.join(' ')));
+/** The criterion of `criteria` that line `line` of their text is of, counted from 1, by its sentence or by a line of its own under it, or nothing. */
+const criterionAt = (criteria, line) => criteria.find((one) => one.criterion > 0 && !isStruck(one) && [one, ...one.kept].some(({ lines }) => lines.includes(Number(line))));
 
 /**
  * The criteria of a work item's text, the first entry being what stands above them all: each with its number, what it says line by line, the
@@ -76,4 +83,4 @@ function criteriaWith(content, label, gives) {
   return all;
 }
 
-module.exports = { criteriaWith, isStruck };
+module.exports = { criteriaWith, criterionAt, isStruck, plain, saying };
