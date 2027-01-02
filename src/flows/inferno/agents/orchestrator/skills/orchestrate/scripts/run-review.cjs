@@ -30,7 +30,7 @@ const writer = require('./state-transition.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { RECORDED_KEYS, bad, parseItemReview, reviewPath, reviewerId, withoutRunnerKeys } = require('./run-review-file.cjs');
 const { REINSTALL, completedBeforeReviewRule, reviewLands, reviewRuleSince } = require('./state-review.cjs');
-const { itemRecordCall, itemReviewCall, recordStartCall, recordWaitCall, verifyItemCall } = require('./run-call.cjs');
+const { itemRecordCall, itemReviewCall, owedRunsCall, recordStartCall, recordWaitCall, verifyItemCall } = require('./run-call.cjs');
 const { besideReview, besideVerdict } = require('./run-review-beside.cjs');
 const { landLine } = require('./run-release.cjs');
 const { refuseUnplanted, sweepOwed } = require('./run-correction.cjs');
@@ -63,6 +63,8 @@ const { refuseOpenFold } = require('./run-prove-fold.cjs');
 const { afterAnswers, givenBy, unreadAnswer } = require('./run-answer-read.cjs');
 const { keepExplained, takeExplained } = require('./run-review-explain.cjs');
 const { checkNotes, keepNotes, takeNotes } = require('./run-review-notes.cjs');
+const { openRuns } = require('./run-owed-runs.cjs');
+const { runsRefusal } = require('./run-owed-say.cjs');
 const { isNew } = require('./run-rules.cjs');
 
 const { builtBy, nextStep } = ladder;
@@ -211,10 +213,10 @@ async function record(tree, context, ledger) {
   const same = item.review === 'fix' && Boolean(item.review_commit) && !attempted(tree, context, asked);
   const open = attacked ? null : stillOpen(tree, context, ranges, same);
   const attacks = attacked || open;
-  // A clean verdict records only over the prove its item owes, asked before a mutant runs.
+  // A clean verdict records only over the prove its item owes and the runs its closed set waits on, asked before a mutant runs.
   const clean = [written, quality, attacks].every((read) => !read || read.verdict === 'clean');
   if (written.verdict === 'clean') refuseUnplanted(tree, context, written.mutants);
-  const refused = clean ? recordRefusal(tree, context, lenses) : null;
+  const refused = clean ? recordRefusal(tree, context, lenses) || runsRefusal(tree, context, lenses) : null;
   if (refused) return refused;
   const past = clean ? redPast(tree, context) : [];
   // The runner runs the review's mutants and writes what they said into the file (run-record-tree.cjs).
@@ -351,8 +353,10 @@ function step(tree, context, { ledger, exists, pending, current }) {
   const late = reviewLands(item.review) ? unreadFiles(tree, context, bound(item, current)) : [];
   const unseen = unreadAnswer(tree, context);
   const unread = holds && late.length > 0 ? unreadWhy(late, 'the last review') : holds && reviewLands(item.review) ? unseen : null;
+  // Once the item landed only a new record of it asks for the runs of its closed set.
+  const unrun = () => (writer.isComplete(item.status) ? null : runsRefusal(tree, context));
   if (item.review === 'settled') {
-    if (holds && !unread) return settledResult(tree, context, `review ${item.id} settled for the current files (settled at ${short(tree, item.review_commit)})`);
+    if (holds && !unread) return unrun() || settledResult(tree, context, `review ${item.id} settled for the current files (settled at ${short(tree, item.review_commit)})`);
     // The delta reads from the commit the settled review read, so the correction nobody re-read is in it.
     const recorded = previousReview(tree, context.rel);
     const from = heldFrom(tree, recorded ? recorded.commit.trim() : item.review_commit, () => startOf(tree, context));
@@ -367,7 +371,7 @@ function step(tree, context, { ledger, exists, pending, current }) {
       'no correction of its findings since');
   }
   if (holds && touched.length === 0 && !unread && !caused) {
-    return verdictResult(tree, context, current, `review ${item.id} ${current.verdict} for the current files (read at ${short(tree, item.review_commit)})`);
+    return (current.verdict === 'clean' && unrun()) || verdictResult(tree, context, current, `review ${item.id} ${current.verdict} for the current files (read at ${short(tree, item.review_commit)})`);
   }
   const paths = [...new Set([...current.files, ...touched])];
   const from = item.review_commit || startOf(tree, context);
@@ -422,6 +426,8 @@ function settle(tree, context, ledger, current, touched) {
       ],
     };
   }
+  const unrun = runsRefusal(tree, context);
+  if (unrun) return unrun;
   const commit = lib.git(tree, ['rev-parse', 'HEAD']);
   writer.reviewItem({
     file: ledger.file, intent: intent.id, item: item.id, verdict: 'settled', files_hash: filesHash(tree, bound({ review: 'settled' }, current), 'HEAD'), tier: builtBy(item), commit,
@@ -463,7 +469,9 @@ function owedReviews(tree, ledger, ids, options) {
       get claimed() { return reviewClaims(tree, this).claimed; },
     };
     const why = owedWhy(tree, context, reviewed) || unreadAnswer(tree, context);
+    const open = why || complete ? [] : openRuns(tree, intent, item);
     if (why) lines.push(`${id}: ${why}, run ${command}`);
+    else if (open.length > 0) lines.push(`${id}: ${open.length > 1 ? `${open.length} lines of its closed set have` : 'a line of its closed set has'} no run that stands, run ${owedRunsCall(tree, id)}`);
   }
   return lines;
 }

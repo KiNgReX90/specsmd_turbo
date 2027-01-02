@@ -36,6 +36,7 @@ const { attempted, brokenAt } = require('./run-review-answer.cjs');
 const { breakerBody, standing, takenLines } = require('./run-review-breaker.cjs');
 const { listedIn, previousReview } = require('./run-review-delta.cjs');
 const { groundLines } = require('./run-review-ground.cjs');
+const { toReader } = require('./run-owed-say.cjs');
 const { fileOf } = require('./run-review-lenses.cjs');
 const { isNew } = require('./run-rules.cjs');
 const lens = require('./run-review-quality.cjs');
@@ -112,7 +113,7 @@ function spanOf(tree, context, which, span, proof) {
  * (run-review-fold.cjs).
  * Each lens gets a copy of the tree at the range's end to read, break and run in, or the one `copyOf`
  * gives, and the intent tree stands in its `write` line alone (run-review-copy.cjs). `proven` holds the green lines of one print.
- * For an intent under the new rules (run-rules.cjs) it says what a finding has to rest on, by the item's closed form.
+ * For an intent under the new rules (run-rules.cjs) it says what a finding has to rest on, by the item's closed form, and which lines wait on a run (run-owed-say.cjs).
  * The breaker reads as a lens does and gets its targets and its budget (run-review-breaker.cjs), and nothing that asks a reader to judge.
  */
 function lensDispatch(tree, context, which, span, proof) {
@@ -151,12 +152,13 @@ function lensDispatch(tree, context, which, span, proof) {
   const payload = { agent, model, describe, green: proven.green, range, previous, paths, paths_file: ranged.file, gone, spec, brief, write: part ? part.file : rel, copy: copy.dir };
   const grounds = isNew(item) ? groundLines({ lens: which, form: formOf(tree, intent.id, item.id) }) : [];
   const write = part ? [copy.line.replace('the tree in the write line', 'the folder in the write line'), `  write ${part.file}`] : [copy.line, `  write ${path.join(tree, rel)}`];
-  const last = [...grounds, `  describe ${describe}`, ...write, ...explain];
+  const owes = toReader(tree, context, which, first);
+  const last = [...grounds, ...owes.lines, `  describe ${describe}`, ...write, ...explain];
   if (which === 'breaker') {
     const body = breakerBody(tree, context, { ranged: [...ranged.lines, ...goneLine(gone)], spec, brief, last: [...proven.lines, ...last] });
-    return { note: [which, range, undefined, [], !again], payload: { ...payload, targets: body.targets, attacks: body.budget }, lines: reviewerLines(config, `item ${item.id}`, null, body.lines, which, again) };
+    return { note: [which, range, undefined, owes.keys, !again], payload: { ...payload, targets: body.targets, attacks: body.budget }, lines: reviewerLines(config, `item ${item.id}`, null, body.lines, which, again) };
   }
-  const note = (standards) => [which, range, standards, toldKeys(proof), !previous && !again];
+  const note = (standards) => [which, range, standards, [...toldKeys(proof), ...owes.keys], !previous && !again];
   if (quality) {
     const body = lens.qualityBody(tree, context, { ranged: lines, read: paths, spec, brief, last: [...toldLines(proof, start, readBy(tree, intent.id, item.id, which), true), ...proven.lines, ...last] });
     return { note: note(body.standards), payload: { ...payload, standards: body.standards, lint: body.lint }, lines: reviewerLines(config, `item ${item.id}`, previous, body.lines, 'quality', again) };

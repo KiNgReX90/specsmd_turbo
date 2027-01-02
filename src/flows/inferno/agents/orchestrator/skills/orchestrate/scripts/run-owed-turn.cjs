@@ -26,6 +26,7 @@ const { reviewClaims } = require('./run-review-commits.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
 const { LENSES, lensPath } = require('./run-review-lenses.cjs');
 const { endedByMachine, redAlready } = require('./run-review-mutants.cjs');
+const { dispatchedLenses } = require('./run-review-quality.cjs');
 const { itemFiles, specOwned } = require('./run-review-span.cjs');
 
 const { RunError } = lib;
@@ -123,7 +124,7 @@ async function runOwed(options) {
     exit, whole: true,
     payload: { ok: exit === 0, item: item.id, runs: open.map(({ n, entry: { says } }, index) => ({ n, says, holds: said[index].holds, why: said[index].why || null, log: said[index].log || null })) },
     out: [...restored, ...moved, ...ran.out, ...open.map((line, index) => lineOf(line, said[index])),
-      ...(now.length > 0 ? waysOn(tree, context, now) : []), `then ${reviewOn(tree, intent, item, pending)}`],
+      ...(now.length > 0 ? waysOn(tree, context, now) : []), `then ${reviewOn(tree, intent, item, pending ? dispatchedLenses(tree, intent.id, item.id) : null)}`],
   };
 }
 

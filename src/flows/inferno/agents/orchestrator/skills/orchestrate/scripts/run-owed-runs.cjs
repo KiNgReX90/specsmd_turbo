@@ -171,15 +171,15 @@ function waysOn(tree, { intent, item, config }, open) {
   ];
 }
 
-/** The call that goes on with the review of an item: the record of what its readers wrote, by a reader per part of a lens, or the review itself. */
-function reviewOn(tree, intent, item, pending) {
-  if (!pending) return itemReviewCall(tree, item.id);
+/** The call that goes on with the review of an item: the record of the files `lenses` wrote, by a reader per part of a lens, or the review itself where none waits. */
+function reviewOn(tree, intent, item, lenses = null) {
+  if (!lenses) return itemReviewCall(tree, item.id);
   // Required here, not at the top: run-review-quality loads the modules this one is loaded by.
-  const { dispatchedLenses, notedRanges } = require('./run-review-quality.cjs');
+  const { notedRanges } = require('./run-review-quality.cjs');
   const noted = notedRanges(tree, intent.id, item.id);
   const readers = (lens) => ((noted.filter((one) => one.lens === lens).at(-1) || {}).parts || [null]).length;
-  return forReaders(`${recordStartCall(tree, item.id, dispatchedLenses(tree, intent.id, item.id))}, then ${recordWaitCall(tree, item.id)}`,
+  return forReaders(`${recordStartCall(tree, item.id, lenses)}, then ${recordWaitCall(tree, item.id)}`,
     { contract: readers('contract'), quality: readers('quality') });
 }
 
-module.exports = { boundTo, entryLines, openRuns, owedLines, owedOf, reviewOn, waysOn };
+module.exports = { boundTo, entryLines, openRuns, owedLines, owedOf, placed, reviewOn, waysOn };
