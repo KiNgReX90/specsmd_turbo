@@ -8,53 +8,65 @@
  *             schema and never written out again, `absent`, and `failed` for a read that errors
  *   OUTCOMES  what must come out, by combination, written as `<value> + <value>` in the order of SETS
  *   plant     puts one combination into the real store and gives that store back. A read fails there by a real cause, as a dropped table, a
- *             closed handle or a file that is gone, and never by a double of the store
+ *             closed handle, a file that is gone or, for one column alone, a column a migration has not added yet, and never by a double of the store
  *   says      the code under test, over that store
  *
  *   assert.deepEqual(problemsOf({ sets: SETS, outcomes: OUTCOMES, plant, says }), []);
  *
  * So the test is red on a combination without an outcome, on an outcome without a combination, on a wrong one, and on a read of an input the
- * table does not hold, which it names. On a database the record is made in the one function every query goes through.
+ * table does not hold, which it names. On a database the record is made in the one function every query goes through. The record here goes
+ * by two names, a table or a method and what is read of it, and is silent on what lies behind them: which row a `get('note')` asks for,
+ * another table that a method reads on its way or hands to a callback, and what is read of what a column holds or its method gives back.
  */
 
 /** Every combination of `sets`, each a value per input. */
 const combinations = (sets) => Object.entries(sets).reduce((rows, [input, values]) => rows.flatMap((row) => values.map((value) => ({ ...row, [input]: value }))), [{}]);
 
-/**
- * What a proxy for `target` stands on: `target`, or an open copy where one of its values can never change, as in a frozen object,
- * since a proxy on that one may hand out nothing else in its place. Every read asks `target` all the same.
- */
-function groundOf(target) {
-  const own = Object.getOwnPropertyDescriptors(target);
-  const names = Reflect.ownKeys(own);
-  if (names.every((name) => own[name].configurable || own[name].writable !== false)) return target;
-  if (Array.isArray(target)) return [...target];
-  for (const name of names) own[name].configurable = true;
-  return Object.create(Object.getPrototypeOf(target), own);
-}
+// `watched` is about JavaScript alone: in another language write the record in the function every query goes through, and no proxy.
+
+/** What stands behind each proxy. Whatever goes into the store goes in as that, so a method works on the store itself and knows what it is given. */
+const behind = new WeakMap();
+const bare = (value) => behind.get(value) || value;
 
 /**
- * `target` as it is, with the name of all that is read or asked of it given to `note`, `*` for a walk over the whole of it, and what it holds
- * passed through `inner`. A method works on `target` itself, as one of a Map or over a private field has to: its name is noted, and not what it reads there.
+ * `target` as it is, with the name of all that is read or asked of it given to `note`, `*` for a walk over the whole of it and `()` for a call
+ * of it, and what it holds or a method of it gives back passed through `inner` under that name. A proxy may not contradict what it stands on,
+ * and a frozen object allows no other value, so this one stands on an empty object of the same kind and asks `target` everything.
  */
 function watched(target, note, inner = (value) => value) {
-  const asked = (method) => new Proxy(method, { apply: (to, self, given) => Reflect.apply(to, self === seen ? target : self, given) });
-  const seen = new Proxy(groundOf(target), {
-    get: (_, name) => {
-      note(String(name));
-      const value = target[name];
-      return typeof value === 'function' ? asked(value) : inner(value, String(name));
+  const asked = (method, self, given, name) => inner(Reflect.apply(method, bare(self), given.map(bare)), name);
+  const empty = typeof target === 'function' ? () => {} : Array.isArray(target) ? [] : {};
+  const seen = new Proxy(Object.setPrototypeOf(empty, Object.getPrototypeOf(target)), {
+    get: (_, key, at) => {
+      const name = String(key);
+      note(name);
+      const value = Reflect.get(target, key, bare(at));
+      if (typeof value !== 'function' || key === 'constructor') return inner(value, name);
+      return new Proxy(value, { apply: (method, self, given) => asked(method, self, given, name) });
     },
-    set: (_, name, value) => Reflect.set(target, name, value),
-    has: (_, name) => {
-      note(String(name));
-      return name in target;
+    apply: (_, self, given) => {
+      note('()');
+      return asked(target, self, given, '()');
+    },
+    has: (_, key) => {
+      note(String(key));
+      return key in target;
     },
     ownKeys: () => {
       note('*');
       return Reflect.ownKeys(target);
     },
+    set: (_, key, value, at) => Reflect.set(target, key, bare(value), bare(at)),
+    defineProperty: (_, key, own) => Reflect.defineProperty(target, key, own),
+    deleteProperty: (_, key) => Reflect.deleteProperty(target, key),
+    // A walk asks this of each name, so it notes none, and `Object.hasOwn` goes unseen. An empty array has a fixed `length` of its own, and this one has to read like it.
+    getOwnPropertyDescriptor: (_, key) => {
+      const own = Reflect.getOwnPropertyDescriptor(target, key);
+      const stands = Array.isArray(target) && key === 'length';
+      return own && { ...own, configurable: !stands, ...(stands && { writable: true }) };
+    },
   });
+  behind.set(seen, target);
   return seen;
 }
 

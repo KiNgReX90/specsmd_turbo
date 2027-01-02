@@ -179,6 +179,17 @@ test("a log line the graded routes wrote still counts as the ask it was, a retry
   refused(ask(fixture, ["--again", "d-old"]), 2, HELD);
 });
 
+test("an ask about an old intent refuses --sweep before anything is logged, and one about a new intent goes out", () => {
+  const sweep = ["--sweep", "name"];
+  const fixture = repo({ config: PINNED });
+  for (const item of ["a-one", null]) {
+    refused(ask(fixture, sweep, item), 2, /\[OLD_RULES\] dispatch-log alpha --tier oracle takes no --sweep: alpha runs rules: old, .* Nothing is recorded: run the call again without/);
+  }
+  assert.deepEqual(onCache(fixture, () => oracleAsks(fixture.root, "alpha")), []);
+  assert.equal(logLines(asked(fixture).log).length, 1);
+  asked(repo({ config: PINNED, state: NEW }), sweep);
+});
+
 test("an oracle ask takes no baseline, so the builder's dispatch record stays current", () => {
   const fixture = repo();
   const builder = JSON.parse(run(fixture, ["dispatch-log", "alpha", "--item", "a-one", "--tier", "cheap", "--agent", "builder", "--json"]).out);

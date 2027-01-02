@@ -120,10 +120,38 @@ class Parcel {
   get status() { return this.#status; }
 
   says(word) { return `${word} ${this.#status}`; }
+
+  same(other) { return #status in other && this === other; }
+}
+
+/** The store of the shop behind methods, as a product has it over its database. */
+class Desk {
+  #store;
+
+  constructor(store) { this.#store = store; }
+
+  order() { return this.#store.order; }
+
+  parcel() { return this.#store.parcel; }
 }
 
 /** What is wrong where `ask` reads `input` of `store`, and nothing else, and has to get `real`. */
 const through = (store, input, real, ask) => problemsOf({ sets: { [input]: ['there'] }, outcomes: { there: real }, plant: () => store, says: ask });
+const unheld = (...inputs) => inputs.map((input) => `the code reads ${input}, which the table does not hold`);
+
+test('what a method gives back is on the record under the name of that method', () => {
+  const asked = (store) => says({ get order() { return store.order(); }, get parcel() { return store.parcel(); } });
+  const desk = (row) => new Desk(plant(row));
+  assert.deepEqual(problems({ plant: desk, says: asked }), []);
+  assert.deepEqual(problems({ plant: desk, says: (store) => (store.parcel().refunded ? 'paid back' : asked(store)) }), unheld('parcel.refunded'));
+  const shelf = new Map([['order', { paid: true, refunded: false }]]);
+  assert.deepEqual(through(shelf, 'get.paid', true, (store) => store.get('order').paid && !store.get('order').refunded), unheld('get.refunded'));
+  // A store that is a function itself has no method to name.
+  const frozen = Object.freeze((table) => ({ [table]: 'sent', note: 'at the door' }));
+  assert.deepEqual(through(frozen, '().parcel', 'sent', (store) => store('parcel').parcel), []);
+  assert.deepEqual(through(frozen, '().parcel', 'sent', (store) => store('parcel').note && store('parcel').parcel), unheld('().note'));
+  assert.deepEqual(through(Object.assign(() => 'sent', { rate: 2 }), 'rate', 2, (store) => store() && store.rate), unheld('()'));
+});
 
 test('a store that answers only as itself gives its real values: a Map, a class with a private field and a frozen object', () => {
   const rows = new Map([['status', 'sent']]);
@@ -140,29 +168,60 @@ test('a store that answers only as itself gives its real values: a Map, a class 
   assert.deepEqual(through(frozen, 'lines.0', 'book', ({ lines }) => Array.isArray(lines) && lines[0]), []);
 });
 
-test('a store with one value that can never change is read and written as itself', () => {
-  const order = Object.defineProperties({ note: 'none' }, { total: { value() { return 12; } }, parcel: { value: { status: 'sent' } } });
-  assert.deepEqual(through({ order }, 'order.total', 12, (store) => store.order.total()), []);
-  assert.deepEqual(through(order, 'parcel.status', 'sent', (store) => store.parcel.status), []);
-  assert.deepEqual(through({ order }, 'order.note', 'at the door', (store) => {
-    store.order.note = 'at the door';
-    return store.order.note;
-  }), []);
-  assert.equal(order.note, 'at the door');
-});
-
 test('such a store is read under the same record: a call by its name, and a column of a frozen one', () => {
   const reads = (store, ask) => through(store, 'parcel.status', 'sent', (held) => [ask(held), held.parcel.status][1]);
-  assert.deepEqual(reads({ parcel: new Parcel() }, ({ parcel }) => parcel.says('is')), ['the code reads parcel.says, which the table does not hold']);
+  assert.deepEqual(reads({ parcel: new Parcel() }, ({ parcel }) => parcel.says('is')), unheld('parcel.says'));
   const frozen = Object.freeze({ parcel: Object.freeze({ status: 'sent', note: 'at the door' }), rate: 2 });
-  assert.deepEqual(reads(frozen, ({ parcel }) => parcel.note), ['the code reads parcel.note, which the table does not hold']);
-  assert.deepEqual(reads(frozen, ({ parcel }) => Object.keys(parcel).join() === 'status,note' || assert.fail('not all its columns')), ['the code reads parcel.*, which the table does not hold']);
-  assert.deepEqual(reads(frozen, (store) => 'refund' in store), ['the code reads refund, which the table does not hold']);
+  assert.deepEqual(reads(frozen, ({ parcel }) => parcel.note), unheld('parcel.note'));
+  assert.deepEqual(reads(frozen, ({ parcel }) => Object.keys(parcel).join() === 'status,note' || assert.fail('not all its columns')), unheld('parcel.*'));
+  assert.deepEqual(reads(frozen, (store) => 'refund' in store), unheld('refund'));
 });
 
-test('a function of the store keeps what it holds itself, and the receiver a caller gives it', () => {
+test('what goes into the store goes in as itself: an argument, the receiver of a bound method and a value that is written', () => {
+  const [order, parcel] = [{ id: 1 }, new Parcel()];
+  const store = { order, parcel, paid: new Map([[order, 'yes']]), last: {} };
+  assert.deepEqual(through(store, 'paid.get', 'yes', (held) => held.paid.get(held.order)), unheld('order'));
+  assert.deepEqual(through(store, 'parcel.same', true, (held) => held.parcel.same(held.parcel)), []);
+  assert.deepEqual(through(store, 'parcel.says', 'is sent', (held) => held.parcel.says.bind(held.parcel)('is')), []);
+  assert.deepEqual(through(store, 'last', 'done', (held) => (held.last = held.order) && 'done'), unheld('order'));
+  assert.equal(store.last, order);
+});
+
+test('a write lands where the code under test makes it', () => {
+  const fixed = Object.defineProperties({ note: 'none', gone: 1 }, { total: { value() { return 12; } }, parcel: { value: { status: 'packed' } } });
+  const lines = Object.freeze(['book']);
+  const store = { order: fixed, lines };
+  const write = ({ order }) => {
+    const mine = Object.create(order);
+    mine.note = 'mine';
+    order.note = 'at the door';
+    delete order.gone;
+    Object.defineProperty(order, 'rate', { value: 2, enumerable: true, configurable: true });
+    order.late = true;
+    return [mine.note, order.total(), order.parcel.status, Object.keys(order), Object.getOwnPropertyDescriptor(order, 'note').value].join();
+  };
+  const real = 'mine,12,packed,note,rate,late,at the door';
+  assert.deepEqual(problemsOf({ sets: { 'order.note': ['there'], 'order.total': ['there'] }, outcomes: { 'there + there': real }, plant: () => store, says: write }), unheld('order.parcel', 'order.*'));
+  assert.equal(fixed.note, 'at the door');
+  assert.deepEqual(through(store, 'lines.*', '0,length', (held) => Reflect.ownKeys(held.lines).join()), []);
+  assert.deepEqual(through(store, 'lines.*', '0', (held) => Object.keys(held.lines).join()), []);
+  assert.deepEqual(through(store, 'lines', true, (held) => Symbol.iterator in held.lines), unheld('lines.Symbol(Symbol.iterator)'));
+  assert.deepEqual(through(store, 'lines', 1, (held) => Object.getOwnPropertyDescriptor(held.lines, 'length').value), []);
+});
+
+test('a read of one line walks over no other', () => {
+  let walks = 0;
+  const lines = new Proxy(['book', 'pen'], { ownKeys: (at) => { walks += 1; return Reflect.ownKeys(at); } });
+  assert.deepEqual(through({ lines }, 'lines.1', 'pen', (store) => store.lines[1]), []);
+  assert.equal(walks, 0);
+});
+
+test('a class is known by its name and its constructor, and a function keeps what it holds and the receiver a caller gives it', () => {
+  assert.deepEqual(through({ parcel: new Parcel() }, 'parcel.constructor', true, ({ parcel }) => parcel.constructor === Parcel && parcel instanceof Parcel), []);
   const ask = Object.assign(function ask() { return this.status; }, { limit: 5 });
   const store = { parcel: { status: 'sent', ask } };
   assert.deepEqual(through(store, 'parcel.ask', 5, ({ parcel }) => parcel.ask.limit), []);
   assert.deepEqual(through(store, 'parcel.ask', 'packed', ({ parcel }) => parcel.ask.call({ status: 'packed' })), []);
+  const named = { parcel: { status: 'sent', get label() { return `is ${this.status}`; } } };
+  assert.deepEqual(through(named, 'parcel.label', 'is mine', ({ parcel }) => Object.create(parcel, { status: { value: 'mine' } }).label), []);
 });
