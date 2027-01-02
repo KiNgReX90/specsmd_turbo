@@ -76,7 +76,7 @@ function onRecord(tree, { misses = 1, findings = [finding()], quality = null, we
   const signed = `tree: ${'0'.repeat(64)}\ncommit: ${read}\nreviewer: rev-${misses}\n`;
   write(tree, REVIEW, `item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n${asYaml(findings)}${signed}`);
   if (quality) write(tree, QUALITY, `item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n${asYaml(quality)}${signed}`);
-  const state = fs.readFileSync(path.join(tree, LEDGER), 'utf8').replace(/^ {8}(?:review\w*|reviewed_at): .*\n/gm, '');
+  const state = fs.readFileSync(path.join(tree, LEDGER), 'utf8').replace(/^ {8}(?:review\w*|plan_readings): .*\n/gm, '');
   write(tree, LEDGER, state.replace('        status: pending\n', `        status: pending\n        review: fix\n        review_hash: ${filesHash(tree, ['src/a.ts'], read)}\n` +
     `        review_commit: ${read}\n        review_tier: ${tier}\n        review_misses: ${misses}\n        review_weight: ${weight}\n        reviewed_at: ${at}\n`));
   return commit(tree, `specsmd(alpha): review a-one fix ${misses}`);

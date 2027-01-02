@@ -5,10 +5,10 @@
  * change of the plan alone.
  *
  * In an intent under the new rules (run-rules.cjs) a review over a commit that changed the spec and no code is a plan
- * reading (planReading in run-review-answer.cjs). It counts no miss, and the round stays the one it was: its record keeps
- * the `reviewed_at` of the record before it, so an ask of the oracle and a decision made since that round still stand. Two
- * records of one round are told by that, and nothing else stores it. A plan reading that sends a finding on the plan back
- * to the oracle opens a round of its own (reviewItem in state-review.cjs) and is none here.
+ * reading (planReading in run-review-answer.cjs). The first in a row counts no miss, and the round stays the one it was: its
+ * record keeps the `reviewed_at` of the record before it, so an ask of the oracle and a decision made since that round still
+ * stand. One whose finding on the plan came back, and the second in a row, go to the oracle and open a round of their own,
+ * and the third counts as a miss (reviewItem in state-review.cjs). Those are told by the count the ledger keeps of them.
  *
  * A finding that came back stays open as a repeat over such a reading (`openRepeats`), by its fields and not by the mark its
  * reader gives it anew.
@@ -35,7 +35,7 @@ const sameRound = (now, before) => Boolean(now && before && now.reviewed_at) && 
 /** Whether the record that left the item as `now` read a change of the plan alone: it kept its round, or the count of such readings in a row moved on. */
 const readPlan = (now, before) => sameRound(now, before) || (Boolean(now) && planReadings(now) > 0 && planReadings(now) !== planReadings(before || {}));
 
-/** The records of the review `rel` newest first, each read from git only once it is asked for. `reading` is whether it read the plan alone. */
+/** The records of the review `rel` newest first, each read from git only once it is asked for. `kept` is whether one kept the round before it. */
 function* walk(tree, rel) {
   const [, , intentId, , file] = rel.split('/');
   const itemId = file.replace(/\.yaml$/, '');
@@ -44,7 +44,7 @@ function* walk(tree, rel) {
   for (const [index, commit] of commits.entries()) {
     const before = index + 1 < commits.length ? itemAt(tree, commits[index + 1], intentId, itemId) : null;
     const misses = item && missCount(item);
-    yield { commit, misses, weight: item && item.review_weight, counted: !before || misses > missCount(before), plan: sameRound(item, before), reading: readPlan(item, before) };
+    yield { commit, misses, weight: item && item.review_weight, counted: !before || misses > missCount(before), plan: readPlan(item, before), kept: sameRound(item, before) };
     item = before;
   }
 }
@@ -53,11 +53,11 @@ function* walk(tree, rel) {
  * Every record of the item's review, newest first: the `commit` that made it, the `misses` and the `weight` it left, null
  * where its ledger does not hold the item, `counted`, whether it counted a miss, and `plan`, whether it was a plan reading.
  */
-const roundsOf = (tree, intentId, itemId) => [...walk(tree, reviewOf(intentId, itemId))].map(({ reading, ...one }) => one);
+const roundsOf = (tree, intentId, itemId) => [...walk(tree, reviewOf(intentId, itemId))].map(({ kept, ...one }) => one);
 
-/** The commit that opened the round the review `rel` is in: its newest record that is no plan reading, or null without one. */
+/** The commit that opened the round the review `rel` is in: its newest record that kept no round before it, or null without one. */
 function roundStart(tree, rel) {
-  for (const { commit, plan } of walk(tree, rel)) if (!plan) return commit;
+  for (const { commit, kept } of walk(tree, rel)) if (!kept) return commit;
   return null;
 }
 
@@ -78,9 +78,9 @@ function markedAt(tree, commit, intentId, itemId) {
  */
 function openRepeats(tree, intentId, itemId) {
   const open = [];
-  for (const { commit, weight, counted, reading } of walk(tree, reviewOf(intentId, itemId))) {
+  for (const { commit, weight, counted, plan } of walk(tree, reviewOf(intentId, itemId))) {
     if (weight !== 'repeat') break;
-    const tried = counted && !reading;
+    const tried = counted && !plan;
     open.push(...markedAt(tree, commit, intentId, itemId).filter(({ file, severity }) => tried || severity === 'minor' || lib.inLedger(path.posix.normalize(String(file)))));
     if (tried) break;
   }

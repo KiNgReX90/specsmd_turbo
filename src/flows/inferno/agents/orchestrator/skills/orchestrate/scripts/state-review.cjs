@@ -108,10 +108,11 @@ function refuseUnreviewed(lines, item, itemId, alreadyComplete, stateFile, optio
  * beside it, says that the plan changed since. The round stays the one it was and keeps its
  * `reviewed_at`, so what was asked and decided in it still stands (run-review-rounds.cjs). Only a
  * finding on the plan that came back was tried by that change: it weighs repeat, and opens a round of
- * its own. So that a plan which promises something else each time it is rewritten is not read for good, `plan_readings`
- * counts those in a row that left a finding on it: the second opens a round of its own too, for the oracle, and each from
- * the third on counts as a miss. A correction, a reading that leaves nothing on the plan and a cause begin it anew. Under the new rules (run-rules.cjs) what stood open as a repeat stays one over such a review,
- * also where its reader left the mark out (openRepeats in run-review-rounds.cjs). The weight comes from
+ * its own. So that a plan which promises something else each time it is rewritten is not read for good,
+ * `plan_readings` counts those in a row that left a finding on it: the second opens a round of its own too,
+ * for the oracle, and each from the third on counts as a miss. A correction, a reading that leaves nothing on
+ * the plan and a cause begin it anew. Under the new rules (run-rules.cjs) what stood open as a repeat stays one
+ * over such a review, also where its reader left the mark out (openRepeats in run-review-rounds.cjs). The weight comes from
  * the review file itself (weightOf in run-review-file.cjs), so no caller can forget it. `settled` is
  * written only over a recorded `fix` that weighs minor, and its review file must still say so; it keeps
  * the count and the weight. `run.cjs review --item` is the caller: it validates the reviewer's file and
@@ -206,9 +207,9 @@ function refuseUnsettled(file, options, field) {
  * The weight of a fix verdict, or of the fix review a settle lands on, read from the item's
  * review beside the ledger, the one reading of its contract file and its quality file: whether
  * it counts, and whether it weighs minor, serious or repeat, by the `rules` its intent runs under, with `planBack`, whether a
- * finding on the brief or an item spec came back, and `planOpen`, whether one there weighs more than minor. `options.attacks` is the record's word for whether the breaker's file counts
- * (run-review-breaker.cjs), which else its commit tells. Required here, not at the top:
- * run-review-file loads run-lib, which loads the writer that loads this file.
+ * finding on the brief or an item spec came back, and `planOpen`, whether one there weighs more than minor.
+ * `options.attacks` is the record's word for whether the breaker's file counts (run-review-breaker.cjs), which else its
+ * commit tells. Required here, not at the top: run-review-file loads run-lib, which loads the writer that loads this file.
  */
 function fixWeight(file, options, rules) {
   const { reviewPath, weightOf } = require('./run-review-file.cjs');

@@ -115,6 +115,34 @@ test('the ask for a cause names each plan reading, and the corrections behind it
   assert.match(git(h.tree, ['show', `HEAD:${CAUSE}`]), /round: "plan"/);
 });
 
+test('the ask for a cause names a plan reading whose finding came back too, and says which miss one counted', () => {
+  const { tree } = parcel();
+  const plan = (also) => finding({ file: SPEC, line: 18, ground: 'check', ...also });
+  onRecord(tree, { misses: 1, findings: [finding(), plan()], at: AT });
+  const read = (word, findings) => {
+    decide(tree, { more: ` ${word}.` });
+    reading(tree, findings);
+    return git(tree, ['rev-parse', 'HEAD']).slice(0, 12);
+  };
+  const kept = read('Once', [finding(), plan({ evidence: 'another promise' })]);
+  const back = read('Twice', [finding(), plan({ evidence: 'another promise', repeat: 'true' })]);
+  for (const misses of [2, 3, 4]) onRecord(tree, { misses, at: `2026-10-1${misses}T00:00:00Z` });
+  const asked = () => causeAsk(tree, 'alpha', itemOf(tree)).filter((line) => /^ {2}(?:round|plan reading)/.test(line)).map((line) => line.replace(/, (?:and under proof|and no correction).*/, ''));
+  const line = (commitOf) => `  plan reading, no miss: its review stands at ${commitOf}`;
+  const rounds = asked();
+  assert.deepEqual(rounds.slice(1, 3), [line(kept), line(back)], rounds.join('\n'));
+  assert.deepEqual(rounds.map((one) => one.split(':')[0]), ['  round 1', '  plan reading, no miss', '  plan reading, no miss', '  round 2', '  round 3', '  round 4']);
+  const other = parcel().tree;
+  onRecord(other, { misses: 3, findings: [plan()], at: AT });
+  for (const word of ['one', 'two', 'three']) {
+    decide(other, { more: ` ${word}.` });
+    reading(other, [plan({ evidence: `promise ${word}` })]);
+  }
+  const counted = git(other, ['rev-parse', 'HEAD']).slice(0, 12);
+  assert.equal(causeAsk(other, 'alpha', itemOf(other)).find((one) => one.startsWith('  round 4')),
+    `  round 4, which read a change of the plan alone: its review stands at ${counted}, and no correction was made on it`);
+});
+
 test('a correction is of the miss it was made on over a round that counted none and left the findings of that miss open', () => {
   const { tree } = parcel();
   let value = 20;
