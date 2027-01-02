@@ -11,7 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { STATE, git, repo, write } = require('./review-fixture.cjs');
-const { commandOf, hitsOf, patternProblem, sentenceProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
+const { commandOf, hitsOf, patternProblem, sentenceProblem, sweepIn, sweepOf, timesIn } = require('./run-sweep.cjs');
 
 const ALPHA = '.specs-inferno/intents/alpha';
 const commit = (root, message) => {
@@ -36,7 +36,7 @@ test('a pattern that matches a sentence is one, in whatever sign it writes the s
     'docs/b.md': 'docs\nA fault that is being exploited is reported.\n', 'src/b.ts': 'const is_being = "actively exploited in it";\n',
     'docs/end.txt': 'one that they exploit \r\nthe parcel  was sent\n', 'docs/hard.md': 'Es wird\u00a0ausgenutzt.\n', 'src/one.min.js': `${'let a="exploited";'.repeat(40000)}\n`,
   } });
-  const asked = (pattern, at = 'HEAD') => (patternProblem(pattern) === null ? sentenceProblem(root, pattern, () => [at]) : 'by its words');
+  const asked = (pattern, at = 'HEAD') => (patternProblem(pattern) === null ? sentenceProblem(root, pattern, 'alpha', () => [at]) : 'by its words');
   for (const [pattern, found, place] of [['is.being.exploited', 'is being exploited', 'docs/b.md:2'], ['being\\Wexploited', 'being exploited', 'docs/b.md:2'], ['is[[:punct:][:space:]]being', 'is being', 'docs/b.md:2'],
     ['misus\\|being.exploited', 'being exploited', 'docs/b.md:2'], ['parcel..was', 'parcel was', 'docs/end.txt:2'], ['wird.\\{1,2\\}ausgenutzt', 'wird ausgenutzt', 'docs/hard.md:1'], ['exploited.in.it', 'exploited in it', 'src/b.ts:1']]) {
     for (const at of ['HEAD', null]) {
@@ -50,13 +50,13 @@ test('a pattern that matches a sentence is one, in whatever sign it writes the s
 
 test('a sentence counts where a line does: not in a file of the ledger that quotes a fault, and in each commit that is asked', () => {
   const { root } = repo({ files: { [`${ALPHA}/reviews/a-one.yaml`]: 'evidence: it is being exploited\n', 'docs/b.md': 'docs\n' } });
-  assert.equal(sentenceProblem(root, 'being.exploited', () => ['HEAD']), null);
+  assert.equal(sentenceProblem(root, 'being.exploited', 'alpha', () => ['HEAD']), null);
   write(root, 'docs/b.md', 'it is being exploited\n');
   const before = commit(root, 'the claim');
   write(root, 'docs/b.md', 'docs\n');
   commit(root, 'taken out');
-  assert.equal(sentenceProblem(root, 'being.exploited', () => ['HEAD']), null);
-  assert.match(sentenceProblem(root, 'being.exploited', () => ['HEAD', before]) || 'null', /"being exploited" in docs\/b\.md:1/);
+  assert.equal(sentenceProblem(root, 'being.exploited', 'alpha', () => ['HEAD']), null);
+  assert.match(sentenceProblem(root, 'being.exploited', 'alpha', () => ['HEAD', before]) || 'null', /"being exploited" in docs\/b\.md:1/);
 });
 
 test('sweep: is read from the front matter of an item alone, and a list is no pattern', () => {
@@ -109,12 +109,12 @@ test('a line counts whatever signs end it or stand in it, and its text comes wit
   assert.deepEqual(at(hitsOf(root, 'exploit')), ['src/cr.txt:1', 'src/crlf.txt:2', 'src/page.json:1'], 'the tree as it stands');
 });
 
-test('the plan of a live intent is swept, and what can never come clean is not', () => {
+test('the plan of the item\'s own intent is swept, that of another open one stands beside it, and what can never come clean is neither', () => {
   const line = 'the claim that it is exploited\n';
   const closed = STATE.replace('intents:\n', 'intents:\n  - id: gone\n    title: "Gone"\n    status: completed\n    base_branch: main\n    depends_on_intents: []\n    work_items: []\n');
   const files = [`${ALPHA}/brief.md`, `${ALPHA}/decisions.md`, `${ALPHA}/reviews/a-one.yaml`, `${ALPHA}/reviews/quality/a-one.yaml`, `${ALPHA}/review.yaml`, `${ALPHA}/scan.yaml`,
     `${ALPHA}/notes/a-one.yaml`, `${ALPHA}/evidence/log.md`, `${ALPHA}/causes/a-one.yaml`, `${ALPHA}/found/a-one.yaml`, '.specs-inferno/causes.log', '.specs-inferno/halt-notes/a-one.md', '.specs-inferno/intents/gone/brief.md', '.specs-inferno/archive/intents/old/brief.md',
-    '.specs-inferno/standards/legal.md', 'docs/c.md'];
+    '.specs-inferno/standards/legal.md', 'docs/c.md', '.specs-inferno/intents/beta/brief.md', '.specs-inferno/intents/beta/reviews/b-one.yaml'];
   const { root } = repo({ state: closed, files: Object.fromEntries(files.map((file) => [file, line])) });
   const spec = path.join(root, ALPHA, 'work-items/a-one.md');
   write(root, `${ALPHA}/brief.md`, `# Intent\n\n${line}`);
@@ -122,7 +122,8 @@ test('the plan of a live intent is swept, and what can never come clean is not',
   write(root, '.specs-inferno/state.yaml', `${closed}# ${line}`);
   commit(root, 'the claim stands everywhere');
   const end = fs.readFileSync(spec, 'utf8').split('\n').length - 1;
-  assert.deepEqual(at(hitsOf(root, 'exploit', 'HEAD')),
+  assert.deepEqual(at(sweepOf(root, 'exploit', 'HEAD', 'alpha').beside), ['.specs-inferno/intents/beta/brief.md:1']);
+  assert.deepEqual(at(hitsOf(root, 'exploit', 'HEAD', 'alpha')),
     [`${ALPHA}/brief.md:3`, `${ALPHA}/decisions.md:1`, `${ALPHA}/work-items/a-one.md:${end}`, '.specs-inferno/standards/legal.md:1', 'docs/c.md:1']);
 });
 
