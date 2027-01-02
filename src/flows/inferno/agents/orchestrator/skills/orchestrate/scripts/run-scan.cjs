@@ -26,6 +26,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { planDir, stateDir } = require('./run-state-dir.cjs');
 const gate = require('./run-gate.cjs');
+const { pinnedModel } = require('./run-agent-pins.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { hostActor } = require('./run-review.cjs');
 const owed = require('./run-intent-owed.cjs');
@@ -86,30 +87,6 @@ function installedRole(tree, context) {
   );
 }
 
-/** The model and effort an agent file pins in its front matter, '' for one it does not. */
-function pinsOf(file) {
-  const [, front] = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(file, 'utf8')) || ['', ''];
-  const [model, effort] = ['model', 'effort'].map((key) => (new RegExp(`^${key}:[ \\t]*(\\S+)`, 'm').exec(front) || ['', ''])[1]);
-  return { model, effort };
-}
-
-/**
- * The `model` a dispatch of the role names, and the line that says what its agent `runs` on. The cross-check is there to
- * read on another model than the planner. A host's agent call takes the name of a model family alone, so a launcher that
- * passed the pinned model on would get the newest of that family, and so the line says to name none. Only a config that
- * names another model than the agent is pinned to puts that one on the dispatch, and the line says how the pin follows.
- */
-function modelOf(context, file) {
-  const { model } = context;
-  if (!context.crossCheck) return { model, runs: null };
-  const pins = pinsOf(file);
-  if (!pins.model) return { model, runs: null };
-  if (model && model !== pins.model) {
-    return { model, runs: `roles.${PLAN_ID} names ${model}, and the agent installed here is pinned to ${pins.model}: reinstall the flow on this host to pin it` };
-  }
-  return { model: null, runs: `runs on ${pins.model}${pins.effort ? ` effort ${pins.effort}` : ''}, the pins of its agent (${PLAN_ID}): name no model in the call` };
-}
-
 function briefText(tree, context, entry, range) {
   const { question } = entry;
   return [
@@ -135,7 +112,9 @@ function groupLine(index, size) {
 
 function dispatch(tree, context) {
   const { intent, config, options, ids, dir, agent } = context;
-  const { model, runs } = modelOf(context, installedRole(tree, context));
+  const role = installedRole(tree, context);
+  // Only the cross-check is there to read on another model than the planner.
+  const { model, runs } = context.crossCheck ? pinnedModel(PLAN_ID, context.model, role) : { model: context.model, runs: null };
   let range = null;
   let entries;
   let lead;

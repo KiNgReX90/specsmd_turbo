@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { CONFIG, STATE, git, repo, run, worktree, write } = require('./review-fixture.cjs');
+const { CONFIG, STATE, asPrinted, git, repo, run, worktree, write } = require('./review-fixture.cjs');
 const { holdSpec, intentEntry, ledgerOf } = require('./state-holds-fixture.cjs');
 
 const ROLE = '.claude/agents/specsmd-inferno-scout.md';
@@ -260,9 +260,30 @@ test('a call on a config file takes the rule files that file names', () => {
   assert.equal(rules(['--config', '.specs-inferno/wide.yaml']), '.specs-inferno/standards/wide.md');
 });
 
-test('the model of the scouts is the one its role entry names', () => {
-  const { sent } = plan(host({}, { config: `${CONFIG}roles:\n  scout: {model: model-scout, effort: high}\n` }), 'src/a.ts');
+test('the dispatch of a scout names no model where its agent is pinned to one, and a line says what it runs on', () => {
+  // The role as the installer puts it in a host, its pins included.
+  const pinned = { [ROLE]: fs.readFileSync(path.resolve(__dirname, '../../../../scout/agent.md'), 'utf8') };
+  const roles = (entry) => `${CONFIG}roles:\n  scout: ${entry}\n`;
+  const runs = (model) => new RegExp(`^dispatch specsmd-inferno-scout part 1 brief \\S+\n {2}runs on ${model} effort high, the pins of its agent \\(scout\\): name no model in the call$`, 'm');
+  for (const config of [CONFIG, roles('{model: claude-opus-5-5, effort: high}')]) {
+    const fixture = host(pinned, { config });
+    const { sent, out } = plan(fixture, 'src/a.ts');
+    assert.equal(sent[0].model, undefined, out);
+    assert.match(out, runs('claude-opus-5-5'));
+    // A scout that never came is spawned by the same line.
+    const waits = asPrinted(fixture, out, 'collect')[0];
+    assert.equal(waits.code, 3, waits.out + waits.err);
+    assert.match(waits.out, runs('claude-opus-5-5'));
+  }
+  const moved = plan(host(pinned, { config: roles('{model: model-scout, effort: high}') }), 'src/a.ts');
+  assert.equal(moved.sent[0].model, 'model-scout');
+  assert.match(moved.out, /^ {2}roles\.scout names model-scout, and the agent installed here is pinned to claude-opus-5-5: reinstall the flow on this host to pin it$/m);
+});
+
+test('the model of a scout whose agent pins none is the one its role entry names', () => {
+  const { sent, out } = plan(host({}, { config: `${CONFIG}roles:\n  scout: {model: model-scout, effort: high}\n` }), 'src/a.ts');
   assert.equal(sent[0].model, 'model-scout');
+  assert.doesNotMatch(out, /runs on/);
 });
 
 test('a key of another shape is refused with the shape it needs', () => {

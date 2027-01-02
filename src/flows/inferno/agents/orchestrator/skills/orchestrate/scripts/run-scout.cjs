@@ -25,6 +25,7 @@ const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { pinnedModel } = require('./run-agent-pins.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const { standardsFor } = require('./run-standards.cjs');
 const { hostActor } = require('./run-review-ladder.cjs');
@@ -75,15 +76,16 @@ function checkIndex(config) {
   }
 }
 
-/** The scout's agent and model on this host. One that has no scout is told what to do instead. */
+/** The scout's agent on this host, the model its dispatch names and what it runs on. One that has no scout is told what to do instead. */
 function scoutOn(tree, config) {
   const { agent, model } = hostActor('scout', config);
   if (!agent) throw new RunError('a Codex host has no scout: its planner reads the code itself, so send the planner the statement alone', 'NO_SCOUT');
   const rel = path.join('.claude', 'agents', `${agent}.md`);
-  if (![tree, lib.primaryRoot(tree)].some((root) => fs.existsSync(path.join(root, rel)))) {
+  const file = [tree, lib.primaryRoot(tree)].map((root) => path.join(root, rel)).find((candidate) => fs.existsSync(candidate));
+  if (!file) {
     throw new RunError(`the scout role is not installed on this host: ${rel} is missing. reinstall the flow on this host so the role lands, then run this call again`, 'NO_SCOUT');
   }
-  return { agent, model };
+  return { agent, ...pinnedModel('scout', model, file) };
 }
 
 /** The statement's own words, from the file the launcher wrote them to. */
@@ -130,7 +132,7 @@ function briefText(tree, sent, scout) {
   ].join('\n');
 }
 
-const dispatchLine = ({ agent, model }, { n, brief }) => `dispatch ${agent}${model ? ` model ${model}` : ''} part ${n} brief ${brief}`;
+const dispatchLines = ({ agent, model, runs }, { n, brief }) => [`dispatch ${agent}${model ? ` model ${model}` : ''} part ${n} brief ${brief}`, ...(runs ? [`  ${runs}`] : [])];
 
 /** Count the scouts of a statement and print their dispatches, or say why it gets none. */
 function scoutPlan(options) {
@@ -174,7 +176,7 @@ function scoutPlan(options) {
       ...parts.map((part) => `  ${part.name}: ${plural(part.lines, 'line')} in ${plural(part.files.length, 'file')}`),
       ...notes.map((note) => `  note: ${note}`),
       `spawn ${scouts.length === 1 ? 'this one' : `these ${scouts.length}`} in one message`,
-      ...scouts.map((scout) => dispatchLine(actor, scout)),
+      ...scouts.flatMap((scout) => dispatchLines(actor, scout)),
       `then ${scoutCollectCall(tree, id)} collects ${scouts.length === 1 ? 'it' : 'them'}`,
     ],
   };
@@ -231,7 +233,7 @@ function scoutCollect(options) {
       whole: true,
       payload: { ok: false, id: sent.id, owed: 'scouts', missing: missing.map((scout) => scout.n) },
       out: [`waiting on part ${missing.map((scout) => scout.n).join(', ')}: no dossier written yet. a scout that is not running is spawned by its line:`,
-        ...missing.map((scout) => dispatchLine(sent, scout)), `then ${again} again`],
+        ...missing.flatMap((scout) => dispatchLines(sent, scout)), `then ${again} again`],
     };
   }
   const total = read.reduce((sum, one) => sum + one.words, 0);
