@@ -25,7 +25,8 @@
  *
  * A finding on the brief or an item spec goes to no builder, since a builder never edits the ledger:
  * the orchestrator commits its fix (nextStep). The oracle and the user keep their rungs over it. Under the new rules the
- * review of that fix counts no miss, and the oracle is asked where the second one leaves the plan open.
+ * review of that fix counts no miss, and the oracle is asked where the second one leaves the plan open. Its decision may ask
+ * something of the code, which no reading of the plan may name, so a builder takes it then, and the review where it asks nothing.
  *
  * In an intent under the new rules the lines also say what has to stand in the item before its next builder starts, once a
  * finding came back or says that the plan promises too much (run-review-decided.cjs).
@@ -160,11 +161,12 @@ function nextLine(id, item, config, at) {
     // An item asked about for its misses alone owes the same: the next miss ends the ladder at the user, so this is its one ask.
     const kind = item.review_weight === 'repeat' ? 'the repeated kind' : 'the kind behind those findings';
     const step = at ? decisionStep(at.tree, at.intent, item) : null;
+    const atOnce = at && planAlone(item, planAsked(at.tree, at.intent, item)) ? '; where the code does what that decision says already, no builder goes: run review again at once' : '';
     const then = step ? `, and so does an answer that leaves out what to commit next: ${step}. Then` : ', then';
     return `next ${label}: ${why}ask it about ${id} with every finding so far, for the rule that ends ${kind} and the set that proves it` +
       `${at ? askedBefore(at.tree, at.intent, id) : ''}; a clause of that rule with no row in the set or resting on a value from outside ` +
       'that was not read there, a source or a way into the rule that the set does not name, or a reason to leave something as it is that ' +
-      `no row tried to break, goes back to the same oracle as a message, which is no new ask${then} its decision goes to ${to}, ${loop}`;
+      `no row tried to break, goes back to the same oracle as a message, which is no new ask${then} its decision goes to ${to}, ${loop}${atOnce}`;
   }
   if (next.fresh && next.actor === 'escalate') {
     return `next ${label}: a fresh builder takes ${id} over with every finding so far, reproduces what still fails, names its root ` +
@@ -232,6 +234,9 @@ function planAsked(tree, intent, { id, rules }) {
   return { plan, code: review.survivors.length > 0 || named.some((file) => !plan.includes(file)) };
 }
 
+/** Whether the review asks for a change of the plan and of nothing else, under the rules that read such a change as no miss. */
+const planAlone = (item, { plan, code }) => isNew(item) && plan.length > 0 && !code;
+
 /**
  * Who takes a rejected item of `intent` next, and the lines frontier and review print for it: the
  * dispatch-log its next builder starts with, then who that is, then the plan files whose finding the
@@ -258,7 +263,7 @@ function nextStep(tree, intent, item, config) {
   const own = (then) => `next orchestrator: a finding asks to change ${plan.join(' and ')}, which no builder may edit: commit that fix yourself, ` +
     `in one commit that changes no code, ${then}`;
   // Under the new rules the plan is settled before the builder goes, and not after: a review in between would read code nobody corrected.
-  if (code || ended || next.actor === 'oracle') return { next, lines: [...lines, own(isNew(item) ? 'before that builder starts' : `then run ${rerun}`)] };
+  if (code || ended || next.actor === 'oracle') return { next, lines: [...lines, own(!isNew(item) ? `then run ${rerun}` : `before that builder${code || ended ? '' : ', or that review,'} starts`)] };
   return {
     next: { actor: 'orchestrator', agent: null, builder: null, fresh: false, misses: next.misses },
     lines: [first ? `next orchestrator: ${first}. That commit is the whole correction: run ${rerun} after it` : own(`then run ${rerun}`)],

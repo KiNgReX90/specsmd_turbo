@@ -64,6 +64,20 @@ test('the oracle and the user keep their rung over a finding on the spec, and th
   }
 });
 
+test('under the new rules the oracle asked about the plan alone names a builder for what the code lacks, and the review at once where it lacks nothing', () => {
+  for (const [state, body, alone] of [[RULED, `${contractFix('major', SPEC, 3)}    ground: check\n`, true], [STATE, contractFix('major', SPEC, 3), false],
+    [RULED, `${contractFix('major')}    ground: check\n${contractFix('major', SPEC, 3).replace(/^[\s\S]*findings:\n/, '')}    ground: check\n`, false]]) {
+    const h = host({ state });
+    assert.equal(firstRound(h, body, QCLEAN).code, 2);
+    standing(h, 'escalate', 3);
+    const lines = nexts(h.review().out);
+    assert.deepEqual(lines.map((line) => line.split(/[ ,]/).slice(0, 2).join(' ')), ['first ', 'next oracle', 'next orchestrator:'], lines.join('\n'));
+    assert.match(lines[1], /its decision goes to the warm escalate builder as a correction, then commit and run review again/);
+    assert.equal(/; where the code does what that decision says already, no builder goes: run review again at once$/.test(lines[1]), alone, lines[1]);
+    assert.equal(/in one commit that changes no code, before that builder, or that review, starts$/.test(lines[2]), alone, lines[2]);
+  }
+});
+
 test('a minor finding on the spec names the orchestrator and no builder past the last miss too, as the count ends nothing there', () => {
   for (const state of [STATE, RULED]) {
     const h = host({ state });

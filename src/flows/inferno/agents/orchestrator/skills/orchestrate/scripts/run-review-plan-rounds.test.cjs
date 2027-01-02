@@ -3,14 +3,14 @@
 // Rounds that change only the plan end too. A reading of such a change counts no miss, as no builder touched the code, and
 // without a bound a plan that promises one thing more each time it is rewritten is read for good. So the second reading that
 // leaves the plan open goes to the oracle, and each one from the third on counts as a miss, which ends at the cause. One that
-// leaves a minor finding there keeps the count. A builder's turn, a reading that leaves nothing on the plan and a cause begin
-// it anew.
+// leaves a minor finding there keeps the count, and a builder's turn whose review counts no miss does not stop it. A miss
+// behind such a turn, a review that leaves nothing on the plan and a cause begin it anew.
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { RULED, git, write } = require('./review-fixture.cjs');
-const { SPEC, WHY, code, commitAll, field, peer, printed, recorded, turn } = require('./run-review-answer-fixture.cjs');
+const { RULED, STATE, git, write } = require('./review-fixture.cjs');
+const { SPEC, WHY, code, commitAll, dated, field, peer, printed, recorded, turn } = require('./run-review-answer-fixture.cjs');
 const { CLEAN, QCLEAN, QUALITY, REVIEW, contractFix, ledger, shown } = require('./run-review-quality-fixture.cjs');
 const lib = require('./run-lib.cjs');
 const { loadItems } = require('./run-frontier.cjs');
@@ -30,7 +30,7 @@ function promised(h, n) {
 const lineOf = (h) => git(h.tree, ['show', `HEAD:${SPEC}`]).split('\n').findIndex((line) => line.startsWith('- [ ] The value')) + 1;
 /** A finding on the promise as it stands, a new one each time, with `also` under it. */
 const onPromise = (h, n, { also = '', severity = 'major', ground = 'plan' } = {}) => '  - criterion: AC1 the value reads two\n' +
-  `    file: ${SPEC}\n    line: ${lineOf(h)}\n    evidence: list ${WORDS[n]} has no end\n    fix: name the values\n    severity: ${severity}\n    ground: ${ground}\n${also}`;
+  `    file: ${SPEC}\n    line: ${lineOf(h)}\n    evidence: list ${WORDS[n]} has no end\n    fix: name the values\n    severity: ${severity}\n${ground ? `    ground: ${ground}\n` : ''}${also}`;
 const onCode = (also = '') => `${contractFix('major')}    ground: check\n${also}`;
 const FIX = `${CLEAN.replace('clean', 'fix')}findings:\n`;
 const counted = (h, key) => (new RegExp(`${key}: (\\d+)`).exec(ledger(h.tree)) || [])[1];
@@ -42,12 +42,13 @@ const nit = (h) => onPromise(h, 9, { severity: 'minor', ground: 'check' });
 /** The record is there: exit 2 alone is also what a file no rule reads gets. */
 const fixed = (result) => assert.match(result.out, /^review a-one fix, recorded at /m, shown(result));
 
-/** a-one under the new rules, sent back at its first review over a promise of its spec, over its code with `both`, and over `beside`. */
-function sentBack({ both = false, beside = () => '' } = {}) {
-  const h = printed({}, { state: RULED });
+/** a-one under the rules of `state`, sent back at its first review over a promise of its spec, over its code with `both`, and over `beside`. */
+function sentBack({ both = false, beside = () => '', state = RULED } = {}) {
+  const h = printed({}, { state });
   promised(h, 0);
-  const first = recorded(h, (both ? onCode() : FIX) + onPromise(h, 0) + beside(h));
-  fixed(first.code === 3 ? recorded(h, (both ? onCode() : FIX) + onPromise(h, 0) + beside(h)) : first);
+  const body = (both ? onCode() : FIX) + onPromise(h, 0, state === RULED ? {} : { ground: null }) + beside(h);
+  const first = recorded(h, body);
+  fixed(first.code === 3 ? recorded(h, body) : first);
   assert.deepEqual(stands(h), [1, undefined]);
   return h;
 }
@@ -67,6 +68,19 @@ const refused = (result, code) => {
   assert.equal(result.code, 2, shown(result));
   assert.match(result.err, new RegExp(`^ERROR \\[${code}\\]`), shown(result));
 };
+
+/** The cause of the fourth miss, as the ask `out` names its rounds: the plan. */
+function caused(h, out) {
+  const proof = [...out.matchAll(/^ {2}round (\d+).*?: its review stands at (\w+)/gm)].map(([, round, commit]) => {
+    const line = git(h.tree, ['show', `${commit}:.specs-inferno/intents/alpha/reviews/a-one.yaml`]).match(/line: (\d+)/)[1];
+    return { round: Number(round), finding: `AC1 the value reads two ${SPEC}:${line}`, commit };
+  });
+  assert.equal(proof.length, 4, out);
+  write(h.tree, CAUSE, yamlOf(causeOf({ proof, commit: git(h.tree, ['rev-parse', 'HEAD']), fault: 'plan', change: 'the criterion names its values' })));
+  const result = h.at(['cause', '--item', 'a-one']);
+  went(result);
+  assert.match(result.out, /^next planner: /m);
+}
 
 test('readings of the plan alone that each find a new thing in it go to the oracle at the second, count from the third, and end at the cause', () => {
   const h = sentBack();
@@ -131,17 +145,7 @@ test('the builder that takes the oracle\'s decision begins the count anew, and i
 test('a cause begins the count anew: the reading of its rewrite is no miss, and the third in a row asks for the next cause', () => {
   const h = sentBack();
   for (const n of [1, 2, 3, 4]) readAgain(h, n);
-  const last = readAgain(h, 5);
-  const at = git(h.tree, ['rev-parse', 'HEAD']);
-  const proof = [...last.out.matchAll(/^ {2}round (\d+).*?: its review stands at (\w+)/gm)].map(([, round, commit]) => {
-    const line = git(h.tree, ['show', `${commit}:.specs-inferno/intents/alpha/reviews/a-one.yaml`]).match(/line: (\d+)/)[1];
-    return { round: Number(round), finding: `AC1 the value reads two ${SPEC}:${line}`, commit };
-  });
-  assert.equal(proof.length, 4, last.out);
-  write(h.tree, CAUSE, yamlOf(causeOf({ proof, commit: at, fault: 'plan', change: 'the criterion names its values' })));
-  const caused = h.at(['cause', '--item', 'a-one']);
-  went(caused);
-  assert.match(caused.out, /^next planner: /m);
+  caused(h, readAgain(h, 5).out);
   for (const [n, misses, count] of [[6, 4, '1'], [7, 4, '2'], [8, 5, '3']]) {
     const { out } = readAgain(h, n);
     assert.deepEqual(stands(h), [misses, count]);
@@ -176,10 +180,8 @@ test('a reading that leaves nothing on the plan ends the row, and one over a fin
   assert.deepEqual(stands(h), [2, undefined]);
 });
 
-/** The reading of a mend beside a peer's change of a file the review lists, as a minor finding mended alone settles and sends no reader. */
-function readBeside(h, n, body) {
-  promised(h, n);
-  peer(h, code(3, 10 + n));
+/** The record of `body` by both readers of the range its dispatch prints. */
+function readBy(h, body) {
   const owed = h.review();
   assert.match(owed.out, /^dispatch /m, shown(owed));
   const range = `read: ${/^ {2}range (\S+)/m.exec(owed.out)[1]}\n`;
@@ -190,11 +192,19 @@ function readBeside(h, n, body) {
   return result;
 }
 
+/** The reading of a mend beside a peer's change of a file the review lists, as a minor finding mended alone settles and sends no reader. */
+function readBeside(h, n, body) {
+  promised(h, n);
+  peer(h, code(3, 10 + n));
+  return readBy(h, body);
+}
+
 test('heavy and minor findings in turn on the plan end too: a minor one left alone keeps the count as it stood and does not move it', () => {
   const h = sentBack({ beside: nit });
   readBeside(h, 1, FIX + onPromise(h, 1) + nit(h));
   const seen = [2, 3, 4, 5, 6, 7, 8].map((n) => {
-    const round = field(h, 'reviewed_at');
+    const round = `2026-10-0${n}T00:00:00Z`;
+    dated(h, round);
     const heavy = n % 2 === 1;
     const { out } = readBeside(h, n, FIX + (heavy ? onPromise(h, n) : '') + nit(h));
     return [...stands(h), counted(h, 'plan_stood'), nexts(out)[0], field(h, 'reviewed_at') === round];
@@ -215,6 +225,38 @@ test('a plan mended but for a minor finding asks no oracle again over what the c
   assert.deepEqual([...stands(h), counted(h, 'plan_stood'), nexts(out)[0]], [1, undefined, '2', 'strong'], out);
   readAgain(h, 4, '', () => onCode());
   assert.deepEqual([...stands(h), counted(h, 'plan_stood')], [1, undefined, undefined]);
+});
+
+test('a minor finding on the plan that keeps coming back ends behind a builder too, whether that one changed code or had nothing to change', () => {
+  for (const change of [() => ({}), (n) => ({ 'src/a.ts': code(20 + n) })]) {
+    const h = sentBack();
+    const back = (n) => FIX + onPromise(h, 0, { also: REPEAT, severity: 'minor' });
+    readAgain(h, 1, '', () => back(1));
+    const seen = [2, 3, 4, 5].map((n) => {
+      went(ask(h, ...(n === 2 ? [] : ['--new', `list ${WORDS[n]}`])));
+      promised(h, n);
+      turn(h, change(n));
+      const { out } = readBy(h, back(n));
+      return [...stands(h), nexts(out)[0], /, reading \d that left the plan open, so it counts as a miss$/m.test(out)];
+    });
+    assert.deepEqual(seen, [[1, '2', 'oracle', false], [2, '3', 'oracle', true], [3, '4', 'oracle', true], [4, '5', 'cause', true]]);
+    const { out } = h.review();
+    const asked = out.split('\n').filter((line) => line.startsWith('  round ')).map((line) => line.split(': ')[0].trim());
+    assert.deepEqual(asked, ['round 1', ...[2, 3, 4].map((n) => `round ${n}, counted for the plan alone`)]);
+    caused(h, out);
+  }
+});
+
+test('an old intent counts none of it: a minor finding on the plan that comes back goes to the oracle each time, as it did', () => {
+  const h = sentBack({ state: STATE });
+  for (const n of [1, 2, 3, 4]) {
+    promised(h, n);
+    if (n > 1) turn(h, {});
+    const { out } = readBy(h, FIX + onPromise(h, 0, { also: REPEAT, severity: 'minor', ground: null }));
+    assert.deepEqual([...stands(h), counted(h, 'plan_stood')], [1, undefined, undefined]);
+    assert.match(out, /^next oracle \S+: a finding repeats an earlier round/m);
+    went(ask(h, ...(n === 1 ? [] : ['--new', `list ${WORDS[n]}`])));
+  }
 });
 
 test('a minor finding on the plan that comes back counts as well, since each of its rounds asks the oracle', () => {

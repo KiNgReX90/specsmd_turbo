@@ -249,7 +249,7 @@ async function record(tree, context, ledger) {
   ran.push(...recordedCopies(tree, intent.id, item.id, asksAnswer(ran)));
   const updated = itemOf(lib.readLedger(tree), item.id, { intent: intent.id }).item;
   const head = `review ${item.id} ${review.verdict}, recorded at ${short(tree, commit)} ` +
-    `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})${!plan ? '' : result.counted ? `, reading ${result.plan_readings} that left the plan open, so it counts as a miss` : ', plan reading, no miss'}`;
+    `(${result.tier}, ${result.misses} miss${result.misses === 1 ? '' : 'es'})${result.counted ? `, reading ${result.plan_readings} that left the plan open, so it counts as a miss` : plan ? ', plan reading, no miss' : ''}`;
   const verdict = verdictResult(tree, { ...context, item: updated }, review, head);
   return afterAnswers(tree, { ...context, item: updated }, afterRecord(tree, { ...context, item: updated }, stamp, review, { ...verdict, out: [...ran, ...past, ...notes.out, ...verdict.out] }));
 }
