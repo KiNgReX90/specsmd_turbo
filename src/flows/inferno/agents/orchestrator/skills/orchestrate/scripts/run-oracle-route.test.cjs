@@ -183,7 +183,7 @@ test("an ask about an old intent refuses --sweep before anything is logged, and 
   const sweep = ["--sweep", "name"];
   const fixture = repo({ config: PINNED });
   for (const item of ["a-one", null]) {
-    refused(ask(fixture, sweep, item), 2, /\[OLD_RULES\] dispatch-log alpha --tier oracle takes no --sweep: alpha runs rules: old, .* Nothing is recorded: run the call again without/);
+    refused(ask(fixture, sweep, item), 2, /\[OLD_RULES\] an oracle ask of alpha takes no --sweep: alpha runs rules: old, .* Nothing is recorded: run the call again without/);
   }
   assert.deepEqual(onCache(fixture, () => oracleAsks(fixture.root, "alpha")), []);
   assert.equal(logLines(asked(fixture).log).length, 1);

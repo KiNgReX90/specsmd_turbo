@@ -127,7 +127,7 @@ function dispatchOracle(intentId, options) {
   if (again && differs) throw new RunError('an ask is the same question once more, --again, or another one, --new, never both', 'BAD_ARGS', 1);
   const root = lib.primaryRoot(options.cwd);
   const tree = options.tree || lib.repoRoot(options.cwd);
-  if (options.sweep !== undefined) refuseFlags(lib.findIntent(lib.readLedger(tree), intentId), `dispatch-log ${intentId} --tier oracle`, ['--sweep']);
+  if (options.sweep !== undefined) refuseFlags(lib.findIntent(lib.readLedger(tree), intentId), `an oracle ask of ${intentId}`, ['--sweep']);
   const asks = oracleAsks(root, intentId);
   const prior = again ? repeatedAsk(asks, again, logFile(root, intentId)) : null;
   // A second ask that names no item is about the item of the first, so the ladder and the readers of the log find it there.
