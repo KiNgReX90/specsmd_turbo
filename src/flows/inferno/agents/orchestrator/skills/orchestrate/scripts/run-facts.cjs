@@ -12,42 +12,47 @@
  * builder is told so with the dispatch (`toBuilder`), plan lint holds the mark to its form (`factFindings`), and the contract reader gets the
  * combinations that no test names (`toReader`). That is read by the words: a combination is named where its values stand behind each other, in
  * the order of the mark, as in `yes + packed`, `['yes', 'packed']` or `{ paid: 'yes', parcel: 'packed' }`. A test may write its table some other
- * way, so the line leaves the verdict to the reader.
+ * way, so the line leaves the verdict to the reader. A second review takes no finding outside its range and no mutant but on a line of it, so its reader gets
+ * the lines only where the range holds the table or the spec.
  *
  * A rule over the same facts that stands in several files comes back once per file, since a correction closes the sentence a finding names and
  * not the rule behind it. So where a finding came back and the findings name two such files or more, the rule gets one owner before its fix
- * (`ownerLines`), for the ladder and for the dispatch of the builder. A file combines the facts where it holds the name of each, or where a
- * finding on that criterion names it.
+ * (`ownerLines`), for the ladder and for the dispatch of the builder. A file combines the facts where it holds the name of each as words of
+ * its own, or where a finding on that criterion names it.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const lib = require('./run-lib.cjs');
+const { grantCall } = require('./run-call.cjs');
 const { findingsOf, inPlan } = require('./run-correction.cjs');
-const { acceptanceCriteria, gateMark, proofMark } = require('./run-criterion-marks.cjs');
+const { FACTS_MARK, acceptanceCriteria, gateMark, proofMark, unfacted } = require('./run-criterion-marks.cjs');
 const { namedPaths } = require('./run-mutant-tests.cjs');
 const { isStruck } = require('./run-review-cause.cjs');
 const { isOpen, openRepeats } = require('./run-review-rounds.cjs');
-const { itemFiles } = require('./run-review-span.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
 
-const MARK = /\(facts:([^()]*)\)/gi;
 /** A mark in a code span is a text the criterion shows. */
 const QUOTED = /`\(facts:[^`]*`/gi;
+/** What was meant as a mark and is none, so that it is named instead of passed over. */
+const NEAR = /\(\s*facts?\b[^()]*=/i;
 const FORM = '(facts: <fact> = <value> | <value>; <fact> = <value> | <value>)';
-/** The most combinations that are held against a test one by one, and the most a line names. */
-const [HELD, NAMED] = [2000, 20];
+/** The most combinations that are held against a test one by one, and the most combinations and files a line names. */
+const [HELD, NAMED, FILES] = [2000, 20, 5];
 
 const listed = (words, last = 'and') => (words.length > 1 ? `${words.slice(0, -1).join(', ')} ${last} ${words.at(-1)}` : words.join(''));
+const shown = (words, most) => (words.length > most ? `${words.slice(0, most).join(', ')} and ${words.length - most} more` : listed(words));
 const twice = (words) => words.find((word, index) => words.findIndex((one) => one.toLowerCase() === word.toLowerCase()) !== index);
+/** A name or a value as the mark means it: without the marks of a text or a code span around it. */
+const plain = (text) => text.trim().replace(/\s+/g, ' ').replace(/^([`'"])(.*)\1$/, '$2').trim();
 
 /** The facts one mark names, each `{ name, values }`, or under `problem` why it is none. */
 function parsed(mark) {
   const facts = mark.split(';').map((entry) => entry.trim()).filter(Boolean).map((entry) => {
     const [, name, values] = /^([^=]*)=([\s\S]*)$/.exec(entry) || [null, entry, ''];
-    return { name: name.trim(), values: values.split('|').map((value) => value.trim().replace(/^`(.*)`$/, '$1')).filter(Boolean) };
+    return { name: plain(name), values: values.split('|').map(plain).filter(Boolean) };
   });
   const short = facts.find(({ name, values }) => name === '' || values.length < 2);
   if (short) return { facts, problem: short.name === '' ? 'names no fact before an =' : `gives ${short.name} ${short.values.length === 1 ? 'one value' : 'no values'}, and a fact has two or more` };
@@ -62,9 +67,10 @@ function parsed(mark) {
 function factsIn(content) {
   return acceptanceCriteria(content.replace(/\r\n?/g, '\n')).flatMap((text, index) => {
     const said = text.replace(QUOTED, '');
-    if (!/\(facts:/i.test(said) || /^~~/.test(said)) return [];
-    const marks = [...said.matchAll(MARK)];
-    const read = marks.length === 1 ? parsed(marks[0][1]) : { facts: [], problem: marks.length > 1 ? 'stands twice' : 'does not end, or holds a bracket' };
+    if (!(/\(facts:/i.test(said) || NEAR.test(said)) || text.startsWith('~~')) return [];
+    const marks = [...said.matchAll(FACTS_MARK)];
+    const none = /\(facts:/i.test(said) ? 'does not end, or holds a bracket' : 'is spelled another way, and nothing reads it';
+    const read = marks.length === 1 ? parsed(marks[0][1]) : { facts: [], problem: marks.length > 1 ? 'stands twice' : none };
     return [{ criterion: index + 1, text, ...read }];
   });
 }
@@ -78,61 +84,96 @@ function marked(tree, intentId, item) {
 const factFindings = (intent, item, text) => (isNew(intent) ? factsIn(text) : []).filter(({ problem }) => problem)
   .map(({ criterion, problem }) => `${item.id}: the facts mark of criterion ${criterion} ${problem}: ${FORM}`);
 
+/** The criteria of `item` as plan lint reads them for what proves them: a value in the mark is no test, no command and no list. */
+const withoutFacts = (item, criteria) => (isNew(item) ? criteria.map(unfacted) : criteria);
+
 // --- the combinations --------------------------------------------------------------------------------------------
 
 const countOf = (facts) => facts.reduce((count, { values }) => count * values.length, 1);
+const sayCount = (count) => (count > HELD ? `more than ${HELD}` : String(count));
 const combined = (values) => values.join(' + ');
 const combinations = (facts) => facts.reduce((rows, { values }) => rows.flatMap((row) => values.map((value) => [...row, value])), [[]]).map(combined);
 
-const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-/** What stands between two values: marks and blanks, and the name of the next fact. */
-const between = (name) => `[^\\p{L}\\p{N}]{1,40}(?:${escaped(name)}[^\\p{L}\\p{N}]{1,40})?`;
+const escaped = (text, blank = '\\s+') => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, blank);
+/** What stands between two values of one row: marks and blanks that end no row of an array, an object or a table, and the name of the next fact. */
+const IN_ROW = '(?:(?!\\|[ \\t]*\\r?\\n)[^\\p{L}\\p{N}\\])}]){1,40}';
+const inRow = (name) => `${IN_ROW}(?:${escaped(name, '[\\s_-]*')}${IN_ROW})?`;
+/** The same for a combination as the builder is asked to write it. */
+const PLUS = '\\s*\\+\\s*';
 
-/** The combinations of `facts` that `text` names. The longest value is tried first, so `not sent` is never read as `sent`. */
+/** The combinations of `facts` that `text` names. The longest value is tried first, so `not sent` is never read as `sent`. A text with one written `a + b` writes each so, and its outcomes are never read as the next row. */
 function namedIn(text, facts) {
-  const value = ({ values }) => `(?<![\\p{L}\\p{N}_])(${[...values].sort((a, b) => b.length - a.length).map(escaped).join('|')})(?![\\p{L}\\p{N}_])`;
-  const row = new RegExp(facts.map((fact, index) => `${index > 0 ? between(fact.name) : ''}${value(fact)}`).join(''), 'giu');
+  const value = ({ values }) => `(?<![\\p{L}\\p{N}_])(${[...values].sort((a, b) => b.length - a.length).map((one) => escaped(one)).join('|')})(?![\\p{L}\\p{N}_])`;
+  const rows = (gap) => [...text.matchAll(new RegExp(facts.map((fact, index) => `${index > 0 ? gap(fact.name) : ''}${value(fact)}`).join(''), 'giu'))];
   const asMarked = (found, { values }) => values.find((one) => one.toLowerCase() === found.replace(/\s+/g, ' ').toLowerCase());
-  return new Set([...text.matchAll(row)].map((match) => combined(facts.map((fact, index) => asMarked(match[index + 1], fact)))));
+  const written = rows(() => PLUS);
+  return new Set((written.length > 0 ? written : rows(inRow)).map((match) => combined(facts.map((fact, index) => asMarked(match[index + 1], fact)))));
 }
 
-/** The test files of the item at HEAD that hold the table of a criterion: the ones its `text` names, else every one the item owns. */
-function testsOf(tree, context, text) {
-  const all = lib.git(tree, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', 'HEAD']).split('\0').filter((file) => file !== '' && !lib.inLedger(file) && isTestFile(file));
-  const names = namedPaths(text.replace(/`/g, ' '));
-  const named = all.filter((file) => names.has(file));
-  return named.length > 0 ? named : all.filter((file) => lib.ownedBy(file, itemFiles(context), tree));
+/** The files that hold the table of a criterion at HEAD: the tests its `text` names, else every test the item `changed`, else what it names whatever its ending. */
+function testsOf(held, changed, text) {
+  const names = namedPaths(unfacted(text).replace(/`/g, ' '));
+  const named = held().filter((file) => names.has(file) && !lib.inLedger(file));
+  const tests = named.filter(isTestFile);
+  if (tests.length > 0) return tests;
+  const own = changed().filter((file) => isTestFile(file) && held().includes(file));
+  return own.length > 0 ? own : named;
 }
 
 const bySet = (facts) => listed(facts.map(({ name, values }) => `${name} (${values.join(', ')})`), 'by');
+/** `read` once, and then as it was. */
+const once = (read) => {
+  let kept;
+  return () => (kept === undefined ? (kept = read()) : kept);
+};
 
-/** What the contract reader gets of one criterion: what its test has to be, the combinations no test names, and its mutant. */
-function readerLines(tree, context, { criterion, text, facts }) {
+/** The line on the combinations of a criterion that none of `files` names, `read` giving the text of one, or none. */
+function notNamed({ criterion, facts }, files, read, range) {
   const count = countOf(facts);
-  const owesMutant = !gateMark(text) && !proofMark(text);
-  const lines = [`  facts of criterion ${criterion}: ${bySet(facts)} make ${count} combinations. Hold each set to the code or the schema first. The test of this criterion builds the combinations from the whole ` +
-    `sets and is red on one without an expected outcome: a list picked by hand is a finding, ground: check${owesMutant ? '. Your mutant for it takes one value out of one of these sets where the code gives it, and the test has to go red' : ''}`];
-  if (count > HELD) return lines;
-  const files = testsOf(tree, context, text);
-  const named = new Set(files.flatMap((file) => [...namedIn(lib.git(tree, ['show', `HEAD:${file}`], { tolerate: true }) || '', facts)]));
+  if (count > HELD) return [`  not held for criterion ${criterion}: its combinations are too many to name here. See yourself that its test builds them all`];
+  const named = new Set(files.flatMap((file) => [...namedIn(read(file), facts)]));
   const open = combinations(facts).filter((one) => !named.has(one));
-  if (open.length === 0) return lines;
-  const where = files.length > 0 ? listed(files.slice(0, 5)) : 'no test file of the item';
-  return [...lines, `  not named for criterion ${criterion}: ${files.length === 0 ? `${where} names a combination` : `${where} ${files.length > 1 ? 'name' : 'names'} ${named.size} of the ${count}, and not ` +
-    `${listed(open.slice(0, NAMED))}${open.length > NAMED ? ` and ${open.length - NAMED} more` : ''}`}. Each is a finding, ground: check, unless the test builds it and holds an outcome for it`];
+  if (open.length === 0) return [];
+  const verdict = `${range ? ', on a file of this range' : ''}, ground: check, unless the test builds ${files.length > 0 ? 'it and holds an outcome for it' : 'them all'}`;
+  if (files.length === 0) return [`  not named for criterion ${criterion}: no test of the item was found that names a combination. That is a finding${verdict}`];
+  return [`  not named for criterion ${criterion}: ${shown(files, FILES)} ${files.length > 1 ? 'name' : 'names'} ${named.size} of the ${count}, and not ${shown(open, NAMED)}. Each is a finding${verdict}`];
 }
 
-/** The lines the contract reader gets, of a cut lens the reader that has the criterion among `only`. */
-const toReader = (tree, context, only = null) => marked(tree, context.intent.id, context.item)
-  .filter(({ criterion }) => !only || only.includes(criterion)).flatMap((one) => readerLines(tree, context, one));
+/** What the contract reader gets of one criterion: what its test has to be, and its mutant. A later review, with a `range`, holds no mutant but on a line of it. */
+function setsLine({ criterion, text, facts }, range) {
+  const takes = range ? 'Where this range changes a line that gives one of these sets, your mutant takes a value out of it there' : 'Your mutant for it takes one value out of one of these sets where the code gives it';
+  return `  facts of criterion ${criterion}: ${bySet(facts)} make ${sayCount(countOf(facts))} combinations. Hold each set to the code or the schema first: a value it lacks is a finding. ` +
+    'The test of this criterion builds the combinations from the whole sets and is red on one without an expected outcome: a list picked by hand is a finding, ground: check' +
+    `${gateMark(text) || proofMark(text) ? '' : `. ${takes}, and the test has to go red`}`;
+}
+
+/**
+ * The lines the contract reader gets, of a cut lens the reader that has the criterion among `only`. `changed` gives the files the item
+ * changed, and `range` the files of a later review, null for a first one: where it holds neither `spec` nor the table there is nothing to say.
+ */
+function toReader(tree, context, { only = null, range = null, spec, changed }) {
+  const held = once(() => lib.git(tree, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', 'HEAD']).split('\0').filter(Boolean));
+  const [own, texts] = [once(changed), new Map()];
+  const read = (file) => {
+    if (!texts.has(file)) texts.set(file, lib.git(tree, ['show', `HEAD:${file}`], { tolerate: true }) || '');
+    return texts.get(file);
+  };
+  return marked(tree, context.intent.id, context.item).filter(({ criterion }) => !only || only.includes(criterion)).flatMap((one) => {
+    const files = testsOf(held, own, one.text);
+    if (range && ![spec, ...files].some((file) => lib.ownedBy(file, range, tree))) return [];
+    return [setsLine(one, range), ...notNamed(one, files, read, range)];
+  });
+}
 
 // --- one owner ---------------------------------------------------------------------------------------------------
 
-/** A text as a name is looked for in it: its letters and digits alone, so that `paid` is found in `isPaid` and `order paid` in `order_paid`. */
-const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** The words of a text or a name, each between blanks, so that `paid` is found in `isPaid`, `order paid` in `order_paid` and `orderPaid`, and `role` never in `controlled`. */
+const wordsOf = (text) => ` ${text.replace(/([\p{Ll}\p{N}])(?=\p{Lu})|(\p{Lu})(?=\p{Lu}\p{Ll})/gu, '$1$2 ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()} `;
+/** The words of `file` at HEAD, or null for a folder and for one HEAD does not hold. */
+const wordsAt = (tree, file) => (lib.git(tree, ['cat-file', '-t', `HEAD:${file}`], { tolerate: true }) === 'blob' ? wordsOf(lib.git(tree, ['show', `HEAD:${file}`])) : null);
 
-/** The number a finding's criterion opens with, or NaN for one that names none. */
-const numberOf = ({ criterion }) => Number((/^(?:AC)?(\d+)\b/i.exec(String(criterion || '')) || [])[1]);
+/** The number a finding's criterion opens with, or null for one that names none. */
+const numberOf = ({ criterion }) => Number((/^(?:AC)?(\d+)\b/i.exec(String(criterion || '')) || [])[1]) || null;
 
 /** The facts whose rule stands in several files and came back, each with the `files` the findings on record name, or none. */
 function spread(tree, intentId, item) {
@@ -140,28 +181,33 @@ function spread(tree, intentId, item) {
   const back = open.length > 0 ? openRepeats(tree, intentId, item.id) : [];
   if (back.length === 0) return [];
   const findings = findingsOf(tree, intentId, item.id).filter((finding) => !inPlan(finding.file) && !isStruck(item, finding))
-    .map((finding) => ({ file: path.posix.normalize(String(finding.file)), criterion: numberOf(finding), came: isOpen(back, finding) })).filter(({ file }) => !isTestFile(file));
-  if (!findings.some(({ came }) => came)) return [];
-  const texts = new Map([...new Set(findings.map(({ file }) => file))].map((file) => [file, bare(lib.git(tree, ['show', `HEAD:${file}`], { tolerate: true }) || '')]));
-  return open.map(({ criterion, facts }) => ({
-    criterion, facts,
-    files: [...texts].filter(([file, text]) => facts.every(({ name }) => text.includes(bare(name))) || findings.some((finding) => finding.file === file && finding.criterion === criterion)).map(([file]) => file),
-  })).filter(({ files }) => files.length > 1);
+    .map((finding) => ({ file: path.posix.normalize(String(finding.file)), on: numberOf(finding), came: isOpen(back, finding) })).filter(({ file }) => !isTestFile(file));
+  const words = new Map([...new Set(findings.map(({ file }) => file))].map((file) => [file, wordsAt(tree, file)]).filter(([, text]) => text !== null));
+  return open.map(({ criterion, facts }) => {
+    const files = [...words].filter(([file, text]) => facts.every(({ name }) => text.includes(wordsOf(name))) || findings.some((one) => one.file === file && one.on === criterion)).map(([file]) => file);
+    return { criterion, facts, files, back: findings.some(({ file, on, came }) => came && files.includes(file) && (on === null || on === criterion)) };
+  }).filter((one) => one.back && one.files.length > 1);
 }
 
 /** What the ladder and the dispatch of its next builder say of a rule that came back in several files. */
-const ownerLines = (tree, intentId, item) => spread(tree, intentId, item).map(({ criterion, facts, files }) =>
+const ownerLine = (item, { criterion, facts, files }) =>
   `the correction of ${item.id} gives the rule of criterion ${criterion} one owner first: ${listed(files)} each combine ${listed(facts.map(({ name }) => name))}, and a finding on that came back. ` +
-  'Move the rule to one place, and let every file that combines these facts read it there, also one no finding names. Then fix it in that place, and nowhere else');
+  'Move the rule to one place, and let every file that combines these facts read it there, also one no finding names: the hand-back names each of those the item does not own. Then fix it in that place, and nowhere else';
+const ownerLines = (tree, intentId, item) => spread(tree, intentId, item).map((one) => ownerLine(item, one));
 
-/** What the builder of `items` gets with its dispatch: the table each criterion over facts needs, and the owner a rule gets first. */
-function toBuilder(tree, intent, items) {
-  const lines = intent.items.filter((item) => items.includes(item.id)).flatMap((item) => [
-    ...ownerLines(tree, intent.id, item),
-    ...marked(tree, intent.id, item).map(({ criterion, facts }) => `criterion ${criterion} of ${item.id} is over ${bySet(facts)}, ${countOf(facts)} combinations. Its test builds them from the whole set of each fact, ` +
-      `as the code or the schema gives it, and never from a list picked by hand. It names each as ${facts.map(({ name }) => `<${name}>`).join(' + ')} beside its expected outcome, and is red on a combination without an outcome and on an outcome without a combination`),
-  ]);
-  return lines.length > 0 ? ['paste this into the dispatch:', ...lines] : [];
+/** What the builder of `items` gets with `record`, its dispatch: the table each criterion over facts needs, and the owner a rule gets first, with the call that grants it a file of that rule. */
+function toBuilder(tree, intent, items, record) {
+  const own = intent.items.filter((item) => items.includes(item.id));
+  const rules = own.flatMap((item) => spread(tree, intent.id, item).map((one) => ({ item, ...one })));
+  const lines = [
+    ...rules.map((one) => ownerLine(one.item, one)),
+    ...own.flatMap((item) => marked(tree, intent.id, item).map(({ criterion, facts }) => `criterion ${criterion} of ${item.id} is over ${bySet(facts)}, ${sayCount(countOf(facts))} combinations. ` +
+      'Its test builds them from the whole set of each fact, as the code or the schema gives it, and never from a list picked by hand. ' +
+      `It names each as ${facts.map(({ name }) => `<${name}>`).join(' + ')} beside its expected outcome, and is red on a combination without an outcome and on an outcome without a combination`)),
+  ];
+  const loose = [...new Set(rules.flatMap(({ files }) => files))].filter((file) => !lib.ownedBy(file, record.assignment.ownership.editable, tree));
+  return lines.length === 0 ? [] : ['paste this into the dispatch:', ...lines,
+    ...(loose.length > 0 ? [`${listed(loose)} ${loose.length > 1 ? 'are' : 'is'} not its own: grant each that has to change, ${grantCall(tree, record.dispatchId, '<file>')}`] : [])];
 }
 
-module.exports = { factFindings, factsIn, namedIn, ownerLines, toBuilder, toReader };
+module.exports = { factFindings, factsIn, namedIn, ownerLines, toBuilder, toReader, withoutFacts };

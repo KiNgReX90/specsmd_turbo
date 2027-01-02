@@ -56,6 +56,9 @@ const proofs = require('./run-proofs.cjs');
 
 const MARK = /(?:^|\s)\(gate:\s*(.*?)\s*\)\.?$/;
 const PROOF_MARK = /(?:^|\s)\(proof:\s*(external|code)\s*\)\.?$/;
+/** The facts a criterion combines, each with its values (run-facts.cjs), unless a code span shows it. It proves nothing, so what reads a criterion for its proof reads it without. */
+const FACTS_MARK = /(?<!`)\(facts:([^()]*)\)/gi;
+const unfacted = (text) => text.replace(FACTS_MARK, '');
 /** Any spelling of a mark, so one the reader does not take is named instead of passed over. */
 const GATE_NEAR = /\(\s*gate\s*:|\(\s*gate\b[^()]*\)\.?\s*$/i;
 const PROOF_NEAR = /\(\s*proof\s*:|\(\s*proof\b[^()]*\)\.?\s*$/i;
@@ -211,6 +214,6 @@ function lateMarks(tree, intentId, itemId, specFile, criteria) {
 }
 
 module.exports = {
-  acceptanceCriteria, gateCommand, gateHeld, gateMark, homes, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark, unmarked, unread,
+  FACTS_MARK, acceptanceCriteria, gateCommand, gateHeld, gateMark, homes, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark, unfacted, unmarked, unread,
   unreadFindings,
 };

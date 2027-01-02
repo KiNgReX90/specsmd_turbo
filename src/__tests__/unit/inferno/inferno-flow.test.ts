@@ -682,7 +682,7 @@ describe('inferno flow', () => {
     for (const role of ['builder', 'builder-cheap', 'builder-escalate']) {
       for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
         const [misses] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Handed an item that reviews sent back twice'));
-        expect(misses, rel).toContain('A rule over the same facts in several files moves to one owner before its fix, its test building every combination of them.');
+        expect(misses, rel).toContain('Where your dispatch says `rules: <version>`, a rule over the same facts in several files moves to one owner before its fix, its test building all their combinations.');
       }
     }
   });

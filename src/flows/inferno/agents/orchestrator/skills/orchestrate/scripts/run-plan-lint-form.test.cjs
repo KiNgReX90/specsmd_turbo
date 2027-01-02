@@ -152,6 +152,9 @@ test("a facts mark that names one fact is refused at plan-lint, and a whole one 
   clean(planWith(whole), "a whole mark");
   assertOneFinding(planWith(one), card("the facts mark of criterion 1 names fewer than two facts, which is no combination: leave the mark out: (facts: <fact> = <value> | <value>; <fact> = <value> | <value>)"));
   clean(planWith(one, "0.1.85"), "an old intent");
+  // A value in a code span is no test, and a criterion owes one as it did.
+  const bare = said("card-store", "input: own").replace(/^- \[ \] .*$/m, "- [ ] The page says how a card stands (facts: paid = `yes` | `no`; card = `open` | `lost`)");
+  assertOneFinding(plan({ items: { "card-store": bare, "show-balance": NEW_ITEMS["show-balance"] }, flow: NEW }), /^FINDING card-store: acceptance criterion 1 names no test file, case id or command in a code span/);
 });
 
 test("an old intent with neither passes as it did, and so does one that holds a broken form", () => {

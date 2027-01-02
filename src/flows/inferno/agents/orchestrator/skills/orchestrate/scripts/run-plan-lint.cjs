@@ -69,7 +69,7 @@ const { MARK, NEAR } = require('./run-after-ship.cjs');
 const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs');
 const { edgeFindings, edgeLines, holdLines } = require('./run-plan-edges.cjs');
 const { checkFindings } = require('./run-plan-lint-check.cjs');
-const { factFindings } = require('./run-facts.cjs');
+const { factFindings, withoutFacts } = require('./run-facts.cjs');
 const { formFindings, storyFindings } = require('./run-plan-lint-form.cjs');
 const { sweepFindings } = require('./run-correction.cjs');
 const { provesFindings } = require('./run-cases.cjs');
@@ -294,7 +294,7 @@ function itemFindings(tree, item, spec, criteria, findings, configOf, taken) {
 
   const acceptance = acceptanceCriteria(spec.content);
   if (section(parsed, 'Acceptance Criteria') && acceptance.length === 0) add('## Acceptance Criteria lists no criterion');
-  if (!taken) for (const finding of criterionFindings(acceptance, spec.manifest || {}, configOf)) add(finding);
+  if (!taken) for (const finding of criterionFindings(withoutFacts(item, acceptance), spec.manifest || {}, configOf)) add(finding);
 
   tableFindings(parsed, 'Edge Cases', EDGE_HEADER, add, (row, label) => {
     if (!testPath(row[2])) add(`${label} names no test as \`<path>\` :: <case>`);
@@ -407,7 +407,7 @@ function lintPlan(tree, intent, configOf) {
     delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, configOf, started.has(item.id)));
     if (!started.has(item.id)) {
       findings.push(...formFindings(intent, item, spec.content), ...sweepFindings(tree, intent, item, spec.content), ...factFindings(intent, item, spec.content));
-      marked.push({ id: item.id, criteria: acceptanceCriteria(spec.content) });
+      marked.push({ id: item.id, criteria: withoutFacts(item, acceptanceCriteria(spec.content)) });
     }
     const manifest = spec.manifest || {};
     editable.set(item.id, editableOf(spec));
