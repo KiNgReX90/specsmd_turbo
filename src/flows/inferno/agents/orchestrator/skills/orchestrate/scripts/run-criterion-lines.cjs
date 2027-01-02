@@ -83,4 +83,11 @@ function criteriaWith(content, label, gives) {
   return all;
 }
 
-module.exports = { criteriaWith, criterionAt, isStruck, plain, saying };
+/** The cells of each row of the Edge Cases table of a spec, in order: the case, what is expected, and its test. */
+function edgeRows(spec) {
+  const [, body] = /\n## Edge Cases[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(spec) || [null, ''];
+  return body.split('\n').filter((line) => /^\s*\|/.test(line) && !/^[\s|:-]+$/.test(line)).slice(1)
+    .map((line) => line.trim().replace(/^\|/, '').split(/(?<!\\)\|/).map((cell) => cell.trim()));
+}
+
+module.exports = { criteriaWith, criterionAt, edgeRows, isStruck, plain, saying };

@@ -704,6 +704,20 @@ describe('inferno flow', () => {
     }
   });
 
+  // verify-item refuses a test or an assertion that is gone without a name, so its builder is told to write one and its reader to open it.
+  it('every builder names what holds the case of a test it took out, and the contract reviewer opens that test first', () => {
+    for (const role of ['builder', 'builder-cheap', 'builder-escalate']) {
+      for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
+        const [notes] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('`notes` carries only'));
+        expect(notes, rel).toContain('under `rules:` a line `removed <file>: <title> -> <test that holds its case now, or spec row that left>` per test or assertion you took out');
+      }
+    }
+    for (const rel of ['agents/reviewer/agent.md', 'commands/inferno-reviewer.md']) {
+      const [rule] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('7. **Changed tests.**'));
+      expect(rule, rel).toContain('Read the `removed` lines of your dispatch first: each names the test that holds the case now, or the row or criterion that ended it. Open that test:');
+    }
+  });
+
   // The scripts read the facts of a criterion from its mark alone, so the mark the planner is shown is one they take. A
   // correction closes the sentence a finding names, so every builder is told to give the rule behind it one place first. Both say the
   // four rules on facts: the whole product over what the code reads, the source that wins, the closed guard and the one owner.

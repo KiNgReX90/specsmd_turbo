@@ -43,6 +43,7 @@ const { isNew } = require('./run-rules.cjs');
 const lens = require('./run-review-quality.cjs');
 const { itemStart, readLine } = require('./run-review-read.cjs');
 const { excusedLine, goneLine, itemFiles, rangeLines, splitGone } = require('./run-review-span.cjs');
+const { removedLines } = require('./run-test-removed.cjs');
 
 /**
  * The lines that reach the reviewer of a review owed, `subject` naming the item or the intent.
@@ -173,6 +174,7 @@ function lensDispatch(tree, context, which, span, proof) {
       ...(first ? [...listLines(tree, context), ...attacks] : []),
       ...(named ? [`  proof ${named}`, ...excusedLine(proof), ...redPast(tree, context).map((line) => `  ${line}`)] : []),
       ...toldLines(proof, start, readBy(tree, intent.id, item.id, which)),
+      ...removedLines(tree, proof, start, mine),
       ...proven.lines,
       ...(first ? [...realAppLine(copy.dir || tree, config, range, item.id), ...caseWordsLines(tree, base, start)] : []),
       `  spec ${spec}`,

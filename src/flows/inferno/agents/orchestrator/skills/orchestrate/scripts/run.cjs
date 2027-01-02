@@ -115,7 +115,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--owns <a,b>] [--sweep <stem>] [--why "<why>"] [--tree <dir>] record the builder's baseline, print its dispatch id; refused over a printed review nobody recorded, and while the ladder's next is the oracle or the user
   node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--accept-outside] [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
   node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] [--again <dispatch-id> | --new "<what differs>"] [--tree <dir>] log an oracle ask, print its agent, model, effort and dispatch id
-  node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--stays <json>] [--owed-runs <json>] [--tree <dir>] freeze the result it reported
+  node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--stays <json>] [--owed-runs <json>] [--removed <json>] [--tree <dir>] freeze the result it reported
   node run.cjs grant <dispatch-id> --path <file> [--item <id>] [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator; on a dispatch of several items --item names the one it is for, and without it the file counts for each
   node run.cjs carry <intent-id> --out <file> [--tree <dir>] the intent's dispatch records in one file outside the repository, for the machine its run branch goes on at, and that file's digest
   node run.cjs carry <intent-id> --in <file> --digest <sha256> [--tree <dir>] take them in there before the first dispatch-log, by the digest the other call printed: checked whole, then signed again; 2 refused, nothing written
@@ -171,6 +171,8 @@ Options
   --owed-runs <json> accept-dispatch: each line of a closed set that cannot run now, with the break and the command its run takes,
                     '[{"item":"<id>","says":"<the line>","file":"<path>","line":<n>,"find":"<text>","replace":"<the break>","test":"<command>"}]';
                     the item is not clean before it ran (new rules, and refused for an old intent)
+  --removed <json>  accept-dispatch: each test and each assertion that is gone, with the test that holds its case now, '[{"gone":"<file>: <title>","held_by":"<file>: <title>"}]',
+                    or under "left" the criterion or the Edge Cases row that left the spec with it; verify-item refuses one without (new rules, and refused for an old intent)
   --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max
   --new <words>     dispatch-log --tier oracle: what differs from the question an earlier ask about this item put
   --cause           dispatch-log --tier oracle, with --item: the ask where the fault lies of an item that missed its review too often; no ask of the two

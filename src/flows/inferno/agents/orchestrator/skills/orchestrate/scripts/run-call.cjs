@@ -287,10 +287,10 @@ const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
 
 /**
  * Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows, and with `stays`, the
- * JSON of the files that keep lines of its sweep, and `owed`, that of the lines that wait on a run.
+ * JSON of the files that keep lines of its sweep, `owed`, that of the lines that wait on a run, and `removed`, that of the tests it took out.
  */
-const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>', stays = null, owed = null) => runCall('accept-dispatch', tree, null,
-  [id, '--changed-paths', shellWord(changed), ...(stays ? ['--stays', shellWord(stays)] : []), ...(owed ? ['--owed-runs', shellWord(owed)] : [])]);
+const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>', stays = null, owed = null, removed = null) => runCall('accept-dispatch', tree, null,
+  [id, '--changed-paths', shellWord(changed), ...(stays ? ['--stays', shellWord(stays)] : []), ...(owed ? ['--owed-runs', shellWord(owed)] : []), ...(removed ? ['--removed', shellWord(removed)] : [])]);
 
 /** Add `file` to the ownership of the running dispatch `id`, for its item `item` alone where the site knows whose the path is (`grantCalls` in run-grant.cjs). */
 const grantCall = (tree, id, file, item = null) => runCall('grant', tree, null, [id, '--path', shellPath(file), ...(item ? ['--item', item] : [])]);

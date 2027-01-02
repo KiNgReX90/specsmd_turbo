@@ -452,4 +452,4 @@ function guardLines(proof, answered = false) {
   return proof.guarded.filter(({ file, answer }) => proof.paths.includes(file) && (answer || !answered)).flatMap((entry) => [`  ${guardWords(entry)}`, ...handedLines(entry, proof.file)]);
 }
 
-module.exports = { guardLines, guardWords, testsChanged };
+module.exports = { codeOver, guardLines, guardWords, testsChanged };

@@ -44,6 +44,7 @@ const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 const { correctionOf, staysOf } = require('./run-correction.cjs');
 const { entryLines, owedOf } = require('./run-owed-runs.cjs');
+const { removedOf } = require('./run-removed-names.cjs');
 const facts = require('./run-facts.cjs');
 const { toBuilder } = require('./run-owed-say.cjs');
 const { stoppedBy } = require('./run-red-range.cjs');
@@ -467,12 +468,12 @@ function acceptDispatch(dispatchId, options) {
   const held = dispatch.readJson(dispatch.recordFile(tree, dispatchId));
   if (held) {
     refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
-    const flags = [['stays', '--stays'], ['owed_runs', '--owed-runs']].filter(([name]) => options[name] !== undefined).map(([, flag]) => flag);
+    const flags = [['stays', '--stays'], ['owed_runs', '--owed-runs'], ['removed', '--removed']].filter(([name]) => options[name] !== undefined).map(([, flag]) => flag);
     if (flags.length > 0) refuseFlags(lib.findIntent(lib.readLedger(tree), held.assignment.intent), `accept-dispatch ${dispatchId}`, flags);
   }
   const door = acceptDoor(tree, foldBase(tree, options));
   const owed = owedOf(tree, held, options.owed_runs);
-  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door, stays: staysOf(tree, held, options.stays), owed });
+  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door, stays: staysOf(tree, held, options.stays), owed, removed: removedOf(options.removed) });
   return {
     exit: 0,
     payload: { dispatch_id: record.dispatchId, phase: record.phase, tree },
