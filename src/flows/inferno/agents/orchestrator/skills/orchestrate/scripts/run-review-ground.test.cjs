@@ -22,7 +22,7 @@ test('the names the reviews, the ladder and the breaker share', () => {
   assert.deepEqual(GROUNDS, ['check', 'form', 'plan', 'maker', 'program', 'outsider', 'world', 'secret']);
   assert.deepEqual(WHERES, ['name', 'release', 'address', 'new-place']);
   assert.deepEqual(HARMS, ['high', 'low']);
-  assert.deepEqual(GROUND_KEYS, ['ground', 'where']);
+  assert.deepEqual(GROUND_KEYS, ['ground', 'where', 'guard', 'run']);
 });
 
 test('a blocker and a major name a ground of the list, and the refusal names those the item may give', () => {
@@ -113,6 +113,38 @@ test('a secret in an address is held as a form finding: its item has a closed fo
   }
   assert.match(address({ fix: 'parcel name', severity: 'minor' }, { form: FORM }), /its severity minor/);
   assert.match(address({ where: 'log' }, { form: FORM }), /where: name, release or address$/);
+});
+
+test('a finding that asks for a stronger guard shows by a run what the guard let through, or it is a note', () => {
+  const guard = (own, options) => problem({ ground: 'program', guard: 'true', ...own }, options);
+  const RUN = 'node --test src/reads.test.ts stays green while the page prints the note of a courier';
+  assert.equal(guard({ run: RUN }), null);
+  assert.equal(guard({ run: RUN }, { lens: 'quality' }), null);
+  for (const severity of ['blocker', 'major', 'minor']) {
+    for (const lens of ['contract', 'quality']) {
+      assert.match(guard({ severity }, { lens }), /^asks for a stronger guard and has no run: run names the command you ran on this commit and the wrong state the guard let through\. Without one it sends nothing back: write it under notes, with guard: true and harm: low$/);
+    }
+    for (const run of ['', ' ', 'none', 'not run, since the list is short', 'no run was needed here', 'n/a', 'read it', ['a b c']]) assert.match(guard({ severity, run }), /^asks for a stronger guard and its run shows nothing: /, String(run));
+  }
+  assert.match(guard({ run: RUN, ground: 'check' }), /^asks for a stronger guard and its ground reads check: name who reaches that wrong state, maker, program or outsider$/);
+  assert.match(guard({ run: RUN, ground: undefined }), /^has no ground/, 'the run does not stand in for its ground');
+  for (const wrong of ['false', 'yes', '']) assert.match(guard({ guard: wrong, run: RUN }), new RegExp(`^guard reads ${wrong}; it is true on a finding that asks for a stronger guard`));
+  assert.match(problem({ ground: 'check', run: RUN }), /^carries run, which stands beside guard: true alone: what you ran goes under evidence$/);
+  // An intent review takes no notes, and an attack is a run by itself.
+  assert.match(guard({}, { lens: 'intent' }), /Without one it is minor$/);
+  assert.equal(guard({ severity: 'minor', ground: undefined }, { lens: 'intent' }), null);
+  assert.match(guard({ run: RUN }, { lens: 'breaker' }), /^carries guard or run, and an attack is a run already, which stands under shown/);
+  assert.equal(guard({ mutant: 'm1' }), null, 'a survivor of the runner');
+});
+
+test('each reader but the breaker hears when a guard sends an item back', () => {
+  const line = (options) => named(options).get('guard');
+  const contract = line({ lens: 'contract', form: null });
+  assert.match(contract, /^ {2}ground guard: a finding whose one fault is that a guard or a test could hold more than its criterion asks, .* carries guard: true, and run: the command you ran on this commit and the wrong state the guard let through, /);
+  assert.match(contract, / Without such a run it goes under notes with guard: true and harm: low, for the next item on those facts\. What a criterion asks and its test does not hold stays ground: check$/);
+  assert.equal(line({ lens: 'quality', form: FORM }), contract);
+  assert.match(line({ lens: 'intent' }), / Without such a run it is minor\. /);
+  assert.equal(line({ lens: 'breaker', form: FORM }), undefined);
 });
 
 test('a survivor the runner writes needs no ground', () => {

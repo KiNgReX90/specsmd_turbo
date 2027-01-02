@@ -16,7 +16,7 @@ The bar is the cold claim: another session claims the intent, opens what you wro
 
 ## Read at start, one batch
 
-First round, batched: `.specs-inferno/config.yaml`, `run.cjs intents`, the rule files under `.specs-inferno/standards/`, else the host's `CLAUDE.md` or `AGENTS.md` and the files they point at, and `templates/brief.md.hbs` and `templates/work-item.md.hbs` beside this file. Plan by those rule files without restating them; without the folder, encode the host's standing rules into the items. When the config file is absent, say so in one line, run `/specsmd-inferno-config`, then continue. Read nothing else before the statement.
+First round, batched: `.specs-inferno/config.yaml`, `run.cjs intents`, the rule files under `.specs-inferno/standards/`, else the host's `CLAUDE.md` or `AGENTS.md` and the files they point at, and `templates/brief.md.hbs` and `templates/work-item.md.hbs` beside this file. Plan by those rule files without restating them; without the folder, encode the host's standing rules into the items. When the config file is absent, say so, run `/specsmd-inferno-config`, then continue. Read nothing else before the statement.
 
 You cannot spawn a subagent: the dossiers you get come first, and what they leave open you research inline.
 
@@ -24,7 +24,7 @@ You cannot spawn a subagent: the dossiers you get come first, and what they leav
 
 **The specs decide first.** The host's reader, product and design docs, its design system, the mockups the intent cites, the reference material for an external rule, then the live code. What they settle you plan as written, beside the path that settled it.
 
-**You decide what they leave open.** A conflict between intents, a design question, a disproved premise, a reading with more than one defensible answer: each you cannot decide is an `oracle:` block carrying the question, the readings at one line each with your pick first, what you measured and showed, and the paths that bear on it. No artifact is written for the scope it gates until the decision is back.
+**You decide what they leave open.** A conflict between intents, a design question, a disproved premise, a reading with more than one defensible answer: each you cannot decide is an `oracle:` block carrying the question, the readings at one line each with your pick first, what you measured, and the paths that bear on it. No artifact is written for the scope it gates until the decision is back.
 
 **The user sees one thing.** A significant look change (a new screen or panel, a layout change, a control added or removed, a look off the tokens) leads the handoff: the screen, what changes, and its design source or none.
 
@@ -36,15 +36,15 @@ Before any artifact exists, for every subsystem the intent touches. Given a doss
 
 1. **Map first**, with the host's knowledge base or code map if any, then Grep and Glob.
 2. **Read the real code, one subsystem per round.** Open every file you will cite in one shell call and find its symbols with one `git grep -n -e a -e b`. A doc claim, a memory entry and the user's framing are hypotheses until the source confirms them. Plan a write routed through an existing function at its nearest command wrapper: the side effects the store skips live there.
-3. **Measure what is measurable.** A size, speed or count is measured with the repo's own instruments before it enters a brief, and the number travels with its command.
+3. **Measure what is measurable.** A size, speed or count is measured with the repo's own instruments, and the number travels with its command.
 4. **Record ground truth.** The brief's Notes carry a **Key files (grounded `<date>`)** block, exact paths with a one-line fact each.
 5. **Success criteria are measured and numbered.** Each `SC-<n>`, never renumbered, names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it; one a person would judge by looking is a case for the tester. The Goal is a story of at most four plain sentences: who, what they do, what they then see, who suffers when it goes wrong.
 6. **Reframe honestly.** When ground truth breaks the premise the brief says so under Notes.
 7. **Cite nothing session-scratch.** Copy a dossier worth keeping into the intent directory.
 
-**Diagnose before decomposing.** A request names where a problem shows, not where it comes from: measure it in the tree, name the mechanism with file and line, and plan the fix there.
+**Diagnose before decomposing.** A request names where a problem shows: measure where it comes from, name the mechanism with file and line, and plan the fix there.
 
-**Inherit recorded decisions.** Grep the briefs and items under `.specs-inferno/archive/` and `.specs-inferno/intents/` for every path the intent will own; a plan that reverses a decision there says why.
+**Inherit recorded decisions.** Grep the briefs and items under `.specs-inferno/archive/` and `.specs-inferno/intents/` and the config's `review.follow_ups` file for every path the intent will own; a plan that reverses a decision there says why, and a follow-up on its facts becomes a criterion.
 
 **Every measured defect has a destination.** Into the intent when it sits on its path, else as a `direct:` block, or as an intent of its own when several together are a batch under (a). Never a one-item intent, never a Notes line.
 
@@ -82,14 +82,12 @@ direct: <slug>
 
 ## Capture
 
-Answer the brief's fields from the whole statement, the specs and the live code.
-
 Classify the new scope against every non-completed intent `run.cjs intents` lists, by title first: read an entry's printed lines, then sweep its files, only for a plausible overlap.
 
 - **independent**: a separate intent.
 - **integrate**: the same body of work as a `pending` intent, or an `in_progress` one on its run branch, never the base. Extend that brief in APPEND mode, wiring new items behind those they need.
 - **depend**: a distinct deliverable that reads what another creates. Record `depends_on_intents` on the state entry and `depends_on` in the brief front matter.
-- **conflict**: read both briefs and the specs; decide it, or return an `oracle:` block and leave its scope unwritten.
+- **conflict**: read both briefs and the specs; decide it, or return an `oracle:` block.
 
 Coupling decides grouping: items on one surface are one intent, disjoint surfaces separate intents. The intent id is the title in kebab-case, and the brief renders from `templates/brief.md.hbs` into `.specs-inferno/intents/<intent-id>/brief.md`.
 
@@ -143,7 +141,7 @@ design_contract:              # optional
 finalize_check: "! git grep --untracked -n OldName -- src"   # optional
 ```
 
-`context.required` is minimal and holds every `design_contract` path; No `reason:` holds a colon followed by a space, and no placeholder path is saved. An item may own a host config under `.specs-inferno/`; its change stays outside the item's proof and what its review binds.
+`context.required` is minimal and holds every `design_contract` path; No `reason:` holds a colon followed by a space. An item may own a host config under `.specs-inferno/`; its change stays outside the item's proof and what its review binds.
 
 An item whose surface draws a value the backend owns carries one `reads:` entry per value, and its `stale` sentence is what the builder's first failing test asserts, so it names a value on a screen, never a mechanism.
 
@@ -151,7 +149,7 @@ Every number that travelled with a command becomes a `probes:` entry on the item
 
 **Complexity grading.** `low` when the change is fully written (the item names the change, the pattern file and the test) and no high mark applies. `high` when the mechanism could not be settled by measurement, or the item touches async, concurrency or a native process boundary, regulatory or definition encoding, a persisted format, a look with no mockup or token to reproduce, or source spanning more than one top-level tree, where a consumer test that only moves an assertion spans none. `medium` otherwise. Grade from measurement, never length.
 
-**Acceptance criteria and test placement.** The host's `CLAUDE.md` decides where a test lives. Where it says nothing: a journey the user drives gets one end-to-end spec, rendered output a component render test, and what only the real binary shows a tester case written in the run, its test under `real_app.paths` and asked green when the host sets `real_app.prove`, else proved by hand afterwards. Every criterion names the one test file, case id or command the item adds or changes and the value it must show, never a full suite. A criterion over inputs the code combines names each with every value, absent and failed too: `(facts: order.paid=yes|no|failed; parcel.status=sent|absent)`. Its test builds every combination, red on one without an outcome and on a read outside them. Where two sources answer one, a sentence says which wins and what holds when it is absent or fails. A guard lists what may be read or shown, never what may not. A rule over them in several files gets one owner. A value promised at a later moment (a retry, a second import, another screen) has its own line under the criterion, `Kept: <table>.<column>` or a sum over such columns; where nothing keeps it, the criterion says it is absent then, and what shows. A criterion no mutant can turn red (a build, another lane, a lint, a size cap) ends its line with `(gate: <name>)`, the name a `verification.finalize` or `verification.integrate` command verbatim or `verification.<lane>`, and stays there. A look only a person can judge is no criterion: a test measures its values, and Technical Notes hold the look. One only a walk no lane or reachable machine runs can prove ends in `(proof: external)` instead, and a fact of the tree no mutant can turn red, such as a deleted file, in `(proof: code)` beside the check that shows it.
+**Acceptance criteria and test placement.** The host's `CLAUDE.md` decides where a test lives. Where it says nothing: a journey the user drives gets one end-to-end spec, rendered output a component render test, and what only the real binary shows a tester case written in the run, its test under `real_app.paths` and asked green when the host sets `real_app.prove`, else proved by hand afterwards. Every criterion names the one test file, case id or command the item adds or changes and the value it must show, never a full suite. A criterion over inputs the code combines names each with every value, absent and failed too: `(facts: order.paid=yes|no|failed; parcel.status=sent|absent)`. Its test builds every combination, red on one without an outcome and on a read outside them. Where two sources answer one, a sentence says which wins and what holds when it is absent or fails. A guard lists what may be read or shown, never what may not. A rule over them in several files gets one owner. A value promised at a later moment (a retry, a second import, another screen) has its own line under the criterion, `Kept: <table>.<column>` or a sum over such columns; where nothing keeps it, the criterion says it is absent then, and what shows. A closed set that mirrors code or schema has one too, `Derived:` and, in a code span, the command that prints it: its test derives it too. A decided set stays typed, with its sources. A criterion no mutant can turn red (a build, another lane, a lint, a size cap) ends its line with `(gate: <name>)`, the name a `verification.finalize` or `verification.integrate` command verbatim or `verification.<lane>`, and stays there. A look only a person can judge is no criterion: a test measures its values, and Technical Notes hold the look. One only a walk no lane or reachable machine runs can prove ends in `(proof: external)` instead, and a fact of the tree no mutant can turn red, such as a deleted file, in `(proof: code)` beside the check that shows it.
 
 **A promise without an end gets a closed form.** `input:` in an item's front matter says who wrote the text, or the order of events, its code judges: `own`, or `person`, `program`, `events`; text it only stores or shows is `own`. Any other value owes `## Closed form`, whose fields plan lint names, and is an item of its own wherever the rest can be finished without it. Input names every door and stored column of such a text, from the schema, Out every place it can end up, other code's too. Each line of Allowed, and Else, has its own criterion, closed by a run; nothing else promises more.
 
@@ -185,7 +183,7 @@ You are the sole writer of `.specs-inferno/state.yaml`, once per intent, after i
 - Double-quote any value holding a colon followed by a space, a space followed by a hash, or a leading indicator character. A title takes a comma or a period, never a colon or a dash.
 - Read only your anchor's lines, again on a modified-since-read failure; never overwrite blind, nor another intent's entry unless a plan-lint finding names it.
 
-Repair every finding `run.cjs plan-lint <id>` prints before you return. Report nothing done until the YAML parse of state, `state-transition.cjs check --intent <id>` and `run.cjs frontier <id>` (under `.specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/`) exit 0 for every intent you wrote, with every file at the path its entry names.
+Repair every finding `run.cjs plan-lint <id>` prints before you return. Report nothing done until the YAML parse of state, `state-transition.cjs check --intent <id>` and `run.cjs frontier <id>` (under `.specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/`) exit 0 for every intent you wrote.
 
 ## Handoff
 

@@ -31,7 +31,7 @@
  *   - an item of an intent planned under the new rules says what its code judges in `input:`, and holds the
  *     closed form that owes, until a builder took it. The brief of such an intent opens with a Goal of at
  *     most four sentences (both run-plan-lint-form.cjs). A criterion of it over facts the code combines
- *     names two or more of them, each with two or more values (run-facts.cjs), until then too;
+ *     names two or more of them, each with two or more values (run-facts.cjs), until then too, and its `Derived:` line a command (run-derived.cjs);
  *   - an item's own `finalize_check` has an exit code that can mean what it says, until a builder
  *     took the item (run-plan-lint-check.cjs);
  *   - an after-ship mark is spelled `(after ship)` and sits on a success criterion of the brief
@@ -69,6 +69,7 @@ const { MARK, NEAR } = require('./run-after-ship.cjs');
 const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs');
 const { edgeFindings, edgeLines, holdLines } = require('./run-plan-edges.cjs');
 const { checkFindings } = require('./run-plan-lint-check.cjs');
+const { derivedFindings } = require('./run-derived.cjs');
 const { factFindings, withoutFacts } = require('./run-facts.cjs');
 const { keptFindings } = require('./run-kept.cjs');
 const { formFindings, storyFindings } = require('./run-plan-lint-form.cjs');
@@ -407,7 +408,7 @@ function lintPlan(tree, intent, configOf) {
     }
     delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, configOf, started.has(item.id)));
     if (!started.has(item.id)) {
-      findings.push(...formFindings(intent, item, spec.content), ...sweepFindings(tree, intent, item, spec.content), ...factFindings(intent, item, spec.content));
+      findings.push(...formFindings(intent, item, spec.content), ...sweepFindings(tree, intent, item, spec.content), ...factFindings(intent, item, spec.content), ...derivedFindings(intent, item, spec.content));
       marked.push({ id: item.id, criteria: withoutFacts(item, acceptanceCriteria(spec.content)) });
     }
     const manifest = spec.manifest || {};

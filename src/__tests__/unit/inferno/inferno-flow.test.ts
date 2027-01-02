@@ -684,6 +684,24 @@ describe('inferno flow', () => {
     }
   });
 
+  // Nor does one see that a closed set mirrors the code. A finding that a guard could be stronger is a note without a run, and what the intent
+  // review leaves of it is read where the next item on its facts is planned.
+  it('a set that mirrors the code carries its command, and a finding on the strength of a guard its run: each role says so once', () => {
+    const { ALSO } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-scan-plan.cjs')) as { ALSO: { gap: string[] } };
+    const [asked, ...more] = ALSO.gap.filter((text) => text.startsWith('a closed set in a criterion whose entries all name code or schema'));
+    expect(more).toEqual([]);
+    for (const words of ['the types a value may hold', 'the columns a reader may touch', 'the members behind a name', 'no line Derived: under it', 'typed with the source of each entry, and owes none']) expect(asked).toContain(words);
+    for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md']) {
+      const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+      const [criteria] = text.split('\n').filter((line) => line.startsWith('**Acceptance criteria and test placement.**'));
+      expect(criteria, rel).toContain('A closed set that mirrors code or schema has one too, `Derived:` and, in a code span, the command that prints it: its test derives it too. A decided set stays typed, with its sources.');
+      expect(text, rel).toMatch(/and the config's `review\.follow_ups` file for every path the intent will own; .*, and a follow-up on its facts becomes a criterion\./);
+    }
+    for (const rel of ['agents/reviewer/agent.md', 'commands/inferno-reviewer.md', 'agents/reviewer-quality/agent.md', 'commands/inferno-reviewer-quality.md']) {
+      expect(readFileSync(path.join(INFERNO, rel), 'utf8').split('A finding that asks only for a stronger guard carries `guard: true` and, under `run`, the wrong state your run showed it lets through; without that run it is such a note.'), rel).toHaveLength(2);
+    }
+  });
+
   // The scripts read the facts of a criterion from its mark alone, so the mark the planner is shown is one they take. A
   // correction closes the sentence a finding names, so every builder is told to give the rule behind it one place first. Both say the
   // four rules on facts: the whole product over what the code reads, the source that wins, the closed guard and the one owner.

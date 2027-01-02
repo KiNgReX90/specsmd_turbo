@@ -30,6 +30,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { grantCall } = require('./run-call.cjs');
 const { findingsOf, inPlan } = require('./run-correction.cjs');
+const derived = require('./run-derived.cjs');
 const { FACTS_MARK, acceptanceCriteria, gateMark, proofMark, unfacted } = require('./run-criterion-marks.cjs');
 const { namedPaths } = require('./run-mutant-tests.cjs');
 const { openGuards } = require('./run-open-guards.cjs');
@@ -179,7 +180,7 @@ function guardLines(files, read) {
 /**
  * The lines the contract reader gets, of a cut lens the reader that has the criterion among `only` and the files of `share`. `changed` gives the
  * files the item changed, and `range` the files of a later review, null for a first one: its record takes no finding outside them, so what
- * the table lacks is said only where they hold the table.
+ * the table lacks is said only where they hold the table. The sets it derives by a command (run-derived.cjs) come behind them.
  */
 function toReader(tree, context, { only = null, share = null, range = null, changed }) {
   const held = once(() => lib.git(tree, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', 'HEAD']).split('\0').filter(Boolean));
@@ -188,16 +189,21 @@ function toReader(tree, context, { only = null, share = null, range = null, chan
     if (!texts.has(file)) texts.set(file, lib.git(tree, ['show', `HEAD:${file}`], { tolerate: true }) || '');
     return texts.get(file);
   };
-  const all = marked(tree, context.intent.id, context.item);
-  if (all.length === 0) return [];
+  const [all, sets] = [marked(tree, context.intent.id, context.item), derived.derivedOf(tree, context.intent.id, context.item)];
+  if (all.length + sets.length === 0) return [];
   const inside = (file, files) => !files || lib.ownedBy(file, files, tree);
   const mine = own().filter((file) => inside(file, share) && inside(file, range));
   const code = own().some((file) => inside(file, range) && !isTestFile(file) && !lib.inLedger(file));
-  return [...all.filter(({ criterion }) => !only || only.includes(criterion)).flatMap((one) => {
+  const asked = ({ criterion }) => !only || only.includes(criterion);
+  return [...all.filter(asked).flatMap((one) => {
     const files = testsOf(held, own, one.text);
     if (range && !files.some((file) => inside(file, range))) return code ? [changedLine(one, range)] : [];
     return [setsLine(one, range), ...notNamed(one, files, read, range)];
-  }), ...guardLines(mine, read)];
+  }), ...(all.length > 0 ? guardLines(mine, read) : []), ...sets.filter(asked).flatMap((one) => {
+    const files = testsOf(held, own, one.text);
+    const ofIt = all.filter(({ criterion }) => criterion === one.criterion).flatMap(({ facts }) => facts);
+    return range && !files.some((file) => inside(file, range)) ? [] : derived.readerLines(one, ofIt, files, read, range !== null);
+  })];
 }
 
 // --- one owner ---------------------------------------------------------------------------------------------------
@@ -245,6 +251,7 @@ function toBuilder(tree, intent, items, record) {
       'It runs on the real store with every read recorded, and is red on a read of anything else, which it names')),
   ];
   if (lines.length > rules.length) lines.push(`the shape of such a test, to write in the language of this repo: ${EXAMPLE}`);
+  lines.push(...own.flatMap((item) => derived.derivedOf(tree, intent.id, item).map((one) => derived.builderLine(item, one))));
   const loose = [...new Set(rules.flatMap(({ files }) => files))].filter((file) => !lib.ownedBy(file, record.assignment.ownership.editable, tree));
   return lines.length === 0 ? [] : ['paste this into the dispatch:', ...lines,
     ...(loose.length > 0 ? [`${listed(loose)} ${loose.length > 1 ? 'are' : 'is'} not its own: grant each that has to change, ${grantCall(tree, record.dispatchId, '<file>')}`] : [])];

@@ -274,12 +274,12 @@ test("the cross-check of a new intent is asked about input: and the closed form,
   assert.match(overlap, /: say what this plan's item has to be written for, in its own text, when the other lands first, or what it has to leave when the other waits for this plan\. /);
   assert.match(overlap, /\. Name a depends_on_intents edge, with its builds_on entry, only where an item reads a file or symbol the other creates and the base lacks: a shared file alone is a fold, never an edge\.$/);
   const also = now.filter((line) => line.includes(", also: "));
-  assert.deepEqual(also.map((line) => line.split(":")[0]), ["- conflict, also", "- gap, also", "- gap, also", "- gap, also", "- gap, also", "- gap, also", "- gap, also", "- deviation, also", "- open_promise, also", "- open_promise, also"]);
+  assert.deepEqual(also.map((line) => line.split(":")[0]), ["- conflict, also", "- gap, also", "- gap, also", "- gap, also", "- gap, also", "- gap, also", "- gap, also", "- gap, also", "- gap, also", "- deviation, also", "- open_promise, also", "- open_promise, also"]);
   assert.match(also[0], /promises more than its ## Closed form\.$/);
   assert.match(also[1], /under Allowed or Else .* no acceptance criterion of its own holds\.$/);
   // The open part is an item of its own, and so is the split of a file at the cap: a merged chain reads as one item that does both.
-  assert.match(also[8], /an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone\.$/);
-  assert.match(also[9], /an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: read the cap from the host's rule files or its check\.$/);
+  assert.match(also[10], /an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone\.$/);
+  assert.match(also[11], /an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: read the cap from the host's rule files or its check\.$/);
   // The reviewer and the builder read the facts from the mark alone, so a criterion without it is as it was.
   assert.match(also[2], /two or more facts the code combines without its \(facts: .*\) mark, or whose mark lacks an input the code reads for it, .*, or a value .* gives one, the absent and the failed one among them\.$/);
   // No script sees which sources answer a fact, nor what a sentence of the plan forbids.
@@ -288,7 +288,27 @@ test("the cross-check of a new intent is asked about input: and the closed form,
   // Nor does one see that a sentence promises its value later, or whether a column that is named is ever filled.
   assert.match(also[5], /a criterion that promises a value or a sentence at a later moment .* says it again after a second import, a retry, a restart, .* with no line Kept: under it that names the table and column that keep it, or the sum .*\. One that says the value is absent then, and what shows instead, owes none\.$/);
   assert.match(also[6], /a Kept: line that names a column no item writes and the code of today does not fill, or a sum over anything but stored rows\.$/);
-  assert.match(also[7], /an item whose input: the code contradicts\. .*Storing or showing such a text as it is counts as own\.$/);
+  // Nor whether a set mirrors the code or was decided, nor what its command prints.
+  assert.match(also[7], /a closed set in a criterion whose entries all name code or schema, .* with no line Derived: under it that gives the command that prints the set from them\. A set that is a decision, .* is typed with the source of each entry, and owes none\.$/);
+  assert.match(also[8], /a Derived: line whose command prints another set than its criterion means, or stops at a name that leads to more members\.$/);
+  assert.match(also[9], /an item whose input: the code contradicts\. .*Storing or showing such a text as it is counts as own\.$/);
+});
+
+test("a new plan is held to what earlier reviews left, on a host that keeps the file, in every cut and not in a fix round", () => {
+  const LATER = "docs/FOLLOW-UPS.md";
+  const brief = (config, files, flow = "    flow: 0.1.86\n") => {
+    const state = `project:\n  name: demo\nintents:\n  - id: beta\n    title: "Beta"\n    status: pending\n${flow}    depends_on_intents: []\n    work_items:\n` +
+      "      - id: b-one\n        title: \"One\"\n        status: pending\n        depends_on: []\n";
+    const fixture = repo({ files: { ...INSTALLED, [CROSS_ROLE]: CROSS_TEXT, [`${PLAN}/brief.md`]: "# Intent: Beta\n", [`${PLAN}/work-items/b-one.md`]: item("b-one", 40), ...files }, state, config: `${CONFIG}${config}` });
+    const [line] = dispatchLines(scan(fixture, ["--plan", "beta"]).out);
+    return fs.readFileSync(line[3], "utf8").split("\n").filter((one) => one.startsWith("- follow-ups "));
+  };
+  const KEY = `review:\n  follow_ups: ${LATER}\n`;
+  const FILE = { [LATER]: "- alpha a-one:N1 src/a.ts:1: the list misses the courier. the page reads nothing but parcels.courier\n" };
+  assert.deepEqual(brief(KEY, FILE), [`- follow-ups ${LATER}: what reviews of earlier intents left for the next item on the same facts. Grep it for the files, columns and calls of your cut. One that an item of it touches and no criterion takes up is a gap.`]);
+  assert.deepEqual(brief(KEY, {}), [], "no review left anything yet");
+  assert.deepEqual(brief("", FILE), [], "a host without the key");
+  assert.deepEqual(brief(KEY, FILE, ""), [], "an old intent");
 });
 
 test("a plan every open item of which waits on an unmerged intent is cross-checked after that merge", () => {

@@ -63,11 +63,12 @@ const refused = (tree, answers, why, followUps) => assert.throws(() => answering
 // --- a note in a lens file ---------------------------------------------------------------
 
 test('a note is a file, a line, evidence and a harm, and where for a secret alone', () => {
-  assert.deepEqual(NOTE_KEYS, ['file', 'line', 'evidence', 'harm', 'where']);
+  assert.deepEqual(NOTE_KEYS, ['file', 'line', 'evidence', 'harm', 'where', 'guard']);
   const held = (own) => notesOf(CONTRACT, lib.parseYaml(clean(`notes:\n${note(own)}`)));
   assert.deepEqual(held({}), [{ file: 'src/a.ts', line: '1', evidence: 'a card number of 99 digits passes', harm: 'low' }]);
   assert.equal(held({ harm: 'high', where: 'new-place' })[0].where, 'new-place');
   assert.equal(held({ harm: 'high', where: 'name' })[0].where, 'name');
+  assert.equal(held({ guard: 'true' })[0].guard, 'true');
   assert.deepEqual(notesOf(CONTRACT, lib.parseYaml(clean())), []);
   for (const [own, why] of [
     [{ harm: 'medium' }, /notes entry 1 harm reads medium; it must be high.*or low/],
@@ -75,6 +76,8 @@ test('a note is a file, a line, evidence and a harm, and where for a secret alon
     [{ evidence: '""' }, /notes entry 1 has no evidence/],
     [{ harm: 'high', where: 'log' }, /notes entry 1 where reads log; for a secret it is name, release, address, new-place/],
     [{ where: 'name' }, /notes entry 1 is a secret, by its where, and its harm reads low; .*harm: high/],
+    [{ guard: 'yes' }, /notes entry 1 guard reads yes; it is true on a note that asks for a stronger guard, and left out of any other/],
+    [{ guard: 'true', harm: 'high' }, /notes entry 1 asks for a stronger guard, and its harm reads high; where a run shows a wrong state it is a finding with guard: true and run, and else harm: low/],
     [{ file: '../other/a.ts' }, /a path outside the tree/],
     [{ severity: 'minor' }, /unknown key severity in notes entry 1/],
   ]) assert.throws(() => held(own), why);
@@ -220,6 +223,20 @@ test('a low note is a follow-up only on a host that names a file the tree can co
   write(tree, '.gitignore', 'docs/FOLLOW-UPS.md\n');
   assert.throws(() => answering(tree, later, LATER), (error) => error.code === 'BAD_CONFIG' && /docs\/FOLLOW-UPS\.md, which git ignores/.test(error.message));
   assert.throws(() => answering(tree, later, 'docs'), (error) => error.code === 'BAD_CONFIG' && /names docs, which is no file/.test(error.message));
+});
+
+test('a note that asks for a stronger guard is a follow-up that names its facts, or untrue', () => {
+  const tree = noted(note({ evidence: 'the list of what the page may read misses the courier', guard: 'true' }));
+  const lines = noteLines(tree, 'alpha', LATER);
+  assert.match(lines[0], /misses the courier \(asks for a stronger guard\)$/);
+  assert.match(lines[1], /\. One that asks for a stronger guard is answered follow-up, unless it is untrue: reason is the criterion the next item on those facts owes, and names them, each as <table>\.<column> or by the file or the call that gives it$/);
+  assert.doesNotMatch(noteLines(tree, 'alpha', null)[1], /stronger guard is answered/, 'a host without the file can only strike it');
+  assert.doesNotMatch(noteLines(noted(note()), 'alpha', LATER)[1], /stronger guard/);
+  for (const reason of ['a later plan does it', 'the list misses one member. The next item closes it', 'e.g. the next plan']) refused(tree, answer('a-one:N1', 'follow-up', `"${reason}"`), /note a-one:N1 asks for a stronger guard, and its answer names no fact: give in reason the criterion /, LATER);
+  for (const fact of ['parcels.courier', 'src/page.ts', 'courierOf()', '`courier`']) assert.equal(answering(tree, answer('a-one:N1', 'follow-up', `"the page reads nothing but what ${fact} gives"`), LATER).length, 1, fact);
+  assert.equal(answering(tree, answer('a-one:N1', 'struck', 'the list holds the courier'), LATER).length, 1);
+  refused(tree, answer('a-one:N1', 'follow-up', 'over parcels.courier'), /names no file for one under review\.follow_ups/);
+  assert.equal(answering(noted(note()), answer('a-one:N1', 'follow-up', 'a later plan does it'), LATER).length, 1, 'any other note as it was');
 });
 
 test('a high note is a follow-up only by a commit of this branch that built it since', () => {

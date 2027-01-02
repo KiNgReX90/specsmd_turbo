@@ -25,7 +25,7 @@ const WHERES = ['name', 'release', 'address', 'new-place'];
 /** What a note costs when it is real: `high` is built in the same run. */
 const HARMS = ['high', 'low'];
 /** The keys a finding of either lens and of the intent review carries beside its own. */
-const GROUND_KEYS = ['ground', 'where'];
+const GROUND_KEYS = ['ground', 'where', 'guard', 'run'];
 
 /**
  * The places a finding may name for a secret: an address on an item whose closed form is complete alone. A lens of an item writes one at a new
@@ -75,6 +75,26 @@ function secretProblem({ where, severity, fix }, lens, form) {
   return `is a secret in an address, and its fix names no line of Allowed in the closed form: say which of them may stand there, never a new form to recognise. Allowed holds ${allowed.join('; ')}`;
 }
 
+/** Whether `run` says what ran and what it showed, and not that nothing did. */
+const showsRun = (run) => typeof run === 'string' && run.trim().split(/\s+/).length > 2 && !/^(?:none|no|not|never|n\/a)\b/i.test(run.trim());
+
+/**
+ * What is wrong with a finding that asks for a stronger guard, `guard: true`, or null. With no wrong state that somebody meets nothing of the product
+ * is wrong, and it would cost a round with two fresh readers: it is a note then, and the next item on those facts takes it up (run-review-notes.cjs).
+ */
+function guardProblem({ guard, run, ground, severity }, lens) {
+  if (guard === undefined && run === undefined) return null;
+  if (lens === 'breaker') return 'carries guard or run, and an attack is a run already, which stands under shown: leave both out';
+  if (guard === undefined) return 'carries run, which stands beside guard: true alone: what you ran goes under evidence';
+  if (guard !== 'true') return `guard reads ${reads(guard)}; it is true on a finding that asks for a stronger guard, and left out of any other`;
+  if (lens === 'intent' && severity === 'minor') return null;
+  if (!showsRun(run)) {
+    return `asks for a stronger guard and ${run === undefined ? 'has no run' : 'its run shows nothing'}: run names the command you ran on this commit and the wrong state the guard let through. ` +
+      `Without one ${lens === 'intent' ? 'it is minor' : 'it sends nothing back: write it under notes, with guard: true and harm: low'}`;
+  }
+  return ground === 'check' ? 'asks for a stronger guard and its ground reads check: name who reaches that wrong state, maker, program or outsider' : null;
+}
+
 /**
  * What is wrong with the ground of `finding`, or null, as the text that follows `findings entry <n>`. `lens` is the reader
  * that wrote it, `form` the closed form of its item, `planFile` says whether a path is that item's spec or the brief, and
@@ -84,6 +104,8 @@ function secretProblem({ where, severity, fix }, lens, form) {
 function groundProblem(finding, { lens, form, planFile, kept = () => null }) {
   const { ground, where, severity, check, mutant } = finding;
   if (mutant !== undefined) return null;
+  const weak = guardProblem(finding, lens);
+  if (weak) return weak;
   const formed = Boolean(form && form.complete);
   const names = listed(open(formed, lens));
   const attacks = lens === 'breaker';
@@ -154,6 +176,9 @@ function groundLines({ lens, form }) {
     !attacks && (intent ? 'none: what only a test, a document or a comment has wrong, and what nobody can say who brings about, is minor'
       : 'none: what only a test, a document or a comment has wrong is minor. A fault on an input nobody can say who writes, a real form that ends as the closed form\'s Else, ' +
         `and what would be a new minor in a delta review send nothing back: each ${NOTE}. The intent review answers every note`),
+    !attacks && `guard: a finding whose one fault is that a guard or a test could hold more than its criterion asks, such as a list that misses a member, carries guard: true, and run: the command you ran on this commit ` +
+      `and the wrong state the guard let through, which its ground, maker, program or outsider, says who reaches. Without such a run it ${intent ? 'is minor' : 'goes under notes with guard: true and harm: low, for the next item on those facts'}. ` +
+      'What a criterion asks and its test does not hold stays ground: check',
   ];
   return lines.filter(Boolean).map((line) => `  ground ${line}`);
 }

@@ -91,6 +91,8 @@ test('another line with a column answers it, or the criterion gone, and nothing 
   assert.equal(now(AGAIN, '  on the page', '  Kept: imports.skipped', '  Kept: orders.total'), false, 'another line beside the wrong one');
   assert.equal(now(AGAIN, '  on the page', '  Kept: imports.skipped', '  Kept: imports.left_out'), true, 'the one asked for beside it');
   assert.equal(now(AGAIN, '  on the page', '  Kept: the count of imports.skipped'), true, 'a sum over the same column');
+  const count = { line, fix: 'Kept: the count of imports.skipped' };
+  assert.equal(answers(then, section(AGAIN, '  on the page', '  Kept: imports.skipped', '  Kept: orders.total', '- [ ] The page opens'), count), false, 'the column of the fix was there');
   assert.equal(answers(then, then, { line: numbered(then, '## Edge'), fix }), null, 'no criterion there');
   assert.equal(answers(section(AGAIN), section(AGAIN, '  Kept: orders.total'), { line: 6, fix }), true, 'a line where none stood');
 });
