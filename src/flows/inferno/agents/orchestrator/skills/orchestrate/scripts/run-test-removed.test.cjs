@@ -162,10 +162,12 @@ test('a named test has to run in the proof of the item', () => {
   refused(result, `held_by names a test in a file that no check of the item runs: node --test ${TESTS}`);
   refused(again(at(`${TESTS}: the second offer leaves what the maker typed`)), `held_by names no test of ${TESTS}`);
   refused(again(at('src/none.test.cjs: the second offer')), 'held_by names no test file of this tree');
+  fs.mkdirSync(path.join(h.tree, 'src/__tests__/parcels'), { recursive: true });
+  refused(again(at('src/__tests__/parcels: the second offer')), 'held_by names no test file of this tree');
   refused(again(at(KEY)), `held_by names no test of ${TESTS}`);
   const other = handed(built(), { [TESTS]: head + WEIGHS + GUESSES + off.replace('skip: true', 'todo: true') }, at(`${TESTS}: the note stays by hand`));
   refused(other.result, 'held_by names a test that does not run');
-  for (const [check, runs] of [['echo src/*.test.cjs', true], ['echo src/{address,parcel}.test.cjs', true], ['echo src/**/*.test.cjs', true], ['echo src/*.test.[cm]js', true], ["echo 'src/@(parcel|address).test.cjs'", true], ['echo src/p*.test.cjs', false], ['ls src', true]]) {
+  for (const [check, runs] of [['echo src/*.test.cjs', true], ['echo src/{address,parcel}.test.cjs', true], ['echo src/**/*.test.cjs', true], ['echo src/*.test.[cm]js', true], ["echo 'src/@(parcel|address).test.cjs'", true], ['echo src/p*.test.cjs', false], ['echo src/p*.test.[cm]js', false], ['ls src', true], ['echo src docs/none.test.cjs', true]]) {
     const wide = built({ check });
     const end = handed(wide, { [TESTS]: head + WEIGHS + GUESSES, [MORE]: head + KEPT_NOW }, at(`${MORE}: the second offer leaves what the maker typed`));
     if (runs) wide.passed(end.result);

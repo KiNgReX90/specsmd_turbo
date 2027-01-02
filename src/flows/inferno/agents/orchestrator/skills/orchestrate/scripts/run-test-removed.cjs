@@ -47,6 +47,8 @@ const { wentOver } = require('./run-test-went.cjs');
 const { RunError } = lib;
 
 const literal = (file) => `:(literal)${file}`;
+/** What `make` gives for `key`, made once: a hand-back may name hundreds out of one file. */
+const once = (held, key, make) => (held.has(key) ? held : held.set(key, make())).get(key);
 /** Whether a file may hold tests: Rust keeps them beside its code. */
 const mayTest = (file) => isTestFile(file) || /\.rs$/i.test(file);
 /** The commits `git log` gives for `range`, the last one first, each with the items its message names. */
@@ -217,10 +219,12 @@ function meant(rows, says) {
   });
 }
 
+/** Whether a path leads to a file: one of the same name may be a folder, or a link to one. */
+const isFile = (abs) => Boolean(fs.statSync(abs, { throwIfNoEntry: false })?.isFile());
 /** The tests of a file that run as it lies in the tree, or null where it is none, and those it holds at all. */
 function testsIn(tree, file) {
   const abs = path.join(tree, file);
-  return file === '' || path.posix.isAbsolute(file) || file.startsWith('../') || !mayTest(file) || !fs.existsSync(abs) ? null : testsOf(file, fs.readFileSync(abs, 'utf8'));
+  return file === '' || path.posix.isAbsolute(file) || file.startsWith('../') || !mayTest(file) || !isFile(abs) ? null : testsOf(file, fs.readFileSync(abs, 'utf8'));
 }
 /** The same of a file by its `text`. */
 function testsOf(file, text) {
@@ -253,11 +257,11 @@ function nearest(titles, title) {
 }
 
 /** Why the name an entry gives for `one` does not hold, or null. */
-function problemOf(entry, { tree, now, then, commands, journeys }) {
+function problemOf(entry, { testsAt, now, then, commands, journeys }) {
   const way = wayOf(entry);
   const says = entry[way];
   if (way === 'held_by') {
-    const [file, title, tests] = placesOf(says).map(([name, rest]) => [name, rest, testsIn(tree, name)]).find(([, , held]) => held) || [];
+    const [file, title, tests] = placesOf(says).map(([name, rest]) => [name, rest, testsAt(name)]).find(([, , held]) => held) || [];
     if (!file) return 'held_by names no test file of this tree';
     const same = (each) => titleIs(title, each);
     if (!tests.all.some(same)) return `held_by names no test of ${file}${tests.all.length > 0 ? `, which has ${nearest(tests.all, title)}` : ''}`;
@@ -275,10 +279,10 @@ function problemOf(entry, { tree, now, then, commands, journeys }) {
 }
 
 /** The rows that still stand and that a test which is gone told of, where no test that runs does. */
-function rowsLeft({ tree, now, files }, one) {
+function rowsLeft({ testsAt, now, files }, one) {
   const mine = now.filter((row) => tells(`${row.says} ${row.test}`, one.title));
   if (one.assertion !== undefined) return mine;
-  const titles = files.flatMap((file) => testsIn(tree, file)?.runs ?? []);
+  const titles = files.flatMap((file) => testsAt(file)?.runs ?? []);
   return mine.filter((row) => !titles.some((title) => tells(`${row.says} ${row.test}`, title)));
 }
 
@@ -292,22 +296,23 @@ const saysOf = (one) => ({ gone: nameOf(one), ...(one.assertion === undefined ? 
  * stood again where a later one began: `later` gives those commits of an entry for a file.
  */
 function answersTo(tree, taken, named, later) {
-  const texts = new Map();
-  const readAt = (sha, file) => {
-    const key = `${sha}:${file}`;
-    if (!texts.has(key)) texts.set(key, sha !== '' ? lib.git(tree, ['show', key], { tolerate: true }) || '' : fs.existsSync(path.join(tree, file)) ? fs.readFileSync(path.join(tree, file), 'utf8') : '');
-    return texts.get(key);
-  };
+  const reads = new Map();
+  /** A file in a state, as each of the three ways to count in it reads it. */
+  const readAt = (sha, file) => once(reads, `${sha}:${file}`, () => {
+    const text = sha !== '' ? lib.git(tree, ['show', `${sha}:${file}`], { tolerate: true }) || '' : isFile(path.join(tree, file)) ? fs.readFileSync(path.join(tree, file), 'utf8') : '';
+    const read = holdsTests(file) ? readTests(text) : null;
+    return { asserted: read ? assertionsIn(read) : [], named: read ? namedIn(read).all : [], titles: testsOf(file, text).all };
+  });
   /** How often a state holds `one`, '' for the tree. */
   const timesAt = (sha, { file, title, assertion, path: by }) => {
-    const text = readAt(sha, file);
-    if (assertion !== undefined) return assertionsIn(readTests(text)).filter((one) => squash(one.title ?? '') === title && bare(one.said) === bare(assertion)).length;
-    return by === undefined ? count(testsOf(file, text).all, title) : namedIn(readTests(text)).all.filter((one) => one.path === by).length;
+    const { asserted, named: tests, titles } = readAt(sha, file);
+    if (assertion !== undefined) return asserted.filter((one) => squash(one.title ?? '') === title && bare(one.said) === bare(assertion)).length;
+    return by === undefined ? count(titles, title) : tests.filter((one) => one.path === by).length;
   };
   const inTime = (entry, one) => (entry && later(entry, one.file).some((sha) => timesAt(sha, one) > timesAt('', one)) ? undefined : entry);
   const isOf = (entry, one) => bare(entry.assertion ?? '') === bare(one.assertion ?? '') && placesOf(entry.gone).some(([file, title]) => file === one.file && titleIs(title, one.title));
   const byTitle = (one) => named.get(keyOf(saysOf(one))) ?? [...named.values()].filter((entry) => isOf(entry, one) && taken.filter((other) => isOf(entry, other)).length < 2).at(-1);
-  return (one) => inTime(byTitle(one), one) ?? inTime(one.assertion === undefined ? undefined : byTitle({ ...one, assertion: undefined }), one) ?? (fs.existsSync(path.join(tree, one.file)) ? undefined : inTime(named.get(keyOf({ gone: one.file })), one));
+  return (one) => inTime(byTitle(one), one) ?? inTime(one.assertion === undefined ? undefined : byTitle({ ...one, assertion: undefined }), one) ?? (isFile(path.join(tree, one.file)) ? undefined : inTime(named.get(keyOf({ gone: one.file })), one));
 }
 
 const SHOWN = 3;
@@ -345,16 +350,17 @@ function removedNow(tree, { ledger, items, files, from, base, commands, journeys
   const taken = read(all, (git) => takenOut(tree, git, { from, files: all, own: own.map(({ sha }) => sha), base, ids }));
   if (taken.length === 0) return [];
   const named = new Map(attempts.flatMap((record) => (record.completion || {}).removed || []).map((entry) => [keyOf(entry), entry]));
+  const [committed, held] = [new Map(), new Map()];
   const homes = new Map(attempts.flatMap((record, index) => ((record.completion || {}).removed || []).map((entry) => [entry, index])));
   /** The commits that a hand-back after that of `entry` began from, where its tree held `file` as that commit does: what was not committed yet no commit tells. */
-  const later = (entry, file) => [...new Set(attempts.slice(homes.get(entry) + 1).map((record) => record.beforeSnapshot).filter((snapshot) => {
-    const held = snapshot && lib.git(tree, ['rev-parse', '--verify', '--quiet', `${snapshot.head_sha}:${file}`], { tolerate: true });
-    return held && (listed(tree, snapshot).files[file] || {}).hash === digestOf(tree, held, file);
-  }).map((snapshot) => snapshot.head_sha))];
+  const later = (entry, file) => [...new Set(attempts.slice(homes.get(entry) + 1).map((record) => record.beforeSnapshot).filter((snapshot) => snapshot && once(committed, `${snapshot.seq}:${file}`, () => {
+    const held = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${snapshot.head_sha}:${file}`], { tolerate: true });
+    return Boolean(held) && (listed(tree, snapshot).files[file] || {}).hash === digestOf(tree, held, file);
+  })).map((snapshot) => snapshot.head_sha))];
   const specs = items.map((entry) => path.relative(tree, entry.spec.file));
   let stood = null;
   const context = {
-    tree, files: all, commands, journeys,
+    files: all, commands, journeys, testsAt: (file) => once(held, file, () => testsIn(tree, file)),
     now: specs.flatMap((file) => rowsIn(fs.readFileSync(path.join(tree, file), 'utf8'))),
     then: () => {
       stood ??= specs.flatMap((file) => [from, ...lib.gitLines(tree, ['log', '--format=%H', `${from}..HEAD`, '--', literal(file)])]
