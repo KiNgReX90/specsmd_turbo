@@ -17,6 +17,7 @@ const lib = require('./run-lib.cjs');
 const writer = require('./state-transition.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { standardsFor } = require('./run-standards.cjs');
+const { builderLines } = require('./run-rules.cjs');
 const { frontier, tierOf } = require('./run-frontier.cjs');
 const { waitWords } = require('./run-plan-edges.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
@@ -433,7 +434,7 @@ function dispatchLog(intentId, options) {
   if (owns) taken.push(`owns ${owns.join(', ')} alone, and a grant adds a file`);
   // A dispatch no builder takes spawns nobody, so it names no one.
   const describe = options.no_builder ? null : builderHandle(items, record.dispatchId, agent);
-  const paste = measuredLines(tree, intentId, items, options);
+  const paste = [...(options.no_builder ? [] : builderLines(lib.findIntent(lib.readLedger(tree), intentId))), ...measuredLines(tree, intentId, items, options)];
   return {
     exit: 0,
     whole: true,

@@ -52,6 +52,13 @@ function rulesOf(intent) {
 const isNew = (entry) => Boolean(entry && entry.rules) && entry.rules !== OLD;
 
 /**
+ * What the dispatch of a builder of `intent` says of its rules: the line the builder's text goes by, under the word to
+ * hand it on. An older intent's says nothing, so its builder works as it did, and so does one of a direct build, for
+ * which nobody planned anything ahead.
+ */
+const builderLines = (intent) => (isNew(intent) ? ['paste this into the dispatch, since its builder goes by it:', `rules: ${intent.rules}`] : []);
+
+/**
  * The checkout whose lock holds the moment the field came in, or null: the primary one, where the installer writes
  * it, else `root` itself, whose branch may carry a newer flow than the primary stands on.
  */
@@ -108,4 +115,4 @@ function stampCheck(stateFile) {
   return { drift, note: () => (unrecorded ? { rules: UNRECORDED } : {}) };
 }
 
-module.exports = { OLD, RULES_FROM, flowRuleSince, installedVersion, isNew, rulesOf, stampCheck };
+module.exports = { OLD, RULES_FROM, builderLines, flowRuleSince, installedVersion, isNew, rulesOf, stampCheck };

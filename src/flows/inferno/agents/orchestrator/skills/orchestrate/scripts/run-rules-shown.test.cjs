@@ -2,7 +2,7 @@
 
 /**
  * Where a host sees which rules an intent runs under: `select` says it behind each intent it offers and `frontier`
- * once under its items. And what those rules stand on beside the ledger: the item the ladder reads, the agents of the
+ * once under its items. The dispatch of a builder hands the line on to it, for a new intent alone. And what those rules stand on beside the ledger: the item the ladder reads, the agents of the
  * new actors, and the config section of the scouts.
  */
 
@@ -16,6 +16,7 @@ const { loadItems } = require('./run-frontier.cjs');
 const { hostActor } = require('./run-review.cjs');
 const { CONFIG, STATE, git, repo, run, write } = require('./run-fixture.cjs');
 const { DEPENDS, NEW_ITEMS, plan, run: runPlan } = require('./run-plan-lint-fixture.cjs');
+const { fixture: hostOf } = require('./run-attribution-fixture.cjs');
 
 const STAMPED = STATE.replace('    base_branch: main\n', '    base_branch: main\n    created: 2026-10-01\n    flow: 0.1.86\n');
 const shown = (result) => result.out.trim().split('\n');
@@ -47,6 +48,54 @@ test('frontier still says that no item is left, and then the rules', () => {
   const done = { status: 'completed', extra: '\n        completed_at: 2026-10-01T00:00:00Z\n        integrated_sha: abc1234\n        review: clean' };
   const state = Object.fromEntries(Object.entries(DEPENDS).map(([id, entry]) => [id, { ...entry, ...done }]));
   assert.deepEqual(shown(runPlan(plan({ items: NEW_ITEMS, state, flow: '0.1.86' }), ['frontier', 'gift-cards'])), ['no item left in this intent', 'rules: 0.1.86']);
+});
+
+/** Every way a dispatch-log goes out for alpha, planned under `flow` or before there was any, each item of it as the planner writes one today: what each call says. */
+function dispatched(t, flow) {
+  const f = hostOf(t, { a: ['a.cjs'], b: ['b.cjs'], c: ['c.cjs'] });
+  const edit = (rel, from, to) => write(f.root, rel, fs.readFileSync(path.join(f.root, rel), 'utf8').replace(from, to));
+  for (const id of ['a', 'b', 'c']) edit(`.specs-inferno/intents/alpha/work-items/${id}.md`, 'status: pending\n', 'status: pending\ninput: own\n');
+  if (flow) edit('.specs-inferno/state.yaml', '    status: in_progress\n', `    status: in_progress\n    flow: ${flow}\n`);
+  git(f.root, ['add', '-A']);
+  git(f.root, ['commit', '-qm', 'the plan of alpha']);
+  const log = (...selector) => {
+    const told = f.human('dispatch-log', 'alpha', ...selector, '--tree', f.root);
+    assert.equal(told.code, 0, told.out);
+    return told.out.trim().split('\n');
+  };
+  const builder = ['--tier', 'strong', '--agent', 'specsmd-inferno-builder'];
+  const accept = (lines, file) => {
+    write(f.root, file, 'module.exports = 2;\n');
+    f.accepted(/^dispatch (\S+)$/m.exec(lines.join('\n'))[1], [file]);
+    return lines;
+  };
+  return {
+    first: accept(log('--item', 'a', ...builder), 'a.cjs'),
+    correction: accept(log('--item', 'a', ...builder), 'a.cjs'),
+    nobody: log('--item', 'a', '--no-builder'),
+    batch: log('--items', 'b,c', ...builder),
+    json: f.call('dispatch-log', 'alpha', '--items', 'b,c', ...builder, '--tree', f.root).data.paste,
+  };
+}
+
+test('each builder of a new intent is handed its rules once, in a first dispatch, a correction and a batch', (t) => {
+  const HANDED = ['paste this into the dispatch, since its builder goes by it:', 'rules: 0.1.86'];
+  const { nobody, json, ...builders } = dispatched(t, '0.1.86');
+  for (const [which, lines] of Object.entries(builders)) {
+    assert.deepEqual(lines.slice(lines.indexOf(HANDED[0])).slice(0, 2), HANDED, `${which}: ${lines.join('\n')}`);
+    assert.equal(lines.filter((line) => line.startsWith('rules: ')).length, 1, which);
+  }
+  assert.deepEqual(json, HANDED);
+  assert.deepEqual(nobody.filter((line) => /rules|paste/.test(line)), [], 'a dispatch no builder takes hands nothing on');
+});
+
+test('a builder of an old intent is handed what it always was, and nothing of its rules, also for an item appended after the install', (t) => {
+  for (const flow of [null, '0.1.85']) {
+    const { nobody, json, ...builders } = dispatched(t, flow);
+    for (const [which, lines] of Object.entries(builders)) assert.deepEqual(lines.map((line) => line.split(' ')[0]), ['logged', 'dispatch', 'describe'], `${which}: ${lines.join('\n')}`);
+    assert.deepEqual(nobody.map((line) => line.split(' ')[0]), ['logged', 'dispatch']);
+    assert.deepEqual(json, []);
+  }
 });
 
 test('select reads the rules of an intent of another base from the ledger of that base', () => {
