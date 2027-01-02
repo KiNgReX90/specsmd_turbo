@@ -22,7 +22,7 @@ created: {{created}}
 
 ## Acceptance Criteria
 
-{{!-- acceptance_criteria: one whose outcome turns on two or more facts the code combines names them in its line, each with every value it can have as the code or the schema gives them: (facts: paid = yes | no; parcel = packed | sent). Its test builds every combination of those sets and is red on one without an expected outcome, never a list of columns picked by hand. A criterion over a single fact carries no such mark --}}
+{{!-- acceptance_criteria: one whose outcome turns on two or more facts the code combines names them in its line: (facts: order.paid = yes | no | failed; parcel.status = packed | sent | absent). The facts are the inputs the code reads, each stored column, file or call, never the ones a finding named, and each with every value it can have as the code or the schema gives them, its absent value and its failed one, a read that errors, among them. Its test builds every combination of those sets, never a list of columns picked by hand, and is red on one without an expected outcome and on a read of an input the sets do not hold. A criterion over a single fact carries no such mark. A fact that two sources can answer gets one sentence under Technical Notes: which of them wins, and what the fact reads when that one is absent or fails. A guard on what the code reads or shows is a closed list of what may, never a list of what may not --}}
 {{#each acceptance_criteria}}
 - [ ] {{this}}
 {{/each}}

@@ -6,11 +6,14 @@
  * Two facts the code branches on together, an order paid or not and where its parcel is, have as many cases as their values make pairs. Who picks
  * the columns of a test by hand leaves one out, and no reader sees which. So the criterion names its facts, each with every value it can have:
  *
- *   - [ ] The page says how an order stands (facts: paid = yes | no; parcel = packed | sent | lost)
+ *   - [ ] The page says how an order stands (facts: order.paid = yes | no | failed; parcel.status = packed | sent | absent)
  *
- * Its test builds the combinations from those sets as the code or the schema gives them, and is red on one without an expected outcome. The
- * builder is told so with the dispatch (`toBuilder`), plan lint holds the mark to its form (`factFindings`), and the contract reader gets the
- * combinations that no test names (`toReader`). That is read by the words: a combination is named where its values stand behind each other, in
+ * The facts are the inputs the code reads, a stored column, a file or a call, with the absent and the failed value of each, and never the ones
+ * a finding named: a table that is whole over those still misses the input nobody thought of. So its test builds the combinations from those
+ * sets as the code or the schema gives them, is red on one without an expected outcome, and records what the code reads, red on an input the
+ * sets do not hold (facts-table-example.cjs). The builder is told so with the dispatch (`toBuilder`), plan lint holds the mark to its form
+ * (`factFindings`), and the contract reader gets the combinations that no test names (`toReader`), and each guard of the item that lists what
+ * may not be read or shown (run-open-guards.cjs). That is read by the words: a combination is named where its values stand behind each other, in
  * the order of the mark, as in `yes + packed`, `['yes', 'packed']` or `{ paid: 'yes', parcel: 'packed' }`. A test may write its table some other
  * way, so the line leaves the verdict to the reader. A second review takes no finding outside its range and no mutant but on a line of it, so its reader gets
  * the lines only where the range holds the table or the spec.
@@ -29,6 +32,7 @@ const { grantCall } = require('./run-call.cjs');
 const { findingsOf, inPlan } = require('./run-correction.cjs');
 const { FACTS_MARK, acceptanceCriteria, gateMark, proofMark, unfacted } = require('./run-criterion-marks.cjs');
 const { namedPaths } = require('./run-mutant-tests.cjs');
+const { openGuards } = require('./run-open-guards.cjs');
 const { isStruck } = require('./run-review-cause.cjs');
 const { isOpen, openRepeats } = require('./run-review-rounds.cjs');
 const { isNew } = require('./run-rules.cjs');
@@ -39,6 +43,8 @@ const QUOTED = /`\(facts:[^`]*`/gi;
 /** What was meant as a mark and is none, so that it is named instead of passed over. */
 const NEAR = /\(\s*facts?\b[^()]*=/i;
 const FORM = '(facts: <fact> = <value> | <value>; <fact> = <value> | <value>)';
+/** The test such a criterion owes, written out once for a builder to follow in the host's own language. */
+const EXAMPLE = path.join(__dirname, 'facts-table-example.cjs');
 /** The most combinations that are held against a test one by one, and the most combinations and files a line names. */
 const [HELD, NAMED, FILES] = [2000, 20, 5];
 
@@ -142,27 +148,40 @@ function notNamed({ criterion, facts }, files, read, range) {
 /** What the contract reader gets of one criterion: what its test has to be, and its mutant. A later review, with a `range`, holds no mutant but on a line of it. */
 function setsLine({ criterion, text, facts }, range) {
   const takes = range ? 'Where this range changes a line that gives one of these sets, your mutant takes a value out of it there' : 'Your mutant for it takes one value out of one of these sets where the code gives it';
-  return `  facts of criterion ${criterion}: ${bySet(facts)} make ${sayCount(countOf(facts))} combinations. Hold each set to the code or the schema first: a value it lacks is a finding. ` +
-    'The test of this criterion builds the combinations from the whole sets and is red on one without an expected outcome: a list picked by hand is a finding, ground: check' +
+  return `  facts of criterion ${criterion}: ${bySet(facts)} make ${sayCount(countOf(facts))} combinations. Hold the sets to the code and the schema first: they are the inputs the code reads, each stored ` +
+    'column, file or call, and a finding is an input they lack, a value one lacks, the absent and the failed one of a read among them, and a fact two sources answer where no sentence of the plan says which wins. ' +
+    'The test of this criterion builds the combinations from the whole sets, is red on one without an expected outcome, and records what the code reads on the real store, red on an input outside the sets: ' +
+    'a list picked by hand and a read it does not see are findings, ground: check' +
     `${gateMark(text) || proofMark(text) ? '' : `. ${takes}, and the test has to go red`}`;
 }
 
+/** The line on the guards in `files` that list what may not be read or shown, or none. */
+function guardLines(files, read) {
+  const at = files.flatMap((file) => openGuards(read(file)).map((line) => `${file}:${line}`));
+  return at.length === 0 ? [] : [`  not closed: ${shown(at, FILES)} ${at.length > 1 ? 'read' : 'reads'} as a list of what the code may not read or show. That list never ends: a guard names what may, and is red on anything else. ` +
+    'Each that guards such a thing is a finding, ground: check'];
+}
+
 /**
- * The lines the contract reader gets, of a cut lens the reader that has the criterion among `only`. `changed` gives the files the item
- * changed, and `range` the files of a later review, null for a first one: where it holds neither `spec` nor the table there is nothing to say.
+ * The lines the contract reader gets, of a cut lens the reader that has the criterion among `only` and the files of `share`. `changed` gives the
+ * files the item changed, and `range` the files of a later review, null for a first one: where it holds neither `spec` nor the table there is
+ * nothing to say of the table.
  */
-function toReader(tree, context, { only = null, range = null, spec, changed }) {
+function toReader(tree, context, { only = null, share = null, range = null, spec, changed }) {
   const held = once(() => lib.git(tree, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', 'HEAD']).split('\0').filter(Boolean));
   const [own, texts] = [once(changed), new Map()];
   const read = (file) => {
     if (!texts.has(file)) texts.set(file, lib.git(tree, ['show', `HEAD:${file}`], { tolerate: true }) || '');
     return texts.get(file);
   };
-  return marked(tree, context.intent.id, context.item).filter(({ criterion }) => !only || only.includes(criterion)).flatMap((one) => {
+  const all = marked(tree, context.intent.id, context.item);
+  if (all.length === 0) return [];
+  const mine = own().filter((file) => held().includes(file) && [share, range].every((files) => !files || lib.ownedBy(file, files, tree)));
+  return [...all.filter(({ criterion }) => !only || only.includes(criterion)).flatMap((one) => {
     const files = testsOf(held, own, one.text);
     if (range && ![spec, ...files].some((file) => lib.ownedBy(file, range, tree))) return [];
     return [setsLine(one, range), ...notNamed(one, files, read, range)];
-  });
+  }), ...guardLines(mine, read)];
 }
 
 // --- one owner ---------------------------------------------------------------------------------------------------
@@ -202,9 +221,12 @@ function toBuilder(tree, intent, items, record) {
   const lines = [
     ...rules.map((one) => ownerLine(one.item, one)),
     ...own.flatMap((item) => marked(tree, intent.id, item).map(({ criterion, facts }) => `criterion ${criterion} of ${item.id} is over ${bySet(facts)}, ${sayCount(countOf(facts))} combinations. ` +
-      'Its test builds them from the whole set of each fact, as the code or the schema gives it, and never from a list picked by hand. ' +
-      `It names each as ${facts.map(({ name }) => `<${name}>`).join(' + ')} beside its expected outcome, and is red on a combination without an outcome and on an outcome without a combination`)),
+      'These are the inputs the code reads, each stored column, file or call with its absent and its failed value, and never only the ones a finding names: one that is missing here goes into the notes of the hand-back. ' +
+      'Its test builds the combinations from the whole set of each, as the code or the schema gives it, and never from a list picked by hand. ' +
+      `It names each as ${facts.map(({ name }) => `<${name}>`).join(' + ')} beside its expected outcome, and is red on a combination without an outcome and on an outcome without a combination. ` +
+      'It runs on the real store with every read recorded, and is red on a read of anything else, which it names')),
   ];
+  if (lines.length > rules.length) lines.push(`the shape of such a test, to write in the language of this repo: ${EXAMPLE}`);
   const loose = [...new Set(rules.flatMap(({ files }) => files))].filter((file) => !lib.ownedBy(file, record.assignment.ownership.editable, tree));
   return lines.length === 0 ? [] : ['paste this into the dispatch:', ...lines,
     ...(loose.length > 0 ? [`${listed(loose)} ${loose.length > 1 ? 'are' : 'is'} not its own: grant each that has to change, ${grantCall(tree, record.dispatchId, '<file>')}`] : [])];

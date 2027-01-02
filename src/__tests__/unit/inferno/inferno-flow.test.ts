@@ -670,19 +670,34 @@ describe('inferno flow', () => {
   });
 
   // The scripts read the facts of a criterion from its mark alone, so the mark the planner is shown is one they take. A
-  // correction closes the sentence a finding names, so every builder is told to give the rule behind it one place first.
-  it('the planner marks a criterion over facts as the scripts read it, and every builder gives such a rule one owner', () => {
+  // correction closes the sentence a finding names, so every builder is told to give the rule behind it one place first. Both say the
+  // four rules on facts: the whole product over what the code reads, the source that wins, the closed guard and the one owner.
+  it('the planner marks a criterion over facts as the scripts read it, and planner and builders say the four rules on facts', () => {
     const { factsIn } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-facts.cjs'));
     for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md', 'agents/planner/templates/work-item.md.hbs']) {
-      const [mark] = /\(facts: paid[^()]*\)/.exec(readFileSync(path.join(INFERNO, rel), 'utf8')) || [];
+      const [mark] = /\(facts: order[^()]*\)/.exec(readFileSync(path.join(INFERNO, rel), 'utf8')) || [];
       expect(factsIn(`\n## Acceptance Criteria\n\n- [ ] The page says it ${mark}\n`), rel).toEqual([expect.objectContaining({
-        criterion: 1, problem: null, facts: [{ name: 'paid', values: ['yes', 'no'] }, { name: 'parcel', values: ['packed', 'sent'] }],
+        criterion: 1, problem: null, facts: [{ name: 'order.paid', values: ['yes', 'no', 'failed'] }, { name: 'parcel.status', values: rel.endsWith('.hbs') ? ['packed', 'sent', 'absent'] : ['sent', 'absent'] }],
       })]);
+    }
+    for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md']) {
+      const [criteria] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('**Acceptance criteria and test placement.**'));
+      for (const sentence of [
+        'Its test builds every combination, red on one without an outcome and on a read outside them.',
+        'Where two sources answer one, a sentence says which wins and what holds when it is absent or fails.',
+        'A guard lists what may be read or shown, never what may not.',
+        'A rule over them in several files gets one owner.',
+      ]) expect(criteria, rel).toContain(sentence);
     }
     for (const role of ['builder', 'builder-cheap', 'builder-escalate']) {
       for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
         const [misses] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Handed an item that reviews sent back twice'));
-        expect(misses, rel).toContain('Where your dispatch says `rules: <version>`, a rule over the same facts in several files moves to one owner before its fix, its test building all their combinations.');
+        for (const sentence of [
+          'Where your dispatch says `rules: <version>`, four things hold too. A test over inputs the code combines builds every combination of their values, absent and failed too, and is red on a read outside them.',
+          "A fact two sources answer follows the plan's sentence on which wins, and without one is a judgment call.",
+          'A guard lists what may be read or shown, never what may not.',
+          'A rule over the same facts in several files moves to one owner before its fix.',
+        ]) expect(misses, rel).toContain(sentence);
       }
     }
   });

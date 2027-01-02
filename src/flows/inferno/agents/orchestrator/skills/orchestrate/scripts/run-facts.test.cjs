@@ -44,8 +44,9 @@ test('the reviewer hears which combinations of two facts no test names, and what
   const sent = contractOf(h.review());
   const [facts, ...more] = says(sent, 'facts of criterion');
   assert.equal(more.length, 0);
-  assert.ok(facts.startsWith(`  facts of criterion 2: paid (${PAID.join(', ')}) by parcel (${PARCEL.join(', ')}) make 30 combinations. Hold each set to the code or the schema first: a value it lacks is a finding. `), facts);
-  assert.match(facts, /a list picked by hand is a finding, ground: check\. Your mutant for it takes one value out of one of these sets where the code gives it, and the test has to go red$/);
+  assert.ok(facts.startsWith(`  facts of criterion 2: paid (${PAID.join(', ')}) by parcel (${PARCEL.join(', ')}) make 30 combinations. Hold the sets to the code and the schema first: they are the inputs the code reads, `), facts);
+  assert.match(facts, / an input they lack, a value one lacks, the absent and the failed one of a read among them, and a fact two sources answer where no sentence of the plan says which wins\. /);
+  assert.match(facts, / records what the code reads on the real store, red on an input outside the sets: a list picked by hand and a read it does not see are findings, ground: check\. Your mutant for it takes one value out of one of these sets where the code gives it, and the test has to go red$/);
   assert.deepEqual(says(sent, 'not named'), [`  not named for criterion 2: ${TEST} names 25 of the 30, and not ${MISSING.slice(0, -1).join(', ')} and ${MISSING.at(-1)}. ` +
     'Each is a finding, ground: check, unless the test builds it and holds an outcome for it']);
   assert.doesNotMatch(h.review().out.split(/^(?=dispatch )/m).filter((text) => !/^dispatch specsmd-inferno-reviewer /.test(text)).join(''), /facts of criterion|not named for/, 'the contract reader alone');
@@ -63,6 +64,7 @@ test('an item over a single fact or none, and an old intent, hear nothing of it'
   };
   quiet(host(table(PARCEL), { criteria: ['The page opens', 'The page says how an order stands: packed, sent or delivered'] }));
   quiet(host(table(PARCEL), { criteria: ['The page opens', `The page prints \`${MARK}\` as it is`] }));
+  quiet(host(table(PARCEL), { criteria: ['The page opens', 'The page says whether an order is paid (facts: paid = yes | no)'] }));
   quiet(host(table([]), { state: OLD }));
   const struck = host(table([]), { criteria: ['The page opens', `~~${CRITERION}~~ (struck)`] });
   assert.deepEqual(told(struck), []);
@@ -84,6 +86,22 @@ test('a later review is told of it where its range holds the table or the spec, 
 
   assert.deepEqual(told(more, { range: ['src/a.ts'] }), []);
   assert.equal(told(more, { range: [SPEC] }).length, 2);
+});
+
+test('a guard of the item that lists what may not be read or shown is named as not closed, once, to the reader of its file', () => {
+  const open = `${table(PARCEL)}const FORBIDDEN = ['note', 'door'];\nfor (const name of FORBIDDEN) assert.ok(!source.includes(name));\n`;
+  const h = host(open);
+  const line = (text) => text.split('\n').findIndex((one) => one.startsWith('const FORBIDDEN')) + 1;
+  const sent = contractOf(h.review());
+  assert.deepEqual(says(sent, 'not closed'), [`  not closed: ${TEST}:${line(open)} and ${TEST}:${line(open) + 1} read as a list of what the code may not read or show. ` +
+    'That list never ends: a guard names what may, and is red on anything else. Each that guards such a thing is a finding, ground: check']);
+  const guards = (also) => says(told(h, also).join('\n'), 'not closed').length;
+  assert.deepEqual([guards(), guards({ share: [TEST], only: [] }), guards({ share: ['src/a.ts'] }), guards({ range: [TEST] }), guards({ range: [SPEC] }), guards({ changed: () => [] })], [1, 1, 0, 1, 0, 0]);
+  write(h.tree, TEST, `${table(PARCEL)}const MAY = ['order', 'parcel'];\nassert.deepEqual(reads.filter((name) => !MAY.includes(name)), []);\n`);
+  commit(h.tree, 'a closed guard\n\nItem: a-one');
+  assert.deepEqual(says(contractOf(h.review()), 'not closed'), []);
+  // An item without the mark is read as it was.
+  assert.doesNotMatch(contractOf(host(open, { criteria: ['The page opens', 'The page says how an order stands'] }).review()), /^ {2}not closed: /m);
 });
 
 test('a cut lens, a set of files without end and a product without end', () => {
@@ -206,7 +224,10 @@ test('no owner is asked for one file, a first finding, a rule that did not come 
   // What came back is another criterion, in a file that combines them too, or in one that does not.
   const fresh = [finding({ criterion: 'AC2 how an order stands' }), finding({ criterion: 'AC2 how an order stands', file: 'src/b.ts' })];
   none({ findings: [...fresh, finding({ criterion: 'AC1 the page opens', file: 'src/c.ts', repeat: 'true' })], quality: [] });
-  none({ findings: fresh, quality: [finding({ file: 'src/d.ts', repeat: 'true' })], files: { 'src/d.ts': 'export const d = 1;\n' } });
+  const { criterion, ...unnumbered } = finding({ id: 'Q1', check: 'security', file: 'src/d.ts', repeat: 'true' });
+  assert.ok(criterion);
+  none({ findings: fresh, quality: [unnumbered], files: { 'src/d.ts': 'export const d = 1;\n' } });
+  assert.deepEqual(ownersOf({ findings: fresh, quality: [{ ...unnumbered, file: 'src/c.ts' }] }), ['src/a.ts, src/b.ts and src/c.ts']);
 });
 
 test('a file counts where it holds each fact as a word of its own, or where a finding on the criterion names it', () => {
@@ -250,13 +271,15 @@ test('the builder hears with its first dispatch what the test of such a criterio
   const sent = h.passed(h.send());
   const [line, ...more] = linesOf(sent, 'criterion 2 of a-one');
   assert.equal(more.length, 0);
-  assert.ok(line.startsWith(`criterion 2 of a-one is over paid (${PAID.join(', ')}) by parcel (${PARCEL.join(', ')}), 30 combinations. Its test builds them from the whole set of each fact, `), line);
-  assert.match(line, /It names each as <paid> \+ <parcel> beside its expected outcome, and is red on a combination without an outcome and on an outcome without a combination$/);
+  assert.ok(line.startsWith(`criterion 2 of a-one is over paid (${PAID.join(', ')}) by parcel (${PARCEL.join(', ')}), 30 combinations. These are the inputs the code reads, each stored column, file or call with its absent and its failed value, `), line);
+  assert.match(line, /It names each as <paid> \+ <parcel> beside its expected outcome, and is red on a combination without an outcome and on an outcome without a combination\. It runs on the real store with every read recorded, and is red on a read of anything else, which it names$/);
+  const [, example] = /^the shape of such a test, to write in the language of this repo: (.*)$/m.exec(sent.out);
+  assert.equal(typeof require(example).problemsOf, 'function');
   assert.deepEqual(owners(sent), []);
   assert.doesNotMatch(sent.out, /is not its own/);
   // A batch hears it of each of its items.
   const intent = lib.readLedger(h.tree).intents[0];
   const record = { dispatchId: 'd-1', assignment: { ownership: { editable: EDITABLE } } };
   const [head, ...batch] = toBuilder(h.tree, { ...intent, items: [intent.items[0], intent.items[0]] }, ['a-one'], record);
-  assert.deepEqual([head, batch.length], ['paste this into the dispatch:', 2]);
+  assert.deepEqual([head, batch.length], ['paste this into the dispatch:', 3]);
 });
