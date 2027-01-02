@@ -67,3 +67,57 @@ test('a value that drops out of a set, a combination without an outcome and a wr
   assert.deepEqual(problems({ outcomes: rest }), ['no + sent has no expected outcome'], gone);
   assert.deepEqual(problems({ outcomes: { ...OUTCOMES, 'no + sent': 'on its way' } }), ['no + sent gives on its way, unpaid and not on its way']);
 });
+
+/** A parcel that keeps its status to itself, so its methods and its getter work on that very object alone. */
+class Parcel {
+  #status = 'sent';
+
+  get status() { return this.#status; }
+
+  says(word) { return `${word} ${this.#status}`; }
+}
+
+/** What is wrong where `ask` reads `input` of `store`, and nothing else, and has to get `real`. */
+const through = (store, input, real, ask) => problemsOf({ sets: { [input]: ['there'] }, outcomes: { there: real }, plant: () => store, says: ask });
+
+test('a store that answers only as itself gives its real values: a Map, a class with a private field and a frozen object', () => {
+  const rows = new Map([['status', 'sent']]);
+  assert.deepEqual(through(rows, 'get', 'sent', (store) => store.get('status')), []);
+  assert.deepEqual(through({ parcel: rows }, 'parcel.get', 'sent', ({ parcel }) => parcel.get('status')), []);
+  assert.deepEqual(through({ parcel: rows }, 'parcel.size', 1, ({ parcel }) => parcel.size), []);
+  assert.deepEqual(through(new Parcel(), 'says', 'is sent', (store) => store.says('is')), []);
+  assert.deepEqual(through({ parcel: new Parcel() }, 'parcel.says', 'is sent', ({ parcel }) => parcel.says('is')), []);
+  assert.deepEqual(through({ parcel: new Parcel() }, 'parcel.status', 'sent', ({ parcel }) => parcel.status), []);
+  const frozen = Object.freeze({ parcel: Object.freeze({ status: 'sent', says: (word) => `${word} sent` }), own: Object.freeze(new Parcel()), lines: Object.freeze(['book']) });
+  assert.deepEqual(through(frozen, 'parcel.status', 'sent', ({ parcel }) => parcel.status), []);
+  assert.deepEqual(through(frozen, 'parcel.says', 'is sent', ({ parcel }) => parcel.says('is')), []);
+  assert.deepEqual(through(frozen, 'own.says', 'is sent', ({ own }) => own.says('is')), []);
+  assert.deepEqual(through(frozen, 'lines.0', 'book', ({ lines }) => Array.isArray(lines) && lines[0]), []);
+});
+
+test('a store with one value that can never change is read and written as itself', () => {
+  const order = Object.defineProperties({ note: 'none' }, { total: { value() { return 12; } }, parcel: { value: { status: 'sent' } } });
+  assert.deepEqual(through({ order }, 'order.total', 12, (store) => store.order.total()), []);
+  assert.deepEqual(through(order, 'parcel.status', 'sent', (store) => store.parcel.status), []);
+  assert.deepEqual(through({ order }, 'order.note', 'at the door', (store) => {
+    store.order.note = 'at the door';
+    return store.order.note;
+  }), []);
+  assert.equal(order.note, 'at the door');
+});
+
+test('such a store is read under the same record: a call by its name, and a column of a frozen one', () => {
+  const reads = (store, ask) => through(store, 'parcel.status', 'sent', (held) => [ask(held), held.parcel.status][1]);
+  assert.deepEqual(reads({ parcel: new Parcel() }, ({ parcel }) => parcel.says('is')), ['the code reads parcel.says, which the table does not hold']);
+  const frozen = Object.freeze({ parcel: Object.freeze({ status: 'sent', note: 'at the door' }), rate: 2 });
+  assert.deepEqual(reads(frozen, ({ parcel }) => parcel.note), ['the code reads parcel.note, which the table does not hold']);
+  assert.deepEqual(reads(frozen, ({ parcel }) => Object.keys(parcel).join() === 'status,note' || assert.fail('not all its columns')), ['the code reads parcel.*, which the table does not hold']);
+  assert.deepEqual(reads(frozen, (store) => 'refund' in store), ['the code reads refund, which the table does not hold']);
+});
+
+test('a function of the store keeps what it holds itself, and the receiver a caller gives it', () => {
+  const ask = Object.assign(function ask() { return this.status; }, { limit: 5 });
+  const store = { parcel: { status: 'sent', ask } };
+  assert.deepEqual(through(store, 'parcel.ask', 5, ({ parcel }) => parcel.ask.limit), []);
+  assert.deepEqual(through(store, 'parcel.ask', 'packed', ({ parcel }) => parcel.ask.call({ status: 'packed' })), []);
+});
