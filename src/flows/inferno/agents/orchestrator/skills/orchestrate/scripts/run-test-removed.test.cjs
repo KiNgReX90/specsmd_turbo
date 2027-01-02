@@ -90,6 +90,9 @@ test('a correction that deletes the test over a row that still stands is refused
   const other = handed(built(), { [TESTS]: head + KEEPS + GUESSES.replace('guesses the carrier by the street', 'a parcel that goes without a street') });
   refused(other.result, `  ${TESTS}: weighs a parcel without a weight\n    edge 2 still stands`);
   assert.doesNotMatch(other.result.all, /edge 1/);
+  const held = handed(built(), { [TESTS]: head + KEEPS + GUESSES.replace('guesses the carrier by the street', 'gives the weight of a parcel in grams') });
+  refused(held.result, `  ${TESTS}: weighs a parcel without a weight\n`);
+  assert.doesNotMatch(held.result.all, /still stands, and/, 'a row that another test which runs tells of is not named');
 });
 
 test('a name of a running test passes, and the reader of the contract gets it', () => {
@@ -121,6 +124,9 @@ test('a row that left is known by its whole words where one that stands opens wi
   write(h.tree, SPEC, spec.replace(EDGES[1], longer));
   const gone = `${TESTS}: weighs a parcel without a weight`;
   h.passed(handed(h, { [TESTS]: head + KEEPS + GUESSES }, { gone, left: 'A parcel has no weight' }).result);
+  // One that is struck has left as well.
+  write(h.tree, SPEC, spec.replace(EDGES[1], EDGES[1].replace('A parcel has no weight', '~~A parcel has no weight~~')));
+  h.passed(h.at(['verify-item', 'a-one', '--tree', h.tree]));
 });
 
 test('a row whose case stays with another outcome did not leave', () => {
