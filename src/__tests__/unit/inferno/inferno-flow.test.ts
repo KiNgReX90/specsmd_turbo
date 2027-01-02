@@ -205,7 +205,7 @@ describe('inferno flow', () => {
     expect(steps).not.toContain(-1);
     expect(steps).toEqual([...steps].sort((one, other) => one - other));
     expect(launcher.split('scout-plan --statement')).toHaveLength(2);
-    expect(launcher).toMatch(/return your `Triage:` line alone and stop: .* A direct build, or an item of a claimed intent, gets no scouts: go on to your handoff\./);
+    expect(launcher).toMatch(/return your `Triage:` line alone and stop: .* A direct build, or an item for an intent that stands already, gets no scouts: go on to your handoff\./);
     expect(launcher).toMatch(/Where the call says `no scouts`, .* resume it with the word that no dossier comes and that it reads the code itself/);
     expect(launcher).toMatch(/`split:` line .* the first by the planner you resume and each further one by a fresh planner with the statement, each with the dossiers of its own group/);
     expect(launcher).toMatch(/The scouts go out once per statement: never again for a resumed planner, a `direct:` recipe or a repair/);

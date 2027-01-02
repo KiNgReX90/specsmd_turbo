@@ -85,10 +85,10 @@ function toBuilder(tree, intent, items, id) {
   ];
 }
 
-/** The lines the intent review gets of the breaks that ran and that no contract reader of their item was shown. */
+/** The lines the intent review gets of the breaks that ran and that no contract reader of their item was shown. An archived intent, which the ledger no longer holds, gets none. */
 function toIntentReview(tree, intentId) {
-  const intent = lib.findIntent(lib.readLedger(tree), intentId);
-  return intent.items.filter((item) => !isDeferred(item.status)).flatMap((item) => {
+  const intent = lib.readLedger(tree).intents.find(({ id }) => id === intentId);
+  return !intent ? [] : intent.items.filter((item) => !isDeferred(item.status)).flatMap((item) => {
     const { contract: read = [] } = readNote(tree, intentId, item.id).answers || {};
     return owedLines(tree, intent, item).filter((line) => line.run && !read.includes(breakKey(line)))
       .map((line) => `  owed run ${line.n} of ${item.id} ran: ${whole(line)}: judge whether that break breaks the line`);

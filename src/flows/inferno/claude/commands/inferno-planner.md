@@ -23,7 +23,7 @@ Run one verification at a time and never start a second while one is running.
 
 **The planner triages first.** Dispatch one `specsmd-inferno-planner` subagent with the statement verbatim, and after it these words:
 
-> Triage this first, by your own triage section, from the statement, the code map and a few greps, before the grounding pass. As soon as it is a new intent, return your `Triage:` line alone and stop: scouts read the code, and their dossiers come to you as the next message. A direct build, or an item of a claimed intent, gets no scouts: go on to your handoff.
+> Triage this first, by your own triage section, from the statement, the code map and a few greps, before the grounding pass. As soon as it is a new intent, return your `Triage:` line alone and stop: scouts read the code, and their dossiers come to you as the next message. A direct build, or an item for an intent that stands already, gets no scouts: go on to your handoff.
 
 The planner pins its own model and effort. Never triage or plan inline, whatever the statement asks for: this session never reads the tree or writes the brief.
 
