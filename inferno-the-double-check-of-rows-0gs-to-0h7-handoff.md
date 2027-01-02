@@ -2,7 +2,7 @@
 
 Row 0h9, read at `6a653037`. `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`. Written on 2027-01-02.
 
-Four cold readers read the delta `80fb9229..6a653037` against the handoffs, one per group of rows, on 2 January between 02:00Z and 02:45Z. The fence of row 0h3 holds over every new refusal, and rows 0h6 and 0h7 hold for running intents. Fourteen defects remain. **This row goes before the merge:** defect 1 reaches intents that run today, and defects 2 to 5 would meet the first intents planned after the install. Build them in this order, each test first, and let one cold reader read the lot.
+Four cold readers read the delta `80fb9229..6a653037` against the handoffs, one per group of rows, on 2 January between 02:00Z and 02:45Z. The fence of row 0h3 holds over every new refusal, and rows 0h6 and 0h7 hold for running intents. Fifteen defects remain. **This row goes before the merge:** defect 1 reaches intents that run today, and defects 2 to 5 would meet the first intents planned after the install. Build them in this order, each test first, and let one cold reader read the lot.
 
 ## Defects
 
@@ -33,6 +33,8 @@ Four cold readers read the delta `80fb9229..6a653037` against the handoffs, one 
 13. **A success criterion judged by looking lost its route.** Planner `agent.md:41` lost "one a person would judge by looking is a case for the tester"; `:154` covers item criteria only and says the opposite for them. Row 0gx listed the success criteria under what must not change. Fix: put the clause back at `:41`.
 
 14. **Review copies made before the install cannot be cleared by the new command.** They carry no `serves` in their note, so `--clear-copies` leaves them (`S/run-review-room.cjs:81`), while a host below its reserve refuses every print (`:116-125`). Fix: a pre-install copy whose intent's ledger records the review it served counts as recorded for `--clear-copies`. Test: a note without `serves` beside a recorded review, cleared.
+
+15. **A new fixture needs the machine's own git identity.** The whole flow suite at `6a653037`, run on the first host with `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1`, has one red of all its tests: "frontier holds the item back with its whole question, then until its cause is on record, and no longer" in `S/run-review-cause.test.cjs:422`, where `commit` in `S/run-review-decided-fixture.cjs:59` runs `git commit` with no author ("Author identity unknown"). With an identity in the environment it is green. Fix: the fixture sets `user.name` and `user.email` in its repository, as the other fixtures do. Test: that file green with the global config set to `/dev/null`.
 
 ## What must not change
 
