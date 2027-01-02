@@ -151,7 +151,7 @@ test('the ask for a cause names a plan reading whose finding came back too, and 
   }
   const counted = git(other, ['rev-parse', 'HEAD']).slice(0, 12);
   assert.equal(causeAsk(other, 'alpha', itemOf(other)).find((one) => one.startsWith('  round 4')),
-    `  round 4, which read a change of the plan alone: its review stands at ${counted}, and no correction was made on it`);
+    `  round 4, counted for the plan alone: its review stands at ${counted}, and no correction was made on it`);
 });
 
 test('a correction made behind a reading that left minor findings alone is of the miss before that reading', () => {

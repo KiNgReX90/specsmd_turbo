@@ -207,7 +207,7 @@ function causeAsk(tree, intent, item) {
     `  spec ${posix(lib.SPECS_DIR, 'intents', intent, 'work-items', `${item.id}.md`)}, brief ${posix(lib.SPECS_DIR, 'intents', intent, 'brief.md')}`,
     ...missedRounds(tree, intent, item.id).map(({ round, commit, read, corrections: made }) => (round === 'plan'
       ? `  plan reading, no miss: its review stands at ${short(commit)}, and under proof it goes as round: plan`
-      : `  round ${round}${read ? ', which read a change of the plan alone' : ''}: its review stands at ${short(commit)}${made.length > 0 ? `, its corrections are ${made.join(', ')}` : ', and no correction was made on it'}`)),
+      : `  round ${round}${read ? ', counted for the plan alone' : ''}: its review stands at ${short(commit)}${made.length > 0 ? `, its corrections are ${made.join(', ')}` : ', and no correction was made on it'}`)),
     `  read each review by git show <commit>:${contract}, and :${quality} where that round has one. Change nothing but the file below`,
     ...(fs.existsSync(path.join(tree, breaker)) ? [`  the first review sent a breaker beside them: git show <commit>:${breaker} holds what broke the item then, each with its test`] : []),
     ...(earlier ? [`  the cause of miss ${earlier.misses} was ${earlier.fault}: ${earlier.change}. The item missed again, so say under was_wrong: why that cause was wrong`] : []),
