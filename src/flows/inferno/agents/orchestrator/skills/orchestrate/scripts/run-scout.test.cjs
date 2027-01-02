@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { CONFIG, STATE, git, repo, run, write } = require('./review-fixture.cjs');
+const { CONFIG, STATE, asPrinted, git, repo, run, worktree, write } = require('./review-fixture.cjs');
 const { holdSpec, intentEntry, ledgerOf } = require('./state-holds-fixture.cjs');
 
 const ROLE = '.claude/agents/specsmd-inferno-scout.md';
@@ -23,10 +23,10 @@ function host(files = {}, options = {}) {
   return { ...fixture, statement: path.join(path.dirname(fixture.root), 'statement.txt') };
 }
 
-/** Plan the scouts of `statement`: the call's answer and its dispatch lines, each with its brief's text. */
-function plan(fixture, statement, args = []) {
+/** Plan the scouts of `statement`, which the planner's `triage` calls an intent: the call's answer and its dispatch lines, each with its brief's text. */
+function plan(fixture, statement, args = [], triage = 'intent (a)') {
   write(path.dirname(fixture.statement), path.basename(fixture.statement), statement);
-  const result = run(fixture, ['scout-plan', '--statement', fixture.statement, ...args]);
+  const result = run(fixture, ['scout-plan', '--statement', fixture.statement, ...(triage === null ? [] : ['--triage', triage]), ...args]);
   const sent = [...result.out.matchAll(/^dispatch (\S+)(?: model (\S+))? part (\d+) brief (\S+)$/gm)]
     .map(([, agent, model, part, brief]) => ({ agent, model, part: Number(part), brief, text: fs.readFileSync(brief, 'utf8') }));
   return { ...result, sent };
@@ -180,6 +180,54 @@ test('a spec that is no file is one that cannot be read, and stops no scout', ()
   assert.match(sent[0].text, /^- open intent cards, item card-store \(pending\): its spec cannot be read/m);
 });
 
+/** No scout goes out: the call says `why`, prints no dispatch and leaves no folder behind. */
+function sendsNone(fixture, { code, sent, out, err }, exit, why) {
+  assert.equal(code, exit, out + err);
+  assert.equal(sent.length, 0, out);
+  assert.match(out + err, why);
+  const scouts = fs.readdirSync(path.dirname(fixture.cache), { recursive: true }).filter((file) => path.basename(String(file)) === 'dispatch.json');
+  assert.deepEqual(scouts, []);
+}
+
+test('a statement the triage calls a direct build gets no scout, however much code it names', () => {
+  const fixture = host(LARGE, { config: `${CONFIG}scout:\n  lines: 1000\n` });
+  for (const triage of ['direct', 'Triage: direct', 'Triage: direct, the request asked for an intent', 'Triage: direct, because (a) does not hold']) {
+    sendsNone(fixture, plan(fixture, 'The label on src/large/ reads Cards and has to read Gift cards', [], triage), 0, /^no scouts: the triage calls it a direct build/m);
+  }
+  const { code, out } = run(fixture, ['scout-plan', '--statement', fixture.statement, '--triage', 'direct', '--json']);
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(out).scouts, []);
+});
+
+test('no scout goes out before the planner triaged, and the call says which one does', () => {
+  const fixture = host(LARGE);
+  const early = plan(fixture, 'src/large/', [], null);
+  sendsNone(fixture, early, 3, /^no scouts yet: the planner triages the statement first/m);
+  assert.match(early.out, new RegExp(`^then, for an intent alone, run\\.cjs scout-plan --statement <file> --triage "intent \\(<letter>\\)" --tree ${fixture.root} `, 'm'));
+});
+
+test('an intent names the criterion that makes it one, and any of them sends the scouts', () => {
+  const fixture = host({ 'src/pay/form.ts': lines(9) });
+  for (const triage of ['intent', 'intent, because the owner asked for one', 'intent (b)', 'intent, because it is large', 'an intent (a)', 'large']) {
+    sendsNone(fixture, plan(fixture, 'src/pay/', [], triage), 2, /\[NO_CRITERION\] .*\(a\) a batch .*\(c\) a dependency chain .*--triage "intent \(<letter>\)"/);
+  }
+  for (const triage of ['intent (a)', 'intent (c)', 'intent, because (d), disjoint trees', 'Triage: intent, because (a) and (e): nine findings']) {
+    assert.equal(plan(fixture, 'src/pay/', [], triage).sent.length, 1, triage);
+  }
+});
+
+test('a new item of a claimed intent gets no scout in its run tree, whatever the triage says', () => {
+  const fixture = host(LARGE);
+  const tree = worktree(fixture, 'alpha-20270101T120000Z');
+  for (const triage of ['intent (a)', 'direct', null]) {
+    sendsNone(fixture, plan(fixture, 'src/large/', ['--tree', tree], triage), 0, /^no scouts: this is the run tree of alpha, and the planner takes a new item of a claimed intent as it stands/m);
+  }
+  git(tree, ['checkout', '-q', '-b', 'inferno-item/alpha/a-one']);
+  sendsNone(fixture, plan(fixture, 'src/large/', ['--tree', tree]), 0, /^no scouts: this is the run tree of alpha,/m);
+  git(tree, ['checkout', '-q', '-b', 'some-work']);
+  assert.ok(plan(fixture, 'src/large/', ['--tree', tree]).sent.length > 1);
+});
+
 test('two launchers in one checkout get a folder each, outside the tree, and the tree stays as it was', () => {
   const fixture = host({ 'src/pay/form.ts': lines(9) });
   const [one, two] = [plan(fixture, 'src/pay/'), plan(fixture, 'src/pay/form.ts')];
@@ -212,9 +260,33 @@ test('a call on a config file takes the rule files that file names', () => {
   assert.equal(rules(['--config', '.specs-inferno/wide.yaml']), '.specs-inferno/standards/wide.md');
 });
 
-test('the model of the scouts is the one its role entry names', () => {
-  const { sent } = plan(host({}, { config: `${CONFIG}roles:\n  scout: {model: model-scout, effort: high}\n` }), 'src/a.ts');
-  assert.equal(sent[0].model, 'model-scout');
+test('the dispatch of a scout names no model where its agent is pinned to one, and a line says what it runs on', () => {
+  // The role as the installer puts it in a host, its pins included.
+  const pinned = { [ROLE]: fs.readFileSync(path.resolve(__dirname, '../../../../scout/agent.md'), 'utf8') };
+  const [, pin] = /^model: (\S+)$/m.exec(pinned[ROLE]);
+  const roles = (model) => `${CONFIG}roles:\n  scout: {model: ${model}, effort: high}\n`;
+  const runs = new RegExp(`^dispatch specsmd-inferno-scout part 1 brief \\S+\n {2}runs on ${pin} effort high, the pins of its agent \\(scout\\): name no model in the call$`, 'm');
+  for (const config of [CONFIG, roles(pin)]) {
+    const fixture = host(pinned, { config });
+    const { sent, out } = plan(fixture, 'src/a.ts');
+    assert.equal(sent[0].model, undefined, out);
+    assert.match(out, runs);
+    // A scout that never came is spawned by the same line.
+    const waits = asPrinted(fixture, out, 'collect')[0];
+    assert.equal(waits.code, 3, waits.out + waits.err);
+    assert.match(waits.out, runs);
+  }
+  const moved = plan(host(pinned, { config: roles('model-scout') }), 'src/a.ts');
+  assert.equal(moved.sent[0].model, 'model-scout');
+  assert.match(moved.out, new RegExp(`^ {2}roles\\.scout names model-scout, and the agent installed here is pinned to ${pin}: reinstall the flow on this host to pin it$`, 'm'));
+});
+
+test('the model of a scout whose agent pins none is the one its role entry names', () => {
+  for (const [entry, model] of [['roles:\n  scout: {model: model-scout, effort: high}\n', 'model-scout'], ['', undefined]]) {
+    const { sent, out } = plan(host({}, { config: `${CONFIG}${entry}` }), 'src/a.ts');
+    assert.equal(sent[0].model, model);
+    assert.match(out, /^dispatch .*\nthen run\.cjs scout-plan --collect /m, 'no line says what it runs on, since nothing pins it');
+  }
 });
 
 test('a key of another shape is refused with the shape it needs', () => {
@@ -256,10 +328,11 @@ test('a call without a statement, or with one that is gone, empty or no text, is
   const none = run(fixture, ['scout-plan']);
   assert.equal(none.code, 1);
   assert.match(none.err, /usage: node run\.cjs scout-plan --statement <file>/);
-  const gone = run(fixture, ['scout-plan', '--statement', fixture.statement]);
+  const named = (file) => run(fixture, ['scout-plan', '--statement', file, '--triage', 'intent (a)']);
+  const gone = named(fixture.statement);
   assert.equal(gone.code, 2);
   assert.match(gone.err, /\[NO_STATEMENT\] .*statement\.txt is no file/);
-  assert.match(run(fixture, ['scout-plan', '--statement', fixture.root]).err, /\[NO_STATEMENT\] .* is no file/);
+  assert.match(named(fixture.root).err, /\[NO_STATEMENT\] .* is no file/);
   assert.match(plan(fixture, ' \n').err, /\[NO_STATEMENT\] .*is empty/);
   assert.match(plan(fixture, 'PK\0\0').err, /\[NO_STATEMENT\] .*holds no text/);
 });

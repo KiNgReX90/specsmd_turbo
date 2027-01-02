@@ -179,17 +179,17 @@ function corrections(tree, intentId, itemId, range) {
 /**
  * The rounds that counted as a miss, oldest first: `round`, the `commit` that recorded its review, and the `corrections` made
  * on it, up to the next record that counted or that left none of its findings but minor ones. Between them each plan reading
- * (run-review-rounds.cjs), as round `plan`: what was made behind it is of the round it read.
+ * (run-review-rounds.cjs), as round `plan`: what was made behind it is of the round it read. One that counted as a miss is a
+ * round of its own, with `read`.
  */
 function missedRounds(tree, intentId, itemId) {
   const records = roundsOf(tree, intentId, itemId).reverse();
   let before = 0;
   return records.flatMap(({ commit, misses, plan }, index) => {
-    if (plan) return [{ round: 'plan', commit }];
-    if (misses === null || misses <= before) return [];
+    if (misses === null || misses <= before) return plan ? [{ round: 'plan', commit }] : [];
     before = misses;
-    const next = records.slice(index + 1).find((one) => !one.plan && !(one.misses === misses && ['serious', 'repeat'].includes(one.weight)));
-    return [{ round: misses, commit, corrections: corrections(tree, intentId, itemId, `${commit}..${next ? next.commit : 'HEAD'}`) }];
+    const next = records.slice(index + 1).find((one) => one.misses !== misses || !(one.plan || ['serious', 'repeat'].includes(one.weight)));
+    return [{ round: misses, commit, read: plan, corrections: corrections(tree, intentId, itemId, `${commit}..${next ? next.commit : 'HEAD'}`) }];
   });
 }
 
@@ -205,9 +205,9 @@ function causeAsk(tree, intent, item) {
   const [contract, quality, breaker] = reviewFiles(intent, item.id);
   return [
     `  spec ${posix(lib.SPECS_DIR, 'intents', intent, 'work-items', `${item.id}.md`)}, brief ${posix(lib.SPECS_DIR, 'intents', intent, 'brief.md')}`,
-    ...missedRounds(tree, intent, item.id).map(({ round, commit, corrections: made }) => (round === 'plan'
+    ...missedRounds(tree, intent, item.id).map(({ round, commit, read, corrections: made }) => (round === 'plan'
       ? `  plan reading, no miss: its review stands at ${short(commit)}, and under proof it goes as round: plan`
-      : `  round ${round}: its review stands at ${short(commit)}${made.length > 0 ? `, its corrections are ${made.join(', ')}` : ', and no correction was made on it'}`)),
+      : `  round ${round}${read ? ', which read a change of the plan alone' : ''}: its review stands at ${short(commit)}${made.length > 0 ? `, its corrections are ${made.join(', ')}` : ', and no correction was made on it'}`)),
     `  read each review by git show <commit>:${contract}, and :${quality} where that round has one. Change nothing but the file below`,
     ...(fs.existsSync(path.join(tree, breaker)) ? [`  the first review sent a breaker beside them: git show <commit>:${breaker} holds what broke the item then, each with its test`] : []),
     ...(earlier ? [`  the cause of miss ${earlier.misses} was ${earlier.fault}: ${earlier.change}. The item missed again, so say under was_wrong: why that cause was wrong`] : []),

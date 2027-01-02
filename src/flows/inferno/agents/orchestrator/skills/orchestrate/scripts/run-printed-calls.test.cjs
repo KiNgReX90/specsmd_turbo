@@ -318,7 +318,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "a-one", "beta"], `run.cjs cause --item a-one --tree /w --intent beta --config ${CODEX}`],
     ],
     scoutCollectCall: [[["/w", "20270101T153100Z-a1b2c3"], `run.cjs scout-plan --collect 20270101T153100Z-a1b2c3 --tree /w --config ${CODEX}`]],
-    scoutPlanCall: [[["/w"], `run.cjs scout-plan --statement <file> --tree /w --config ${CODEX}`]],
+    scoutPlanCall: [[["/w"], `run.cjs scout-plan --statement <file> --triage "intent (<letter>)" --tree /w --config ${CODEX}`]],
     intentReviewAtCall: [[["/w", "abc1234"], `run.cjs review --base abc1234 --tree /w${tail}`]],
     intentRecordCall: [[["/w"], `run.cjs review --reviewer <agent-id> --tree /w${tail}`]],
     recordStartCall: [

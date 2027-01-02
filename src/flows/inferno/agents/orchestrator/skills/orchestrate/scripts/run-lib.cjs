@@ -284,6 +284,7 @@ function readLedger(root, text) {
       review_misses: field(lines, item, 'review_misses'),
       review_rejections: Number(field(lines, item, 'review_rejections')) || 0,
       review_weight: field(lines, item, 'review_weight'),
+      plan_readings: field(lines, item, 'plan_readings'),
       reviewed_at: field(lines, item, 'reviewed_at'),
       deferred_reason: field(lines, item, 'deferred_reason'),
       depends_on: listValues(lines, item, 'depends_on'),

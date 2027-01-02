@@ -10,7 +10,7 @@ A new finding from a host gets one handoff file of its own and one row in this f
 
 | Row | What | Handoff | Counted by |
 | --- | --- | --- | --- |
-| 0h9 | Fourteen defects the double check of rows 0gs to 0h7 found; defect 1 reaches intents that run today. Goes before the merge. | `inferno-the-double-check-of-rows-0gs-to-0h7-handoff.md` | four cold readers, 2 January |
+| 0h9 | Fifteen defects the double check of rows 0gs to 0h7 found; defect 1 reaches intents that run today. Goes before the merge. | `inferno-the-double-check-of-rows-0gs-to-0h7-handoff.md` | four cold readers, 2 January |
 | 0h8 | A line of a closed set, a closed form's proof or a closed-list test is closed only by a run; a line that can not run now is an owed run, no miss, and all of them run before the item is clean. New intents only (row 0h3). | `inferno-a-line-of-a-closed-set-is-closed-only-by-a-run-handoff.md` | a fourth miss on Omega, 2 January: one of eight wires closed by reading did not hold |
 
 ### The fit of 0h8

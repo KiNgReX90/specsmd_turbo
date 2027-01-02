@@ -230,8 +230,8 @@ function scanCall(tree, plan = null, collect = false) {
   return runCall('scan', tree, null, [...(collect ? ['--collect'] : []), ...(plan ? ['--plan', plan] : [])]);
 }
 
-/** Count the scouts of a statement, whose file the caller names, or collect the ones `id` names. Both run before an intent exists. */
-const scoutPlanCall = (tree) => `${RUNNER} scout-plan --statement <file>${flag('tree', tree)}${flag('config', called.config)}`;
+/** Count the scouts of a statement the triage calls an intent, whose file and criterion the caller names, or collect the ones `id` names. Both run before an intent exists. */
+const scoutPlanCall = (tree) => `${RUNNER} scout-plan --statement <file> --triage "intent (<letter>)"${flag('tree', tree)}${flag('config', called.config)}`;
 const scoutCollectCall = (tree, id) => `${RUNNER} scout-plan --collect ${id}${flag('tree', tree)}${flag('config', called.config)}`;
 
 /** The slice check of one item just before its dispatch, or its collect; of `intent` when it is not the caller's. */

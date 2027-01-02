@@ -189,16 +189,28 @@ describe('inferno flow', () => {
     }
   });
 
-  // The launcher counts and sends the scouts before the planner, hands it their dossiers, and sends them once.
-  it('the planner launcher sends the scouts the script counts, then the planner with their dossiers', () => {
+  // The planner triages before a scout goes out, so a direct build pays for none. An intent's scouts go out once, and the
+  // planner that triaged plans from their dossiers. The script holds the order too (run-scout-triage.cjs).
+  it('the planner launcher has the statement triaged, sends scouts for an intent alone, and resumes the same planner with their dossiers', () => {
     const launcher = readFileSync(path.join(INFERNO, 'claude/commands/inferno-planner.md'), 'utf8');
-    const call = 'node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs scout-plan --statement <file>';
-    expect(launcher).toContain(call);
-    expect(launcher.indexOf(call)).toBeLessThan(launcher.indexOf('Dispatch one `specsmd-inferno-planner` subagent'));
-    expect(launcher).toMatch(/spawn every one in one message/);
-    expect(launcher).toMatch(/with the statement verbatim and every `dossier` path/);
-    expect(launcher).toMatch(/`split:` line .*one planner per group of parts/);
+    const call = 'node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs scout-plan --statement <file> --triage "intent (<letter>)"';
+    const steps = [
+      'Dispatch one `specsmd-inferno-planner` subagent with the statement verbatim, and after it these words:',
+      '> Triage this first, by your own triage section, from the statement, the code map and a few greps, before the grounding pass.',
+      '**Scouts go out for a new intent alone,** so only when a lone `Triage: intent` line comes back.',
+      call,
+      'spawn every one in one message',
+      'Resume it with every `dossier` path, named as the dossiers verified against source this session.',
+    ].map((step) => launcher.indexOf(step));
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((one, other) => one - other));
+    expect(launcher.split('scout-plan --statement')).toHaveLength(2);
+    expect(launcher).toMatch(/return your `Triage:` line alone and stop: .* A direct build, or an item of a claimed intent, gets no scouts: go on to your handoff\./);
+    expect(launcher).toMatch(/Where the call says `no scouts`, .* resume it with the word that no dossier comes and that it reads the code itself/);
+    expect(launcher).toMatch(/`split:` line .* the first by the planner you resume and each further one by a fresh planner with the statement, each with the dossiers of its own group/);
     expect(launcher).toMatch(/The scouts go out once per statement: never again for a resumed planner, a `direct:` recipe or a repair/);
+    // The triage itself stands in the planner's text alone: the launcher names no criterion of its own.
+    expect(launcher).not.toMatch(/\((?:a|c|d|e)\)/);
   });
 
   // The planner launcher lints every captured plan, then cross-checks it before it hands the
@@ -471,6 +483,18 @@ describe('inferno flow', () => {
     expect(text).toMatch(/^ {2}set: .*the search that found its sources/m);
   });
 
+  // A cause ask wants one file left in the asker's tree, and the closed form of an item binds its reviewer, where the set never does.
+  it.each(['agents/oracle/agent.md', 'commands/inferno-oracle.md'])('%s lets one file stand in the tree and says of one thing that it binds the reviewer', (file) => {
+    const lines = readFileSync(path.join(INFERNO, file), 'utf8').split('\n');
+    const fence = lines.find((line) => line.startsWith('- NEVER edit a tracked file')) ?? '';
+    expect(fence).toContain('`git status` in the asker\'s tree is the same after you as before, but for the file a cause ask\'s `write` line names, which you write by a command.');
+    expect(lines.find((line) => line.startsWith('A question that asks for the cause')) ?? '').toContain('the one file its `write` line names, untracked and left in place');
+    const binds = lines.find((line) => line.includes('binds the builder\'s proof')) ?? '';
+    expect(binds).toContain('The set binds the builder\'s proof and never the reviewer: ');
+    expect(binds).toContain('What binds the reviewer too is the `## Closed form` of an item that has one, or whose ask names one: ');
+    expect(binds).not.toMatch(/binds both/);
+  });
+
   // It never edits: a fix-now block goes to the builder tier, after the oracle's
   // decision when the block says hard (2026-09-10). No editing tool is on the
   // list, and the constraint fences the rest.
@@ -637,6 +661,14 @@ describe('inferno flow', () => {
     expect(paragraphs.join('\n')).not.toContain('by the first item that touches it');
   });
 
+  // A success criterion needs an instrument, and a look has none: its route is a case for the tester. The rule on the look of an
+  // item's criterion says something else, so it cannot stand for this one.
+  it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s sends a success criterion judged by looking to the tester', (rel) => {
+    const [criteria] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('5. **Success criteria are measured and numbered.**'));
+    expect(criteria).toContain('names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it; ' +
+      'one a person would judge by looking is a case for the tester.');
+  });
+
   // The owner reads what an intent is for in the handoff, in the brief's own words, and nobody judges the work by it.
   it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s opens an intent with a story, and hands it over under its first line', (rel) => {
     const text = readFileSync(path.join(INFERNO, rel), 'utf8');
@@ -647,12 +679,18 @@ describe('inferno flow', () => {
     for (const says of ['at most four', 'no file name', 'No reviewer judges the work by it']) expect(comment, says).toContain(says);
   });
 
-  // An item planned under the new rules says `input:`, and its plan split the file before it. One without it splits the file itself, as it did.
+  // The plan of a new intent split the file before the item, and the dispatch of its builder says so by the line dispatch-log
+  // prints for it. Without that line, in an older intent or a direct build, the item splits the file itself, as it did. The
+  // spec does not tell them apart: an item appended to an older intent carries every key of today.
   it.each(['builder', 'builder-cheap', 'builder-escalate'].flatMap((role) => [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]))(
-    '%s splits a file it took over the cap, and one at the ceiling only while its spec has no input:', (rel) => {
+    '%s splits a file it took over the cap, and one at the ceiling unless its dispatch names the new rules', (rel) => {
       const text = readFileSync(path.join(INFERNO, rel), 'utf8');
       const [cap] = text.split('\n').filter((line) => line.startsWith('When the project enforces a per-file line cap'));
-      expect(cap).toContain('Any file you touched that it reports over the cap, or at the ceiling while the spec has no `input:`, gets split along a responsibility boundary in this item');
+      expect(cap).toContain('Any file you touched that it reports over the cap, or at the ceiling unless your dispatch says `rules: <version>`, gets split along a responsibility boundary in this item');
+      expect(text).not.toContain('`input:`');
+      const { builderLines } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-rules.cjs'));
+      expect(builderLines({ rules: '0.1.86' })).toEqual([expect.stringMatching(/^paste this into the dispatch/), 'rules: 0.1.86']);
+      for (const older of [{ rules: 'old' }, {}]) expect(builderLines(older)).toEqual([]);
     }
   );
 

@@ -72,4 +72,4 @@ function capturedBeforeCriterionRule(lines, intent, since) {
   return !Number.isNaN(created) && created < since;
 }
 
-module.exports = { FIX, REINSTALL, capturedBeforeCriterionRule, criterionRuleSince, namedCriteria };
+module.exports = { CRITERIA, FIX, REINSTALL, capturedBeforeCriterionRule, criterionRuleSince, namedCriteria };
