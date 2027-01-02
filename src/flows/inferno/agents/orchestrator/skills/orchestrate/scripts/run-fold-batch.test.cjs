@@ -135,7 +135,8 @@ function writeKinds(turn) {
     fs.chmodSync(path.join(base, 'raw/tool'), 0o755);
     writeFile(path.join(base, 'raw/turns'), 'the same bytes\n');
     fs.chmodSync(path.join(base, 'raw/turns'), turn === 1 ? 0o644 : 0o755);
-    for (const link of ['raw/link', 'raw/turns into a link']) fs.rmSync(path.join(base, link), { force: true });
+    // Not `rmSync`: node 24.12 leaves a link that leads nowhere where it is, and refuses one that leads to a folder.
+    for (const link of ['raw/link', 'raw/turns into a link']) if (fs.lstatSync(path.join(base, link), { throwIfNoEntry: false })) fs.unlinkSync(path.join(base, link));
     fs.symlinkSync(`empty${turn}`, path.join(base, 'raw/link'));
     if (turn === 1) writeFile(path.join(base, 'raw/turns into a link'), 'empty');
     else fs.symlinkSync('empty', path.join(base, 'raw/turns into a link'));

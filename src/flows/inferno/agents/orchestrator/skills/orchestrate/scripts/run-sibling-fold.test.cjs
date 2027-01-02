@@ -120,7 +120,7 @@ test('a link the item wrote is held by no commit, not even one holding a file of
   fs.mkdirSync(path.join(f.root, 'docs'), { recursive: true });
   fs.symlinkSync('guide-target', path.join(f.root, SHARED));
   f.accepted(dispatch, [SHARED]);
-  fs.rmSync(path.join(f.root, SHARED));
+  fs.unlinkSync(path.join(f.root, SHARED));
   f.write(SHARED, 'guide-target');
   commit(f, [SHARED], 'Item: a');
   const two = f.startOverlapping('b');
