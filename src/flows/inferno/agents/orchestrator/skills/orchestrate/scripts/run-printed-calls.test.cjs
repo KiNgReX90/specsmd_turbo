@@ -326,6 +326,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "a-one", true], `run.cjs review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --detach --tree /w${tail}`],
       [["/w"], `run.cjs review --reviewer <agent-id> --detach --tree /w${tail}`],
     ],
+    owedRunsCall: [[["/w", "a-one"], `run.cjs review --item a-one --run-owed --detach --tree /w${tail}, then node ${calls.RUNNER_PATH} review --item a-one --wait --tree /w${tail}`]],
     forReaders: [
       [["--reviewer <agent-id> --quality-reviewer <quality-agent-id> --breaker <breaker-agent-id>", { contract: 2, quality: 3 }],
         "--reviewer <agent-id-1>,<agent-id-2> --quality-reviewer <quality-agent-id-1>,<quality-agent-id-2>,<quality-agent-id-3> --breaker <breaker-agent-id>"],
@@ -381,6 +382,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
     acceptDispatchCall: [
       [["/w", "d-1", "[]"], `run.cjs accept-dispatch d-1 --changed-paths '[]' --tree /w${tail}`],
       [["/w", "d-1"], `run.cjs accept-dispatch d-1 --changed-paths '<changed_files as JSON>' --tree /w${tail}`],
+      [["/w", "d-1", undefined, '{"a.md":1}', '[{"item":"a-one"}]'], `run.cjs accept-dispatch d-1 --changed-paths '<changed_files as JSON>' --stays '{"a.md":1}' --owed-runs '[{"item":"a-one"}]' --tree /w${tail}`],
     ],
     teardownCall: [[["/w"], `run.cjs teardown --tree /w${tail}`]],
     realAppCall: [
