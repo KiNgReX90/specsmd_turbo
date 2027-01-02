@@ -103,6 +103,7 @@ function loadItems(tree, intent) {
         review_misses: item.review_misses,
         review_rejections: item.review_rejections,
         review_weight: item.review_weight,
+        plan_readings: item.plan_readings,
         review_commit: item.review_commit,
         rules: item.rules,
         cause: item.cause,

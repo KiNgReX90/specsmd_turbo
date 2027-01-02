@@ -175,6 +175,23 @@ test('an open repeat keeps its weight while its finding comes back, also where t
   assert.deepEqual(reading(tree, [finding()]), [4, 'serious', LATER], 'the miss before the last one');
 });
 
+test('a miss a reading of the plan counted tried nothing in the code: what stood open there as a repeat still does, and no more', () => {
+  const plan = (n, also) => finding({ file: SPEC, line: 18, ground: 'check', evidence: `promise ${n}`, ...also });
+  const rows = (tree, code) => [1, 2, 3].map((n) => {
+    decide(tree, { more: ` Promise ${n}.` });
+    return reading(tree, [code(n), plan(n)]).slice(0, 2);
+  });
+  const back = parcel().tree;
+  onRecord(back, BACK);
+  assert.deepEqual(rows(back, () => finding()), [[2, 'repeat'], [2, 'repeat'], [3, 'repeat']]);
+  assert.deepEqual(reading(back, [finding()], { held: true }).slice(0, 2), [3, 'repeat'], 'its builder never went out');
+  const untried = parcel().tree;
+  onRecord(untried, { misses: 1, findings: [finding(), plan(0)] });
+  const marked = (tree) => [1, 2, 3].map((n) => reading(tree, [finding({ repeat: 'true' }), plan(0, { repeat: 'true' })]).slice(0, 2));
+  assert.deepEqual(marked(untried), [[1, 'repeat'], [1, 'repeat'], [2, 'repeat']]);
+  assert.deepEqual(reading(untried, [finding()], { held: true }).slice(0, 2), [2, 'serious'], 'marked beside the one on the plan, and nobody tried it');
+});
+
 test('the mark left out counts for a finding of either lens and on the plan, and for no light secret nor an old intent', () => {
   const lens = (also) => ({ id: 'Q1', check: 'errors', file: 'src/b.ts', line: 1, evidence: 'the error is lost', fix: 'say it', severity: 'major', ...also });
   const first = finding({ evidence: 'a first one' });

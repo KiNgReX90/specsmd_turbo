@@ -24,7 +24,8 @@
  * the warm builder of its tier builds the decision; it counts as a miss when it weighs serious.
  *
  * A finding on the brief or an item spec goes to no builder, since a builder never edits the ledger:
- * the orchestrator commits its fix (nextStep). The oracle and the user keep their rungs over it.
+ * the orchestrator commits its fix (nextStep). The oracle and the user keep their rungs over it. Under the new rules the
+ * review of that fix counts no miss, and the oracle is asked where the second one in a row still finds something in the plan.
  *
  * In an intent under the new rules the lines also say what has to stand in the item before its next builder starts, once a
  * finding came back or says that the plan promises too much (run-review-decided.cjs).
@@ -32,7 +33,7 @@
 
 const path = require('path');
 
-const { missCount } = require('./state-review.cjs');
+const { missCount, planReadings } = require('./state-review.cjs');
 const { askedBefore } = require('./run-oracle-route.cjs');
 const { causeAnswers, decisionOwed, decisionStep } = require('./run-review-decided.cjs');
 const { causeAskCall, itemDispatchCall, itemReviewCall, recordCauseCall } = require('./run-call.cjs');
@@ -115,7 +116,7 @@ function nextActor(item, config = {}) {
   if (sentBack(item)) {
     if (misses >= LAST_MISS) [actor, builder] = [!isNew(item) ? 'user' : item.cause ? 'escalate' : 'cause', 'escalate'];
     else if (misses === LAST_MISS - 1) [actor, builder] = ['oracle', 'escalate'];
-    else if (item.review_weight === 'repeat') actor = 'oracle';
+    else if (item.review_weight === 'repeat' || planReadings(item) > 1) actor = 'oracle';
     else if (misses === 2) [actor, builder] = ['escalate', 'escalate'];
     else if (misses === 1 && tier === 'cheap') [actor, builder] = ['strong', 'strong'];
   }
@@ -151,9 +152,9 @@ function nextLine(id, item, config, at) {
       `does not depend on it. The user's answer goes to the escalate builder as one correction, ${loop}`;
   }
   if (next.actor === 'oracle') {
-    const why = item.review_weight === 'repeat' && next.misses < LAST_MISS - 1
-      ? 'a finding repeats an earlier round, so '
-      : `${id} missed ${next.misses} reviews, so `;
+    const why = next.misses === LAST_MISS - 1 ? `${id} missed ${next.misses} reviews, so `
+      : item.review_weight === 'repeat' ? 'a finding repeats an earlier round, so '
+        : `${planReadings(item)} readings in a row of the plan of ${id} alone each left a finding on it, so `;
     const to = next.fresh ? `a fresh ${next.builder} builder with every finding so far` : `the warm ${next.builder} builder as a correction`;
     // A kind that came back ends with a rule, and only a set built from that rule shows that it does (agents/oracle/agent.md).
     // An item asked about for its misses alone owes the same: the next miss ends the ladder at the user, so this is its one ask.
