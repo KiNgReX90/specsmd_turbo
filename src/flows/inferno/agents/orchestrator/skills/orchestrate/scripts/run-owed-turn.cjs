@@ -13,14 +13,21 @@
  * batch or leaves a file changed, that tree is put back and each line goes again alone, so no line pays for another's command. In
  * the intent tree others write too and nothing is put back, so there each goes alone from the start.
  *
+ * A signal to the call itself is held from the first run to the last, so none starts behind it: a batch forgets one that came while
+ * its own last command ran. What had no verdict by then never ran, and a red of the run it came in is none, since that may have died
+ * of it.
+ *
  * A verdict goes at once onto the record that answers for the item, with the hash of the entry it ran and the blobs of what it read.
  */
+
+const fs = require('fs');
 
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { dirtyFiles } = require('./run-dirt.cjs');
 const { afterRecovery, recoverInterrupted } = require('./run-mutate.cjs');
 const { runEntries } = require('./run-mutant-runs.cjs');
+const { holdSignals } = require('./run-mutate-journal.cjs');
 const { sealCheck } = require('./run-mutate-seal.cjs');
 const { boundTo, openRuns, owedLines, reviewOn, waysOn } = require('./run-owed-runs.cjs');
 const { besideTree } = require('./run-record-tree.cjs');
@@ -36,8 +43,6 @@ const { RunError } = lib;
 
 const GREEN = 'its test stayed green on the break';
 const RED = 'it is red on the code as it stands';
-/** What a batch says that a signal to this very call stopped, behind which nothing starts any more. */
-const halted = ({ stopped }) => /^the batch stopped on /.test(stopped || '');
 const isRed = (why) => redAlready(why) || /^the test .+ is red with every switch off /s.test(why);
 /** Whether the control run of a shared build, and so the command of a line that went alone, read no verdict. */
 const unread = (stopped) => /^the control run of /.test(stopped || '');
@@ -45,10 +50,16 @@ const logIn = (why) => (/-> ([^)]+)\)/.exec(why) || [])[1];
 
 /**
  * What the batch `result` says of the line `entry` broke: `holds`, yes, no or null for no verdict, and then `why`. `red` is set for a
- * command that is red on the code, `anew` where no run of these words ever gives a verdict, and `idle` where it never ran.
+ * command that is red on the code, `anew` where no run of these words ever gives a verdict, and `idle` where it never ran. `stays` is
+ * set where nobody puts back the paths a command `left`, and `signal` names the one that stopped the call.
  */
-function saidOf({ caught, why, log, skipped, unrun }, { busy, left, stopped }) {
-  if (left) return { holds: null, why: `its command left ${left.slice(0, 5).join(', ')} changed, and it has to leave the tree as it found it`, anew: true };
+function saidOf({ caught, why, log, skipped, unrun }, { busy, left, stays, stopped, signal }) {
+  const cut = left && `its command left ${left.slice(0, 5).join(', ')} changed`;
+  const first = stays ? ': put that back first' : '';
+  if (signal && caught !== 'yes' && caught !== 'no') {
+    return { holds: null, why: `the call stopped on ${signal} before it read a verdict${stays ? `, and ${cut}${first}` : ''}`, idle: true };
+  }
+  if (left) return { holds: null, why: `${cut}, and it has to leave the tree as it found it${first}`, anew: true };
   if (caught === 'yes') return { holds: 'yes', log };
   if (caught === 'no') return { holds: 'no', why: GREEN, log };
   const own = skipped || (why === 'not run' ? null : why) || (unread(stopped) || isRed(stopped) ? stopped : null);
@@ -60,6 +71,13 @@ function saidOf({ caught, why, log, skipped, unrun }, { busy, left, stopped }) {
 /** The entry of a batch that breaks the line `n`. */
 const planted = ({ n, entry: { file, line, find, replace, test, check } }) => ({ criterion: `owed run ${n}`, file, line, find, replace, test, ...(check ? { check: 'true' } : {}) });
 
+/** Take the red back of the last run of `entries`, the one a signal came in. */
+function doubtLast(entries) {
+  const wrote = ({ log }) => (fs.statSync(log, { throwIfNoEntry: false }) || { mtimeMs: 0 }).mtimeMs;
+  const last = entries.filter(({ log }) => log).sort((one, other) => wrote(one) - wrote(other)).at(-1);
+  if (last && last.caught === 'yes') delete last.caught;
+}
+
 /** Run the lines of `open` on `tree` and give `say` what each run said. Returns what the runs warn of. */
 async function runEach(tree, open, { config, configFile, back }, review, say) {
   const out = [];
@@ -67,26 +85,34 @@ async function runEach(tree, open, { config, configFile, back }, review, say) {
     const result = await runEntries(tree, entries, { configFile, ...review, answers: true });
     out.push(...(result.warned || []));
     if (result.left && back) back();
-    return result;
+    const signal = await release.received();
+    if (signal) doubtLast(entries);
+    return { ...result, stays: Boolean(result.left && !back), signal };
   };
   const lines = open.filter((line) => {
     const why = sealCheck(config, line.entry.file, line.entry.test);
     if (why) say(line, { holds: null, why: `it ${why}`, anew: true });
     return !why;
   });
-  if (back && lines.length > 1) {
-    const entries = lines.map(planted);
-    const result = await go(entries);
-    if (!result.left && (!result.stopped || halted(result))) {
-      lines.forEach((line, index) => say(line, saidOf(entries[index], result)));
-      return out;
+  const release = holdSignals();
+  try {
+    if (back && lines.length > 1) {
+      const entries = lines.map(planted);
+      const result = await go(entries);
+      if (result.signal || (!result.left && !result.stopped)) {
+        lines.forEach((line, index) => say(line, saidOf(entries[index], result)));
+        return out;
+      }
     }
-  }
-  let result = {};
-  for (const line of lines) {
-    const entry = planted(line);
-    if (!halted(result)) result = await go([entry]);
-    say(line, saidOf(entry, result));
+    let signal = null;
+    for (const line of lines) {
+      const entry = planted(line);
+      const result = signal ? { signal } : await go([entry]);
+      signal = result.signal;
+      say(line, saidOf(entry, result));
+    }
+  } finally {
+    release();
   }
   return out;
 }

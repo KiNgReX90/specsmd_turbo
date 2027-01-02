@@ -15,6 +15,7 @@ const { OLD, commit } = require('./run-correction-fixture.cjs');
 const { READY, asPrintedByPath, git, printed, run, write } = require('./review-fixture.cjs');
 const { QUALITY_CONFIG } = require('./run-review-quality-fixture.cjs');
 const { batchTree, builds, fakeTest } = require('./run-mutate-fixture.cjs');
+const dispatch = require('./run-dispatch.cjs');
 const lib = require('./run-lib.cjs');
 const { keyOf } = require('./run-owed-list.cjs');
 const { boundTo, owedLines } = require('./run-owed-runs.cjs');
@@ -28,6 +29,12 @@ const states = (h) => within(h, (tree) => {
   const [intent] = lib.readLedger(tree).intents;
   return owedLines(tree, intent, intent.items[0]).map(({ state, words }) => (words ? `${state}: ${words}` : state));
 });
+/** The cache of `h` for what a test runs in this process. */
+function inCache(t, h) {
+  const kept = process.env.XDG_CACHE_HOME;
+  t.after(() => { if (kept === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = kept; });
+  process.env.XDG_CACHE_HOME = h.fixture.cache;
+}
 const says = (result) => result.out.split('\n').filter((line) => line.startsWith('owed run ')).map((line) => line.replace(/ \(log \S+\)$/, ''));
 
 // --- what a run says ---------------------------------------------------------------------------------------------
@@ -158,7 +165,7 @@ test('a command that leaves a file changed keeps its own line owed, and every li
       const ran = passed(h.review('--run-owed'), 3);
       const [first, second, third] = says(ran);
       assert.equal(first, 'owed run 1 holds: a name keeps its capitals');
-      assert.equal(second, `owed run 2 stays owed: ${CUT.says}, its command left ${left} changed, and it has to leave the tree as it found it`);
+      assert.equal(second, `owed run 2 stays owed: ${CUT.says}, its command left ${left} changed, and it has to leave the tree as it found it${config ? '' : ': put that back first'}`);
       assert.equal(third, config ? 'owed run 3 holds: the last line' : `owed run 3 stays owed: the last line, the tree holds uncommitted work in ${left}`);
       assert.match(ran.out, /^owed run 2 needs another break or another command: run\.cjs accept-dispatch /m);
       assert.doesNotMatch(ran.all, /paste under mutants|MUTATE_RESTORE/);
@@ -172,15 +179,61 @@ test('a command that leaves a file changed keeps its own line owed, and every li
   }
 });
 
+const STOPPED = 'the call stopped on SIGTERM before it read a verdict';
+
 test('a signal to the call itself starts no run behind it, and a line that never ran is on the list as it was', () => {
   for (const config of [BESIDE, undefined]) {
     const h = handedBack({ ...(config ? { config } : {}), owes: [{ ...CUT, test: `echo x >> "$XDG_CACHE_HOME/ran"; kill -TERM $PPID; ${CUT.test}` }, { ...UPPER, test: `echo y >> "$XDG_CACHE_HOME/ran"; ${UPPER.test}` }] });
     const ran = passed(h.review('--run-owed'), 3);
-    assert.deepEqual(says(ran), [CUT, UPPER].map((one, index) => `owed run ${index + 1} stays owed: ${one.says}, the batch stopped on SIGTERM, so every entry still to run reads not run`));
+    assert.deepEqual(says(ran), [CUT, UPPER].map((one, index) => `owed run ${index + 1} stays owed: ${one.says}, ${STOPPED}`));
     assert.equal(fs.readFileSync(path.join(h.fixture.cache, 'ran'), 'utf8'), 'x\n');
     assert.deepEqual(states(h), Array(2).fill('unrun: it never ran'));
     assert.doesNotMatch(ran.out, /accept-dispatch/);
   }
+});
+
+test('so does one that comes while the last command of a batch runs, where that command dies with the call, turns red by it or leaves a file', () => {
+  const noting = (one, name, tail = '') => ({ ...one, says: name, test: `echo ${name} >> "$XDG_CACHE_HOME/ran"; ${tail}${one.test}` });
+  const made = `${STOPPED}, and its command left made.txt changed: put that back first`;
+  const dying = 'git diff --quiet || { kill -TERM $PPID; echo "# fail 1"; exit 1; }; ';
+  for (const [tail, config, behind, [first, second]] of [
+    [dying, BESIDE, [], ['holds', STOPPED]],
+    [dying, undefined, ['three'], ['holds', STOPPED]],
+    ['kill -TERM $PPID; kill -TERM $$; ', BESIDE, [], ['holds', STOPPED]],
+    ['kill -TERM $PPID; kill -TERM $$; ', BESIDE, ['three'], ['holds', STOPPED]],
+    ['kill -TERM $PPID; kill -TERM $$; ', undefined, ['three'], ['holds', STOPPED]],
+    ['date > made.txt; kill -TERM $PPID; ', BESIDE, [], [STOPPED, STOPPED]],
+    ['date > made.txt; kill -TERM $PPID; ', BESIDE, ['three'], [STOPPED, STOPPED]],
+    ['date > made.txt; kill -TERM $PPID; ', undefined, ['three'], ['holds', made]],
+  ]) {
+    const h = handedBack({ ...(config ? { config } : {}), owes: [noting(UPPER, 'one'), noting(CUT, 'two', tail), ...behind.map((name) => noting(UPPER, name))] });
+    const ran = passed(h.review('--run-owed'), 3);
+    assert.deepEqual(says(ran), [['one', first], ['two', second], ...behind.map((name) => [name, STOPPED])]
+      .map(([name, said], index) => (said === 'holds' ? `owed run ${index + 1} holds: ${name}` : `owed run ${index + 1} stays owed: ${name}, ${said}`)));
+    assert.equal(fs.readFileSync(path.join(h.fixture.cache, 'ran'), 'utf8'), `one\none\ntwo\n${tail === dying ? 'two\n' : ''}`, `${tail} ${config ? 'beside' : 'in place'}`);
+    assert.deepEqual(states(h).slice(1), ['two', ...behind].map(() => 'unrun: it never ran'));
+    assert.doesNotMatch(ran.out, /accept-dispatch/);
+  }
+});
+
+test('a signal that comes between two runs is heard before the next one', async (t) => {
+  const h = handedBack();
+  inCache(t, h);
+  const record = dispatch.recordRuns;
+  t.mock.method(dispatch, 'recordRuns', (...args) => {
+    process.kill(process.pid, 'SIGTERM');
+    return record(...args);
+  });
+  const ran = await runOwed({ tree: h.tree, item: 'a-one' });
+  assert.deepEqual(ran.payload.runs.map(({ holds, why }) => holds || why), ['yes', STOPPED]);
+  assert.deepEqual(['SIGTERM', 'SIGINT', 'SIGHUP'].map((signal) => process.listenerCount(signal)), [0, 0, 0], 'and it holds none any more');
+});
+
+test('a file the runner broke and could not put back ends the call by name, and the verdicts before it stand', () => {
+  const h = handedBack({ owes: [UPPER, { ...CUT, test: `git add src/a.ts && ${CUT.test}` }] });
+  const ran = passed(h.review('--run-owed'), 2);
+  assert.match(ran.err, /ERROR \[MUTATE_RESTORE\] .*the restore of src\/a\.ts failed; run git checkout -- src\/a\.ts/);
+  assert.deepEqual(states(h).map((state) => state.split(':')[0]), ['ran', 'unrun']);
 });
 
 test('a command that only checks the seal of the file it breaks never runs, and another one is asked for', () => {
@@ -193,11 +246,9 @@ test('a command that only checks the seal of the file it breaks never runs, and 
 test('the lines that go together take one turn in the host\'s line, and their session goes to no other record', async (t) => {
   const session = 'mutate:\n  session:\n    match: "^env VIA=host "\n    open: "echo open >> $XDG_CACHE_HOME/line"\n    send: "true"\n    run: "bash -c \\"$INFERNO_TEST\\""\n    close: "echo close >> $XDG_CACHE_HOME/line"\n';
   const handed = t.mock.method(require('./run-record-turn.cjs'), 'handOn', () => true);
-  const kept = process.env.XDG_CACHE_HOME;
-  t.after(() => { if (kept === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = kept; });
   for (const [config, took] of [[BESIDE, 'open close'], [QUALITY_CONFIG, 'open close open close']]) {
     const h = handedBack({ config: `${config}${session}`, owes: [CUT, UPPER].map((one) => ({ ...one, test: `env VIA=host ${one.test}` })) });
-    process.env.XDG_CACHE_HOME = h.fixture.cache;
+    inCache(t, h);
     const ran = await runOwed({ tree: h.tree, item: 'a-one' });
     assert.equal(ran.exit, 0, ran.out.join('\n'));
     assert.equal(fs.readFileSync(path.join(h.fixture.cache, 'line'), 'utf8').trim().split('\n').join(' '), took);
