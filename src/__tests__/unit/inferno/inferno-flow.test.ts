@@ -679,7 +679,7 @@ describe('inferno flow', () => {
     expect(ALSO.gap.some((text) => text.startsWith('a Kept: line that names a column no item writes'))).toBe(true);
     for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md']) {
       const [criteria] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('**Acceptance criteria and test placement.**'));
-      expect(criteria, rel).toContain('A value promised at a later moment (a retry, a second import, another screen) has its own line under the criterion, `Kept: <table>.<column>` or the sum over stored rows; ' +
+      expect(criteria, rel).toContain('A value promised at a later moment (a retry, a second import, another screen) has its own line under the criterion, `Kept: <table>.<column>` or a sum over such columns; ' +
         'where nothing keeps it, the criterion says it is absent then, and what shows.');
     }
   });

@@ -100,10 +100,19 @@ test('beside a closed form plan is taken for a criterion without its Kept: line,
   const lines = read(h.tree, SPEC).split('\n');
   const line = lines.findIndex((one) => one.startsWith('- [ ] ')) + 1;
   const asks = (own) => held(h, [finding({ ground: 'plan', file: SPEC, line, fix: '"Kept: cards.balance"', ...own })]);
+  const wrong = /ground reads plan and its fix gives a Kept: line, which goes under a criterion: file and line name that criterion in the spec of the item/;
   assert.equal(asks({}), 1);
-  for (const own of [{ line: 1 }, { fix: 'say less' }, { file: '.specs-inferno/intents/alpha/brief.md' }]) assert.match(asks(own), /ground reads plan, and the item has a closed form/, JSON.stringify(own));
+  assert.match(asks({ fix: 'say less' }), /ground reads plan, and the item has a closed form/);
+  // No commit ever changes a file by another name than git's, so a finding that names one could never be answered.
+  const elsewhere = [{ line: 1 }, { file: '.specs-inferno/intents/alpha/brief.md' }, { file: 'work-items/a-one.md' }, { file: 'a-one.md' }, { file: path.join(h.tree, SPEC) }];
+  for (const own of elsewhere) assert.match(asks(own), wrong, JSON.stringify(own));
   write(h.tree, SPEC, [...lines.slice(0, line), '  Kept: cards.balance', ...lines.slice(line)].join('\n'));
-  assert.match(asks({}), /ground reads plan, and the item has a closed form/, 'the criterion has its line');
+  assert.match(asks({}), wrong, 'the criterion has its line');
+  write(h.tree, SPEC, [...lines.slice(0, line), '  Kept: cards.spent', ...lines.slice(line)].join('\n'));
+  assert.equal(asks({}), 1, 'the criterion has another line');
+  write(h.tree, SPEC, lines.join('\n').replace(/\n## Closed form[\s\S]*$/, '\n'));
+  assert.equal(asks({}), 1, 'an item without a closed form');
+  for (const own of elsewhere) assert.match(asks(own), wrong, `without a closed form: ${JSON.stringify(own)}`);
 });
 
 test('what only a document has wrong is a minor without a ground: recorded, and no miss', () => {

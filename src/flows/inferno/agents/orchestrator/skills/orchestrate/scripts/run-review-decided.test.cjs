@@ -159,11 +159,15 @@ test('a finding that asks where a value is kept is answered by the line under it
   for (const spec of [{}, JUDGES]) {
     const tree = asks(spec);
     assert.equal(owed(tree), `a finding says that ${SPEC}:${lineOf(tree, SPEC, first)} promises a value at a later moment and not where it is kept: commit the line Kept: <table>.<column> under that criterion, ` +
-      'or the sum over stored rows that gives it, or say there that the value is absent then and what shows instead, in a commit that changes no code: no builder starts before it');
+      'or a sum over such columns, or say there that the value is absent then and what shows instead, in a commit that changes no code: no builder starts before it');
     decide(tree, { ...spec, criteria: [first, kept(second)] });
     assert.notEqual(owed(tree), null, 'the line stands under another criterion');
     decide(tree, { input: 'program', form: { Allowed: '- nothing: a fixed word' } });
     assert.notEqual(owed(tree), null, 'a closed form keeps no value');
+    for (const line of ['  Kept:', '  Kept: the import keeps it', '  - Kept: parcels.name']) {
+      decide(tree, { ...spec, criteria: [kept(first, line), second] });
+      assert.notEqual(owed(tree), null, `a line that says no column where it is read: ${line}`);
+    }
     decide(tree, { ...spec, criteria: [kept(first), second] });
     assert.equal(owed(tree), null, 'the line');
   }
@@ -177,8 +181,23 @@ test('a finding that asks where a value is kept is answered by the line under it
   assert.match(owed(tree), /promises over a set without an end/);
   // And a repeat is decided by it, since it says what the builder guessed.
   onRecord(tree, REPEAT);
+  decide(tree, { criteria: [kept(first), kept(second, '  Kept:')] });
+  assert.notEqual(owed(tree), null, 'an empty line decides nothing');
   decide(tree, { criteria: [kept(first, '  Kept: parcels.label'), second] });
   assert.equal(owed(tree), null);
+});
+
+test('a wrong line is answered by another one, and a criterion of two lines by either', () => {
+  const [first, second] = CRITERIA;
+  const spec = (...lines) => ({ criteria: [[first, ...lines].join('\n'), second] });
+  for (const named of [first, 'on the page', 'Kept: parcels.skipped']) {
+    const { tree } = parcel({ spec: spec('  on the page', '  Kept: parcels.skipped') });
+    onRecord(tree, { findings: [{ ...PLAN, line: lineOf(tree, SPEC, named), fix: '"Kept: parcels.name"' }] });
+    decide(tree, spec('  on the page'));
+    assert.notEqual(owed(tree), null, `${named}: the line alone gone`);
+    decide(tree, spec('  on the page', '  Kept: parcels.name'));
+    assert.equal(owed(tree), null, named);
+  }
 });
 
 test('a light secret that came back asks for no decision beside a sentence of the plan that did', () => {

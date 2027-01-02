@@ -135,7 +135,10 @@ function markGap(tree, config, name) {
 }
 
 /** The lines under `## Acceptance Criteria`, and the criterion one of them holds, null for a line that is no entry of the list. */
-const criteriaLines = (content) => (/\n## Acceptance Criteria[ \t]*\n([\s\S]*?)(?=\n## |$)/.exec(content) || ['', ''])[1].split('\n');
+const CRITERIA = /\n## Acceptance Criteria[ \t]*\n([\s\S]*?)(?=\n## |$)/;
+const criteriaLines = (content) => (CRITERIA.exec(content) || ['', ''])[1].split('\n');
+/** The number of the first of those lines in the text, counted from 1. */
+const criteriaStart = (content) => content.slice(0, Math.max(0, content.search(CRITERIA))).split('\n').length + 2;
 const criterionOn = (line) => (/^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(line) || [null, null])[1];
 
 /** The criteria under `## Acceptance Criteria`, one per list line, checkbox or not. */
@@ -211,6 +214,6 @@ function lateMarks(tree, intentId, itemId, specFile, criteria) {
 }
 
 module.exports = {
-  FACTS_MARK, acceptanceCriteria, criteriaLines, criterionOn, gateCommand, gateHeld, gateMark, homes, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark, unfacted, unmarked, unread,
+  FACTS_MARK, acceptanceCriteria, criteriaLines, criteriaStart, criterionOn, gateCommand, gateHeld, gateMark, homes, integrateCommand, integrateProof, lateMarks, lookedUnder, markGap, proofMark, unfacted, unmarked, unread,
   unreadFindings,
 };

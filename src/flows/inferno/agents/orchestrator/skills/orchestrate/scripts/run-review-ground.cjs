@@ -78,10 +78,10 @@ function secretProblem({ where, severity, fix }, lens, form) {
 /**
  * What is wrong with the ground of `finding`, or null, as the text that follows `findings entry <n>`. `lens` is the reader
  * that wrote it, `form` the closed form of its item, `planFile` says whether a path is that item's spec or the brief, and
- * `unkept` whether the finding names a criterion that lacks its `Kept:` line (run-kept.cjs).
+ * `kept` whether the plan can answer a finding whose fix gives a `Kept:` line (run-kept.cjs), null for one that gives none.
  * A survivor the runner writes carries `mutant` and rests on the test that did not see it.
  */
-function groundProblem(finding, { lens, form, planFile, unkept = () => false }) {
+function groundProblem(finding, { lens, form, planFile, kept = () => null }) {
   const { ground, where, severity, check, mutant } = finding;
   if (mutant !== undefined) return null;
   const formed = Boolean(form && form.complete);
@@ -102,9 +102,14 @@ function groundProblem(finding, { lens, form, planFile, unkept = () => false }) 
       (attacks ? `it must be ${names}` : 'a promise of the item without an end is ground: plan');
   }
   if (ground !== 'plan') return null;
+  const asks = kept(finding);
+  if (asks !== null) {
+    return asks ? null : 'ground reads plan and its fix gives a Kept: line, which goes under a criterion: file and line name that criterion in the spec of the item, by its path from the root of the tree, ' +
+      'and the fix gives the line as Kept: <table>.<column>, another one than stands there. A fix for any other sentence gives no such line';
+  }
   if (formed) {
-    return unkept(finding) ? null : 'ground reads plan, and the item has a closed form, which says what may come back: a case that breaks it is ground: form. ' +
-      'Here plan is only for a criterion that promises a value at a later moment without a Kept: line: file and line name it, and the fix gives that line';
+    return 'ground reads plan, and the item has a closed form, which says what may come back: a case that breaks it is ground: form. ' +
+      'Here plan is only for a criterion that promises a value at a later moment without a Kept: line that says where: file and line name it, and the fix gives the line Kept: <table>.<column>';
   }
   return planFile(finding.file) ? null : `ground reads plan and names ${finding.file}; it names the sentence that promises too much, in the item's spec or the brief, and the case that breaks it under evidence`;
 }
@@ -115,7 +120,8 @@ const lightSecret = ({ ground, where }) => ground === 'secret' && (where === 'na
 const CHECK = 'a check of today fails: a criterion without proof, a line of a closed form, list or set that was read and not closed by a run, a planted fault nobody catches, a test switched off or bent, a test double, a loose wire, ' +
   'a screen that does not read again, a rule of the host\'s rule files, lint, or work that grows with the data without need';
 const KEPT = 'a criterion promises a value or a sentence at a later moment than the act that made it, a retry, a restart, a second run of the same input, another screen or an export, and no line Kept: under it ' +
-  'names the column that keeps it or the sum over stored rows. file and line name that criterion in the spec, and the fix gives the line: Kept: <table>.<column>';
+  'names the column that keeps it or the sum over stored rows. file and line name that criterion in the spec, and the fix gives the line: Kept: <table>.<column>. ' +
+  'A criterion that says the value is absent then, and what shows instead, owes none';
 const NOTE = 'goes under notes: at the top of the file, a list of file, line, evidence and harm: high or low';
 
 /**

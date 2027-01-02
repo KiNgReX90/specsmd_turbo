@@ -55,9 +55,14 @@ test('form needs a closed form with every field, and plan an item without one', 
 
 test('a criterion without the line that says where its value is kept is ground plan, also beside a closed form', () => {
   const kept = (own, options = {}) => groundProblem({ severity: 'major', file: SPEC, line: 7, ground: 'plan', ...own }, { lens: 'contract', form: FORM, planFile: () => true, ...options });
-  assert.equal(kept({}, { unkept: ({ line }) => line === 7 }), null);
-  assert.match(kept({ line: 8 }, { unkept: ({ line }) => line === 7 }), /^ground reads plan, and the item has a closed form, .* ground: form\. Here plan is only for a criterion that promises a value at a later moment without a Kept: line: file and line name it, and the fix gives that line$/);
-  assert.match(kept({}, { lens: 'breaker', unkept: () => true }), /^ground reads plan; it must be check, form, maker/, 'no attack rests on the plan');
+  const only = ({ line }) => line === 7;
+  for (const own of [FORM, null]) {
+    assert.equal(kept({}, { form: own, kept: only }), null);
+    assert.match(kept({ line: 8 }, { form: own, kept: only }), /^ground reads plan and its fix gives a Kept: line, which goes under a criterion: file and line name that criterion in the spec of the item, by its path from the root of the tree, and the fix gives the line as Kept: <table>\.<column>, another one than stands there\. A fix for any other sentence gives no such line$/);
+  }
+  assert.equal(kept({}, { form: null, kept: () => null }), null, 'a promise without an end');
+  assert.match(kept({}, { kept: () => null }), /^ground reads plan, and the item has a closed form, .* ground: form\. Here plan is only for a criterion that promises a value at a later moment without a Kept: line that says where: file and line name it, and the fix gives the line Kept: <table>\.<column>$/);
+  assert.match(kept({}, { lens: 'breaker', kept: () => true }), /^ground reads plan; it must be check, form, maker/, 'no attack rests on the plan');
 });
 
 test('plan names the sentence in the plan, never the code', () => {
@@ -136,7 +141,7 @@ test('every line a dispatch prints opens with ground, and names only what the it
   assert.match(without.get('plan'), /the spec or the brief.*never the code/);
   const held = named({ lens: 'contract', form: FORM });
   assert.match(held.get('of'), /check, form, plan, maker, program, outsider, world or secret/);
-  assert.match(held.get('plan'), /^ {2}ground plan: a criterion promises a value or a sentence at a later moment than the act that made it, a retry, a restart, a second run of the same input, another screen or an export, and no line Kept: under it names the column that keeps it or the sum over stored rows\. file and line name that criterion in the spec, and the fix gives the line: Kept: <table>\.<column>$/);
+  assert.match(held.get('plan'), /^ {2}ground plan: a criterion promises a value or a sentence at a later moment than the act that made it, a retry, a restart, a second run of the same input, another screen or an export, and no line Kept: under it names the column that keeps it or the sum over stored rows\. file and line name that criterion in the spec, and the fix gives the line: Kept: <table>\.<column>\. A criterion that says the value is absent then, and what shows instead, owes none$/);
   assert.deepEqual([{ form: null }, { lens: 'quality', form: FORM }, { lens: 'intent' }, { lens: 'breaker', form: FORM }, { lens: 'breaker', form: null }].map((options) => asked({ lens: 'contract', ...options }).length), [1, 1, 1, 0, 0]);
   assert.equal(new Set([{ lens: 'contract', form: null }, { lens: 'quality', form: FORM }, { lens: 'intent' }].map((options) => asked(options)[0])).size, 1, 'one reader of several items hears it once');
   assert.match(held.get('form'), /Finding.*a line of Allowed, never a new form to recognise/);

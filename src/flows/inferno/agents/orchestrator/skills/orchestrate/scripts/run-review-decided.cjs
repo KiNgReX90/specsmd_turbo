@@ -27,7 +27,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { isWhole, readForm } = require('./run-closed-form.cjs');
 const { acceptanceCriteria, unmarked } = require('./run-criterion-marks.cjs');
-const { asksKept, keeps, keptIn, unkeptAt } = require('./run-kept.cjs');
+const { answers, asksKept, keptAt } = require('./run-kept.cjs');
 const { allStruck, causePath, missedOut, planRewritten } = require('./run-review-cause.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
@@ -73,7 +73,7 @@ function changedAlone(tree, record, rel) {
 const lastRecord = roundStart;
 
 /** What an item promises: its criteria without their marks, and where a value of one is kept, in any order. */
-const promises = (text) => [...acceptanceCriteria(text).map(unmarked), ...keptIn(text).map(({ says }) => `Kept: ${says}`)].map(plain).sort().join('\n');
+const promises = (text) => [...acceptanceCriteria(text).map(unmarked), ...keptAt(text).map((says) => `Kept: ${says}`)].map(plain).sort().join('\n');
 
 /** Whether a way in comes out at a place it stood against before as something else. A row or a column more is none: the form got wider (run-dispatch-form.cjs). */
 const turned = (before, after) => before.cells.some((cell) => after.cells.some((one) => one.input === cell.input && one.out === cell.out && plain(one.outcome) !== plain(cell.outcome)));
@@ -105,10 +105,11 @@ function sentenceGone(tree, [commit, record], { file, line }) {
   return sentence === '' ? plain(then) !== plain(now) : !now.split('\n').some((one) => said(one) === sentence);
 }
 
-/** Whether the criterion a finding names, without its `Kept:` line at `commit`, has one now. */
-function keptSince(tree, [commit, record], { file, line }) {
-  const text = unkeptAt(textAt(tree, commit, file) || textAt(tree, record, file) || '', line);
-  return text !== null && keeps(textAt(tree, 'HEAD', file) || '', text);
+/** Whether what a finding of the plan names is answered: where it asks for a `Kept:` line, by the criterion it names, and else by its sentence, gone. */
+function isAnswered(tree, revs, finding) {
+  const then = textAt(tree, revs[0], finding.file) || textAt(tree, revs[1], finding.file) || '';
+  const kept = asksKept(finding) ? answers(then, textAt(tree, 'HEAD', finding.file) || '', finding.line) : null;
+  return kept === null ? sentenceGone(tree, revs, finding) : kept;
 }
 
 /** Whether the item was decided since the commit `record`: its spec changed alone, and holds another decision than it did there. */
@@ -151,7 +152,7 @@ function owed(tree, intentId, item) {
   const form = readForm(textAt(tree, 'HEAD', spec) || '');
   const formed = form.complete && changedAlone(tree, record, spec);
   const read = [item.review_commit, record];
-  const answered = (finding) => changedAlone(tree, record, finding.file) && (sentenceGone(tree, read, finding) || (asksKept(finding) && keptSince(tree, read, finding)));
+  const answered = (finding) => changedAlone(tree, record, finding.file) && isAnswered(tree, read, finding);
   const open = planned.find((finding) => !(formed && !asksKept(finding)) && !answered(finding));
   if (!open && (!repeated || decidedSince(tree, record, spec))) return null;
   if (cutAt(tree, record)) {
@@ -160,7 +161,7 @@ function owed(tree, intentId, item) {
   if (open && asksKept(open)) {
     return {
       why: `a finding says that ${open.file}:${open.line} promises a value at a later moment and not where it is kept`,
-      todo: `commit the line Kept: <table>.<column> under that criterion, or the sum over stored rows that gives it, or say there that the value is absent then and what shows instead, ${NO_CODE}`,
+      todo: `commit the line Kept: <table>.<column> under that criterion, or a sum over such columns, or say there that the value is absent then and what shows instead, ${NO_CODE}`,
     };
   }
   if (open) {
