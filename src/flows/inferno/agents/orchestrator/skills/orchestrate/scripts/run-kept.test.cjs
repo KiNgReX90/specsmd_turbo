@@ -129,6 +129,10 @@ test('plan lint names a column that no item writes and the code does not have, i
   assertOneFinding(planOf([AGAIN.replace('says again', 'says `imports.left_out` again'), '  Kept: imports.left_out']), NOBODY);
   assertOneFinding(planOf([AGAIN, '  from the `left_out` of its import', '  Kept: the sum of', '    imports.left_out']), NOBODY);
   clean(planOf([...KEPT, '- [ ] The import fills `imports.left_out`, and the page shows its time (`test/store.test.ts` :: both)', '  Kept: imports.made_at'], { also: ', and sets `imports.made_at`' }), 'a criterion that reads another column writes this one');
+  // Nor does the command that derives a set (run-derived.cjs), on either of its lines.
+  for (const command of ['`select left_out from imports', '`select id from orders']) {
+    assertOneFinding(planOf([...KEPT, '- [ ] The page reads `id` and nothing else (`test/store.test.ts` :: reads it)', `  Derived: ${command}`, '    union select imports.left_out`']), NOBODY);
+  }
   for (const line of ['pages.html', 'pages.html (schema.sql)', 'pages.title (schema.sql)']) {
     clean(planOf([AGAIN, `  Kept: ${line}`], { also: ', and the import fills `pages.html` and `pages.title`' }), `a column that reads as a file, and a file beside one: ${line}`);
   }

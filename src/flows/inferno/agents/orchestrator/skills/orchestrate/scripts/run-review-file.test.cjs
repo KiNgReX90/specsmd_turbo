@@ -88,6 +88,7 @@ test('a heavy finding on the strength of a guard is refused without a run, recor
   const result = h.review();
   assert.equal(result.code, 2, shown(result));
   assert.match(read(h.tree, REVIEW), /^ {4}guard: "?true"?\n {4}run: "?node --test src stays green/m);
+  assert.match(ledger(h.tree), /review_misses: 1\n/, 'on record, and not one more refusal');
 
   const other = started();
   assert.equal(firstRound(other, `${CLEAN}notes:\n${note({ guard: 'true', evidence: guard.evidence })}`, QCLEAN).code, 0);

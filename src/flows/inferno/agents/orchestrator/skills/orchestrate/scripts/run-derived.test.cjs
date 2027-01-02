@@ -79,6 +79,10 @@ test('the contract reader hears that the set mirrors the code, and where its tes
   assert.deepEqual(heard.map((text) => text.split(' ')[1]), ['specsmd-inferno-reviewer'], 'the contract reader alone');
   assert.deepEqual(told(host(DERIVES)), [SET]);
   assert.match(told(host(`${COPY}const AGAIN = new Set(["order.total", "order.sent_at"]);\n`))[1], /^ {2}typed: src\/a\.test\.ts:2, src\/a\.test\.ts:4 look by the words /);
+  // The values of a fact are a set as well, where its criterion has the line. An open guard is told of beside a facts mark alone, as it was.
+  const SAYS = `The page says how a parcel stands (facts: parcel = sent | lost; order.paid = yes | no) (\`${TEST}\` :: says it)`;
+  assert.match(told(host("const WAYS = ['sent', 'lost'];\n", { more: [`${SAYS}\n${LINE}`] })).at(-1), /^ {2}typed: src\/a\.test\.ts:1 looks /);
+  assert.deepEqual(told(host("const FORBIDDEN = ['note', 'door'];\nfor (const name of FORBIDDEN) assert.ok(!source.includes(name));\n")), [SET]);
   // A set without the line is the cross-check's to see, and a decision has none.
   assert.deepEqual(told(host(COPY, { line: '' })), []);
   assert.deepEqual(told(host(COPY, { line: '  Derived: by hand' })), []);
@@ -109,8 +113,11 @@ test('the builder hears what the test of the set owes, and an old intent hears n
 test('the set is what the criterion shows in code spans, or a fact with its values, and a copy holds half of it or more', () => {
   assert.deepEqual(setsOf(READS, []), [['total', 'paid', 'parcel', 'sent_at']], 'the path of its test is no member');
   assert.deepEqual(setsOf('The page says it (facts: `paid` = yes | no)', [{ name: 'paid', values: ['yes', 'no'] }]), [['yes', 'no']]);
+  assert.deepEqual(setsOf('The page says it (facts: `paid` = yes | no; `parcel` = sent | lost)', []), [], 'the names of the facts are no set');
   assert.deepEqual(setsOf('The page reads `total`', []), []);
   const sets = [['total', 'paid', 'parcel', 'sent_at']];
   for (const text of ["['total', 'paid']", 'new Set(["total", "paid"])', "{ total: 'total', p: 'paid' }", 'listOf("order.total", "order.paid")', "(\n  'total',\n  'paid',\n)", '[`total`, `paid`]']) assert.deepEqual(copiesIn(`\nconst A = ${text};`, sets), [2], text);
   for (const text of ["['total', 'door']", "['total']", "membersOf('total', order)", "{ a: 'totals', b: 'unpaid' }", "['total'], ['paid']"]) assert.deepEqual(copiesIn(`const A = ${text};`, sets), [], text);
+  assert.deepEqual(copiesIn("const A = ['total', 'paid'];", [['order.total', 'order.paid']]), [1], 'a name with its table in front');
+  assert.deepEqual(copiesIn("const A = ['yes', 'maybe'];", [['yes', 'no']]), [], 'one of two is none');
 });
