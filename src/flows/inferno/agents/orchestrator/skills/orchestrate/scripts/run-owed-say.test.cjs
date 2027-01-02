@@ -10,8 +10,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { BUILT, CUT, HAS, REVIEW, UPPER, expects, handedBack, item, lines, owing, passed, shop, signed, within, wrote } = require('./run-owed-runs-fixture.cjs');
-const { OLD, SPEC, commit, goesOut } = require('./run-correction-fixture.cjs');
+const { BUILT, CUT, HAS, REVIEW, UPPER, expects, handedBack, item, lines, listedByHand, owing, passed, shop, signed, within, wrote } = require('./run-owed-runs-fixture.cjs');
+const { SPEC, commit, goesOut } = require('./run-correction-fixture.cjs');
 const { dispatches } = require('./run-review-items-fixture.cjs');
 const { CHECK } = require('./run-review-mutants-fixture.cjs');
 const { git, write } = require('./review-fixture.cjs');
@@ -226,7 +226,7 @@ test('so does another command for a break its reader saw, which may be one that 
 // --- an old intent ----------------------------------------------------------------------------------------------
 
 test('an old intent is told nothing and refused nothing, by its reader, its builder, its record and its intent review', () => {
-  const h = handedBack({ state: OLD });
+  const h = listedByHand();
   const sent = h.review();
   assert.doesNotMatch(sent.out, /owed run|by a run/);
   within(h, (tree) => {

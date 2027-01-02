@@ -160,7 +160,7 @@ test('a part of a cut lens is held to the same, and a finding another part gives
 });
 
 test('an old intent does not know the key', () => {
-  const h = printed({ state: OLD });
+  const h = printed({ state: OLD, owes: null });
   wrote(h.tree, { contract: contract(finding({ ground: null })), breaker: null });
   const before = held(h, REVIEW);
   const refused = h.review(...signed(1, ['reviewer', 'quality-reviewer']));

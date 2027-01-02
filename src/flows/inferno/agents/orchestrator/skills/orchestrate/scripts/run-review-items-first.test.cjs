@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { git, write } = require('./review-fixture.cjs');
+const { git, run, write } = require('./review-fixture.cjs');
 const { jointCopy, recordedCopies, removeCopies } = require('./run-review-copy.cjs');
 const { OWNS, deltas, detached, dispatches, itemLines, lensFile, noteFile, noteOf, recordedOnly } = require('./run-review-items-fixture.cjs');
 const { FREE } = require('./test-disk.cjs');
@@ -250,14 +250,39 @@ test('first reviews go to one reader only while it can carry them all, and the r
 });
 
 test('the sum is taken per lens, over what each item owes it, and deltas alone have no limit together', () => {
-  // a-four is documents, which the quality lens never reads, and one item longer than a reader takes goes alone.
+  // a-four is documents, which the quality lens never reads, and a-five is one file longer than a reader takes, which no cut makes less.
   const h = deltas({ reviewed: ['a-one', 'a-two'], state: ruled });
-  h.commit({ ...withReader(h, 200), 'src/a.ts': long('a', 150), 'src/b.ts': long('b', 150), 'src/c.ts': long('c', 20), 'docs/d.md': 'a line\n'.repeat(150), 'src/e.ts': long('e', 190) }, 'built further');
+  h.commit({ ...withReader(h, 200), 'src/a.ts': long('a', 150), 'src/b.ts': long('b', 150), 'src/c.ts': long('c', 20), 'docs/d.md': 'a line\n'.repeat(150), 'src/e.ts': long('e', 250) }, 'built further');
   const fixes = h.call('--items', 'a-one,a-two');
   assert.equal(fixes.code, 3, shown(fixes));
   assert.equal(h.call('--items', 'a-three,a-four').code, 3);
   const refused = h.call('--items', 'a-one,a-three,a-two,a-four,a-five');
   assert.match(refused.err, /review\.reader_lines is 200: run run\.cjs review --items a-one,a-two --tree \S+ for a-one and a-two; then run\.cjs review --items a-three,a-four --tree \S+ for a-three and a-four; then run\.cjs review --item a-five --tree \S+ for a-five$/m);
+  assert.equal(h.call('--item', 'a-five').code, 3);
+
+  // A first review that fits beside one delta and not beside two.
+  assert.equal(h.call('--items', 'a-one,a-three').code, 3);
+  const beside = h.call('--items', 'a-one,a-two,a-three');
+  assert.match(beside.err, /run run\.cjs review --items a-one,a-two --tree \S+ for a-one and a-two; then run\.cjs review --item a-three --tree \S+ for a-three$/m);
+});
+
+test('a file an item took away counts for its reader, and an item with a current proof counts for what that proof read', () => {
+  const gone = deltas({ reviewed: [], state: ruled, files: { 'src/old.ts': long('old', 190) } });
+  const spec = fs.readFileSync(path.join(gone.tree, specOf('a-one')), 'utf8');
+  gone.commit({ ...withReader(gone, 200), [specOf('a-one')]: spec.replace('editable:\n', 'editable:\n    - src/old.ts\n') }, 'a-one owns one file more');
+  assert.equal(gone.call('--items', 'a-one,a-two').code, 3);
+  fs.rmSync(path.join(gone.tree, 'src/old.ts'));
+  gone.commit({}, 'and takes it away');
+  assert.match(gone.call('--items', 'a-one,a-two').err, /and review\.reader_lines is 200: run run\.cjs review --item a-one --tree \S+ for a-one; then run\.cjs review --item a-two --tree \S+ for a-two$/m);
+
+  const h = deltas({ reviewed: [], state: ruled });
+  h.commit({ ...withReader(h, 200), 'src/a.ts': long('a', 120), 'src/b.ts': long('b', 120) }, 'another item built on these files first');
+  h.commit({ 'src/a.ts': long('a', 121) }, 'a-one');
+  assert.match(h.call('--items', 'a-one,a-two').err, /together they are 2\d\d lines /);
+  const proved = run(h.f, ['verify-item', 'a-one', '--since', 'HEAD~1', '--tree', h.tree]);
+  assert.equal(proved.code, 0, shown(proved));
+  const printed = h.call('--items', 'a-one,a-two');
+  assert.equal(printed.code, 3, shown(printed));
 });
 
 test('the joint copy of first reviews lets an item go at its first record, also one a killed call left, and never where git cannot tell', () => {

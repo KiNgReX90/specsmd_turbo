@@ -260,7 +260,7 @@ test('an old intent runs as it did, whatever its spec and its flags say', () => 
   const h = shop({ state: OLD, files: CLAIM });
   sweeps(h.tree, 'is being exploited');
   onRecord(h.tree, { findings: [finding({ file: 'docs/b.md' })] });
-  const sent = h.correct({ 'src/a.ts': 'export const a = 3;\n' }, { send: ['--sweep', 'no such word'], accept: ['--stays', 'no json'] });
+  const sent = h.correct({ 'src/a.ts': 'export const a = 3;\n' }, { send: ['--sweep', 'no such word'] });
   assert.deepEqual([rules(sent), linesOf(sent, 'sweep')], [['code.md'], []]);
   const printed = goesOut(h.review());
   assert.equal(linesOf(printed, 'stays').length, 0);

@@ -10,8 +10,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { BUILT, CUT, UPPER, expects, handedBack, lastOf, lines, owing, passed, recordOf, shop, status, within } = require('./run-owed-runs-fixture.cjs');
-const { OLD, commit } = require('./run-correction-fixture.cjs');
+const { BUILT, CUT, UPPER, expects, handedBack, lastOf, lines, listedByHand, owing, passed, recordOf, shop, status, within } = require('./run-owed-runs-fixture.cjs');
+const { commit } = require('./run-correction-fixture.cjs');
 const { READY, asPrintedByPath, git, printed, run, write } = require('./review-fixture.cjs');
 const { QUALITY_CONFIG } = require('./run-review-quality-fixture.cjs');
 const { batchTree, builds, fakeTest } = require('./run-mutate-fixture.cjs');
@@ -386,6 +386,6 @@ test('the start and the record before it know whether this one has a run', () =>
 });
 
 test('an old intent owes no run, whatever its record holds', () => {
-  const h = handedBack({ state: OLD });
+  const h = listedByHand();
   for (const more of [[], ['--detach']]) assert.equal(passed(h.review('--run-owed', ...more)).out, 'no run is owed for a-one\n');
 });
