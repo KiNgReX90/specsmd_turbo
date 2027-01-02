@@ -11,7 +11,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { STATE, git, repo, write } = require('./review-fixture.cjs');
-const { commandOf, hitsOf, patternProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
+const { commandOf, hitsOf, patternProblem, sentenceProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
 
 const ALPHA = '.specs-inferno/intents/alpha';
 const commit = (root, message) => {
@@ -29,6 +29,34 @@ test('a pattern is the stem of a word, and a sentence, a sign or nothing is none
   for (const [pattern, why] of [['', /names no word/], ['...', /names no word/], [' ', /names no word/], ['-Xmx', /starts with a dash/], [undefined, /names no word/], [true, /names no word/]]) {
     assert.match(patternProblem(pattern) || 'null', why, String(pattern));
   }
+});
+
+test('a pattern that matches a sentence is one, in whatever sign it writes the space, and a stem with a loose end is none', () => {
+  const { root } = repo({ files: {
+    'docs/b.md': 'docs\nA fault that is being exploited is reported.\n', 'src/b.ts': 'const is_being = "actively exploited in it";\n',
+    'docs/end.txt': 'one that they exploit \r\nthe parcel  was sent\n', 'docs/hard.md': 'Es wird\u00a0ausgenutzt.\n', 'src/one.min.js': `${'let a="exploited";'.repeat(40000)}\n`,
+  } });
+  const asked = (pattern, at = 'HEAD') => (patternProblem(pattern) === null ? sentenceProblem(root, pattern, () => [at]) : 'by its words');
+  for (const [pattern, found, place] of [['is.being.exploited', 'is being exploited', 'docs/b.md:2'], ['being\\Wexploited', 'being exploited', 'docs/b.md:2'], ['is[[:punct:][:space:]]being', 'is being', 'docs/b.md:2'],
+    ['misus\\|being.exploited', 'being exploited', 'docs/b.md:2'], ['parcel..was', 'parcel was', 'docs/end.txt:2'], ['wird.\\{1,2\\}ausgenutzt', 'wird ausgenutzt', 'docs/hard.md:1'], ['exploited.in.it', 'exploited in it', 'src/b.ts:1']]) {
+    for (const at of ['HEAD', null]) {
+      assert.equal(asked(pattern, at), `"${pattern}" is a sentence, since it matches "${found}" in ${place}, and the same claim stands in other forms: take the stem of the word that carries it`);
+    }
+  }
+  // What one word of the match is hit by as well leaves no other form out.
+  for (const stem of ['exploit', 'exploit\\|misus', 'exploit.', '.exploit', 'exploit\\(.\\|$\\)', 'exploit[^a-z]', '\\(being.\\)\\?exploited', 'being.exploited\\|exploit', 'exploit.*', 'is.being_', 'is_being', 'nowhere.at.all']) assert.equal(asked(stem), null, stem);
+  assert.equal(git(root, ['status', '--porcelain']), '');
+});
+
+test('a sentence counts where a line does: not in a file of the ledger that quotes a fault, and in each commit that is asked', () => {
+  const { root } = repo({ files: { [`${ALPHA}/reviews/a-one.yaml`]: 'evidence: it is being exploited\n', 'docs/b.md': 'docs\n' } });
+  assert.equal(sentenceProblem(root, 'being.exploited', () => ['HEAD']), null);
+  write(root, 'docs/b.md', 'it is being exploited\n');
+  const before = commit(root, 'the claim');
+  write(root, 'docs/b.md', 'docs\n');
+  commit(root, 'taken out');
+  assert.equal(sentenceProblem(root, 'being.exploited', () => ['HEAD']), null);
+  assert.match(sentenceProblem(root, 'being.exploited', () => ['HEAD', before]) || 'null', /"being exploited" in docs\/b\.md:1/);
 });
 
 test('sweep: is read from the front matter of an item alone, and a list is no pattern', () => {

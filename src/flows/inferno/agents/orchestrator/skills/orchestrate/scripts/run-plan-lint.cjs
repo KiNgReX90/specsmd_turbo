@@ -404,7 +404,7 @@ function lintPlan(tree, intent, configOf) {
     }
     delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, configOf, started.has(item.id)));
     if (!started.has(item.id)) {
-      findings.push(...formFindings(intent, item, spec.content), ...sweepFindings(intent, item, spec.content));
+      findings.push(...formFindings(intent, item, spec.content), ...sweepFindings(tree, intent, item, spec.content));
       marked.push({ id: item.id, criteria: acceptanceCriteria(spec.content) });
     }
     const manifest = spec.manifest || {};

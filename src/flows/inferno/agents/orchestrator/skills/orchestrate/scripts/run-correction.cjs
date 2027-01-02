@@ -33,7 +33,7 @@ const { LENSES, lensPath } = require('./run-review-lenses.cjs');
 const { isOpen, openRepeats } = require('./run-review-rounds.cjs');
 const { itemFiles } = require('./run-review-span.cjs');
 const { isNew } = require('./run-rules.cjs');
-const { commandOf, patternProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
+const { commandOf, patternProblem, sentenceProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
 const { END, LIST, attemptsOf, hasList, keptIn, linesLeft, namedOf, reader, refuse, sawEnd, specAt, squash, standing, sweepsAt } = require('./run-sweep-item.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
 
@@ -361,11 +361,17 @@ function staysOf(tree, record, text) {
   return { files: Object.fromEntries(entries), ...(test === undefined ? {} : { test: squash(test), ended: [...ended] }) };
 }
 
-/** The findings of plan lint on the `sweep:` of an item whose work item reads `text`. */
-function sweepFindings(intent, item, text) {
+/** The findings of plan lint on the `sweep:` of an item whose work item reads `text`, judged by what stands in `tree`, its plan too. */
+function sweepFindings(tree, intent, item, text) {
   const pattern = isNew(intent) ? sweepIn(text) : null;
-  const problem = pattern === null ? null : patternProblem(pattern);
-  return problem ? [`${item.id}: sweep: ${problem}`] : [];
+  if (pattern === null) return [];
+  try {
+    const problem = patternProblem(pattern) || sentenceProblem(tree, pattern, () => [null]);
+    return problem ? [`${item.id}: sweep: ${problem}`] : [];
+  } catch (error) {
+    if (error instanceof RunError) return [`${item.id}: sweep: ${error.message}`];
+    throw error;
+  }
 }
 
 module.exports = { asksList, correctionLines, correctionOf, listLines, planting, refuseUnplanted, staysLines, staysOf, sweepFindings, sweepHeld, sweepOwed };

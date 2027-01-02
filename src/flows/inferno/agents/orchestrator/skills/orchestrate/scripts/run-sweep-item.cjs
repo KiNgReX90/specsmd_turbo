@@ -17,7 +17,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { forkPoint } = require('./run-review-commits.cjs');
-const { STEM, commandOf, hitsOf, patternProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
+const { STEM, commandOf, hitsOf, patternProblem, sentenceProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
 
 const { RunError } = lib;
@@ -71,8 +71,8 @@ function forkOf(tree, { intent, config }) {
 }
 
 /**
- * Refuse a pattern of `sweeps` that is none, or that no line matched: not at HEAD, not where a dispatch of the item or its last
- * review stood, and not at the fork of the intent, since a sibling may take a word out before this item begins.
+ * Refuse a pattern of `sweeps` that is none, that matches a sentence, or that no line matched: at HEAD, where a dispatch of the item or its
+ * last review stood, and at the fork of the intent, since a sibling may take a word out before this item begins.
  */
 function refuseIdle(tree, context, sweeps, attempts, hits) {
   const { intent, item } = context;
@@ -83,6 +83,8 @@ function refuseIdle(tree, context, sweeps, attempts, hits) {
     if (problem) throw refuse(`${place}${problem}`);
     const before = [...new Set([...attempts.map((record) => record.beforeSnapshot.head_sha), item.review_commit].filter(Boolean))]
       .filter((commit) => lib.git(tree, ['cat-file', '-e', `${commit}^{commit}`], { tolerate: true }) !== null);
+    const sentence = sentenceProblem(tree, pattern, () => [...new Set([lib.git(tree, ['rev-parse', 'HEAD']), ...before, forkOf(tree, context)])].filter(Boolean));
+    if (sentence) throw refuse(`${place}${sentence}`);
     const held = (commit) => commit !== null && hitsOf(tree, pattern, commit).length > 0;
     if (hits(pattern).length > 0 || before.some(held) || held(forkOf(tree, context))) continue;
     throw refuse(`${place}${commandOf(pattern)} hits no line, and never did since the intent began, the files of the flow and the reviews on record aside, so it would pass whatever stands: ${STEM} the claim`);
