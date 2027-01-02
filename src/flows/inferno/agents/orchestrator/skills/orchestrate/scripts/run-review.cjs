@@ -64,6 +64,7 @@ const { afterAnswers, givenBy, unreadAnswer } = require('./run-answer-read.cjs')
 const { keepExplained, takeExplained } = require('./run-review-explain.cjs');
 const { checkNotes, keepNotes, takeNotes } = require('./run-review-notes.cjs');
 const { openRuns } = require('./run-owed-runs.cjs');
+const { takeOwed } = require('./run-owed-find.cjs');
 const { runsRefusal } = require('./run-owed-say.cjs');
 const { isNew } = require('./run-rules.cjs');
 
@@ -290,6 +291,8 @@ function review(options) {
   const parts = { intent, item, config, rel, qualityRel, breakerRel, editable, get claimed() { return reviewClaims(tree, this).claimed; } };
   const parted = joinParts(tree, Object.assign(parts, { reviewer: options.reviewer, qualityReviewer: options.quality_reviewer, gather: options.gather }), options.held);
   if (parted) return { ...parted, out: [...aside, ...parted.out] };
+  // A finding on a line that waits on a run is a note (run-owed-find.cjs), and needs no explanation.
+  takeOwed(tree, { intent, item }, [rel, qualityRel, breakerRel]);
   // What a reviewer wrote for the owner leaves the lens files before anything reads one (run-review-explain.cjs).
   takeExplained(tree, config, [rel, qualityRel, breakerRel]);
   // A lens file is pending once its reviewer wrote it and before the record commits it.

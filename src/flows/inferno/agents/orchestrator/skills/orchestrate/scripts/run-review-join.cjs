@@ -40,6 +40,7 @@ const { READ_KEY, bad, isCarried, isMap, parseItemReview, readDoc, samePin } = r
 const { lightSecret } = require('./run-review-ground.cjs');
 const { itemRoom } = require('./run-review-room.cjs');
 const { LENSES, fileOf, filesOf } = require('./run-review-lenses.cjs');
+const { withoutOwed } = require('./run-owed-find.cjs');
 const { RANK, SAME_QUALITY, dispatchedLenses, fullRange, notedRanges, parseQualityReview, where } = require('./run-review-quality.cjs');
 const { isNew } = require('./run-rules.cjs');
 
@@ -173,6 +174,8 @@ function readPart(tree, context, cut, part) {
   } catch (error) {
     throw error instanceof RunError ? refuse(error.message.replace(/\.$/, '')) : error;
   }
+  // A finding on a line that waits on a run leaves each part as it leaves a whole file, so one another part gives there without the key stays.
+  doc = withoutOwed(tree, context, lens, doc, refuse);
   const parse = lens === 'quality' ? parseQualityReview : parseItemReview;
   try {
     parse(tree, rel, context.item.id, { recorded: false, rules: context.item.rules, doc: isMap(doc) && reviewExplain(context.config) ? unexplained(doc) : doc });

@@ -8,7 +8,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { handedBack, item, lines, passed, signed, wrote } = require('./run-owed-runs-fixture.cjs');
+const { REVIEW, handedBack, item, lines, passed, signed, wrote } = require('./run-owed-runs-fixture.cjs');
 const { goesOut } = require('./run-correction-fixture.cjs');
 
 test('a hand-back with two owed runs and clean review files: clean is refused with both lines named, and recorded once both ran', () => {
@@ -34,4 +34,17 @@ test('the dispatch of every reader prints the owed runs of the item, and that on
   assert.deepEqual(lines(sent, 'owed run 1'), Array(3).fill(first), sent.out);
   assert.equal(lines(sent, 'owed run 2').length, 3, sent.out);
   assert.deepEqual(lines(sent, 'an owed run is no finding'), Array(3).fill('  an owed run is no finding: a finding on one carries owed_run: <n>, and the item is not clean before it ran'));
+});
+
+test('a finding on an owed line is no miss: it goes to the notes, and the runs are what is left', () => {
+  const h = handedBack();
+  goesOut(h.review());
+  wrote(h.tree, { contract: 'item: a-one\nverdict: fix\nfiles: [src/a.ts]\nfindings:\n  - criterion: 1\n    file: src/a.ts\n    line: 3\n    evidence: no test holds the cut at 30 letters\n    fix: add one\n' +
+    '    severity: major\n    owed_run: 1\n' });
+  const refused = passed(h.review(...signed()), 3);
+  assert.match(refused.out, /^owed runs for a-one: 2 lines /m);
+  assert.equal(item(h).review_misses || 0, 0);
+  const written = require('node:fs').readFileSync(`${h.tree}/${REVIEW}`, 'utf8');
+  assert.match(written, /^verdict: clean$/m);
+  assert.match(written, /evidence: .*owed run 1, a name of more than 30 letters is cut: no test holds the cut at 30 letters/);
 });
