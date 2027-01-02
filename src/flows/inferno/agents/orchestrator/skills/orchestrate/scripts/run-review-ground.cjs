@@ -9,6 +9,9 @@
  * about, or a secret that gets out. What rests on nothing sends nothing back: it is a minor, which its warm builder
  * corrects, or a note, which the intent review answers (run-review-notes.cjs).
  *
+ * What an address may hold has no end either: each round one more sign of a name is a secret in it. So a secret in an address is
+ * held as `form` is: its item has a closed form, and its fix names a line of Allowed. Without the form somebody reaches it, or it is a note.
+ *
  * The breaker (run-review-breaker.cjs) attacks what the item promises, so each finding of it names one, a minor too, and never
  * the two that only a reader of the whole finds: a promise without an end, and a machine that fails.
  *
@@ -24,8 +27,11 @@ const HARMS = ['high', 'low'];
 /** The keys a finding of either lens and of the intent review carries beside its own. */
 const GROUND_KEYS = ['ground', 'where'];
 
-/** The places a finding may name for a secret. A lens of an item writes one at a new place as a note, and an intent review, which takes none, as a finding. */
-const placesFor = (lens) => WHERES.filter((where) => lens === 'intent' || where !== 'new-place');
+/**
+ * The places a finding may name for a secret: an address on an item whose closed form is complete alone. A lens of an item writes one at a new
+ * place as a note, and an intent review, which takes none, as a finding.
+ */
+const placesFor = (lens, formed) => WHERES.filter((where) => (formed || where !== 'address') && (lens === 'intent' || where !== 'new-place'));
 /** The checks of the quality lens that look past what the tests reach, where a reader could always invent one more input. */
 const SOURCED = ['correctness', 'errors', 'security'];
 
@@ -38,16 +44,35 @@ const READ_ONLY = ['plan', 'world'];
 /** The grounds `lens` may name on an item whose closed form is complete, or is not. */
 const open = (formed, lens) => GROUNDS.filter((ground) => ground !== (formed ? 'plan' : 'form') && !(lens === 'breaker' && READ_ONLY.includes(ground)));
 
-/** What is wrong with the secret a finding names, or null. */
-function secretProblem({ where, severity }, lens) {
-  const places = placesFor(lens);
+/** A text as a name is looked for in it: without the marks of its code spans, and a name in capitals is the same one. */
+const plain = (text) => text.replace(/`/g, '').replace(/\s+/g, ' ').toLowerCase();
+
+/** Whether `fix` names an entry of a closed form by its `name`, as words of their own. */
+function inFix(fix, name) {
+  const words = plain(name).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, 'u').test(plain(fix));
+}
+
+const REACHED = 'Name who reaches it by ground: maker, program or outsider';
+const [OWN_PLACE, NOTED] = ['or write where: new-place, an item of its own', 'or write it under notes, with where: new-place and harm: high'];
+
+/** What is wrong with the secret a finding names, or null. `form` is the closed form of its item, null for one that is not complete. */
+function secretProblem({ where, severity, fix }, lens, form) {
+  const places = placesFor(lens, form !== null);
+  if (where === 'address' && form === null) {
+    return 'is a secret in an address, and the item has no closed form that says what an address may hold. ' +
+      `${REACHED}, ${lens === 'intent' ? OWN_PLACE : NOTED}`;
+  }
   if (where === 'new-place' && !places.includes(where)) {
     return 'is a secret at a new place, which is an item of its own and no correction of this one: write it under notes, with where: new-place and harm: high';
   }
   if (!places.includes(where)) {
     return `ground reads secret and ${absent(where) ? 'the finding has no where' : `where reads ${reads(where)}`}; say where it stands by where: ${listed(places)}`;
   }
-  return severity === 'minor' ? 'ground reads secret and its severity minor; a secret that gets out is never below major' : null;
+  if (severity === 'minor') return 'ground reads secret and its severity minor; a secret that gets out is never below major';
+  const allowed = where === 'address' ? form.entries.Allowed.map(({ name }) => name).filter(Boolean) : [];
+  if (where !== 'address' || allowed.some((name) => inFix(String(fix), name))) return null;
+  return `is a secret in an address, and its fix names no line of Allowed in the closed form: say which of them may stand there, never a new form to recognise. Allowed holds ${allowed.join('; ')}`;
 }
 
 /**
@@ -69,7 +94,7 @@ function groundProblem(finding, { lens, form, planFile }) {
     return severity === 'minor' ? null : `has no ground, and a ${severity} names why it sends the item back: ${names}. What only a test, a document or a comment has wrong is minor`;
   }
   if (!GROUNDS.includes(ground) || (attacks && READ_ONLY.includes(ground))) return `ground reads ${reads(ground)}; it must be ${names}`;
-  if (ground === 'secret') return secretProblem(finding, lens);
+  if (ground === 'secret') return secretProblem(finding, lens, formed ? form : null);
   if (ground === 'check' && sourced) return `ground reads check, and a finding of ${check} names who or what brings the fault about; one nobody can name goes under notes`;
   if (ground === 'form' && !formed) {
     return 'ground reads form, and the item has no closed form that says what may come back; ' +
@@ -107,8 +132,10 @@ function groundLines({ lens, form }) {
     `maker, program or outsider: another real fault, outside every criterion. ${attacks ? 'shown' : 'evidence'} names the user's steps, the program that writes the input with its version, ` +
       'or the outsider who can reach it. The program that reads the input does not count',
     names.includes('world') && 'world: a network, a disk, a clock or a process fails. evidence names the call and what the user then sees',
-    `secret: a password, a token or a key of a user can get out, also where nobody is known to bring it about. Never minor. Say where it stands by where: ${listed(placesFor(lens))}. ` +
+    `secret: a password, a token or a key of a user can get out, also where nobody is known to bring it about. Never minor. Say where it stands by where: ${listed(placesFor(lens, true))}. ` +
       (intent ? 'A new place is an item of its own, so the fix says what to append' : 'Any other place is an item of its own: write it under notes with where: new-place and harm: high'),
+    (intent || formed) && `address${when(true)}: a secret in one is held to the closed form, so the fix names a line of Allowed, never a new form to recognise`,
+    (intent || !formed) && `address${when(false)}: ${intent ? 'a' : 'the item has no closed form, so a'} secret in one takes no where: address. ${REACHED}, ${intent ? OWN_PLACE : NOTED}`,
     lens === 'quality' && `at every severity, a minor too: a finding of ${listed(SOURCED)} carries one other than check`,
     attacks && `none: an attack on an input nobody can say who writes, and a real form that ends as the closed form's Else, send nothing back: each ${NOTE}. The intent review answers every note`,
     !attacks && (intent ? 'none: what only a test, a document or a comment has wrong, and what nobody can say who brings about, is minor'

@@ -10,7 +10,7 @@ const test = require('node:test');
 
 const { GROUNDS, GROUND_KEYS, HARMS, WHERES, groundLines, groundProblem, lightSecret } = require('./run-review-ground.cjs');
 
-const FORM = { complete: true };
+const FORM = { complete: true, entries: { Allowed: [{ name: 'parcel name', text: 'a row of src/names.ts' }, { name: 'sent-off + `re.turn`', text: 'the day' }, { name: '', text: 'none' }] } };
 const SPEC = 'specs/parcel-name.md';
 /** What is wrong with the ground of a contract lens's finding, or null: a major on the code, but for what `own` says. */
 const problem = (own, { lens = 'contract', form = null } = {}) =>
@@ -73,16 +73,34 @@ test('a quality finding of correctness, errors or security carries a ground othe
 });
 
 test('a secret says where it stands and is never minor, and no other ground carries where', () => {
-  for (const where of ['name', 'release', 'address']) {
+  for (const where of ['name', 'release']) {
     passes({ ground: 'secret', where });
     passes({ ground: 'secret', where, severity: 'blocker' });
   }
   for (const where of [undefined, '', 'log', ['name']]) {
-    assert.match(problem({ ground: 'secret', where }), /^ground reads secret and .*where: name, release or address/, String(where));
+    assert.match(problem({ ground: 'secret', where }), /^ground reads secret and .*where: name or release$/, String(where));
   }
   assert.match(problem({ ground: 'secret', where: 'name', severity: 'minor' }), /^ground reads secret and its severity minor; a secret that gets out is never below major/);
   assert.match(problem({ ground: 'secret', where: 'new-place' }), /^is a secret at a new place, which is an item of its own.*under notes, with where: new-place and harm: high/);
   for (const ground of ['check', undefined]) assert.match(problem({ severity: 'minor', ground, where: 'name' }), /^carries where, which says where a finding of ground secret stands/);
+});
+
+test('a secret in an address is held as a form finding: its item has a closed form, and its fix names a line of Allowed', () => {
+  const address = (own, options) => problem({ ground: 'secret', where: 'address', fix: 'cut it', ...own }, options);
+  for (const lens of ['contract', 'quality', 'breaker', 'intent']) {
+    for (const form of [null, { complete: false, entries: FORM.entries }]) {
+      assert.match(address({ fix: 'only the parcel name' }, { lens, form }), lens === 'intent' ? /has no closed form that says .* by ground: maker, program or outsider, or write where: new-place, an item of its own$/
+        : /has no closed form that says .* by ground: maker, program or outsider, or write it under notes, with where: new-place and harm: high$/);
+    }
+    for (const fix of ['cut the key out', 'the parcel names', 'no_parcel nameless', undefined]) {
+      assert.match(address({ fix }, { lens, form: FORM }), /its fix names no line of Allowed in the closed form: .* Allowed holds parcel name; sent-off \+ `re\.turn`$/, String(fix));
+    }
+    for (const fix of ['only the parcel name may stand there', 'let `Parcel  Name` through alone', 'print what "Sent-off + re.turn" gives']) assert.equal(address({ fix }, { lens, form: FORM }), null, fix);
+    // What it asks for ends it on an item without the form as well.
+    assert.equal(problem({ ground: 'outsider' }, { lens }), null);
+  }
+  assert.match(address({ fix: 'parcel name', severity: 'minor' }, { form: FORM }), /its severity minor/);
+  assert.match(address({ where: 'log' }, { form: FORM }), /where: name, release or address$/);
 });
 
 test('a survivor the runner writes needs no ground', () => {
@@ -117,7 +135,11 @@ test('the lines say what each ground is, where a secret stands and what goes und
   const lines = named({ lens: 'contract', form: null });
   for (const ground of ['check', 'maker', 'world', 'secret']) assert.ok(lines.has(ground), ground);
   assert.match(lines.get('maker'), /^ {2}ground maker, program or outsider: .*the user's steps.*with its version.*the outsider who can reach it.*reads the input does not count/);
-  assert.match(lines.get('secret'), /where: name, release or address/);
+  assert.match(lines.get('secret'), /where: name, release or address\. Any other place /);
+  assert.match(lines.get('address'), /^ {2}ground address: the item has no closed form, so a secret in one takes no where: address\. Name who reaches it by ground: maker, program or outsider, or write it under notes, with where: new-place and harm: high$/);
+  for (const lens of ['contract', 'quality', 'breaker']) {
+    assert.match(named({ lens, form: FORM }).get('address'), /^ {2}ground address: a secret in one is held to the closed form, so the fix names a line of Allowed, never a new form to recognise$/);
+  }
   assert.match(lines.get('secret'), /notes with where: new-place and harm: high/);
   assert.match(lines.get('none'), /a test, a document or a comment.*minor.*notes:.*file, line, evidence and harm: high or low/);
   assert.match(lines.get('none'), /delta/);
@@ -135,6 +157,11 @@ test('an intent review judges form and plan by the owner of the finding, and is 
   assert.match(problem({}, { lens: 'intent' }), /^has no ground/);
   // It takes no note, so a secret at a new place is a finding there and holds the gate.
   assert.match(lines.get('secret'), /where: name, release, address or new-place\. A new place is an item of its own/);
+  const address = groundLines({ lens: 'intent' }).filter((line) => line.startsWith('  ground address'));
+  assert.equal(address.length, 2);
+  assert.match(address[0], /^ {2}ground address, where the owner has a closed form: .* the fix names a line of Allowed/);
+  assert.match(address[1], /^ {2}ground address, where the owner has no closed form: a secret in one takes no where: address\. .*, or write where: new-place, an item of its own$/);
   passes({ ground: 'secret', where: 'new-place' }, { lens: 'intent' });
-  assert.match(problem({ ground: 'secret' }, { lens: 'intent' }), /where: name, release, address or new-place$/);
+  assert.match(problem({ ground: 'secret' }, { lens: 'intent' }), /where: name, release or new-place$/);
+  assert.match(problem({ ground: 'secret' }, { lens: 'intent', form: FORM }), /where: name, release, address or new-place$/);
 });
