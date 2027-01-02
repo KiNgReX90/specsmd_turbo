@@ -167,7 +167,7 @@ test('a named test has to run in the proof of the item', () => {
   refused(again(at(KEY)), `held_by names no test of ${TESTS}`);
   const other = handed(built(), { [TESTS]: head + WEIGHS + GUESSES + off.replace('skip: true', 'todo: true') }, at(`${TESTS}: the note stays by hand`));
   refused(other.result, 'held_by names a test that does not run');
-  for (const [check, runs] of [['echo src/*.test.cjs', true], ['echo src/{address,parcel}.test.cjs', true], ['echo src/**/*.test.cjs', true], ['echo src/*.test.[cm]js', true], ["echo 'src/@(parcel|address).test.cjs'", true], ['echo src/p*.test.cjs', false], ['echo src/p*.test.[cm]js', false], ['ls src', true], ['echo src docs/none.test.cjs', true]]) {
+  for (const [check, runs] of [['echo src/*.test.cjs', true], ['echo src/{address,parcel}.test.cjs', true], ['echo src/**/*.test.cjs', true], ['echo src/*.test.[cm]js', true], ["echo 'src/@(parcel|address).test.cjs'", true], ['echo src/p*.test.cjs', false], ["echo 'src/p*.@(test|spec).cjs'", false], ['ls src', true], ['echo src docs/none.test.cjs', true]]) {
     const wide = built({ check });
     const end = handed(wide, { [TESTS]: head + WEIGHS + GUESSES, [MORE]: head + KEPT_NOW }, at(`${MORE}: the second offer leaves what the maker typed`));
     if (runs) wide.passed(end.result);
@@ -233,6 +233,15 @@ test('two tests by one title are two, and a name that meets none of them is told
   const second = handed(other, { [TESTS]: head + WEIGHS });
   refused(second.result, 'a-one took 1 out of its tests', `  ${TESTS}: a parcel > is paid\n`);
   other.passed(second.again({ gone: `${TESTS}: a parcel > is paid`, held_by }));
+});
+
+test('a name that two titles with a part left open take answers for neither', () => {
+  const paid = (count) => `for (const ${count} of process.argv.slice(0, 1)) test(\`pays \${${count}} orders\`, () => { assert.ok(${count}); });\n`;
+  const h = built({ tests: head + paid('few') + paid('many') + WEIGHS });
+  const held_by = `${TESTS}: weighs a parcel without a weight`;
+  const { result, again } = handed(h, { [TESTS]: head + WEIGHS }, { gone: `${TESTS}: pays 2 orders`, held_by });
+  refused(result, 'a-one took 2 out of its tests', `its hand-back names ${TESTS}: pays 2 orders, which is none of what is gone, or more than one of it`);
+  h.passed(again(...['few', 'many'].map((count) => ({ gone: `${TESTS}: \`pays \${${count}} orders\``, held_by }))));
 });
 
 test('the reader of a later round hears of each test that still stood where that begins, however its title is written', () => {
@@ -346,6 +355,8 @@ test('an assertion is gone where nothing in its test says the same of something 
     ['expect(order.sum).toBe(3); expect(order.paid).toBe(true);', 'expect(order).toMatchObject({ sum: 3, paid: true });', []],
     ['expect(order.sum).toBe(3); expect(order.paid).toBe(true);', 'expect(order).toMatchObject({ sum: 3 });', ['expect(order.paid).toBe(true)']],
     ['expect(order.sum).toBe(3);', 'if (never) { expect(orders).toEqual({ sum: 3 }); }', ['expect(order.sum).toBe(3)']],
+    ['expect(order.sum).toBe(3);', 'test.skip(true); expect(order).toMatchObject({ sum: 3 });', ['expect(order.sum).toBe(3)']],
+    ['expect.assertions(1); expect(sum).toBe(3);', 'expect(sum).toBe(3);', []],
     ['expect(sum).toBe(3); go(); expect(sum).toBe(3);', 'expect(sum).toBe(3); go();', ['expect(sum).toBe(3)']],
     ['expect(sum).toBe(3);', '// expect(sum).toBe(3);\n', ['expect(sum).toBe(3)']],
     ["await expect(go()).rejects.toThrow('no');", 'await go();', ["expect(go()).rejects.toThrow('no')"]],
@@ -405,13 +416,13 @@ test('a test of another language is known by its name', () => {
 test('a language that marks its tests knows one by the name behind its marks', () => {
   const [java, kotlin, sharp] = ['src/test/java/ParcelTest.java', 'src/test/kotlin/OrderTest.kt', 'tests/ImportTests.cs'];
   const old = {
-    [java]: 'class ParcelTest {\n  @Test\n  @DisplayName("keeps (its) note")\n  void keepsNote() { check(1); }\n\n  @ParameterizedTest(name = "{0}") // ORDER-12 (slow)\n  @CsvSource(textBlock = \"\"\"\n    1, (2\n  \"\"\")\n  @Tags({@Tag(of("a"))})\n  public void weighs(int a) { check(a); }\n}\n',
+    [java]: 'class ParcelTest {\n  @Test\n  @DisplayName("keeps (its) note")\n  void keepsNote() { check(1); }\n\n  @BeforeEach\n  void opens() { open(); }\n\n  @ParameterizedTest(name = "{0}") // ORDER-12 (slow)\n  @CsvSource(textBlock = \"\"\"\n    1, (2\n  \"\"\")\n  @Tags({@Tag(of("a"))})\n  public void weighs(int a) { check(a); }\n}\n',
     [kotlin]: 'class OrderTest {\n  @Test\n  fun `pays the order`() { check(1) }\n\n  @Test fun ships() = check(2)\n}\n',
-    [sharp]: 'class ImportTests {\n  [Theory] [InlineData(1)]\n  public async Task ReadsRows(int a) { Check(a); }\n\n  [NUnit.Framework.Test, Order(1)] [InlineData(new[] { 1, 2 }, 3)]\n  public void Ends() { Check(2); rows[lastTest].Check(3); }\n}\n',
+    [sharp]: 'class ImportTests {\n  [Theory] [InlineData(1)]\n  public async Task ReadsRows(int a) { Check(a); rows[lastTest].Checks(a); }\n\n  [NUnit.Framework.Test, Order(1)] [InlineData(new[] { 1, 2 }, 3)]\n  public void Ends() { Check(2); }\n}\n',
   };
   const h = built({ check: 'node --version', editable: ['src/a.ts', TESTS, ...Object.keys(old)], files: old });
   const { result, again } = handed(h, {
-    [java]: old[java].replace(/ {2}@Test\n.*\n.*\n\n/, ''), [kotlin]: old[kotlin].replace(/ {2}@Test\n.*\n\n/, ''), [sharp]: old[sharp].replace(/ {2}\[Theory.*\n.*\n\n/, ''),
+    [java]: old[java].replace(/ {2}@Test\n.*\n.*\n\n.*\n.*\n\n/, ''), [kotlin]: old[kotlin].replace(/ {2}@Test\n.*\n\n/, ''), [sharp]: old[sharp].replace(/ {2}\[Theory.*\n.*\n\n/, ''),
   });
   const gone = [`${java}: keepsNote`, `${kotlin}: pays the order`, `${sharp}: ReadsRows`];
   refused(result, 'a-one took 3 out of its tests', ...gone.map((one) => `  ${one}\n`));
