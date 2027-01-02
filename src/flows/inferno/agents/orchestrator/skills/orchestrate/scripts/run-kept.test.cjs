@@ -38,14 +38,14 @@ test('a struck criterion keeps nothing, and a line nothing reads is named', () =
   const problem = (...lines) => keptIn(section(...lines)).map((one) => `${one.criterion} ${one.problem}`);
   assert.deepEqual(problem('Kept: imports.left_out', AGAIN), ['0 stands above every criterion']);
   for (const entry of ['  - Kept: imports.left_out', '* **Kept:** the sum', '- [ ] kept: imports.left_out']) assert.deepEqual(problem(AGAIN, entry), ['2 is read as a criterion of its own'], entry);
-  for (const behind of ['. Kept: imports.left_out', ' Kept: imports.left_out', '; **Kept:** the sum', ' (Kept: the sum)', ' `Kept: imports.left_out`', '\n  on the page. Kept: imports.left_out']) {
+  for (const behind of ['. Kept: imports.left_out', ' Kept: imports.left_out', '; **Kept:** the sum of `imports.left_out`', ' (Kept: imports.left_out)', ' `Kept: imports.left_out`', '\n  on the page. Kept: imports.left_out']) {
     assert.deepEqual(problem(`${AGAIN}${behind}`), ['1 stands in the sentence, where nothing reads it,'], behind);
   }
   for (const other of ['kept: imports.left_out', 'Kept : imports.left_out', '+ Kept: imports.left_out', '1. Kept: imports.left_out', '> Kept: imports.left_out']) {
     assert.deepEqual(problem(AGAIN, `  ${other}`), ['1 is written another way, so nothing reads it,'], other);
   }
   // What the page shows is no line, and neither is the word.
-  for (const shown of ['The page shows `Kept: 3` (`a.test.ts` :: x)', 'The page shows "Kept: 3"', 'The page shows "Sent: 2. Kept: 3"', 'It has the headings Kept: and Removed:', 'The link reads `Kept: report.pdf`', 'What was kept: nothing', 'The page says what it\n  kept: nothing', 'Unkept: nothing',
+  for (const shown of ['The page shows `Kept: 3` (`a.test.ts` :: x)', 'The page shows "Kept: 3"', 'The page shows "Sent: 2. Kept: 3"', 'It has two headings: Kept: and Removed:', 'The page shows (Kept: 3, Removed: 2)', 'The page shows `Kept: 3` (`store_test.exs` :: orders.total)', 'The page shows\n\n  ~~~\n  Kept: 3\n  ~~~', 'The link reads `Kept: report.pdf`', 'What was kept: nothing', 'The page says what it\n  kept: nothing', 'Unkept: nothing',
     'The page shows\n\n  ```\n  Kept: 3\n  ```']) assert.deepEqual(problem(`- [ ] ${shown}`), [], shown);
 });
 
@@ -55,6 +55,10 @@ test('a column is read as <table>.<column>, and a path, a line of a file and a c
   assert.deepEqual(said('count(parcels.left_out_at) - parcels.sent/parcels.total-parcels.lost'), ['parcels.left_out_at', 'parcels.sent', 'parcels.total', 'parcels.lost']);
   assert.deepEqual(said("imports.summary->>'left_out' and order-lines.left_out"), ['imports.summary', 'lines.left_out']);
   assert.deepEqual(said('src/import.ts:40, import.ts:40, (schema.sql), db/schema.sql, run-kept.test.cjs, store.save(), e.g. the sum, v1.2, ./a.b, p.left_out_at'), []);
+  assert.deepEqual(said('filled by `src/Import.swift`, lib/store.ex and ./schema/schema.prisma; count(parcels.left_out_at)/orders.total'), ['parcels.left_out_at', 'orders.total']);
+  // Behind Kept: a column may have a name that ends a file too, unless the line names another.
+  const kept = (line) => keptAt(section(AGAIN, `  Kept: ${line}`)).length;
+  assert.deepEqual(['pages.html', 'public.pages.html', 'the import', 'src/pages.html'].map(kept), [1, 1, 0, 0]);
   assert.deepEqual(columnsIn('public.imports.left_out, imports.summary.left_out').map(({ tables }) => tables), [['imports'], ['summary', 'imports']]);
 });
 
@@ -64,8 +68,10 @@ test('a finding asks for the line of a criterion of the spec, by any line of it,
   for (const words of ['The import runs', 'A second import', 'on the page of', 'The page opens', 'Kept: orders']) assert.equal(well(words), true, words);
   for (const words of ['Not of any', '## Edge', 'a bullet', 'Kept: nothing', '## Acceptance', 'no line has this']) assert.equal(well(words), false, words);
   for (const fix of ['Kept: the import', 'Kept: 3', 'Kept:']) assert.equal(well('The import runs', fix), false, fix);
+  assert.equal(well('The import runs', 'Kept: pages.html'), true);
+  assert.equal(well('The page opens', 'drop the line Kept: and say that the total is absent then'), true, 'a line that should go');
   assert.equal(well('The page opens', 'write Kept: `orders.total`'), false, 'it says so');
-  assert.equal(well('The page opens', 'Kept: orders.total less orders.paid'), true, 'another sum');
+  for (const sum of ['orders.total less orders.paid', 'the count of orders.total']) assert.equal(well('The page opens', `Kept: ${sum}`), true, sum);
   assert.equal(asksWell(section('- [ ] ~~The import runs~~'), { line: 6, fix: 'Kept: imports.left_out' }), false, 'a struck criterion');
   assert.deepEqual([{ fix: 'Kept: a' }, { fix: 'Unkept' }, {}].map(asksKept), [true, false, false]);
 });
@@ -73,7 +79,8 @@ test('a finding asks for the line of a criterion of the spec, by any line of it,
 test('another line with a column answers it, or the criterion gone, and nothing else', () => {
   const then = section(AGAIN, '  on the page', '  Kept: imports.skipped', '- [ ] The page opens');
   const line = numbered(then, 'A second');
-  const now = (...lines) => answers(then, section(...lines, '- [ ] The page opens'), line);
+  const fix = 'Kept: imports.left_out';
+  const now = (...lines) => answers(then, section(...lines, '- [ ] The page opens'), { line, fix });
   assert.equal(now(AGAIN, '  on the page', '  Kept: imports.left_out'), true);
   assert.equal(now(AGAIN.replace('[ ]', '[x]'), '  on  The page', '  Kept: `imports.skipped`'), false, 'the line it had');
   for (const empty of ['  Kept:', '  Kept: the import', '  - Kept: imports.left_out']) assert.equal(now(AGAIN, '  on the page', empty), false, empty);
@@ -81,7 +88,11 @@ test('another line with a column answers it, or the criterion gone, and nothing 
   assert.equal(now(AGAIN, '  on the page (gate: lint)'), false, 'a mark that came in');
   assert.equal(now(AGAIN.replace('- [ ] ', '- [ ] ~~'), '  on the page'), true, 'struck');
   assert.equal(now(AGAIN, '  is absent on the page, which shows `unknown`'), true, 'another sentence');
-  assert.equal(answers(then, then, numbered(then, '## Edge')), null, 'no criterion there');
+  assert.equal(now(AGAIN, '  on the page', '  Kept: imports.skipped', '  Kept: orders.total'), false, 'another line beside the wrong one');
+  assert.equal(now(AGAIN, '  on the page', '  Kept: imports.skipped', '  Kept: imports.left_out'), true, 'the one asked for beside it');
+  assert.equal(now(AGAIN, '  on the page', '  Kept: the count of imports.skipped'), true, 'a sum over the same column');
+  assert.equal(answers(then, then, { line: numbered(then, '## Edge'), fix }), null, 'no criterion there');
+  assert.equal(answers(section(AGAIN), section(AGAIN, '  Kept: orders.total'), { line: 6, fix }), true, 'a line where none stood');
 });
 
 /** The plan of two items under the new rules, whose first says `criteria` and whose second says `also`. */
@@ -103,7 +114,7 @@ const clean = (tree, why) => {
   assert.deepEqual([result.code, findings(result.out)], [0, []], `${why}: ${result.err}`);
 };
 const KEPT = [AGAIN, '  Kept: imports.left_out'];
-const NOBODY = /^FINDING card-store: the Kept: line of criterion 2 names imports\.left_out, which no item of this intent writes and the code does not have: say it in the criterion that writes it, or /;
+const NOBODY = /^FINDING card-store: the Kept: line of criterion 2 names imports\.left_out, which no item of this intent writes and the code does not have: say it in a criterion of the item that writes it, one without this line, or /;
 
 test('plan lint names a column that no item writes and the code does not have, in a new intent alone', () => {
   assertOneFinding(planOf(KEPT), NOBODY);
@@ -116,6 +127,9 @@ test('plan lint names a column that no item writes and the code does not have, i
   assertOneFinding(planOf([AGAIN.replace('says again', 'says `imports.left_out` again'), '  Kept: imports.left_out']), NOBODY);
   assertOneFinding(planOf([AGAIN, '  from the `left_out` of its import', '  Kept: the sum of', '    imports.left_out']), NOBODY);
   clean(planOf([...KEPT, '- [ ] The import fills `imports.left_out`, and the page shows its time (`test/store.test.ts` :: both)', '  Kept: imports.made_at'], { also: ', and sets `imports.made_at`' }), 'a criterion that reads another column writes this one');
+  for (const line of ['pages.html', 'pages.html (schema.sql)', 'pages.title (schema.sql)']) {
+    clean(planOf([AGAIN, `  Kept: ${line}`], { also: ', and the import fills `pages.html` and `pages.title`' }), `a column that reads as a file, and a file beside one: ${line}`);
+  }
   const both = findings(lint(planOf(KEPT, { also: '\n  Kept: the sum of imports.left_out' })).out);
   assert.deepEqual(both.map((line) => line.replace(/, which .*/, '')), ['FINDING card-store: the Kept: line of criterion 2 names imports.left_out', 'FINDING show-balance: the Kept: line of criterion 1 names imports.left_out']);
 });

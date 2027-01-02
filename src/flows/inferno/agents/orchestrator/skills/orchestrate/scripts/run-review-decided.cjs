@@ -108,7 +108,7 @@ function sentenceGone(tree, [commit, record], { file, line }) {
 /** Whether what a finding of the plan names is answered: where it asks for a `Kept:` line, by the criterion it names, and else by its sentence, gone. */
 function isAnswered(tree, revs, finding) {
   const then = textAt(tree, revs[0], finding.file) || textAt(tree, revs[1], finding.file) || '';
-  const kept = asksKept(finding) ? answers(then, textAt(tree, 'HEAD', finding.file) || '', finding.line) : null;
+  const kept = asksKept(finding) ? answers(then, textAt(tree, 'HEAD', finding.file) || '', finding) : null;
   return kept === null ? sentenceGone(tree, revs, finding) : kept;
 }
 

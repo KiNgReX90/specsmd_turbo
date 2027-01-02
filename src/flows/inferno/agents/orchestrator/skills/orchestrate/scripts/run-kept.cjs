@@ -32,23 +32,33 @@ const NEAR = /^[\s*_`>+-]*(?:\d+[.)]\s+)?kept[*_`]*\s*:(.*)$/i;
 const NAME = '[\\p{L}_][\\p{L}\\p{N}_]*';
 /** `<table>.<column>`, with a schema in front or a key of the value behind, or neither. A line of a file and a call are none. */
 const COLUMN = new RegExp(`(?<![\\p{L}\\p{N}_.])((?:${NAME}\\.)+)(${NAME})(?![\\p{L}\\p{N}_(]|\\.[\\p{L}\\p{N}_]|:\\d)`, 'gu');
-/** What ends the name of a file, which is no column, and a schema every table stands in. */
+/** What ends the name of a file as well, and a schema every table stands in. */
 const FILE = /^(?:sql|[cm]?[jt]sx?|py|rb|java|kt|cs|go|rs|php|vue|svelte|json|ya?ml|xml|html?|s?css|csv|txt|md|pdf|sh)$/i;
 const SCHEMA = /^(?:public|dbo)$/i;
+/** A word with a slash in it, which is a path unless a name with a dot stands on either side: `parcels.sent/parcels.total`. */
+const unpathed = (word) => (word.split('/').every((part) => /[\p{L}\p{N}_]\.[\p{L}_]/u.test(part)) ? word : ' ');
 
-/** The columns a text names, each with its whole `name`, its `column`, and the `tables` it may be of: the word in front, and in a longer name the first. */
-const columnsIn = (text) => [...text.replace(/["'`[\]]/g, '').matchAll(COLUMN)].flatMap(([, front, column]) => {
+/** Every `<table>.<column>` a text names: its whole `name`, its `column`, and the `tables` it may be of, the word in front and in a longer name the first. */
+const dotted = (text) => [...text.replace(/["'`[\]]/g, '').replace(/\S*\/\S*/g, unpathed).matchAll(COLUMN)].flatMap(([, front, column]) => {
   const words = front.split('.').filter((word) => word.length > 1);
   const tables = [...new Set([words.at(-1), words[0]])].filter((word) => word && (words.length === 1 || !SCHEMA.test(word)));
-  return tables.length === 0 || FILE.test(column) ? [] : [{ name: `${front}${column}`, column, tables }];
+  return tables.length === 0 ? [] : [{ name: `${front}${column}`, column, tables }];
 });
+/** The columns a sentence names, where `report.pdf` is a file. */
+const columnsIn = (text) => dotted(text).filter(({ column }) => !FILE.test(column));
+/** The columns a `Kept:` line names. There `pages.html` is one too, where it names no other. */
+const columnsOf = (says) => (columnsIn(says).length > 0 ? columnsIn(says) : dotted(says).slice(0, 1));
 
-/** Whether the line stands in a sentence, where nothing reads it: with a column behind it, or behind the end of a clause. What the criterion shows, in a code span or in quotes, is the line only with a column. */
-const isBehind = (said) => columnsIn((/\bKept:(.*)$/.exec(said) || ['', ''])[1]).length > 0 || /[.,;:()][\s*_`]*Kept:/.test(said.replace(/`[^`]*`|"[^"]*"/g, '``'));
+/** Whether the line stands in a sentence, where nothing reads it: with a column behind it, and in the same quotes where the criterion shows it. Without one it is a word, and the cross-check asks for the line. */
+function isBehind(said) {
+  const shown = [];
+  const bare = said.replace(/`[^`]*`|"[^"]*"/g, (span) => (/\bKept:/.test(span) ? shown.push(span) && ' ' : span));
+  return [bare, ...shown].some((text) => columnsIn((/\bKept:(.*)$/.exec(text) || ['', ''])[1]).length > 0);
+}
 
 const isStruck = ({ said }) => said.length > 0 && said[0].startsWith('~~');
 /** Whether the line says where the value is: it stands where it is read, and names a column. */
-const isSound = ({ problem, says }) => problem === null && columnsIn(says).length > 0;
+const isSound = ({ problem, says }) => problem === null && columnsOf(says).length > 0;
 
 /**
  * The criteria of a work item's text, the first entry being what stands above them all: each with its number, what it says line by line, the
@@ -61,8 +71,9 @@ function criteriaIn(content) {
   let [fenced, over, open] = [false, false, null];
   criteriaLines(text).forEach((line, index) => {
     const [item, at] = [criterionOn(line), first + index];
-    const shown = fenced || /^\s*```/.test(line);
-    if (/^\s*```/.test(line)) fenced = !fenced;
+    const fence = /^\s*(?:```|~~~)/.test(line);
+    const shown = fenced || fence;
+    if (fence) fenced = !fenced;
     if (shown) open = null;
     if (item !== null) {
       all.push({ criterion: all.length, said: [], lines: [], kept: [] });
@@ -95,9 +106,10 @@ const keptIn = (content) => criteriaIn(content).filter((one) => !isStruck(one)).
 /** Where a work item's text says its values are kept, line by line. */
 const keptAt = (content) => keptIn(content).filter(isSound).map(({ says }) => says);
 
-const plain = (text) => text.replace(/[`*_]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+const plain = (text) => text.replace(/[`*]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const saying = ({ said }) => plain(unmarked(said.join(' ')));
-const keeping = ({ kept }) => kept.filter(isSound).map(({ says }) => plain(says)).sort().join('\n');
+const keeping = ({ kept }) => kept.filter(isSound).map(({ says }) => plain(says));
+const namesOf = (texts) => texts.flatMap(columnsOf).map(({ name }) => plain(name));
 
 /** The criterion that line `line` of a work item's text is of, counted from 1, by its sentence or by its `Kept:` line, or nothing. */
 const criterionAt = (content, line) => criteriaIn(content).find((one) => one.criterion > 0 && !isStruck(one) && [one, ...one.kept].some(({ lines }) => lines.includes(Number(line))));
@@ -107,21 +119,25 @@ const given = ({ fix }) => (/\bKept:([\s\S]*)$/.exec(String(fix || '')) || [null
 /** Whether a finding is about the line: its fix gives one. */
 const asksKept = (finding) => given(finding) !== null;
 
-/** Whether the plan can answer a finding about the line: it names a criterion of the spec `content`, and a column that this one does not say already. */
+/** Whether the plan can answer a finding about the line: it names a criterion of the spec `content`, and a line that does not stand there, or the one that does as wrong. */
 function asksWell(content, finding) {
-  const [criterion, asked] = [criterionAt(content, finding.line), columnsIn(given(finding))];
-  if (!criterion || asked.length === 0) return false;
-  const has = criterion.kept.filter(isSound).map(({ says }) => says);
-  const names = has.flatMap(columnsIn).map(({ name }) => plain(name));
-  return !(has.some((says) => plain(given(finding)).includes(plain(says))) && asked.every(({ name }) => names.includes(plain(name))));
+  const criterion = criterionAt(content, finding.line);
+  const [asked, has] = [plain(given(finding)), criterion ? keeping(criterion) : []];
+  if (!criterion || namesOf([asked]).length === 0) return has.length > 0;
+  return !(has.some((says) => asked.startsWith(says)) && namesOf([asked]).every((name) => namesOf(has).includes(name)));
 }
 
-/** Whether the criterion a finding named in the spec as it read `then` is answered in the one of `now`: it has another line that names a column, or is gone. Null where `then` has none there. */
-function answers(then, now, line) {
-  const before = criterionAt(then, line);
+/**
+ * Whether the criterion `finding` named in the spec as it read `then` is answered in the one of `now`: it is gone, or has a line that names a
+ * column where it had none, where the old one went, or where that line names what the fix asked for. Null where `then` has no criterion there.
+ */
+function answers(then, now, finding) {
+  const before = criterionAt(then, finding.line);
   if (!before) return null;
-  const after = criteriaIn(now).filter((one) => !isStruck(one) && saying(one) === saying(before));
-  return after.every((one) => keeping(one) !== '' && keeping(one) !== keeping(before));
+  const [old, asked] = [keeping(before), namesOf([plain(given(finding))])];
+  const holds = (lines) => asked.length > 0 && asked.every((name) => namesOf(lines).includes(name));
+  return criteriaIn(now).filter((one) => !isStruck(one) && saying(one) === saying(before)).map(keeping).every((lines) =>
+    lines.length > 0 && (old.length === 0 || old.some((says) => !lines.includes(says)) || (holds(lines) && !holds(old))));
 }
 
 // --- plan lint ---------------------------------------------------------------------------------------------------
@@ -146,7 +162,7 @@ function inCode(tree, one) {
 
 /** A work item's text without its `Kept:` lines, which name a column and write none, and without the criteria that read this one by such a line. */
 function besides(content, { name }) {
-  const reads = ({ kept }) => kept.some(({ says }) => columnsIn(says).some((one) => one.name === name));
+  const reads = ({ kept }) => kept.some(({ says }) => columnsOf(says).some((one) => one.name === name));
   const left = new Set(criteriaIn(content).flatMap((one) => [...(reads(one) ? one.lines : []), ...one.kept.flatMap(({ lines }) => lines)]));
   return content.replace(/\r\n?/g, '\n').split('\n').filter((line, index) => !left.has(index + 1)).join('\n');
 }
@@ -154,15 +170,21 @@ function besides(content, { name }) {
 /** The findings of plan lint on the lines of `items`, each `{ id, content }`, in a plan whose items read `all`. None for an intent of the old rules. */
 function keptFindings(tree, intent, items, all) {
   if (!isNew(intent)) return [];
+  // Asked once for each column, however many lines name it.
+  const found = new Map();
+  const isWritten = (one) => {
+    if (!found.has(one.name)) found.set(one.name, all.some((text) => names(besides(text, one), one)) || inCode(tree, one));
+    return found.get(one.name);
+  };
   return items.flatMap(({ id, content }) => keptIn(content).flatMap(({ criterion, says, problem }) => {
     const at = `${id}: the Kept: line of criterion ${criterion}`;
     if (problem) return [`${id}: a Kept: line ${problem}${criterion > 0 ? ` at criterion ${criterion}` : ''}: write it as Kept: <table>.<column> on a line of its own under its criterion, without a dash`];
-    const columns = columnsIn(says);
+    const columns = columnsOf(says);
     if (columns.length === 0) {
       return [`${at} names no stored column: write each one as <table>.<column>, also in a sum over stored rows, or drop the line and say in the criterion that the value is absent then, and what shows instead`];
     }
-    return columns.filter((one) => !all.some((text) => names(besides(text, one), one)) && !inCode(tree, one)).map(({ name }) =>
-      `${at} names ${name}, which no item of this intent writes and the code does not have: say it in the criterion that writes it, or name the column that keeps the value. ` +
+    return columns.filter((one) => !isWritten(one)).map(({ name }) =>
+      `${at} names ${name}, which no item of this intent writes and the code does not have: say it in a criterion of the item that writes it, one without this line, or name the column that keeps the value. ` +
       'Where none does and none should, the criterion says that the value is absent then, and what shows instead');
   }));
 }
