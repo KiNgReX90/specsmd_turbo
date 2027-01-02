@@ -44,9 +44,12 @@ function spellings(dir) {
 /** Every way a shell line spells the tree, by the path the call gave and by its real one. */
 const treeForms = (tree) => [...new Set([path.resolve(tree), real(tree)])].flatMap(spellings);
 
+/** Whether `text` names `tree` by its path. */
+const namesTree = (tree, text) => treeForms(tree).some((form) => spelled(form).test(text));
+
 /** Refuse each of `commands` that names `tree` by its path, for a step that runs in `dir`. */
 function refuseSpelled(tree, dir, commands) {
-  const stray = commands.find((command) => typeof command === 'string' && treeForms(tree).some((form) => spelled(form).test(command)));
+  const stray = commands.find((command) => typeof command === 'string' && namesTree(tree, command));
   if (stray === undefined) return;
   throw new lib.RunError(`this step runs in ${dir}, and "${stray}" names ${tree} by its path, so it would check that tree and file its green for another: ` +
     'write . in place of that path where the command stands, then run the step again', 'TREE_PATH');
@@ -77,4 +80,4 @@ function carryHere(tree, doc, last) {
   return last.map(now);
 }
 
-module.exports = { carryHere, namesCopy, refuseCopies, refuseSpelled, spelled };
+module.exports = { carryHere, namesCopy, namesTree, refuseCopies, refuseSpelled, spelled };

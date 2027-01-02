@@ -34,6 +34,7 @@ const snapshots = require('./run-snapshot.cjs');
 const grants = require('./run-grant.cjs');
 const { carryInCall, carryOutCall, chainDispatchCall } = require('./run-call.cjs');
 const { broken, signedCopy, signedHere } = require('./run-dispatch-sign.cjs');
+const { inheritedList, withEntries } = require('./run-owed-list.cjs');
 const { keepListing, listed, nextSnapshot } = require('./run-listings.cjs');
 
 const { dispatchDirectory, hash, readJson, refuse, snapshotDelta, withSequenceLock } = snapshots;
@@ -221,6 +222,8 @@ function started(tree, options) {
     assignment: { intent: options.intent, items, ownership },
     ...(options.tier ? { tier: options.tier } : {}),
     ...options.keeps,
+    // The lines that wait on a run go along with each item, from the record that answered for it until now.
+    ...inheritedList(items, (item) => recordAt(tree, currentFile(tree, options.intent, item))),
     previous: [...previous.keys()].sort(),
     beforeSnapshot: keepListing(tree, nextSnapshot(tree)),
   });
@@ -256,7 +259,7 @@ function coveredItems(tree, intent, items, leaves = () => false) {
  * this dispatch, or since the item's first attempt, accepted or not, which this one carries. A
  * second accept with the same list is a no-op and with another list a refusal, never a silent keep.
  * A path of the ledger stays in `reported` alone. `options.door` reads the accept before it is
- * written and may refuse it (run-dispatch-doors.cjs).
+ * written and may refuse it (run-dispatch-doors.cjs). `options.owed` holds the lines that wait on a run (run-owed-runs.cjs).
  */
 function acceptDispatch(tree, options) {
   // Asked before the lock, which makes the folder it lies in: a tree that never dispatched gets none.
@@ -275,7 +278,7 @@ function frozen(tree, options) {
   validateDispatch(tree, record, {}, false);
   const reported = exactPaths(options.changed_paths);
   if (record.phase === 'accepted') {
-    if (hash(record.completion.reported) === hash(reported)) return options.stays ? saveDispatch(tree, { ...record, completion: withStays(record.completion, options.stays) }) : record;
+    if (hash(record.completion.reported) === hash(reported)) return options.stays || options.owed ? saveDispatch(tree, withEntries({ ...record, completion: withStays(record.completion, options.stays) }, options.owed)) : record;
     throw refuse(`dispatch ${record.dispatchId} is already accepted with ${record.completion.reported.join(', ') || 'no paths'}: ` +
       'a correction takes a fresh dispatch-log');
   }
@@ -290,13 +293,13 @@ function frozen(tree, options) {
   const missing = reported.filter((file) => !changed.includes(file) && !earlier.has(file));
   if (missing.length > 0) throw refuse(`accepted paths have no dispatch patch: ${missing.join(', ')}`);
   if (options.door) options.door({ record, view, snapshot, changed, reported });
-  return saveDispatch(tree, {
+  return saveDispatch(tree, withEntries({
     ...record,
     version: 3,
     phase: 'accepted',
     completion: withStays({ filesModified: claim, carried, reported }, options.stays),
     acceptedSnapshot: keepListing(tree, snapshot),
-  });
+  }, options.owed));
 }
 
 /** The newest snapshot any record of the tree names, whole, or null when none does or HEAD is no longer built on its commit. */
