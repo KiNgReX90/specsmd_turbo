@@ -27,8 +27,8 @@ function sweeps(tree, pattern) {
 
 /**
  * The host: `files` beside its rule files, and `correct`, one round of the warm builder: its dispatch, its edits, null for a file it takes away, its
- * accept and its commit. Before it `decide` does what a finding that came back asks for: the oracle, and its decision in the spec, here a row more of
- * Edge Cases, in a commit of its own.
+ * accept and its commit. Before it `decide` does what a finding that came back asks for: the oracle, and its decision in the spec, here a criterion
+ * more, in a commit of its own.
  */
 function shop({ files = {}, config = QUALITY_CONFIG, ...options } = {}) {
   const h = parcel({ ...options, config, files: { ...STANDARDS, ...files } });
@@ -42,7 +42,7 @@ function shop({ files = {}, config = QUALITY_CONFIG, ...options } = {}) {
     if (!decisionOwed(h.tree, 'alpha', lib.readLedger(h.tree).intents[0].items[0])) return;
     passed(h.ask(...(asks > 0 ? ['--new', 'it came back once more'] : [])));
     asks += 1;
-    write(h.tree, SPEC, fs.readFileSync(path.join(h.tree, SPEC), 'utf8').replace('| --- | --- | --- |\n', `$&| Decision ${asks} | It holds | \`src/a.test.ts\` :: decision ${asks} |\n`));
+    write(h.tree, SPEC, fs.readFileSync(path.join(h.tree, SPEC), 'utf8').replace(/## Acceptance Criteria\n\n(?:- .*\n)*/, `$&- [ ] Decision ${asks} holds\n`));
     commit(h.tree, 'the decision stands in the item');
   };
   const correct = (changes, { send = [], accept: extra = [] } = {}) => {

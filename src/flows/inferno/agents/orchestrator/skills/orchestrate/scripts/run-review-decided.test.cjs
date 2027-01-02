@@ -24,6 +24,8 @@ const JUDGES = { input: 'program', form: {} };
 const PLAN = finding({ file: SPEC, ground: 'plan' });
 /** The line of `text` in the file `rel`, as a finding numbers it. */
 const lineOf = (tree, rel, text) => fs.readFileSync(path.join(tree, rel), 'utf8').split('\n').findIndex((line) => line.includes(text)) + 1;
+/** One row more of Edge Cases. */
+const MORE = '| A name with a dash | It is shown whole | `src/a.test.ts` :: dash |';
 /** What an item without a closed form is told it lacks. */
 const BARE = 'it still lacks an entry - <name>: <text> under Input, Out, Allowed and Else, and a text under Lost, Harm, Finding and Proof';
 /** A commit that says the spec anew. */
@@ -32,18 +34,21 @@ const decide = (tree, spec, message = 'the decision stands in the item') => {
   return commit(tree, message);
 };
 
-test('a repeat on a text somebody else wrote waits for another Allowed, Else or Proof in a complete closed form', () => {
+test('a repeat on a text somebody else wrote waits for another Allowed or Else in a complete closed form, or another criterion beside it', () => {
   const { tree } = parcel({ spec: JUDGES });
   onRecord(tree, REPEAT);
   assert.equal(owed(tree), `a finding repeats an earlier round, and its decision does not stand in the item: commit what may come out into ## Closed form of ${SPEC}, ` +
-    'each entry with its source, or, where the form is right, the new case under Proof, in a commit that changes no code: no builder starts before it');
+    'each entry with its source, under Allowed or Else, or, where the form is right, an acceptance criterion that changed, in a commit that changes no code: no builder starts before it. ' +
+    'One case more under Proof or a row of Edge Cases decides nothing');
   const held = (spec, why, lacks = null) => {
     decide(tree, spec);
     const told = owed(tree) || 'null';
     assert.ok(told.includes(`commit what may come out into ## Closed form of ${SPEC}${lacks ? ` (${lacks})` : ''}, each entry with its source, `), `${why}: ${told}`);
-    assert.equal(told.includes('the new case under Proof'), !lacks, why);
+    assert.equal(told.includes('an acceptance criterion that changed'), !lacks, why);
   };
-  held({ ...JUDGES, criteria: [...CRITERIA, 'One more promise'] }, 'a criterion is no closed form');
+  held({ ...JUDGES, form: { Proof: `${FORM.Proof}\n\`src/a.test.ts\` :: a name with a dash` } }, 'one case more');
+  held({ ...JUDGES, form: { Proof: '- one other proof: `src/a.ts`' }, edges: [...EDGES, MORE] }, 'nor another proof and a row of Edge Cases');
+  held({ ...JUDGES, criteria: ['The name comes from the row'], form: { Harm: '' } }, 'a criterion beside a form that lacks a field', 'it still lacks a text under Harm');
   held({ ...JUDGES, form: { Lost: 'None of 400 real rows.', Input: '- carrier list: version 5' } }, 'neither is what comes out');
   held({ ...JUDGES, form: { Allowed: FORM.Allowed.replace(/ /g, '  ') } }, 'spaces alone');
   held({ ...JUDGES, form: { Allowed: FORM.Allowed.replace('parcel', 'Parcel'), Proof: FORM.Proof.replace('a marker', 'A marker') } }, 'a capital alone');
@@ -53,18 +58,30 @@ test('a repeat on a text somebody else wrote waits for another Allowed, Else or 
   held({ ...JUDGES, form: { Else: '', Lost: '', Proof: '' } }, 'an entry and two texts', 'it still lacks an entry - <name>: <text> under Else, and a text under Lost and Proof');
   held({ ...JUDGES, form: { Out: '- page:' } }, 'a name without a text', 'it still lacks an entry - <name>: <text> under Out');
   held({ input: 'program' }, 'no form at all', BARE);
-  for (const field of ['Allowed', 'Else', 'Proof']) {
-    decide(tree, { ...JUDGES, form: { [field]: '- one other entry: `src/a.ts`' } });
-    assert.equal(owed(tree), null, field);
+  for (const spec of [{ form: { Allowed: '- one other entry: `src/a.ts`' } }, { form: { Else: FORM.Else.replace('unknown', 'no name') } }, { criteria: ['The name comes from the row'] }]) {
+    decide(tree, { ...JUDGES, ...spec });
+    assert.equal(owed(tree), null, JSON.stringify(spec));
   }
 });
 
-test('a repeat on our own text waits for a criterion that changed or a new row of Edge Cases', () => {
-  const more = '| A name with a dash | It is shown whole | `src/a.test.ts` :: dash |';
+test('another outcome in the table of ways in against places is a decision, and one way or place more is none', () => {
+  const table = (cell, more = '') => ({ ...JUDGES, form: { Out: `- page: \`src/a.ts\`\n- print: \`src/b.ts\`\n\n| Input | page | print |\n| --- | --- | --- |\n| carrier list | parcel name | ${cell} |${more}` } });
+  const { tree } = parcel({ spec: table('parcel name') });
+  onRecord(tree, REPEAT);
+  decide(tree, table('`Parcel  name`'));
+  assert.notEqual(owed(tree), null, 'the same outcome in other marks');
+  decide(tree, table('parcel name', '\n| old rows | never | name column |'));
+  assert.notEqual(owed(tree), null, 'a way in more, which is an item of its own');
+  decide(tree, table('name column'));
+  assert.equal(owed(tree), null, 'the print says what all else becomes');
+});
+
+test('a repeat on our own text waits for a criterion that changed, and a row of Edge Cases is none', () => {
   for (const [spec, settled] of [
     [{ criteria: ['The page shows the name on the parcel, a dash too', CRITERIA[1]] }, true],
     [{ criteria: CRITERIA.slice(0, 1) }, true],
-    [{ edges: [...EDGES, more] }, true],
+    [{ edges: [...EDGES, MORE] }, false],
+    [{ criteria: ['The page shows the name on the parcel, a dash too', CRITERIA[1]], edges: [...EDGES, MORE] }, true],
     [{ criteria: [...CRITERIA].reverse() }, false],
     [{ criteria: [CRITERIA[0].replace('The page', 'the Page'), CRITERIA[1]] }, false],
     [{ edges: [EDGES[0].replace('Both', 'both')] }, false],
@@ -78,7 +95,7 @@ test('a repeat on our own text waits for a criterion that changed or a new row o
   ]) {
     const { tree } = parcel();
     onRecord(tree, REPEAT);
-    assert.match(owed(tree), /: commit it into \S+a-one\.md as an acceptance criterion that changed or a new row of Edge Cases, in a commit that changes no code/);
+    assert.match(owed(tree), /: commit it into \S+a-one\.md as an acceptance criterion that changed, in a commit that changes no code: no builder starts before it\. One case more .* decides nothing$/);
     decide(tree, spec);
     assert.equal(owed(tree) === null, settled, JSON.stringify(spec));
   }
@@ -233,7 +250,7 @@ test('the next lines say what to commit first, and read as they did once it stan
   const open = next();
   assert.match(open, /^first, right before the strong builder of a-one starts: /, 'the line of the oracle says it, and no other');
   assert.match(open, new RegExp('which is no new ask, and so does an answer that leaves out what to commit next: commit what may come out into ## Closed form of ' +
-    `${SPEC}, each entry with its source, or, where the form is right, the new case under Proof, in a commit that changes no code: no builder starts before it\\. Then its decision goes to the warm strong builder`));
+    `${SPEC}, each entry with its source, under Allowed or Else, or, where the form is right, an acceptance criterion that changed, in a commit that changes no code: no builder starts before it\\. One case more under Proof or a row of Edge Cases decides nothing\\. Then its decision goes to the warm strong builder`));
   decide(tree, { ...JUDGES, form: { Allowed: '- nothing: a fixed word' } });
   const { rules, ...old } = item(tree);
   const said = next().split('\n');
