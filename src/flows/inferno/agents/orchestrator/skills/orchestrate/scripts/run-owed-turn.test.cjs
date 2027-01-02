@@ -14,7 +14,7 @@ const { BUILT, CUT, UPPER, expects, handedBack, lastOf, lines, owing, passed, re
 const { OLD, commit } = require('./run-correction-fixture.cjs');
 const { READY, asPrintedByPath, git, printed, run, write } = require('./review-fixture.cjs');
 const { QUALITY_CONFIG } = require('./run-review-quality-fixture.cjs');
-const { batchTree, fakeTest } = require('./run-mutate-fixture.cjs');
+const { batchTree, fakeTest, runs: builtRuns } = require('./run-mutate-fixture.cjs');
 const lib = require('./run-lib.cjs');
 const { keyOf } = require('./run-owed-list.cjs');
 const { boundTo, owedLines } = require('./run-owed-runs.cjs');
@@ -88,12 +88,15 @@ test('a command that is red on the code stops a shared build, and the lines besi
   const f = batchTree(t, { 'src/lib.rs': 'fn x() {}\n' });
   process.env.FAKE_RUST_STATE = f.state;
   t.after(() => { delete process.env.FAKE_RUST_STATE; });
-  const LIB = 'fn alpha() -> u32 { 1 }\nfn beta() -> u32 { 2 }\nfn gamma() -> u32 { 3 }\n';
-  const line = (name, n, expected = `{ ${n} }`) => ({ item: 'a-one', says: `${name} is ${n}`, file: 'src/lib.rs', line: n, find: `{ ${n} }`, replace: '{ 9 }', test: fakeTest(f, name, expected) });
+  const LIB = 'fn alpha() -> u8 { 1 }\nfn beta() -> u8 { 2 }\nfn gamma() -> u8 { 3 }\nfn delta() -> u8 { 4 }\n';
+  const line = (name, n, expected = `{ ${n} }`) => ({ item: 'a-one', says: `${name} is ${n}`, file: 'src/lib.rs', line: n, find: `${n}`, replace: '9', test: fakeTest(f, name, expected) });
   const h = shop({ editable: ['src/**'] });
-  h.correct({ 'src/lib.rs': LIB }, { accept: owing(line('alpha', 1), line('beta', 2, '{ 7 }'), line('gamma', 3)) });
+  h.correct({ 'src/lib.rs': LIB }, { accept: owing(line('alpha', 1), line('beta', 2, '{ 7 }'), line('gamma', 3), { ...line('delta', 4), test: `${fakeTest(f, 'delta', '{ 4 }')} > /dev/null; exit 3` }) });
   const ran = passed(h.review('--run-owed'), 2);
-  assert.deepEqual(says(ran), ['owed run 1 holds: alpha is 1', 'owed run 2 does not hold: beta is 2, it is red on the code as it stands', 'owed run 3 holds: gamma is 3']);
+  assert.deepEqual(says(ran).slice(0, 3), ['owed run 1 holds: alpha is 1', 'owed run 2 does not hold: beta is 2, it is red on the code as it stands', 'owed run 3 holds: gamma is 3']);
+  assert.match(ran.out, /^owed run 4 stays owed: delta is 4, no test summary reports a failure \(exit 3\)/m, 'nor does one without a verdict');
+  assert.match(ran.out, /^owed run 4 needs another break or another command: /m);
+  assert.deepEqual([...new Set(builtRuns(f).map(({ on }) => on))], [null, '1', '2'], 'each that is left on a switch of one build');
   assert.ok(fs.existsSync(/beta is 2, .* \(log (\S+)\)$/m.exec(ran.out)[1]));
 });
 

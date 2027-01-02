@@ -93,7 +93,7 @@ const testIs = (spec) => 'The test takes every sentence that holds ' +
   'the stem, with a stem per language the app ships, out of every text that leaves the app and that no golden file and no other check holds: the catalogue of strings, the templates ' +
   `and the documents it makes. It is red unless that whole sentence stands on the list in ${spec} under ${LIST}, as - "<sentence>": <why>: a list of allowed forms or of parts of a ` +
   `sentence is none, and no more is a search for forbidden forms. ${spec} names the checks that hold the rest. Its proof is a planted sentence that holds ` +
-  'the stem and stands on no list: the test goes red on it';
+  'the stem and stands on no list: the test goes red on it, seen by a run and never by reading';
 
 const askList = (tree, intentId, item, { again, tests }) => `the correction of ${item.id} ${tests.length > 0 ? `makes ${listed(tests)} a closed-list test, or adds one`
   : 'adds a closed-list test, in a test file of its own'}: a finding came back though the sweep for ${quoted(again)} held that round. ${testIs(specOf(tree, intentId, item.id))}. ` +
