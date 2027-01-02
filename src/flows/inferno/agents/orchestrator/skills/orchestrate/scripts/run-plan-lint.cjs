@@ -70,6 +70,7 @@ const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs'
 const { edgeFindings, edgeLines, holdLines } = require('./run-plan-edges.cjs');
 const { checkFindings } = require('./run-plan-lint-check.cjs');
 const { factFindings, withoutFacts } = require('./run-facts.cjs');
+const { keptFindings } = require('./run-kept.cjs');
 const { formFindings, storyFindings } = require('./run-plan-lint-form.cjs');
 const { sweepFindings } = require('./run-correction.cjs');
 const { provesFindings } = require('./run-cases.cjs');
@@ -413,6 +414,9 @@ function lintPlan(tree, intent, configOf) {
     editable.set(item.id, editableOf(spec));
     manifests.set(item.id, manifest);
   }
+  // Any item of the plan may write the column a value is kept in, also one that is built.
+  const texts = intent.items.flatMap((item) => (isDeferred(item.status) || !specs.get(item.id) ? [] : [{ id: item.id, content: specs.get(item.id).content }]));
+  findings.push(...keptFindings(tree, intent, texts.filter(({ id }) => marked.some((one) => one.id === id)), texts.map(({ content }) => content)));
   findings.push(...walkFindings(tree, marked, configOf));
   findings.push(...listFindings(tree, intent.items, marked, editable));
   // The frontier's existence check, at plan time: a cited path exists or an open item it depends on creates it.

@@ -33,7 +33,7 @@ test('a blocker and a major name a ground of the list, and the refusal names tho
     for (const shape of [['check'], { check: 'yes' }]) assert.match(problem({ severity, ground: shape }), /^ground reads no text; it must be /);
     for (const ground of ['check', 'maker', 'program', 'outsider', 'world']) passes({ severity, ground });
   }
-  assert.match(problem({}, { form: FORM }), /: check, form, maker, program, outsider, world or secret/);
+  assert.match(problem({}, { form: FORM }), /: check, form, plan, maker, program, outsider, world or secret/);
 });
 
 test('a minor needs none, and one it carries is held like any other', () => {
@@ -51,6 +51,13 @@ test('form needs a closed form with every field, and plan an item without one', 
     passes({ ground: 'plan', file: SPEC }, { form });
   }
   assert.match(problem({ ground: 'plan', file: SPEC }, { form: FORM }), /^ground reads plan, and the item has a closed form.*ground: form/);
+});
+
+test('a criterion without the line that says where its value is kept is ground plan, also beside a closed form', () => {
+  const kept = (own, options = {}) => groundProblem({ severity: 'major', file: SPEC, line: 7, ground: 'plan', ...own }, { lens: 'contract', form: FORM, planFile: () => true, ...options });
+  assert.equal(kept({}, { unkept: ({ line }) => line === 7 }), null);
+  assert.match(kept({ line: 8 }, { unkept: ({ line }) => line === 7 }), /^ground reads plan, and the item has a closed form, .* ground: form\. Here plan is only for a criterion that promises a value at a later moment without a Kept: line: file and line name it, and the fix gives that line$/);
+  assert.match(kept({}, { lens: 'breaker', unkept: () => true }), /^ground reads plan; it must be check, form, maker/, 'no attack rests on the plan');
 });
 
 test('plan names the sentence in the plan, never the code', () => {
@@ -115,7 +122,9 @@ test('a secret in a name or a release is the light one, whatever its severity', 
 });
 
 /** The lines by the word each opens with after `ground`. */
-const named = (options) => new Map(groundLines(options).map((line) => [/^ {2}ground ([\w-]+)/.exec(line)[1], line]));
+const named = (options) => new Map(groundLines(options).map((line) => [/^ {2}ground ([\w-]+)/.exec(line)[1], line]).reverse());
+/** The lines that ask where a value is kept. */
+const asked = (options) => groundLines(options).filter((line) => line.includes('no line Kept: under it'));
 
 test('every line a dispatch prints opens with ground, and names only what the item may give', () => {
   for (const lens of ['contract', 'quality', 'intent']) {
@@ -126,8 +135,10 @@ test('every line a dispatch prints opens with ground, and names only what the it
   assert.equal(without.has('form'), false);
   assert.match(without.get('plan'), /the spec or the brief.*never the code/);
   const held = named({ lens: 'contract', form: FORM });
-  assert.match(held.get('of'), /check, form, maker, program, outsider, world or secret/);
-  assert.equal(held.has('plan'), false);
+  assert.match(held.get('of'), /check, form, plan, maker, program, outsider, world or secret/);
+  assert.match(held.get('plan'), /^ {2}ground plan: a criterion promises a value or a sentence at a later moment than the act that made it, a retry, a restart, a second run of the same input, another screen or an export, and no line Kept: under it names the column that keeps it or the sum over stored rows\. file and line name that criterion in the spec, and the fix gives the line: Kept: <table>\.<column>$/);
+  assert.deepEqual([{ form: null }, { lens: 'quality', form: FORM }, { lens: 'intent' }, { lens: 'breaker', form: FORM }, { lens: 'breaker', form: null }].map((options) => asked({ lens: 'contract', ...options }).length), [1, 1, 1, 0, 0]);
+  assert.equal(new Set([{ lens: 'contract', form: null }, { lens: 'quality', form: FORM }, { lens: 'intent' }].map((options) => asked(options)[0])).size, 1, 'one reader of several items hears it once');
   assert.match(held.get('form'), /Finding.*a line of Allowed, never a new form to recognise/);
 });
 

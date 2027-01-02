@@ -94,6 +94,18 @@ test('form asks the closed form of the item, and plan its spec or the brief', ()
   assert.match(held(h, [finding({ ground: 'plan', file: SPEC })]), /ground reads plan, and the item has a closed form/);
 });
 
+test('beside a closed form plan is taken for a criterion without its Kept: line, by its own line and a fix that gives it', () => {
+  const h = started();
+  write(h.tree, SPEC, formed(read(h.tree, SPEC)).replace('## Execution Manifest', '## Acceptance Criteria\n\n- [ ] A card says its balance again after a restart\n\n## Execution Manifest'));
+  const lines = read(h.tree, SPEC).split('\n');
+  const line = lines.findIndex((one) => one.startsWith('- [ ] ')) + 1;
+  const asks = (own) => held(h, [finding({ ground: 'plan', file: SPEC, line, fix: '"Kept: cards.balance"', ...own })]);
+  assert.equal(asks({}), 1);
+  for (const own of [{ line: 1 }, { fix: 'say less' }, { file: '.specs-inferno/intents/alpha/brief.md' }]) assert.match(asks(own), /ground reads plan, and the item has a closed form/, JSON.stringify(own));
+  write(h.tree, SPEC, [...lines.slice(0, line), '  Kept: cards.balance', ...lines.slice(line)].join('\n'));
+  assert.match(asks({}), /ground reads plan, and the item has a closed form/, 'the criterion has its line');
+});
+
 test('what only a document has wrong is a minor without a ground: recorded, and no miss', () => {
   const h = started();
   const result = firstRound(h, found(finding({ file: 'docs/b.md', severity: 'minor' })), QCLEAN);
@@ -232,7 +244,7 @@ test('one reader over several items is told what they share once, and under an i
   h.commit({ [spec]: formed(read(h.tree, spec)) }, 'the closed form of a-two');
   const [contract] = dispatches(h.call('--items', 'a-one,a-two').out);
   const grounds = (lines) => lines.filter((line) => line.startsWith('  ground ')).map((line) => /^ {2}ground ([\w-]+)/.exec(line)[1]);
-  assert.deepEqual(grounds(contract.slice(0, contract.indexOf('  item a-one'))), ['check', 'maker', 'world', 'secret', 'none']);
+  assert.deepEqual(grounds(contract.slice(0, contract.indexOf('  item a-one'))), ['check', 'plan', 'maker', 'world', 'secret', 'none']);
   assert.deepEqual(grounds(itemLines(contract, 'a-one')), ['of', 'plan', 'address']);
   assert.deepEqual(grounds(itemLines(contract, 'a-two')), ['of', 'form', 'address']);
 });

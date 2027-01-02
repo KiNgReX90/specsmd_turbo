@@ -99,7 +99,10 @@ const ALSO = {
     'a criterion whose outcome turns on two or more facts the code combines without its (facts: <fact> = <value> | <value>; ...) mark, or whose mark lacks an input the code reads for it, a stored column, a file ' +
       'or a call, or a value the code or the schema gives one, the absent and the failed one among them.',
     'a fact the plan names that two sources can answer, with no one sentence that says which of them wins and what the fact reads when that one is absent or fails.',
-    'a guard on what the code reads or shows that the plan words as a list of what may not, where it owes the closed list of what may.'],
+    'a guard on what the code reads or shows that the plan words as a list of what may not, where it owes the closed list of what may.',
+    'a criterion that promises a value or a sentence at a later moment than the act that made it, as one that says it again after a second import, a retry, a restart, on another screen or in an export, ' +
+      'with no line Kept: under it that names the table and column that keep it, or the sum that gives it from stored rows alone. One that says the value is absent then, and what shows instead, owes none.',
+    'a Kept: line that names a column no item writes and the code of today does not fill, or a sum over anything but stored rows.'],
   open_promise: ['an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone.',
     "an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: " +
       "read the cap from the host's rule files or its check."],
@@ -313,4 +316,4 @@ function planCollect(tree, context, sent, results) {
   };
 }
 
-module.exports = { CALLS, claimsFor, planCollect, planDispatch, rulesIn };
+module.exports = { ALSO, CALLS, claimsFor, planCollect, planDispatch, rulesIn };

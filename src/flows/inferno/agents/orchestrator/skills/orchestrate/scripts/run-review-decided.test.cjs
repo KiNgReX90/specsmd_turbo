@@ -148,6 +148,39 @@ test('a finding of ground plan waits for a complete form, or for its sentence to
   assert.ok((owed(lacking) || '').includes(`## Closed form of ${SPEC} (it still lacks a text under Proof), each entry`), owed(lacking));
 });
 
+test('a finding that asks where a value is kept is answered by the line under its criterion, and by no form', () => {
+  const [first, second] = CRITERIA;
+  const asks = (spec = {}) => {
+    const { tree } = parcel({ spec });
+    onRecord(tree, { findings: [{ ...PLAN, line: lineOf(tree, SPEC, first), fix: '"Kept: parcels.name"' }] });
+    return tree;
+  };
+  const kept = (criterion, line = '  Kept: parcels.name') => `${criterion}\n${line}`;
+  for (const spec of [{}, JUDGES]) {
+    const tree = asks(spec);
+    assert.equal(owed(tree), `a finding says that ${SPEC}:${lineOf(tree, SPEC, first)} promises a value at a later moment and not where it is kept: commit the line Kept: <table>.<column> under that criterion, ` +
+      'or the sum over stored rows that gives it, or say there that the value is absent then and what shows instead, in a commit that changes no code: no builder starts before it');
+    decide(tree, { ...spec, criteria: [first, kept(second)] });
+    assert.notEqual(owed(tree), null, 'the line stands under another criterion');
+    decide(tree, { input: 'program', form: { Allowed: '- nothing: a fixed word' } });
+    assert.notEqual(owed(tree), null, 'a closed form keeps no value');
+    decide(tree, { ...spec, criteria: [kept(first), second] });
+    assert.equal(owed(tree), null, 'the line');
+  }
+  const gone = asks();
+  decide(gone, { criteria: ['After a restart the name is absent, and the page shows `unknown`', second] });
+  assert.equal(owed(gone), null, 'the criterion says the value is absent then');
+  // A promise without an end is another finding, which the line does not answer.
+  const { tree } = parcel();
+  onRecord(tree, { findings: [{ ...PLAN, line: lineOf(tree, SPEC, first) }] });
+  decide(tree, { criteria: [kept(first), second] });
+  assert.match(owed(tree), /promises over a set without an end/);
+  // And a repeat is decided by it, since it says what the builder guessed.
+  onRecord(tree, REPEAT);
+  decide(tree, { criteria: [kept(first, '  Kept: parcels.label'), second] });
+  assert.equal(owed(tree), null);
+});
+
 test('a light secret that came back asks for no decision beside a sentence of the plan that did', () => {
   const back = (also) => {
     const { tree } = parcel();

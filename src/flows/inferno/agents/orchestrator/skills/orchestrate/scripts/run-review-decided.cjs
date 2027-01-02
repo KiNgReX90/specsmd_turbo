@@ -18,7 +18,8 @@
  *     In either a case more, under Proof or in a row of Edge Cases, is no decision: a kind that came back is not ended by
  *     taking in one more of its forms, and the next reviewer finds the one after it;
  *   - for a finding of ground `plan`: a complete form, or the line that it names, as its reviewer read it, gone from its
- *     file. That file may be the brief, whose change then counts as the item's.
+ *     file. That file may be the brief, whose change then counts as the item's. One that asks where a value is kept
+ *     (run-kept.cjs) is answered by the `Kept:` line under its criterion, or by that criterion gone, and by no form.
  */
 
 const path = require('path');
@@ -26,6 +27,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { isWhole, readForm } = require('./run-closed-form.cjs');
 const { acceptanceCriteria, unmarked } = require('./run-criterion-marks.cjs');
+const { asksKept, keeps, keptIn, unkeptAt } = require('./run-kept.cjs');
 const { allStruck, causePath, missedOut, planRewritten } = require('./run-review-cause.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { reviewPath } = require('./run-review-file.cjs');
@@ -70,8 +72,8 @@ function changedAlone(tree, record, rel) {
  */
 const lastRecord = roundStart;
 
-/** What an item promises: its criteria without their marks, in any order. */
-const promises = (text) => acceptanceCriteria(text).map((one) => plain(unmarked(one))).sort().join('\n');
+/** What an item promises: its criteria without their marks, and where a value of one is kept, in any order. */
+const promises = (text) => [...acceptanceCriteria(text).map(unmarked), ...keptIn(text).map(({ says }) => `Kept: ${says}`)].map(plain).sort().join('\n');
 
 /** Whether a way in comes out at a place it stood against before as something else. A row or a column more is none: the form got wider (run-dispatch-form.cjs). */
 const turned = (before, after) => before.cells.some((cell) => after.cells.some((one) => one.input === cell.input && one.out === cell.out && plain(one.outcome) !== plain(cell.outcome)));
@@ -101,6 +103,12 @@ function sentenceGone(tree, [commit, record], { file, line }) {
   const [then, now] = [textAt(tree, commit, file) || textAt(tree, record, file) || '', textAt(tree, 'HEAD', file) || ''];
   const sentence = said(then.split('\n')[Number(line) - 1]);
   return sentence === '' ? plain(then) !== plain(now) : !now.split('\n').some((one) => said(one) === sentence);
+}
+
+/** Whether the criterion a finding names, without its `Kept:` line at `commit`, has one now. */
+function keptSince(tree, [commit, record], { file, line }) {
+  const text = unkeptAt(textAt(tree, commit, file) || textAt(tree, record, file) || '', line);
+  return text !== null && keeps(textAt(tree, 'HEAD', file) || '', text);
 }
 
 /** Whether the item was decided since the commit `record`: its spec changed alone, and holds another decision than it did there. */
@@ -142,10 +150,18 @@ function owed(tree, intentId, item) {
 
   const form = readForm(textAt(tree, 'HEAD', spec) || '');
   const formed = form.complete && changedAlone(tree, record, spec);
-  const open = planned.find((finding) => !formed && !(changedAlone(tree, record, finding.file) && sentenceGone(tree, [item.review_commit, record], finding)));
+  const read = [item.review_commit, record];
+  const answered = (finding) => changedAlone(tree, record, finding.file) && (sentenceGone(tree, read, finding) || (asksKept(finding) && keptSince(tree, read, finding)));
+  const open = planned.find((finding) => !(formed && !asksKept(finding)) && !answered(finding));
   if (!open && (!repeated || decidedSince(tree, record, spec))) return null;
   if (cutAt(tree, record)) {
     return { why: 'this clone is cut off at the review on record, so nothing tells whether its decision came into the item since', todo: 'run git fetch --unshallow' };
+  }
+  if (open && asksKept(open)) {
+    return {
+      why: `a finding says that ${open.file}:${open.line} promises a value at a later moment and not where it is kept`,
+      todo: `commit the line Kept: <table>.<column> under that criterion, or the sum over stored rows that gives it, or say there that the value is absent then and what shows instead, ${NO_CODE}`,
+    };
   }
   if (open) {
     return {

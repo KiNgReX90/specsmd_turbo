@@ -42,7 +42,7 @@ const absent = (value) => value === undefined || value === '';
 /** The grounds no attack of the breaker rests on. */
 const READ_ONLY = ['plan', 'world'];
 /** The grounds `lens` may name on an item whose closed form is complete, or is not. */
-const open = (formed, lens) => GROUNDS.filter((ground) => ground !== (formed ? 'plan' : 'form') && !(lens === 'breaker' && READ_ONLY.includes(ground)));
+const open = (formed, lens) => GROUNDS.filter((ground) => (formed || ground !== 'form') && !(lens === 'breaker' && READ_ONLY.includes(ground)));
 
 /** A text as a name is looked for in it: without the marks of its code spans, and a name in capitals is the same one. */
 const plain = (text) => text.replace(/`/g, '').replace(/\s+/g, ' ').toLowerCase();
@@ -77,10 +77,11 @@ function secretProblem({ where, severity, fix }, lens, form) {
 
 /**
  * What is wrong with the ground of `finding`, or null, as the text that follows `findings entry <n>`. `lens` is the reader
- * that wrote it, `form` the closed form of its item, and `planFile` says whether a path is that item's spec or the brief.
+ * that wrote it, `form` the closed form of its item, `planFile` says whether a path is that item's spec or the brief, and
+ * `unkept` whether the finding names a criterion that lacks its `Kept:` line (run-kept.cjs).
  * A survivor the runner writes carries `mutant` and rests on the test that did not see it.
  */
-function groundProblem(finding, { lens, form, planFile }) {
+function groundProblem(finding, { lens, form, planFile, unkept = () => false }) {
   const { ground, where, severity, check, mutant } = finding;
   if (mutant !== undefined) return null;
   const formed = Boolean(form && form.complete);
@@ -101,7 +102,10 @@ function groundProblem(finding, { lens, form, planFile }) {
       (attacks ? `it must be ${names}` : 'a promise of the item without an end is ground: plan');
   }
   if (ground !== 'plan') return null;
-  if (formed) return 'ground reads plan, and the item has a closed form, which says what may come back: a case that breaks it is ground: form';
+  if (formed) {
+    return unkept(finding) ? null : 'ground reads plan, and the item has a closed form, which says what may come back: a case that breaks it is ground: form. ' +
+      'Here plan is only for a criterion that promises a value at a later moment without a Kept: line: file and line name it, and the fix gives that line';
+  }
   return planFile(finding.file) ? null : `ground reads plan and names ${finding.file}; it names the sentence that promises too much, in the item's spec or the brief, and the case that breaks it under evidence`;
 }
 
@@ -110,6 +114,8 @@ const lightSecret = ({ ground, where }) => ground === 'secret' && (where === 'na
 
 const CHECK = 'a check of today fails: a criterion without proof, a line of a closed form, list or set that was read and not closed by a run, a planted fault nobody catches, a test switched off or bent, a test double, a loose wire, ' +
   'a screen that does not read again, a rule of the host\'s rule files, lint, or work that grows with the data without need';
+const KEPT = 'a criterion promises a value or a sentence at a later moment than the act that made it, a retry, a restart, a second run of the same input, another screen or an export, and no line Kept: under it ' +
+  'names the column that keeps it or the sum over stored rows. file and line name that criterion in the spec, and the fix gives the line: Kept: <table>.<column>';
 const NOTE = 'goes under notes: at the top of the file, a list of file, line, evidence and harm: high or low';
 
 /**
@@ -127,8 +133,9 @@ function groundLines({ lens, form }) {
       : `of every blocker and major: write ground: ${listed(names)} under it; one without is refused, and a minor needs none`,
     `check: ${attacks ? 'a criterion or an edge case of the item does not hold, on a start and an act it names itself' : CHECK}`,
     names.includes('form') && `form${when(true)}: what its ## Closed form says under Finding. Any input you invent counts. The fix names a line of Allowed, never a new form to recognise`,
-    names.includes('plan') && `plan${when(false)}: a sentence of the item promises over a set without an end. file and line name that sentence, in the spec or the brief, never the code; ` +
+    names.includes('plan') && (intent || !formed) && `plan${when(false)}: a sentence of the item promises over a set without an end. file and line name that sentence, in the spec or the brief, never the code; ` +
       'one case that breaks it is enough, under evidence, and no others of its kind are listed',
+    names.includes('plan') && `plan: ${KEPT}`,
     `maker, program or outsider: another real fault, outside every criterion. ${attacks ? 'shown' : 'evidence'} names the user's steps, the program that writes the input with its version, ` +
       'or the outsider who can reach it. The program that reads the input does not count',
     names.includes('world') && 'world: a network, a disk, a clock or a process fails. evidence names the call and what the user then sees',

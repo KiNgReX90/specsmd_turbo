@@ -669,6 +669,21 @@ describe('inferno flow', () => {
     expect(text).toMatch(/Test plumbing is never chased/);
   });
 
+  // No script sees that a sentence promises its value at a later moment, so the cross-check is asked for the line that says where it is
+  // kept, and the planner writes that line as plan lint reads it.
+  it('a value promised at a later moment names where it is kept: the planner writes the line and the cross-check asks for it', () => {
+    const { ALSO } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-scan-plan.cjs')) as { ALSO: { gap: string[] } };
+    const [asked, ...more] = ALSO.gap.filter((text) => text.startsWith('a criterion that promises a value or a sentence at a later moment'));
+    expect(more).toEqual([]);
+    for (const words of ['says it again after a second import', 'a retry', 'a restart', 'on another screen', 'in an export', 'no line Kept: under it', 'stored rows alone', 'the value is absent then, and what shows instead, owes none']) expect(asked).toContain(words);
+    expect(ALSO.gap.some((text) => text.startsWith('a Kept: line that names a column no item writes'))).toBe(true);
+    for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md']) {
+      const [criteria] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('**Acceptance criteria and test placement.**'));
+      expect(criteria, rel).toContain('A value promised at a later moment (a retry, a second import, another screen) has its own line under the criterion, `Kept: <table>.<column>` or the sum over stored rows; ' +
+        'where nothing keeps it, the criterion says it is absent then, and what shows.');
+    }
+  });
+
   // The scripts read the facts of a criterion from its mark alone, so the mark the planner is shown is one they take. A
   // correction closes the sentence a finding names, so every builder is told to give the rule behind it one place first. Both say the
   // four rules on facts: the whole product over what the code reads, the source that wins, the closed guard and the one owner.
