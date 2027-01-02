@@ -230,27 +230,23 @@ test('a review file that somebody else committed is no record of it: a first one
   assert.deepEqual(detached(h.tree), ['a-one', 'a-two'].map((id) => copiesOf(h.tree, id)[1]));
 });
 
-test('what no note says is a copy is not named, and one that is being made, stands on a branch or says no review is named and stays', () => {
+test('what no note says is a copy is not named, and one that is being made or stands on a branch is named and stays', () => {
   const h = deltas();
   for (const id of ['a-one', 'a-two', 'a-three']) assert.equal(h.call('--item', id).code, 3);
   const [halfway, branched] = copiesOf(h.tree, 'a-one');
-  const old = copiesOf(h.tree, 'a-two')[0];
   const { head, ...cut } = noteOf(halfway);
   assert.ok(head);
   writeFile(noteFile(halfway), JSON.stringify(cut));
   git(branched, ['checkout', '-q', '-b', 'kept-by-hand']);
-  // As the flow before this one noted it.
-  writeFile(noteFile(old), JSON.stringify({ tree: fs.realpathSync(h.tree), head: noteOf(old).head, failed: '' }));
   const strange = copyPath(h.tree, 'a-five-contract');
   git(h.tree, ['worktree', 'add', '-q', '--detach', strange]);
   for (const id of ['a-one', 'a-two']) recordedOnly(h.tree, id);
   const { out } = withFree(TIGHT, () => h.call('--item', 'a-four'));
   assert.ok(lineOf(out, halfway).endsWith(`, still being made, or cut off while it was${byHand(halfway)}`), out);
   assert.ok(lineOf(out, branched).endsWith(`, which stands on branch kept-by-hand${byHand(branched)}`), out);
-  assert.ok(lineOf(out, old).endsWith(`: a copy whose note names no review${byHand(old)}`), out);
   assert.equal(lineOf(out, strange), '');
   cleared(h, out);
-  assert.deepEqual(detached(h.tree).concat(branched).sort(), [halfway, branched, old, strange, ...copiesOf(h.tree, 'a-three')].sort(), 'only the quality copy of a-two was recorded and free');
+  assert.deepEqual(detached(h.tree).concat(branched).sort(), [halfway, branched, strange, ...copiesOf(h.tree, 'a-three')].sort(), 'only the copies of a-two were recorded and free');
 });
 
 test('a recorded copy a process is at work in stays, and so does the one its reader may still answer in', { skip: !LINUX && 'needs /proc' }, async (t) => {

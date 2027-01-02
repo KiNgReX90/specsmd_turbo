@@ -11,7 +11,8 @@
  *
  * The refusal names every copy of the repository on that disk, of whichever tree, with the review it is for. A copy may go once
  * the ledger and the HEAD of its own tree say that review is on record, or its item landed since or was deferred. Another session may
- * run there, so this tree's ledger says nothing of it. One that holds a process or waits for an answer of its reader stays. So does one
+ * run there, so this tree's ledger says nothing of it. A copy from before the flow wrote down whose review it is for says it by its name
+ * (`servedBy`), so a host that took in this flow clears those as well. One that holds a process or waits for an answer of its reader stays. So does one
  * that says no review, is still being made, stands on a branch or whose tree is gone, and its line gives the command to remove it by hand.
  *
  * `--clear-copies` asks all of that again, per copy and right before it removes one: between the refusal and the call another
@@ -25,9 +26,12 @@ const lib = require('./run-lib.cjs');
 const { clearCopiesCall } = require('./run-call.cjs');
 const { reviewDiskReserve } = require('./run-config-gates.cjs');
 const { copySize, freeOn } = require('./run-disk.cjs');
-const { intentReviewPath } = require('./run-intent-owed.cjs');
+const { intentFor, intentReviewPath } = require('./run-intent-owed.cjs');
 const { byHand, copyName, copyPath, letGo, look, owing, recordedSince, runs, servesOf, worktrees } = require('./run-review-copy.cjs');
+const { LENSES, lensPath } = require('./run-review-lenses.cjs');
+const { itemAt } = require('./run-review-rounds.cjs');
 const { leftOut } = require('./run-review-sparse.cjs');
+const { isComplete } = require('./state-transition.cjs');
 
 const GB = 1e9;
 /** Bytes as a person reads them, a size never as nothing. */
@@ -53,6 +57,47 @@ function ledgerOf(tree) {
   }
 }
 
+/** The intent the branch of `tree` builds, or null for a branch of none. */
+function builds(tree) {
+  try {
+    return intentFor(tree);
+  } catch (error) {
+    if (error instanceof lib.RunError) return null;
+    throw error;
+  }
+}
+
+/** Whether the contract review that HEAD of `tree` holds under `rel` asks its reader for an answer: each mutant of a criterion reads `caught: none`. */
+function awaitsAnswer(tree, rel) {
+  const { mutants } = lib.parseYaml(lib.git(tree, ['show', `HEAD:${rel}`]));
+  const none = ({ criterion }) => mutants.every((mutant) => mutant.criterion !== criterion || mutant.caught === 'none');
+  return Array.isArray(mutants) && mutants.some(none);
+}
+
+/**
+ * Whose review a copy is for, as `servesOf` gives it, or null. The flow before this one noted the tree and its HEAD alone, and named
+ * the folder by the item and the lens, or by the intent. So the ledger of that tree says whose name it is, and git what the note leaves
+ * out: whether the item had landed at the print, and whether its reader is asked for an answer since. A name that two intents give says nothing.
+ */
+function servedBy({ dir, note }, homes) {
+  const serves = servesOf(note);
+  if (serves || !note.head || !homes.includes(note.tree)) return serves;
+  const [home, at, stem] = [note.tree, note.head, copyPath(note.tree, '')];
+  const name = dir.startsWith(stem) ? dir.slice(stem.length) : '';
+  if (name === 'intent') {
+    const intent = builds(home);
+    return intent && { intent, for: [], at };
+  }
+  const { intents = [] } = ledgerOf(home) || {};
+  const found = intents.flatMap((intent) => intent.items.flatMap(({ id }) => LENSES.filter((lens) => name === copyName(id, lens)).map((lens) => [intent.id, id, lens])));
+  if (found.length !== 1) return null;
+  const [[intent, id, lens]] = found;
+  const before = itemAt(home, at, intent, id);
+  const rel = lensPath(intent, id, lens);
+  const asked = lens === 'contract' && recordedSince(home, rel, at, { intent, id }) && awaitsAnswer(home, rel);
+  return { intent, lens, for: [id], at, landed: before && isComplete(before.status) ? [id] : [], since: asked ? { [id]: 'HEAD' } : {} };
+}
+
 /**
  * Why the review a whole copy `serves` is not known to be on record in its own tree, `home`, or null when it is: `{ why, waits }`, `waits`
  * where a record will remove it.
@@ -76,7 +121,7 @@ function unrecorded(home, serves, homes) {
  */
 function judged(copy, at, homes) {
   const { dir, branch, note } = copy;
-  const serves = servesOf(note);
+  const serves = servedBy(copy, homes);
   const named = { dir, tree: note.tree, copy, goes: false };
   if (!serves) return { ...named, says: `a copy whose note names no review. ${byHand(dir)}` };
   // One whose last item went while a process held it serves nobody any more.
