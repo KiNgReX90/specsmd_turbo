@@ -4,12 +4,17 @@
  * `run.cjs review --items a,b,c`: one fresh reader per lens over the reviews those items each owe.
  *
  * A correction that touches many items owes each of them a delta, and many small items built together each owe
- * their first review. `review --item` prints a reader and a copy of the tree per item and per lens for them,
+ * their first review, which an intent planned under the new rules (run-rules.cjs) takes here too. `review --item` prints a reader and a copy of the tree per item and per lens for them,
  * however small the change. Here each lens gets one dispatch and one copy. The dispatch holds the lines
  * `review --item` prints for each item under an `item` line of its own, so its range, its spec and its rule
  * files are the item's, and it writes a file per item. The ranges are noted per item and each item is recorded
  * by its own call, as after `review --item`, under the id of that one reader, which the warm rule lets sign
  * them all (run-review-warm.cjs): each noted range says which items that reader got beside it.
+ *
+ * A first review reads a whole item, so one reader takes several only while it can carry them: what it has to read of all
+ * the items of the call stays within `review.reader_lines`, counted as for the readers of one item (run-review-cut.cjs).
+ * Past that the call is refused and names the calls that each fit (`callsFor`). Deltas alone have no such limit, and an
+ * older intent keeps a reader per item for its first reviews.
  *
  * The breaker of a first review attacks one item and breaks what it likes, so it goes out per item, in a copy
  * of its own. An item whose change gets more than one reader per lens stays its own call's, and so do the
@@ -26,7 +31,7 @@ const lens = require('./run-review-quality.cjs');
 const { itemOf, itemProof, lensDispatch, review, reviewerLines } = require('./run-review.cjs');
 const { spanOf } = require('./run-review-dispatch.cjs');
 const { sweepHeld } = require('./run-correction.cjs');
-const { cutDelta } = require('./run-review-parts.cjs');
+const { cutDelta, readingFor } = require('./run-review-parts.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { beforeReview, proveLines } = require('./run-prove-owed.cjs');
 const { besideReview } = require('./run-review-beside.cjs');
@@ -35,6 +40,7 @@ const { itemFiles, lostCommit } = require('./run-review-span.cjs');
 const { explainLines } = require('./run-review-explain.cjs');
 const { builderHandle } = require('./run-describe.cjs');
 const { copyName, jointCopy, jointName, sweptLines } = require('./run-review-copy.cjs');
+const { reviewReaderLines } = require('./run-config-gates.cjs');
 const { roomOwed } = require('./run-review-room.cjs');
 const { EVERY_ROUND, fileOf, filesOf } = require('./run-review-lenses.cjs');
 const { readBy } = require('./run-review-sparse.cjs');
@@ -47,7 +53,7 @@ const ONE_ITEM = ['item', 'reviewer', 'quality_reviewer', 'breaker', 'detach', '
 
 const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
 
-/** Why item `id` has no review one reader could take beside others, or null when it owes one: a delta, or its first. */
+/** Why item `id` has no review one reader could take beside others, or null when it owes one: a delta, or in a new intent its first. */
 function notJoint(tree, { id, delta, pending, settles }) {
   const alone = itemReviewCall(tree, id);
   if (pending) return `${id} has a review file nobody recorded: run ${itemRecordCall(tree, id, null, pending.lenses)}`;
@@ -55,6 +61,7 @@ function notJoint(tree, { id, delta, pending, settles }) {
   if (!delta) return `${id} owes no review of a change: run ${alone} for what comes next`;
   const { context, lenses } = delta;
   const again = Boolean(context.item.review);
+  if (!again && !isNew(context.intent)) return `${id} owes its first review, which stays its own: run ${alone}`;
   if (again && lostCommit(tree, context.item.review_commit)) return `${id} is owed whole again, which stays its own: run ${alone}`;
   const held = sweepHeld(tree, context);
   if (held) return `${id} ${held}: run ${alone}`;
@@ -62,6 +69,30 @@ function notJoint(tree, { id, delta, pending, settles }) {
   if (first) return `${id} was never read by the ${first} lens, whose first review stays its own: run ${alone}`;
   const cut = cutDelta(tree, delta, again ? undefined : itemProof(tree, context));
   return cut ? `${id} has a ${again ? 'fix' : 'change'} for more than one reader per lens, which stays its own: run ${alone}` : null;
+}
+
+/**
+ * The calls that send the reviews of `items` out, each a list of them, and where they are several, the `lines` the reader of a lens
+ * would have to read of them all, the most of any lens, and the `most` one takes. One call where a reader carries them or none owes its first review; else one for the deltas and each first review in the
+ * first call it still fits. An item that is more than that by itself goes alone.
+ */
+function callsFor(tree, items) {
+  const isFirst = ({ delta }) => !delta.context.item.review;
+  const firsts = items.filter(isFirst);
+  if (items.length < 2 || firsts.length === 0) return { calls: items.length > 0 ? [items] : [] };
+  const most = reviewReaderLines(items[0].delta.context.config);
+  const sizes = new Map(items.map((one) => [one, new Map(EVERY_ROUND.filter((which) => one.delta.lenses.includes(which))
+    .map((which) => [which, readingFor(tree, one.delta, which, isFirst(one) ? itemProof(tree, one.delta.context) : undefined)]))]));
+  const together = (some) => Math.max(...EVERY_ROUND.map((which) => some.reduce((sum, one) => sum + (sizes.get(one).get(which) || 0), 0)));
+  const lines = together(items);
+  if (lines <= most) return { calls: [items] };
+  const calls = [];
+  for (const one of firsts) {
+    const fits = calls.find((some) => together([...some, one]) <= most);
+    if (fits) fits.push(one);
+    else calls.push([one]);
+  }
+  return { calls: [items.filter((one) => !isFirst(one)), ...calls].filter((some) => some.length > 0), lines, most };
 }
 
 /** What the items of one reader each owe, as its `items` line says it. */
@@ -146,11 +177,15 @@ function reviewItems({ items: named, ...options }) {
   if (intents.length > 1) throw new RunError(`refusing one reader over items of ${listed(intents)}: name items of one intent`, 'BAD_ARGS', 1);
   const gathered = ids.map((id) => ({ id, ...review({ ...options, item: id, gather: true }) }));
   for (const { delta } of gathered.filter((one) => one.delta)) delta.lenses = lens.lensesOwed(tree, delta.context, delta.start);
-  const none = gathered.map((one) => notJoint(tree, one)).filter(Boolean);
-  if (none.length > 0) {
-    const rest = gathered.filter((one) => !notJoint(tree, one)).map(({ id }) => id);
-    throw new RunError(`refusing one reader over ${ids.join(', ')}, and nothing is printed: ${none.join('; ')}` +
-      `${rest.length > 0 ? `; then ${rest.length > 1 ? itemsReviewCall(tree, rest) : itemReviewCall(tree, rest[0])} for ${listed(rest)}` : ''}`, 'NO_DELTA');
+  const why = new Map(gathered.map((one) => [one, notJoint(tree, one)]));
+  const none = [...why.values()].filter(Boolean);
+  const { calls, lines, most } = callsFor(tree, gathered.filter((one) => !why.get(one)));
+  if (none.length > 0 || calls.length > 1) {
+    const over = `together they are ${Math.ceil(lines)} lines of change and spec for one reader, and review.reader_lines is ${most}: run `;
+    const runs = calls.map((some) => some.map(({ id }) => id))
+      .map((some) => `${some.length > 1 ? itemsReviewCall(tree, some) : itemReviewCall(tree, some[0])} for ${listed(some)}`).join('; then ');
+    throw new RunError(`refusing one reader over ${ids.join(', ')}, and nothing is printed: ` +
+      `${none.length > 0 ? `${none.join('; ')}${runs && `; then ${runs}`}` : `${over}${runs}`}`, 'NO_DELTA');
   }
   const items = gathered.map((one) => {
     const proof = itemProof(tree, one.delta.context);

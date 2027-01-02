@@ -22,7 +22,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
-const { CUT, changedIn, cutFiles, partName, partPath, readersFor } = require('./run-review-cut.cjs');
+const { CUT, changedIn, cutFiles, partName, partPath, readersFor, readingOf } = require('./run-review-cut.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { lensDispatch, spanOf } = require('./run-review-dispatch.cjs');
 const { isMap } = require('./run-review-file.cjs');
@@ -60,12 +60,17 @@ function shareLines(which, { n, of, criteria, answers }) {
   ];
 }
 
+/** What one lens of an item reads over `span`, as `spanOf` says it, and the files it reads a change of, each with its lines. */
+function measured(tree, context, which, span, proof) {
+  const read = spanOf(tree, context, which, span, proof);
+  return { read, changed: changedIn(tree, { ...context, hand: read.previous ? context.hand : null }, { start: read.start, paths: [...read.paths, ...read.gone] }) };
+}
+
 /** The parts of one lens of an item over `span`, each as `lensDispatch` takes it under `context.part`, none where the lens has one reader. */
 function partsOf(tree, context, which, span, proof) {
   const { intent, item } = context;
   if (!CUT.includes(which) || !isNew(intent)) return [];
-  const read = spanOf(tree, context, which, span, proof);
-  const changed = changedIn(tree, { ...context, hand: read.previous ? context.hand : null }, { start: read.start, paths: [...read.paths, ...read.gone] });
+  const { read, changed } = measured(tree, context, which, span, proof);
   const count = readersFor(tree, context, read, changed);
   if (count < 2) return [];
   const stands = new Set(heldAt(tree, 'HEAD', changed.map(({ file }) => file)));
@@ -129,10 +134,13 @@ function sentTogether(sent, lenses) {
 /** Whether a lens that reads `delta`, as `review` gathers it (run-review-items.cjs), gets more than one reader for the item, a first review by its `proof`. */
 const cutDelta = (tree, { context, lenses, ...span }, proof = { state: 'none', paths: [] }) => lenses.some((which) => partsOf(tree, context, which, span, proof).length > 0);
 
+/** The lines one reader of the lens `which` has to read for the item of `delta`, as `cutDelta` takes it: its change and its spec (run-review-cut.cjs). */
+const readingFor = (tree, { context, lenses, ...span }, which, proof = { state: 'none', paths: [] }) => readingOf(tree, context, measured(tree, context, which, span, proof).changed);
+
 /** The name of each reader `lensDispatches` sends, which its copy is named by. */
 const readerNames = (tree, context, lenses, span, proof) => lenses.flatMap((which) => {
   const parts = partsOf(tree, context, which, span, proof);
   return parts.length > 0 ? parts.map(({ name }) => name) : [which];
 });
 
-module.exports = { cutDelta, cutFiles, joinParts, lensDispatches, partPath, partwise, readerNames, readersFor, readersOf, sentTogether };
+module.exports = { cutDelta, cutFiles, joinParts, lensDispatches, partPath, partwise, readerNames, readersFor, readingFor, readersOf, sentTogether };

@@ -90,13 +90,16 @@ function changedIn(tree, context, { start, paths }) {
   return names.filter((file) => !lib.inLedger(file) && read(file)).map((file) => ({ file, lines: counted.get(file) || 0 }));
 }
 
+/** What a reader of an item has to read, in lines: those of `changed`, as `changedIn` gives them, and one for every ten words of the spec. */
+function readingOf(tree, { intent, item }, changed) {
+  const words = fs.readFileSync(lib.readItemSpec(tree, intent.id, item.id).file, 'utf8').split(/\s+/).filter(Boolean).length;
+  return changed.reduce((sum, one) => sum + one.lines, 0) + words / WORDS_PER_LINE;
+}
+
 /** How many readers a lens gets that reads `span`, `{ start, paths }`: one for each `review.reader_lines` begun of its change, `changed`, and its spec. */
 function readersFor(tree, context, span, changed = null) {
-  const { intent, item, config } = context;
-  if (!isNew(intent)) return 1;
-  const words = fs.readFileSync(lib.readItemSpec(tree, intent.id, item.id).file, 'utf8').split(/\s+/).filter(Boolean).length;
-  const lines = (changed || changedIn(tree, context, span)).reduce((sum, one) => sum + one.lines, 0);
-  return Math.min(MOST, Math.max(1, Math.ceil((lines + words / WORDS_PER_LINE) / reviewReaderLines(config))));
+  if (!isNew(context.intent)) return 1;
+  return Math.min(MOST, Math.max(1, Math.ceil(readingOf(tree, context, changed || changedIn(tree, context, span)) / reviewReaderLines(context.config))));
 }
 
 // --- the cut -----------------------------------------------------------------------------------------
@@ -230,4 +233,4 @@ function cutFiles(tree, files, count) {
   return parts.map((part) => part.files.sort((a, b) => place.get(a) - place.get(b))).sort((a, b) => place.get(a[0]) - place.get(b[0])).map((part) => part.map(({ file }) => file));
 }
 
-module.exports = { CUT, MOST, changedIn, cutFiles, dropParts, joinedPath, partName, partNames, partPath, readersFor };
+module.exports = { CUT, MOST, changedIn, cutFiles, dropParts, joinedPath, partName, partNames, partPath, readersFor, readingOf };
