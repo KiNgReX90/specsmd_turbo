@@ -7,7 +7,8 @@
  *   SETS      every input the code reads, as `<table>.<column>`, with every value it can have: the present ones, taken from the code or the
  *             schema and never written out again, `absent`, and `failed` for a read that errors
  *   OUTCOMES  what must come out, by combination, written as `<value> + <value>` in the order of SETS
- *   plant     puts one combination into the real store and gives that store back
+ *   plant     puts one combination into the real store and gives that store back. A read fails there by a real cause, as a dropped table, a
+ *             closed handle or a file that is gone, and never by a double of the store
  *   says      the code under test, over that store
  *
  *   assert.deepEqual(problemsOf({ sets: SETS, outcomes: OUTCOMES, plant, says }), []);
