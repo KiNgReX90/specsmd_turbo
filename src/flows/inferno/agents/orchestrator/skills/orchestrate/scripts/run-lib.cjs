@@ -28,6 +28,7 @@ const { inlineMap, parseYaml, stripQuotes } = require('./run-yaml.cjs');
 const { readItemSpec } = require('./run-item-spec.cjs');
 const { validateWiring } = require('./run-wiring.cjs');
 const { isNew, rulesOf } = require('./run-rules.cjs');
+const { isHeavy } = require('./run-heavy.cjs');
 
 // ---------------------------------------------------------------------------
 // git
@@ -354,15 +355,6 @@ function compileGlob(pattern) {
 
 function matchesAny(file, patterns) {
   return (patterns || []).some((pattern) => globToRegExp(pattern).test(file));
-}
-
-/**
- * Heavy work the machine's build wrapper should queue when one is installed. The shell
- * builtins `test -f ...` and `[ ... ]` are probes, so they are stripped before the match.
- */
-function isHeavy(command) {
-  const probesRemoved = command.replace(/(^|[;&|(]\s*)test\s+(!\s+)?-[a-zA-Z]\b[^;&|)]*/g, '$1');
-  return /\b(build|test|tests|cargo|playwright|vitest|verify[:\-]integration)\b/i.test(probesRemoved);
 }
 
 function onPath(binary) {
