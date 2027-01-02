@@ -649,6 +649,14 @@ describe('inferno flow', () => {
     expect(paragraphs.join('\n')).not.toContain('by the first item that touches it');
   });
 
+  // A success criterion needs an instrument, and a look has none: its route is a case for the tester. The rule on the look of an
+  // item's criterion says something else, so it cannot stand for this one.
+  it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s sends a success criterion judged by looking to the tester', (rel) => {
+    const [criteria] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('5. **Success criteria are measured and numbered.**'));
+    expect(criteria).toContain('names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it; ' +
+      'one a person would judge by looking is a case for the tester.');
+  });
+
   // The owner reads what an intent is for in the handoff, in the brief's own words, and nobody judges the work by it.
   it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s opens an intent with a story, and hands it over under its first line', (rel) => {
     const text = readFileSync(path.join(INFERNO, rel), 'utf8');

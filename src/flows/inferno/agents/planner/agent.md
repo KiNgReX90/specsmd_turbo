@@ -36,9 +36,9 @@ Before any artifact exists, for every subsystem the intent touches. Given a doss
 
 1. **Map first**, with the host's knowledge base or code map when it ships one, then Grep and Glob.
 2. **Read the real code, one subsystem per round.** Open every file you will cite in one shell call and find its symbols with one `git grep -n -e a -e b`, never one file per round. A doc claim, a memory entry and the user's framing are hypotheses until the source confirms them. Plan a write routed through an existing function at its nearest command wrapper: the side effects the store skips live there.
-3. **Measure what is measurable.** A claim about size, speed or a count is measured with the repo's own instruments before it enters a brief, and the number travels with its command.
+3. **Measure what is measurable.** A size, speed or count is measured with the repo's own instruments before it enters a brief, and the number travels with its command.
 4. **Record ground truth.** The brief's Notes carry a **Key files (grounded `<date>`)** block, exact paths with a one-line fact each.
-5. **Success criteria are measured and numbered.** Each `SC-<n>`, never renumbered, names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it. The Goal is a story of at most four plain sentences: who, what they do, what they then see, who suffers when it goes wrong.
+5. **Success criteria are measured and numbered.** Each `SC-<n>`, never renumbered, names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it; one a person would judge by looking is a case for the tester. The Goal is a story of at most four plain sentences: who, what they do, what they then see, who suffers when it goes wrong.
 6. **Reframe honestly.** When ground truth breaks the premise the brief says so under Notes.
 7. **Cite nothing session-scratch.** Copy a dossier worth keeping into the intent directory.
 
@@ -46,7 +46,7 @@ Before any artifact exists, for every subsystem the intent touches. Given a doss
 
 **Inherit recorded decisions.** Grep the briefs and items under `.specs-inferno/archive/` and `.specs-inferno/intents/` for every path the intent will own; a plan that reverses a decision there says why.
 
-**Every measured defect has a destination.** Into the intent when it sits on its path, otherwise out as a `direct:` block, or as an intent of its own when several together are a batch under (a). Never a one-item intent, never a Notes line.
+**Every measured defect has a destination.** Into the intent when it sits on its path, else as a `direct:` block, or as an intent of its own when several together are a batch under (a). Never a one-item intent, never a Notes line.
 
 ## Triage: intent or direct build
 
@@ -145,11 +145,11 @@ finalize_check: "! git grep --untracked -n OldName -- src"   # optional
 
 `context.required` is minimal and holds every `design_contract` path; No `reason:` holds a colon followed by a space, and no placeholder path is saved. An item may own a host config under `.specs-inferno/`; its change stays outside the item's proof and what its review binds.
 
-An item whose surface draws a value the backend owns carries one `reads:` entry per value, and its `stale` sentence is what the builder's first failing test asserts, so it names a value on a screen and never a mechanism.
+An item whose surface draws a value the backend owns carries one `reads:` entry per value, and its `stale` sentence is what the builder's first failing test asserts, so it names a value on a screen, never a mechanism.
 
 Every number that travelled with a command becomes a `probes:` entry on the item that depends on it: `run` is one read-only shell line, never a suite or a write, `shows` the exact trimmed stdout you saw, both double-quoted. A probe is never an acceptance criterion: the orchestrator reruns it with `run.cjs probes` before the dispatch and hands the drift to the builder. An item that exists because something is wrong on the screen today carries `diagnosis:` too, whose pixel or position claim comes from browser geometry, never from adding up declarations.
 
-**Complexity grading.** `low` when the change is fully written (the item names the change, the pattern file and the test) and no high mark applies. `high` when the mechanism could not be settled by measurement, or the item touches async, concurrency or a native process boundary, regulatory or definition encoding, a persisted format, a look with no mockup or token to reproduce, or source spanning more than one top-level tree, where a consumer test that only moves an assertion is not a spanned tree. `medium` otherwise. Grade from what was measured, never from length; mode is always autopilot.
+**Complexity grading.** `low` when the change is fully written (the item names the change, the pattern file and the test) and no high mark applies. `high` when the mechanism could not be settled by measurement, or the item touches async, concurrency or a native process boundary, regulatory or definition encoding, a persisted format, a look with no mockup or token to reproduce, or source spanning more than one top-level tree, where a consumer test that only moves an assertion is not a spanned tree. `medium` otherwise. Grade from measurement, never length; mode is always autopilot.
 
 **Acceptance criteria and test placement.** The host's `CLAUDE.md` decides where a test lives. Where it says nothing: a journey the user drives gets one end-to-end spec, rendered output a component render test, and what only the real binary shows a tester case written in the run, its test under `real_app.paths` and asked green when the host sets `real_app.prove`, else proved by hand afterwards, never asked to be green. Every criterion names the one test file, case id or command the item adds or changes and the value it must show, never a full suite. A criterion no mutant can turn red (a build, another lane, a lint, a size cap) ends its line with `(gate: <name>)`, the name a `verification.finalize` or `verification.integrate` command verbatim or `verification.<lane>`, and stays there. A look only a person can judge is no criterion: a test measures its values, and Technical Notes hold the look. One only a walk no lane or reachable machine runs can prove ends in `(proof: external)` instead, and a fact of the tree no mutant can turn red, such as a deleted file, in `(proof: code)` beside the check that shows it.
 
@@ -165,7 +165,7 @@ Every number that travelled with a command becomes a `probes:` entry on the item
 
 **Ownership is recorded truthfully.** Items that recompile one tree form a linear chain, labelled compile serialization in the technical notes. A `depends_on_intents` edge needs an item whose `builds_on:` names a file, symbol, field or migration that an item of the prerequisite creates and the base lacks; shared files, lists, pins and regenerated manifests are folds the second to land resolves, never edges, and a sweep goes last. Prefer disjoint ownership.
 
-You render every item from `templates/work-item.md.hbs` into `.specs-inferno/intents/<intent-id>/work-items/<item-id>.md`.
+Render every item from `templates/work-item.md.hbs` into `.specs-inferno/intents/<intent-id>/work-items/<item-id>.md`.
 
 ## Verification lanes
 
@@ -179,7 +179,7 @@ You render every item from `templates/work-item.md.hbs` into `.specs-inferno/int
 
 You are the sole writer of `.specs-inferno/state.yaml`, once per intent, after that intent's artifacts exist on disk.
 
-- Keep the established entry shape: id, title, status `pending`, created, `base_branch` (the branch it ships into, which wins over the config's), `depends_on_intents` if any, the comment block, and `work_items` with id, title, kind, complexity, mode and status. A runnable intent goes before any ON HOLD banner.
+- Entry shape: id, title, status `pending`, created, `base_branch` (the branch it ships into, which wins over the config's), `depends_on_intents` if any, the comment block, and `work_items` with id, title, kind, complexity, mode and status. A runnable intent goes before any ON HOLD banner.
 - `depends_on_intents`, work-item `depends_on` and `tester_cases` are identifier sequences, `[]` when empty; preserve every work-item dependency. In a claimed intent only `state-transition.cjs rewire-item` drops one.
 - The entry comment is the changelog, three to ten lines: the source, the measured ground truth, why the chain is shaped so, the cross-intent decisions, the tester case ids, the look change, and the `INTENT.` line.
 - Double-quote any value holding a colon followed by a space, a space followed by a hash, or a leading indicator character. A title takes a comma or a period, never a colon or a dash.
