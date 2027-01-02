@@ -6,8 +6,8 @@
  * HEAVY holds the words that say so, and they are read in the whole command, but for the arguments of three forms in which this
  * reader knows for certain which word names what runs: a script file an interpreter reads, a script file that is the program itself,
  * and an npm script behind `run`. Behind that word the value of an option and a path count for nothing, since a file, a lane or an
- * intent may be named after a test, and the wrapper ends what it took for a build at its cap. The name of an option and any other
- * word still count: `node scripts/shop.mjs test`.
+ * intent may be named after a test, and the wrapper ends what it took for a build at its cap. The name of an option, a program the
+ * script may start and any other word still count: `node scripts/shop.mjs test`.
  *
  * In every other form, as behind a tool or a wrapper of the host, nobody but that program knows an argument from what it runs, and
  * heavy work that reads light would pass the machine's queue. So such a command is judged whole, and the line itself is where the
@@ -32,60 +32,64 @@ const MANAGER = new Set(['npm', 'pnpm', 'yarn', 'bun']);
 const RUN = new Set(['run', 'run-script']);
 /** A test runner that HEAVY does not name: where one runs, the files it is given say that it runs tests, so the whole command counts. */
 const RUNNER = /\b(?:jest|mocha|ava|tap|karma|cypress|pytest|unittest|tox|phpunit|pest|rspec|bats|behave)\b/i;
+/** What lies in a folder of programs. */
+const PROGRAM = /(?:^|\/)\.?bin\//;
 const FILE = /[\\/]|\.(?:[cm]?[jt]sx?|json|ya?ml|toml|md|txt|log|html?|css|sh|py|rb|php|rs|go|java|kt|cs)$/i;
 /** The option of a shell whose value is the command itself, as in `bash -lc "npm test"`. */
 const CODE = /^-[a-z]*c$/;
+/** The options that take no value anywhere, so the word behind one is no value. */
+const SWITCH = /^(?:-[qsvy]|-j\d+|--(?:quiet|silent|verbose|yes|debug|ci|no-[\w-]+))$/;
 /** A worktree carries the name of its intent, which says nothing of a script in it. */
 const IN_WORKTREE = /^.*\/\.worktrees\/[^/]+\//;
 
+/** Whether the text of a command, without the probes in it, holds a word of HEAVY. */
+const holds = (text) => HEAVY.test(text.replace(PROBES, '$1'));
 const isOption = (text) => /^-./.test(text || '');
 /** Whether the word at `at` may be the value of the option before it. */
-const isValue = (texts, at) => isOption(texts[at - 1]) && texts[at - 1] !== '--' && !texts[at - 1].includes('=');
+const isValue = (texts, at) => isOption(texts[at - 1]) && texts[at - 1] !== '--' && !texts[at - 1].includes('=') && !SWITCH.test(texts[at - 1]);
 
 /** Whether only options, with what may be their values, stand in `texts` between the places `from` and `to`. */
 const onlyOptions = (texts, from, to) => texts.slice(from + 1, to).every((text, index) => isOption(text) || isValue(texts, from + 1 + index));
 
-/** Where the word stands that names what a command runs, `{ at, script }`, or null for a form nobody knows here. */
+/** Where the word stands that names what a command runs, or -1 for a form nobody knows here. */
 function named(texts) {
-  if (SCRIPT.test(texts[0])) return { at: 0, script: true };
+  if (SCRIPT.test(texts[0])) return 0;
   const reader = texts.findIndex((text) => INTERPRETER.test(path.posix.basename(text)));
   const at = reader < 0 ? -1 : texts.findIndex((text, index) => index > reader && SCRIPT.test(text) && !LOADS.test(texts[index - 1]));
-  if (at > 0 && onlyOptions(texts, reader, at) && !texts.slice(reader, at).includes(MODULE)) return { at, script: true };
+  if (at > 0 && onlyOptions(texts, reader, at) && !texts.slice(reader, at).includes(MODULE)) return at;
   const manager = texts.findIndex((text) => MANAGER.has(text));
   const run = manager < 0 ? -1 : texts.findIndex((text, index) => index > manager && RUN.has(text));
-  return run > 0 && onlyOptions(texts, manager, run) && !isOption(texts[run + 1]) ? { at: run + 1, script: false } : null;
+  return run > 0 && onlyOptions(texts, manager, run) && !isOption(texts[run + 1]) ? run + 1 : -1;
 }
 
 /** Whether the simple command `words` of `line` is heavy. */
 function judge(words, line) {
   const texts = words.map(({ text }) => text);
   const sure = (from, to) => words.slice(from, to).every((word) => word.sure);
-  const whole = () => HEAVY.test(line.replace(PROBES, '$1'));
   if (words[0].sure && LIGHT.has(texts[0])) return false;
   const shell = texts.findIndex((text, index) => CODE.test(text) && texts.slice(0, index).some((one) => SHELL.test(path.posix.basename(one))));
   const code = shell >= 0 && texts[shell + 1];
-  if (code && sure(0, words.length)) return isHeavy(code) || HEAVY.test([...texts.slice(0, shell), ...texts.slice(shell + 2)].join(' '));
-  const runs = named(texts);
-  if (!runs) return sure(0, words.length) ? HEAVY.test(texts.join(' ')) : whole();
-  const { at, script } = runs;
-  if (!sure(0, at + 1)) return whole();
+  if (code && sure(0, words.length)) return isHeavy(code) || holds([...texts.slice(0, shell), ...texts.slice(shell + 2)].join(' '));
+  const at = named(texts);
+  if (at < 0) return holds(sure(0, words.length) ? texts.join(' ') : line);
+  if (!sure(0, at + 1)) return holds(line);
   // In front of that word a path behind an option is its value, as in `npm --prefix packages/tests run lint`.
   const front = texts.slice(0, at + 1).filter((text, index) => index === at || !(isValue(texts, index) && /\//.test(text))).map((text) => text.replace(IN_WORKTREE, ''));
   const all = texts.join(' ');
   if (front.some((text) => HEAVY.test(RUNNER.test(text) ? all : text))) return true;
-  const end = script ? texts.indexOf('--', at) : -1;
-  const counts = (text, index) => {
+  return texts.some((text, index) => {
     if (index <= at) return false;
     if (isOption(text)) return HEAVY.test(text.split('=')[0]);
-    return !isValue(texts, index) && !FILE.test(text) && (words[index].sure ? HEAVY.test(RUNNER.test(text) ? all : text) : whole());
-  };
-  return texts.some(counts) || (end > 0 && end + 1 < texts.length && judge(words.slice(end + 1), line));
+    // The script may start a program it is given.
+    const mayRun = !FILE.test(text) || SCRIPT.test(text) || PROGRAM.test(text);
+    return !isValue(texts, index) && mayRun && (words[index].sure ? HEAVY.test(RUNNER.test(text) ? all : text) : holds(line));
+  });
 }
 
 /** Whether the machine's build wrapper should queue `command`. */
 function isHeavy(command) {
   const commands = commandsOf(command);
-  if (commands === null) return HEAVY.test(command.replace(PROBES, '$1'));
+  if (commands === null) return holds(command);
   return commands.some((words) => judge(words, command));
 }
 
