@@ -1,15 +1,16 @@
 # INFERNO: what to build next
 
-One row is open, 0h8. The last rows built, 0gs to 0h7, have their lines in `CHANGELOG.md`. Their table, their handoffs and the fit, which says per row where it went in and what was settled, are in history: `git show 9583ffc6:inferno-build-next.md`. The rows before them: 0gr is at `git show 21bf0449:inferno-build-next.md`, 0gq is at `git show 2e6763ce:inferno-build-next.md`, with scripts beside its handoff, 0gp is at `git show b51c0e11:inferno-build-next.md`, 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
+Two rows are open, 0h9 and 0h8, in that order. The last rows built, 0gs to 0h7, have their lines in `CHANGELOG.md`. Their table, their handoffs and the fit, which says per row where it went in and what was settled, are in history: `git show 9583ffc6:inferno-build-next.md`. The rows before them: 0gr is at `git show 21bf0449:inferno-build-next.md`, 0gq is at `git show 2e6763ce:inferno-build-next.md`, with scripts beside its handoff, 0gp is at `git show b51c0e11:inferno-build-next.md`, 0gn is at `git show 26bb1a23:inferno-build-next.md`, 0gi to 0gm at `git show aeb77360:inferno-build-next.md`, 0ge to 0gh at `git show 47c773a9:inferno-build-next.md`, 0fz to 0gd at `git show 568083bf:inferno-build-next.md`, 0fq to 0fy at `git show e56653e7:inferno-build-next.md`, 0ff to 0fp at `git show 8202d3ed:inferno-build-next.md`, and the older ones at `git show 9410da96:inferno-build-next.md`.
 
 `S/` is `src/flows/inferno/agents/orchestrator/skills/orchestrate/scripts/`.
 
-A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0h9.
+A new finding from a host gets one handoff file of its own and one row in this file, on the one handoff branch that is open. The next free row is 0h10.
 
-## BUILD NOW: row 0h8
+## BUILD NOW: rows 0h9 and 0h8, in this order
 
 | Row | What | Handoff | Counted by |
 | --- | --- | --- | --- |
+| 0h9 | Fourteen defects the double check of rows 0gs to 0h7 found; defect 1 reaches intents that run today. Goes before the merge. | `inferno-the-double-check-of-rows-0gs-to-0h7-handoff.md` | four cold readers, 2 January |
 | 0h8 | A line of a closed set, a closed form's proof or a closed-list test is closed only by a run; a line that can not run now is an owed run, no miss, and all of them run before the item is clean. New intents only (row 0h3). | `inferno-a-line-of-a-closed-set-is-closed-only-by-a-run-handoff.md` | a fourth miss on Omega, 2 January: one of eight wires closed by reading did not hold |
 
 ### The fit of 0h8
