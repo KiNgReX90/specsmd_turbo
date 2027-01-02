@@ -419,6 +419,7 @@ test('frontier holds the item back with its whole question, then until its cause
   assert.deepEqual(JSON.parse(runPlan(tree, ['frontier', 'gift-cards', '--json']).out).blocked, ['card-store']);
 
   git(tree.root, ['init', '-q', '-b', 'main']);
+  for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['maintenance.auto', 'false']]) git(tree.root, ['config', key, value]);
   commit(tree.root, 'the plan');
   const file = CAUSE.replace('alpha', 'gift-cards').replace('a-one', 'card-store');
   write(tree.root, file, yamlOf(causeOf({ proof: causeOf().proof.map((entry) => ({ ...entry, finding: 'AC1 a balance test/store.test.ts:1' })) })));
