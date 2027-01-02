@@ -16,7 +16,7 @@ The bar is the cold claim: another session claims the intent, opens what you wro
 
 ## Read at start, one batch
 
-First round, batched: `.specs-inferno/config.yaml`, `run.cjs intents`, the rule files under `.specs-inferno/standards/`, else the host's `CLAUDE.md` or `AGENTS.md` and the files they point at, and `templates/brief.md.hbs` and `templates/work-item.md.hbs` beside this file. Plan by those rule files without restating them; without the folder, encode the host's standing rules into the items. When the config file is absent, say so in one line, run `/specsmd-inferno-config`, then continue.
+First round, batched: `.specs-inferno/config.yaml`, `run.cjs intents`, the rule files under `.specs-inferno/standards/`, else the host's `CLAUDE.md` or `AGENTS.md` and the files they point at, and `templates/brief.md.hbs` and `templates/work-item.md.hbs` beside this file. Plan by those rule files without restating them; without the folder, encode the host's standing rules into the items. When the config file is absent, say so in one line, run `/specsmd-inferno-config`, then continue. Read nothing else before the statement.
 
 You cannot spawn a subagent: the dossiers you get come first, and what they leave open you research inline.
 
@@ -87,7 +87,7 @@ Read the statement whole and answer the brief's fields from the specs and the li
 Classify the new scope against every non-completed intent `run.cjs intents` lists, by title first: read an entry's printed lines, then sweep its files, only for a plausible overlap.
 
 - **independent**: a separate intent with no dependency.
-- **integrate**: the same body of work as a `pending` intent, or an `in_progress` one on its run branch, never the base. Write no new intent, brief or id; extend that brief in APPEND mode, wiring new items behind those they need.
+- **integrate**: the same body of work as a `pending` intent, or an `in_progress` one on its run branch, never the base. Extend that brief in APPEND mode, wiring new items behind those they need.
 - **depend**: a distinct deliverable that reads what another creates. Record `depends_on_intents` on the state entry and `depends_on` in the brief front matter.
 - **conflict**: read both briefs and the specs; decide it, or return an `oracle:` block and leave its scope unwritten.
 

@@ -21,7 +21,7 @@
  * A rule over the same facts that stands in several files comes back once per file, since a correction closes the sentence a finding names and
  * not the rule behind it. So where a finding came back and the findings name two such files or more, the rule gets one owner before its fix
  * (`ownerLines`), for the ladder and for the dispatch of the builder. A file combines the facts where it holds the name of each as words of
- * its own, or where a finding on that criterion names it.
+ * its own, of `order.paid` the column alone, or where a finding on that criterion names it.
  */
 
 const fs = require('fs');
@@ -53,6 +53,8 @@ const shown = (words, most) => (words.length > most ? `${words.slice(0, most).jo
 const twice = (words) => words.find((word, index) => words.findIndex((one) => one.toLowerCase() === word.toLowerCase()) !== index);
 /** A name or a value as the mark means it: without the marks of a text or a code span around it. */
 const plain = (text) => text.trim().replace(/\s+/g, ' ').replace(/^([`'"])(.*)\1$/, '$2').trim();
+/** The column of `<table>.<column>`, as code that took it out of its table names it. */
+const columnOf = (name) => name.split('.').at(-1).trim() || name;
 
 /** The facts one mark names, each `{ name, values }`, or under `problem` why it is none. */
 function parsed(mark) {
@@ -103,17 +105,19 @@ const combinations = (facts) => facts.reduce((rows, { values }) => rows.flatMap(
 const escaped = (text, blank = '\\s+') => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, blank);
 /** What stands between two values of one row: marks and blanks that end no row of an array, an object or a table, and the name of the next fact. */
 const IN_ROW = '(?:(?!\\|[ \\t]*\\r?\\n)[^\\p{L}\\p{N}\\])}]){1,40}';
-const inRow = (name) => `${IN_ROW}(?:${escaped(name, '[\\s_-]*')}${IN_ROW})?`;
+const loose = (name) => name.split(/[\s.]+/).filter(Boolean).map((word) => escaped(word)).join('[\\s._-]*');
+const inRow = (name) => `${IN_ROW}(?:(?:${loose(name)}|${loose(columnOf(name))})${IN_ROW})?`;
 /** The same for a combination as the builder is asked to write it. */
 const PLUS = '\\s*\\+\\s*';
 
-/** The combinations of `facts` that `text` names. The longest value is tried first, so `not sent` is never read as `sent`. A text with one written `a + b` writes each so, and its outcomes are never read as the next row. */
+/** The combinations of `facts` that `text` names. The longest value is tried first, so `not sent` is never read as `sent`. A line with one written `a + b` writes each so, and its outcomes are never read as the next row. */
 function namedIn(text, facts) {
   const value = ({ values }) => `(?<![\\p{L}\\p{N}_])(${[...values].sort((a, b) => b.length - a.length).map((one) => escaped(one)).join('|')})(?![\\p{L}\\p{N}_])`;
-  const rows = (gap) => [...text.matchAll(new RegExp(facts.map((fact, index) => `${index > 0 ? gap(fact.name) : ''}${value(fact)}`).join(''), 'giu'))];
+  const pattern = (gap, flags) => new RegExp(facts.map((fact, index) => `${index > 0 ? gap(fact.name) : ''}${value(fact)}`).join(''), flags);
   const asMarked = (found, { values }) => values.find((one) => one.toLowerCase() === found.replace(/\s+/g, ' ').toLowerCase());
-  const written = rows(() => PLUS);
-  return new Set((written.length > 0 ? written : rows(inRow)).map((match) => combined(facts.map((fact, index) => asMarked(match[index + 1], fact)))));
+  const written = pattern(() => PLUS, 'iu');
+  const rest = text.split('\n').map((line) => (written.test(line) ? ']' : line)).join('\n');
+  return new Set([...text.matchAll(pattern(() => PLUS, 'giu')), ...rest.matchAll(pattern(inRow, 'giu'))].map((match) => combined(facts.map((fact, index) => asMarked(match[index + 1], fact)))));
 }
 
 /** The files that hold the table of a criterion at HEAD: the tests its `text` names, else every test the item `changed`, else what it names whatever its ending. */
@@ -145,29 +149,39 @@ function notNamed({ criterion, facts }, files, read, range) {
   return [`  not named for criterion ${criterion}: ${shown(files, FILES)} ${files.length > 1 ? 'name' : 'names'} ${named.size} of the ${count}, and not ${shown(open, NAMED)}. Each is a finding${verdict}`];
 }
 
-/** What the contract reader gets of one criterion: what its test has to be, and its mutant. A later review, with a `range`, holds no mutant but on a line of it. */
-function setsLine({ criterion, text, facts }, range) {
+/** The mutant a criterion over facts asks for, or none where a gate or a proof stands for it. A later review, with a `range`, holds none but on a line of it. */
+function mutantOf({ text }, range) {
+  if (gateMark(text) || proofMark(text)) return '';
   const takes = range ? 'Where this range changes a line that gives one of these sets, your mutant takes a value out of it there' : 'Your mutant for it takes one value out of one of these sets where the code gives it';
+  return `. ${takes}, and the test has to go red`;
+}
+
+/** What a later review gets whose range holds code of the item and not the table: its record takes a finding on a line that range changed. */
+const changedLine = (one, range) => `  facts of criterion ${one.criterion}: ${bySet(one.facts)} are the inputs the code reads for it. ` +
+  `A line this range changes that reads another input for it, or gives one of these a value its set lacks, is a finding, ground: check${mutantOf(one, range)}`;
+
+/** What the contract reader gets of one criterion: what its test has to be, and its mutant. */
+function setsLine(one, range) {
+  const { criterion, facts } = one;
   return `  facts of criterion ${criterion}: ${bySet(facts)} make ${sayCount(countOf(facts))} combinations. Hold the sets to the code and the schema first: they are the inputs the code reads, each stored ` +
     'column, file or call, and a finding is an input they lack, a value one lacks, the absent and the failed one of a read among them, and a fact two sources answer where no sentence of the plan says which wins. ' +
     'The test of this criterion builds the combinations from the whole sets, is red on one without an expected outcome, and records what the code reads on the real store, red on an input outside the sets: ' +
-    'a list picked by hand and a read it does not see are findings, ground: check' +
-    `${gateMark(text) || proofMark(text) ? '' : `. ${takes}, and the test has to go red`}`;
+    `a list picked by hand and a read it does not see are findings, ground: check${mutantOf(one, range)}`;
 }
 
-/** The line on the guards in `files` that list what may not be read or shown, or none. */
+/** The line on the guards in `files` that read as a list of what may not be read or shown, or none. They are found by their words, so the reader judges each. */
 function guardLines(files, read) {
   const at = files.flatMap((file) => openGuards(read(file)).map((line) => `${file}:${line}`));
-  return at.length === 0 ? [] : [`  not closed: ${shown(at, FILES)} ${at.length > 1 ? 'read' : 'reads'} as a list of what the code may not read or show. That list never ends: a guard names what may, and is red on anything else. ` +
-    'Each that guards such a thing is a finding, ground: check'];
+  return at.length === 0 ? [] : [`  not closed: ${shown(at, FILES)} ${at.length > 1 ? 'look' : 'looks'} by the words like a list of what the code may not read or show. Judge each: such a list never ends, so a guard names what may and is red on anything else. ` +
+    'One that is such a list is a finding, ground: check'];
 }
 
 /**
  * The lines the contract reader gets, of a cut lens the reader that has the criterion among `only` and the files of `share`. `changed` gives the
- * files the item changed, and `range` the files of a later review, null for a first one: where it holds neither `spec` nor the table there is
- * nothing to say of the table.
+ * files the item changed, and `range` the files of a later review, null for a first one: its record takes no finding outside them, so what
+ * the table lacks is said only where they hold the table.
  */
-function toReader(tree, context, { only = null, share = null, range = null, spec, changed }) {
+function toReader(tree, context, { only = null, share = null, range = null, changed }) {
   const held = once(() => lib.git(tree, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', 'HEAD']).split('\0').filter(Boolean));
   const [own, texts] = [once(changed), new Map()];
   const read = (file) => {
@@ -176,10 +190,12 @@ function toReader(tree, context, { only = null, share = null, range = null, spec
   };
   const all = marked(tree, context.intent.id, context.item);
   if (all.length === 0) return [];
-  const mine = own().filter((file) => held().includes(file) && [share, range].every((files) => !files || lib.ownedBy(file, files, tree)));
+  const inside = (file, files) => !files || lib.ownedBy(file, files, tree);
+  const mine = own().filter((file) => inside(file, share) && inside(file, range));
+  const code = own().some((file) => inside(file, range) && !isTestFile(file) && !lib.inLedger(file));
   return [...all.filter(({ criterion }) => !only || only.includes(criterion)).flatMap((one) => {
     const files = testsOf(held, own, one.text);
-    if (range && ![spec, ...files].some((file) => lib.ownedBy(file, range, tree))) return [];
+    if (range && !files.some((file) => inside(file, range))) return code ? [changedLine(one, range)] : [];
     return [setsLine(one, range), ...notNamed(one, files, read, range)];
   }), ...guardLines(mine, read)];
 }
@@ -203,15 +219,17 @@ function spread(tree, intentId, item) {
     .map((finding) => ({ file: path.posix.normalize(String(finding.file)), on: numberOf(finding), came: isOpen(back, finding) })).filter(({ file }) => !isTestFile(file));
   const words = new Map([...new Set(findings.map(({ file }) => file))].map((file) => [file, wordsAt(tree, file)]).filter(([, text]) => text !== null));
   return open.map(({ criterion, facts }) => {
-    const files = [...words].filter(([file, text]) => facts.every(({ name }) => text.includes(wordsOf(name))) || findings.some((one) => one.file === file && one.on === criterion)).map(([file]) => file);
+    // Two columns of one name, as `order.id` and `parcel.id`, say nothing without their tables.
+    const apart = !twice(facts.map(({ name }) => columnOf(name)));
+    const files = [...words].filter(([file, text]) => facts.every(({ name }) => text.includes(wordsOf(apart ? columnOf(name) : name))) || findings.some((one) => one.file === file && one.on === criterion)).map(([file]) => file);
     return { criterion, facts, files, back: findings.some(({ file, on, came }) => came && files.includes(file) && (on === null || on === criterion)) };
   }).filter((one) => one.back && one.files.length > 1);
 }
 
 /** What the ladder and the dispatch of its next builder say of a rule that came back in several files. */
 const ownerLine = (item, { criterion, facts, files }) =>
-  `the correction of ${item.id} gives the rule of criterion ${criterion} one owner first: ${listed(files)} each combine ${listed(facts.map(({ name }) => name))}, and a finding on that came back. ` +
-  'Move the rule to one place, and let every file that combines these facts read it there, also one no finding names: the hand-back names each of those the item does not own. Then fix it in that place, and nowhere else';
+  `the correction of ${item.id} gives the rule of criterion ${criterion} one owner first: ${listed(files)} each name ${listed(facts.map(({ name }) => name))}, and a finding on that came back. ` +
+  'Where they decide over these facts, move the rule to one place, and let every file that combines these facts read it there, also one no finding names: the hand-back names each of those the item does not own. Then fix it in that place, and nowhere else';
 const ownerLines = (tree, intentId, item) => spread(tree, intentId, item).map((one) => ownerLine(item, one));
 
 /** What the builder of `items` gets with `record`, its dispatch: the table each criterion over facts needs, and the owner a rule gets first, with the call that grants it a file of that rule. */

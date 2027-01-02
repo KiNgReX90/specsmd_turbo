@@ -28,6 +28,10 @@ test('a list of what may not be read or shown is found, in each way a test write
     'assert.ok(NAMES.every((name) => !source.includes(name)));',
     "assert.ok(!['note', 'door'].some((name) => source.includes(name)));",
     'assert.ok(!NAMES.some((name) => source.includes(name)));',
+    "it.each(['note', 'door'])('%s is not read', (name) => {\n  expect(source).not.toContain(name);\n});",
+    "assert.doesNotMatch(\n  source,\n  /note|door/,\n);",
+    'for (const name of NAMES) {\n  assert.equal(source.includes(name), false);\n}',
+    'for (const name of NAMES) expect(source.includes(name)).toBe(false);',
   ]) assert.deepEqual(openGuards(`// one line before\n${text}\n`), [2], text);
 });
 
@@ -41,5 +45,24 @@ test('a closed list, a single name and a walk over files are no such guard', () 
     'assert.match(page, /paid|sent/);',
     "if (forbidden === true) throw new Error('no');",
     'const isBanned = await ask(name);\n\nconst rows = [1, 2];',
+    'for (const name of reads) {\n  if (!MAY.has(name)) throw new Error(name);\n}',
+    'reads.forEach((name) => { if (!MAY.includes(name)) assert.fail(name); });',
+    'for name in reads:\n    if name not in ALLOWED:\n        raise AssertionError(name)',
+    'const notAllowed = [...reads].filter((name) => !ALLOWED.includes(name));',
+    'for (const id of ids) if (!seen.has(id)) seen.add(id);',
+    "const forbidden = (message) => ({ status: 403, message });\nconst forbidden2 = { status: 403 };\nlet banned = [];\n<Row isBanned={user.banned} />",
+    'expect(page).not.toMatch(/unpaid/)\nexpect(page).toMatch(/paid|sent/)',
   ]) assert.deepEqual(openGuards(text), [], text);
+});
+
+test('a file no person wrote ends in no time', () => {
+  const long = 200000;
+  const texts = [`for${' '.repeat(long)}`, `for${'\n'.repeat(long)}`, '_'.repeat(long), `forbidden = set${' '.repeat(long)}`, 'if(!e[t]){n(t)}'.repeat(long / 15), '!e[t'.repeat(long / 4),
+    ...['_', '!e[t', 'for ', 'doesNotMatch(', 'a|'].map((one) => `${one.repeat(Math.floor(990 / one.length))}\n`.repeat(200))];
+  for (const text of texts) {
+    const start = process.hrtime.bigint();
+    openGuards(text);
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    assert.ok(ms < 2000, `${text.slice(0, 20)} took ${ms} ms`);
+  }
 });

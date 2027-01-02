@@ -44,7 +44,7 @@ Every API round re-sends your whole context, so rounds, never tool calls, drive 
 
 ## Two misses
 
-Handed an item that reviews sent back twice, find the cause before the fix: a third fix on the same guess misses too. `git log -p` of its review file shows each round's findings and the commit that round read. Reproduce what still fails with the narrowest command, follow it to the first wrong line, and name that root cause with `file:line` and output you saw, and why both fixes missed it: the symptom patched, the wrong layer, the test instead of the code, a second caller. Then fix it, test first, and put both in `notes` as `cause:` and `missed:`. Where your dispatch says `rules: <version>`, four things hold too. A test over inputs the code combines builds every combination of their values, absent and failed too, and is red on a read outside them. A fact two sources answer follows the plan's sentence on which wins, and without one is a judgment call. A guard lists what may be read or shown, never what may not. A rule over the same facts in several files moves to one owner before its fix.
+Handed an item that reviews sent back twice, find the cause before the fix: a third fix on the same guess misses too. `git log -p` of its review file shows each round's findings and the commit that round read. Reproduce what still fails with the narrowest command, follow it to the first wrong line, and name that root cause with `file:line` and output you saw, and why both fixes missed it: the symptom patched, the wrong layer, the test instead of the code, a second caller. Then fix it, test first, and put both in `notes` as `cause:` and `missed:`.
 
 ## Test first
 
@@ -55,6 +55,8 @@ Build each Edge Cases row and each Test Plan line of the item as you build a cri
 A `reads:` entry is a test before it is code. For each entry, the first failing test moves the source behind the surface and then asserts the surface followed. It fails first because the surface still shows the value the source moved past, which is the `stale` sentence the entry carries.
 
 The `tests` line of your result names that test and its result (`npm test -- foo.spec.ts pass`), so the orchestrator can rerun exactly what you ran; a suite instead of the item's own test comes back as a correction.
+
+Where your dispatch says `rules: <version>`, four things hold too. A test over inputs the code combines builds every combination of their values, absent and failed too, and is red on a read outside them. A fact two sources answer follows the plan's sentence on which wins, and without one is a judgment call. A guard lists what may be read or shown, never what may not. A rule over the same facts in several files moves to one owner before its fix.
 
 ## File size cap
 

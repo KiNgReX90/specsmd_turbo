@@ -691,13 +691,14 @@ describe('inferno flow', () => {
     }
     for (const role of ['builder', 'builder-cheap', 'builder-escalate']) {
       for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
-        const [misses] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Handed an item that reviews sent back twice'));
+        // A paragraph of its own: every builder holds to them, and not only the one of an item that came back twice.
+        const [facts] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Where your dispatch says `rules: <version>`, four things hold too.'));
         for (const sentence of [
           'Where your dispatch says `rules: <version>`, four things hold too. A test over inputs the code combines builds every combination of their values, absent and failed too, and is red on a read outside them.',
           "A fact two sources answer follows the plan's sentence on which wins, and without one is a judgment call.",
           'A guard lists what may be read or shown, never what may not.',
           'A rule over the same facts in several files moves to one owner before its fix.',
-        ]) expect(misses, rel).toContain(sentence);
+        ]) expect(facts, rel).toContain(sentence);
       }
     }
   });

@@ -19,15 +19,25 @@
 /** Every combination of `sets`, each a value per input. */
 const combinations = (sets) => Object.entries(sets).reduce((rows, [input, values]) => rows.flatMap((row) => values.map((value) => ({ ...row, [input]: value }))), [{}]);
 
-/** `store` as it is, with every column the code reads of it added to `reads`. */
-const recorded = (store, reads) => new Proxy(store, {
-  get: (tables, table) => (tables[table] === null || typeof tables[table] !== 'object' ? tables[table] : new Proxy(tables[table], {
-    get: (columns, column) => {
-      reads.add(`${String(table)}.${String(column)}`);
-      return columns[column];
-    },
-  })),
+/** `target` as it is, with the name of all that is read or asked of it given to `note`, `*` for a walk over the whole of it, and what it holds passed through `inner`. */
+const watched = (target, note, inner = (value) => value) => new Proxy(target, {
+  get: (at, name) => {
+    note(String(name));
+    return inner(at[name], String(name));
+  },
+  has: (at, name) => {
+    note(String(name));
+    return name in at;
+  },
+  ownKeys: (at) => {
+    note('*');
+    return Reflect.ownKeys(at);
+  },
 });
+
+/** `store` as it is, with every table and every column the code reads of it added to `reads`, also one that `plant` never made. */
+const recorded = (store, reads) => watched(store, (table) => reads.add(table), (columns, table) =>
+  (columns === null || typeof columns !== 'object' ? columns : watched(columns, (column) => reads.add(`${table}.${column}`))));
 
 /** What is wrong with the code under test or with its table, one line each. */
 function problemsOf({ sets, outcomes, plant, says }) {
@@ -35,14 +45,21 @@ function problemsOf({ sets, outcomes, plant, says }) {
   const rows = combinations(sets).flatMap((row) => {
     const name = Object.values(row).join(' + ');
     names.add(name);
-    const said = says(recorded(plant(row), reads));
+    const store = recorded(plant(row), reads);
+    let said;
+    try {
+      said = says(store);
+    } catch (error) {
+      return [`${name} throws ${error.message}`];
+    }
     if (!Object.hasOwn(outcomes, name)) return [`${name} has no expected outcome`];
     return said === outcomes[name] ? [] : [`${name} gives ${said} and not ${outcomes[name]}`];
   });
+  const held = (input) => Object.keys(sets).some((one) => one === input || one.startsWith(`${input}.`));
   return [
     ...rows,
     ...Object.keys(outcomes).filter((name) => !names.has(name)).map((name) => `${name} is no combination of the sets`),
-    ...[...reads].filter((input) => !Object.hasOwn(sets, input)).map((input) => `the code reads ${input}, which the table does not hold`),
+    ...[...reads].filter((input) => !held(input)).map((input) => `the code reads ${input}, which the table does not hold`),
   ];
 }
 

@@ -178,7 +178,7 @@ function lensDispatch(tree, context, which, span, proof) {
       `  spec ${spec}`,
       // A first review numbers its mutants and pins by these, and repeats their words (run-criterion-says.cjs).
       ...(item.review ? [] : criteriaLines(acceptanceCriteria(fs.readFileSync(specFile, 'utf8')), part ? part.criteria : undefined)),
-      ...facts.toReader(tree, context, { only: part && part.criteria, share: part && paths, range: previous ? read : null, spec, changed: () => changedFiles(tree, context) }),
+      ...facts.toReader(tree, context, { only: part && part.criteria, share: part && paths, range: previous ? read : null, changed: () => changedFiles(tree, context) }),
       `  brief ${brief}`,
       ...last,
     ], 'reviewer', again),

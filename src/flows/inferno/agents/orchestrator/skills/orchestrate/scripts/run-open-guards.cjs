@@ -8,42 +8,73 @@
  *   - a list under a name that says it, as `FORBIDDEN = ['a', 'b']`;
  *   - a text that may not match one of several words, as `doesNotMatch(text, /a|b/)` or `not.toMatch(/a|b/)`;
  *   - a walk over a list whose every entry may not be there, as `for (const name of NAMES) expect(text).not.toContain(name)`.
- * A single name that may not stand there is a check of that name and no list. The line is for the contract reader (run-facts.cjs), who judges it.
- * This file loads nothing.
+ * A single name that may not stand there is a check of that name and no list, and so is a walk that refuses what stands on no list of what
+ * may. What is missed or found too much costs a line: it goes to the contract reader (run-facts.cjs), who judges it. This file loads nothing.
  */
 
-const SAYS = '(?:forbidden|banned|denied|disallowed|prohibited|blacklist|denylist|blocklist|not[_-]?allowed|may[_-]?not|must[_-]?not)';
-/** What may stand between the name and its list: the call or the type that makes one of it. */
-const MAKES = '(?:new\\s+)?&?(?:[\\p{L}.]*(?:set|list|of|freeze|array|vec)!?(?:<[^>\\n]*>)?\\s*\\(?\\s*)?';
-/** A name that says so, and the list it is given, a pattern of several words among them. */
-const NAMED = new RegExp(`(?<![\\p{L}\\p{N}])[\\p{L}\\p{N}_]*${SAYS}[\\p{L}\\p{N}_]*[^\\n=]{0,40}=(?![=>])\\s*${MAKES}(?:[\\[({]|/[^/\\n]*\\|)`, 'giu');
-/** A text that may not match one of several words. */
-const MATCHED = /(?:\.\s*doesNotMatch|\bassertNotRegex|\bassertDoesNotMatch|\brefute_match|\.not\s*\.\s*toMatch)\s*\([^\n]*[\p{L}\p{N}_)\]]\|[\p{L}\p{N}_(\\[]/gu;
-/** A walk over a list, with the name of one entry, and what follows it. */
-const WALKS = [
-  /\bfor\s*\(?\s*(?:const|let|var)?\s*([\p{L}_$][\p{L}\p{N}_$]*)\s+(?:of|in)\s/gu,
-  /\.(?:forEach|every)\(\s*\(?\s*([\p{L}_$][\p{L}\p{N}_$]*)/gu,
-  /![\p{L}\p{N}_$.]+(?:\[[^\n]*\])?\s*\.some\(\s*\(?\s*([\p{L}_$][\p{L}\p{N}_$]*)/gu,
-  /!\s*\[[^\n\]]*\]\s*\.some\(\s*\(?\s*([\p{L}_$][\p{L}\p{N}_$]*)/gu,
-];
-/** How far behind the head of a walk its check is looked for. */
-const BEHIND = 300;
+/** A longer line is no test a person wrote, and the patterns below are read over a line at a time. */
+const LONGEST = 1000;
+/** How many lines a call that is still open at the end of a line goes on, and how many a walk. */
+const [CALL, WALK] = [4, 6];
 
-/** Whether the walk in `text` refuses each entry `name`: it is what may not be held. `some` is refused as a whole by the mark before it. */
-function refuses(text, name, some) {
-  const entry = `\\(\\s*(?:new\\s+RegExp\\(\\s*)?${name.replace(/\$/g, '\\$')}(?![\\p{L}\\p{N}_$])`;
-  const held = `\\.\\s*(?:includes|has|contains|match|test|indexOf)${entry}`;
-  const behind = new RegExp(some ? held : `\\.not\\s*\\.\\s*to\\w+${entry}|!\\s*[\\p{L}\\p{N}_$.()]+${held}|doesNotMatch\\([^\\n,]+,\\s*(?:new\\s+RegExp\\(\\s*)?${name.replace(/\$/g, '\\$')}(?![\\p{L}\\p{N}_$])|(?<![\\p{L}\\p{N}_$])${name.replace(/\$/g, '\\$')}\\s+not\\s+in\\s`, 'u');
-  return behind.test(text);
+const WORD = '[\\p{L}\\p{N}_$]';
+const SAYS = '(?:forbidden|banned|denied|disallowed|prohibited|blacklist|denylist|blocklist|not_?allowed|may_?not|must_?not)';
+/** What may stand between the name and its list: the call or the type that makes one of it. */
+const MAKES = '(?:new )?&?(?:[\\p{L}.]{0,30}(?:set|list|of|freeze|array|vec)!?(?:<[^>]{0,40}>)? ?\\(?)? ?';
+/** A name that says so, and the list of quoted words it is given, or a pattern of several. */
+const NAMED = new RegExp(`(?<!${WORD})${WORD}*${SAYS}${WORD}*[^=]{0,40}=(?![=>]) ?${MAKES}(?:[\\[({] ?['"\`]|/[^/]*\\|)`, 'iu');
+/** A text that may not match one of several words. */
+const MATCHED = /(?:\bdoesNotMatch|\bassertNotRegex|\bassertDoesNotMatch|\brefute_match|\.not ?\.toMatch) ?\([^;]*[\p{L}\p{N}_)\]]\|[\p{L}\p{N}_(\\[]/u;
+
+/** The head of a walk over a list, with the name of one entry. */
+const ENTRY = '([\\p{L}_$][\\p{L}\\p{N}_$]*)';
+const WALKS = [
+  new RegExp(`\\bfor ?\\(? ?(?:(?:const|let|var) )?${ENTRY} (?:of|in) `, 'u'),
+  new RegExp(`\\.(?:forEach|every)\\( ?\\(? ?${ENTRY}`, 'u'),
+  new RegExp(`\\.each\\b.*[(,] ?(?:async )?\\(? ?${ENTRY} ?\\)? ?=>`, 'u'),
+];
+const NONE = new RegExp(`! ?(?:[\\p{L}\\p{N}_$.]+|\\[[^\\]]*\\]) ?\\.some\\( ?\\(? ?${ENTRY}`, 'u');
+
+const HOLDS = '\\.(?:includes|has|contains|match|test)\\( ?';
+/** Whether `body` refuses a text or a set that holds the entry `name`. */
+function refuses(body, name) {
+  const entry = `(?:new RegExp\\( ?)?${name.replace(/\$/g, '\\$')}(?!${WORD})`;
+  return new RegExp([
+    `\\.not ?\\.to\\p{L}+\\( ?${entry}`,
+    `doesNotMatch\\([^,]+, ?${entry}`,
+    `(?:\\bassert(?:\\.ok)?\\(|=>) ?! ?[\\p{L}\\p{N}_$.()]+${HOLDS}${entry}`,
+    `${HOLDS}${entry} ?\\) ?(?:, ?false|\\) ?\\.to(?:Be|Equal)\\( ?false)`,
+    `\\bassert ${entry} not in `,
+  ].join('|'), 'u').test(body);
 }
+const holdsOne = (body, name) => new RegExp(`${HOLDS}(?:new RegExp\\( ?)?${name.replace(/\$/g, '\\$')}(?!${WORD})`, 'u').test(body);
 
 /** The lines of `text` that hold such a guard, counted from 1. */
 function openGuards(text) {
-  const at = [
-    ...[...text.matchAll(NAMED), ...text.matchAll(MATCHED)].map((match) => match.index),
-    ...WALKS.flatMap((walk, index) => [...text.matchAll(walk)].filter((match) => refuses(text.slice(match.index, match.index + BEHIND), match[1], index > 1)).map((match) => match.index)),
-  ];
-  return [...new Set(at.map((index) => text.slice(0, index).split('\n').length))].sort((a, b) => a - b);
+  const lines = text.split('\n').map((line) => (line.length > LONGEST ? '' : line.trim().replace(/\s+/g, ' ')));
+  const from = (at, count) => lines.slice(at, at + count).join(' ').slice(0, LONGEST);
+  /** The line at `at`, and the ones a call left open at its end goes on over. */
+  const call = (at) => {
+    let end = at + 1;
+    while (end < at + CALL && /[[({,=]$/.test(lines[end - 1])) end += 1;
+    return from(at, end - at);
+  };
+  const isGuard = (at) => {
+    const own = lines[at];
+    const open = call(at);
+    const starts = (pattern) => {
+      const found = pattern.exec(open);
+      return found !== null && found.index < own.length ? found : null;
+    };
+    if (starts(NAMED) || starts(MATCHED)) return true;
+    const none = starts(NONE);
+    if (none && holdsOne(from(at, WALK), none[1])) return true;
+    return WALKS.some((walk) => {
+      const found = starts(walk);
+      return found !== null && refuses(from(at, WALK).slice(found.index), found[1]);
+    });
+  };
+  return lines.flatMap((line, at) => (line !== '' && isGuard(at) ? [at + 1] : []));
 }
 
 module.exports = { openGuards };

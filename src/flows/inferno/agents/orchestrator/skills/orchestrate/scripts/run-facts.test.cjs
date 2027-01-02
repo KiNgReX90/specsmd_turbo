@@ -14,6 +14,7 @@ const { OLD, SPEC, commit, finding, goesOut, linesOf, onRecord, shop } = require
 const { factFindings, factsIn, namedIn, ownerLines, toBuilder, toReader } = require('./run-facts.cjs');
 const lib = require('./run-lib.cjs');
 const { nextLines } = require('./run-review-ladder.cjs');
+const parts = require('./run-review-parts-fixture.cjs');
 const { write } = require('./review-fixture.cjs');
 
 const PAID = ['in full', 'in part', 'not paid', 'paid back', 'waived'];
@@ -36,7 +37,7 @@ function host(text, { criteria = ['The page opens', CRITERION], ...options } = {
 const contractOf = (result) => goesOut(result).out.split(/^(?=dispatch )/m).find((text) => /^dispatch specsmd-inferno-reviewer /.test(text));
 const itemIn = (h) => lib.readLedger(h.tree).intents[0].items[0];
 /** What the contract reader is told, as its dispatch asks for it: of a first review, unless `also` says otherwise. */
-const told = (h, also = {}) => toReader(h.tree, { intent: lib.readLedger(h.tree).intents[0], item: itemIn(h) }, { spec: SPEC, changed: () => [TEST], ...also });
+const told = (h, also = {}) => toReader(h.tree, { intent: lib.readLedger(h.tree).intents[0], item: itemIn(h) }, { changed: () => [TEST], ...also });
 const says = (text, words) => text.split('\n').filter((line) => line.startsWith(`  ${words}`));
 
 test('the reviewer hears which combinations of two facts no test names, and what its mutant takes away', () => {
@@ -70,12 +71,16 @@ test('an item over a single fact or none, and an old intent, hear nothing of it'
   assert.deepEqual(told(struck), []);
 });
 
-test('a later review is told of it where its range holds the table or the spec, and proposes no mutant but on a line of it', () => {
+test('a later review hears of the table where its range holds it, of the inputs where it holds code, and proposes no mutant but on a line of it', () => {
   const partial = table(PARCEL.slice(1));
   const h = host(partial);
   onRecord(h.tree, { findings: [finding()] });
   h.correct({ 'src/a.ts': 'export const a = 3;\n' });
-  assert.doesNotMatch(contractOf(h.review()), /combination|facts of/, 'the range holds neither, and the record takes no finding outside it');
+  const code = contractOf(h.review());
+  assert.deepEqual(says(code, 'not named'), [], 'the record takes no finding on a file outside the range');
+  assert.deepEqual(says(code, 'facts of criterion'), [`  facts of criterion 2: paid (${PAID.join(', ')}) by parcel (${PARCEL.join(', ')}) are the inputs the code reads for it. ` +
+    'A line this range changes that reads another input for it, or gives one of these a value its set lacks, is a finding, ground: check. ' +
+    'Where this range changes a line that gives one of these sets, your mutant takes a value out of it there, and the test has to go red']);
 
   const more = host(table(['packed']));
   onRecord(more.tree, { findings: [finding()] });
@@ -84,8 +89,9 @@ test('a later review is told of it where its range holds the table or the spec, 
   assert.match(says(sent, 'facts of criterion')[0], /ground: check\. Where this range changes a line that gives one of these sets, your mutant takes a value out of it there, and the test has to go red$/);
   assert.match(says(sent, 'not named')[0], /: src\/a\.test\.ts names 25 of the 30, and not .*\. Each is a finding, on a file of this range, ground: check, unless the test builds it and holds an outcome for it$/);
 
-  assert.deepEqual(told(more, { range: ['src/a.ts'] }), []);
-  assert.equal(told(more, { range: [SPEC] }).length, 2);
+  const own = () => ['src/a.ts', 'src/b.test.ts', SPEC, TEST];
+  const lines = (range) => told(more, { changed: own, range }).length;
+  assert.deepEqual([lines(['src/a.ts']), lines([TEST]), lines(['src/b.test.ts']), lines([SPEC]), lines(['src/other.ts'])], [1, 2, 0, 0, 0]);
 });
 
 test('a guard of the item that lists what may not be read or shown is named as not closed, once, to the reader of its file', () => {
@@ -93,8 +99,8 @@ test('a guard of the item that lists what may not be read or shown is named as n
   const h = host(open);
   const line = (text) => text.split('\n').findIndex((one) => one.startsWith('const FORBIDDEN')) + 1;
   const sent = contractOf(h.review());
-  assert.deepEqual(says(sent, 'not closed'), [`  not closed: ${TEST}:${line(open)} and ${TEST}:${line(open) + 1} read as a list of what the code may not read or show. ` +
-    'That list never ends: a guard names what may, and is red on anything else. Each that guards such a thing is a finding, ground: check']);
+  assert.deepEqual(says(sent, 'not closed'), [`  not closed: ${TEST}:${line(open)} and ${TEST}:${line(open) + 1} look by the words like a list of what the code may not read or show. ` +
+    'Judge each: such a list never ends, so a guard names what may and is red on anything else. One that is such a list is a finding, ground: check']);
   const guards = (also) => says(told(h, also).join('\n'), 'not closed').length;
   assert.deepEqual([guards(), guards({ share: [TEST], only: [] }), guards({ share: ['src/a.ts'] }), guards({ range: [TEST] }), guards({ range: [SPEC] }), guards({ changed: () => [] })], [1, 1, 0, 1, 0, 0]);
   write(h.tree, TEST, `${table(PARCEL)}const MAY = ['order', 'parcel'];\nassert.deepEqual(reads.filter((name) => !MAY.includes(name)), []);\n`);
@@ -102,6 +108,16 @@ test('a guard of the item that lists what may not be read or shown is named as n
   assert.deepEqual(says(contractOf(h.review()), 'not closed'), []);
   // An item without the mark is read as it was.
   assert.doesNotMatch(contractOf(host(open, { criteria: ['The page opens', 'The page says how an order stands'] }).review()), /^ {2}not closed: /m);
+});
+
+test('each reader of a cut lens hears of the criterion and of the guard in its own share', () => {
+  const [cart, mail, name] = parts.CRITERIA;
+  const h = parts.shop({
+    spec: { criteria: [`${cart} ${MARK}`, mail, name] },
+    built: { [parts.MAIL_TEST]: `const FORBIDDEN = ['note', 'door'];\n${parts.rows('of', 20)}` },
+  });
+  const heard = h.print().contract.map(({ lines, paths }) => [paths.includes(parts.CART_TEST) ? 'cart' : 'mail', ['facts of', 'not named', 'not closed'].filter((words) => lines.some((line) => line.startsWith(`  ${words}`)))]);
+  assert.deepEqual(Object.fromEntries(heard), { cart: ['facts of', 'not named'], mail: ['not closed'] });
 });
 
 test('a cut lens, a set of files without end and a product without end', () => {
@@ -152,6 +168,12 @@ test('a combination is named where its values stand behind each other in the ord
   const [loose] = factsIn('\r\n## Acceptance Criteria\r\n\r\n- [ ] It says so (facts: `order  paid` = "yes" | `no`; parcel = not   sent | sent)\r\n');
   assert.deepEqual(loose.facts, [{ name: 'order paid', values: ['yes', 'no'] }, { name: 'parcel', values: ['not sent', 'sent'] }]);
   assert.deepEqual([...namedIn("{ parcel: 'sent', orderPaid: 'yes' }, { no: 1 }", [loose.facts[1], loose.facts[0]])], ['sent + yes']);
+  // The name of a stored column: whole, as one word, or the column alone.
+  const columns = factsIn('\n## Acceptance Criteria\n\n- It says so (facts: order.paid = yes | no; parcel.status = sent | absent)\n')[0].facts;
+  for (const row of ["{ paid: 'yes', status: 'sent', says: 'a' }", "{ orderPaid: 'yes', parcelStatus: 'sent' }", "{ 'order.paid': 'yes', 'parcel.status': 'sent' }", "{ order_paid: 'yes', parcel_status: 'sent' }"]) {
+    assert.deepEqual([...namedIn(row, columns)], ['yes + sent'], row);
+  }
+  assert.deepEqual([...namedIn("{ paid: 'yes', stock: 'sent' }", columns)], []);
 });
 
 test('an outcome that reads as a value is never taken for the next row', () => {
@@ -162,6 +184,8 @@ test('an outcome that reads as a value is never taken for the next row', () => {
     "it.each([['yes', 'yes', 'no'], ['yes', 'no', 'no'], ['no', 'yes', 'yes']])",
     "[{ open: 'yes', paid: 'yes', says: 'no' }, { open: 'yes', paid: 'no', says: 'no' }, { open: 'no', paid: 'yes', says: 'yes' }]",
     '| open | paid | says |\n| --- | --- | --- |\n| yes | yes | no |\n| yes | no | no |\n| no | yes | yes |\r\n',
+    // One written out in a comment or a title says nothing of the rows beside it.
+    "// as yes + yes\nit.each([\n  ['yes', 'yes', 'no'],\n  ['yes', 'no', 'no'],\n  ['no', 'yes', 'yes'],\n])",
   ]) assert.deepEqual([...namedIn(text, facts)], three, text);
 });
 
@@ -189,7 +213,7 @@ function cameBack({ findings = [finding({ criterion: 'AC2 how an order stands', 
   onRecord(h.tree, { misses, findings, quality });
   return h;
 }
-const OWNER = /^the correction of a-one gives the rule of criterion 2 one owner first: (.*) each combine paid and parcel, and a finding on that came back\. Move the rule to one place, /;
+const OWNER = /^the correction of a-one gives the rule of criterion 2 one owner first: (.*) each name paid and parcel, and a finding on that came back\. Where they decide over these facts, move the rule to one place, /;
 const owners = (result) => linesOf(result, 'the correction').map((line) => (OWNER.exec(line) || [])[1]).filter(Boolean);
 /** The ladder's lines of a-one, as frontier and its review print them. */
 const ladder = (h) => {
@@ -248,6 +272,15 @@ test('a file counts where it holds each fact as a word of its own, or where a fi
   assert.deepEqual(beside(plain, [back({ file: 'src/b.ts', evidence: 'the other one' })]).owners, ['src/a.ts and src/b.ts']);
   assert.deepEqual(beside('const b = (order) => order.paid_at && PARCEL_STATES;\n', [], [other('src/b.ts')]).owners, ['src/a.ts and src/b.ts']);
   for (const text of ['const b = (order) => order.isPaid;\n', 'const b = unpaid && parcelled;\n']) assert.deepEqual(beside(text, [], [other('src/b.ts')]).owners, [], text);
+  // Of a stored column the column alone counts, unless two tables have one of that name.
+  const columns = (one, two) => {
+    const h = cameBack({ criteria: ['The page opens', `The page says how an order stands (facts: ${one} = yes | no; ${two} = yes | no)`], quality: [] });
+    write(h.tree, 'src/b.ts', `export const b = ({ ${one.split('.')[1]} }, { ${two.split('.')[1]}: other }) => say(other);\n`);
+    commit(h.tree, 'b as it is now');
+    onRecord(h.tree, { misses: 2, findings: [back()], quality: [other('src/b.ts')] });
+    return linesOf(ladder(h), 'the correction').filter((line) => line.includes(`src/a.ts and src/b.ts each name ${one} and ${two}, `)).length;
+  };
+  assert.deepEqual([columns('order.paid', 'parcel.status'), columns('order.id', 'parcel.id')], [1, 0]);
   // Neither a file that is gone, a folder, a test nor the plan combines a fact.
   assert.deepEqual(beside(null, [back({ file: 'src/b.ts', evidence: 'the other one' })]).owners, []);
   for (const file of ['src/orders', TEST, SPEC]) assert.deepEqual(beside(plain, [back({ file, evidence: 'the other one' })]).owners, [], file);

@@ -47,6 +47,18 @@ test('the whole table over the inputs the code reads is green, and its outcomes 
 test('code that reads a column outside the set is red, the column named', () => {
   const peeks = (store) => (store.order.note === '' ? 'no note' : says(store));
   assert.deepEqual(problems({ says: peeks }), ['the code reads order.note, which the table does not hold']);
+  // What `plant` never made is what a table forgets: a whole one, a value beside the tables, a question whether it is there and a walk over all.
+  const first = (ask) => problems({ says: (store) => [ask(store), says(store)][1] });
+  assert.deepEqual(first((store) => store.refund?.at), ['the code reads refund, which the table does not hold']);
+  assert.deepEqual(first((store) => store.closed), ['the code reads closed, which the table does not hold']);
+  assert.deepEqual(first((store) => 'note' in store.order), ['the code reads order.note, which the table does not hold']);
+  assert.deepEqual(first((store) => Object.keys(store.parcel)), ['the code reads parcel.*, which the table does not hold']);
+  assert.deepEqual(first((store) => 'refund' in store), ['the code reads refund, which the table does not hold']);
+});
+
+test('code that throws on a combination is red on that one, by name', () => {
+  const bare = (store) => (store.order.paid ? says(store) : says(store));
+  assert.deepEqual(problems({ says: bare }), ['packed', 'sent', 'absent'].map((status) => `failed + ${status} throws the store does not answer`));
 });
 
 test('a value that drops out of a set, a combination without an outcome and a wrong outcome are red', () => {
