@@ -305,7 +305,7 @@ test('the builder hears with its first dispatch what the test of such a criterio
   const [line, ...more] = linesOf(sent, 'criterion 2 of a-one');
   assert.equal(more.length, 0);
   assert.ok(line.startsWith(`criterion 2 of a-one is over paid (${PAID.join(', ')}) by parcel (${PARCEL.join(', ')}), 30 combinations. These are the inputs the code reads, each stored column, file or call with its absent and its failed value, `), line);
-  assert.match(line, /It names each as <paid> \+ <parcel> beside its expected outcome, and is red on a combination without an outcome and on an outcome without a combination\. It runs on the real store with every read recorded, and is red on a read of anything else, which it names$/);
+  assert.match(line, /It names each as <paid> \+ <parcel> beside its expected outcome, and is red on a combination without an outcome and on an outcome without a combination\. It runs on the real store with every read recorded, and is red on a read of anything else, which it names\. A read fails there by a real cause, as a dropped table, a closed handle or a file that is gone, and never by a double of the store$/);
   const [, example] = /^the shape of such a test, to write in the language of this repo: (.*)$/m.exec(sent.out);
   assert.equal(typeof require(example).problemsOf, 'function');
   assert.deepEqual(owners(sent), []);

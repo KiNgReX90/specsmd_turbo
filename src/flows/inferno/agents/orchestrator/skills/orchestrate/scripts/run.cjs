@@ -164,7 +164,7 @@ Options
                     and a red integrate on the range that review reads needs none of it)
   --sweep <stem>    dispatch-log: the word a correction takes out, read by git grep -n -i over every tracked file, several with \\| between
                     them, as one per language; no review of the item goes out while a file holds a line of it that no hand-back names,
-                    and past 50 lines the item owes a closed-list test instead (new rules)
+                    and past 50 lines the item owes a closed-list test instead (new rules, and refused for an old intent)
   --stays <json>    accept-dispatch: each file that keeps lines of the sweep, how many and one reason, '{"<file>":{"lines":<count>,"why":"<why>"}}',
                     and under "test" the checks that hold what a closed-list test would read; its readers get them
                     (new rules, and refused for an old intent)

@@ -248,7 +248,8 @@ function toBuilder(tree, intent, items, record) {
       'These are the inputs the code reads, each stored column, file or call with its absent and its failed value, and never only the ones a finding names: one that is missing here goes into the notes of the hand-back. ' +
       'Its test builds the combinations from the whole set of each, as the code or the schema gives it, and never from a list picked by hand. ' +
       `It names each as ${facts.map(({ name }) => `<${name}>`).join(' + ')} beside its expected outcome, and is red on a combination without an outcome and on an outcome without a combination. ` +
-      'It runs on the real store with every read recorded, and is red on a read of anything else, which it names')),
+      'It runs on the real store with every read recorded, and is red on a read of anything else, which it names. ' +
+      'A read fails there by a real cause, as a dropped table, a closed handle or a file that is gone, and never by a double of the store')),
   ];
   if (lines.length > rules.length) lines.push(`the shape of such a test, to write in the language of this repo: ${EXAMPLE}`);
   lines.push(...own.flatMap((item) => derived.derivedOf(tree, intent.id, item).map((one) => derived.builderLine(item, one))));

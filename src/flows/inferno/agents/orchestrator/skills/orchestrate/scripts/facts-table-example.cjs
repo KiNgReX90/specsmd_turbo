@@ -7,7 +7,8 @@
  *   SETS      every input the code reads, as `<table>.<column>`, with every value it can have: the present ones, taken from the code or the
  *             schema and never written out again, `absent`, and `failed` for a read that errors
  *   OUTCOMES  what must come out, by combination, written as `<value> + <value>` in the order of SETS
- *   plant     puts one combination into the real store and gives that store back
+ *   plant     puts one combination into the real store and gives that store back. A read fails there by a real cause, as a dropped table, a
+ *             closed handle or a file that is gone, and never by a double of the store
  *   says      the code under test, over that store
  *
  *   assert.deepEqual(problemsOf({ sets: SETS, outcomes: OUTCOMES, plant, says }), []);
@@ -19,21 +20,43 @@
 /** Every combination of `sets`, each a value per input. */
 const combinations = (sets) => Object.entries(sets).reduce((rows, [input, values]) => rows.flatMap((row) => values.map((value) => ({ ...row, [input]: value }))), [{}]);
 
-/** `target` as it is, with the name of all that is read or asked of it given to `note`, `*` for a walk over the whole of it, and what it holds passed through `inner`. */
-const watched = (target, note, inner = (value) => value) => new Proxy(target, {
-  get: (at, name) => {
-    note(String(name));
-    return inner(at[name], String(name));
-  },
-  has: (at, name) => {
-    note(String(name));
-    return name in at;
-  },
-  ownKeys: (at) => {
-    note('*');
-    return Reflect.ownKeys(at);
-  },
-});
+/**
+ * What a proxy for `target` stands on: `target`, or an open copy where one of its values can never change, as in a frozen object,
+ * since a proxy on that one may hand out nothing else in its place. Every read asks `target` all the same.
+ */
+function groundOf(target) {
+  const own = Object.getOwnPropertyDescriptors(target);
+  const names = Reflect.ownKeys(own);
+  if (names.every((name) => own[name].configurable || own[name].writable !== false)) return target;
+  if (Array.isArray(target)) return [...target];
+  for (const name of names) own[name].configurable = true;
+  return Object.create(Object.getPrototypeOf(target), own);
+}
+
+/**
+ * `target` as it is, with the name of all that is read or asked of it given to `note`, `*` for a walk over the whole of it, and what it holds
+ * passed through `inner`. A method works on `target` itself, as one of a Map or over a private field has to: its name is noted, and not what it reads there.
+ */
+function watched(target, note, inner = (value) => value) {
+  const asked = (method) => new Proxy(method, { apply: (to, self, given) => Reflect.apply(to, self === seen ? target : self, given) });
+  const seen = new Proxy(groundOf(target), {
+    get: (_, name) => {
+      note(String(name));
+      const value = target[name];
+      return typeof value === 'function' ? asked(value) : inner(value, String(name));
+    },
+    set: (_, name, value) => Reflect.set(target, name, value),
+    has: (_, name) => {
+      note(String(name));
+      return name in target;
+    },
+    ownKeys: () => {
+      note('*');
+      return Reflect.ownKeys(target);
+    },
+  });
+  return seen;
+}
 
 /** `store` as it is, with every table and every column the code reads of it added to `reads`, also one that `plant` never made. */
 const recorded = (store, reads) => watched(store, (table) => reads.add(table), (columns, table) =>

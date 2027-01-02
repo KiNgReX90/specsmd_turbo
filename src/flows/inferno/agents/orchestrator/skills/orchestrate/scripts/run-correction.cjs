@@ -32,7 +32,7 @@ const { bad } = require('./run-review-file.cjs');
 const { LENSES, lensPath } = require('./run-review-lenses.cjs');
 const { isOpen, openRepeats } = require('./run-review-rounds.cjs');
 const { itemFiles } = require('./run-review-span.cjs');
-const { isNew } = require('./run-rules.cjs');
+const { isNew, refuseFlags } = require('./run-rules.cjs');
 const { commandOf, patternProblem, sentenceProblem, sweepIn, timesIn } = require('./run-sweep.cjs');
 const { END, LIST, attemptsOf, hasList, keptIn, linesLeft, namedOf, reader, refuse, sawEnd, specAt, squash, standing, sweepsAt } = require('./run-sweep-item.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
@@ -295,10 +295,11 @@ const patternsOf = (read) => [...new Set(read.flatMap(({ rest }) => rest))];
  * by, what its record `keeps`, its sweep and the patterns whose sweep has ended, and the `lines` it prints for that record. A first
  * builder gets the rule files of its own `editable`. A correction, one of an item with a review on record or an accepted
  * dispatch, gets those of every file it may touch: what the dispatches before it were granted, what the findings on record
- * name, and what its sweep hits.
+ * name, and what its sweep hits. An old intent has no use for a sweep, so the flag is refused there.
  */
 function correctionOf(tree, intentId, items, { plan, editable, options }) {
   const ledger = lib.findIntent(lib.readLedger(tree), intentId);
+  if (options.sweep !== undefined) refuseFlags(ledger, `dispatch-log ${intentId} for ${items.join(', ')}`, ['--sweep']);
   if (!isNew(ledger) || options.no_builder) return { paths: editable, keeps: {}, lines: () => [] };
   const asked = options.sweep === undefined ? null : options.sweep;
   if (asked !== null && patternProblem(asked)) throw refuse(`--sweep ${patternProblem(asked)}`);
