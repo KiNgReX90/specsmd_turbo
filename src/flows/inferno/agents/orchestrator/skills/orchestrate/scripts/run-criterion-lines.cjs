@@ -16,7 +16,7 @@ const { criteriaLines, criteriaStart, criterionOn, unmarked } = require('./run-c
 /** Every word that opens such a line. Each ends the line of another, which else goes on until a blank one. */
 const LABELS = ['Kept', 'Derived'];
 /** What opens a line, whatever marks it as bold or as code, and what was meant to. */
-const opens = (label) => new RegExp(`^[\\s*_\`]*${label}:(?:[*_]|\`(?=\\s|$))*\\s*(.*)$`);
+const opens = (label) => new RegExp(`^[\\s*_\`]*${label}:(?:[*_]|\`(?=[\\s*_]|$))*\\s*(.*)$`);
 const near = (label) => new RegExp(`^[\\s*_\`>+-]*(?:\\d+[.)]\\s+)?${label}[*_\`]*\\s*:(.*)$`, 'i');
 
 /** Whether the line stands in a sentence, where nothing reads it: with what it `gives` behind it, and in the same quotes where the criterion shows it. Without that it is a word, and the cross-check asks for the line. */

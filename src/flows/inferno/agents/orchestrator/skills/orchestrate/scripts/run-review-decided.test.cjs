@@ -205,6 +205,8 @@ test('the command that derives a set is the decision on it, for a repeat and for
   const open = asks({});
   decide(open, { criteria: [first, derived(second)] });
   assert.match(owed(open) || '', /promises over a set without an end/, 'the line stands under another criterion');
+  decide(open, { criteria: [derived(first, 'echo parcel'), second] });
+  assert.match(owed(open) || '', /promises over a set without an end/, 'a set that is typed has no end either');
   decide(open, { criteria: [derived(first), second] });
   assert.equal(owed(open), null);
   const spec = { criteria: [derived(first), second] };

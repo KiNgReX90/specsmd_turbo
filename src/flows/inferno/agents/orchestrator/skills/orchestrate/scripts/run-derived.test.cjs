@@ -36,13 +36,13 @@ test('the line stands under its criterion, renumbers none, and ends at the line 
 test('a line that gives no command, types the set itself, or stands where nothing reads it, is named', () => {
   const problem = (...lines) => read(`- [ ] ${READS}`, ...lines).map(([criterion, , why]) => `${criterion} ${why}`);
   for (const line of ['  Derived:', '  Derived: by hand', '  Derived: `<command>`', '  Derived: ` `', '  Derived: the columns of `orders`', '  Derived: `shop.orders`']) assert.deepEqual(problem(line), ['1 gives no command in a code span, where a name alone is none'], line);
-  for (const line of ['  Derived: `echo total paid parcel`', "  Derived: `printf '%s' total`"]) assert.deepEqual(problem(line), ['1 types the set itself'], line);
+  for (const line of ['  Derived: `echo total paid parcel`', '  Derived: `echo total; echo paid`', '  Derived: `echo "total|paid"`', "  Derived: `printf '%s' total`"]) assert.deepEqual(problem(line), ['1 types the set itself'], line);
   assert.deepEqual(problem('  Derived: `node a.cjs` and `node b.cjs`'), ['1 gives more than one command, and each has a line of its own']);
   // What hands its words to another command asks that one, and a name beside the command is none.
-  for (const [line, command] of [['`echo ".schema orders" | sqlite3 shop.db`', 'echo ".schema orders" | sqlite3 shop.db'], ['`echo $(node a.cjs)`', 'echo $(node a.cjs)'], ['the members of `Order`, by `node a.cjs Order`', 'node a.cjs Order'], ['`node a.cjs`, run in `tools/`', 'node a.cjs'], ['`./members`', './members']]) {
+  for (const [line, command] of [['`echo ".schema orders" | sqlite3 shop.db`', 'echo ".schema orders" | sqlite3 shop.db'], ['`echo $(node a.cjs)`', 'echo $(node a.cjs)'], ['the members of `Order`, by `node a.cjs Order`', 'node a.cjs Order'], ['`node a.cjs`, run in `tools/`', 'node a.cjs'], ['`./members`', './members'], ['`tools/members.sh` in `tools/`', 'tools/members.sh'], ['`echo "$(node a.cjs)"`', 'echo "$(node a.cjs)"']]) {
     assert.deepEqual(read(`- [ ] ${READS}`, `  Derived: ${line}`), [[1, command, null]], line);
   }
-  assert.deepEqual(read(`- [ ] ${READS}`, '  Derived:`node a.cjs`', '  `Derived:` `node b.cjs`', '  **Derived:**`node c.cjs`').map(([, command]) => command), ['node a.cjs', 'node b.cjs', 'node c.cjs']);
+  assert.deepEqual(read(`- [ ] ${READS}`, '  Derived:`node a.cjs`', '  `Derived:` `node b.cjs`', '  **Derived:**`node c.cjs`', '  **`Derived:`** `node d.cjs`').map(([, command]) => command), ['node a.cjs', 'node b.cjs', 'node c.cjs', 'node d.cjs']);
   assert.deepEqual(problem(`  - Derived: \`${COMMAND}\``), ['2 is read as a criterion of its own']);
   assert.deepEqual(problem(`  derived: \`${COMMAND}\``), ['1 is written another way, so nothing reads it,']);
   assert.deepEqual(read(`- [ ] ${READS}. Derived: \`${COMMAND}\``).map(([, , why]) => why), ['stands in the sentence, where nothing reads it,']);
@@ -122,9 +122,14 @@ test('the set is what the criterion shows in code spans, or a fact with its valu
   assert.deepEqual(setsOf('The page says it (facts: `paid` = yes | no; `parcel` = sent | lost)', []), [], 'the names of the facts are no set');
   assert.deepEqual(setsOf('The page reads `total`', []), []);
   const sets = [['total', 'paid', 'parcel', 'sent_at']];
-  for (const text of ["['total', 'paid']", 'new Set(["total", "paid"])', "{ total: 'total', p: 'paid' }", "[['total', '12'], ['paid', 'yes']]", "[\n  ('total', 12),\n  ('paid', True),\n]", 'listOf("order.total", "order.paid")', "(\n  'total',\n  'paid',\n)", '[`total`, `paid`]']) assert.deepEqual(copiesIn(`\nconst A = ${text};`, sets), [2], text);
+  for (const text of ["['total', 'paid']", 'new Set(["total", "paid"])', "{ total: 'total', p: 'paid' }", "{'a': 'total', 'b': 'paid'}", "[['total' 12] ['paid' 13]]", "[['total', '12'], ['paid', 'yes']]", "[\n  ('total', 12),\n  ('paid', True),\n]", 'listOf("order.total", "order.paid")', "(\n  'total',\n  'paid',\n)", '[`total`, `paid`]']) assert.deepEqual(copiesIn(`\nconst A = ${text};`, sets), [2], text);
   for (const text of ["['total', 'door']", "['total']", "membersOf('total', order)", "{ a: 'totals', b: 'unpaid' }", "['total'], ['paid']", "[['12', 'total'], ['yes', 'paid']]", "{'total': 12, 'paid': True}", "['total' => 12, 'paid' => true]"]) assert.deepEqual(copiesIn(`const A = ${text};`, sets), [], text);
   assert.deepEqual(copiesIn("const A = ['total', 'paid'];", [['order.total', 'order.paid']]), [1], 'a name with its table in front');
+  // Rows with no comma between them, and a deeper bracket behind them, are read in no time.
+  const rows = `[${'["order" 1]\n'.repeat(190)}["last" (sum 1 2)]]`;
+  const start = process.hrtime.bigint();
+  assert.deepEqual(copiesIn(rows.repeat(20), sets), []);
+  assert.ok(process.hrtime.bigint() - start < 2_000_000_000n, 'a table that ends otherwise hangs no review');
   assert.deepEqual(copiesIn("expect(row).toHaveProperty('id');", [['order.id', 'parcel.id']]), [], 'two that end alike are one');
   assert.deepEqual(copiesIn("const A = ['yes', 'maybe'];", [['yes', 'no']]), [], 'one of two is none');
 });

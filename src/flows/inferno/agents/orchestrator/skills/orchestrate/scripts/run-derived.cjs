@@ -27,16 +27,19 @@ const { criteriaWith, criterionAt, isStruck, saying } = require('./run-criterion
 const { isNew } = require('./run-rules.cjs');
 
 const FORM = 'Derived: `<command>`';
-/** A name alone, which a line may show beside its command, and the one the form shows. */
-const NAME = /^(?:[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*|<[^<>]*>)$/u;
+/** A name alone and a folder, which a line may show beside its command, and the one the form shows. */
+const NAME = /^(?:[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*|<[^<>]*>|.*\/)$/u;
 /** The commands a line gives, each in a code span. Beside one of several words a span of one word is a folder or a file. */
 function commandsOf(says) {
   const spans = [...says.matchAll(/(`+)(.+?)\1/g)].map(([, , span]) => span.trim()).filter((span) => span && !NAME.test(span));
   const wide = spans.filter((span) => /\s/.test(span));
   return wide.length > 0 ? wide : spans;
 }
-/** A command that prints what somebody typed into it, and hands it to no other. */
-const TYPES = /^(?:echo|printf)\b(?!.*(?:[|;`]|\$\(|&&))/s;
+/** Whether a command prints what somebody typed into it, and hands it to no other. */
+function isTyped(command) {
+  const bare = command.replace(/'[^']*'/g, "''").replace(/"[^"`$]*"/g, '""');
+  return !/\$\(|`/.test(bare) && bare.split(/[|;]|&&/).filter((part) => part.trim()).every((part) => /^\s*(?:echo|printf)\b/.test(part));
+}
 
 const criteriaIn = (content) => criteriaWith(content, 'Derived', (text) => /^[\s*_]*`[^`]+`/.test(text));
 
@@ -44,7 +47,7 @@ const criteriaIn = (content) => criteriaWith(content, 'Derived', (text) => /^[\s
 function checked({ says, problem }) {
   const [command = null, ...more] = problem ? [] : commandsOf(says);
   const none = command === null ? 'gives no command in a code span, where a name alone is none' : more.length > 0 ? 'gives more than one command, and each has a line of its own'
-    : TYPES.test(command) ? 'types the set itself' : null;
+    : isTyped(command) ? 'types the set itself' : null;
   return { command, problem: problem || none, stands: problem === null };
 }
 
@@ -76,10 +79,10 @@ const builderLine = (item, { criterion, command }) =>
 
 // --- a typed copy ------------------------------------------------------------------------------------------------
 
-/** A literal of one level, whatever brackets its language writes, a table of such rows, and a word in quotes that is no key of a map. */
+/** A literal of one level, whatever brackets its language writes, a table of such rows, and a word in quotes, with what makes it the key of a map. */
 const LITERAL = /[[({]([^[\](){}]{2,4000})[\])}]/g;
-const TABLE = /[[({]((?:\s*[[({][^[\](){}]{1,400}[\])}]\s*,?){2,200})\s*[\])}]/g;
-const QUOTED = /(["'`])((?:(?!\1)[^\\\n]){1,80})\1(?!\s*(?::|=>))/g;
+const TABLE = /[[({]((?:\s*[[({][^[\](){}]{1,400}[\])}](?:\s*,)?){2,200})\s*[\])}]/g;
+const QUOTED = /(["'`])((?:(?!\1)[^\\\n]){1,80})\1(\s*(?::|=>))?/g;
 /** A name as a criterion shows a member, a type or a column in a code span. */
 const MEMBER = /^[\p{L}_$][\p{L}\p{N}_$-]*(?:\.[\p{L}_$][\p{L}\p{N}_$-]*)*$/u;
 const lastOf = (name) => name.split('.').at(-1);
@@ -93,7 +96,7 @@ function copiesIn(text, sets) {
   // `order.total` and `total` are one member, whichever of the two writes the name in front, and so are two that end alike.
   const named = sets.map((entries) => [...new Set(entries.map(lastOf))]);
   const isCopy = (found) => named.some((members) => members.filter((one) => found.includes(one)).length >= Math.max(2, Math.ceil(members.length / 2)));
-  const wordsIn = (part) => [...part.matchAll(QUOTED)].map(([, , word]) => lastOf(word));
+  const wordsIn = (part) => [...part.matchAll(QUOTED)].filter(([, , , key]) => !key).map(([, , word]) => lastOf(word));
   const firsts = (rows) => [...rows.matchAll(LITERAL)].flatMap(([, row]) => wordsIn(row).slice(0, 1));
   const at = [[LITERAL, wordsIn], [TABLE, firsts]].flatMap(([shape, read]) => [...text.matchAll(shape)].filter((match) => isCopy(read(match[1]))).map(({ index }) => index));
   return [...new Set(at.sort((a, b) => a - b).map((index) => text.slice(0, index).split('\n').length))];

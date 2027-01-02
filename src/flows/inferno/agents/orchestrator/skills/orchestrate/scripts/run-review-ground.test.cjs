@@ -124,8 +124,8 @@ test('a finding that asks for a stronger guard shows by a run what the guard let
     for (const lens of ['contract', 'quality']) {
       assert.match(guard({ severity }, { lens }), /^asks for a stronger guard and has no run: run names the command you ran on this commit and the wrong state the guard let through\. Without one it sends nothing back: write it under notes, with guard: true and harm: low$/);
     }
-    for (const run of ['', ' ', 'none', 'None.', '-', 'n/a', 'not run, since the list is short', 'No run was needed here', 'nothing was run here', 'I did not run it', ['a b c']]) {
-      assert.match(guard({ severity, run }), /^asks for a stronger guard and its run reads .+, which says that nothing ran: run names the command /, String(run));
+    for (const run of ['', ' ', 'none', 'None.', '-', 'n/a', 'yes', 'true', 'skipped', 'not executed', 'not executed yet, no time', 'npm test', 'not run, since the list is short', 'No run was needed here', 'nothing was run here', 'I did not run it', ['a b c']]) {
+      assert.match(guard({ severity, run }), /^asks for a stronger guard and its run reads .+, which names no run and what it showed: run names the command /, String(run));
     }
   }
   for (const run of ['No red in npx vitest run while the page prints the courier', 'Not refused: node guard.cjs lets the courier through', '运行守卫后页面仍显示快递员', 'src/guard.test.ts: green']) assert.equal(guard({ run }), null, run);
