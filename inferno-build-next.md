@@ -13,6 +13,18 @@ A new finding from a host gets one handoff file of its own and one row in this f
 | 0h9 | Fifteen defects the double check of rows 0gs to 0h7 found, and one from the host; defects 1 and 16 reach intents that run today. Goes before the merge. | `inferno-the-double-check-of-rows-0gs-to-0h7-handoff.md` | four cold readers, 2 January |
 | 0h8 | A line of a closed set, a closed form's proof or a closed-list test is closed only by a run; a line that can not run now is an owed run, no miss, and all of them run before the item is clean. New intents only (row 0h3). | `inferno-a-line-of-a-closed-set-is-closed-only-by-a-run-handoff.md` | a fourth miss on Omega, 2 January: one of eight wires closed by reading did not hold |
 
+### What of 0h9 went in otherwise
+
+All sixteen were defects. Where the code does not follow the words of the handoff:
+
+- *Defect 2.* A file of the whole lens that no join made is set aside, kept, and both parts are asked again. One is taken: that of a reader whose dispatch was for the whole lens, as its print noted.
+- *Defect 3.* A reading counts where it leaves the plan open. One that leaves only a minor finding there keeps the count, one that leaves nothing begins it anew, and so does a builder's turn whose review counts a miss. Otherwise two rounds were still without an end: heavy and minor in turn, and a minor one that comes back behind a builder with nothing to change. So an item pays a miss for a minor finding on its plan that nobody mended in three rounds.
+- *Defect 4.* The planner returns a lone `Triage:` line, the launcher sends the scouts for an intent, and the same planner goes on.
+- *Defect 6.* What the pattern matches is judged, as asked, and plan lint asks the same of `sweep:`.
+- *Defect 12.* The dispatch prints `rules: <version>` for a new intent and nothing for an old one, so an old dispatch stays the same to the byte. The builder reads the absence as the old rule.
+- *Defect 14.* A copy stays where its plan took another name since the print: the review that moved along is an older one.
+- *Defect 16.* A bare word behind an option of a tool still counts, since only the tool knows whether it is the subcommand (`npm --silent test`). So do the files of a test runner the words do not name, such as `pytest tests`, and the whole of a line the shell reader does not read. `S/run-heavy.cjs` holds the rule.
+
 ### The fit of 0h8
 
 **What happens today.** The record runs the mutants of a review and refuses `clean` over a survivor. What a hand-back could not run stands in `notes` at most, and no script reads that. The batch already runs each test once on the unbroken code, then on the break, puts every file back, and gives each row its `log`, which `runEntries` drops.
