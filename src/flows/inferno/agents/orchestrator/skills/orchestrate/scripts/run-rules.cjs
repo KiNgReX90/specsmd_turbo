@@ -18,6 +18,7 @@
  */
 
 const path = require('path');
+const { RunError } = require('./run-error.cjs');
 const { findKeyLine, unquote } = require('./state-ledger.cjs');
 const { lockRule, lockVersion, primaryCheckout } = require('./flow-lock-rules.cjs');
 
@@ -50,6 +51,16 @@ function rulesOf(intent) {
 
 /** Whether an intent or an item of `readLedger` runs under the new rules. One without `rules` was read by something else, and is not. */
 const isNew = (entry) => Boolean(entry && entry.rules) && entry.rules !== OLD;
+
+/**
+ * Refuse the `flags` a call gives that only an intent of the new rules has a use for, where `intent` is an older one: what
+ * they say would be kept nowhere, and who gave them would think it was. `call` names the call and what it is about.
+ */
+function refuseFlags(intent, call, flags) {
+  if (isNew(intent)) return;
+  throw new RunError(`${call} takes no ${flags.join(' and no ')}: ${intent.id} runs rules: ${OLD}, those from before ${RULES_FROM}, and ` +
+    `${flags.length > 1 ? 'those flags belong' : 'that flag belongs'} to intents planned after the install that brought them. Nothing is recorded: run the call again without`, 'OLD_RULES');
+}
 
 /**
  * What the dispatch of a builder of `intent` says of its rules: the line the builder's text goes by, under the word to
@@ -115,4 +126,4 @@ function stampCheck(stateFile) {
   return { drift, note: () => (unrecorded ? { rules: UNRECORDED } : {}) };
 }
 
-module.exports = { OLD, RULES_FROM, builderLines, flowRuleSince, installedVersion, isNew, rulesOf, stampCheck };
+module.exports = { OLD, RULES_FROM, builderLines, flowRuleSince, installedVersion, isNew, refuseFlags, rulesOf, stampCheck };

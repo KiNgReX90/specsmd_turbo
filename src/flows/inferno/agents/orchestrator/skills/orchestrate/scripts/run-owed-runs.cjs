@@ -82,11 +82,11 @@ function entryOf(tree, items, raw, bad) {
 
 /**
  * What `--owed-runs` of an accept says, as the list keeps it, each entry checked against the files as they lie. Undefined without
- * the flag and for an old intent.
+ * the flag, which accept-dispatch refuses for an old intent before this reads it (`refuseFlags` in run-rules.cjs).
  */
 function owedOf(tree, record, text) {
   const { intent, items } = (record || {}).assignment || {};
-  if (text === undefined || !intent || !isNew(lib.findIntent(lib.readLedger(tree), intent))) return undefined;
+  if (text === undefined || !intent) return undefined;
   const refused = (problem) => new RunError(problem ? `--owed-runs: ${problem}. ${USAGE}` : USAGE, 'BAD_ARGS', 1);
   let given;
   try {

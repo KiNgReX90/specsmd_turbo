@@ -270,7 +270,7 @@ test('one reader over several items hears that a test is owed, and an old intent
   h.correct({ 'src/a.ts': 'export const a = 4;\n' });
   assert.match(h.at(['review', '--items', 'a-one,a-two']).all, /\[NO_DELTA\] .*a-one owes a closed-list test: run \S*run\.cjs review --item a-one/);
   const old = law(51, { state: OLD });
-  assert.doesNotMatch(old.correct({ 'src/a.ts': 'export const a = 3;\n' }, { accept: ['--stays', 'no json'] }).out, /sweep|closed-list/);
+  assert.doesNotMatch(old.correct({ 'src/a.ts': 'export const a = 3;\n' }).out, /sweep|closed-list/);
   assert.doesNotMatch(goesOut(old.review()).out, /^ {2}(?:stays|closed list)/m);
 });
 

@@ -17,7 +17,7 @@ const lib = require('./run-lib.cjs');
 const writer = require('./state-transition.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { standardsFor } = require('./run-standards.cjs');
-const { builderLines } = require('./run-rules.cjs');
+const { builderLines, refuseFlags } = require('./run-rules.cjs');
 const { frontier, tierOf } = require('./run-frontier.cjs');
 const { waitWords } = require('./run-plan-edges.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
@@ -461,7 +461,11 @@ function acceptDispatch(dispatchId, options) {
   }
   if (!Array.isArray(changed)) throw new RunError('accept-dispatch requires --changed-paths as a JSON array', 'BAD_ARGS', 1);
   const held = dispatch.readJson(dispatch.recordFile(tree, dispatchId));
-  if (held) refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
+  if (held) {
+    refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
+    const flags = [['stays', '--stays'], ['owed_runs', '--owed-runs']].filter(([name]) => options[name] !== undefined).map(([, flag]) => flag);
+    if (flags.length > 0) refuseFlags(lib.findIntent(lib.readLedger(tree), held.assignment.intent), `accept-dispatch ${dispatchId}`, flags);
+  }
   const door = acceptDoor(tree, foldBase(tree, options));
   const owed = owedOf(tree, held, options.owed_runs);
   const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door, stays: staysOf(tree, held, options.stays), owed });

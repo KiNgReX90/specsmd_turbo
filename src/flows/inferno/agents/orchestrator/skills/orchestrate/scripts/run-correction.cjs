@@ -325,11 +325,11 @@ function correctionOf(tree, intentId, items, { plan, editable, options }) {
 /**
  * What `--stays` of an accept says, as its record keeps it: `files`, each with how many `lines` of its sweeps stay and `why`, and
  * `test`, the word on a closed-list test, with the patterns whose sweep had `ended` when it was given. A count has to be the one
- * the file has now. Undefined without the flag and for an old intent.
+ * the file has now. Undefined without the flag, which accept-dispatch refuses for an old intent before this reads it (`refuseFlags` in run-rules.cjs).
  */
 function staysOf(tree, record, text) {
   const { intent, items } = (record || {}).assignment || {};
-  if (text === undefined || !intent || !isNew(lib.findIntent(lib.readLedger(tree), intent))) return undefined;
+  if (text === undefined || !intent) return undefined;
   const refused = (problem) => new RunError(problem ? `--stays: ${problem}. ${USAGE}` : USAGE, 'BAD_ARGS', 1);
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const says = (why) => typeof why === 'string' && !/^(?:<[^<>]*>)?$/.test(squash(why));

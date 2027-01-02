@@ -71,7 +71,7 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs verify-item <item-id> | --items <a,b> --put-back '<file>: <title>' --because "<what was compared>" [--put-back ... --because ...] [--tree <dir>] the same with an answer for a test put back under the base's skip that it holds beside tests told as gone; refused where a lost step stands under that skip in its own words or in a value that shows, and a step there that only may be a lost one is told by its place
   node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] [--breaker <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
   node run.cjs review --item <id> --run-owed [--detach] [--tree <dir>] run each line of its closed set that no run closes yet, red on its break and green on the code: 0 all hold, 2 one does not, 3 some stay owed, 4 still running (from --wait)
-  node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the reviews these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes none, or one that stays its own
+  node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the reviews these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes none, or one that stays its own, as a first review of an old intent does, or the first reviews are more together than review.reader_lines, with calls that each fit
   node run.cjs review --clear-copies --tree <dir>       remove each reviewer's copy of this repository whose review its own tree holds on record, when a print says the disk has no room: 0, with what stays and why
   node run.cjs cause --item <id> --tree <dir> [--intent <id>] record the cause the oracle wrote of an item that missed its review four times or more: checked, logged in .specs-inferno/causes.log, committed alone, and printed for the host's lead
   node run.cjs scan [--tree <dir>] [--intent <id>]      the four scanner briefs before the intent review: 3 spawn the printed lines
@@ -167,9 +167,10 @@ Options
                     and past 50 lines the item owes a closed-list test instead (new rules)
   --stays <json>    accept-dispatch: each file that keeps lines of the sweep, how many and one reason, '{"<file>":{"lines":<count>,"why":"<why>"}}',
                     and under "test" the checks that hold what a closed-list test would read; its readers get them
+                    (new rules, and refused for an old intent)
   --owed-runs <json> accept-dispatch: each line of a closed set that cannot run now, with the break and the command its run takes,
                     '[{"item":"<id>","says":"<the line>","file":"<path>","line":<n>,"find":"<text>","replace":"<the break>","test":"<command>"}]';
-                    the item is not clean before it ran (new rules)
+                    the item is not clean before it ran (new rules, and refused for an old intent)
   --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max
   --new <words>     dispatch-log --tier oracle: what differs from the question an earlier ask about this item put
   --cause           dispatch-log --tier oracle, with --item: the ask where the fault lies of an item that missed its review too often; no ask of the two

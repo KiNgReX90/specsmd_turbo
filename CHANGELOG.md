@@ -370,6 +370,8 @@ You can also view this changelog at [specs.md/changelog](https://specs.md/change
 - INFERNO: the machine's build wrapper queues a command for what it runs and no longer for the name of a file. A lane whose arguments held the word `tests`, as the path of an intent does, was taken for a build and ended at the wrapper's cap. Behind a script file or an npm script the value of an option and a path count for nothing now. Any other command is judged whole, as before.
 - INFERNO: the planner stops at its `Triage:` line when its dispatch asks for the triage alone, and plans once it is resumed. Its own text did not know that stop, so a planner that followed it planned before a scout had gone out. The three builders widen their context on evidence and not out of curiosity again, and keep `context_expansion` to one line.
 - INFERNO: a joined review file that waits for its record is recorded under an id per reader that wrote it, also where a new print goes out beside it. It was set aside as a file no join wrote, and every part was sent again. The note of the join says what the file covers now, so a file the reader of one part writes over it no longer counts for the whole lens.
+- INFERNO: an intent planned under the old rules keeps a reader per item for its first reviews: `review --items` refuses them again and names each item's own call. In an intent of the new rules one reader per lens takes the first reviews of several items while their changes and specs together stay within `review.reader_lines`; past it the call is refused and names calls that each fit.
+- INFERNO: `accept-dispatch` refuses `--owed-runs` and `--stays` for an intent of the old rules, where it dropped them without a word, and says which rules the intent runs.
 
 ## [0.1.49] - 2026-02-22
 
