@@ -22,11 +22,11 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { acceptanceCriteria } = require('./run-mutant-coverage.cjs');
-const { CUT, changedIn, cutFiles, dropParts, partName, partPath, readersFor } = require('./run-review-cut.cjs');
+const { CUT, changedIn, cutFiles, partName, partPath, readersFor } = require('./run-review-cut.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
 const { lensDispatch, spanOf } = require('./run-review-dispatch.cjs');
 const { isMap } = require('./run-review-file.cjs');
-const { joinParts, partwise, readersOf } = require('./run-review-join.cjs');
+const { dropEarlier, joinParts, partwise, readersOf } = require('./run-review-join.cjs');
 const { oneMessage } = require('./run-review-quality.cjs');
 const { heldAt } = require('./run-review-span.cjs');
 const { isNew } = require('./run-rules.cjs');
@@ -99,7 +99,7 @@ function partsOf(tree, context, which, span, proof) {
  * `note` and how many `readers` it has. What the readers of an earlier print wrote of a part goes first.
  */
 function lensDispatches(tree, context, lenses, span, proof) {
-  if (isNew(context.intent)) dropParts(tree, context.intent.id, context.item.id);
+  if (isNew(context.intent)) dropEarlier(tree, context);
   return lenses.map((which) => {
     const parts = partsOf(tree, context, which, span, proof);
     if (parts.length === 0) return { ...lensDispatch(tree, context, which, span, proof), readers: 1 };

@@ -24,7 +24,7 @@ const path = require('path');
 
 const lib = require('./run-lib.cjs');
 const { reviewReaderLines } = require('./run-config-gates.cjs');
-const { EVERY_ROUND, lensPath } = require('./run-review-lenses.cjs');
+const { EVERY_ROUND } = require('./run-review-lenses.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const { isTestFile } = require('./run-test-files.cjs');
@@ -52,18 +52,11 @@ const partPath = (tree, itemId, lens, n) => path.join(partsDir(tree), `${itemId}
 /** Where the join of a lens notes the parts it was made from (run-review-join.cjs). */
 const joinedPath = (tree, itemId, lens) => path.join(partsDir(tree), `${itemId}-${lens}.joined`);
 
-/** Whether the review file `rel` stands in the tree as no commit holds it: somebody wrote it, and nobody recorded it. */
-const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
-
-/**
- * Remove what the readers of the item's parts wrote, of every lens that is ever cut, and the note of their join. The note of a
- * joined file that still waits for its record stays, since nothing else tells that file from one a hand put there.
- */
-function dropParts(tree, intentId, itemId) {
+/** Remove what the readers of the item's parts wrote, of every lens that is ever cut, and the note of their join, but for that of the lenses `waiting`. */
+function dropParts(tree, itemId, waiting = []) {
   for (const lens of CUT) {
     for (let n = 1; n <= MOST; n += 1) fs.rmSync(partPath(tree, itemId, lens, n), { force: true });
-    const note = joinedPath(tree, itemId, lens);
-    if (fs.existsSync(note) && !isPending(tree, lensPath(intentId, itemId, lens))) fs.rmSync(note);
+    if (!waiting.includes(lens)) fs.rmSync(joinedPath(tree, itemId, lens), { force: true });
   }
 }
 
@@ -237,4 +230,4 @@ function cutFiles(tree, files, count) {
   return parts.map((part) => part.files.sort((a, b) => place.get(a) - place.get(b))).sort((a, b) => place.get(a[0]) - place.get(b[0])).map((part) => part.map(({ file }) => file));
 }
 
-module.exports = { CUT, MOST, changedIn, cutFiles, dropParts, isPending, joinedPath, partName, partNames, partPath, readersFor };
+module.exports = { CUT, MOST, changedIn, cutFiles, dropParts, joinedPath, partName, partNames, partPath, readersFor };

@@ -22,7 +22,8 @@
  *
  * A file of the lens that no join made counts only where it answers a print that gave the whole lens to one reader. Any other is what
  * one reader of a part wrote in the wrong place, or a hand, and nobody can say that the rest was read: it is set aside, and every part
- * is still to come (`strayAside`). What the join made is known by its note, which stays when the parts go and leaves with the file.
+ * is still to come (`strayAside`). What the join made is known by its note, which stays when the parts go and leaves with the file,
+ * and by what it covers: one a reader wrote over it says nothing for the rest of the lens (`standsJoined`).
  *
  * The record names a reader per part, `--reviewer a,b`, and the file keeps them as given (`readersOf`, run-review-warm.cjs).
  */
@@ -38,7 +39,7 @@ const { planting } = require('./run-correction.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
 const { keepStopped, moveAside, stoppedRanges } = require('./run-red-range.cjs');
 const { asksAnswer, itemCopy } = require('./run-review-copy.cjs');
-const { CUT, MOST, isPending, joinedPath, partPath } = require('./run-review-cut.cjs');
+const { CUT, MOST, dropParts, joinedPath, partPath } = require('./run-review-cut.cjs');
 const { heldIn, previousReview } = require('./run-review-delta.cjs');
 const { READ_KEY, bad, isCarried, isMap, parseItemReview, readDoc, samePin } = require('./run-review-file.cjs');
 const { lightSecret } = require('./run-review-ground.cjs');
@@ -57,6 +58,7 @@ const KNOWN_BY = ['criterion', 'check', 'file', 'line', 'find', 'text', 'command
 
 const listIn = (doc, key) => (isMap(doc) && Array.isArray(doc[key]) ? doc[key] : []);
 const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
+const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
 const isWritten = ({ file }) => fs.existsSync(file);
 
 /** The document of a part, or null where it does not read. */
@@ -68,6 +70,23 @@ function docOf({ file }) {
     throw error;
   }
 }
+
+/**
+ * The note of the join that made the file of `lens` waiting for its record, or null: what the parts held (`from`), the range and the
+ * files it covers, and how many `readers` wrote it. A file that no longer covers that is none the join made: a reader of one part
+ * wrote over it. One that does not read is left to the record, which refuses it, and a note of an earlier version holds no more than `from`.
+ */
+function standsJoined(tree, context, lens) {
+  const [rel, file] = [fileOf(context, lens), joinedPath(tree, context.item.id, lens)];
+  if (!fs.existsSync(file) || !isPending(tree, rel)) return null;
+  const [from, covers] = fs.readFileSync(file, 'utf8').split('\n');
+  const note = { from, ...(covers ? JSON.parse(covers) : {}) };
+  const doc = docOf({ file: path.join(tree, rel) });
+  return !note.files || !isMap(doc) || ((doc[READ_KEY] ?? null) === note.read && note.files.every((one) => listIn(doc, 'files').includes(one))) ? note : null;
+}
+
+/** Remove what the readers of an earlier print wrote of the parts of the item, but for the note of a joined file that still waits for its record. */
+const dropEarlier = (tree, context) => dropParts(tree, context.item.id, CUT.filter((lens) => standsJoined(tree, context, lens)));
 
 /** Every file of a part of `lens` that somebody wrote. */
 const writtenOf = (tree, { item }, lens) => Array.from({ length: MOST }, (_, index) => ({ n: index + 1, file: partPath(tree, item.id, lens, index + 1) })).filter(isWritten);
@@ -98,7 +117,7 @@ function roundOf(tree, context, lens) {
   const by = new Map(writtenOf(tree, context, lens).map((part) => [part.n, answered(tree, cut, part)]));
   const older = standing.filter((one) => [...by.values()].includes(one)).at(-1);
   const whole = () => older.parts.every((_, index) => (by.get(index + 1) || {}).range === older.range);
-  const alone = () => isPending(tree, fileOf(context, lens)) && !fs.existsSync(joinedPath(tree, item.id, lens));
+  const alone = () => isPending(tree, fileOf(context, lens)) && !standsJoined(tree, context, lens);
   const print = older && (newest.parts || (whole() && !alone())) ? older : newest;
   return { cut, print, by, sends: newest && newest.parts ? newest : print, past: cut.length > 0 && !cut.some((one) => standing.includes(one)) };
 }
@@ -130,16 +149,14 @@ function passedOver(tree, context) {
       'That one stands, and a new dispatch of this item starts without them');
 }
 
-/**
- * How many readers the record of a lens names: one per part that wrote it. Where nobody noted what was printed, or no part is there,
- * as many as it does name, also where the last print had one reader and a joined file still waits.
- */
+/** How many readers the record of a lens names: one per part that wrote it, also once its parts are gone. Where nobody noted what was printed, as many as it does name. */
 function readersOf(tree, context, lens) {
   if (!isNew(context.intent)) return 1;
   const { print } = roundOf(tree, context, lens);
-  const waits = isPending(tree, fileOf(context, lens)) && fs.existsSync(joinedPath(tree, context.item.id, lens));
-  if (print && !print.parts && !waits) return 1;
-  if (print && print.parts && print.parts.some((_, index) => fs.existsSync(partPath(tree, context.item.id, lens, index + 1)))) return print.parts.length;
+  const { readers } = standsJoined(tree, context, lens) || {};
+  if (readers) return readers;
+  if (print && !print.parts) return 1;
+  if (print && print.parts.some((_, index) => fs.existsSync(partPath(tree, context.item.id, lens, index + 1)))) return print.parts.length;
   return Math.min(MOST, String((lens === 'quality' ? context.qualityReviewer : context.reviewer) || '').split(',').length);
 }
 
@@ -292,7 +309,7 @@ function strayAside(tree, context, lens, lenses) {
     fs.rmSync(note, { force: true });
     return null;
   }
-  if (fs.existsSync(note)) return null;
+  if (standsJoined(tree, context, lens)) return null;
   const whole = noted.filter(({ parts }) => !parts);
   const doc = docOf({ file: path.join(tree, rel) });
   // The record refuses what does not read, and a range nobody printed.
@@ -308,8 +325,6 @@ function strayAside(tree, context, lens, lenses) {
 
 /** What the parts of a lens hold, in one word. */
 const holds = ({ parts }) => crypto.createHash('sha256').update(JSON.stringify(parts.map(({ file }) => fs.readFileSync(file, 'utf8')))).digest('hex');
-/** The note of the last join of a lens, or null. */
-const joinedFrom = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
 
 /**
  * Put the copy of a part that goes out again back where somebody took it away, and say whether its dispatch still holds: a copy is
@@ -363,13 +378,12 @@ function joinParts(tree, context, held) {
   const room = noRoom(tree, context, owed);
   if (room) return room;
   if (missing.length > 0) return owed.every(({ cut, part }) => stillSends(tree, context, cut, part)) ? waiting(tree, context, missing, owed) : null;
-  const note = ({ lens }) => joinedPath(tree, context.item.id, lens);
-  const stale = open.map((cut) => ({ cut, from: holds(cut) })).filter(({ cut, from }) => !pending(cut.rel) || joinedFrom(note(cut)) !== from);
-  const made = stale.map(({ cut, from }) => ({ cut, from, text: dump(joined(tree, cut, cut.parts.map((part) => readPart(tree, context, cut, part)))) }));
-  for (const { cut, from, text } of made) {
-    fs.mkdirSync(path.dirname(path.join(tree, cut.rel)), { recursive: true });
-    fs.writeFileSync(path.join(tree, cut.rel), text);
-    fs.writeFileSync(note(cut), from);
+  const stale = open.map((cut) => ({ cut, from: holds(cut) })).filter(({ cut, from }) => (standsJoined(tree, context, cut.lens) || {}).from !== from);
+  const made = stale.map(({ cut, from }) => ({ cut, from, doc: joined(tree, cut, cut.parts.map((part) => readPart(tree, context, cut, part))) }));
+  for (const { cut: { lens, rel, parts }, from, doc } of made) {
+    fs.mkdirSync(path.dirname(path.join(tree, rel)), { recursive: true });
+    fs.writeFileSync(path.join(tree, rel), dump(doc));
+    fs.writeFileSync(joinedPath(tree, context.item.id, lens), `${from}\n${JSON.stringify({ read: doc[READ_KEY] ?? null, files: doc.files, readers: parts.length })}\n`);
   }
   return null;
 }
@@ -446,4 +460,4 @@ const partwise = (review) => (options) => {
   }
 };
 
-module.exports = { joinParts, partwise, readersOf };
+module.exports = { dropEarlier, joinParts, partwise, readersOf };
