@@ -712,7 +712,7 @@ describe('inferno flow', () => {
         expect(rules, rel).toContain('Each test or assertion you take out owes a line in `notes`, `removed <file>: <title>[ | <assertion>] ->` with the `<file>: <title>` that holds its case now, the spec row that left, or the criterion that ended it.');
       }
     }
-    expect(readFileSync(path.join(INFERNO, 'agents/orchestrator/agent.md'), 'utf8')).toContain('for each `ready` item before verify-item, its notes\' `removed` lines under `--removed`.');
+    expect(readFileSync(path.join(INFERNO, 'agents/orchestrator/agent.md'), 'utf8')).toContain('for each `ready` item before verify-item, its notes\' `removed` lines as `--removed` JSON.');
     for (const rel of ['agents/reviewer/agent.md', 'commands/inferno-reviewer.md']) {
       const [rule] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('7. **Changed tests.**'));
       expect(rule, rel).toContain('Read the `removed` lines of your dispatch first: each names the test that holds the case now, or the row or criterion that ended it. Open that test:');

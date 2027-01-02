@@ -34,7 +34,7 @@ const { namedPaths } = require('./run-mutant-tests.cjs');
 const { WAYS, bare, keyOf, placesOf, squash, titleIs, wayOf } = require('./run-removed-names.cjs');
 const { isNew } = require('./run-rules.cjs');
 const { attemptsOf } = require('./run-sweep-item.cjs');
-const { lostAssertions } = require('./run-test-assertions.cjs');
+const { assertionsIn, lostAssertions } = require('./run-test-assertions.cjs');
 const { readTests } = require('./run-test-calls.cjs');
 const { codeOver } = require('./run-test-changes.cjs');
 const { holdsTests, isScript, isTestFile } = require('./run-test-files.cjs');
@@ -58,17 +58,36 @@ const commitsOf = (git, range) => git(['log', '--no-merges', '--format=%H%x02%(t
 const WRITTEN = [
   /\bdef\s+(test\w*)/g, /^\s*func\s+(?:\([^)]*\)\s*)?(Test\w+)/gm, /\bfunction\s+(test\w+)/g, /#\[(?:\w+::)*(?:test|rstest)\b[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)/g,
 ];
-/** A language that marks a test, by its files: a mark and what goes with it. Between a mark and the name may stand others, as `@DisplayName("..")`. */
+/** What says nothing of a test in the code of a language that marks one: its texts and its comments, but for a name in backticks. */
+const NOISE = /`[^`\n]*`|"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+/** Those languages by their files: how a mark opens, and the names of the marks that make a test. */
 const MARKED = [
-  [/\.(?:java|kts?|groovy|scala)$/i, /@([\w.]+)(?:\s*\([^()]*(?:\([^()]*\)[^()]*)*\))?/g, /(?:^|\.)(?:Test|ParameterizedTest|RepeatedTest|TestFactory)$/],
-  [/\.cs$/i, /\[(\w[\w.]*)[^\]]*\]/g, /^(?:Fact|Theory|Test|TestMethod|DataTestMethod|TestCase)$/],
+  [/\.(?:java|kts?|groovy|scala)$/i, /@([\w.]+)(\s*\()?/g, /^(?:[\w.]+\.)?(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)$/],
+  [/\.cs$/i, /\[()/g, /(?:Fact|Theory|Test|TestMethod|TestCase)$/],
 ];
-/** The names of the tests in the `text` of a file in another language than JS and TS. */
+/** Where the bracket that opens at `from` is closed, or the end of the code. */
+function behind(code, from) {
+  let depth = 0;
+  for (let at = from; at < code.length; at += 1) {
+    if ('([{'.includes(code[at])) depth += 1;
+    else if (')]}'.includes(code[at]) && (depth -= 1) === 0) return at + 1;
+  }
+  return code.length;
+}
+/** The names of the tests in the `text` of a file in another language than JS and TS. Between a mark and the name of its test may stand others, as `@DisplayName("..")`. */
 function namesIn(file, text) {
-  const [, mark, tests] = MARKED.find(([files]) => files.test(file)) || [];
-  if (!mark) return WRITTEN.flatMap((one) => [...text.matchAll(one)].map(([, name]) => name));
-  const code = text.replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(mark, (_, name) => (tests.test(name) ? '\x01' : ' '));
-  return [...code.matchAll(/\x01[^;{}()=\x01]*?(\w+|`[^`\n]+`)\s*\(/g)].map(([, name]) => name.replace(/`/g, ''));
+  const [, opens, tests] = MARKED.find(([files]) => files.test(file)) || [];
+  if (!opens) return WRITTEN.flatMap((one) => [...text.matchAll(one)].map(([, name]) => name));
+  const code = text.replace(NOISE, (one) => (one.startsWith('`') ? one : /^["']/.test(one) ? '""' : ' '));
+  let [out, at] = ['', 0];
+  for (const mark of code.matchAll(opens)) {
+    if (mark.index < at) continue;
+    const to = mark[1] && !mark[2] ? mark.index + mark[0].length : behind(code, mark.index + mark[0].length - 1);
+    const marks = mark[1] ? [mark[1]] : [...code.slice(mark.index + 1, to).matchAll(/(?:^|,)\s*([\w.]+)/g)].map(([, name]) => name);
+    out += `${code.slice(at, mark.index)}${marks.some((name) => tests.test(name)) ? '\x01' : ' '}`;
+    at = to;
+  }
+  return [...`${out}${code.slice(at)}`.matchAll(/\x01[^;{}()=\x01]*?(\w+|`[^`\n]+`)\s*\(/g)].map(([, name]) => name.replace(/`/g, ''));
 }
 const count = (list, one) => list.filter((each) => each === one).length;
 /** The values a row of a table says. */
@@ -103,9 +122,9 @@ function takenOut(tree, git, { from, files, own, base, ids }) {
   const there = new Set(git(['ls-files', '--cached', '-z', '--', ...paths]).split('\0'));
   const { at, blob } = codeOver(git, from, [], tests.filter(isScript), new Map(tests.map((file) => [file, there.has(file) ? 'M' : 'D'])));
   const taken = new Map();
-  const add = (file, title, assertion) => {
+  const add = (file, title, assertion, by) => {
     const one = { file, title: squash(title), ...(assertion === undefined ? {} : { assertion }) };
-    const key = JSON.stringify([file, one.title, assertion && bare(assertion)]);
+    const key = JSON.stringify([file, by ?? one.title, assertion && bare(assertion)]);
     if (!taken.has(key)) taken.set(key, one);
   };
   const states = [from, ...own];
@@ -134,9 +153,9 @@ function takenOut(tree, git, { from, files, own, base, ids }) {
       file: one.file, title: one.title, state: one.state, path: one.path ?? one.code, open: one.call ? one.call.open : one.open, row: one.call ? null : one.place,
       stood: stoodIn(at(one.state, one.file), { state: one.state, title: one.title, open: one.call ? one.call.open : one.open, row: one.call ? null : one.place, code: one.path ?? one.code }),
     })), (one) => (one.row === null ? { path: one.path } : {}))) {
-      // Of two that one title names, each goes by the groups it stands in.
-      const twice = by && title !== null && open.filter((one) => one.file === file && one.title === title && one.path !== by).length > 0;
-      add(file, twice ? JSON.parse(by).join(' > ') : title ?? row ?? written);
+      // Of those that one title names there, each goes by the groups it stands in.
+      const twice = by && title !== null && namedIn(at(state, file)).by.get(title).filter(({ group }) => !group).length > 1;
+      add(file, twice ? JSON.parse(by).join(' > ') : title ?? row ?? written, undefined, by);
     }
     const [lost, atNext] = ['', states[index + 1] ?? ''].map((end) => lostAssertions({ at: atEnd(end), files: scripts, from: state, ranges: [...ranges, ...others] }));
     const placeOf = ({ file, path: by, code }) => JSON.stringify([file, by, code]);
@@ -200,8 +219,10 @@ function meant(rows, says) {
 /** The tests of a file that run as it lies in the tree, or null where it is none, and those it holds at all. */
 function testsIn(tree, file) {
   const abs = path.join(tree, file);
-  if (file === '' || path.posix.isAbsolute(file) || file.startsWith('../') || !mayTest(file) || !fs.existsSync(abs)) return null;
-  const text = fs.readFileSync(abs, 'utf8');
+  return file === '' || path.posix.isAbsolute(file) || file.startsWith('../') || !mayTest(file) || !fs.existsSync(abs) ? null : testsOf(file, fs.readFileSync(abs, 'utf8'));
+}
+/** The same of a file by its `text`. */
+function testsOf(file, text) {
   if (!holdsTests(file)) return { runs: namesIn(file, text), all: namesIn(file, text) };
   const read = readTests(text);
   const all = [...namedIn(read).all.filter(({ group }) => !group).map(({ title, call }) => [title ?? read.raw.slice(...call.parts[0]), read.state[call.open]]),
@@ -209,11 +230,11 @@ function testsIn(tree, file) {
   return { runs: all.filter(([, state]) => state === 0).map(([title]) => title), all: all.map(([title]) => title) };
 }
 
-const GLOB = /[*?{]/;
-/** Each path a glob with braces stands for: `{a,b}.test.ts`. */
+const GLOB = /[*?{[]/;
+/** Each glob that one with a choice in it stands for, `{a,b}.test.ts` or `@(a|b).test.ts`, with any sign where it takes one of a few. */
 const spread = (word) => {
-  const [all, before, some, after] = /^(.*?)\{([^{}]*)\}(.*)$/s.exec(word) || [];
-  return all === undefined ? [word] : some.split(',').flatMap((one) => spread(`${before}${one}${after}`));
+  const [all, before, some, after] = /^(.*?)\{([^{}]*)\}(.*)$/s.exec(word.replace(/[@+?*]\(([^()]*)\)/g, (_, one) => `{${one.replace(/\|/g, ',')}}`).replace(/\[[^\]]*\]/g, '?')) || [];
+  return all === undefined ? [word.replace(/\[[^\]]*\]/g, '?')] : some.split(',').flatMap((one) => spread(`${before}${one}${after}`));
 };
 /** Whether a command runs a test file: it names it, a folder of it, a part of its path or a glob that takes it, or it names no test file at all. */
 function runsFile(command, file) {
@@ -266,13 +287,25 @@ const saysOf = (one) => ({ gone: nameOf(one), ...(one.assertion === undefined ? 
 
 /**
  * What answers for each of `taken` among the `named` entries: one by its own words, one that means it alone by the title its run prints, for an assertion
- * one for its test, or for a file that is gone one for all of it.
+ * one for its test, or for a file that is gone one for all of it. An entry for a test is one for what its own hand-back took out of it, so it answers
+ * for no assertion that stood at the commit a later one began from, `until` gives that of an entry.
  */
-function answersTo(tree, taken, named) {
+function answersTo(tree, taken, named, until) {
+  const texts = new Map();
+  const stoodLater = (entry, { file, title, assertion }) => {
+    const sha = entry && until.get(entry);
+    if (!sha) return false;
+    const key = `${sha}:${file}`;
+    if (!texts.has(key)) texts.set(key, assertionsIn(readTests(lib.git(tree, ['show', key], { tolerate: true }) || '')));
+    return texts.get(key).some((one) => squash(one.title ?? '') === title && bare(one.said) === bare(assertion));
+  };
   const isOf = (entry, one) => bare(entry.assertion ?? '') === bare(one.assertion ?? '') && placesOf(entry.gone).some(([file, title]) => file === one.file && titleIs(title, one.title));
   const byTitle = (one) => named.get(keyOf(saysOf(one))) ?? [...named.values()].filter((entry) => isOf(entry, one) && taken.filter((other) => isOf(entry, other)).length < 2).at(-1);
-  return (one) => byTitle(one) ?? (one.assertion === undefined ? undefined : byTitle({ ...one, assertion: undefined }))
-    ?? (fs.existsSync(path.join(tree, one.file)) ? undefined : named.get(keyOf({ gone: one.file })));
+  const byTest = (one) => {
+    const entry = one.assertion === undefined ? undefined : byTitle({ ...one, assertion: undefined });
+    return stoodLater(entry, one) ? undefined : entry;
+  };
+  return (one) => byTitle(one) ?? byTest(one) ?? (fs.existsSync(path.join(tree, one.file)) ? undefined : named.get(keyOf({ gone: one.file })));
 }
 
 const SHOWN = 3;
@@ -310,6 +343,8 @@ function removedNow(tree, { ledger, items, files, from, base, commands, journeys
   const taken = read(all, (git) => takenOut(tree, git, { from, files: all, own: own.map(({ sha }) => sha), base, ids }));
   if (taken.length === 0) return [];
   const named = new Map(attempts.flatMap((record) => (record.completion || {}).removed || []).map((entry) => [keyOf(entry), entry]));
+  const began = attempts.map((record) => (record.beforeSnapshot || {}).head_sha);
+  const until = new Map(attempts.flatMap((record, index) => ((record.completion || {}).removed || []).map((entry) => [entry, began.slice(index + 1).find((sha) => sha && sha !== began[index])])));
   const specs = items.map((entry) => path.relative(tree, entry.spec.file));
   let stood = null;
   const context = {
@@ -321,7 +356,7 @@ function removedNow(tree, { ledger, items, files, from, base, commands, journeys
       return stood;
     },
   };
-  const entryOf = answersTo(tree, taken, named);
+  const entryOf = answersTo(tree, taken, named, until);
   const answers = taken.map((one) => {
     const entry = entryOf(one);
     return { one, says: saysOf(one), entry, problem: entry ? problemOf(entry, context) : null };
@@ -356,10 +391,12 @@ const HOW = { held_by: 'its case is held now by', left: 'its row left the spec:'
 /** A line for each test and assertion the current `proof` says was taken out (proofAtHead), of those that still stood at `start`, in a file that `mine` takes. */
 function removedLines(tree, proof, start, mine = () => true) {
   if (proof.state !== 'current') return [];
+  const texts = new Map();
+  const textOf = (file) => texts.get(file) ?? texts.set(file, lib.git(tree, ['show', `${start}:${file}`], { tolerate: true }) || '').get(file);
   return proof.removed.filter(({ gone, assertion }) => {
     const [file] = gone.split(': ');
-    const text = mine(file) && bare(lib.git(tree, ['show', `${start}:${file}`], { tolerate: true }) || '').replace(/\\/g, '');
-    return text !== false && (proof.from === start || text.includes(bare(assertion ?? gone.slice(file.length + 2)).replace(/\\/g, '')));
+    if (!mine(file) || proof.from === start) return mine(file);
+    return assertion === undefined ? testsOf(file, textOf(file)).all.some((title) => titleIs(gone.slice(file.length + 2), title)) : bare(textOf(file)).includes(bare(assertion));
   }).map((entry) => `  removed ${entry.gone}${entry.assertion === undefined ? '' : ` | ${entry.assertion}`} | ${HOW[wayOf(entry)]} ${entry[wayOf(entry)]}`
     + `${entry.stands ? ` | ${entry.stands.join(', ')} still stands, and no test that runs says it` : ''}`);
 }

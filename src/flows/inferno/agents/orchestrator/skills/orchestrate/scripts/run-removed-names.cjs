@@ -21,8 +21,9 @@ const VALUE = /\$\{[^}]*\}|%[sdifjop#]|\$[A-Za-z_][\w.]*/;
 /** Whether `said` means the test by `title`, as a file writes it: as it stands there, behind the groups it stands in, or as its run prints it. */
 function titleIs(said, title) {
   const [given, held] = [said, title].map(plain);
+  if (given === held || given.endsWith(`>${held}`)) return true;
   const parts = held.split(VALUE);
-  if (parts.length === 1) return given === held || given.endsWith(`>${held}`);
+  if (parts.length === 1) return false;
   const end = given.length - parts.at(-1).length;
   if (parts.join('').length < 3 || !given.endsWith(parts.at(-1))) return false;
   let at = 0;
@@ -33,7 +34,7 @@ function titleIs(said, title) {
   });
 }
 /** Each way to read `<file>: <title>` in what a hand-back says, as [file, title]: `file:12: title`, `file :: title`, `file > group > title`. */
-const placesOf = (says) => [...says.matchAll(/(?::\d+)*(?:: | ?:: ?| (?:>|\u203a) )/g)].map((match) => [says.slice(0, match.index), says.slice(match.index + match[0].length)]);
+const placesOf = (says) => [...says.matchAll(/(?::\d+)*(?:: | ?:: ?| (?:>|\u203a) )/g)].map((match) => [says.slice(0, match.index).replace(/^[\s"'`]+|[\s"'`]+$/g, ''), says.slice(match.index + match[0].length)]);
 const wayOf = (entry) => Object.keys(WAYS).find((way) => entry[way] !== undefined);
 
 /** What `--removed` of an accept says, as its record keeps it. Undefined without the flag, which accept-dispatch refuses for an old intent before this reads it (`refuseFlags` in run-rules.cjs). */
