@@ -282,9 +282,11 @@ test('the dispatch of a scout names no model where its agent is pinned to one, a
 });
 
 test('the model of a scout whose agent pins none is the one its role entry names', () => {
-  const { sent, out } = plan(host({}, { config: `${CONFIG}roles:\n  scout: {model: model-scout, effort: high}\n` }), 'src/a.ts');
-  assert.equal(sent[0].model, 'model-scout');
-  assert.doesNotMatch(out, /runs on/);
+  for (const [entry, model] of [['roles:\n  scout: {model: model-scout, effort: high}\n', 'model-scout'], ['', undefined]]) {
+    const { sent, out } = plan(host({}, { config: `${CONFIG}${entry}` }), 'src/a.ts');
+    assert.equal(sent[0].model, model);
+    assert.match(out, /^dispatch .*\nthen run\.cjs scout-plan --collect /m, 'no line says what it runs on, since nothing pins it');
+  }
 });
 
 test('a key of another shape is refused with the shape it needs', () => {
