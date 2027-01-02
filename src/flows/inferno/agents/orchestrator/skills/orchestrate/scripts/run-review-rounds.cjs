@@ -5,10 +5,10 @@
  * change of the plan alone.
  *
  * In an intent under the new rules (run-rules.cjs) a review over a commit that changed the spec and no code is a plan
- * reading (planReading in run-review-answer.cjs). The first in a row counts no miss, and the round stays the one it was: its
- * record keeps the `reviewed_at` of the record before it, so an ask of the oracle and a decision made since that round still
- * stand. One whose finding on the plan came back, and the second in a row, go to the oracle and open a round of their own,
- * and the third counts as a miss (reviewItem in state-review.cjs). Those are told by the count the ledger keeps of them.
+ * reading (planReading in run-review-answer.cjs). The first counts no miss, and the round stays the one it was: its record
+ * keeps the `reviewed_at` of the record before it, so an ask of the oracle and a decision made since that round still stand.
+ * One whose finding on the plan came back, and the second that leaves the plan open, go to the oracle and open a round of
+ * their own, and the third counts as a miss (reviewItem in state-review.cjs). Those are told by the count the ledger keeps.
  *
  * A finding that came back stays open as a repeat over such a reading (`openRepeats`), by its fields and not by the mark its
  * reader gives it anew.
@@ -32,7 +32,7 @@ function itemAt(tree, commit, intentId, itemId) {
 /** Whether the record that left the item as `now` is of the same round as the one before it, which left it as `before`. */
 const sameRound = (now, before) => Boolean(now && before && now.reviewed_at) && now.reviewed_at === before.reviewed_at && missCount(now) === missCount(before);
 
-/** Whether the record that left the item as `now` read a change of the plan alone: it kept its round, or the count of such readings in a row moved on. */
+/** Whether the record that left the item as `now` read a change of the plan alone: it kept its round, or the count of such readings moved on. */
 const readPlan = (now, before) => sameRound(now, before) || (Boolean(now) && planReadings(now) > 0 && planReadings(now) !== planReadings(before || {}));
 
 /** The records of the review `rel` newest first, each read from git only once it is asked for. `kept` is whether one kept the round before it. */

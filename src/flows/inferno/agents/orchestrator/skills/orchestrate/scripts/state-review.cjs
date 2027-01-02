@@ -59,9 +59,9 @@ function missCount(item) {
   return (Number(item.review_rejections) || 0) + (below[item.review_tier] || 0);
 }
 
-/** The reading of the plan alone, of those in a row that each left a finding on it, from which on each counts as a miss. */
+/** The reading of the plan alone, of those that left it open, from which on each counts as a miss. */
 const COUNTED_READING = 3;
-/** How many such readings in a row stand behind the review on record: the second and every later one ask the oracle. */
+/** How many such readings stand behind a review that left the plan open: the second and every later one ask the oracle. */
 const planReadings = (item) => Number(item.plan_readings) || 0;
 
 /** One field of a ledger entry as a plain string, or null when the entry has none. */
@@ -109,9 +109,11 @@ function refuseUnreviewed(lines, item, itemId, alreadyComplete, stateFile, optio
  * `reviewed_at`, so what was asked and decided in it still stands (run-review-rounds.cjs). Only a
  * finding on the plan that came back was tried by that change: it weighs repeat, and opens a round of
  * its own. So that a plan which promises something else each time it is rewritten is not read for good,
- * `plan_readings` counts those in a row that left a finding on it: the second opens a round of its own too,
- * for the oracle, and each from the third on counts as a miss. A correction, a reading that leaves nothing on
- * the plan and a cause begin it anew. Under the new rules (run-rules.cjs) what stood open as a repeat stays one
+ * `plan_readings` counts those that left it open, by a finding there that is not minor or came back: the second
+ * opens a round of its own too, for the oracle, and each from the third on counts as a miss. A reading that
+ * leaves only a minor one there does not move the count and keeps it, as `plan_stood`: the ask that count made is
+ * answered, and the next one that leaves the plan open goes on from it. A correction, a reading that leaves nothing
+ * on the plan and a cause begin it anew. Under the new rules (run-rules.cjs) what stood open as a repeat stays one
  * over such a review, also where its reader left the mark out (openRepeats in run-review-rounds.cjs). The weight comes from
  * the review file itself (weightOf in run-review-file.cjs), so no caller can forget it. `settled` is
  * written only over a recorded `fix` that weighs minor, and its review file must still say so; it keeps
@@ -146,7 +148,7 @@ function reviewItem(options) {
 
   const field = (key) => entryField(lines, item, key);
   if (verdict === 'settled') refuseUnsettled(file, options, field);
-  const { serious, weight: weighed, planBack, planOpen } = verdict === 'clean' ? { serious: false, weight: 'none' }
+  const { serious, weight: weighed, planBack, planLeft } = verdict === 'clean' ? { serious: false, weight: 'none' }
     : fixWeight(file, options, rulesOf({ flow: entryField(lines, intent, 'flow') }));
   const previous = missCount({
     review_misses: field('review_misses'), review_rejections: field('review_rejections'),
@@ -154,15 +156,17 @@ function reviewItem(options) {
   });
   const back = Boolean(options.plan) && planBack;
   const weight = options.untried && !back && weighed === 'repeat' && field('review_weight') !== 'repeat' ? (serious ? 'serious' : 'minor') : weighed;
-  const readings = verdict === 'fix' && options.untried ? readingsNow(planReadings({ plan_readings: field('plan_readings') }), previous, options.plan, planOpen) : 0;
-  const counts = options.untried ? Boolean(options.plan) && readings >= COUNTED_READING : serious;
+  const open = planLeft === 'open';
+  const stood = Number(field('plan_readings') || field('plan_stood')) || 0;
+  const readings = verdict === 'fix' && options.untried ? readingsNow(stood, previous, options.plan, planLeft) : 0;
+  const counts = options.untried ? Boolean(options.plan) && open && readings >= COUNTED_READING : serious;
   const misses = previous + (counts ? 1 : 0);
-  const reviewedAt = (options.plan && !back && readings < 2 && field('reviewed_at')) || nowIso(options.now);
+  const reviewedAt = (options.plan && !back && !(open && readings > 1) && field('reviewed_at')) || nowIso(options.now);
   // Each insert lands directly under `status:`, so write back to front to leave the order
-  // review, review_hash, review_commit, review_tier, review_misses, review_weight, plan_readings, reviewed_at.
+  // review, review_hash, review_commit, review_tier, review_misses, review_weight, plan_readings or plan_stood, reviewed_at.
   for (const [key, value] of [
     ['reviewed_at', reviewedAt],
-    ...(readings > 0 ? [['plan_readings', String(readings)]] : []),
+    ...(readings > 0 ? [[open ? 'plan_readings' : 'plan_stood', String(readings)]] : []),
     ['review_weight', weight],
     ['review_misses', String(misses)],
     ['review_tier', tier],
@@ -176,21 +180,24 @@ function reviewItem(options) {
   }
   // The per-tier count of the released flow gives way to the one count.
   removeField(lines, item, 'review_rejections');
-  if (readings === 0) removeField(lines, item, 'plan_readings');
+  if (readings === 0 || !open) removeField(lines, item, 'plan_readings');
+  if (readings === 0 || open) removeField(lines, item, 'plan_stood');
   writeState(file, lines);
 
   return { changed: true, item: options.item, verdict, tier, misses, weight, reviewed_at: reviewedAt, plan_readings: readings, counted: counts };
 }
 
 /**
- * The readings in a row behind a review that no correction went before: `stood` stand on record, `misses` counted so far,
- * `plan` says whether this one read a change of the plan, and `open` whether it left a finding on it. Where the last of them
- * ended the ladder a cause stands in between, and its rewrite is read like the first.
+ * The readings that left the plan open, behind a review that no correction went before: `stood` stand on record, `misses`
+ * counted so far, `plan` says whether this one read a change of the plan, and `left` what it left there (fixWeight). A minor
+ * finding left alone does not count: its mend settles, or is read beside something else, and no delta brings in a new one. Yet
+ * it ends no row, or a plan that is open at every other reading is read for good. Where the last of them ended the ladder a
+ * cause stands in between, and its rewrite is read like the first.
  */
-function readingsNow(stood, misses, plan, open) {
-  if (!plan) return stood;
+function readingsNow(stood, misses, plan, left) {
+  if (!plan || left === 'minor') return stood;
   const { LAST_MISS } = require('./run-review-cause.cjs');
-  return open ? (stood >= COUNTED_READING && misses >= LAST_MISS ? 0 : stood) + 1 : 0;
+  return left ? (stood >= COUNTED_READING && misses >= LAST_MISS ? 0 : stood) + 1 : 0;
 }
 
 /** A settle lands only on a recorded fix review whose findings were all minor. */
@@ -207,7 +214,8 @@ function refuseUnsettled(file, options, field) {
  * The weight of a fix verdict, or of the fix review a settle lands on, read from the item's
  * review beside the ledger, the one reading of its contract file and its quality file: whether
  * it counts, and whether it weighs minor, serious or repeat, by the `rules` its intent runs under, with `planBack`, whether a
- * finding on the brief or an item spec came back, and `planOpen`, whether one there weighs more than minor.
+ * finding on the brief or an item spec came back, and `planLeft`, what stands there: `minor` where every one is minor and
+ * none came back, `open` where one is not, and nothing without one.
  * `options.attacks` is the record's word for whether the breaker's file counts (run-review-breaker.cjs), which else its
  * commit tells. Required here, not at the top: run-review-file loads run-lib, which loads the writer that loads this file.
  */
@@ -240,7 +248,8 @@ function fixWeight(file, options, rules) {
       'NOT_SETTLED');
   }
   const onPlan = review.findings.filter((finding) => planFile(rel, path.posix.normalize(finding.file)));
-  return { ...weighed, planBack: onPlan.some((finding) => finding.repeat === 'true'), planOpen: weightOf({ survivors: [], findings: onPlan }, rules).weight !== 'minor' };
+  const light = weightOf({ survivors: [], findings: onPlan }, rules).weight === 'minor';
+  return { ...weighed, planBack: onPlan.some((finding) => finding.repeat === 'true'), planLeft: onPlan.length > 0 && (light ? 'minor' : 'open') };
 }
 
 module.exports = { REINSTALL, completedBeforeReviewRule, missCount, planReadings, refuseUnreviewed, reviewItem, reviewLands, reviewRuleSince };

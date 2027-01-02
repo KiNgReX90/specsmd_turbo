@@ -25,7 +25,7 @@
  *
  * A finding on the brief or an item spec goes to no builder, since a builder never edits the ledger:
  * the orchestrator commits its fix (nextStep). The oracle and the user keep their rungs over it. Under the new rules the
- * review of that fix counts no miss, and the oracle is asked where the second one in a row still finds something in the plan.
+ * review of that fix counts no miss, and the oracle is asked where the second one leaves the plan open.
  *
  * In an intent under the new rules the lines also say what has to stand in the item before its next builder starts, once a
  * finding came back or says that the plan promises too much (run-review-decided.cjs).
@@ -154,7 +154,7 @@ function nextLine(id, item, config, at) {
   if (next.actor === 'oracle') {
     const why = next.misses === LAST_MISS - 1 ? `${id} missed ${next.misses} reviews, so `
       : item.review_weight === 'repeat' ? 'a finding repeats an earlier round, so '
-        : `${planReadings(item)} readings in a row of the plan of ${id} alone each left a finding on it, so `;
+        : `${planReadings(item)} readings left the plan of ${id} open, so `;
     const to = next.fresh ? `a fresh ${next.builder} builder with every finding so far` : `the warm ${next.builder} builder as a correction`;
     // A kind that came back ends with a rule, and only a set built from that rule shows that it does (agents/oracle/agent.md).
     // An item asked about for its misses alone owes the same: the next miss ends the ladder at the user, so this is its one ask.

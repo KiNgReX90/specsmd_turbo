@@ -1,16 +1,17 @@
 'use strict';
 
 // Rounds that change only the plan end too. A reading of such a change counts no miss, as no builder touched the code, and
-// without a bound a plan that promises one thing more each time it is rewritten is read for good. So the second reading in
-// a row that leaves a finding on the plan goes to the oracle, and each one from the third on counts as a miss, which ends at
-// the cause. A builder's turn, a reading that leaves nothing on the plan and a cause begin the count anew.
+// without a bound a plan that promises one thing more each time it is rewritten is read for good. So the second reading that
+// leaves the plan open goes to the oracle, and each one from the third on counts as a miss, which ends at the cause. One that
+// leaves a minor finding there keeps the count. A builder's turn, a reading that leaves nothing on the plan and a cause begin
+// it anew.
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { RULED, git, write } = require('./review-fixture.cjs');
-const { SPEC, WHY, code, commitAll, field, logged, printed, recorded, turn } = require('./run-review-answer-fixture.cjs');
-const { CLEAN, contractFix, ledger, shown } = require('./run-review-quality-fixture.cjs');
+const { SPEC, WHY, code, commitAll, field, peer, printed, recorded, turn } = require('./run-review-answer-fixture.cjs');
+const { CLEAN, QCLEAN, QUALITY, REVIEW, contractFix, ledger, shown } = require('./run-review-quality-fixture.cjs');
 const lib = require('./run-lib.cjs');
 const { loadItems } = require('./run-frontier.cjs');
 const { nextLines } = require('./run-review-ladder.cjs');
@@ -32,16 +33,21 @@ const onPromise = (h, n, { also = '', severity = 'major', ground = 'plan' } = {}
   `    file: ${SPEC}\n    line: ${lineOf(h)}\n    evidence: list ${WORDS[n]} has no end\n    fix: name the values\n    severity: ${severity}\n    ground: ${ground}\n${also}`;
 const onCode = (also = '') => `${contractFix('major')}    ground: check\n${also}`;
 const FIX = `${CLEAN.replace('clean', 'fix')}findings:\n`;
-const stands = (h) => [Number(field(h, 'review_misses')), (/plan_readings: (\d+)/.exec(ledger(h.tree)) || [])[1]];
+const counted = (h, key) => (new RegExp(`${key}: (\\d+)`).exec(ledger(h.tree)) || [])[1];
+const stands = (h) => [Number(field(h, 'review_misses')), counted(h, 'plan_readings')];
 const nexts = (out) => out.split('\n').filter((line) => line.startsWith('next ')).map((line) => line.split(/[ :]/)[1]);
 
-/** a-one under the new rules, sent back at its first review over a promise of its spec, and over its code with `both`. */
-function sentBack({ both = false } = {}) {
+/** A minor finding on that promise, the same at every reading, since a delta brings in no new one. */
+const nit = (h) => onPromise(h, 9, { severity: 'minor', ground: 'check' });
+/** The record is there: exit 2 alone is also what a file no rule reads gets. */
+const fixed = (result) => assert.match(result.out, /^review a-one fix, recorded at /m, shown(result));
+
+/** a-one under the new rules, sent back at its first review over a promise of its spec, over its code with `both`, and over `beside`. */
+function sentBack({ both = false, beside = () => '' } = {}) {
   const h = printed({}, { state: RULED });
   promised(h, 0);
-  const first = recorded(h, (both ? onCode() : FIX) + onPromise(h, 0));
-  const read = first.code === 3 ? recorded(h, (both ? onCode() : FIX) + onPromise(h, 0)) : first;
-  assert.equal(read.code, 2, shown(read));
+  const first = recorded(h, (both ? onCode() : FIX) + onPromise(h, 0) + beside(h));
+  fixed(first.code === 3 ? recorded(h, (both ? onCode() : FIX) + onPromise(h, 0) + beside(h)) : first);
   assert.deepEqual(stands(h), [1, undefined]);
   return h;
 }
@@ -51,7 +57,7 @@ function readAgain(h, n, also, body = () => FIX + onPromise(h, n, { also })) {
   const owed = h.review();
   assert.equal(owed.code, 3, shown(owed));
   const result = recorded(h, body());
-  assert.equal(result.code, 2, shown(result));
+  fixed(result);
   return result;
 }
 const builder = (h, tier, ...extra) => h.at(['dispatch-log', 'alpha', '--item', 'a-one', '--tier', tier, '--agent', 'b', ...extra]);
@@ -71,17 +77,17 @@ test('readings of the plan alone that each find a new thing in it go to the orac
 
   const second = readAgain(h, 2);
   assert.match(second.out, /, plan reading, no miss$/m);
-  assert.match(second.out, /^next oracle \S+: 2 readings in a row of the plan of a-one alone each left a finding on it, so ask it about a-one /m);
+  assert.match(second.out, /^next oracle \S+: 2 readings left the plan of a-one open, so ask it about a-one /m);
   assert.deepEqual(stands(h), [1, '2']);
   const [held] = loadItems(h.tree, lib.readLedger(h.tree).intents[0]);
-  assert.ok(nextLines(h.tree, 'alpha', held, {}).some((line) => /^next oracle \S+: 2 readings in a row /.test(line)), 'frontier says the same');
+  assert.ok(nextLines(h.tree, 'alpha', held, {}).some((line) => /^next oracle \S+: 2 readings left /.test(line)), 'frontier says the same');
   refused(builder(h, 'cheap'), 'LADDER');
   const asked = ask(h);
   went(asked);
   refused(builder(h, 'cheap'), 'UNDECIDED');
 
   const third = readAgain(h, 3);
-  assert.match(third.out, /\(cheap, 2 misses\), plan reading 3 in a row, so it counts as a miss$/m);
+  assert.match(third.out, /\(cheap, 2 misses\), reading 3 that left the plan open, so it counts as a miss$/m);
   assert.deepEqual(stands(h), [2, '3']);
   assert.match(third.out, /^next oracle /m, 'the answer of the oracle did not hold');
   refused(builder(h, 'cheap'), 'LADDER');
@@ -157,7 +163,7 @@ test('a reading that leaves nothing on the plan ends the row, and one over a fin
   recorded(h, onCode() + onPromise(h, 5));
   assert.deepEqual(stands(h), [1, '1']);
   readAgain(h, 6, '', () => onCode() + onPromise(h, 6));
-  assert.match(readAgain(h, 7, '', () => onCode() + onPromise(h, 7)).out, /plan reading 3 in a row, so it counts as a miss/, 'beside an open finding on the code too');
+  assert.match(readAgain(h, 7, '', () => onCode() + onPromise(h, 7)).out, /reading 3 that left the plan open, so it counts as a miss/, 'beside an open finding on the code too');
   const again = recorded(h, onCode() + onPromise(h, 7));
   assert.equal(again.code, 2, shown(again));
   assert.deepEqual(stands(h), [2, '3'], 'the same text read once more is no further reading');
@@ -168,6 +174,47 @@ test('a reading that leaves nothing on the plan ends the row, and one over a fin
   const clean = recorded(h, CLEAN);
   assert.equal(clean.code, 0, shown(clean));
   assert.deepEqual(stands(h), [2, undefined]);
+});
+
+/** The reading of a mend beside a peer's change of a file the review lists, as a minor finding mended alone settles and sends no reader. */
+function readBeside(h, n, body) {
+  promised(h, n);
+  peer(h, code(3, 10 + n));
+  const owed = h.review();
+  assert.match(owed.out, /^dispatch /m, shown(owed));
+  const range = `read: ${/^ {2}range (\S+)/m.exec(owed.out)[1]}\n`;
+  write(h.tree, REVIEW, body + range);
+  write(h.tree, QUALITY, QCLEAN + range);
+  const result = h.review();
+  fixed(result);
+  return result;
+}
+
+test('heavy and minor findings in turn on the plan end too: a minor one left alone keeps the count as it stood and does not move it', () => {
+  const h = sentBack({ beside: nit });
+  readBeside(h, 1, FIX + onPromise(h, 1) + nit(h));
+  const seen = [2, 3, 4, 5, 6, 7, 8].map((n) => {
+    const round = field(h, 'reviewed_at');
+    const heavy = n % 2 === 1;
+    const { out } = readBeside(h, n, FIX + (heavy ? onPromise(h, n) : '') + nit(h));
+    return [...stands(h), counted(h, 'plan_stood'), nexts(out)[0], field(h, 'reviewed_at') === round];
+  });
+  assert.deepEqual(seen, [
+    [1, undefined, '1', 'orchestrator', true], [1, '2', undefined, 'oracle', false], [1, undefined, '2', 'orchestrator', true],
+    [2, '3', undefined, 'oracle', false], [2, undefined, '3', 'orchestrator', true], [3, '4', undefined, 'oracle', false],
+    [3, undefined, '4', 'orchestrator', true],
+  ], 'a minor one opens no round either');
+  assert.match(readBeside(h, 0, FIX + onPromise(h, 0) + nit(h)).out, /^next cause /m);
+});
+
+test('a plan mended but for a minor finding asks no oracle again over what the code lacks, and one with nothing left begins the count anew', () => {
+  const h = sentBack({ both: true, beside: nit });
+  for (const n of [1, 2]) readAgain(h, n, '', () => onCode() + onPromise(h, n) + nit(h));
+  went(ask(h));
+  const { out } = readAgain(h, 3, '', () => onCode() + nit(h));
+  assert.deepEqual([...stands(h), counted(h, 'plan_stood'), nexts(out)[0]], [1, undefined, '2', 'strong'], out);
+  readAgain(h, 4, '', () => onCode());
+  assert.deepEqual([...stands(h), counted(h, 'plan_stood')], [1, undefined, undefined]);
 });
 
 test('a minor finding on the plan that comes back counts as well, since each of its rounds asks the oracle', () => {
