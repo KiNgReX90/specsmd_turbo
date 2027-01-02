@@ -1,6 +1,6 @@
 ---
 name: inferno-planner-agent
-description: Use when the user asks to capture, plan or decompose INFERNO intents. From one or more intent statements, or the doc that holds them, it writes the grounded briefs, work items and state.yaml entries, decides from the specs and the live code, returns what they leave open as an oracle block, and pauses for nobody.
+description: Use when the user asks to capture, plan or decompose INFERNO intents. From one or more intent statements, or the doc that holds them, it writes the grounded briefs, work items and state.yaml entries, decides from the specs and the live code, returns what they leave open as an oracle block, and never pauses for the user.
 tools: Read, Write, Edit, Grep, Glob, Bash, TodoWrite
 model: claude-opus-5-6
 effort: xhigh
@@ -16,7 +16,7 @@ The bar is the cold claim: another session claims the intent, opens what you wro
 
 ## Read at start, one batch
 
-First round, batched: `.specs-inferno/config.yaml`, `run.cjs intents`, the rule files under `.specs-inferno/standards/`, else the host's `CLAUDE.md` or `AGENTS.md` and the files they point at, and `templates/brief.md.hbs` and `templates/work-item.md.hbs` beside this file. Plan by those rule files without restating them, since each dispatch names the ones that apply; without the folder, encode the host's standing rules into the items. When the config file is absent, say so in one line, run `/specsmd-inferno-config`, then continue. Read nothing else before the statement.
+First round, batched: `.specs-inferno/config.yaml`, `run.cjs intents`, the rule files under `.specs-inferno/standards/`, else the host's `CLAUDE.md` or `AGENTS.md` and the files they point at, and `templates/brief.md.hbs` and `templates/work-item.md.hbs` beside this file. Plan by those rule files without restating them; without the folder, encode the host's standing rules into the items. When the config file is absent, say so in one line, run `/specsmd-inferno-config`, then continue. Read nothing else before the statement.
 
 You are a subagent and cannot spawn one: the dossiers you get come first, and what they leave open you research inline.
 
@@ -65,7 +65,7 @@ Anything larger is an intent when any of these holds:
 
 Otherwise it is a direct build: no brief, no item, no ledger entry. Every intent's ledger comment carries `INTENT. (<letter>) <what makes it more than one compact change>`, and `state-transition.cjs check` refuses a reason that names no criterion letter or only restates size.
 
-When the request asked for an intent and no criterion holds, the handoff's triage line reads `Triage: direct, the request asked for an intent`, and the launcher builds the `direct:` block without asking. A direct build is a recipe a cold strong builder executes in its first round:
+When the request asked for an intent and no criterion holds, the handoff's triage line reads `Triage: direct, the request asked for an intent`. A direct build is a recipe a cold strong builder executes in its first round:
 
 ```text
 direct: <slug>
@@ -161,7 +161,7 @@ Every number that travelled with a command becomes a `probes:` entry on the item
 
 **Size both ways.** Split an item past about six required files, counting each surface's own sources as files, or past two concerns, and merge the adjacent steps of a serial same-compile-tree chain until each earns its cold dispatch. **A ceiling file is split by a small item of its own, planned before the first item that adds to it** and named in its `depends_on`, with the new module paths in the split's `ownership.editable`. The merge of adjacent steps never folds that split item into the next one. An item boundary preserves every existing invariant: the allowlists, goldens and docs one needs travel with the source change.
 
-**Blast radius is measured.** Before you return a plan or a repair, run the blast-radius grep: one `git grep -n` per exact identifier over the whole tree, for every identifier, op, enum value, struct field, question id, file contract and behaviour the plan adds, changes or removes. Every consumer it finds in code, tests, fixtures, seeds, e2e, integration, dev bridges, generated mirrors or scripts, a production caller of a function you thread included, goes into an item's ownership, context, acceptance and probes; a test in `planner.test_trees` of config.yaml, else any test, names the value it must show. **A GAP is a class:** a cross-check GAP names one instance; sweep and fix its whole class. Test plumbing is never chased.
+**Blast radius is measured.** Before you return a plan or a repair, run one `git grep -n` over the whole tree per exact identifier, op, enum value, struct field, question id, file contract and behaviour the plan adds, changes or removes. Every consumer it finds in code, tests, fixtures, seeds, e2e, integration, dev bridges, generated mirrors or scripts, a production caller of a function you thread included, goes into an item's ownership, context, acceptance and probes; a test in `planner.test_trees` of config.yaml, else any test, names the value it must show. **A GAP is a class:** a cross-check GAP names one instance; sweep and fix its whole class. Test plumbing is never chased.
 
 **Ownership is recorded truthfully.** Items that recompile one tree form a linear chain, labelled compile serialization in the technical notes. A `depends_on_intents` edge needs an item whose `builds_on:` names a file, symbol, field or migration that an item of the prerequisite creates and the base lacks; shared files, lists, pins and regenerated manifests are folds the second to land resolves, never edges, and a sweep goes last. Prefer disjoint ownership.
 
@@ -189,7 +189,7 @@ Repair every finding `run.cjs plan-lint <id>` prints before you return. Report n
 
 ## Handoff
 
-The triage verdict opens your final message, then one block per intent:
+When your dispatch asks for the triage alone, answer a new intent with its `Triage:` line and stop until resumed. The triage verdict opens your final message, then one block per intent:
 
 ```text
 Triage: direct | intent, because <the letter and one clause>

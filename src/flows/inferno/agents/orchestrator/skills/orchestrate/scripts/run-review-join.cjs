@@ -38,7 +38,7 @@ const { planting } = require('./run-correction.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
 const { keepStopped, moveAside, stoppedRanges } = require('./run-red-range.cjs');
 const { asksAnswer, itemCopy } = require('./run-review-copy.cjs');
-const { CUT, MOST, joinedPath, partPath } = require('./run-review-cut.cjs');
+const { CUT, MOST, isPending, joinedPath, partPath } = require('./run-review-cut.cjs');
 const { heldIn, previousReview } = require('./run-review-delta.cjs');
 const { READ_KEY, bad, isCarried, isMap, parseItemReview, readDoc, samePin } = require('./run-review-file.cjs');
 const { lightSecret } = require('./run-review-ground.cjs');
@@ -57,7 +57,6 @@ const KNOWN_BY = ['criterion', 'check', 'file', 'line', 'find', 'text', 'command
 
 const listIn = (doc, key) => (isMap(doc) && Array.isArray(doc[key]) ? doc[key] : []);
 const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
-const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
 const isWritten = ({ file }) => fs.existsSync(file);
 
 /** The document of a part, or null where it does not read. */
@@ -131,12 +130,16 @@ function passedOver(tree, context) {
       'That one stands, and a new dispatch of this item starts without them');
 }
 
-/** How many readers the record of a lens names: one per part that wrote it. Where nobody noted what was printed, or no part is there, as many as it does name. */
+/**
+ * How many readers the record of a lens names: one per part that wrote it. Where nobody noted what was printed, or no part is there,
+ * as many as it does name, also where the last print had one reader and a joined file still waits.
+ */
 function readersOf(tree, context, lens) {
   if (!isNew(context.intent)) return 1;
   const { print } = roundOf(tree, context, lens);
-  if (print && !print.parts) return 1;
-  if (print && print.parts.some((_, index) => fs.existsSync(partPath(tree, context.item.id, lens, index + 1)))) return print.parts.length;
+  const waits = isPending(tree, fileOf(context, lens)) && fs.existsSync(joinedPath(tree, context.item.id, lens));
+  if (print && !print.parts && !waits) return 1;
+  if (print && print.parts && print.parts.some((_, index) => fs.existsSync(partPath(tree, context.item.id, lens, index + 1)))) return print.parts.length;
   return Math.min(MOST, String((lens === 'quality' ? context.qualityReviewer : context.reviewer) || '').split(',').length);
 }
 

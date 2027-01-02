@@ -213,6 +213,26 @@ describe('inferno flow', () => {
     expect(launcher).not.toMatch(/\((?:a|c|d|e)\)/);
   });
 
+  // The launcher asks for the triage alone, so the planner's own text has to know that stop: one that follows a text without it
+  // plans before any scout went out.
+  it('the planner stops at its triage line when its dispatch asks for that alone, and waits for no user', () => {
+    const planner = readFileSync(path.join(INFERNO, 'agents/planner/agent.md'), 'utf8');
+    const handoff = planner.slice(planner.indexOf('\n## Handoff\n'));
+    expect(handoff).toContain('When your dispatch asks for the triage alone, answer a new intent with its `Triage:` line and stop until resumed.');
+    expect(frontmatter(planner)).toMatch(/^description: .* and never pauses for the user\.$/m);
+    expect(planner).not.toContain('pauses for nobody');
+  });
+
+  // Nothing refuses a builder that reads too wide or hands file contents back, so its text is all that holds it.
+  it.each(['builder', 'builder-cheap', 'builder-escalate'])('the %s widens its context on evidence alone and keeps what it read to one line', (role) => {
+    for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
+      const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+      const search = text.split('\n## Autonomous search\n')[1].split('\n## ')[0];
+      expect(search, rel).toContain('Expand context on implementation evidence, not curiosity.');
+      expect(search, rel).toContain('Keep `context_expansion` to one line, never pasted file contents.');
+    }
+  });
+
   // The planner launcher lints every captured plan, then cross-checks it before it hands the
   // plan over, on each host by calls that run from the project root.
   it.each([

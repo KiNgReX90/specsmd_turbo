@@ -14,6 +14,8 @@ const lib = require('./run-lib.cjs');
 const { CART, CART_TEST, MAIL, MAIL_TEST, breaks, lensFile, rows, shop, wrong } = require('./run-review-parts-fixture.cjs');
 const { EDGES, finding, onRecord, sweeps } = require('./run-correction-fixture.cjs');
 const { git, run, write } = require('./review-fixture.cjs');
+const { dispatchedLenses, noteDispatched, notedRanges } = require('./run-review-quality.cjs');
+const { dropParts } = require('./run-review-cut.cjs');
 const { writeFile } = require('./test-write.cjs');
 
 const LENSES = ['contract', 'quality'];
@@ -271,6 +273,33 @@ test('a file the join made stays the one that is recorded: after a red mutant, a
   const done = h.call('--wait');
   assert.equal(done.code, 0, done.all);
   assert.match(done.out, /^review a-one clean, /m);
+});
+
+test('a file the join made waits for its record also where a new print goes out beside it: it is taken, and no part is sent again', () => {
+  for (const next of ['parts', 'reader']) {
+    const h = shop();
+    const sent = h.print();
+    const read = head(h);
+    h.rest();
+    h.say('contract', 1, mutants(breaks(1, CART, { find: 'cart7 = 0' })));
+    assert.match(h.record().err, /mutants entry 1: find occurs 0 times /);
+    const file = path.join(h.tree, lensFile('contract'));
+    h.edit(file, (body) => body.replace(/find: "?cart7 = 0"?/, 'find: "cart0 = 0"'));
+    const made = h.held('contract');
+    write(h.tree, CART, rows('cart', 300).replace('cart5 = 5', 'cart5 = 55'));
+    git(h.tree, ['commit', '-q', '-m', 'moved\n\nItem: a-one', '--', CART]);
+    // A call that began before the last part was written prints anew, over what the call beside it joined.
+    process.env.XDG_CACHE_HOME = h.fixture.cache;
+    const printed = notedRanges(h.tree, 'alpha', 'a-one');
+    dropParts(h.tree, 'alpha', 'a-one');
+    noteDispatched(h.tree, 'alpha', 'a-one', dispatchedLenses(h.tree, 'alpha', 'a-one'), printed.map(({ lens, printed: range, standards, attacks, parts }) =>
+      [lens, `${range.split('..')[0]}..${head(h)}`, standards, [], false, attacks, next === 'parts' ? parts : null]));
+    assert.ok([...sent.contract, ...sent.quality].every(({ file: part }) => !fs.existsSync(part)), 'what the readers of the earlier print wrote goes');
+    const done = h.record();
+    assert.doesNotMatch(done.all, /^(?:set aside|waiting on part) /m, next);
+    assert.match(done.out, new RegExp(`^review a-one clean, recorded at ${read} `, 'm'), done.all);
+    assert.ok(h.held('contract').startsWith(made.split('\n').slice(0, 2).join('\n')));
+  }
 });
 
 // --- a review another machine recorded --------------------------------------------------------------

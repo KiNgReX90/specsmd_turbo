@@ -99,7 +99,7 @@ function partsOf(tree, context, which, span, proof) {
  * `note` and how many `readers` it has. What the readers of an earlier print wrote of a part goes first.
  */
 function lensDispatches(tree, context, lenses, span, proof) {
-  if (isNew(context.intent)) dropParts(tree, context.item.id);
+  if (isNew(context.intent)) dropParts(tree, context.intent.id, context.item.id);
   return lenses.map((which) => {
     const parts = partsOf(tree, context, which, span, proof);
     if (parts.length === 0) return { ...lensDispatch(tree, context, which, span, proof), readers: 1 };

@@ -191,7 +191,7 @@ function noteDispatched(tree, intentId, itemId, lenses, printed = [], given = nu
     ({ lens, range: fullRange(tree, range), printed: range, standards, ...(answers.length > 0 ? { answers } : {}), ...(bare ? { bare } : {}), ...(attacks ? { attacks } : {}), ...(parts ? { parts } : {}), ...(beside.length > 0 ? { beside } : {}) }))];
   const { answers: read = {}, lenses: noted } = readNote(tree, intentId, itemId);
   for (const [lens, keys] of Object.entries(given || {})) read[lens] = [...new Set([...(read[lens] || []), ...keys])];
-  if (given) dropParts(tree, itemId);
+  if (given) dropParts(tree, intentId, itemId);
   const file = dispatchRecord(tree, intentId, itemId);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify({ lenses: lenses || (given ? noted.filter((lens) => EVERY_ROUND.includes(lens)) : noted), ranges, answers: read })}\n`, 'utf8');
