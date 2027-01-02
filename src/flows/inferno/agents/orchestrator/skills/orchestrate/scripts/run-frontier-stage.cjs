@@ -23,8 +23,8 @@ const { currentRecords, itemsOf } = require('./run-dispatch.cjs');
 const { dirtyFiles } = require('./run-dirt.cjs');
 const { grantedToOthers } = require('./run-grant.cjs');
 const { owedReviews, nextLines } = require('./run-review.cjs');
-const { notedRanges, qualityPath } = require('./run-review-quality.cjs');
-const { reviewPath } = require('./run-review-file.cjs');
+const { LENSES, lensPath } = require('./run-review-lenses.cjs');
+const { notedRanges } = require('./run-review-quality.cjs');
 const { dispatchClaims, specOwned } = require('./run-review-span.cjs');
 const { landsAfter } = require('./run-release.cjs');
 const { builderLines } = require('./run-manifest-paths.cjs');
@@ -38,7 +38,7 @@ const INTEGRATE = 'integrate';
 /** Whether a reviewer of the item was sent, or wrote its file, or its review is on the ledger. */
 function reviewed(tree, intentId, item) {
   return Boolean(item.review) || notedRanges(tree, intentId, item.id).length > 0 ||
-    [reviewPath(intentId, item.id), qualityPath(intentId, item.id)].some((file) => fs.existsSync(path.join(tree, file)));
+    LENSES.some((lens) => fs.existsSync(path.join(tree, lensPath(intentId, item.id, lens))));
 }
 
 /** What an item owes whose dispatch is accepted, or whose review stands with no dispatch on record. */

@@ -57,7 +57,7 @@ function rest(fixture, tree, branch) {
 test('select offers an intent with a free item beside the items that wait on another intent, and claim names each of those', () => {
   const fixture = host(ITEMS);
   const select = run(fixture, ['select']);
-  assert.match(select.out, /^ {2}page {2}page {2}3 items: 3 low {2}holds balance for cards; 1 more item waits behind$/m);
+  assert.match(select.out, /^ {2}page {2}page {2}3 items: 3 low {2}holds balance for cards; 1 more item waits behind {2}rules: old$/m);
   assert.deepEqual(lineOf(select, /^blocked /), []);
   const { claimable } = JSON.parse(run(fixture, ['select', '--json']).out);
   const named = (holds) => holds.map(({ item, on }) => [item, on]);
@@ -71,11 +71,11 @@ test('select offers an intent with a free item beside the items that wait on ano
 
 test('select prints nothing of a hold once the other intent shipped, and names every intent an item reads', () => {
   const shipped = run(host(ITEMS, { made: 'completed' }), ['select']).out;
-  assert.match(shipped, /^ {2}page {2}page {2}3 items: 3 low$/m);
+  assert.match(shipped, /^ {2}page {2}page {2}3 items: 3 low {2}rules: old$/m);
   const PRICES = { intent: 'prices', item: 'price-list', path: 'src/prices.ts' };
   const fixture = host({ frame: {}, balance: { builds: [CARDS, PRICES] }, total: { builds: [PRICES] } });
   write(fixture.root, STATE, `${fs.readFileSync(path.join(fixture.root, STATE), 'utf8')}${intentEntry('prices', { items: { 'price-list': {} } })}`);
-  assert.match(run(fixture, ['select']).out, /holds balance for cards; balance, total for prices$/m);
+  assert.match(run(fixture, ['select']).out, /holds balance for cards; balance, total for prices {2}rules: old$/m);
 });
 
 test('select keeps an intent blocked, and claim refuses it, while no item names the edge, a spec is gone or none is free', () => {
@@ -323,14 +323,14 @@ test('a ledger and an archive with CRLF line ends read as any other: an archived
   write(fixture.root, 'src/cards.ts', 'export const balanceOf = () => 25;\n');
   git(fixture.root, ['add', '-A']);
   git(fixture.root, ['commit', '-qm', 'cards archived']);
-  assert.match(run(fixture, ['select']).out, /^ {2}page {2}page {2}3 items: 3 low$/m);
+  assert.match(run(fixture, ['select']).out, /^ {2}page {2}page {2}3 items: 3 low {2}rules: old$/m);
   const { tree } = claimed(fixture);
   assert.match(run(fixture, ['frontier', 'page', '--tree', tree]).out, /^ready balance /m);
 
   // Not in the archive, so it still holds, through a block list too.
   const waiting = host(ITEMS);
   ledgerWith(waiting.root, (ledger) => crlf(ledger.replace('depends_on_intents: [cards]', 'depends_on_intents:\n      - cards')));
-  assert.match(run(waiting, ['select']).out, /^ {2}page {2}page {2}3 items: 3 low {2}holds balance for cards; 1 more item waits behind$/m);
+  assert.match(run(waiting, ['select']).out, /^ {2}page {2}page {2}3 items: 3 low {2}holds balance for cards; 1 more item waits behind {2}rules: old$/m);
 });
 
 test('an intent nobody claimed yet waits on what its claim reads, the primary\'s own ledger, also behind origin', () => {
@@ -339,7 +339,7 @@ test('an intent nobody claimed yet waits on what its claim reads, the primary\'s
   git(fixture.root, ['commit', '-qam', 'cards shipped']);
   git(fixture.root, ['push', '-q', 'origin', 'main']);
   git(fixture.root, ['reset', '-q', '--hard', 'HEAD~1']);
-  assert.match(run(fixture, ['select']).out, /^ {2}page .* holds balance for cards; 1 more item waits behind$/m);
+  assert.match(run(fixture, ['select']).out, /^ {2}page .* holds balance for cards; 1 more item waits behind {2}rules: old$/m);
 });
 
 test('a way back to a waiting intent through one that is completed is no round', () => {

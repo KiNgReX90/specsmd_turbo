@@ -28,7 +28,7 @@ const words = (text) => text.split(/\s+/).filter(Boolean).length;
 
 const planDir = (tree, intent) => path.join(tree, lib.SPECS_DIR, 'intents', intent);
 
-/** The plan's work items in file order, each with its word count and the items it depends on. */
+/** The plan's work items in file order, each with its word count, its grade and the items it depends on. */
 function planItems(tree, intent) {
   const dir = path.join(planDir(tree, intent), 'work-items');
   if (!fs.existsSync(dir)) return [];
@@ -36,13 +36,15 @@ function planItems(tree, intent) {
     const text = fs.readFileSync(path.join(dir, file), 'utf8');
     const front = /^---\n([\s\S]*?)\n---/.exec(text);
     let depends = [];
+    let complexity;
     try {
       const doc = front ? lib.parseYaml(front[1]) : {};
       if (doc && Array.isArray(doc.depends_on)) depends = doc.depends_on.map(String);
+      if (doc) ({ complexity } = doc);
     } catch (error) {
       if (!(error instanceof lib.RunError)) throw error;
     }
-    return { id: file.slice(0, -3), words: words(text), depends };
+    return { id: file.slice(0, -3), words: words(text), complexity, depends };
   });
 }
 
@@ -123,4 +125,4 @@ function planCuts(tree, intent, budget = READER_WORDS) {
   return cuts.map(shape);
 }
 
-module.exports = { READER_WORDS, planCuts, planItems };
+module.exports = { READER_WORDS, planCuts, planItems, words };

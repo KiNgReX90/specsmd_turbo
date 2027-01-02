@@ -25,6 +25,7 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { grantedFor, grantsOf } = require('./run-grant.cjs');
 const { planFile } = require('./run-review-delta.cjs');
+const { fileOf } = require('./run-review-lenses.cjs');
 const { namePaths } = require('./run-tree-read.cjs');
 
 const { RunError } = lib;
@@ -176,18 +177,18 @@ const readsNone = (tree, rel) => fs.existsSync(noneNote(tree, rel));
  * brief hundreds of paths long, so it goes one per line into the run's cache, outside the tree,
  * and the line gives the count, with a `paths-file` line under it naming that file. With no path
  * left because every one is `gone`, the line says so and the note lets the file list none; any
- * other dispatch of the lens clears that note.
+ * other dispatch of the lens clears that note. `name` names the list of one reader of several (run-review-parts.cjs).
  */
-function rangeLines(tree, context, which, range, read, gone) {
-  const note = noneNote(tree, which === 'quality' ? context.qualityRel : context.rel);
+function rangeLines(tree, context, which, range, read, gone, name = which) {
+  const note = noneNote(tree, fileOf(context, which));
   fs.rmSync(note, { force: true });
   if (read.length === 0 && gone.length > 0) {
     fs.mkdirSync(path.dirname(note), { recursive: true });
     fs.writeFileSync(note, '');
-    return { file: null, lines: [`  range ${range} paths none: every path is gone, so write files: []`] };
+    return { file: null, lines: [`  range ${range} paths none: every path is gone${which === 'breaker' ? '' : ', so write files: []'}`] };
   }
   if (read.length <= LISTED_PATHS) return { file: null, lines: [`  range ${range} paths ${read.join(' ') || '(the whole range)'}`] };
-  const file = path.join(lib.cacheDir(tree), 'review-paths', context.intent.id, context.item.id, `${which}.txt`);
+  const file = path.join(lib.cacheDir(tree), 'review-paths', context.intent.id, context.item.id, `${name}.txt`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${read.join('\n')}\n`);
   return { file, lines: [`  range ${range} paths ${read.length}, one per line in the paths-file below`, `  paths-file ${file}`] };

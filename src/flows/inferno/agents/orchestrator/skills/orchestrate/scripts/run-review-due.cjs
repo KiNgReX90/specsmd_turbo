@@ -6,7 +6,7 @@
  * has to wait for first. Of the entries it reads it places only the caught ones, since one whose find
  * strayed from the line it ran on, or whose test changed since, runs again: the batch decides what runs, and is held to the same
  * rule (run-mutant-runs.cjs). A ledger or a file that cannot be read has no mutant
- * here; the job reads the same and says what is wrong with it.
+ * here; the job reads the same and says what is wrong with it. A job of `--run-owed` runs the open lines of its item and no mutant.
  */
 
 const fs = require('fs');
@@ -17,6 +17,7 @@ const { reviewPath } = require('./run-review-file.cjs');
 const { owedProposals, placed } = require('./run-mutant-coverage.cjs');
 const { previousEntries } = require('./run-mutant-runs.cjs');
 const { intentPlaces } = require('./run-mutant-strayed.cjs');
+const { openRuns } = require('./run-owed-runs.cjs');
 const { proofTree } = require('./run-state-dir.cjs');
 
 /** An entry still to run: a proposal that never ran, or one whose test stayed green. */
@@ -54,9 +55,12 @@ function runsAny(tree, intentId, itemId) {
 
 /**
  * Whether the record of the item breaks a line for an entry that `takes` holds for: one its reviewer wrote, or one of the last
- * record that runs again. A caught check that stands is read again by itself (run-mutant-checks.cjs), so it is none.
+ * record that runs again. A caught check that stands is read again by itself (run-mutant-checks.cjs), so it is none. One that runs
+ * what the item `owes` breaks the line of each of those instead.
  */
-function runsOne(tree, intentId, itemId, takes) {
+function runsOne(tree, intent, itemId, takes, owes = false) {
+  const intentId = intent.id;
+  if (owes) return openRuns(tree, intent, { id: itemId }).some(({ entry }) => takes(entry));
   const rel = reviewPath(intentId, itemId);
   if (writtenMutants(tree, rel).some(takes)) return true;
   const last = previousEntries(tree, rel).filter(takes);
@@ -69,6 +73,7 @@ function mutantsDue(tree, options) {
   try {
     if (options.item) {
       const intent = lib.readLedger(tree).intents.find((entry) => (!options.intent || entry.id === options.intent) && entry.items.some((item) => item.id === options.item));
+      if (options.run_owed) return Boolean(intent) && openRuns(tree, intent, { id: options.item }).length > 0;
       const rel = intent && reviewPath(intent.id, options.item);
       if (!rel || !isPending(tree, rel)) return false;
       if (proofTree(tree) !== tree) return runsAny(tree, intent.id, options.item);

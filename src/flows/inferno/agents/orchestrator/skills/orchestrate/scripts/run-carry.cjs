@@ -15,8 +15,9 @@
  * paths, and `--in` the ones that are not here yet.
  *
  * `--in` checks before it writes. A dispatch this tree recorded on its own refuses the file, since nothing on
- * record says which of the two came first, and so does an accept or a grant the file lacks. One of another intent,
- * in a checkout that builds several, is passed over when it ran before all the file brings. Then it writes
+ * record says which of the two came first, and so does an accept or a grant the file lacks. What an owed run said here goes along
+ * with what one said there (run-owed-list.cjs). A dispatch of another intent, in a checkout that builds several, is passed over when
+ * it ran before all the file brings. Then it writes
  * the records in the order they began, so the newest attempt of an item is the one left current, each with its
  * listings before it. What this tree holds as the file does stays as it stands. So the same call finishes a
  * carry that was cut off, and an intent may come back to the machine it left.
@@ -32,6 +33,7 @@ const { hiddenFor, readGit } = require('./run-carry-files.cjs');
 const { bareLines, mergeLines, readLines } = require('./run-dispatch-log.cjs');
 const { grantsOf, sameGrant } = require('./run-grant.cjs');
 const { keepListing, numberPast } = require('./run-listings.cjs');
+const { beyondList, lackedRuns, runsOf, withRuns } = require('./run-owed-list.cjs');
 const { carryInCall, carryOutCall, shellPath } = require('./run-call.cjs');
 const { namePaths } = require('./run-tree-read.cjs');
 const { refuseOtherRecord, refuseOtherTree } = require('./run-worktrees.cjs');
@@ -205,6 +207,8 @@ function heldHere(tree, intent, records, from) {
     if (!other || startOf(record) !== startOf(other)) throw lacks('was recorded here and the file does not hold it');
     if (acceptOf(record) && acceptOf(record) !== acceptOf(other)) throw lacks('is accepted here and not so in the file');
     const [granted] = grantsBeyond(record, other);
+    const waits = beyondList(record, other);
+    if (waits) throw lacks(`holds an owed run here that the file does not: ${waits}`);
     if (granted) throw lacks(`is granted ${granted.path}${granted.item ? ` for ${granted.item}` : ''} here and not in the file`);
     held.set(record.dispatchId, record);
   }
@@ -239,14 +243,16 @@ function takeIn(tree, intent, carried, from) {
   numberPast(tree, Math.max(...snapshots.map((snapshot) => snapshot.seq)));
   const newest = new Map(records.flatMap((record) => itemsOf(record).map((item) => [item, record.dispatchId])));
   const written = [];
+  const ran = [...held.values()].flatMap(runsOf);
   for (const record of records) {
     const { dispatchId: id } = record;
     const here = held.get(id);
-    const whole = here && acceptOf(here) === acceptOf(record) && grantsBeyond(record, here).length === 0;
+    const whole = here && acceptOf(here) === acceptOf(record) && grantsBeyond(record, here).length === 0 && !beyondList(record, here) &&
+      lackedRuns(here, runsOf(record)).length === 0;
     if (whole && dispatch.answers(tree, intent, itemsOf(record).filter((item) => newest.get(item) === id), id)) continue;
     // `tree` stands before the snapshots: who clears the folder once the tree is gone reads a record no further than that.
     dispatch.saveDispatch(tree, whole ? here : {
-      version: 3, tree: fs.realpathSync(tree), ...record,
+      version: 3, tree: fs.realpathSync(tree), ...withRuns(record, ran),
       beforeSnapshot: here ? here.beforeSnapshot : keep(record.beforeSnapshot),
       ...(record.acceptedSnapshot ? { acceptedSnapshot: keep(record.acceptedSnapshot) } : {}),
     });

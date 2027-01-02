@@ -12,7 +12,9 @@
  * At plan time, `--plan <intent>` is the cross-check of the captured plan before anything is
  * built (run-scan-plan.cjs): a pass over the whole plan, then at most two fix rounds, and its
  * collect hands every finding back to the planner instead of recording. A plan every open item of
- * which waits on an unmerged intent is checked after that merge, against the real tree.
+ * which waits on an unmerged intent is checked after that merge, against the real tree. An intent
+ * planned under the new rules (run-rules.cjs) has it read by the `cross-check` role, which runs on
+ * another model than the planner; an older one, and a Codex host, by the scanner.
  *
  * Just before an item's dispatch, `--item <id>` is its slice check (run-scan-item.cjs): one
  * cross-checker over that item against the tree its predecessors left, once.
@@ -24,6 +26,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { planDir, stateDir } = require('./run-state-dir.cjs');
 const gate = require('./run-gate.cjs');
+const { pinnedModel } = require('./run-agent-pins.cjs');
 const { resolveBase } = require('./run-intents.cjs');
 const { hostActor } = require('./run-review.cjs');
 const owed = require('./run-intent-owed.cjs');
@@ -32,9 +35,10 @@ const { foldedOn } = require('./run-base.cjs');
 const { intentReviewCall, itemScanCall, scanCall } = require('./run-call.cjs');
 const { IDS, PLAN_ID, QUESTIONS, SLICE_ID, SLICE_KINDS, readResult, renderScan } = require('./run-scan-file.cjs');
 const { planItems } = require('./run-scan-slices.cjs');
-const { planCollect, planDispatch } = require('./run-scan-plan.cjs');
+const { planCollect, planDispatch, rulesIn } = require('./run-scan-plan.cjs');
 const { itemCollect, itemDispatch } = require('./run-scan-item.cjs');
-const { readerHandle } = require('./run-describe.cjs');
+const { readerHandle, roleOf } = require('./run-describe.cjs');
+const { isNew } = require('./run-rules.cjs');
 const { heldItems, neverWords } = require('./state-holds.cjs');
 
 const { RunError } = lib;
@@ -66,17 +70,18 @@ function questions(tree, options) {
   return options.plan ? [PLAN_ID] : IDS;
 }
 
-/** The agent file the host dispatches the scanner from, relative to the project root. */
+/** The agent file the host dispatches the role from, relative to the project root. */
 function roleFile(config, agent) {
   return config.host === 'codex' ? path.join('.codex', 'agents', `${agent}.toml`) : path.join('.claude', 'agents', `${agent}.md`);
 }
 
-/** A host without the scanner role is refused with the fix, never skipped. */
-function refuseUninstalled(tree, context) {
+/** The role's agent file on this host. A host without it is refused with the fix, never skipped. */
+function installedRole(tree, context) {
   const rel = roleFile(context.config, context.agent);
-  if ([tree, lib.primaryRoot(tree)].some((root) => fs.existsSync(path.join(root, rel)))) return;
+  const file = [tree, lib.primaryRoot(tree)].map((root) => path.join(root, rel)).find((candidate) => fs.existsSync(candidate));
+  if (file) return file;
   throw new RunError(
-    `the scanner role is not installed on this host: ${rel} is missing. reinstall the flow on this host so the role lands, ` +
+    `the ${roleOf(context.agent)} role is not installed on this host: ${rel} is missing. reinstall the flow on this host so the role lands, ` +
       `then run ${scanCall(tree, context.options.plan)} again.`,
     'NO_SCANNER'
   );
@@ -106,8 +111,10 @@ function groupLine(index, size) {
 }
 
 function dispatch(tree, context) {
-  const { intent, config, options, ids, dir, agent, model } = context;
-  refuseUninstalled(tree, context);
+  const { intent, config, options, ids, dir, agent } = context;
+  const role = installedRole(tree, context);
+  // Only the cross-check is there to read on another model than the planner.
+  const { model, runs } = context.crossCheck ? pinnedModel(PLAN_ID, context.model, role) : { model: context.model, runs: null };
   let range = null;
   let entries;
   let lead;
@@ -148,7 +155,7 @@ function dispatch(tree, context) {
   const out = [lead];
   groups.forEach((group, index) => {
     out.push(groupLine(index, group.length));
-    for (const entry of group) out.push(`dispatch ${agent}${model ? ` model ${model}` : ''} scan ${entry.question} brief ${entry.brief}`, `  describe ${describe}`);
+    for (const entry of group) out.push(`dispatch ${agent}${model ? ` model ${model}` : ''} scan ${entry.question} brief ${entry.brief}`, `  describe ${describe}`, ...(runs ? [`  ${runs}`] : []));
   });
   out.push(`then ${callFor(tree, options, true)} collects ${options.item ? 'it' : 'them'}`);
   return { exit: 3, whole: true, payload: { ok: false, intent, owed: 'scan', agent, model, describe, range, round, groups }, out };
@@ -287,8 +294,9 @@ function scan(options) {
   }
   const root = scanRoot(tree);
   const dir = options.item ? itemDir(tree, options.item) : options.plan ? planDir(tree, intent) : root;
-  const { agent, model } = hostActor('scanner', config);
-  const context = { intent, config, options, ids, dir, agent, model, maxLines: MAX_LINES };
+  const crossCheck = Boolean(options.plan) && isNew({ rules: rulesIn(tree, intent) });
+  const { agent, model } = hostActor(crossCheck ? 'cross-check' : 'scanner', config);
+  const context = { intent, config, options, ids, dir, agent, model, crossCheck, maxLines: MAX_LINES };
   if (!options.plan && !options.item && !owed.scanOwed(tree, intent)) {
     const rel = owed.scanPath(tree, intent);
     return { exit: 0, payload: { ok: true, intent, scan: rel }, out: [`the scan of ${intent} is collected in ${rel}`, `then ${intentReviewCall(tree)}`] };

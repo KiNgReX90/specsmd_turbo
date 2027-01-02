@@ -54,7 +54,7 @@ test("frontier says no item is left when only deferred items are not completed, 
   const fixture = deferred(repo({ state }));
   const result = run(fixture, ["frontier", "alpha"]);
   assert.equal(result.code, 0, result.out + result.err);
-  assert.deepEqual(result.out.trim().split("\n"), ["no item left in this intent", "deferred a-two: waits for the first update"]);
+  assert.deepEqual(result.out.trim().split("\n"), ["no item left in this intent", "rules: old", "deferred a-two: waits for the first update"]);
 });
 
 test("an open item that still waits on a deferred one says so", () => {

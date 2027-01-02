@@ -15,6 +15,8 @@
  * the host (run-record-turn.cjs). The session holds a copy of the commit it was opened on, so a commit of
  * a third item meanwhile would end it and cost a second wait in the host's line. While the item's files
  * and its review are at that commit what they are at HEAD, the tree stays there and the session serves.
+ *
+ * The runs a closed set still owes (run-owed-turn.cjs) go there the same way (`besideTree`), with no review file to read.
  */
 
 const lib = require('./run-lib.cjs');
@@ -33,13 +35,12 @@ function needsTree(tree, { intent, item, rel }) {
   return named.size > 0 && dirtyFiles(tree).some((file) => named.has(file));
 }
 
-/** The commit the mutants run on: HEAD, or the one the session handed to this process copied while it holds what this record reads. */
-function commitFor(tree, { rel, qualityRel, reads }) {
+/** The commit the mutants run on: HEAD, or the one the session handed to this process copied while it holds `files`, what this record reads, and what `reads` says it does. */
+function commitFor(tree, files, reads) {
   const left = leftTo(proofTree(tree));
   if (left) {
-    const files = new Set([rel, qualityRel, ...entriesOf(tree, rel).map((entry) => entry.file)]);
     const moved = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', left.head, 'HEAD'], { tolerate: true });
-    if (!moved.some((file) => files.has(file) || reads(file))) return left.head;
+    if (!moved.some((file) => files.includes(file) || reads(file))) return left.head;
   }
   return lib.git(tree, ['rev-parse', 'HEAD']);
 }
@@ -50,20 +51,23 @@ function hostCommands({ mutate = {} }) {
   return [mutate.run, open, send, run, close, ...(mutate.sealed || []).map((entry) => entry.reseal)];
 }
 
-/** Run the mutants of an item's review where its commit is proven, and write what they said into its file. Returns the lines to print. */
-async function recordMutants(tree, context) {
+/**
+ * `run` in the tree the commit of `tree` is proven in, stood at the one that holds `files` (`commitFor`), and what its move and then
+ * `run` print. `run` takes that tree and its `config`, `configFile`, `ready`, which installs it before the first command, and `back`,
+ * which undoes there what a command left. Of what runs there, `commands` and the host's own, none may name the intent tree by its path.
+ * Without such a tree it runs in `tree` itself, where others write too, so there is no `back`.
+ */
+async function besideTree(tree, { item, config, configFile, files, reads, commands }, run) {
   // Required here, not at the top: run-proof-tree loads run-worktrees, which loads run-intents and so run-review.
   const { apart, install, leave, refusePaths, stand } = require('./run-proof-tree.cjs');
-  if (!apart(tree) || !needsTree(tree, context)) return itemMutants(tree, context);
+  if (!apart(tree)) return run(tree, { config, configFile, ready: () => {} });
   let before = [];
   try {
-    const { dir, selected, out } = stand(tree, 'record', { head: commitFor(tree, context), selected: context.configFile, config: context.config, items: [context.item.id] });
+    const { dir, selected, out, back } = stand(tree, 'record', { head: commitFor(tree, files, reads), selected: configFile, config, items: [item.id] });
     before = out;
-    const config = lib.readConfig(dir, selected);
-    // What the last record left is carried with the path taken out (run-tree-path.cjs): the reviewer of this round never wrote it.
-    const recorded = new Set(previousEntries(tree, context.rel).map((entry) => entry.test));
-    refusePaths(tree, dir, config, [...hostCommands(config), ...entriesOf(tree, context.rel).map((entry) => entry.test).filter((command) => !recorded.has(command))]);
-    return [...out, ...await itemMutants(dir, { ...context, home: tree, config, configFile: selected, ready: () => install(dir, config) })];
+    const own = lib.readConfig(dir, selected);
+    refusePaths(tree, dir, own, [...hostCommands(own), ...commands]);
+    return [...out, ...await run(dir, { config: own, configFile: selected, ready: () => install(dir, own), back })];
   } catch (error) {
     if (error instanceof lib.RunError) error.message = afterRecovery(before, error.message);
     throw error;
@@ -72,4 +76,17 @@ async function recordMutants(tree, context) {
   }
 }
 
-module.exports = { recordMutants };
+/** Run the mutants of an item's review where its commit is proven, and write what they said into its file. Returns the lines to print. */
+async function recordMutants(tree, context) {
+  if (proofTree(tree) === tree || !needsTree(tree, context)) return itemMutants(tree, context);
+  const { rel, qualityRel, breakerRel } = context;
+  // What the last record left is carried with the path taken out (run-tree-path.cjs): the reviewer of this round never wrote it.
+  const recorded = new Set(previousEntries(tree, rel).map((entry) => entry.test));
+  const entries = entriesOf(tree, rel);
+  return besideTree(tree, {
+    ...context, files: [rel, qualityRel, breakerRel, ...entries.map((entry) => entry.file)],
+    commands: entries.map((entry) => entry.test).filter((command) => !recorded.has(command)),
+  }, (dir, at) => itemMutants(dir, { ...context, ...at, home: tree }));
+}
+
+module.exports = { besideTree, recordMutants };

@@ -29,6 +29,8 @@ const STEPS = [
   'doubles', 'real-app', 'gate', 'green', 'smoke', 'windows', 'slot', 'ship', 'teardown', 'register-process', 'dispatch-log', 'accept-dispatch', 'tools', ...WRITER,
   'wait-agent',
   'carry',
+  'scout-plan',
+  'cause',
 ];
 /** A script file name, or a constant run-call.cjs exports that holds one. */
 const SCRIPT = /\b(?:run|state-transition)\.cjs\b|\b(?:RUNNER|RUNNER_PATH|WRITER_SCRIPT)\b/;
@@ -150,7 +152,8 @@ describe('printed calls', () => {
     expect(Object.keys(codexTexts())).toContain('specsmd-inferno/references/procedure.md');
   });
 
-  it('every call a script prints is built by run-call.cjs, and none points to complete-item', () => {
+  // It parses every script, which takes past the default five seconds on a machine at work.
+  it('every call a script prints is built by run-call.cjs, and none points to complete-item', { timeout: 30_000 }, () => {
     expect(scriptOffenders(scripts())).toEqual([]);
   });
 

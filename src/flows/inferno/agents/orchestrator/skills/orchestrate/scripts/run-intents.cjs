@@ -17,10 +17,13 @@ const lib = require('./run-lib.cjs');
 const writer = require('./state-transition.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { standardsFor } = require('./run-standards.cjs');
+const { builderLines } = require('./run-rules.cjs');
 const { frontier, tierOf } = require('./run-frontier.cjs');
 const { waitWords } = require('./run-plan-edges.cjs');
 const { archivePaths, archivedIds } = require('./state-archive.cjs');
 const { PARKED_VALUES } = require('./state-ledger.cjs');
+const { noteSize } = require('./run-disk.cjs');
+const { leftOut } = require('./run-review-sparse.cjs');
 const { bootstrap, branchesFor, intentOf, leftoverWorktrees, refuseOtherRecord, worktreeFor } = require('./run-worktrees.cjs');
 const { recordOwnership } = require('./run-processes.cjs');
 const { carryFirst } = require('./run-carry.cjs');
@@ -39,6 +42,10 @@ const { leavesOut, refuseRound, refuseWaiting, whyOf } = require('./run-dispatch
 const { acceptDoor, refuseLost, refuseUndispatched } = require('./run-dispatch-doors.cjs');
 const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
+const { correctionOf, staysOf } = require('./run-correction.cjs');
+const { entryLines, owedOf } = require('./run-owed-runs.cjs');
+const { toBuilder } = require('./run-owed-say.cjs');
+const { stoppedBy } = require('./run-red-range.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
 const { toMake } = require('./run-config-record.cjs');
 const { heldItems } = require('./state-holds.cjs');
@@ -110,7 +117,7 @@ function select(options) {
       // An id neither the ledger nor the archive knows is a name nobody planned, so it blocks too.
       const side = sideOf(intent);
       const { whole, on: unmet, never, waits: holds } = heldItems(side.specs, side.ledger, intent);
-      const entry = { id: intent.id, title: intent.title, items: grades(intent), base: side.other };
+      const entry = { id: intent.id, title: intent.title, items: grades(intent), base: side.other, rules: intent.rules };
       if (whole) blocked.push({ ...entry, unmet, never });
       else claimable.push({ ...entry, cases: testerCases(root, intent), holds });
       continue;
@@ -193,7 +200,7 @@ function select(options) {
   for (const entry of owed) out.push(`owed ${entry.id}  after ship: ${entry.where} -> ${entry.evidence}`);
   out.push(claimable.length > 0 ? 'claimable' : 'no claimable intent');
   for (const entry of claimable) {
-    out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}${holdsText(entry.holds, entry.base)}`);
+    out.push(`  ${entry.id}  ${entry.title}  ${entry.items}${entry.cases.length > 0 ? `  cases ${entry.cases.join(' ')}` : ''}${holdsText(entry.holds, entry.base)}  rules: ${entry.rules}`);
   }
   for (const entry of waiting) out.push(waitingLine(entry));
   for (const entry of blocked) {
@@ -360,6 +367,8 @@ function worktree(intentId, options) {
     out.push(`dirty after bootstrap: ${result.dirty.slice(0, 5).join(', ')}`);
     return { exit: 2, payload: { ...payload, dirty: result.dirty }, out };
   }
+  // What one copy of it for a reviewer will take, counted before anything is built here (run-review-room.cjs).
+  if (!open) noteSize(target, target, leftOut(config, []));
   // Read here, once the bootstrap ran, since that may make the file.
   if (!options.config) out.push(...toMake(target));
   return { exit: 0, payload, out };
@@ -393,14 +402,16 @@ function dispatchLog(intentId, options) {
   refuseLost(tree, intentId, items, plan);
   if (options.no_builder) refuseNoBuilder(tree, items, plan);
   refuseWaiting(tree, intentId, requested, options);
-  refuseRound(root, tree, intentId, items, options);
+  const stopped = options.no_builder ? null : stoppedBy(tree, lib.findIntent(lib.readLedger(tree), intentId), items, lib.readConfig(tree, options.config));
+  refuseRound(root, tree, intentId, items, options, stopped);
   const base = foldBase(tree, options);
   refuseUnmeasured(tree, intentId, items, options, base);
   refuseOverlap(tree, intentId, items, plan);
   refuseUndispatched(tree, items, plan, base);
   if (!options.accept_outside) refuseBroughtOutside(tree, intentId, items, plan, editable, base);
   // The project's rule files that apply to these paths, read before the record so a bad block refuses the dispatch.
-  const standards = standardsFor(tree, editable, { config: options.config }).map((file) => `standards ${file}`);
+  const correction = correctionOf(tree, intentId, items, { plan, editable, options });
+  const standards = standardsFor(tree, correction.paths, { config: options.config }).map((file) => `standards ${file}`);
   const record = dispatch.recordDispatch(tree, {
     intent: intentId,
     items,
@@ -408,7 +419,9 @@ function dispatchLog(intentId, options) {
     editable,
     owns,
     tier,
+    keeps: { ...correction.keeps, ...(stopped ? stopped.keeps : {}) },
   });
+  const letGo = stopped ? stopped.letGo() : [];
   const batch = options.batch || (items.length > 1 ? items.join(',') : '');
   // The seventh field, the dispatch id, tells this runner's line from the six of the runner before signed records.
   const why = whyOf(options);
@@ -423,12 +436,12 @@ function dispatchLog(intentId, options) {
   if (owns) taken.push(`owns ${owns.join(', ')} alone, and a grant adds a file`);
   // A dispatch no builder takes spawns nobody, so it names no one.
   const describe = options.no_builder ? null : builderHandle(items, record.dispatchId, agent);
-  const paste = measuredLines(tree, intentId, items, options);
+  const paste = [...(options.no_builder ? [] : builderLines(lib.findIntent(lib.readLedger(tree), intentId))), ...measuredLines(tree, intentId, items, options)];
   return {
     exit: 0,
     whole: true,
     payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, left_out: left, describe, paste },
-    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...meetLines(tree, record.assignment.ownership.editable)],
+    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, ...letGo, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...correction.lines(record), ...(options.no_builder ? [] : toBuilder(tree, lib.findIntent(lib.readLedger(tree), intentId), items, record.dispatchId)), ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }
 
@@ -450,11 +463,12 @@ function acceptDispatch(dispatchId, options) {
   const held = dispatch.readJson(dispatch.recordFile(tree, dispatchId));
   if (held) refuseOtherRecord(tree, held.assignment.intent, `accept-dispatch ${dispatchId}`);
   const door = acceptDoor(tree, foldBase(tree, options));
-  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door });
+  const owed = owedOf(tree, held, options.owed_runs);
+  const record = dispatch.acceptDispatch(tree, { dispatch_id: dispatchId, changed_paths: changed, door, stays: staysOf(tree, held, options.stays), owed });
   return {
     exit: 0,
     payload: { dispatch_id: record.dispatchId, phase: record.phase, tree },
-    out: [`accepted dispatch ${record.dispatchId}`],
+    out: [`accepted dispatch ${record.dispatchId}`, ...entryLines(record, owed)],
   };
 }
 

@@ -156,8 +156,11 @@ const ITEMS = {
   }),
 };
 
-/** One intent of the ledger; `items` maps each item id to its status, depends and extra fields. */
-function intentEntry(id, title, items, { status = "pending", edges = [] }) {
+/** The same items as an intent planned under the new rules holds them: each says its code judges our own text alone. */
+const NEW_ITEMS = Object.fromEntries(Object.entries(ITEMS).map(([id, body]) => [id, body.replace("complexity: low\n", "complexity: low\ninput: own\n")]));
+
+/** One intent of the ledger; `items` maps each item id to its status, depends and extra fields. `flow` is the version it was planned under. */
+function intentEntry(id, title, items, { status = "pending", edges = [], flow }) {
   const rows = Object.entries(items).map(([itemId, entry]) => `      - id: ${itemId}
         title: "${itemId}"
         kind: behavior
@@ -166,7 +169,7 @@ function intentEntry(id, title, items, { status = "pending", edges = [] }) {
         depends_on: [${(entry.depends || []).join(", ")}]${entry.extra || ""}`);
   return `  - id: ${id}
     title: "${title}"
-    status: ${status}
+    status: ${status}${flow ? `\n    flow: ${flow}` : ""}
     base_branch: main
     depends_on_intents: [${edges.join(", ")}]
     work_items:
@@ -174,7 +177,7 @@ ${rows.join("\n")}
 `;
 }
 
-/** The ledger of gift-cards, with its own `status` and `edges`, and of the `others`, each by its id. */
+/** The ledger of gift-cards, with its own `status`, `edges` and `flow`, and of the `others`, each by its id. */
 function ledger(items, { others = {}, ...own } = {}) {
   return `project:
   name: demo
@@ -191,16 +194,16 @@ function write(root, rel, body) {
 }
 
 /**
- * A project tree outside git holding the plan; every part can be swapped. `status` and `edges` are gift-cards'
- * own, and `others` the intents beside it: each its status, edges, ledger `items` and `specs` by item id.
+ * A project tree outside git holding the plan; every part can be swapped. `status`, `edges` and `flow` are
+ * gift-cards' own, and `others` the intents beside it: each its status, edges, ledger `items` and `specs` by item id.
  */
-function plan({ brief = BRIEF, items = ITEMS, state = DEPENDS, status, edges, others = {} } = {}) {
+function plan({ brief = BRIEF, items = ITEMS, state = DEPENDS, status, edges, flow, others = {} } = {}) {
   const dir = tempDir("inferno-plan-lint-");
   const root = path.join(dir, "app");
   for (const file of ["src/store.ts", "src/cards.ts", "src/money.ts", "test/store.test.ts", "test/cards.test.ts"]) {
     write(root, file, "export {};\n");
   }
-  write(root, ".specs-inferno/state.yaml", ledger(state, { status, edges, others }));
+  write(root, ".specs-inferno/state.yaml", ledger(state, { status, edges, flow, others }));
   if (brief !== null) write(root, ".specs-inferno/intents/gift-cards/brief.md", brief);
   for (const [id, body] of Object.entries(items)) write(root, `.specs-inferno/intents/gift-cards/work-items/${id}.md`, body);
   for (const [intent, { specs = {} }] of Object.entries(others)) {
@@ -230,4 +233,4 @@ function assertOneFinding(tree, pattern) {
   assert.match(findings(result.out)[0], pattern);
 }
 
-module.exports = { BRIEF, DEPENDS, ITEMS, assertOneFinding, findings, item, lint, plan, run, withItem, write };
+module.exports = { BRIEF, DEPENDS, ITEMS, NEW_ITEMS, assertOneFinding, findings, item, lint, plan, run, withItem, write };

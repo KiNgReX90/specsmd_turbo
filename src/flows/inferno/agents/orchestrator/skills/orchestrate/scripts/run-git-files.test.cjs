@@ -143,7 +143,7 @@ test("a linked worktree is found by a relative path, over a symlink, after a mov
   fs.renameSync(f.root, renamed);
   fs.symlinkSync(renamed, f.root);
   settled(moved, [RUN, renamed], "a primary checkout that a symlink of another name leads to");
-  fs.rmSync(f.root);
+  fs.unlinkSync(f.root);
   same(moved, "a primary checkout that is gone");
 });
 

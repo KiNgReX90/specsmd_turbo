@@ -28,6 +28,9 @@
  *   - every edge to another intent names what an item reads there, and no such read stands without
  *     its edge (run-plan-edges.cjs). Only when the plan is written: a run under way never stops
  *     because a piece reached the base early;
+ *   - an item of an intent planned under the new rules says what its code judges in `input:`, and holds the
+ *     closed form that owes, until a builder took it. The brief of such an intent opens with a Goal of at
+ *     most four sentences (both run-plan-lint-form.cjs);
  *   - an item's own `finalize_check` has an exit code that can mean what it says, until a builder
  *     took the item (run-plan-lint-check.cjs);
  *   - an after-ship mark is spelled `(after ship)` and sits on a success criterion of the brief
@@ -40,8 +43,9 @@
  *
  * The sign of the new form is a numbered success criterion (`- SC-<n>: `) in the brief. A plan
  * written before this lint has none and builds from its old items (plan section 7, "Rollout
- * to a host"), so it is never refused. A brief that carries the sign makes the whole plan new:
- * an item that leaves its sections out is a finding, never an old item.
+ * to a host"), so it is never refused, unless its intent carries the stamp of a flow that came after
+ * (run-rules.cjs): then the missing sign is the finding. A brief that carries the sign makes the whole
+ * plan new: an item that leaves its sections out is a finding, never an old item.
  *
  * A completed item is never linted, as the frontier never re-validates one: its spec is the
  * tree of the day it landed. Only what it delivers is read, so its criteria stay delivered. A
@@ -64,8 +68,11 @@ const { MARK, NEAR } = require('./run-after-ship.cjs');
 const { buildsOn, pathCheck, startedItems } = require('./run-manifest-paths.cjs');
 const { edgeFindings, edgeLines, holdLines } = require('./run-plan-edges.cjs');
 const { checkFindings } = require('./run-plan-lint-check.cjs');
+const { formFindings, storyFindings } = require('./run-plan-lint-form.cjs');
+const { sweepFindings } = require('./run-correction.cjs');
 const { provesFindings } = require('./run-cases.cjs');
 const { editableErrors } = require('./run-owned.cjs');
+const { isNew } = require('./run-rules.cjs');
 
 const ITEM_SECTIONS = [
   'Description', 'Acceptance Criteria', 'Edge Cases', 'Out of Scope', 'Test Plan', 'Reuse',
@@ -365,9 +372,11 @@ function overlaps(tree, intent, editable) {
 function lintPlan(tree, intent, configOf) {
   const findings = [];
   const brief = readBrief(tree, intent.id, findings);
-  if (!brief) return { form: 'old', findings: [], overlaps: [], open: 0, criteria: 0 };
+  if (!brief && !isNew(intent)) return { form: 'old', findings: [], overlaps: [], open: 0, criteria: 0 };
+  if (!brief) return { form: 'new', findings: [briefFile(tree, intent.id) ? 'brief: no success criterion is numbered SC-<n>' : 'brief: the intent has no brief.md'], overlaps: [] };
   // The Tester proves line names case ids alone (run-cases-proves.cjs).
-  findings.push(...provesFindings(fs.readFileSync(briefFile(tree, intent.id), 'utf8'), configOf));
+  const text = fs.readFileSync(briefFile(tree, intent.id), 'utf8');
+  findings.push(...provesFindings(text, configOf), ...(isNew(intent) ? storyFindings(text) : []));
 
   const specs = new Map(intent.items.map((item) => [item.id, readSpec(tree, intent.id, item.id)]));
   const unread = intent.items.filter((item) => specs.get(item.id) && !isComplete(item.status) && !isDeferred(item.status))
@@ -394,7 +403,10 @@ function lintPlan(tree, intent, configOf) {
       continue;
     }
     delivered.set(item.id, itemFindings(tree, item, spec, brief.criteria, findings, configOf, started.has(item.id)));
-    if (!started.has(item.id)) marked.push({ id: item.id, criteria: acceptanceCriteria(spec.content) });
+    if (!started.has(item.id)) {
+      findings.push(...formFindings(intent, item, spec.content), ...sweepFindings(tree, intent, item, spec.content));
+      marked.push({ id: item.id, criteria: acceptanceCriteria(spec.content) });
+    }
     const manifest = spec.manifest || {};
     editable.set(item.id, editableOf(spec));
     manifests.set(item.id, manifest);

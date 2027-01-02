@@ -4,7 +4,7 @@
  * The `Case-words:` claims a review has to read. Such a line answers a stale case, for one id and one
  * label, by saying that the case only shares the label's words (run-cases.cjs, rule 1). It stands in a
  * commit message, which no diff shows, so the dispatches name each one of their range
- * (run-review.cjs, run-intent-review.cjs), and one in a commit after the one the intent review read makes
+ * (run-review-dispatch.cjs, run-intent-review.cjs), and one in a commit after the one the intent review read makes
  * that review owed again (run-intent-owed.cjs). A line the base holds was read by the review of its own landing.
  */
 

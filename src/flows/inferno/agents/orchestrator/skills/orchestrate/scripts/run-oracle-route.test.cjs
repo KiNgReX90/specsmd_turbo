@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { CONFIG, STATE, repo, run } = require("./run-fixture.cjs");
+const { NEW, commit, finding, onRecord, parcel, say } = require("./run-review-decided-fixture.cjs");
 const { currentRecords } = require("./run-dispatch.cjs");
 const { nextLine } = require("./run-review.cjs");
 const { oracleAsks, oracleRoute } = require("./run-oracle-route.cjs");
@@ -211,4 +212,35 @@ test("the ladder's oracle line says how to ask again once the log holds an ask f
 test("the ladder's line reads no log where it is given no tree, nor in a tree outside git", () => {
   const item = { complexity: "low", review: "fix", review_tier: "strong", review_misses: 1, review_weight: "repeat" };
   assert.equal(nextLine("a-one", item, {}, { tree: tempDir("inferno-oracle-"), intent: "alpha" }), nextLine("a-one", item, {}));
+});
+
+// --- an intent planned under the new rules: an answer that leaves the decision out is the same ask --------------
+
+test("an ask about an item whose decision is owed, and that was asked about since its review, is the same ask and spends none", () => {
+  for (const [flow, same] of [["0.1.86", true], ["0.1.85", false]]) {
+    const h = parcel({ state: NEW.replace("0.1.86", flow), spec: { input: "program", form: {} } });
+    const first = h.ask();
+    assert.equal(first.code, 0, first.all);
+    const ids = () => onCache(h.fixture, () => oracleAsks(h.tree, "alpha").map((ask) => ask.id));
+    onRecord(h.tree, { weight: "repeat", findings: [finding({ repeat: "true" })], at: new Date().toISOString() });
+    const later = h.ask("--new", "the repeat of round 2");
+    assert.equal(later.code, 0, `the first ask of a later round: ${later.all}`);
+    const [, id] = ids();
+    if (!same) {
+      assert.equal(h.ask("--new", "the same once more").code, 0, "an old intent asks as it did");
+      refused(h.ask(), 2, /the oracle was asked about a-one already, so say what this ask is: pass --again/);
+      continue;
+    }
+    for (const extra of [["--new", "the same once more"], []]) {
+      const sent = h.ask(...extra);
+      refused(sent, 2, /\[ORACLE_ROUTE\] this is the same ask: send the answer back to the same oracle as a message, or pass --again \S+ when it gave none\. /);
+      assert.ok(sent.err.includes(`--again ${id} `) && sent.err.includes("its decision does not stand in the item: commit what may come out into ## Closed form"), sent.err);
+    }
+    assert.equal(ids().length, 2, "a refused ask leaves no line");
+    assert.equal(h.ask("--again", id).code, 0, "one that gave no answer may still be asked once more");
+    refused(h.ask("--new", "a third"), 2, /this is the same ask: send the answer back to the same oracle as a message\. Since the review of a-one it was asked/);
+    say(h.tree, { input: "program", form: { Allowed: "- nothing: a fixed word" } });
+    commit(h.tree, "the decision stands in the item");
+    assert.equal(h.ask("--new", "what the decision leaves open").code, 0, "the decision stands, so this is another question");
+  }
 });

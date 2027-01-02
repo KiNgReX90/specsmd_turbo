@@ -121,10 +121,10 @@ test('a path changed again when no attempt of the owner ran is not cleared by th
 test('a path a dispatch of the item claimed outside its ownership and no grant takes is sent to the planner first', (t) => {
   const f = fixture(t, { h: ['h.cjs'] });
   const one = f.start('--item', 'h');
-  for (const file of ['new.cjs', 'pages/[id].cjs']) f.write(file, 'by h\n');
-  f.acceptedPast(one, ['new.cjs', 'pages/[id].cjs']);
+  for (const file of ['new.cjs', 'pages/x*.cjs']) f.write(file, 'by h\n');
+  f.acceptedPast(one, ['new.cjs', 'pages/x*.cjs']);
   const { out } = f.human('verify-item', 'h', '--tree', f.root);
-  const line = out.split('\n').find((entry) => entry.startsWith('outside new.cjs, pages/[id].cjs: '));
-  assert.ok(line.includes("A grant takes no pages/[id].cjs: the planner adds it to the item's ownership.editable first. "), line);
+  const line = out.split('\n').find((entry) => entry.startsWith('outside new.cjs, pages/x*.cjs: '));
+  assert.ok(line.includes("A grant takes no pages/x*.cjs: the planner adds it to the item's ownership.editable first. "), line);
   assert.deepEqual(printedCalls(line).filter((call) => call.startsWith('grant ')), [`grant <dispatch_id> --path new.cjs --item h --tree ${f.root}`]);
 });

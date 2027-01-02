@@ -22,11 +22,12 @@ const short = (tree, ref) => lib.git(tree, ['rev-parse', '--short', ref]);
 
 /**
  * The lines that show a reviewer each fold of `base` since `from` that a person resolved, over the paths
- * among `files` it conflicted in, or over all of them without `files`.
+ * among `files` it conflicted in, those a function `files` takes, or over all of them without `files`.
  */
 function resolvedLines(tree, from, base, files = null) {
+  const takes = typeof files === 'function' ? files : (file) => files === null || lib.ownedBy(file, files, tree);
   return handFolds(tree, from, base).flatMap(({ fold, files: conflicted }) => {
-    const read = files === null ? conflicted : conflicted.filter((file) => lib.ownedBy(file, files, tree));
+    const read = conflicted.filter(takes);
     if (read.length === 0) return [];
     const sha = short(tree, fold);
     return [`  fold ${sha} resolved ${read.join(' ')} by hand: read it as part of the change, and judge whether both sides' goals survive: ` +

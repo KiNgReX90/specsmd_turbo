@@ -9,6 +9,7 @@
  * reviewer had read the item, and cost another correction and another review of it. So the dispatch of
  * an item's review, a first one and a delta, starts these checks on the commit it reads, the record
  * waits for them, and the verdict names a red run, so one correction holds every finding and every red.
+ * Under the new rules a red stops those readers, and the correction goes out first (run-red-range.cjs).
  *
  * The record waits because its mutants and these checks read one tree (run-busy.cjs). A run counts for
  * the dispatch when the code it ran on is the code HEAD holds, the ledger aside, and reached a verdict
@@ -43,12 +44,13 @@ function lastRun(tree) {
   return state ? { head: job.head, state } : null;
 }
 
-/** How the dispatch of a review starts the checks of the commit it reads, or that they ran, and what its record waits for; no lines on a host without checks. */
-function besideReview(tree, config) {
+/** How the dispatch of a review starts the checks of the commit it reads, or that they ran, and what its record waits for; no lines on a host without checks. `stops` is whether a red there stops its readers. */
+function besideReview(tree, config, stops = false) {
   if (!configured(config)) return { start: [], record: [] };
   const last = lastRun(tree);
   const wait = integrateWaitCall(tree, []);
-  const record = [`record only once ${wait} exits other than 4: the record's mutants and those checks read one tree, and one correction holds every finding and every red`];
+  const record = [`record only once ${wait} exits other than 4: the record's mutants and those checks read one tree, and ` +
+    (stops ? 'a red there stops these readers: do first what it prints' : 'one correction holds every finding and every red')];
   if (last && holds(tree, ['diff', '--quiet', last.head, 'HEAD', '--', '.', `:(exclude)${lib.SPECS_DIR}`])) {
     return { start: [`the integrate checks of this commit ${last.state === 'running' ? 'run already' : `ran already and were ${last.state}`}`], record };
   }

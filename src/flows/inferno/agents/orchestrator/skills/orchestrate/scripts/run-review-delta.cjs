@@ -19,7 +19,8 @@
  * - A new one: a `blocker` or a `major`, on a file the range lists, or on the brief or an item spec
  *   of the intent (planFile): what the spec says of the lines the fix changed is the delta's to
  *   judge, whether the range changed the spec or not. So is a test the print gives with an answer, to be
- *   compared with what stands now (run-answer-read.cjs). Never a new `minor`, and never one on any
+ *   compared with what stands now, and a test of the breaker the print asks for, on the file of its finding
+ *   (`comparedFiles` in run-answer-read.cjs). Never a new `minor`, and never one on any
  *   other file the fix did not change.
  *
  * Only a file being recorded is held to this. A review already on record, of the released flow
@@ -99,19 +100,21 @@ function heldIn(previous, same) {
 /**
  * What is wrong with the findings of the review file `rel` as a delta, or null when nothing is or
  * it is no delta. `findings` are the entries the schema already checked; `same` names the fields
- * compared. The problem names the first finding that breaks the rule.
+ * compared. The problem names the first finding that breaks the rule. `notes` says the file may hold
+ * notes (run-review-notes.cjs), so what may be no finding goes there and is not lost.
  */
-function deltaProblem(tree, rel, findings, same) {
+function deltaProblem(tree, rel, findings, same, notes = false) {
   const previous = previousReview(tree, rel);
   if (!previous) return null;
   const held = heldIn(previous, same);
   const verbatim = `repeat an earlier finding verbatim, its ${same.join(', ')} as the previous review wrote them`;
+  const instead = notes ? 'or write it under notes, with its harm' : 'or drop it';
   let range;
   for (const [index, finding] of findings.entries()) {
     if (finding.mutant !== undefined || held(finding)) continue;
     const at = `findings entry ${index + 1}`;
     if (finding.severity === 'minor') {
-      return `${at} is new and minor: a delta review adds no minor. ${verbatim}, or drop it`;
+      return `${at} is new and minor: a delta review adds no minor. ${verbatim}, ${instead}`;
     }
     if (range === undefined) range = rangeFiles(tree, previous.commit.trim());
     if (range === null) continue;
@@ -123,7 +126,7 @@ function deltaProblem(tree, rel, findings, same) {
       const span = `${previous.commit.trim().slice(0, 7)}..${lib.git(tree, ['rev-parse', '--short', 'HEAD'])}`;
       const listed = [...range, ...compared].filter((file) => !lib.inLedger(file));
       return `${at} names ${finding.file}, which the range ${span} did not change: a new finding sits on a line the fix ` +
-        `changed, in ${listed.join(', ') || 'no file outside the ledger'}. ${verbatim}, or drop it`;
+        `changed, in ${listed.join(', ') || 'no file outside the ledger'}. ${verbatim}, ${instead}`;
     }
   }
   return null;

@@ -101,29 +101,46 @@ const gateEarlyCauseCall = (tree) => runCall('gate', tree, null, ['--detach', '-
 /** Wait on the started gate and its lanes, by the runner's own path. */
 const gateWaitCall = (tree) => nodeCall('gate', tree, null, ['--wait']);
 
+/** Run every line of item `id` that waits on a run, as its own process, and wait on it. */
+const owedRunsCall = (tree, id) => `${runCall('review', tree, null, ['--item', id, '--run-owed', '--detach'])}, then ${recordWaitCall(tree, id)}`;
+
 /** The cold review of one item, of `intent` when it is not the caller's. */
 const itemReviewCall = (tree, id, intent = null) => runCall('review', tree, intent, ['--item', id]);
 
 /** One reader per lens for the deltas the items `ids` each owe, of `intent` when it is not the caller's. */
 const itemsReviewCall = (tree, ids, intent = null) => runCall('review', tree, intent, ['--items', ids.join(',')]);
 
-/**
- * Record the item review its reviewer wrote, under that reviewer's agent id, which only the
- * host knows; of `intent` when it is not the caller's. With `quality` the quality lens wrote
- * its own file beside it, recorded under its own reviewer's id.
- */
-const itemRecordCall = (tree, id, intent = null, quality = false) => runCall('review', tree, intent,
-  ['--item', id, '--reviewer', '<agent-id>', ...(quality ? ['--quality-reviewer', '<quality-agent-id>'] : [])]);
+/** Remove the reviewers' copies of the repository whose review is recorded (run-review-room.cjs). */
+const clearCopiesCall = (tree) => runCall('review', tree, null, ['--clear-copies']);
+
+/** The flag the file of each lens beside the contract's is recorded under, with what stands for the id of its reader. */
+const SIGNS = { quality: ['--quality-reviewer', '<quality-agent-id>'], breaker: ['--breaker', '<breaker-agent-id>'] };
+
+/** The reader flags of a record of `lenses`: a list of them, or true for the contract and the quality lens. */
+const signedBy = (lenses) => ['--reviewer', '<agent-id>', ...(lenses === true ? ['quality'] : lenses || []).flatMap((lens) => SIGNS[lens] || [])];
 
 /**
- * Start the record of item `id`, or of the intent review without one, as its own process; with
- * `quality` it records both lens files.
+ * Record the item review its reviewer wrote, under that reviewer's agent id, which only the
+ * host knows; of `intent` when it is not the caller's. `lenses` names the lenses that wrote a
+ * file (`signedBy`), each recorded under its own reader's id.
  */
-const recordStartCall = (tree, id = null, quality = false) => runCall('review', tree, null,
-  [...(id ? ['--item', id] : []), '--reviewer', '<agent-id>', ...(quality ? ['--quality-reviewer', '<quality-agent-id>'] : []), '--detach']);
+const itemRecordCall = (tree, id, intent = null, lenses = false) => runCall('review', tree, intent, ['--item', id, ...signedBy(lenses)]);
+
+/**
+ * Start the record of item `id`, or of the intent review without one, as its own process, of the
+ * files of `lenses` (`signedBy`).
+ */
+const recordStartCall = (tree, id = null, lenses = false) => runCall('review', tree, null, [...(id ? ['--item', id] : []), ...signedBy(lenses), '--detach']);
 
 /** Wait on the record started for item `id`, or for the intent review without one, by the runner's own path. */
 const recordWaitCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--wait']);
+
+/**
+ * `text`, whose record calls name one reader per lens, for the `contract` and the `quality` readers that wrote each lens together
+ * (run-review-parts.cjs): a place to fill in for each, in the order of their parts.
+ */
+const forReaders = (text, { contract = 1, quality = 1 }) => [['<agent-id>', contract], ['<quality-agent-id>', quality]].reduce((said, [place, count]) =>
+  (count < 2 ? said : said.split(place).join(Array.from({ length: count }, (_, index) => place.replace('>', `-${index + 1}>`)).join(','))), text);
 
 /** The green lines of the open review dispatch of item `id`, or of the intent review without one, by the runner's own path: a reviewer calls it from its copy. */
 const greenCall = (tree, id = null) => nodeCall('review', tree, null, [...(id ? ['--item', id] : []), '--green']);
@@ -213,6 +230,10 @@ function scanCall(tree, plan = null, collect = false) {
   return runCall('scan', tree, null, [...(collect ? ['--collect'] : []), ...(plan ? ['--plan', plan] : [])]);
 }
 
+/** Count the scouts of a statement the triage calls an intent, whose file and criterion the caller names, or collect the ones `id` names. Both run before an intent exists. */
+const scoutPlanCall = (tree) => `${RUNNER} scout-plan --statement <file> --triage "intent (<letter>)"${flag('tree', tree)}${flag('config', called.config)}`;
+const scoutCollectCall = (tree, id) => `${RUNNER} scout-plan --collect ${id}${flag('tree', tree)}${flag('config', called.config)}`;
+
 /** The slice check of one item just before its dispatch, or its collect; of `intent` when it is not the caller's. */
 function itemScanCall(tree, id, collect = false, intent = null) {
   return runCall('scan', tree, intent, [...(collect ? ['--collect'] : []), '--item', id]);
@@ -247,6 +268,10 @@ const itemDispatchCall = (tree, intent, id, tier, agent, owns = []) =>
   `${RUNNER} dispatch-log ${intent} ${landNames([].concat(id)).join(' ')} --tier ${tier} --agent ${agent}` +
   `${owns.length > 0 ? ` --owns ${shellPath(owns.join(','))}` : ''}${flag('tree', tree)}${flag('config', called.config)}`;
 
+/** The oracle's ask for the cause of an item that missed its review too often, and the record of the file it writes; of the intent the site names, as above. */
+const causeAskCall = (tree, intent, id) => `${RUNNER} dispatch-log ${intent} --tier oracle --item ${id} --cause${flag('tree', tree)}${flag('config', called.config)}`;
+const recordCauseCall = (tree, id, intent = null) => runCall('cause', tree, intent, ['--item', id]);
+
 /** The real-app check over a review's range, read from the item's own paths when one is named. */
 const realAppCall = (tree, range, id = null) => runCall('real-app', tree, null, ['--range', range, ...(id ? ['--item', id] : [])]);
 
@@ -260,9 +285,12 @@ const laneAcceptCall = (lane, tree) => nodeCall(lane, tree, null, ['--accept', '
 const laneIntermittentCall = (lane, tree, tests) => nodeCall(lane, tree, null,
   ['--accept-intermittent', ...tests.flatMap((test) => ['--test', shellWord(test)]), '--reason', '"<why>"', '--by', '<who>']);
 
-/** Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows. */
-const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>') => runCall('accept-dispatch', tree, null,
-  [id, '--changed-paths', shellWord(changed)]);
+/**
+ * Accept dispatch `id` with the JSON list `changed`, or with the changed_files its builder returns, which only the host knows, and with `stays`, the
+ * JSON of the files that keep lines of its sweep, and `owed`, that of the lines that wait on a run.
+ */
+const acceptDispatchCall = (tree, id, changed = '<changed_files as JSON>', stays = null, owed = null) => runCall('accept-dispatch', tree, null,
+  [id, '--changed-paths', shellWord(changed), ...(stays ? ['--stays', shellWord(stays)] : []), ...(owed ? ['--owed-runs', shellWord(owed)] : [])]);
 
 /** Add `file` to the ownership of the running dispatch `id`, for its item `item` alone where the site knows whose the path is (`grantCalls` in run-grant.cjs). */
 const grantCall = (tree, id, file, item = null) => runCall('grant', tree, null, [id, '--path', shellPath(file), ...(item ? ['--item', item] : [])]);
@@ -302,7 +330,7 @@ const deferItemCall = (intent, item, dependents = []) => writerCall('defer-item'
   ['--item', item, '--reason', '"<why it waits for a later plan>"', ...dependents.map((id) => `--rewire ${id}=<new-dep>`)]);
 
 module.exports = {
-  RUNNER, RUNNER_PATH, caller, blockIntentCall, chainDispatchCall, closeIntentCall, deferItemCall, foldWords, gateStartCall, gateSupersedeCall, gateWaitCall, integrateAgainCall, integrateCall, intentRecordCall,
+  RUNNER, RUNNER_PATH, shellWord, caller, blockIntentCall, chainDispatchCall, closeIntentCall, deferItemCall, foldWords, gateStartCall, gateSupersedeCall, gateWaitCall, integrateAgainCall, integrateCall, intentRecordCall,
   intentReviewCall, itemRecordCall, itemReviewCall, itemScanCall, laneAcceptCall, laneIntermittentCall, planOracleCall, realAppCall, scanCall, slotCall, teardownCall, unclaimIntentCall,
   verifyItemCall,
   verifyItemCheapCall,
@@ -320,6 +348,7 @@ module.exports = {
   itemDispatchCall,
   recordStartCall,
   recordWaitCall,
+  forReaders,
   verifyItemStartCall,
   verifyItemWaitCall,
   integrateStartCall,
@@ -333,4 +362,10 @@ module.exports = {
   itemsReviewCall,
   intentReviewAtCall,
   intentReviewFoldCall,
+  scoutCollectCall,
+  scoutPlanCall,
+  causeAskCall,
+  recordCauseCall,
+  clearCopiesCall,
+  owedRunsCall,
 };

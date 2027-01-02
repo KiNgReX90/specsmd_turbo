@@ -210,9 +210,11 @@ const verdictOf = (row) => (row.caught === null ? { caught: 'none', why: row.why
  * owed. Returns `{ busy }` or `{ ran, builds, warned }`, `warned` the lines on paths another item's
  * work may have moved. A batch that could not put back a file of its own, or that stopped before
  * every entry had its run, records nothing: it throws, and so does an entry given another test, its
- * first kept as `was`, that is the check of the seal its file lies under.
+ * first kept as `was`, that is the check of the seal its file lies under. A caller that answers for its batch
+ * itself (`answers`) gets what stopped it under `stopped` in the place of that, or the paths its tests left changed
+ * under `left`, with what each entry says that ran. It may run more in the same call, so its session goes to no other record.
  */
-async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhere }) {
+async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhere, answers = false }) {
   const clear = (entry) => {
     delete entry.caught;
     delete entry.why;
@@ -237,7 +239,7 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
   const file = batchFile(tree, runnable);
   let result;
   try {
-    result = await batch({ tree, batch: file, config: configFile, pending: state.pending });
+    result = await batch({ tree, batch: file, config: configFile, pending: state.pending, keeps: answers });
   } catch (error) {
     if (!(error instanceof RunError) || (error.code !== 'DIRTY' && error.code !== 'MUTATE_RUNNING')) throw error;
     toRun.forEach(clear);
@@ -248,27 +250,29 @@ async function runEntries(tree, toRun, { configFile, rel, signs = [rel], elsewhe
   const { payload } = result;
   const own = payload.restored === false ? ownLeft(tree, payload, { runnable, configFile, rel }) : [];
   // `beside` set: every path left may be another dispatch's work; without it, each is the batch's own.
-  if (payload.restored === false && (payload.failed || !payload.beside || own.length > 0)) {
+  const spoiled = payload.restored === false && (payload.failed || !payload.beside || own.length > 0);
+  if (spoiled && answers && !payload.failed) return { left: payload.left };
+  if (spoiled) {
     const mine = own.length > 0 && payload.beside ? `${listed(own)} ${own.length === 1 ? 'is' : 'are'} the batch's own and not back; ` : '';
     throw new RunError(`the runner's mutants could not put every file back: ${mine}${result.out.join('; ')}. Nothing is recorded`, 'MUTATE_RESTORE', 2);
   }
-  if (payload.stopped && /red with every switch off|control run of/.test(payload.stopped)) {
+  if (payload.stopped && !answers && /red with every switch off|control run of/.test(payload.stopped)) {
     throw bad(rel, `the runner's mutants stopped, every file is back and nothing is recorded: ${payload.stopped}. ` +
       'Name a test command that passes on the code as it stands, or report its red as a finding');
   }
-  if (payload.stopped) {
+  if (payload.stopped && !answers) {
     throw new RunError(`the runner's mutants stopped: ${payload.stopped}. Every file is back and nothing is recorded: run the same command again`,
       'MUTATE_STOPPED', 2);
   }
   // An entry whose test never ran keeps no caught and stays owed: the batch skipped it, as an earlier run of its
   // test found no command, or the host lost its session or refused its run (`unrun`).
-  runnable.forEach((entry, index) => {
-    const row = payload.entries[index];
-    if (!row.skipped && !row.unrun) return Object.assign(entry, verdictOf(row), { ran: true, resealed: resealed(config, entry.file) });
+  (payload.entries || []).forEach((row, index) => {
+    const entry = runnable[index];
+    if (!row.skipped && !row.unrun) return Object.assign(entry, verdictOf(row), { ran: true, log: row.log, resealed: resealed(config, entry.file) });
     clear(entry);
     return Object.assign(entry, { skipped: row.why, unrun: row.unrun });
   });
-  return { ran: runnable.length, builds: payload.builds, warned: [...(payload.notes || []), ...notices(payload)] };
+  return { ran: runnable.length, builds: payload.builds, warned: [...(payload.notes || []), ...notices(payload)], stopped: payload.stopped };
 }
 
 const listed = (items) => items.slice(0, 5).join(', ') + (items.length > 5 ? ` and ${items.length - 5} more` : '');
@@ -320,7 +324,13 @@ function scalar(value) {
   return quoted(text);
 }
 
-/** A review document as text: scalars, lists of scalars and lists of flat maps, in key order. */
+/** The line of one key of an entry, or those of a list of scalars or a flat map it holds, as an explanation (run-review-explain.cjs). */
+function keyLines(name, value) {
+  if (Array.isArray(value)) return [`${name}: [${value.map(scalar).join(', ')}]`];
+  return isMap(value) ? [`${name}:`, ...Object.entries(value).map(([key, text]) => `  ${key}: ${scalar(text)}`)] : [`${name}: ${scalar(value)}`];
+}
+
+/** A review document as text: scalars, lists of scalars and lists of maps, in key order. */
 function dump(doc) {
   const lines = [];
   for (const [key, value] of Object.entries(doc)) {
@@ -336,7 +346,7 @@ function dump(doc) {
         continue;
       }
       Object.entries(entry).filter(([, text]) => text !== undefined)
-        .forEach(([name, text], index) => lines.push(`${index === 0 ? '  - ' : '    '}${name}: ${scalar(text)}`));
+        .flatMap(([name, value]) => keyLines(name, value)).forEach((line, index) => lines.push(`${index === 0 ? '  - ' : '    '}${line}`));
     }
   }
   return `${lines.join('\n')}\n`;

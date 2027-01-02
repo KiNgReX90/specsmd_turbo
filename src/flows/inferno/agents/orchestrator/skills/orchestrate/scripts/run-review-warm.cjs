@@ -15,8 +15,9 @@
  * where every round it signed is another item's and no commit the file under record may have been read at holds one
  * of them (`readEnds` in run-review-read.cjs). Each such commit is asked for the rounds of its own history, so an
  * amended record or a squash since, which HEAD holds under another commit, hides none. An item's first review is no
- * delta, so its reader reads nothing beside it, whichever of the two is recorded first: the record that made a file
- * is of one.
+ * delta, and a reader takes one beside another round only where the print that sent it out named both items for its
+ * lens, whichever of the two is recorded first: the record that made a file is of one. That is the print the file answers,
+ * by its `read` line (`besideIn`).
  *
  * Two records that run at once each hold no trace of the other in the history they ask. So a record that signs under
  * an id waits for one of another item that signs under it and still runs, and asks after that (`waitSigned`).
@@ -24,8 +25,8 @@
  * The same round recorded again keeps its id: a recorded file the gate or the ship sent back to its
  * reviewer, a mutant without a verdict its reviewer answers, and the intent's `--rerun survivors`,
  * which no reviewer reads at all. That is the id the file at HEAD carries, with no dispatch printed
- * for its lens since that record. A file refused at its record left no id, so its reviewer mends it
- * under its own.
+ * for its lens since that record, and every id of a file more readers wrote together (`refuseAlone`).
+ * A file refused at its record left no id, so its reviewer mends it under its own.
  */
 
 const fs = require('fs');
@@ -35,7 +36,9 @@ const lib = require('./run-lib.cjs');
 const { readJson, sleepSync } = require('./run-jobs.cjs');
 const { alive, owner } = require('./run-mutate-journal.cjs');
 const { previousReview } = require('./run-review-delta.cjs');
-const { notedRanges } = require('./run-review-quality.cjs');
+const { lensOf } = require('./run-review-lenses.cjs');
+const { READ_KEY, readDoc } = require('./run-review-file.cjs');
+const { fullRange, notedRanges } = require('./run-review-quality.cjs');
 const { readEnds } = require('./run-review-read.cjs');
 const { stateDir } = require('./run-state-dir.cjs');
 const { atomicWrite, withFileLock } = require('./state-store.cjs');
@@ -45,7 +48,10 @@ const POLL_MS = 250;
 
 const intentDirs = (intentId) => [['intents'], ['archive', 'intents']].map((base) => [lib.SPECS_DIR, ...base, intentId].join('/'));
 
-/** Every recorded round of the intent in the history of `rev`, by the id of its reviewer, newest first: `{ commit, file, first }` each, `first` for the one that made its file. */
+/** The ids a lens file is signed under, one unless more readers wrote it together (run-review-parts.cjs). */
+const idsOf = (signed) => String(signed || '').split(',').filter(Boolean);
+
+/** Every recorded round of the intent in the history of `rev`, by the id of each of its reviewers, newest first: `{ commit, file, first }` each, `first` for the one that made its file. */
 function roundsOf(tree, intentId, rev = 'HEAD') {
   const rounds = new Map();
   let [commit, file, first, made] = [];
@@ -55,7 +61,7 @@ function roundsOf(tree, intentId, rev = 'HEAD') {
     if (key === 'commit ') commit = value;
     else if (key === '--- ') made = value === '/dev/null';
     else if (key === '+++ b/') [file, first] = [value, made];
-    else if (key) rounds.set(value, [...(rounds.get(value) || []), { commit, file, first }]);
+    else if (key) for (const id of idsOf(value)) rounds.set(id, [...(rounds.get(id) || []), { commit, file, first }]);
   }
   return rounds;
 }
@@ -71,12 +77,14 @@ function itemOf(intentId, file) {
 }
 
 /**
- * Whether one reader read `file`, a delta over an earlier round of its item, beside every round it signed under `id`,
- * `rounds`: each is a delta of another item, and none stood yet at any of `ends`.
+ * Whether one reader read `file` beside every round it signed under `id`, `rounds`: each is of another item, none stood yet at
+ * any of `ends`, and where either is a first review the print of `file` sent the two to one reader, `joint` the items it named.
  */
-function beside(tree, intentId, { file, id }, rounds, ends) {
+function beside(tree, intentId, { file, id, joint = [] }, rounds, ends) {
   const item = itemOf(intentId, file);
-  if (!previousReview(tree, file) || rounds.some((round) => round.first || [null, item].includes(itemOf(intentId, round.file)))) return false;
+  const first = !previousReview(tree, file);
+  const together = (round) => joint.includes(itemOf(intentId, round.file)) && lensOf(round.file) === lensOf(file);
+  if (rounds.some((round) => [null, item].includes(itemOf(intentId, round.file)) || ((first || round.first) && !together(round)))) return false;
   const holds = (end) => lib.git(tree, ['cat-file', '-e', `${end}^{commit}`], { tolerate: true }) === null || roundsOf(tree, intentId, end).has(id);
   return ends.length > 0 && !ends.some(holds);
 }
@@ -89,7 +97,7 @@ function beside(tree, intentId, { file, id }, rounds, ends) {
  */
 function refuseWarm(tree, intentId, signed, call) {
   const rounds = roundsOf(tree, intentId);
-  const own = ({ file, id }) => (previousReview(tree, file) || {}).reviewer === id;
+  const own = ({ file, id }) => idsOf((previousReview(tree, file) || {}).reviewer).includes(id);
   const warm = signed.filter((one) => rounds.has(one.id) && !(one.again && own(one)) && !beside(tree, intentId, one, rounds.get(one.id), one.ends));
   if (warm.length === 0) return;
   const first = (id) => rounds.get(id).at(-1);
@@ -112,13 +120,38 @@ function waitSigned(tree, item, ids) {
   while (!taken()) sleepSync(POLL_MS);
 }
 
-/** The item record's, `signed` its lens files each with the id it is recorded under. */
-function refuseWarmItem(tree, context, signed) {
-  const { intent, item, qualityRel } = context;
+/**
+ * Refuse to record `file` anew under `ids` where more readers wrote it together and `ids` holds some of them alone: it holds what each
+ * of them found, and none signs for another.
+ */
+function refuseAlone(tree, file, ids) {
+  const { reviewer } = previousReview(tree, file) || {};
+  if (idsOf(reviewer).length < 2 || ids === reviewer || !idsOf(ids).some((id) => idsOf(reviewer).includes(id))) return;
+  throw new lib.RunError(`refusing to record the review without the agent id of each reviewer that wrote it, and ${ids} is no such list: ` +
+    `${idsOf(reviewer).length} readers wrote ${file} together, it holds what each of them found, and none signs for another. Run the same call again and name ${lensOf(file) === 'quality' ? '--quality-reviewer' : '--reviewer'} ${reviewer}`, 'NO_REVIEWER', 2);
+}
+
+/**
+ * The items that the print `file` answers sent to its reader beside this one: of `printed`, the prints of its lens since the last record, the
+ * one its `read` line names, and the first for a file without the line, as the record takes it (`holdRead` in run-review-read.cjs). An older
+ * print that named more items says nothing of a reader sent out since.
+ */
+function besideIn(tree, file, printed) {
+  const named = readDoc(tree, file)[READ_KEY];
+  const answered = named === undefined ? printed.slice(0, 1) : printed.filter(({ range }) => range === fullRange(tree, String(named)));
+  return answered.flatMap(({ beside: others }) => others || []);
+}
+
+/** The item record's, `files` its lens files each with the id it is recorded under, or the ids of the readers that wrote it together. */
+function refuseWarmItem(tree, context, files) {
+  const { intent, item } = context;
+  const signed = files.flatMap(([file, ids]) => idsOf(ids).map((id) => [file, id]));
   waitSigned(tree, item.id, signed.map(([, id]) => id));
-  const printed = notedRanges(tree, intent.id, item.id).map(({ lens }) => lens);
+  const printed = notedRanges(tree, intent.id, item.id);
+  const of = (file) => printed.filter(({ lens }) => lens === lensOf(file));
+  for (const [file, ids] of files) if (of(file).length === 0) refuseAlone(tree, file, ids);
   refuseWarm(tree, intent.id, signed.map(([file, id]) =>
-    ({ file, id, again: !printed.includes(file === qualityRel ? 'quality' : 'contract'), ends: readEnds(tree, context, file) })),
+    ({ file, id, again: of(file).length === 0, joint: besideIn(tree, file, of(file)), ends: readEnds(tree, context, file) })),
   itemReviewCall(tree, item.id));
 }
 

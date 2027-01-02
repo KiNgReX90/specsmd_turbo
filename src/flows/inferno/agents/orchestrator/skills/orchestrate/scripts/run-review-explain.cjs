@@ -30,6 +30,8 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { bad, isMap, readDoc, reads, sameMutant } = require('./run-review-file.cjs');
 const { SAME_INTENT, SAME_ITEM, heldIn, previousReview, sameFinding } = require('./run-review-delta.cjs');
+const { SAME_BREAKER } = require('./run-review-breaker.cjs');
+const { FOLDERS } = require('./run-review-lenses.cjs');
 const { SAME_QUALITY } = require('./run-review-quality.cjs');
 const { dump } = require('./run-mutant-runs.cjs');
 const { reviewExplain } = require('./run-config-gates.cjs');
@@ -57,10 +59,12 @@ const TEXT_KEYS = [...TEXTS.keys()];
 const EVERY_TEXT = [...TEXTS].map(([key, holds]) => `${key} (${holds})`).join(', ');
 
 /** The keys of a finding its entry holds, of either lens and of the intent review, in the order they are written. */
-const FINDING_KEYS = ['id', 'check', 'rule', 'criterion', 'file', 'line', 'severity', 'owner', 'evidence', 'fix'];
+const FINDING_KEYS = ['id', 'check', 'rule', 'target', 'criterion', 'file', 'line', 'severity', 'owner', 'evidence', 'fix'];
 /** The keys that make two entries of a found file one. */
 const SAME_ENTRY = ['lens', 'criterion', 'file', 'evidence', 'fix'];
-const SAME = { contract: SAME_ITEM, quality: SAME_QUALITY, intent: SAME_INTENT };
+const SAME = { contract: SAME_ITEM, quality: SAME_QUALITY, breaker: SAME_BREAKER, intent: SAME_INTENT };
+/** The place of a review file: its intent's folder, the folder of its lens, and its item. */
+const PLACE = new RegExp(`^(.*/intents/[^/]+)/(?:review|reviews/(?:(${FOLDERS.join('|')})/)?([^/]+))\\.yaml$`);
 
 const maps = (value) => (Array.isArray(value) ? value.filter(isMap) : []);
 const isPending = (tree, rel) => fs.existsSync(path.join(tree, rel)) && lib.gitLines(tree, ['status', '--porcelain', '--', rel]).length > 0;
@@ -68,8 +72,8 @@ const inWords = ({ language, rules }) => `in ${language}${rules === undefined ? 
 
 /** The intent folder of the review file `rel`, the item it is of, null for the intent review, and the lens that wrote it. */
 function placeOf(rel) {
-  const [, dir, quality, item = null] = /^(.*\/intents\/[^/]+)\/(?:review|reviews\/(quality\/)?([^/]+))\.yaml$/.exec(rel.split(path.sep).join('/'));
-  return { dir, item, lens: item === null ? 'intent' : quality ? 'quality' : 'contract' };
+  const [, dir, folder = 'contract', item = null] = PLACE.exec(rel.split(path.sep).join('/'));
+  return { dir, item, lens: item === null ? 'intent' : folder };
 }
 
 /**
@@ -210,7 +214,8 @@ function keepExplained(tree, config, files, commit) {
     const noted = readNote(tree, rel);
     return newFindings(tree, rel, SAME[lens]).map((finding) => {
       const told = finding.mutant === undefined && noted.find((one) => sameFinding(SAME[lens])(one, finding));
-      const own = Object.fromEntries(FINDING_KEYS.map((key) => [key, finding[key]]));
+      // The breaker says what its test showed where a reviewer gives evidence.
+      const own = Object.fromEntries(FINDING_KEYS.map((key) => [key, key === 'evidence' && lens === 'breaker' ? finding.shown : finding[key]]));
       return { lens: finding.mutant === undefined ? lens : 'runner', at, commit, ...own, ...(told ? told.explain : {}) };
     });
   });

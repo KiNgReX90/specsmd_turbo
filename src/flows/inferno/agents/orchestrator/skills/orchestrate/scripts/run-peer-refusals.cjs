@@ -70,10 +70,10 @@ function strayRefusal(tree, own, strays) {
     const claims = [...attempts.values()].map((taken) => `dispatch ${peer.dispatchId} for ${ids.join(', ')} claims ` +
       `${[...taken.files].sort().join(', ')} outside its ownership ${attemptOf(taken.run)}`);
     const owed = reviewOwed(tree, peer) ? `review that item first, its verify-item names ${files.length > 1 ? 'each file' : 'the file'}. ` : '';
-    const barred = files.filter((file) => !exactPath(file));
+    const barred = files.filter((file) => !exactPath(file, tree));
     const planned = barred.length > 0 ? `A grant takes no ${barred.join(', ')}: the planner adds it to the item's ownership.editable first. ` : '';
     const takers = (file) => [...attempts.values()].filter((taken) => taken.files.has(file)).map((taken) => taken.run.member);
-    const calls = [...files.filter(exactPath).flatMap((file) => grantCalls(tree, '<dispatch_id>', peer, file, takers(file))), acceptDispatchCall(tree, '<dispatch_id>', '[]')];
+    const calls = [...files.filter((file) => exactPath(file, tree)).flatMap((file) => grantCalls(tree, '<dispatch_id>', peer, file, takers(file))), acceptDispatchCall(tree, '<dispatch_id>', '[]')];
     return `${claims.join('; ')}: ${owed}${planned}A dispatch no builder takes moves ${files.length > 1 ? 'them' : 'it'} into that ownership. ` +
       `Run ${chainDispatchCall(tree, peer.assignment.intent, ids, false)}; then, with the dispatch_id it prints, ${calls.join('; then ')}`;
   });

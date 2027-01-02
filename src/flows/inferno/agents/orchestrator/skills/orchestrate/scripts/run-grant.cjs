@@ -32,6 +32,7 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { grantCall } = require('./run-call.cjs');
 const { refuseOtherRecord } = require('./run-worktrees.cjs');
+const { spelled, unreadable } = require('./run-owned.cjs');
 
 const { RunError } = lib;
 
@@ -111,8 +112,15 @@ function grantCalls(tree, id, record, file, takers = [record]) {
   return (sure ? known : [null]).map((item) => grantCall(tree, id, file, item));
 }
 
-/** Whether `file` holds no character of a pattern: a grant takes one exact path. */
-const exactPath = (file) => !/[*?[\]{}]/.test(file);
+/**
+ * Whether `file` is one exact path, as a grant takes it, and no pattern. One that stands in the tree as written is, and so
+ * is one whose brackets spell a name, as the folder of a route does (`spelled` in run-owned.cjs). A `*` or a `?` never is,
+ * also in the name of a file, since ownership reads it as more paths than that one.
+ */
+function exactPath(file, tree) {
+  if (/[*?]/.test(file) || unreadable(file, tree)) return false;
+  return (!/[{}]/.test(file) && spelled(file)) || fs.lstatSync(path.join(tree, file), { throwIfNoEntry: false }) !== undefined;
+}
 
 /**
  * `ownership` narrowed to `owns`, the files this attempt's builder edits (`dispatch-log --owns`), each
@@ -120,7 +128,7 @@ const exactPath = (file) => !/[*?[\]{}]/.test(file);
  * the next attempt to carry, and that list, empty or not, tells a narrowed record from a whole one.
  */
 function narrowed(ownership, owns, tree) {
-  const beyond = owns.filter((entry) => !ownership.editable.includes(entry) && !(exactPath(entry) && lib.ownedBy(entry, ownership.editable, tree)));
+  const beyond = owns.filter((entry) => !ownership.editable.includes(entry) && !(exactPath(entry, tree) && lib.ownedBy(entry, ownership.editable, tree)));
   if (beyond.length > 0) {
     throw new RunError(`--owns ${beyond.join(', ')}: this dispatch would not own ${beyond.length > 1 ? 'them' : 'it'} without --owns either. ` +
       'Name files its items own, or an entry of their ownership word for word', 'DISPATCH_PROOF');
@@ -143,7 +151,7 @@ function treePath(tree, options) {
   file = file.split(path.sep).join('/');
   const refuse = (why) => new RunError(`grant ${options.path}: ${why}`, 'DISPATCH_PROOF');
   if (!inside(file) || path.posix.normalize(file) !== file) throw refuse('name one path inside the tree, relative to it');
-  if (!exactPath(file)) throw refuse('a grant is one exact path, never a pattern');
+  if (!exactPath(file, tree)) throw refuse('a grant is one exact path, never a pattern');
   if (lib.inLedger(file)) {
     throw refuse('the ledger is the single writer\'s and never a builder\'s');
   }

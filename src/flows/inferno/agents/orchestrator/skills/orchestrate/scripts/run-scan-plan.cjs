@@ -6,7 +6,8 @@
  * problem, a budget of tool calls, and an end.
  *
  * The pass sends one cross-checker per cut of the plan (run-scan-slices.cjs), all in one
- * message, each with the brief and its cut to read in one batch. A fix round sends one, with
+ * message, each with the brief and its cut to read in one batch, and one more, or as many as the
+ * words of the items ask, where the plan shares a file with another open intent (run-scan-overlap.cjs). A fix round sends one, with
  * the earlier round's findings and the diff of what the repair changed (run-scan-rounds.cjs).
  * Every finding goes back to the planner through a gaps file, because the printout is capped
  * and the file is not. What is still open after the second fix round goes to the planner too, and the
@@ -20,15 +21,27 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { standardsFor } = require('./run-standards.cjs');
 const { planOracleCall, scanCall } = require('./run-call.cjs');
-const { NOT_A_FINDING, PLAN_ID, PLAN_KINDS, numbered } = require('./run-scan-file.cjs');
+const { NEW_KINDS, NOT_A_FINDING, PLAN_ID, PLAN_KINDS, numbered } = require('./run-scan-file.cjs');
 const { planCuts, planItems } = require('./run-scan-slices.cjs');
+const { openLines, overlapBrief, overlapCuts, overlapsOf, standingLines } = require('./run-scan-overlap.cjs');
 const rounds = require('./run-scan-rounds.cjs');
 const { heldItems } = require('./state-holds.cjs');
+const { isNew } = require('./run-rules.cjs');
 
 const { RunError } = lib;
 
 /** The tool calls a cross-checker spends on the code: the claims, the reuse check, and a fix round. */
 const CALLS = { claims: 12, reuse: 6, fix: 12 };
+
+/** What an item adds to the calls for the claims by its grade, and the most one reader gets. */
+const MORE_CLAIMS = { medium: 2, high: 6 };
+const MOST_CLAIMS = 48;
+
+/**
+ * The calls for the claims of `items`, which grow with their grades: a high item claims more of the code. The calls for
+ * reuse do not, since they follow the number of things an item creates.
+ */
+const claimsFor = (items) => Math.min(MOST_CLAIMS, items.reduce((sum, { complexity }) => sum + (MORE_CLAIMS[complexity] || 0), CALLS.claims));
 
 const RULES = 'grep before you read, line ranges only, never a whole file over 200 lines, no directory walk, ' +
   'never a file read twice. Reading the plan and the rule files above is not counted.';
@@ -75,16 +88,43 @@ function heldLines(tree, intentId) {
       'That one of these is missing from the tree is no finding.'));
 }
 
-/** The question, its five kinds, and what is no finding: the same for every round. */
-const kindLines = () => [
+/**
+ * What each kind takes in besides, for an intent planned under the new rules: plan lint held its items to the form of
+ * `input:` and `## Closed form` (run-plan-lint-form.cjs), and only a reader can hold them to the code and to each other.
+ * So it is with the cut: which part needs the open input shows in the text alone, and the cap of a file is the host's own.
+ */
+const ALSO = {
+  conflict: ['a sentence of an item, its Description included, that promises more than its ## Closed form.'],
+  gap: ["an entry under Allowed or Else of an item's ## Closed form that no acceptance criterion of its own holds."],
+  open_promise: ['an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone.',
+    "an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: " +
+      "read the cap from the host's rule files or its check."],
+  deviation: ['an item whose input: the code contradicts. own says the changed code parses, classifies, cuts, filters or rewrites no text a person or ' +
+    'another program wrote, also when that text sits in our own database, and promises nothing over the order of events. ' +
+    'Storing or showing such a text as it is counts as own.'],
+};
+
+/** The rules the plan's intent runs under, as the ledger gives them; none for a plan no ledger holds. */
+function rulesIn(tree, intentId) {
+  const intent = fs.existsSync(lib.statePath(tree)) && lib.readLedger(tree).intents.find((entry) => entry.id === intentId);
+  return intent ? intent.rules : undefined;
+}
+
+/** The question, its `kinds`, and what is no finding. `also` is what a kind takes in besides. */
+const askLines = (kinds, also = {}) => [
   `- question ${PLAN_ID}: report each problem as one line, tagged with its kind:`,
-  ...Object.entries(PLAN_KINDS).map(([kind, what]) => `- ${kind}: ${what}`),
+  ...kinds.flatMap((kind) => [`- ${kind}: ${PLAN_KINDS[kind]}`, ...(also[kind] || []).map((more) => `- ${kind}, also: ${more}`)]),
   `- not a finding: ${NOT_A_FINDING}`,
 ];
 
-function passBrief(tree, context, entry, entries) {
+/** What a reader of the plan is asked, the same for every round: every kind under the new rules, and the five of before for an older intent. */
+const kindLines = (rules) => (isNew({ rules }) ? askLines(Object.keys(PLAN_KINDS), ALSO) : askLines(Object.keys(PLAN_KINDS).filter((kind) => !NEW_KINDS.includes(kind))));
+
+/** The brief of one cut. `shared` is what the plan shares with other open intents, or null for an intent of the old rules, which is told nothing of them. */
+function passBrief(tree, context, entry, entries, shared) {
   const plan = `${lib.SPECS_DIR}/intents/${context.intent}`;
   const others = entries.filter((other) => other !== entry).flatMap((other) => other.items);
+  const claims = shared ? claimsFor(planItems(tree, context.intent).filter((item) => entry.items.includes(item.id))) : CALLS.claims;
   const of = entries.length > 1 ? `, cut ${entries.indexOf(entry) + 1} of ${entries.length}` : '';
   return [
     `# INFERNO cross-check: the pass${of}`,
@@ -99,15 +139,46 @@ function passBrief(tree, context, entry, entries) {
     ...(others.length > 0
       ? [`- other cuts, which other cross-checkers read: ${itemPaths(others)}. Open one only to check a producer or consumer your cut relies on.`]
       : []),
+    ...(shared ? openLines(shared) : []),
     ...heldLines(tree, context.intent),
     standardsLine(tree, context, entry.items),
-    ...kindLines(),
-    `- budget: at most ${CALLS.claims} tool calls on the code to check the plan's claims, and ${CALLS.reuse} more for the reuse ` +
+    ...kindLines(rulesIn(tree, context.intent)),
+    `- budget: at most ${claims} tool calls on the code to check the plan's claims, and ${CALLS.reuse} more for the reuse ` +
       'check: for every command, table, screen, setting or module an item creates, grep for an existing one that fits. ' +
       `${RULES} ${SPENT}`,
     `- result ${entry.result}`,
     '',
   ].join('\n');
+}
+
+/** The readers of what the plan shares with other open intents, by their name in the scan's folder: one, or one a cut. */
+const OVERLAP_ID = `${PLAN_ID}-overlap`;
+
+/**
+ * Those readers' entries. The `items` of one are this plan's alone: the collect holds them against the plan, and one of
+ * another intent would read as dropped from it. Its calls grow with the items it reads whole, and a list all items add to asks none.
+ */
+function overlapEntries(tree, intent, at, overlaps) {
+  const cuts = overlapCuts(tree, intent, overlaps);
+  const plan = planItems(tree, intent);
+  const owning = (files) => plan.filter((item) => files.some(({ items }) => items.includes(item.id)));
+  return cuts.map(({ whole, listed }, index) => {
+    const many = cuts.length > 1;
+    const entry = at(many ? `${OVERLAP_ID}-${index + 1}` : OVERLAP_ID);
+    const budget = `- budget: at most ${claimsFor(owning(whole))} tool calls on the code to check what each shared file holds. ${RULES} ${SPENT}`;
+    const part = many ? `, part ${index + 1} of ${cuts.length}` : '';
+    return {
+      ...entry,
+      items: owning([...whole, ...listed]).map((item) => item.id),
+      text: overlapBrief(tree, intent, entry, { whole, listed }, { kinds: askLines(['overlap']), budget, part }),
+    };
+  });
+}
+
+/** What the round after an overlap is told of the other open intents, and nothing where no earlier finding is one or the intent is of the old rules. */
+function overlapStanding(tree, intent, earlier) {
+  if (!earlier.some((line) => line.kind === 'overlap') || !isNew({ rules: rulesIn(tree, intent) })) return [];
+  return standingLines(tree, intent, overlapsOf(tree, intent));
 }
 
 /** The repair as the fix round reads it: a diff per changed file, the added and dropped items. */
@@ -133,9 +204,10 @@ function fixBrief(tree, context, entry, round, earlier, changes) {
     `- plan ${lib.SPECS_DIR}/intents/${context.intent}`,
     ...earlier.map((line) => `- earlier ${gapText(line).slice('GAP '.length)}`),
     ...repairLines(changes, round),
+    ...overlapStanding(tree, context.intent, earlier),
     ...heldLines(tree, context.intent),
     standardsLine(tree, context, entry.items),
-    ...kindLines(),
+    ...kindLines(rulesIn(tree, context.intent)),
     `- budget: at most ${CALLS.fix} tool calls on the code. ${RULES} ${SPENT}`,
     `- result ${entry.result}`,
     '',
@@ -179,11 +251,15 @@ function planDispatch(tree, context) {
   }
   const at = (id) => ({ id, question: PLAN_ID, brief: path.join(dir, `${id}.md`), result: path.join(dir, `${id}.yaml`) });
   let entries;
+  let beside = [];
   if (round === 1) {
     const cuts = planCuts(tree, intent).map((cut) => cut.items);
     const all = cuts.length > 0 ? cuts : [[]];
     entries = all.map((items, index) => ({ ...at(all.length === 1 ? PLAN_ID : `${PLAN_ID}-${index + 1}`), items }));
-    for (const entry of entries) entry.text = passBrief(tree, context, entry, entries);
+    const shared = isNew({ rules: rulesIn(tree, intent) }) ? overlapsOf(tree, intent) : null;
+    for (const entry of entries) entry.text = passBrief(tree, context, entry, entries, shared);
+    if (shared) beside = overlapEntries(tree, intent, at, shared.overlaps);
+    entries.push(...beside);
   } else {
     const entry = { ...at(PLAN_ID), items: planItems(tree, intent).map((item) => item.id) };
     entry.text = fixBrief(tree, context, entry, round, done[done.length - 1].findings, rounds.repairChanges(tree, intent, dir, round));
@@ -191,7 +267,8 @@ function planDispatch(tree, context) {
   }
   rounds.snapshot(tree, intent, dir, round);
   const lead = round === 1
-    ? `cross-check of ${intent}: the pass over its whole plan, ${plural(entries.length, 'cross-checker')}`
+    ? `cross-check of ${intent}: the pass over its whole plan, ${plural(entries.length, 'cross-checker')}` +
+      (beside.length > 0 ? `, ${beside.length === 1 ? 'one' : beside.length} of them over what it shares with open intents` : '')
     : `cross-check of ${intent}: ${rounds.roundName(round)}, one cross-checker over the earlier findings and the repair`;
   return { round, entries, lead };
 }
@@ -232,4 +309,4 @@ function planCollect(tree, context, sent, results) {
   };
 }
 
-module.exports = { CALLS, planCollect, planDispatch };
+module.exports = { CALLS, claimsFor, planCollect, planDispatch, rulesIn };

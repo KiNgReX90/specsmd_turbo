@@ -34,6 +34,7 @@ const snapshots = require('./run-snapshot.cjs');
 const grants = require('./run-grant.cjs');
 const { carryInCall, carryOutCall, chainDispatchCall } = require('./run-call.cjs');
 const { broken, signedCopy, signedHere } = require('./run-dispatch-sign.cjs');
+const { inheritedList, withEntries, withMore } = require('./run-owed-list.cjs');
 const { keepListing, listed, nextSnapshot } = require('./run-listings.cjs');
 
 const { dispatchDirectory, hash, readJson, refuse, snapshotDelta, withSequenceLock } = snapshots;
@@ -65,14 +66,26 @@ function saveDispatch(tree, record) {
     signedCopy(tree, { version: 3, intent, item, dispatchId: record.dispatchId })])];
   // A record that stands goes last: a run killed before that leaves the one its current files name.
   if (fs.existsSync(file)) writes.push(writes.shift());
-  for (const [target, body] of writes) {
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    const pending = `${target}.${crypto.randomUUID()}.tmp`;
-    fs.writeFileSync(pending, `${JSON.stringify(body)}\n`, { mode: 0o600 });
-    fs.renameSync(pending, target);
-  }
+  for (const [target, body] of writes) putWhole(target, body);
   return signed;
 }
+
+/** Write `body` to `target` through a rename, so nobody reads half of it. */
+function putWhole(target, body) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const pending = `${target}.${crypto.randomUUID()}.tmp`;
+  fs.writeFileSync(pending, `${JSON.stringify(body)}\n`, { mode: 0o600 });
+  fs.renameSync(pending, target);
+}
+
+/**
+ * Put `runs` of `item` on the list of the record that answers for it now (run-owed-list.cjs). That record's own file alone is
+ * written: an item it covers too may have gone on with a dispatch of its own since, and its current file names that one.
+ */
+const recordRuns = (tree, intent, item, runs) => withSequenceLock(tree, () => {
+  const record = lastRecord(tree, intent, item);
+  putWhole(recordFile(tree, record.dispatchId), signedCopy(tree, withMore(record, runs)));
+});
 
 function validateSigned(tree, record) {
   if (!signedHere(tree, record) || ![2, 3].includes(record.version) || record.tree !== fs.realpathSync(tree) || !record.dispatchId) {
@@ -209,6 +222,7 @@ function started(tree, options) {
     if (hash([itemsOf(prior), signed[0]]) !== hash([items, signed[1]])) {
       throw refuse('dispatch ownership is immutable');
     }
+    if (((options.keeps || {}).sweep || prior.sweep) !== prior.sweep) throw refuse(`dispatch ${id} went out with another sweep: log a fresh one`);
     return prior;
   }
   const { previous, ownership } = planned(tree, options.intent, items, options.editable, options.owns);
@@ -219,6 +233,9 @@ function started(tree, options) {
     phase: 'started',
     assignment: { intent: options.intent, items, ownership },
     ...(options.tier ? { tier: options.tier } : {}),
+    ...options.keeps,
+    // The lines that wait on a run go along with each item, from the record that answered for it until now.
+    ...inheritedList(items, (item) => recordAt(tree, currentFile(tree, options.intent, item))),
     previous: [...previous.keys()].sort(),
     beforeSnapshot: keepListing(tree, nextSnapshot(tree)),
   });
@@ -254,7 +271,7 @@ function coveredItems(tree, intent, items, leaves = () => false) {
  * this dispatch, or since the item's first attempt, accepted or not, which this one carries. A
  * second accept with the same list is a no-op and with another list a refusal, never a silent keep.
  * A path of the ledger stays in `reported` alone. `options.door` reads the accept before it is
- * written and may refuse it (run-dispatch-doors.cjs).
+ * written and may refuse it (run-dispatch-doors.cjs). `options.owed` holds the lines that wait on a run (run-owed-runs.cjs).
  */
 function acceptDispatch(tree, options) {
   // Asked before the lock, which makes the folder it lies in: a tree that never dispatched gets none.
@@ -264,13 +281,16 @@ function acceptDispatch(tree, options) {
   return withSequenceLock(tree, () => frozen(tree, options));
 }
 
+/** A completion with what its hand-back leaves standing (run-correction.cjs), beside what an earlier accept of it named. */
+const withStays = (completion, stays) => (stays ? { ...completion, stays: { ...completion.stays, ...stays, files: { ...(completion.stays || {}).files, ...stays.files } } } : completion);
+
 /** The record of an accepted dispatch. The caller holds the tree's sequence lock. */
 function frozen(tree, options) {
   const record = readRecord(tree, options.dispatch_id);
   validateDispatch(tree, record, {}, false);
   const reported = exactPaths(options.changed_paths);
   if (record.phase === 'accepted') {
-    if (hash(record.completion.reported) === hash(reported)) return record;
+    if (hash(record.completion.reported) === hash(reported)) return options.stays || options.owed ? saveDispatch(tree, withEntries({ ...record, completion: withStays(record.completion, options.stays) }, options.owed)) : record;
     throw refuse(`dispatch ${record.dispatchId} is already accepted with ${record.completion.reported.join(', ') || 'no paths'}: ` +
       'a correction takes a fresh dispatch-log');
   }
@@ -285,13 +305,13 @@ function frozen(tree, options) {
   const missing = reported.filter((file) => !changed.includes(file) && !earlier.has(file));
   if (missing.length > 0) throw refuse(`accepted paths have no dispatch patch: ${missing.join(', ')}`);
   if (options.door) options.door({ record, view, snapshot, changed, reported });
-  return saveDispatch(tree, {
+  return saveDispatch(tree, withEntries({
     ...record,
     version: 3,
     phase: 'accepted',
-    completion: { filesModified: claim, carried, reported },
+    completion: withStays({ filesModified: claim, carried, reported }, options.stays),
     acceptedSnapshot: keepListing(tree, snapshot),
-  });
+  }, options.owed));
 }
 
 /** The newest snapshot any record of the tree names, whole, or null when none does or HEAD is no longer built on its commit. */
@@ -369,6 +389,7 @@ module.exports = {
   readRecord,
   recordDispatch,
   recordFile,
+  recordRuns,
   saveDispatch,
   signedCopy,
   validateDispatch,

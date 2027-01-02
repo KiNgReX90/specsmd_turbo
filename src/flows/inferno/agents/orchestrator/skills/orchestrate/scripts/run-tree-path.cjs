@@ -24,12 +24,13 @@ const path = require('path');
 const lib = require('./run-lib.cjs');
 const { real } = require('./run-state-dir.cjs');
 const { bad } = require('./run-review-file.cjs');
+const { LENSES } = require('./run-review-lenses.cjs');
 
 /** What may stand beside a path in a command: a space, a quote, or a shell or assignment sign. */
 const EDGE = '[\\s\'"`=:;,&|()<>]';
 
 /** How the name of a reviewer's copy goes on after its tree's: `intent`, or an item and its lens. */
-const COPY = '-review-(?:intent|[\\w.-]+-(?:contract|quality))';
+const COPY = `-review-(?:intent|[\\w.-]+-(?:${LENSES.join('|')}))`;
 
 /** Every whole spelling of the path `dir`, `more` after it, in a command: never part of a longer name, nor the end of one. */
 const spelled = (dir, more = '') => new RegExp(`(?<=^|${EDGE})${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${more}(?=$|/|${EDGE})`, 'g');
@@ -43,18 +44,24 @@ function spellings(dir) {
 /** Every way a shell line spells the tree, by the path the call gave and by its real one. */
 const treeForms = (tree) => [...new Set([path.resolve(tree), real(tree)])].flatMap(spellings);
 
+/** Whether `text` names `tree` by its path. */
+const namesTree = (tree, text) => treeForms(tree).some((form) => spelled(form).test(text));
+
 /** Refuse each of `commands` that names `tree` by its path, for a step that runs in `dir`. */
 function refuseSpelled(tree, dir, commands) {
-  const stray = commands.find((command) => typeof command === 'string' && treeForms(tree).some((form) => spelled(form).test(command)));
+  const stray = commands.find((command) => typeof command === 'string' && namesTree(tree, command));
   if (stray === undefined) return;
   throw new lib.RunError(`this step runs in ${dir}, and "${stray}" names ${tree} by its path, so it would check that tree and file its green for another: ` +
     'write . in place of that path where the command stands, then run the step again', 'TREE_PATH');
 }
 
+/** Whether `text` names a reviewer's copy of `tree` by its path. */
+const namesCopy = (tree, text) => treeForms(tree).some((form) => spelled(form, COPY).test(text));
+
 /** Refuse a mutant of the pending review file `rel` whose test names a reviewer's copy of `tree` by its path. */
 function refuseCopies(tree, rel, doc) {
   (Array.isArray(doc.mutants) ? doc.mutants : []).forEach((entry, index) => {
-    if (!entry || typeof entry.test !== 'string' || !treeForms(tree).some((form) => spelled(form, COPY).test(entry.test))) return;
+    if (!entry || typeof entry.test !== 'string' || !namesCopy(tree, entry.test)) return;
     throw bad(rel, `mutants entry ${index + 1} names a reviewer's copy of the tree by its path in its test, "${entry.test}", and the runner plants no mutant there, ` +
       'so that test would stay green whatever it is worth: write . in place of that path');
   });
@@ -73,4 +80,4 @@ function carryHere(tree, doc, last) {
   return last.map(now);
 }
 
-module.exports = { carryHere, refuseCopies, refuseSpelled, spelled };
+module.exports = { carryHere, namesCopy, namesTree, refuseCopies, refuseSpelled, spelled };

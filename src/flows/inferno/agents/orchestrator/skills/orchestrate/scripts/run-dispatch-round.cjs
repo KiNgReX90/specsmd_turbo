@@ -15,19 +15,32 @@
  * oracle or the user. `--why` sends the builder out all the same and stays in the log line: a red
  * beside a running review, a grant that only verifies again, or the user's answer.
  *
+ * In an intent planned under the new rules a red integrate on the range those readers have opens both without it, since it
+ * stopped them and no round was counted (run-red-range.cjs), and so does a run that showed a line of the item's closed set does not
+ * hold, or a command that is red on the code (run-owed-runs.cjs): no record was made, and the files of its readers stay. Three more hold a builder back, and `--why` opens none: an item that missed its
+ * review too often and whose cause is not on record (run-review-cause.cjs), since a yes of the user is no cause; a decision the item's
+ * review asks for that does not stand in the item yet (run-review-decided.cjs), since the next reviewer would read the old
+ * promise, and a closed form that got wider since the first review (run-dispatch-form.cjs), since no red and no answer
+ * makes one item of two.
+ *
  * A dispatch no builder takes (`no_builder`), which only joins accepted chains or takes a grant,
  * is never refused here, and its log line, tier `none`, is no oracle ask.
  */
 
 const lib = require('./run-lib.cjs');
-const { foldWords, itemRecordCall } = require('./run-call.cjs');
+const { foldWords, forReaders, itemRecordCall } = require('./run-call.cjs');
 const { otherBase } = require('./run-base.cjs');
 const { itemIntegrated } = require('./run-frontier.cjs');
-const { oracleAsks } = require('./run-oracle-route.cjs');
+const { askedSince } = require('./run-oracle-route.cjs');
 const { releases } = require('./run-release.cjs');
 const { reviewRuleSince } = require('./state-review.cjs');
 const { apart } = require('./run-state-dir.cjs');
-const { nextActor, nextLine } = require('./run-review-ladder.cjs');
+const { nextActor, nextLine, nextLines } = require('./run-review-ladder.cjs');
+const { widened } = require('./run-dispatch-form.cjs');
+const { missedOut } = require('./run-review-cause.cjs');
+const { decisionOwed } = require('./run-review-decided.cjs');
+const { openRuns } = require('./run-owed-runs.cjs');
+const { isNew } = require('./run-rules.cjs');
 const { dispatchedLenses, notedRanges } = require('./run-review-quality.cjs');
 
 const { RunError } = lib;
@@ -83,27 +96,68 @@ function refuseWaiting(tree, intentId, items, options) {
 /** The words of --why on one line, or null when the call gives none. */
 const whyOf = (options) => (typeof options.why === 'string' && options.why.replace(/\s+/g, ' ').trim()) || null;
 
-/** Whether the oracle was asked about `item` since `at`, the moment its review was recorded. */
-const askedSince = (root, intentId, item, at) =>
-  oracleAsks(root, intentId).some((ask) => ask.item === item && Date.parse(ask.time) > Date.parse(at));
+/** A review of `id` that is printed and that no record holds, so that nothing counted its round yet. */
+function unrecorded({ tree, intent }, id) {
+  const noted = notedRanges(tree, intent.id, id);
+  if (noted.length === 0) return null;
+  const readers = (lens) => ((noted.filter((one) => one.lens === lens).at(-1) || {}).parts || [null]).length;
+  const record = forReaders(itemRecordCall(tree, id, intent.id, dispatchedLenses(tree, intent.id, id)), { contract: readers('contract'), quality: readers('quality') });
+  return { code: 'REVIEW_UNRECORDED', text: `its review was printed over ${noted[noted.length - 1].printed} and no record holds that round, ` +
+    `so the ladder has not counted it. Run ${record} and follow the next line it prints; ${WHY}` };
+}
 
-/** Refuse a builder dispatch of `items`, the whole chain it covers, over an open round or past the ladder's next actor. */
-function refuseRound(root, tree, intentId, items, options) {
-  if (options.no_builder || whyOf(options)) return;
+/** The cause of an item that missed its review too often, until it is on record for this very miss. */
+function uncaused({ tree, intent, config }, id, item) {
+  if (!item || !missedOut(item) || item.cause) return null;
+  return { code: item.cause_problem ? 'BAD_CAUSE' : 'CAUSE', text: item.cause_problem || nextLines(tree, intent.id, item, config).join('\n') };
+}
+
+/** The ladder's next actor for an item, where that is no builder: the user, or the oracle until it was asked. */
+function unasked({ root, tree, intent, config }, id, item) {
+  const { actor } = item ? nextActor(item, config) : {};
+  if (actor !== 'user' && !(actor === 'oracle' && !askedSince(root, intent.id, id, item.reviewed_at))) return null;
+  return { code: 'LADDER', text: `${nextLine(id, item, config, { tree, intent: intent.id })}; ${WHY}` };
+}
+
+/** The decision a repeat, a promise without an end or a cause that lies in the plan asks for, until the plan holds it. */
+function undecided({ tree, intent }, id, item) {
+  const text = item ? decisionOwed(tree, intent.id, item) : null;
+  return text && { code: 'UNDECIDED', text };
+}
+
+/** A closed form that takes in or puts out more than the first review of the item read. */
+function wider({ tree, intent }, id) {
+  const text = widened(tree, intent.id, id);
+  return text && { code: 'FORM_WIDER', text };
+}
+
+/**
+ * What a builder waits for, in the order it is asked: first what nobody counted yet, since the count decides the rest, then
+ * the cause, where the count is past every ask, then the ask, then the decision that only an ask can give. `why` is whether --why sends the builder out all the same, and
+ * `old` whether an intent planned before the new rules is held to it too.
+ */
+const WAITS = [
+  { on: unrecorded, why: true, old: true },
+  { on: uncaused },
+  { on: unasked, why: true, old: true },
+  { on: undecided },
+  { on: wider },
+];
+
+/** Refuse a builder dispatch of `items`, the whole chain it covers, while one of them waits for something else first. `stopped` says whose readers a red stopped. */
+function refuseRound(root, tree, intentId, items, options, stopped = null) {
+  if (options.no_builder) return;
   const intent = lib.findIntent(lib.readLedger(tree), intentId);
+  const waits = WAITS.filter(({ why, old }) => (old || isNew(intent)) && !(why && whyOf(options)));
+  if (waits.length === 0) return;
   // Without the host's config the next line names the Claude agent on a Codex host.
-  const config = lib.readConfig(tree, options.config);
+  const context = { root, tree, intent, config: lib.readConfig(tree, options.config) };
   for (const id of items) {
-    const noted = notedRanges(tree, intentId, id);
-    if (noted.length > 0) {
-      const record = itemRecordCall(tree, id, intentId, dispatchedLenses(tree, intentId, id).includes('quality'));
-      throw new RunError(`refusing a builder for ${id}: its review was printed over ${noted[noted.length - 1].printed} and no record holds that round, ` +
-        `so the ladder has not counted it. Run ${record} and follow the next line it prints; ${WHY}`, 'REVIEW_UNRECORDED');
-    }
     const item = intent.items.find((other) => other.id === id);
-    const { actor } = item ? nextActor(item, config) : {};
-    if (actor === 'user' || (actor === 'oracle' && !askedSince(root, intentId, id, item.reviewed_at))) {
-      throw new RunError(`refusing a builder for ${id}: ${nextLine(id, item, config, { tree, intent: intentId })}; ${WHY}`, 'LADDER');
+    const free = (stopped && stopped.has(id)) || (item && openRuns(tree, intent, item).some(({ state }) => ['fails', 'red'].includes(state)));
+    for (const { on } of waits.filter(({ why }) => !(why && free))) {
+      const held = on(context, id, item);
+      if (held) throw new RunError(`refusing a builder for ${id}: ${held.text}`, held.code);
     }
   }
 }

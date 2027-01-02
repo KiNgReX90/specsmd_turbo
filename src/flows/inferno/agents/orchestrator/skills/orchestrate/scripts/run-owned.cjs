@@ -58,6 +58,15 @@ function classOf(text) {
   }
 }
 
+/**
+ * Whether every `[...]` of `value` can be a name, as the folder of a route is: `[id]`, `[...rest]`, `[[lang]]`. One that
+ * holds a negation or a range that runs forward is a class, `[a-z]`, and a bracket nothing closes cannot be read at all.
+ */
+function spelled(value) {
+  const classes = value.match(/\[[^\]/]*\]?/g) || [];
+  return classes.every((text) => text.endsWith(']') && (classOf(text) === null || !/^\[(?:[!^]|.*.-.)/.test(text.slice(0, -1))));
+}
+
 /** One path segment as tokens: a literal, `?`, `*` or a `[...]` class. */
 function segmentTokens(value) {
   const tokens = [];
@@ -191,4 +200,4 @@ function unreadable(entry, tree) {
 const editableErrors = (id, editable, tree) => (Array.isArray(editable) ? editable : []).map((entry) => [entry, unreadable(entry, tree)]).filter(([, why]) => why)
   .map(([entry, why]) => `${id}: ownership.editable lists ${entry}, which cannot be read: ${why}; write it as a path or a glob, each [ with its ]`);
 
-module.exports = { canonical, editableErrors, overlaps, ownedBy, owner, unreadable };
+module.exports = { canonical, editableErrors, overlaps, ownedBy, owner, spelled, unreadable };

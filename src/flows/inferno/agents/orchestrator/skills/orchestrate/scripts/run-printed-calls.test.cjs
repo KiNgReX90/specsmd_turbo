@@ -311,12 +311,26 @@ test("each call builder prints its exact line from its own flags, the site's dec
     ],
     intentReviewCall: [[["/w"], `run.cjs review --tree /w${tail}`]],
     intentReviewFoldCall: [[["/w"], `run.cjs review --fold --tree /w${tail}`]],
+    clearCopiesCall: [[["/w"], `run.cjs review --clear-copies --tree /w${tail}`]],
+    causeAskCall: [[["/w", "alpha", "a-one"], `run.cjs dispatch-log alpha --tier oracle --item a-one --cause --tree /w --config ${CODEX}`]],
+    recordCauseCall: [
+      [["/w", "a-one"], `run.cjs cause --item a-one --tree /w${tail}`],
+      [["/w", "a-one", "beta"], `run.cjs cause --item a-one --tree /w --intent beta --config ${CODEX}`],
+    ],
+    scoutCollectCall: [[["/w", "20270101T153100Z-a1b2c3"], `run.cjs scout-plan --collect 20270101T153100Z-a1b2c3 --tree /w --config ${CODEX}`]],
+    scoutPlanCall: [[["/w"], `run.cjs scout-plan --statement <file> --triage "intent (<letter>)" --tree /w --config ${CODEX}`]],
     intentReviewAtCall: [[["/w", "abc1234"], `run.cjs review --base abc1234 --tree /w${tail}`]],
     intentRecordCall: [[["/w"], `run.cjs review --reviewer <agent-id> --tree /w${tail}`]],
     recordStartCall: [
       [["/w", "a-one"], `run.cjs review --item a-one --reviewer <agent-id> --detach --tree /w${tail}`],
       [["/w", "a-one", true], `run.cjs review --item a-one --reviewer <agent-id> --quality-reviewer <quality-agent-id> --detach --tree /w${tail}`],
       [["/w"], `run.cjs review --reviewer <agent-id> --detach --tree /w${tail}`],
+    ],
+    owedRunsCall: [[["/w", "a-one"], `run.cjs review --item a-one --run-owed --detach --tree /w${tail}, then node ${calls.RUNNER_PATH} review --item a-one --wait --tree /w${tail}`]],
+    forReaders: [
+      [["--reviewer <agent-id> --quality-reviewer <quality-agent-id> --breaker <breaker-agent-id>", { contract: 2, quality: 3 }],
+        "--reviewer <agent-id-1>,<agent-id-2> --quality-reviewer <quality-agent-id-1>,<quality-agent-id-2>,<quality-agent-id-3> --breaker <breaker-agent-id>"],
+      [["--reviewer <agent-id> --quality-reviewer <quality-agent-id>", {}], "--reviewer <agent-id> --quality-reviewer <quality-agent-id>"],
     ],
     recordWaitCall: [
       [["/w", "a-one"], `node ${calls.RUNNER_PATH} review --item a-one --wait --tree /w${tail}`],
@@ -349,6 +363,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
       [["/w", "beta", ["b-one", "b-two"], "strong", "deep"], `run.cjs dispatch-log beta --items b-one,b-two --tier strong --agent deep --tree /w --config ${CODEX}`],
       [["/w", "beta", "b-one", "strong", "deep", ["src/a.ts", "docs/**"]], `run.cjs dispatch-log beta --item b-one --tier strong --agent deep --owns 'src/a.ts,docs/**' --tree /w --config ${CODEX}`],
     ],
+    shellWord: [[["a card"], "'a card'"], [["it's 5"], "'it'\\''s 5'"]],
     shellPath: [
       [["src/a.ts"], "src/a.ts"],
       [["src/it's $a.ts"], "'src/it'\\''s $a.ts'"],
@@ -367,6 +382,7 @@ test("each call builder prints its exact line from its own flags, the site's dec
     acceptDispatchCall: [
       [["/w", "d-1", "[]"], `run.cjs accept-dispatch d-1 --changed-paths '[]' --tree /w${tail}`],
       [["/w", "d-1"], `run.cjs accept-dispatch d-1 --changed-paths '<changed_files as JSON>' --tree /w${tail}`],
+      [["/w", "d-1", undefined, '{"a.md":1}', '[{"item":"a-one"}]'], `run.cjs accept-dispatch d-1 --changed-paths '<changed_files as JSON>' --stays '{"a.md":1}' --owed-runs '[{"item":"a-one"}]' --tree /w${tail}`],
     ],
     teardownCall: [[["/w"], `run.cjs teardown --tree /w${tail}`]],
     realAppCall: [

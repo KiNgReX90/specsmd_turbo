@@ -10,6 +10,7 @@ const { acceptanceCriteria } = require(`${SCRIPTS}/run-mutant-coverage.cjs`);
 const { tempDir } = require(`${SCRIPTS}/test-temp.cjs`);
 const { writeFile } = require(`${SCRIPTS}/test-write.cjs`);
 const { codexSkillFile } = require(`${SCRIPTS}/test-codex-text.cjs`);
+const { FIELDS, readForm } = require(`${SCRIPTS}/run-closed-form.cjs`);
 
 const templatePath = path.resolve(__dirname, "../templates/work-item.md.hbs");
 const briefPath = path.resolve(__dirname, "../templates/brief.md.hbs");
@@ -231,6 +232,7 @@ test("work item template carries the four sections in fixed headings and a fixed
   assert.deepEqual(headings(template), [
     "## Description",
     "## Acceptance Criteria",
+    "## Closed form",
     "## Edge Cases",
     "## Out of Scope",
     "## Test Plan",
@@ -254,6 +256,48 @@ test("work item template carries the four sections in fixed headings and a fixed
   ]) {
     assert.ok(template.split("\n").includes(line), `template line: ${line}`);
   }
+});
+
+// Plan lint, the dispatches and the reviews all read `input:` and the section by run-closed-form.cjs, so what the template
+// renders has to be what that reader takes.
+test("work item template renders input: under the grade, and a closed form its reader takes as whole, only when it is given", () => {
+  const template = fs.readFileSync(templatePath, "utf8");
+  assert.match(template, /^complexity: .*\ninput: \[\{\{#each input\}\}\{\{this\}\}\{\{#unless @last\}\}, \{\{\/unless\}\}\{\{\/each\}\}\]\n/m);
+
+  const [before, rest] = template.split("{{#if closed_form}}\n");
+  const [block, after] = rest.split("{{/if}}\n");
+  assert.match(block, /^## Closed form\n/);
+  assert.match(after, /^## Edge Cases\n/);
+  const asked = [...block.matchAll(/^### (.+)\n\n\{\{!-- (\w+): /gm)].map((match) => [match[1], match[2]]);
+  assert.deepEqual(asked, FIELDS.map((name) => [name, name.toLowerCase()]), "each field says under its heading what it holds");
+
+  const rendered = block.replace(/^\{\{(?:!--.*--|#each .*|\/each)\}\}\n/gm, "")
+    .replace(/\{\{this\.(\w+)\}\}/g, "a $1").replace(/\{\{closed_form\.(\w+)\}\}/g, "a word on $1")
+    .replace(/\{\{[#/]each[^}]*\}\}/g, "").replace(/\{\{this\}\}/g, "an outcome");
+  const form = readForm(`---\ninput: [program]\n---\n\n${rendered}`);
+  assert.deepEqual([form.complete, form.missing], [true, []]);
+  for (const entries of Object.values(form.entries)) assert.deepEqual(entries, [{ name: "a name", text: "a text" }]);
+  assert.deepEqual(form.cells, [{ input: "a input", out: "a name", outcome: "an outcome" }], "the table of ways in against places");
+  assert.deepEqual([form.fields.Lost, form.fields.Proof], ["a word on lost", "a word on proof"]);
+  const says = (name) => new RegExp(`^\\{\\{!-- ${name}: (.*) --\\}\\}$`, "m").exec(block)[1];
+  assert.match(says("input"), /every stored column such a text can stand in, from the schema, so that a row an earlier version wrote is a way in too/);
+  assert.match(says("out"), /every place the text can end up, also where code outside the item writes it/);
+  assert.match(says("proof"), /the item's first test, which walks the table of input against out end to end and is seen red before any other line/);
+  assert.match(says("proof"), /a marker in every field of every input form and in every stored column input names, and searches every place out names/);
+
+  const comment = before.split("\n").find((line) => line.startsWith("{{!-- closed_form: "));
+  assert.match(comment, /Each entry of allowed, and else, has an acceptance criterion of its own/);
+  assert.match(comment, /No other sentence of the item, the description included, promises more than this section/);
+});
+
+test("the planner text says what owes a closed form, beside the acceptance criteria", () => {
+  const agent = fs.readFileSync(agentPath, "utf8").split("\n\n");
+  const at = agent.findIndex((paragraph) => paragraph.startsWith("**A promise without an end gets a closed form.**"));
+  assert.ok(agent[at - 1].startsWith("**Acceptance criteria and test placement.**"));
+  for (const token of ["`input:`", "`own`", "`person`", "`program`", "`events`", "`## Closed form`"]) assert.ok(agent[at].includes(token), token);
+  assert.match(agent[at], /only stores or shows is `own`/);
+  assert.match(agent[at], /\. Input names the doors into the app and every stored column such a text can stand in, from the schema\. Out names every place that text can end up, also where other code writes it\. /);
+  assert.match(agent[at], /Each line of Allowed, and Else, has its own criterion, closed by a run; nothing else promises more\.$/);
 });
 
 test("brief template numbers its success criteria and carries the item map", () => {

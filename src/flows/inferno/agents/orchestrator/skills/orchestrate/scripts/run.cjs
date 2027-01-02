@@ -60,6 +60,8 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs worktree <intent-id> [--path <dir>] [--config <file>] open the intent worktree and bootstrap it
   node run.cjs frontier <intent-id> [--tree <dir>] [--config <file>] validate the contracts, print the ready items, who builds each, and where each item a builder took stands
   node run.cjs plan-lint <intent-id> [--tree <dir>]     the plan's form, one finding per line: 0 clean or written before the lint, 2 findings
+  node run.cjs scout-plan --statement <file> --triage "intent (<letter>)" [--tree <dir>] [--config <file>] before the plan of an intent: the parts of the code the statement reaches, their lines, and the scouts that read them: 3 spawn the printed lines, or triage first; 0 no scouts, for a direct build or in the run tree of a claimed intent
+  node run.cjs scout-plan --collect <id> [--tree <dir>] [--config <file>] read their dossiers: 0 one line per dossier for the planner, and the split where one planner cannot take them all, 2 what a dossier lacks, 3 one is not written yet
   node run.cjs probes <item-id> [--tree <dir>] [--intent <id>] rerun the item's measurements: 0 they hold, 2 drift
   node run.cjs verify-item <item-id> [--tree <dir>]      the item's own check plus its ownership, each verification.item_checks entry its change reaches, and real_app.prove last, not beside a failed check or a path its dispatch claimed outside: 3 the base folds first
   node run.cjs verify-item --items <a,b> [--tree <dir>]  the same for a batch, each item against its dispatch
@@ -67,15 +69,18 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs verify-item <item-id> | --items <a,b> --detach [--tree <dir>] start that check and its real-app prove as its own process: 2 while it already runs
   node run.cjs verify-item <item-id> | --items <a,b> --wait [--minutes <n>] [--tree <dir>] block on it: its exit code and output, 4 still running (default 9 min), 5 it died, start it again
   node run.cjs verify-item <item-id> | --items <a,b> --put-back '<file>: <title>' --because "<what was compared>" [--put-back ... --because ...] [--tree <dir>] the same with an answer for a test put back under the base's skip that it holds beside tests told as gone; refused where a lost step stands under that skip in its own words or in a value that shows, and a step there that only may be a lost one is told by its place
-  node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
-  node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the deltas these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes a first review or none
+  node run.cjs review --item <id> --tree <dir> [--intent <id>] [--reviewer <agent-id>] [--quality-reviewer <agent-id>] [--breaker <agent-id>] the item's cold review: 3 dispatch its lenses, or a proof or a prove owed first, 0 clean, 2 fix or a red proof
+  node run.cjs review --item <id> --run-owed [--detach] [--tree <dir>] run each line of its closed set that no run closes yet, red on its break and green on the code: 0 all hold, 2 one does not, 3 some stay owed, 4 still running (from --wait)
+  node run.cjs review --items <a,b> --tree <dir> [--intent <id>] one reader per lens, in one copy, over the reviews these items each owe: 3 dispatch them, then record each item by its own call, 2 one of them owes none, or one that stays its own
+  node run.cjs review --clear-copies --tree <dir>       remove each reviewer's copy of this repository whose review its own tree holds on record, when a print says the disk has no room: 0, with what stays and why
+  node run.cjs cause --item <id> --tree <dir> [--intent <id>] record the cause the oracle wrote of an item that missed its review four times or more: checked, logged in .specs-inferno/causes.log, committed alone, and printed for the host's lead
   node run.cjs scan [--tree <dir>] [--intent <id>]      the four scanner briefs before the intent review: 3 spawn the printed lines
   node run.cjs scan --collect [--tree <dir>]            record and commit scan.yaml: 0 recorded, 3 a result missing, 2 a line without its proof
   node run.cjs scan [--collect] --item <id> [--tree <dir>] the slice check of one item before its dispatch, once and only after a predecessor: 3 spawn, then 0 the lines for the dispatch, 2 a conflict for the planner
   node run.cjs scan [--collect] --plan <intent-id>       the plan-time cross-check, a pass and at most two fix rounds: 3 spawn, wait on an unmerged intent or, its rounds spent, resume the planner, then 0 no finding, 2 every finding for the planner
   node run.cjs review --tree <dir> [--intent <id>] [--base <branch>] [--reviewer <agent-id>] the intent's cold review before the gate: 3 dispatch or owed, 0 clean, 2 fix
   node run.cjs review --fold --tree <dir> [--intent <id>] the same with the base folded in first; without it, or a --base, the call changes nothing, and while the base has moved it prints no dispatch but the calls to choose from
-  node run.cjs review [--item <id>] --tree <dir> --reviewer <agent-id> [--quality-reviewer <agent-id>] --detach start that record, its mutants first, as its own process, after the record of another item that runs in the tree: 2 while one of the same item or of the intent runs there
+  node run.cjs review [--item <id>] --tree <dir> --reviewer <agent-id> [--quality-reviewer <agent-id>] [--breaker <agent-id>] --detach start that record, its mutants first, as its own process, after the record of another item that runs in the tree: 2 while one of the same item or of the intent runs there
   node run.cjs review [--item <id>] --tree <dir> --wait [--minutes <n>] block on the record started for the item, or for the intent without --item: its exit code and output, 4 still running (default 9 min)
   node run.cjs review [--item <id>] --green --tree <dir> [--intent <id>] the green lines of the open dispatch as they stand now, and nothing else: each integrate command proven on the commit it reads, with its log
   node run.cjs mutate --file <f> --line <n> --replace <text> --test <cmd> [--tree <dir>] [--config <file>] break one line, run the test, restore: caught yes|no
@@ -107,10 +112,10 @@ const USAGE = `INFERNO orchestrator runner
   node run.cjs ship <intent-id> --tree <dir> [--config <file>] fold, merge, push, verify, tear down
   node run.cjs teardown --tree <dir> [--base <branch>] [--config <file>] remove a worktree and branch the base already holds
   node run.cjs register-process <pid> --tree <dir> --run-id <id> let teardown stop a process the run launched in the tree
-  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--owns <a,b>] [--why "<why>"] [--tree <dir>] record the builder's baseline, print its dispatch id; refused over a printed review nobody recorded, and while the ladder's next is the oracle or the user
+  node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --tier <tier> --agent <name> [--owns <a,b>] [--sweep <stem>] [--why "<why>"] [--tree <dir>] record the builder's baseline, print its dispatch id; refused over a printed review nobody recorded, and while the ladder's next is the oracle or the user
   node run.cjs dispatch-log <intent-id> --item <id> | --items <a,b> --no-builder [--accept-outside] [--tree <dir>] the one no builder takes, over accepted dispatches alone: it joins their items into one chain, or takes a grant for a path one of them claimed
   node run.cjs dispatch-log <intent-id> --tier oracle [--item <id>] [--again <dispatch-id> | --new "<what differs>"] [--tree <dir>] log an oracle ask, print its agent, model, effort and dispatch id
-  node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--tree <dir>] freeze the result it reported
+  node run.cjs accept-dispatch <dispatch-id> --changed-paths <json-array> [--stays <json>] [--owed-runs <json>] [--tree <dir>] freeze the result it reported
   node run.cjs grant <dispatch-id> --path <file> [--item <id>] [--tree <dir>] add one file to a running dispatch's ownership, signed by the orchestrator; on a dispatch of several items --item names the one it is for, and without it the file counts for each
   node run.cjs carry <intent-id> --out <file> [--tree <dir>] the intent's dispatch records in one file outside the repository, for the machine its run branch goes on at, and that file's digest
   node run.cjs carry <intent-id> --in <file> --digest <sha256> [--tree <dir>] take them in there before the first dispatch-log, by the digest the other call printed: checked whole, then signed again; 2 refused, nothing written
@@ -152,11 +157,22 @@ Options
                     real-app: the item whose own paths the removals are read from; scan: the item its slice check reads
   --range <a..b>    real-app: the diff whose removed test ids, labels and routes it looks for; cases: the landing it checks
   --items <a,b>     integrate, verify-item and dispatch-log: the batched chain, treated as one unit;
-                    review: the items whose deltas one reader per lens takes, each recorded on its own
+                    review: the items whose reviews one reader per lens takes, each recorded on its own
   --why <why>       dispatch-log: send a builder out over an open review round or past the ladder's next actor: the red and its log,
                     the grant, or the user's answer, kept in the log line
+                    (in an intent planned under the new rules it opens no missing cause, no decision the item still lacks and no wider closed form,
+                    and a red integrate on the range that review reads needs none of it)
+  --sweep <stem>    dispatch-log: the word a correction takes out, read by git grep -n -i over every tracked file, several with \\| between
+                    them, as one per language; no review of the item goes out while a file holds a line of it that no hand-back names,
+                    and past 50 lines the item owes a closed-list test instead (new rules)
+  --stays <json>    accept-dispatch: each file that keeps lines of the sweep, how many and one reason, '{"<file>":{"lines":<count>,"why":"<why>"}}',
+                    and under "test" the checks that hold what a closed-list test would read; its readers get them
+  --owed-runs <json> accept-dispatch: each line of a closed set that cannot run now, with the break and the command its run takes,
+                    '[{"item":"<id>","says":"<the line>","file":"<path>","line":<n>,"find":"<text>","replace":"<the break>","test":"<command>"}]';
+                    the item is not clean before it ran (new rules)
   --again <id>      dispatch-log --tier oracle: the earlier ask of the same question, asked once more at effort max
   --new <words>     dispatch-log --tier oracle: what differs from the question an earlier ask about this item put
+  --cause           dispatch-log --tier oracle, with --item: the ask where the fault lies of an item that missed its review too often; no ask of the two
   --owns <a,b>      dispatch-log: the files this builder edits, of those its items own; the dispatch owns these alone
   --accept-outside  dispatch-log: sign a join also when it reads a path outside that none of its items does on its own
   --intent <id>     verify-item, integrate, review and probes: the intent owning the item, when the id is ambiguous;
@@ -169,9 +185,11 @@ Options
                     wait-agent: the same for a hand-back, at most 55
   --job             review: record in this process as review --detach starts it, and print its exit code, lines and payload as one JSON line
                     verify-item and integrate: the same for the step --detach starts
-  --green           review: print what is proven of the open dispatch's range, and neither dispatch nor record
+  --green           review: print what is proven, and what is red, of the open dispatch's range, and neither dispatch nor record
   --fold            review: fold the intent's own base in before the intent review's dispatch is printed
   --mark <agent-id> wait-agent: print the line to start from instead of waiting
+  --statement <file> scout-plan: the statement, word for word, in a file outside the tree, or the doc that is the statement
+  --triage <verdict> scout-plan: what the planner's triage calls the statement, "direct", or "intent" with the letter of its criterion
   --plan <id>       scan: cross-check the captured plan of this intent instead of scanning its diff
   --lane <name>     gate: run one configured lane in this process, as gate --detach starts it; with --detach, start that lane alone as its own job
   --harness-fix <sha> smoke|windows --accept: the harness fix on the base branch the instrument red is accepted against
@@ -209,6 +227,11 @@ const COMMANDS = {
   worktree: (args, options) => intents.worktree(required(args[0], 'worktree <intent-id>'), options),
   frontier: (args, options) => intents.frontier(required(args[0], 'frontier <intent-id>'), options),
   'plan-lint': (args, options) => require('./run-plan-lint.cjs').planLint(required(args[0], 'plan-lint <intent-id>'), options),
+  'scout-plan': (args, options) => {
+    const { scoutCollect, scoutPlan } = require('./run-scout.cjs');
+    if (options.collect) return scoutCollect({ ...options, id: required(args[0], 'scout-plan --collect <id>') });
+    return scoutPlan({ ...options, statement: required(options.statement, 'scout-plan --statement <file> | scout-plan --collect <id>') });
+  },
   probes: (args, options) => probes(required(args[0], 'probes <item-id>'), options),
   'verify-item': (args, options) => {
     const id = required(args[0] || options.items, 'verify-item <item-id> | verify-item --items <a,b>');
@@ -219,6 +242,7 @@ const COMMANDS = {
   doubles: (args, options) => checkDoubles(options),
   'real-app': (args, options) => realApp(options),
   cases: (args, options) => cases(options),
+  cause: (args, options) => require('./run-review-cause.cjs').recordCause(options),
   review: (args, options) => reviewCall(options),
   scan: (args, options) => scan(options),
   mutate: (args, options) => mutate(options),
@@ -241,7 +265,7 @@ const COMMANDS = {
 };
 
 /** The steps that work inside an intent worktree, so running one is owning the tree. */
-const OWNING = new Set(['frontier', 'probes', 'verify-item', 'scan', 'review', 'integrate', 'gate', 'green', 'ship', 'dispatch-log', 'accept-dispatch', ...LANES]);
+const OWNING = new Set(['frontier', 'probes', 'verify-item', 'scan', 'review', 'integrate', 'gate', 'green', 'ship', 'dispatch-log', 'accept-dispatch', 'cause', ...LANES]);
 
 /** Options that take no value. Everything else starting with `--` takes the next argument. */
 const FLAGS = new Set([
@@ -252,6 +276,8 @@ const FLAGS = new Set([
   '--accept-outside',
   '--green',
   '--fold',
+  '--clear-copies',
+  '--run-owed',
 ]);
 /** Options that may repeat: each value is also kept, in order, under the plural name. */
 const REPEATED = new Set([
@@ -262,13 +288,15 @@ const REPEATED = new Set([
 function parseArgs(argv) {
   const options = { cwd: process.cwd() };
   const args = [];
+  // An oracle ask for a cause has none to give yet; integrate and the gate take theirs as a text.
+  const bare = (arg) => FLAGS.has(arg) || (arg === '--cause' && argv[0] === 'dispatch-log');
   for (let i = 1; i < argv.length; i += 1) {
     const arg = argv[i];
     if (!arg.startsWith('--')) {
       args.push(arg);
       continue;
     }
-    if (FLAGS.has(arg)) {
+    if (bare(arg)) {
       options[arg.slice(2).replace(/-/g, '_')] = true;
       continue;
     }

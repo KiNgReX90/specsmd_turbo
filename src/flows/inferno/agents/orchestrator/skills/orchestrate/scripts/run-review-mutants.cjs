@@ -74,6 +74,7 @@ const {
   carryItem, due, follow, intentNames, itemNames, rearm, retest, retestHow, sameBreak, sameKeys, standing, takesTest, withWords,
 } = require('./run-criterion-moved.cjs');
 const { carryAside, itemWithdrawn, without } = require('./run-review-aside.cjs');
+const { planting } = require('./run-correction.cjs');
 const { correctedLines } = require('./run-review-delta.cjs');
 const { answerLine } = require('./run-review-copy.cjs');
 const { carryHere, refuseCopies } = require('./run-tree-path.cjs');
@@ -83,6 +84,8 @@ const { standAt } = require('./run-mutant-line.cjs');
 const { intentPlaces, sameButFile, strayedLine } = require('./run-mutant-strayed.cjs');
 const { checkEnded } = require('./run-mutate-check.cjs');
 const { INTENT_KEYS, parseIntentReview } = require('./run-intent-review-file.cjs');
+const { NOTES_KEY, rulesFor } = require('./run-review-asks.cjs');
+const { reviewFollowUps } = require('./run-config-gates.cjs');
 const { held, recordProofs } = require('./run-criterion-proofs.cjs');
 const {
   acceptanceCriteria, gapRefusal, itemProofs, mutantGaps, names, owedProposals, placed, retaken, retakes,
@@ -128,10 +131,10 @@ function carriedPins(tree, rel, doc, owner, out, previous) {
 /**
  * The new entries of a delta item review its record runs, as proposals held to what a first review's are, and `written`,
  * the same entries as the file holds them: each on a line its correction changed, or on the line a finding of the last
- * review names (run-review-delta.cjs). `carried` are the entries the record carries, `elsewhere` the files one may have
+ * review names (run-review-delta.cjs), or one that plants a sentence for a closed-list test. `carried` are the entries the record carries, `elsewhere` the files one may have
  * moved into, `configFile` the config the record runs on.
  */
-function onCorrection(tree, rel, doc, carried, { named, elsewhere, configFile }) {
+function onCorrection(tree, rel, doc, carried, { named, elsewhere, configFile, plants }) {
   const corrected = correctedLines(tree, rel);
   const lineOf = (entry) => locate(tree, entry).line;
   const written = mutantsOf(rel, doc).filter((entry) => {
@@ -142,10 +145,10 @@ function onCorrection(tree, rel, doc, carried, { named, elsewhere, configFile })
     // one, or a retest of one that names the wrong line, which refuseNew answers with the right one.
     const known = (one) => (at.line === entry.line ? isCarried(one, entry) && stands(one)
       : isCarried(one, entry) || (takesTest(one) && sameBreak(one, entry)));
-    return !carried.some(known) && corrected(at.file, at.line || entry.line);
+    return !carried.some(known) && (corrected(at.file, at.line || entry.line) || plants(entry));
   });
   // An entry whose find has no place keeps the line it names, so the check of the targets says what is wrong with it.
-  const proposals = proposalsOf(rel, doc, named, (entry) => !written.includes(entry)).map((entry) => ({ ...entry, line: lineOf(entry) || entry.line }));
+  const proposals = proposalsOf(rel, doc, named, (entry) => !written.includes(entry), plants).map((entry) => ({ ...entry, line: lineOf(entry) || entry.line }));
   refuseComments(tree, rel, proposals);
   checkTargets(tree, rel, proposals, configFile);
   return { written, proposals };
@@ -229,7 +232,7 @@ async function itemMutants(tree, context) {
     const last = without(carry.mutants, withdrawn);
     retest(tree, rel, doc, last, elsewhere);
     const answers = answersOf(tree, rel, doc, last, named, configFile);
-    const { written: fresh, proposals } = onCorrection(tree, rel, doc, [...last, ...answers], { named, elsewhere, configFile });
+    const { written: fresh, proposals } = onCorrection(tree, rel, doc, [...last, ...answers], { named, elsewhere, configFile, plants: planting(home, context) });
     refuseNew(rel, doc, [...last, ...answers, ...fresh], (entry) => {
       const own = last.filter((one) => one.criterion === entry.criterion && takesTest(one));
       return retestHow(tree, own.find(due) || own[0], elsewhere, 'a carried mutant');
@@ -260,7 +263,7 @@ async function itemMutants(tree, context) {
     entries.push(...answers, ...proposals);
     pins = carriedPins(tree, rel, doc, owner, out, carry.pins);
   } else {
-    entries = proposalsOf(rel, doc, named);
+    entries = proposalsOf(rel, doc, named, undefined, planting(home, context));
     refuseComments(tree, rel, entries);
     checkTargets(tree, rel, entries, configFile);
     pins = pinsOf(rel, doc, named);
@@ -281,7 +284,8 @@ async function itemMutants(tree, context) {
   }
   refuseLost(survived);
   const survivors = entries.filter((entry) => entry.caught === 'no');
-  rewrite(path.join(home, rel), doc, [...ITEM_KEYS, READ_KEY], {
+  // The notes stay in the file until its record moves them out (run-review-notes.cjs).
+  rewrite(path.join(home, rel), doc, [...ITEM_KEYS, NOTES_KEY, READ_KEY], {
     verdict: own.length > 0 || survivors.length > 0 ? 'fix' : 'clean',
     findings: [...own, ...survivors.map((entry) => survivorFinding(entry))],
     mutants: entries.map(keptSaid),
@@ -385,7 +389,8 @@ async function intentMutants(tree, context) {
   const owed = require('./run-intent-owed.cjs');
   const { intent, rel } = context;
   const items = owed.intentItems(tree, intent);
-  const { criteria } = parseIntentReview(tree, rel, { recorded: false, items, scanIds: scanIds(tree, intent, owed), whole: context.whole });
+  const asks = { rules: rulesFor(tree, intent), followUps: reviewFollowUps(context.config) };
+  const { criteria } = parseIntentReview(tree, rel, { recorded: false, items, scanIds: scanIds(tree, intent, owed), whole: context.whole, ...asks });
   const abs = path.join(tree, rel);
   // The withdrawn mutants and the deferred findings, carried over and left out of what runs (run-review-aside.cjs).
   const aside = carryAside(tree, rel, intent, items);
@@ -484,4 +489,4 @@ async function intentMutants(tree, context) {
   return [...fallen, ...strayed, ...ranLines(result, entries, owes)];
 }
 
-module.exports = { intentMutants, itemMutants, reopenIntentReview };
+module.exports = { endedByMachine, intentMutants, itemMutants, redAlready, reopenIntentReview };

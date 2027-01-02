@@ -8,7 +8,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { git, write } = require('./review-fixture.cjs');
+const { RULED, STATE, git, write } = require('./review-fixture.cjs');
 const { listedIn, planFile } = require('./run-review-delta.cjs');
 const { QCLEAN, QUALITY, REVIEW, contractFix, firstRound, host, ledger, shown } = require('./run-review-quality-fixture.cjs');
 const { recordedByHand } = require('./run-review-mutants-fixture.cjs');
@@ -61,6 +61,35 @@ test('the oracle and the user keep their rung over a finding on the spec, and th
     assert.equal(again.code, 2, shown(again));
     assert.match(again.out, new RegExp(`^next ${actor}\\b.*\\nnext orchestrator: `, 'm'));
     assert.equal(JSON.parse(h.review(['--json']).out).next.actor, actor);
+  }
+});
+
+test('under the new rules the oracle asked about the plan alone names a builder for what the code lacks, and the review at once where it lacks nothing', () => {
+  for (const [state, body, alone] of [[RULED, `${contractFix('major', SPEC, 3)}    ground: check\n`, true], [STATE, contractFix('major', SPEC, 3), false],
+    [RULED, `${contractFix('major')}    ground: check\n${contractFix('major', SPEC, 3).replace(/^[\s\S]*findings:\n/, '')}    ground: check\n`, false]]) {
+    const h = host({ state });
+    assert.equal(firstRound(h, body, QCLEAN).code, 2);
+    standing(h, 'escalate', 3);
+    const lines = nexts(h.review().out);
+    assert.deepEqual(lines.map((line) => line.split(/[ ,]/).slice(0, 2).join(' ')), ['first ', 'next oracle', 'next orchestrator:'], lines.join('\n'));
+    assert.match(lines[1], /its decision goes to the warm escalate builder as a correction, then commit and run review again/);
+    assert.equal(/; where the code does what that decision says already, no builder goes: run review again at once$/.test(lines[1]), alone, lines[1]);
+    assert.equal(/in one commit that changes no code, before that builder, or that review, starts$/.test(lines[2]), alone, lines[2]);
+  }
+});
+
+test('a minor finding on the spec names the orchestrator and no builder past the last miss too, as the count ends nothing there', () => {
+  for (const state of [STATE, RULED]) {
+    const h = host({ state });
+    assert.equal(firstRound(h, contractFix('minor', SPEC, 3), QCLEAN).code, 2);
+    for (const misses of [3, 4, 5]) {
+      standing(h, 'escalate', misses);
+      const again = h.review();
+      assert.equal(again.code, 2, shown(again));
+      assert.equal(nexts(again.out).length, 1, `${misses}: ${shown(again)}`);
+      assert.match(again.out, own);
+      assert.equal(JSON.parse(h.review(['--json']).out).next.actor, 'orchestrator');
+    }
   }
 });
 

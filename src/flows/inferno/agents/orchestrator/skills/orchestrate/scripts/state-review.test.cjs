@@ -95,6 +95,32 @@ test("review-item counts no miss for a fix nobody tried since the last one, and 
   assert.equal(review(file, { untried: true }).weight, "repeat");
 });
 
+test("review-item keeps the round over a plan reading, unless a finding on the plan came back", () => {
+  const { file } = sandbox();
+  const LATER = "2026-10-07T12:00:00Z";
+  const SPEC = ".specs-inferno/intents/alpha/work-items/a-one.md";
+  const read = (extra = {}) => {
+    const { misses, weight, reviewed_at: at } = review(file, { untried: true, plan: true, now: LATER, ...extra });
+    assert.match(block(file), new RegExp(`review_misses: ${misses}\\n\\s+review_weight: ${weight}\\n\\s+reviewed_at: ${at}\\n`));
+    return [misses, weight, at];
+  };
+  review(file);
+  assert.deepEqual(read(), [1, "serious", NOW]);
+  reviewFile(file, findingOf("major", "    repeat: true\n"));
+  assert.deepEqual(read(), [1, "serious", NOW], "the code nobody touched");
+  reviewFile(file, findingOf("major").replace("src/a.ts\n", `${SPEC}\n`));
+  assert.deepEqual(read(), [1, "serious", NOW], "a first finding on the plan");
+  for (const on of [`./${SPEC}`, ".specs-inferno/intents/alpha/brief.md"]) {
+    for (const [plan, told] of [[true, [1, "repeat", LATER]], [undefined, [1, "serious", LATER]]]) {
+      const back = sandbox();
+      review(back.file);
+      reviewFile(back.file, findingOf("major", "    repeat: true\n").replace("file: src/a.ts\n", `file: ${on}\n`));
+      const { misses, weight, reviewed_at: at } = review(back.file, { untried: true, plan, now: LATER });
+      assert.deepEqual([misses, weight, at], told, `${on}, ${plan ? "over its own change" : "which nobody changed"}`);
+    }
+  }
+});
+
 test("review-item counts misses per item and never starts over when the tier changes", () => {
   const { file } = sandbox();
   review(file);

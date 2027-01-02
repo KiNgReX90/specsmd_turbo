@@ -69,8 +69,14 @@ describe('inferno flow', () => {
     ['agents/reviewer/agent.md', 'inferno-reviewer-agent'],
     ['commands/inferno-reviewer-quality.md', 'specsmd-inferno-reviewer-quality'],
     ['agents/reviewer-quality/agent.md', 'inferno-reviewer-quality-agent'],
+    ['commands/inferno-breaker.md', 'specsmd-inferno-breaker'],
+    ['agents/breaker/agent.md', 'inferno-breaker-agent'],
     ['commands/inferno-scanner.md', 'specsmd-inferno-scanner'],
     ['agents/scanner/agent.md', 'inferno-scanner-agent'],
+    ['commands/inferno-scout.md', 'specsmd-inferno-scout'],
+    ['agents/scout/agent.md', 'inferno-scout-agent'],
+    ['commands/inferno-cross-check.md', 'specsmd-inferno-cross-check'],
+    ['agents/cross-check/agent.md', 'inferno-cross-check-agent'],
     ['agents/planner/agent.md', 'inferno-planner-agent'],
     ['agents/builder/agent.md', 'inferno-builder-agent'],
     ['agents/builder-cheap/agent.md', 'inferno-builder-cheap-agent'],
@@ -112,6 +118,99 @@ describe('inferno flow', () => {
     expect([...blocks[0].matchAll(/^([a-z_]+):/gm)].map((match) => match[1])).toEqual(file.RESULT_KEYS);
     expect([...blocks[0].matchAll(/^\s+-?\s*([a-z_]+):/gm)].map((match) => match[1])).toEqual(file.LINE_KEYS);
     for (const [id, question] of Object.entries(file.QUESTIONS)) expect(scanner).toContain(`- \`${id}\`: ${question}`);
+  });
+
+  it('inferno-breaker command body is identical to the canonical breaker agent body', () => {
+    const command = readFileSync(path.join(INFERNO, 'commands/inferno-breaker.md'), 'utf8');
+    const agent = readFileSync(path.join(INFERNO, 'agents/breaker/agent.md'), 'utf8');
+    expect(stripFrontmatter(command)).toBe(stripFrontmatter(agent));
+  });
+
+  // The breaker writes its tests in its own copy and hands them back in the file, whose keys the record reads and no other.
+  it('the breaker carries the tools of a tester and teaches exactly the file the record reads', () => {
+    const breaker = readFileSync(path.join(INFERNO, 'commands/inferno-breaker.md'), 'utf8');
+    const tools = (frontmatter(breaker).match(/^tools:\s*(.*)$/m)?.[1] ?? '').split(/,\s*/);
+    expect(tools.sort()).toEqual(['Bash', 'Glob', 'Grep', 'Read', 'Write']);
+    expect(breaker).toMatch(/You never build, never commit and never dispatch another agent/);
+    const file = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-review-breaker.cjs'));
+    const blocks = [...breaker.matchAll(/```yaml\n([\s\S]*?)```/g)].map((match) => match[1]);
+    expect(blocks).toHaveLength(1);
+    expect([...blocks[0].matchAll(/^([a-z_]+):/gm)].map((match) => match[1])).toEqual(file.BREAKER_KEYS);
+    const keys = (key: string) => [...blocks[0].split(`\n${key}:\n`)[1].split(/\n(?=[a-z_]+:)/)[0].matchAll(/^(?: {2}- | {4})([a-z_]+):/gm)].map((match) => match[1]);
+    expect(keys('attacks')).toEqual(['target', 'count', 'tried']);
+    expect(keys('findings')).toEqual(file.BREAKER_FINDING_KEYS);
+  });
+
+  it('inferno-scout command body is identical to the canonical scout agent body', () => {
+    const command = readFileSync(path.join(INFERNO, 'commands/inferno-scout.md'), 'utf8');
+    const agent = readFileSync(path.join(INFERNO, 'agents/scout/agent.md'), 'utf8');
+    expect(stripFrontmatter(command)).toBe(stripFrontmatter(agent));
+  });
+
+  it('inferno-cross-check command body is identical to the canonical cross-check agent body', () => {
+    const command = readFileSync(path.join(INFERNO, 'commands/inferno-cross-check.md'), 'utf8');
+    const agent = readFileSync(path.join(INFERNO, 'agents/cross-check/agent.md'), 'utf8');
+    expect(stripFrontmatter(command)).toBe(stripFrontmatter(agent));
+  });
+
+  // The cross-check writes the scan's result file with a kind on every line, and the collect refuses a kind it does not know.
+  it('the cross-check carries the tools of a judge and teaches exactly the plan-time result and its kinds', () => {
+    const cross = readFileSync(path.join(INFERNO, 'commands/inferno-cross-check.md'), 'utf8');
+    const tools = (frontmatter(cross).match(/^tools:\s*(.*)$/m)?.[1] ?? '').split(/,\s*/);
+    expect(tools.sort()).toEqual(['Bash', 'Glob', 'Grep', 'Read', 'Write']);
+    expect(cross).toMatch(/never fix, never edit a tracked file, never commit/);
+    const file = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-scan-file.cjs'));
+    const blocks = [...cross.matchAll(/```yaml\n([\s\S]*?)```/g)].map((match) => match[1]);
+    expect(blocks).toHaveLength(1);
+    expect([...blocks[0].matchAll(/^([a-z_]+):/gm)].map((match) => match[1])).toEqual(file.RESULT_KEYS);
+    const taught = [...blocks[0].matchAll(/^\s+-?\s*([a-z_]+):/gm)].map((match) => match[1]);
+    expect(taught.sort()).toEqual([...file.LINE_KEYS, 'kind'].sort());
+    expect([...cross.matchAll(/^- `([a-z_]+)`: /gm)].map((match) => match[1])).toEqual(Object.keys(file.PLAN_KINDS));
+    // A claim names headings, and ` #` ends a line of YAML outside quotes.
+    expect(blocks[0]).toMatch(/^ {4}claim: ".*"$/m);
+    expect(blocks[0]).toMatch(/^ {4}proof: ".*"$/m);
+  });
+
+  // The scout reads and writes its dossier alone, and the collect reads exactly the keys it is taught.
+  it('the scout carries the tools of a reader and teaches exactly the dossier the collect reads', () => {
+    const scout = readFileSync(path.join(INFERNO, 'commands/inferno-scout.md'), 'utf8');
+    const tools = (frontmatter(scout).match(/^tools:\s*(.*)$/m)?.[1] ?? '').split(/,\s*/);
+    expect(tools.sort()).toEqual(['Bash', 'Glob', 'Grep', 'Read', 'Write']);
+    expect(scout).toMatch(/never edit a tracked file, never commit/);
+    const file = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-scout-file.cjs'));
+    const blocks = [...scout.matchAll(/```yaml\n([\s\S]*?)```/g)].map((match) => match[1]);
+    expect(blocks).toHaveLength(1);
+    expect([...blocks[0].matchAll(/^([a-z_]+):/gm)].map((match) => match[1])).toEqual([...file.DOSSIER_KEYS, 'unanswered']);
+    for (const [key, list] of Object.entries(file.LISTS) as [string, { owes: string[]; place: string | null } | null][]) {
+      if (!list) continue;
+      const body = blocks[0].split(`\n${key}:\n`)[1].split(/\n(?=[a-z_]+:)/)[0];
+      const taught = [...body.matchAll(/^\s+-?\s*([a-z_]+):/gm)].map((match) => match[1]);
+      expect(taught, key).toEqual(expect.arrayContaining([...list.owes, ...(list.place ? ['file', 'line'] : [])]));
+    }
+  });
+
+  // The planner triages before a scout goes out, so a direct build pays for none. An intent's scouts go out once, and the
+  // planner that triaged plans from their dossiers. The script holds the order too (run-scout-triage.cjs).
+  it('the planner launcher has the statement triaged, sends scouts for an intent alone, and resumes the same planner with their dossiers', () => {
+    const launcher = readFileSync(path.join(INFERNO, 'claude/commands/inferno-planner.md'), 'utf8');
+    const call = 'node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs scout-plan --statement <file> --triage "intent (<letter>)"';
+    const steps = [
+      'Dispatch one `specsmd-inferno-planner` subagent with the statement verbatim, and after it these words:',
+      '> Triage this first, by your own triage section, from the statement, the code map and a few greps, before the grounding pass.',
+      '**Scouts go out for a new intent alone,** so only when a lone `Triage: intent` line comes back.',
+      call,
+      'spawn every one in one message',
+      'Resume it with every `dossier` path, named as the dossiers verified against source this session.',
+    ].map((step) => launcher.indexOf(step));
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((one, other) => one - other));
+    expect(launcher.split('scout-plan --statement')).toHaveLength(2);
+    expect(launcher).toMatch(/return your `Triage:` line alone and stop: .* A direct build, or an item for an intent that stands already, gets no scouts: go on to your handoff\./);
+    expect(launcher).toMatch(/Where the call says `no scouts`, .* resume it with the word that no dossier comes and that it reads the code itself/);
+    expect(launcher).toMatch(/`split:` line .* the first by the planner you resume and each further one by a fresh planner with the statement, each with the dossiers of its own group/);
+    expect(launcher).toMatch(/The scouts go out once per statement: never again for a resumed planner, a `direct:` recipe or a repair/);
+    // The triage itself stands in the planner's text alone: the launcher names no criterion of its own.
+    expect(launcher).not.toMatch(/\((?:a|c|d|e)\)/);
   });
 
   // The planner launcher lints every captured plan, then cross-checks it before it hands the
@@ -161,8 +260,9 @@ describe('inferno flow', () => {
     expect(nested(blocks[0], 'mutants')).toEqual(item.ITEM_MUTANT_KEYS);
     expect(nested(blocks[0], 'pins')).toEqual(item.ITEM_PIN_KEYS);
     // The reviewer never writes `deferred`: only the orchestrator's defer-finding does. `moved`, the
-    // rare repair of a mutant an older review numbered wrong, is taught by the refusal that meets it.
-    expect(top(blocks[1])).toEqual(intent.INTENT_KEYS.filter((key: string) => key !== 'deferred' && key !== 'moved'));
+    // rare repair of a mutant an older review numbered wrong, is taught by the refusal that meets it, and
+    // `notes`, which only an intent under the new rules has, by the dispatch that names them (run-review-notes.cjs).
+    expect(top(blocks[1])).toEqual(intent.INTENT_KEYS.filter((key: string) => !['deferred', 'moved', 'notes'].includes(key)));
     expect(nested(blocks[1], 'criteria')).toEqual([...intent.CRITERION_KEYS, 'evidence', 'at']);
     expect(nested(blocks[1], 'findings')).toEqual([...item.FINDING_KEYS, 'owner']);
     expect(nested(blocks[1], 'scanner')).toEqual(intent.SCANNER_KEYS);
@@ -171,7 +271,7 @@ describe('inferno flow', () => {
     expect(nested(blocks[1], 'withdrawn')).toEqual([...item.MUTANT_KEYS, 'reason']);
   });
 
-  // The item review's dispatch names under `proof` what verify-item ran (run-review.cjs). The
+  // The item review's dispatch names under `proof` what verify-item ran (run-review-dispatch.cjs). The
   // reviewer reads it and never reruns the item's checks, a test the proof lists as changed
   // needs a criterion, and what is no coverage is Turbo's list. On Codex the skill reads the
   // same body, and its own rule says the same.
@@ -188,7 +288,7 @@ describe('inferno flow', () => {
         'it checked, or it is `major`: a test bent to fit the code.',
     ]) expect(text).toContain(sentence);
     expect(text).not.toMatch(/run the thing|find the test that proves it and run it/);
-    const review = readFileSync(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-review.cjs'), 'utf8');
+    const review = readFileSync(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-review-dispatch.cjs'), 'utf8');
     expect(review).toContain('`  proof ${named}`');
   });
 
@@ -383,6 +483,18 @@ describe('inferno flow', () => {
     expect(text).toMatch(/^ {2}set: .*the search that found its sources/m);
   });
 
+  // A cause ask wants one file left in the asker's tree, and the closed form of an item binds its reviewer, where the set never does.
+  it.each(['agents/oracle/agent.md', 'commands/inferno-oracle.md'])('%s lets one file stand in the tree and says of one thing that it binds the reviewer', (file) => {
+    const lines = readFileSync(path.join(INFERNO, file), 'utf8').split('\n');
+    const fence = lines.find((line) => line.startsWith('- NEVER edit a tracked file')) ?? '';
+    expect(fence).toContain('`git status` in the asker\'s tree is the same after you as before, but for the file a cause ask\'s `write` line names, which you write by a command.');
+    expect(lines.find((line) => line.startsWith('A question that asks for the cause')) ?? '').toContain('the one file its `write` line names, untracked and left in place');
+    const binds = lines.find((line) => line.includes('binds the builder\'s proof')) ?? '';
+    expect(binds).toContain('The set binds the builder\'s proof and never the reviewer: ');
+    expect(binds).toContain('What binds the reviewer too is the `## Closed form` of an item that has one, or whose ask names one: ');
+    expect(binds).not.toMatch(/binds both/);
+  });
+
   // It never edits: a fix-now block goes to the builder tier, after the oracle's
   // decision when the block says hard (2026-09-10). No editing tool is on the
   // list, and the constraint fences the rest.
@@ -414,6 +526,12 @@ describe('inferno flow', () => {
     ['agents/reviewer-quality/agent.md', 'claude-opus-5-6', 'high'],
     ['commands/inferno-scanner.md', 'claude-opus-5-6', 'high'],
     ['agents/scanner/agent.md', 'claude-opus-5-6', 'high'],
+    ['commands/inferno-breaker.md', 'claude-opus-5-6', 'high'],
+    ['agents/breaker/agent.md', 'claude-opus-5-6', 'high'],
+    ['commands/inferno-scout.md', 'claude-opus-5-5', 'high'],
+    ['agents/scout/agent.md', 'claude-opus-5-5', 'high'],
+    ['commands/inferno-cross-check.md', 'claude-opus-5-5', 'xhigh'],
+    ['agents/cross-check/agent.md', 'claude-opus-5-5', 'xhigh'],
   ])('%s pins model %s at effort %s', (rel, model, level) => {
     const fm = frontmatter(readFileSync(path.join(INFERNO, rel), 'utf8'));
     expect(fm).toMatch(new RegExp(`^model:\\s*${model}\\s*$`, 'm'));
@@ -421,6 +539,10 @@ describe('inferno flow', () => {
   });
 
   // A host's pin reaches a role's frontmatter alone, so a text left on an older model stays wrong there.
+  // The roles that read before and beside the planner run on the Opus before it, by the owner's choice of 2027-01-01:
+  // their own files and each line that names one of them hold that model, and every other text the one model.
+  const EARLIER_OPUS = /^(?:agents|commands)\/(?:inferno-)?(?:scout|cross-check)(?:\/agent)?\.md$/;
+  const NAMES_EARLIER = /\b(?:scout|cross-check)\b/;
   it.each([
     ['Opus', 'claude-opus-5-6'],
     ['Sonnet', 'claude-sonnet-5-6'],
@@ -428,13 +550,16 @@ describe('inferno flow', () => {
     const id = `claude-${family.toLowerCase()}-`;
     const named = new RegExp(`${id}\\d+(?:-\\d+)*|${family} \\d+(?:\\.\\d+)*`, 'g');
     const names = new Set<string>();
+    const earlier = new Set<string>();
     for (const file of readdirSync(INFERNO, { recursive: true, encoding: 'utf8' }) as string[]) {
       if (!statSync(path.join(INFERNO, file)).isFile()) continue;
-      for (const [name] of readFileSync(path.join(INFERNO, file), 'utf8').matchAll(named)) {
-        names.add(name.replace(`${family} `, id).replace(/\./g, '-'));
+      for (const line of readFileSync(path.join(INFERNO, file), 'utf8').split('\n')) {
+        const own = family === 'Opus' && (EARLIER_OPUS.test(file) || NAMES_EARLIER.test(line)) ? earlier : names;
+        for (const [name] of line.matchAll(named)) own.add(name.replace(`${family} `, id).replace(/\./g, '-'));
       }
     }
     expect([...names]).toEqual([model]);
+    expect([...earlier]).toEqual(family === 'Opus' ? ['claude-opus-5-5'] : []);
   });
 
   // The orchestrator is the main thread: it inherits the session's model and
@@ -484,6 +609,8 @@ describe('inferno flow', () => {
     expect(config).toMatch(/^review:\s*\n\s*model:\s*claude-opus-5-6\b/m);
     expect(config).toMatch(/^scan:\s*\n\s*model:\s*claude-opus-5-6\b/m);
     expect(config).toMatch(/^#\s*scanner:\s*\{model:\s*claude-opus-5-6, effort:\s*high\}/m);
+    expect(config).toMatch(/^#\s*breaker:\s*\{model:\s*claude-opus-5-6, effort:\s*high\}/m);
+    expect(config).toMatch(/^#\s*scout:\s*\{model:\s*claude-opus-5-5, effort:\s*high\}/m);
     // No run dispatches a tester, so the example offers no tester tier.
     expect(config).not.toMatch(/^\s*tester(?:_high)?:/m);
     // The planner writes its own work items, so the scribe tier is gone.
@@ -521,6 +648,51 @@ describe('inferno flow', () => {
     expect(text).toMatch(/cross-check GAP names one instance/);
     expect(text).toMatch(/Test plumbing is never chased/);
   });
+
+  // An item without an end holds up what it is packed with, and a split inside an item makes its review larger. So both stand
+  // alone in the plan, and the merge of a serial chain leaves the split as it is.
+  it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s plans an open part, and the split of a file at the ceiling, as an item of its own', (rel) => {
+    const paragraphs = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n\n');
+    const [form] = paragraphs.filter((text) => text.startsWith('**A promise without an end gets a closed form.**'));
+    expect(form).toContain('Any other value owes `## Closed form`, whose fields plan lint names, and is an item of its own wherever the rest can be finished without it.');
+    const [size] = paragraphs.filter((text) => text.startsWith('**Size both ways.**'));
+    expect(size).toContain('**A ceiling file is split by a small item of its own, planned before the first item that adds to it** and named in its `depends_on`, ' +
+      'with the new module paths in the split\'s `ownership.editable`. The merge of adjacent steps never folds that split item into the next one.');
+    expect(paragraphs.join('\n')).not.toContain('by the first item that touches it');
+  });
+
+  // A success criterion needs an instrument, and a look has none: its route is a case for the tester. The rule on the look of an
+  // item's criterion says something else, so it cannot stand for this one.
+  it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s sends a success criterion judged by looking to the tester', (rel) => {
+    const [criteria] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('5. **Success criteria are measured and numbered.**'));
+    expect(criteria).toContain('names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it; ' +
+      'one a person would judge by looking is a case for the tester.');
+  });
+
+  // The owner reads what an intent is for in the handoff, in the brief's own words, and nobody judges the work by it.
+  it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s opens an intent with a story, and hands it over under its first line', (rel) => {
+    const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+    expect(text).toContain('The Goal is a story of at most four plain sentences: who, what they do, what they then see, who suffers when it goes wrong.');
+    expect(text).toMatch(/^Intent PLANNED <intent-id>\nStory: <the brief's Goal>\nLook: /m);
+    const brief = readFileSync(path.join(INFERNO, 'agents/planner/templates/brief.md.hbs'), 'utf8');
+    const [, comment] = /^## Goal\n\n\{\{!-- (goal: .*?) --\}\}\n\{\{goal\}\}\n\n## Users$/m.exec(brief) || [];
+    for (const says of ['at most four', 'no file name', 'No reviewer judges the work by it']) expect(comment, says).toContain(says);
+  });
+
+  // The plan of a new intent split the file before the item, and the dispatch of its builder says so by the line dispatch-log
+  // prints for it. Without that line, in an older intent or a direct build, the item splits the file itself, as it did. The
+  // spec does not tell them apart: an item appended to an older intent carries every key of today.
+  it.each(['builder', 'builder-cheap', 'builder-escalate'].flatMap((role) => [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]))(
+    '%s splits a file it took over the cap, and one at the ceiling unless its dispatch names the new rules', (rel) => {
+      const text = readFileSync(path.join(INFERNO, rel), 'utf8');
+      const [cap] = text.split('\n').filter((line) => line.startsWith('When the project enforces a per-file line cap'));
+      expect(cap).toContain('Any file you touched that it reports over the cap, or at the ceiling unless your dispatch says `rules: <version>`, gets split along a responsibility boundary in this item');
+      expect(text).not.toContain('`input:`');
+      const { builderLines } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-rules.cjs'));
+      expect(builderLines({ rules: '0.1.86' })).toEqual([expect.stringMatching(/^paste this into the dispatch/), 'rules: 0.1.86']);
+      for (const older of [{ rules: 'old' }, {}]) expect(builderLines(older)).toEqual([]);
+    }
+  );
 
   // The cross-check's pass prints a dispatch line per cut of the plan, so every launcher spawns
   // them together and collects them all. At most two fix rounds follow, each one reader over the

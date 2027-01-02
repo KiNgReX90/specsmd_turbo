@@ -13,17 +13,25 @@ Arguments: `$ARGUMENTS`. That text is the statement, and it reaches the planner 
 
 ## What you are
 
-You are the launcher. The planner writes the plan and you do everything after it: the calls it hands back, the tester ids it reserves, the builder, the commit and the checks. You run on this session's own model and effort, so nothing here pins one.
+You are the launcher. The planner triages the statement, scouts read the code for an intent, the same planner writes the plan from what they found, and you do everything after it: the calls it hands back, the tester ids it reserves, the builder, the commit and the checks. You run on this session's own model and effort, so nothing here pins one.
 
 Run one verification at a time and never start a second while one is running.
 
 ---
 
-## 1. Spawn the planner
+## 1. The triage, the scouts, then the plan
 
-Dispatch one `specsmd-inferno-planner` subagent with the statement verbatim. It pins its own model and effort. Never plan inline, whatever the statement asks for: this session never reads the tree or writes the brief.
+**The planner triages first.** Dispatch one `specsmd-inferno-planner` subagent with the statement verbatim, and after it these words:
 
-The planner triages before it captures and returns, in this order: a `Triage: direct | intent` line, an `Intent PLANNED` block per intent, `reserve:` lines, `direct:` recipes and `oracle:` paragraphs. A `direct:` recipe carries labelled lines `change`, `files`, `test` (file :: assertion), `proof`, `grade`, `hard` (yes or no) and `measured`.
+> Triage this first, by your own triage section, from the statement, the code map and a few greps, before the grounding pass. As soon as it is a new intent, return your `Triage:` line alone and stop: scouts read the code, and their dossiers come to you as the next message. A direct build, or an item for an intent that stands already, gets no scouts: go on to your handoff.
+
+The planner pins its own model and effort. Never triage or plan inline, whatever the statement asks for: this session never reads the tree or writes the brief.
+
+**Scouts go out for a new intent alone,** so only when a lone `Triage: intent` line comes back. Write the statement, word for word, to a file outside the tree; a statement that is a doc is that doc's own path. Then run `node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs scout-plan --statement <file> --triage "intent (<letter>)"`, with the letter the planner named. It counts what the statement reaches and prints one dispatch line per scout: spawn every one in one message, each with its brief's path, then run the collect it prints. Exit 3 names a dossier not written yet. Exit 2 prints what each dossier lacks: send the scout of each part its lines as one message and collect again. Exit 0 prints one `dossier` line per part. When the call is refused, do what the refusal says. The scouts go out once per statement: never again for a resumed planner, a `direct:` recipe or a repair.
+
+**Then the same planner plans.** Resume it with every `dossier` path, named as the dossiers verified against source this session. Where the call says `no scouts`, or a refusal is not yours to mend, resume it with the word that no dossier comes and that it reads the code itself, and say so in the readout. A `split:` line says the dossiers are too much for one planner: plan one group of parts it names after the other, the first by the planner you resume and each further one by a fresh planner with the statement, each with the dossiers of its own group, the ids the planners before it captured, and the word that it plans only what its dossiers hold.
+
+Its handoff holds, in this order: a `Triage: direct | intent` line, an `Intent PLANNED` block per intent, `reserve:` lines, `direct:` recipes and `oracle:` paragraphs. A `direct:` recipe carries labelled lines `change`, `files`, `test` (file :: assertion), `proof`, `grade`, `hard` (yes or no) and `measured`.
 
 After capture, for each `Intent PLANNED` block, run `node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs plan-lint <intent-id>`. Exit 2 prints one finding per line: resume the planner with every line as one message and lint again until it exits 0. Only then run `node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs scan --plan <intent-id>`, the cross-check of the plan's meaning. Its pass gives each cut of the plan one cross-checker: spawn every dispatch line it prints in one message, then run the collect it prints. Exit 0 sends the plan to build. Exit 2 names a gaps file: resume the planner with every GAP line in it as one message, then run the scan call the collect prints. There are at most two fix rounds, and the plan is never checked whole again. After the second, resume the planner with every finding still open. For each `oracle:` block it returns, run the call the collect prints, spawn the agent, on the model and effort it prints, with the block, the tree and the paths it names, and resume the planner with the decision as written; then the plan goes to build. A plan whose every item waits on an unmerged intent is checked after that merge, against the real tree.
 

@@ -27,6 +27,8 @@ const gates = require('./run-config-gates.cjs');
 const { inlineMap, parseYaml, stripQuotes } = require('./run-yaml.cjs');
 const { readItemSpec } = require('./run-item-spec.cjs');
 const { validateWiring } = require('./run-wiring.cjs');
+const { isNew, rulesOf } = require('./run-rules.cjs');
+const { isHeavy } = require('./run-heavy.cjs');
 
 // ---------------------------------------------------------------------------
 // git
@@ -213,7 +215,7 @@ function readConfig(root, selected) {
   if (selected && file !== defaultFile && fs.existsSync(defaultFile)) {
     const defaults = parseYaml(fs.readFileSync(defaultFile, 'utf8'));
     // Machine facts every host config shares; the budget lookup must match the installer's.
-    for (const section of ['worktree', 'recovery', 'halt', 'budget', 'doubles', 'wiring', 'real_app', 'cases', 'mutate']) {
+    for (const section of ['worktree', 'recovery', 'halt', 'budget', 'doubles', 'wiring', 'real_app', 'cases', 'mutate', 'scout', 'knowledge']) {
       if (
         !Object.prototype.hasOwnProperty.call(config, section) &&
         Object.prototype.hasOwnProperty.call(defaults, section)
@@ -254,6 +256,8 @@ function readLedger(root, text) {
     // What a blocked intent waits on, written by state-transition.cjs block-intent.
     blocked_reason: field(lines, entry, 'blocked_reason'),
     base_branch: field(lines, entry, 'base_branch'),
+    // The version of the flow it was planned under, which decides its `rules` below (run-rules.cjs).
+    flow: field(lines, entry, 'flow'),
     depends_on_intents: listValues(lines, entry, 'depends_on_intents'),
     shipped_prerequisites: listValues(lines, entry, 'shipped_prerequisites'),
     tester_cases: listValues(lines, entry, 'tester_cases'),
@@ -281,11 +285,19 @@ function readLedger(root, text) {
       review_misses: field(lines, item, 'review_misses'),
       review_rejections: Number(field(lines, item, 'review_rejections')) || 0,
       review_weight: field(lines, item, 'review_weight'),
+      plan_readings: field(lines, item, 'plan_readings'),
       reviewed_at: field(lines, item, 'reviewed_at'),
       deferred_reason: field(lines, item, 'deferred_reason'),
       depends_on: listValues(lines, item, 'depends_on'),
     })),
   }));
+  // The rules follow the intent, so an item a repair appended to an old one is old too.
+  for (const intent of intents) {
+    intent.rules = rulesOf(intent);
+    for (const item of intent.items) item.rules = intent.rules;
+    // Required here, since it loads this file. A ledger of another commit says nothing of the files of this tree.
+    if (isNew(intent) && text === undefined) require('./run-review-cause.cjs').putCauses(root, intent);
+  }
   return { file, lines, intents };
 }
 
@@ -343,15 +355,6 @@ function compileGlob(pattern) {
 
 function matchesAny(file, patterns) {
   return (patterns || []).some((pattern) => globToRegExp(pattern).test(file));
-}
-
-/**
- * Heavy work the machine's build wrapper should queue when one is installed. The shell
- * builtins `test -f ...` and `[ ... ]` are probes, so they are stripped before the match.
- */
-function isHeavy(command) {
-  const probesRemoved = command.replace(/(^|[;&|(]\s*)test\s+(!\s+)?-[a-zA-Z]\b[^;&|)]*/g, '$1');
-  return /\b(build|test|tests|cargo|playwright|vitest|verify[:\-]integration)\b/i.test(probesRemoved);
 }
 
 function onPath(binary) {

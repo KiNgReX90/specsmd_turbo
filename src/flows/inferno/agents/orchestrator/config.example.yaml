@@ -23,17 +23,25 @@ models:
 # files at the next install, so a host never edits an installed file. A role or key
 # left out keeps the flow default shown here. Codex roles live in config.codex.yaml.
 # roles:
+#   breaker: {model: claude-opus-5-6, effort: high}     # attacks an item once, beside the two lenses of its first review
 #   builder: {model: claude-opus-5-6, effort: high}
 #   builder-cheap: {model: claude-sonnet-5-6, effort: high}
 #   builder-escalate: {model: claude-opus-5-6, effort: xhigh}
 #   config: {model: claude-sonnet-5-6, effort: high}
+#   cross-check: {model: claude-opus-5-5, effort: xhigh}   # checks a plan before it is built, on another model than the planner; scan.model does not move it
 #   oracle: {model: claude-opus-5-6, effort: xhigh}
 #   planner: {model: claude-opus-5-6, effort: xhigh}
 #   reviewer-quality: {model: claude-opus-5-6, effort: high}   # the quality lens beside the contract review of every item
 #   scanner: {model: claude-opus-5-6, effort: high}
+#   scout: {model: claude-opus-5-5, effort: high}       # reads one part of the code before a plan is written
 
 # planner:
 #   test_trees: ["src/**/*.test.ts", "e2e/**"]          # where the planner's blast-radius grep finds the tests it lists; omit for every test tree
+
+# scout:                                                # optional: the scouts that read the code before the planner writes, counted by run.cjs scout-plan from the lines a statement reaches; a --config file inherits it
+#   lines: 10000                                        # the lines one scout gets, 1000 to 40000 (default 10000); a part past it goes to more scouts, small parts share one, and a file is never cut
+#   most: 12                                            # the scouts one statement sends, 1 to 40 (default 12); past it each gets more lines and a note says so, and nothing the statement reaches is dropped
+#   dossier_words: 12000                                # the words of dossiers one planner takes, 2000 to 40000 (default 12000); past it the statement is planned as more than one intent
 
 # budget:
 #   script: ~/tools/flow-text-budget.py                 # the flow text budget script; else INFERNO_FLOW_BUDGET, else $XDG_DATA_HOME/specsmd-inferno/flow-text-budget.py
@@ -44,6 +52,9 @@ review:
   # explain:                      # optional: each reviewer also explains a new finding to an owner who does not know the code, and the record keeps that text in found/<item>.yaml of the intent, or found/intent.yaml; a --config file inherits it
   #   language: Dutch             # the reader's language
   #   rules: docs/REVIEW-EXPLAINED.md   # optional: the host's own writing rules for these texts, a committed file
+  # follow_ups: docs/FOLLOW-UPS.md   # optional: the file of the tree where the intent review puts a note of low harm off to, one line each, in the commit of its record; without it such a note can only be struck; a --config file inherits it
+  # disk_reserve_gb: 10           # optional: the GB that stay free on the disk the reviewers' copies of a tree land on, 1 to 1000 (default 10); a review whose copies would take more prints no dispatch, and names every copy that stands there and the call that removes the recorded ones; a --config file inherits it
+  # reader_lines: 500             # optional: what one reader of a lens takes of an item, its changed lines and a tenth of the words of its spec, 200 to 10000 (default 500, within which 40 of 77 items on record measure, so one reader, and 37 measure past it, so two or more); past it each lens gets another reader, at most four, each over its own files, and the record takes their ids as --reviewer a,b; a --config file inherits it
 
 scan:
   model: claude-opus-5-6          # the four cold scanners run.cjs scan dispatches before the intent review; absent, roles.scanner, else the scanner role's own pin. On Codex the role entry alone decides
@@ -189,4 +200,4 @@ dispatch:
 #   wait_script: /absolute/path/to/wait-for-reset.sh     # launched in the background at halt, exits when the budget window resets
 
 # knowledge:
-#   index: docs/knowledge/index.md                       # index builders walk first when curated context is insufficient
+#   index: docs/knowledge/index.md                       # index builders walk first when curated context is insufficient, and the code map run.cjs scout-plan looks the names and words of a statement up in; a --config file inherits it

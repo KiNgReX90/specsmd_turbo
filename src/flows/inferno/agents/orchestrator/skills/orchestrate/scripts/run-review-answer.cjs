@@ -10,6 +10,9 @@
  * nobody fixed, or count an open one as a second miss. So the step asks `answer`, and the record asks
  * `attempted` whether the round it closes tried the findings at all.
  *
+ * In an intent under the new rules (run-rules.cjs) a change of the plan is no try either: it answers the findings on the
+ * plan, and no builder touched the code. Its reading is a plan reading (`planReading`), which counts no miss.
+ *
  * A clean or settled review binds the files it lists, and a settled one those its findings name too
  * (`bound`). A later commit of the item on another file of its own is in none of them, so no lens read
  * it: `unreadFiles` names those files, and the delta is owed over them before the item lands.
@@ -26,11 +29,12 @@ const lib = require('./run-lib.cjs');
 const dispatch = require('./run-dispatch.cjs');
 const { resolveBase } = require('./run-base.cjs');
 const { baseRefs } = require('./run-intent-fold.cjs');
-const { listedIn } = require('./run-review-delta.cjs');
+const { listedIn, planFile } = require('./run-review-delta.cjs');
 const { attemptsBehind, changedSince, lostCommit } = require('./run-review-span.cjs');
 const { beyondSiblings, filesHash, itemReviewCurrent } = require('./run-review-hash.cjs');
 const { decidedByHand } = require('./run-fold.cjs');
 const { landedCommits } = require('./run-landing.cjs');
+const { isNew } = require('./run-rules.cjs');
 
 /** The files a review lists and those its findings name: a correction in any of them is one the review asked for. */
 const listedBy = (review) => listedIn([review]);
@@ -73,6 +77,9 @@ function ownChange(tree, id, from, to, files) {
 /** The commit that recorded the item's review: the last one that wrote its contract file. */
 const recordOf = (tree, { rel }) => lib.git(tree, ['log', '-1', '--format=%H', '--', rel]);
 
+/** The commit that recorded what the breaker broke: the one that brought its file in, which every record behind it may sign again. */
+const brokenAt = (tree, { breakerRel }) => lib.git(tree, ['log', '-1', '--diff-filter=A', '--format=%H', '--', breakerRel]);
+
 /**
  * Whether a builder dispatched for `item` at or after `commit` was accepted, by its current record or
  * an attempt behind it. A dispatch no builder takes is none, and a record from before the tier was kept
@@ -86,13 +93,12 @@ function builtSince(tree, intentId, item, commit) {
 }
 
 /**
- * What tried the findings of the fix review on record since its record: `commit`, whether a commit of
+ * What tried the findings of the fix review on record since its `record`: `commit`, whether a commit of
  * the item changed a file of the item or of `listed`, and `dispatch`, whether a builder of the item was
  * accepted, which found nothing left to change when no commit is there.
  */
-function tried(tree, context, listed) {
+function tried(tree, context, listed, record = recordOf(tree, context)) {
   const { intent, item } = context;
-  const record = recordOf(tree, context);
   return {
     commit: ownChange(tree, item.id, record, 'HEAD', changedSince(tree, context, record, listed)),
     dispatch: builtSince(tree, intent.id, item.id, record),
@@ -102,12 +108,26 @@ function tried(tree, context, listed) {
 /**
  * Whether a correction of the fix review on record was tried since. `listed` are the files that review
  * asks to be read again. A commit of the item on any file outside the ledger is a try as well, though
- * no review reads that file: a correction that missed the item's own files missed the finding too.
+ * no review reads that file: a correction that missed the item's own files missed the finding too. Under the new
+ * rules a listed file of the ledger, the spec or the brief, counts for none. `record` is the commit that wrote the findings,
+ * where that is not the last record (`brokenAt`).
  */
-function attempted(tree, context, listed) {
-  const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', `${recordOf(tree, context)}..HEAD`]).filter((file) => !lib.inLedger(file));
-  const { commit, dispatch: built } = tried(tree, context, [...listed, ...changed]);
+function attempted(tree, context, listed, record = recordOf(tree, context)) {
+  const asked = isNew(context.item) ? listed.filter((file) => !lib.inLedger(file)) : listed;
+  const changed = lib.gitLines(tree, ['diff', '--name-only', '--no-renames', `${record}..HEAD`]).filter((file) => !lib.inLedger(file));
+  const { commit, dispatch: built } = tried(tree, context, [...asked, ...changed], record);
   return commit || built;
+}
+
+/**
+ * Whether the plan changed since the record of a fix review that nobody tried (`attempted`): a commit of the item on its
+ * spec, on the brief, or on the spec of another item that is among `listed`, the files that review asks to be read again.
+ */
+function planReading(tree, context, listed) {
+  const { intent, item, rel } = context;
+  const dir = `${lib.SPECS_DIR}/intents/${intent.id}`;
+  const plan = [`${dir}/work-items/${item.id}.md`, `${dir}/brief.md`, ...listed.filter((file) => planFile(rel, file))];
+  return ownChange(tree, item.id, recordOf(tree, context), 'HEAD', plan);
 }
 
 /**
@@ -197,4 +217,4 @@ function owedWhy(tree, context, review) {
   return late.length > 0 ? unreadWhy(late, 'its review') : null;
 }
 
-module.exports = { answer, attempted, binds, bound, decidedWhy, listedBy, ownChange, owedWhy, unreadFiles, unreadWhy };
+module.exports = { answer, attempted, binds, bound, brokenAt, decidedWhy, listedBy, ownChange, owedWhy, planReading, unreadFiles, unreadWhy };
