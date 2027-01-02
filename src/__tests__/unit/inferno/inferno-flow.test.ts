@@ -189,16 +189,28 @@ describe('inferno flow', () => {
     }
   });
 
-  // The launcher counts and sends the scouts before the planner, hands it their dossiers, and sends them once.
-  it('the planner launcher sends the scouts the script counts, then the planner with their dossiers', () => {
+  // The planner triages before a scout goes out, so a direct build pays for none. An intent's scouts go out once, and the
+  // planner that triaged plans from their dossiers. The script holds the order too (run-scout-triage.cjs).
+  it('the planner launcher has the statement triaged, sends scouts for an intent alone, and resumes the same planner with their dossiers', () => {
     const launcher = readFileSync(path.join(INFERNO, 'claude/commands/inferno-planner.md'), 'utf8');
-    const call = 'node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs scout-plan --statement <file>';
-    expect(launcher).toContain(call);
-    expect(launcher.indexOf(call)).toBeLessThan(launcher.indexOf('Dispatch one `specsmd-inferno-planner` subagent'));
-    expect(launcher).toMatch(/spawn every one in one message/);
-    expect(launcher).toMatch(/with the statement verbatim and every `dossier` path/);
-    expect(launcher).toMatch(/`split:` line .*one planner per group of parts/);
+    const call = 'node .specsmd/inferno/agents/orchestrator/skills/orchestrate/scripts/run.cjs scout-plan --statement <file> --triage "intent (<letter>)"';
+    const steps = [
+      'Dispatch one `specsmd-inferno-planner` subagent with the statement verbatim, and after it these words:',
+      '> Triage this first, by your own triage section, from the statement, the code map and a few greps, before the grounding pass.',
+      '**Scouts go out for a new intent alone,** so only when a lone `Triage: intent` line comes back.',
+      call,
+      'spawn every one in one message',
+      'Resume it with every `dossier` path, named as the dossiers verified against source this session.',
+    ].map((step) => launcher.indexOf(step));
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((one, other) => one - other));
+    expect(launcher.split('scout-plan --statement')).toHaveLength(2);
+    expect(launcher).toMatch(/return your `Triage:` line alone and stop: .* A direct build, or an item of a claimed intent, gets no scouts: go on to your handoff\./);
+    expect(launcher).toMatch(/Where the call says `no scouts`, .* resume it with the word that no dossier comes and that it reads the code itself/);
+    expect(launcher).toMatch(/`split:` line .* the first by the planner you resume and each further one by a fresh planner with the statement, each with the dossiers of its own group/);
     expect(launcher).toMatch(/The scouts go out once per statement: never again for a resumed planner, a `direct:` recipe or a repair/);
+    // The triage itself stands in the planner's text alone: the launcher names no criterion of its own.
+    expect(launcher).not.toMatch(/\((?:a|c|d|e)\)/);
   });
 
   // The planner launcher lints every captured plan, then cross-checks it before it hands the

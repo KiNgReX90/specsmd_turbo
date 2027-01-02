@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { CONFIG, STATE, git, repo, run, write } = require('./review-fixture.cjs');
+const { CONFIG, STATE, git, repo, run, worktree, write } = require('./review-fixture.cjs');
 const { holdSpec, intentEntry, ledgerOf } = require('./state-holds-fixture.cjs');
 
 const ROLE = '.claude/agents/specsmd-inferno-scout.md';
@@ -23,10 +23,10 @@ function host(files = {}, options = {}) {
   return { ...fixture, statement: path.join(path.dirname(fixture.root), 'statement.txt') };
 }
 
-/** Plan the scouts of `statement`: the call's answer and its dispatch lines, each with its brief's text. */
-function plan(fixture, statement, args = []) {
+/** Plan the scouts of `statement`, which the planner's `triage` calls an intent: the call's answer and its dispatch lines, each with its brief's text. */
+function plan(fixture, statement, args = [], triage = 'intent (a)') {
   write(path.dirname(fixture.statement), path.basename(fixture.statement), statement);
-  const result = run(fixture, ['scout-plan', '--statement', fixture.statement, ...args]);
+  const result = run(fixture, ['scout-plan', '--statement', fixture.statement, ...(triage === null ? [] : ['--triage', triage]), ...args]);
   const sent = [...result.out.matchAll(/^dispatch (\S+)(?: model (\S+))? part (\d+) brief (\S+)$/gm)]
     .map(([, agent, model, part, brief]) => ({ agent, model, part: Number(part), brief, text: fs.readFileSync(brief, 'utf8') }));
   return { ...result, sent };
@@ -180,6 +180,54 @@ test('a spec that is no file is one that cannot be read, and stops no scout', ()
   assert.match(sent[0].text, /^- open intent cards, item card-store \(pending\): its spec cannot be read/m);
 });
 
+/** No scout goes out: the call says `why`, prints no dispatch and leaves no folder behind. */
+function sendsNone(fixture, { code, sent, out, err }, exit, why) {
+  assert.equal(code, exit, out + err);
+  assert.equal(sent.length, 0, out);
+  assert.match(out + err, why);
+  const scouts = fs.readdirSync(path.dirname(fixture.cache), { recursive: true }).filter((file) => path.basename(String(file)) === 'dispatch.json');
+  assert.deepEqual(scouts, []);
+}
+
+test('a statement the triage calls a direct build gets no scout, however much code it names', () => {
+  const fixture = host(LARGE, { config: `${CONFIG}scout:\n  lines: 1000\n` });
+  for (const triage of ['direct', 'Triage: direct', 'Triage: direct, the request asked for an intent', 'Triage: direct, because (a) does not hold']) {
+    sendsNone(fixture, plan(fixture, 'The label on src/large/ reads Cards and has to read Gift cards', [], triage), 0, /^no scouts: the triage calls it a direct build/m);
+  }
+  const { code, out } = run(fixture, ['scout-plan', '--statement', fixture.statement, '--triage', 'direct', '--json']);
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(out).scouts, []);
+});
+
+test('no scout goes out before the planner triaged, and the call says which one does', () => {
+  const fixture = host(LARGE);
+  const early = plan(fixture, 'src/large/', [], null);
+  sendsNone(fixture, early, 3, /^no scouts yet: the planner triages the statement first/m);
+  assert.match(early.out, new RegExp(`^then, for an intent alone, run\\.cjs scout-plan --statement <file> --triage "intent \\(<letter>\\)" --tree ${fixture.root} `, 'm'));
+});
+
+test('an intent names the criterion that makes it one, and any of them sends the scouts', () => {
+  const fixture = host({ 'src/pay/form.ts': lines(9) });
+  for (const triage of ['intent', 'intent, because the owner asked for one', 'intent (b)', 'intent, because it is large', 'an intent (a)', 'large']) {
+    sendsNone(fixture, plan(fixture, 'src/pay/', [], triage), 2, /\[NO_CRITERION\] .*\(a\) a batch .*\(c\) a dependency chain .*--triage "intent \(<letter>\)"/);
+  }
+  for (const triage of ['intent (a)', 'intent (c)', 'intent, because (d), disjoint trees', 'Triage: intent, because (a) and (e): nine findings']) {
+    assert.equal(plan(fixture, 'src/pay/', [], triage).sent.length, 1, triage);
+  }
+});
+
+test('a new item of a claimed intent gets no scout in its run tree, whatever the triage says', () => {
+  const fixture = host(LARGE);
+  const tree = worktree(fixture, 'alpha-20270101T120000Z');
+  for (const triage of ['intent (a)', 'direct', null]) {
+    sendsNone(fixture, plan(fixture, 'src/large/', ['--tree', tree], triage), 0, /^no scouts: this is the run tree of alpha, and the planner takes a new item of a claimed intent as it stands/m);
+  }
+  git(tree, ['checkout', '-q', '-b', 'inferno-item/alpha/a-one']);
+  sendsNone(fixture, plan(fixture, 'src/large/', ['--tree', tree]), 0, /^no scouts: this is the run tree of alpha,/m);
+  git(tree, ['checkout', '-q', '-b', 'some-work']);
+  assert.ok(plan(fixture, 'src/large/', ['--tree', tree]).sent.length > 1);
+});
+
 test('two launchers in one checkout get a folder each, outside the tree, and the tree stays as it was', () => {
   const fixture = host({ 'src/pay/form.ts': lines(9) });
   const [one, two] = [plan(fixture, 'src/pay/'), plan(fixture, 'src/pay/form.ts')];
@@ -256,10 +304,11 @@ test('a call without a statement, or with one that is gone, empty or no text, is
   const none = run(fixture, ['scout-plan']);
   assert.equal(none.code, 1);
   assert.match(none.err, /usage: node run\.cjs scout-plan --statement <file>/);
-  const gone = run(fixture, ['scout-plan', '--statement', fixture.statement]);
+  const named = (file) => run(fixture, ['scout-plan', '--statement', file, '--triage', 'intent (a)']);
+  const gone = named(fixture.statement);
   assert.equal(gone.code, 2);
   assert.match(gone.err, /\[NO_STATEMENT\] .*statement\.txt is no file/);
-  assert.match(run(fixture, ['scout-plan', '--statement', fixture.root]).err, /\[NO_STATEMENT\] .* is no file/);
+  assert.match(named(fixture.root).err, /\[NO_STATEMENT\] .* is no file/);
   assert.match(plan(fixture, ' \n').err, /\[NO_STATEMENT\] .*is empty/);
   assert.match(plan(fixture, 'PK\0\0').err, /\[NO_STATEMENT\] .*holds no text/);
 });

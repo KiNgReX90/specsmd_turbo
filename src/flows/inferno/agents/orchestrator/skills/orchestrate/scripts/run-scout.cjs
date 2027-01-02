@@ -4,11 +4,12 @@
  * `run.cjs scout-plan`: the scouts that read the code before the planner writes, counted by this script and no model.
  *
  * The planner is a subagent and sends none of its own, so it read all code itself, and most runs of it passed the context
- * in which a model still reads well. The launcher runs this call first, with the statement in a file. It measures what
- * the statement reaches (run-scout-parts.cjs), gives each scout `scout.lines` of it, and prints one dispatch per scout,
- * all for one message. It sends at most `scout.most`: a plain sentence can reach a large part of a large tree, and then
- * each scout gets more lines and is told so. Each brief holds what a script can know: the files and their lines, the host's rule files on those
- * paths, and the open intents that touch them (run-scout-open.cjs).
+ * in which a model still reads well. Once its triage calls the statement an intent (run-scout-triage.cjs) the launcher runs
+ * this call, with the statement in a file. It measures what the statement reaches (run-scout-parts.cjs), gives each scout
+ * `scout.lines` of it, and prints one dispatch per scout, all for one message. It sends at most `scout.most`: a plain
+ * sentence can reach a large part of a large tree, and then each scout gets more lines and is told so. Each brief holds
+ * what a script can know: the files and their lines, the host's rule files on those paths, and the open intents that touch
+ * them (run-scout-open.cjs).
  *
  * `--collect <id>` reads what the scouts wrote (run-scout-file.cjs). A dossier that cites no line goes back to its scout.
  * The ones that hold are named for the planner, and where they are too much for one, the groups of parts that fit one
@@ -31,6 +32,7 @@ const { scoutCollectCall, scoutPlanCall } = require('./run-call.cjs');
 const { cutWithin, partsOf } = require('./run-scout-parts.cjs');
 const { openItems, touching } = require('./run-scout-open.cjs');
 const { readDossier } = require('./run-scout-file.cjs');
+const { withoutScouts } = require('./run-scout-triage.cjs');
 
 const { RunError } = lib;
 
@@ -130,9 +132,11 @@ function briefText(tree, sent, scout) {
 
 const dispatchLine = ({ agent, model }, { n, brief }) => `dispatch ${agent}${model ? ` model ${model}` : ''} part ${n} brief ${brief}`;
 
-/** Count the scouts of a statement and print their dispatches. */
+/** Count the scouts of a statement and print their dispatches, or say why it gets none. */
 function scoutPlan(options) {
   const tree = options.tree || lib.repoRoot(options.cwd);
+  const nobody = withoutScouts(tree, options.triage);
+  if (nobody) return nobody;
   const config = lib.readConfig(tree, options.config);
   const { lines: budget, most } = budgetsOf(config);
   checkIndex(config);

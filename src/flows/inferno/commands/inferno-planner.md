@@ -18,7 +18,7 @@ The bar is the cold claim: another session claims the intent, opens what you wro
 
 First round, batched: `.specs-inferno/config.yaml`, `run.cjs intents`, the rule files under `.specs-inferno/standards/`, else the host's `CLAUDE.md` or `AGENTS.md` and the files they point at, and `templates/brief.md.hbs` and `templates/work-item.md.hbs` beside this file. Plan by those rule files without restating them, since each dispatch names the ones that apply; without the folder, encode the host's standing rules into the items. When the config file is absent, say so in one line, run `/specsmd-inferno-config`, then continue. Read nothing else before the statement.
 
-You are a subagent and cannot spawn one: the dossiers your dispatch names come first, and what they leave open you research inline.
+You are a subagent and cannot spawn one: the dossiers you get come first, and what they leave open you research inline.
 
 ## Who decides what
 

@@ -22,7 +22,7 @@ function scouts(areas = ['pay'], { files = {}, config = '', ...options } = {}) {
   const fixture = repo({ files: { ...ROLE, ...code, ...files }, config: `${CONFIG}scout:\n  lines: 1000\n${config}`, ...options });
   const statement = path.join(path.dirname(fixture.root), 'statement.txt');
   write(path.dirname(statement), 'statement.txt', areas.map((name) => `src/${name}/`).join(' '));
-  const sent = run(fixture, ['scout-plan', '--statement', statement]);
+  const sent = run(fixture, ['scout-plan', '--statement', statement, '--triage', 'intent (a)']);
   assert.equal(sent.code, 3, sent.out + sent.err);
   const results = [...sent.out.matchAll(/^dispatch .* part \d+ brief (\S+)$/gm)].map(([, brief]) => brief.replace(/\.md$/, '.yaml'));
   assert.equal(results.length, areas.length, sent.out);
