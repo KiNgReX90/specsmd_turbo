@@ -6,7 +6,8 @@
  * An assertion is a call by `expect`, `assert` or a name that starts with one of them, `expectTotals(`, with all that is called on what
  * it gives, in the test around it. It is gone where its code runs less often in the files than it did and stands no more in its own
  * test, and nothing came in its place there. In its place came one that is new to that test and looks at the same, `expect(sum)`, or
- * expects the same of it, `.toBe('paid')`: that is an edit, and its reader's to weigh. One that moved to another test is not gone.
+ * expects the same, `.toBe('paid')`: that is an edit, and its reader's to weigh. So did one that looks at the whole of which it looked
+ * at a part, and names that part: `expect(order).toMatchObject({ sum: 3 })`. One that moved to another test is not gone.
  *
  * Node builtins only: the scripts run inside projects with no node_modules.
  */
@@ -18,8 +19,12 @@ const ASSERTS = /^(?:expect|assert)(?:[A-Z_]\w*)?$/;
 /** What goes by such a name and checks nothing by itself: a count, a setting, and what stands for a value in another one. */
 const TELLS = /^(?:assertions|hasAssertions|extend|configure|addSnapshotSerializer|any|anything|closeTo|(?:array|object|string)(?:Containing|Matching)|not)$/;
 const NEXT = /\s*\??\.\s*[\w$]+/y;
-/** An expectation that tells nothing of what it is about: `.toBe(true)`. */
-const COMMON = /^[.\w$]*(?:\((?:true|false|null|undefined|\d)?\)[.\w$]*)*$/;
+/** Whether `whole` looks at what `part` looks at a part of, `order.sum`, and names that part. */
+function takesIn(whole, part) {
+  const [, rest] = part.subject.startsWith(whole.subject) && whole.subject !== '' ? /^(?:\?\.|[.[])(.*)$/s.exec(part.subject.slice(whole.subject.length)) || [] : [];
+  const names = (rest || '').match(/[A-Za-z_$][\w$]*/g) || [];
+  return names.length > 0 && new RegExp(`(?<![\\w$])${names.at(-1).replace(/\$/g, '\\$')}(?![\\w$])`).test(whole.wants);
+}
 
 const squash = (text) => text.replace(/\s+/g, ' ').trim();
 
@@ -79,9 +84,10 @@ function lostAssertions({ at, files, from, ranges }) {
     here.set(place(one), here.get(place(one)) - 1);
     // A test by another title may be this one.
     const mine = (other) => other.file === one.file && (test(other) === test(one) || (!tests.has(test(one)) && !stood.has(test(other))));
-    const by = fresh.findIndex((other) => mine(other) && ((one.subject !== '' && other.subject === one.subject) || (other.wants === one.wants && !COMMON.test(one.wants))));
+    const same = (key) => fresh.findIndex((other) => mine(other) && one[key] !== '' && other[key] === one[key]);
+    const by = [same('subject'), same('wants')].find((index) => index >= 0) ?? -1;
     if (by >= 0) fresh.splice(by, 1);
-    return by < 0;
+    return by < 0 && !now.some((other) => other.runs && mine(other) && takesIn(other, one));
   });
 }
 

@@ -708,10 +708,11 @@ describe('inferno flow', () => {
   it('every builder names what holds the case of a test it took out, and the contract reviewer opens that test first', () => {
     for (const role of ['builder', 'builder-cheap', 'builder-escalate']) {
       for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
-        const [notes] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('`notes` carries only'));
-        expect(notes, rel).toContain('under `rules:` a line `removed <file>: <title> -> <test that holds its case now, or spec row that left>` per test or assertion you took out');
+        const [rules] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Where your dispatch says `rules: <version>`, five things hold too.'));
+        expect(rules, rel).toContain('Each test or assertion you take out owes a line in `notes`, `removed <file>: <title>[ | <assertion>] ->` with the `<file>: <title>` that holds its case now, the spec row that left, or the criterion that ended it.');
       }
     }
+    expect(readFileSync(path.join(INFERNO, 'agents/orchestrator/agent.md'), 'utf8')).toContain('for each `ready` item before verify-item, its notes\' `removed` lines under `--removed`.');
     for (const rel of ['agents/reviewer/agent.md', 'commands/inferno-reviewer.md']) {
       const [rule] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('7. **Changed tests.**'));
       expect(rule, rel).toContain('Read the `removed` lines of your dispatch first: each names the test that holds the case now, or the row or criterion that ended it. Open that test:');
@@ -741,9 +742,9 @@ describe('inferno flow', () => {
     for (const role of ['builder', 'builder-cheap', 'builder-escalate']) {
       for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
         // A paragraph of its own: every builder holds to them, and not only the one of an item that came back twice.
-        const [facts] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Where your dispatch says `rules: <version>`, four things hold too.'));
+        const [facts] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Where your dispatch says `rules: <version>`, five things hold too.'));
         for (const sentence of [
-          'Where your dispatch says `rules: <version>`, four things hold too. A test over inputs the code combines builds every combination of their values, absent and failed too, and is red on a read outside them.',
+          'Where your dispatch says `rules: <version>`, five things hold too. A test over inputs the code combines builds every combination of their values, absent and failed too, and is red on a read outside them.',
           "A fact two sources answer follows the plan's sentence on which wins, and without one is a judgment call.",
           'A guard lists what may be read or shown, never what may not.',
           'A rule over the same facts in several files moves to one owner before its fix.',

@@ -12,6 +12,9 @@ const test = require('node:test');
 
 const { NEW, OLD, SPEC, commit, goesOut, shop } = require('./run-correction-fixture.cjs');
 const { write } = require('./review-fixture.cjs');
+const { placesOf, titleIs } = require('./run-removed-names.cjs');
+const { lostAssertions } = require('./run-test-assertions.cjs');
+const { readTests } = require('./run-test-calls.cjs');
 
 const [TESTS, MORE] = ['src/parcel.test.cjs', 'src/address.test.cjs'];
 const EDGES = [
@@ -82,6 +85,10 @@ test('a correction that deletes the test over a row that still stands is refused
     `  ${TESTS}: guesses the carrier by the street\n`,
     `accept-dispatch ${id} --changed-paths '["${TESTS}"]' --removed '[{"gone":"${KEY}","held_by":"<file>: <title>"},`);
   assert.doesNotMatch(result.all, /edge 2/, 'a row with a test that runs is not named');
+  // What two sentences share without saying what they are about makes no row of the spec that test's.
+  const other = handed(built(), { [TESTS]: head + KEEPS + GUESSES.replace('guesses the carrier by the street', 'a parcel that goes without a street') });
+  refused(other.result, `  ${TESTS}: weighs a parcel without a weight\n    edge 2 still stands`);
+  assert.doesNotMatch(other.result.all, /edge 1/);
 });
 
 test('a name of a running test passes, and the reader of the contract gets it', () => {
@@ -104,6 +111,15 @@ test('a row that left the spec since the item began passes, and one that still s
   h.passed(h.at(['verify-item', 'a-one']));
   const never = handed(h, { [TESTS]: head + KEEPS }, { gone, left: 'A carrier is guessed by its street' });
   refused(never.result, 'left names no criterion and no row of Edge Cases that the spec held since the item began');
+});
+
+test('a row that left is known by its whole words where one that stands opens with them', () => {
+  const h = built();
+  const spec = fs.readFileSync(path.join(h.tree, SPEC), 'utf8');
+  const longer = EDGES[1].replace('A parcel has no weight', 'A parcel has no weight and no size');
+  write(h.tree, SPEC, spec.replace(EDGES[1], longer));
+  const gone = `${TESTS}: weighs a parcel without a weight`;
+  h.passed(handed(h, { [TESTS]: head + KEEPS + GUESSES }, { gone, left: 'A parcel has no weight' }).result);
 });
 
 test('a row whose case stays with another outcome did not leave', () => {
@@ -142,19 +158,58 @@ test('a named test has to run in the proof of the item', () => {
   refused(again(at(KEY)), `held_by names no test of ${TESTS}`);
   const other = handed(built(), { [TESTS]: head + WEIGHS + GUESSES + off.replace('skip: true', 'todo: true') }, at(`${TESTS}: the note stays by hand`));
   refused(other.result, 'held_by names a test that does not run');
+  for (const [check, runs] of [['echo src/*.test.cjs', true], ['echo src/{address,parcel}.test.cjs', true], ['echo src/**/*.test.cjs', true], ['echo src/p*.test.cjs', false], ['ls src', true]]) {
+    const wide = built({ check });
+    const end = handed(wide, { [TESTS]: head + WEIGHS + GUESSES, [MORE]: head + KEPT_NOW }, at(`${MORE}: the second offer leaves what the maker typed`));
+    if (runs) wide.passed(end.result);
+    else refused(end.result, `held_by names a test in a file that no check of the item runs: ${check}`);
+  }
 });
 
-test('a test from before the item may go by the criterion that ends its case, and one the item wrote may not', () => {
+test('a journey holds a case where the real app runs it for the item', () => {
+  const journey = { [MORE]: head + KEPT_NOW };
+  for (const [settings, changes, runs] of [
+    [`real_app:\n  paths: [${MORE}]\n  prove: "true"\n`, journey, true],
+    [`real_app:\n  paths: [${MORE}]\n`, journey, false],
+  ]) {
+    const h = built({ config: settings });
+    const { result } = handed(h, { [TESTS]: head + WEIGHS + GUESSES, ...changes }, { gone: KEY, held_by: `${MORE}: the second offer leaves what the maker typed` });
+    if (runs) assert.doesNotMatch(result.all, /held_by/);
+    else refused(result, 'held_by names a test in a file that no check of the item runs');
+  }
+});
+
+test('a case the spec never held goes by the criterion that ends it, and the reader hears which rows are left without a test', () => {
   const ends = { ended_by: 'The page shows the name on the parcel' };
   const gone = `${TESTS}: guesses the carrier by the street`;
   const before = built({ began: true });
   const asked = handed(before, { [TESTS]: head + KEEPS + WEIGHS });
-  refused(asked.result, 'a test from before the item may go by the criterion of the item that ends its case instead: "ended_by"');
+  refused(asked.result, 'goes by the criterion of the item that ends it or its use: "ended_by":"<the criterion of the item that ends its case or its use>"');
   refused(asked.again({ gone, ended_by: 'No carrier is guessed' }), 'ended_by names no criterion of the item that stands');
   before.passed(asked.again({ gone, ...ends }));
-  const { result } = handed(built(), { [TESTS]: head + KEEPS + WEIGHS }, { gone, ...ends });
-  refused(result, 'ended_by is for a test from before the item, and the item wrote this one');
-  assert.doesNotMatch(result.all, /"ended_by"/, 'the way is not shown where it does not hold');
+  const own = built();
+  own.passed(handed(own, { [TESTS]: head + WEIGHS }, { gone, ...ends }, { gone: KEY, ...ends }).result);
+  commit(own.tree, 'the correction of a-one\n\nItem: a-one');
+  const { out } = goesOut(own.review());
+  assert.ok(out.includes(`  removed ${gone} | its case is ended by the criterion ${ends.ended_by}\n`), out);
+  assert.ok(out.includes(`  removed ${KEY} | its case is ended by the criterion ${ends.ended_by} | edge 1 still stands, and no test that runs says it\n`), out);
+});
+
+test('a test file that the item wrote and then deletes is asked test by test', () => {
+  const h = built({ editable: ['src/a.ts', TESTS, MORE] });
+  h.passed(handed(h, { [MORE]: head + KEPT_NOW }).result);
+  commit(h.tree, 'the correction of a-one\n\nItem: a-one');
+  const { result } = handed(h, { [MORE]: null });
+  refused(result, 'a-one took 1 out of its tests', `  ${MORE}: the second offer leaves what the maker typed\n`);
+});
+
+test('two tests by one title are two, and a name that meets none of them is told', () => {
+  const two = (...groups) => `${head}const { describe } = require('node:test');\n${groups.map((name) => `describe('${name}', () => {\n  test('is paid', () => { assert.equal('${name}'.length > 2, true); });\n});\n`).join('')}${WEIGHS}`;
+  const h = built({ tests: two('an order', 'a parcel') });
+  const { result, again } = handed(h, { [TESTS]: head + WEIGHS }, { gone: `${TESTS}: is paid`, held_by: `${TESTS}: weighs a parcel without a weight` });
+  refused(result, 'a-one took 2 out of its tests', `  ${TESTS}: an order > is paid\n`, `  ${TESTS}: a parcel > is paid\n`, `its hand-back names ${TESTS}: is paid, which is none of what is gone, or more than one of it`);
+  const held_by = `${TESTS}: weighs a parcel without a weight`;
+  h.passed(again({ gone: `${TESTS}: an order > is paid`, held_by }, { gone: `${TESTS}: a parcel > is paid`, held_by }));
 });
 
 test('a file that goes whole may go by one criterion where its tests stood before the item', () => {
@@ -173,6 +228,45 @@ test('a name holds as long as what it names: a later correction that takes that 
   commit(h.tree, 'the correction of a-one\n\nItem: a-one');
   const { result } = handed(h, { [TESTS]: head + WEIGHS + GUESSES });
   refused(result, 'a-one took 2 out of its tests', `${KEY}\n    held_by names no test of ${TESTS}`, `${TESTS}: the second offer leaves what the maker typed\n`);
+});
+
+test('one name for a test answers for all that is gone out of it', () => {
+  const h = built();
+  const { result, again } = handed(h, { [TESTS]: head + KEEPS.replace(/  assert\..*\n/g, '') + WEIGHS + GUESSES });
+  refused(result, 'a-one took 2 out of its tests', 'one entry for a test, without "assertion", answers for all', `--removed '[{"gone":"${KEY}","held_by":"<file>: <title>"}]'`);
+  h.passed(again({ gone: KEY, held_by: `${TESTS}: weighs a parcel without a weight` }));
+  assert.deepEqual(proofOf(h).tests_changed.removed.map(({ assertion }) => assertion), ["assert.equal(parcel.note, 'fragile')", 'assert.equal(parcel.times, 2)']);
+});
+
+test('an assertion is gone where nothing in its test says the same of something or something else of the same', () => {
+  const lost = (was, now) => {
+    const reads = new Map([['before', was], ['', now]].map(([state, body]) => [state, readTests(`test('a', () => { ${body} });\n`)]));
+    return lostAssertions({ at: (state) => reads.get(state), files: [TESTS], from: 'before', ranges: [] }).map(({ said }) => said);
+  };
+  for (const [was, now, gone] of [
+    ['expect(sum).toBe(3); expect(paid).toBe(true);', 'expect(sum).toBe(3);', ['expect(paid).toBe(true)']],
+    ['expect(sum).toBe(3);', 'expect(sum).toBe(4);', []],
+    ['expect(paid).toBe(true);', 'expect(settled).toBe(true);', []],
+    ['expect(await sumOf(1)).toBe(3);', 'const sum = await sumOf(1); expect(sum).toBe(3);', []],
+    ['expect(sum(1, 2)).toBe(3); expect(sum(1, 3)).toBe(4);', 'expect(sum({ a: 1, b: 2 })).toBe(3); expect(sum({ a: 1, b: 3 })).toBe(4);', []],
+    ['expect(order.sum).toBe(3); expect(order.paid).toBe(true);', 'expect(order).toMatchObject({ sum: 3, paid: true });', []],
+    ['expect(order.sum).toBe(3); expect(order.paid).toBe(true);', 'expect(order).toMatchObject({ sum: 3 });', ['expect(order.paid).toBe(true)']],
+    ['expect(order.sum).toBe(3);', 'if (never) { expect(orders).toEqual({ sum: 3 }); }', ['expect(order.sum).toBe(3)']],
+    ['expect(sum).toBe(3); go(); expect(sum).toBe(3);', 'expect(sum).toBe(3); go();', ['expect(sum).toBe(3)']],
+    ['expect(sum).toBe(3);', '// expect(sum).toBe(3);\n', ['expect(sum).toBe(3)']],
+    ["await expect(go()).rejects.toThrow('no');", 'await go();', ["expect(go()).rejects.toThrow('no')"]],
+  ]) assert.deepEqual(lost(was, now), gone, `${was} -> ${now}`);
+});
+
+test('a name is read as a file, its run or a report writes it', () => {
+  for (const [said, title, same] of [
+    ['is paid', 'is paid', true], ['"is paid"', 'is paid', true], ['an order > is paid', 'is paid', true], ['an order :: is paid', 'is paid', true], ['is unpaid', 'is paid', false], ['paid', 'is paid', false],
+    ['pays 3 orders at once', '`pays ${count} orders at once`', true], ['pays 3 parcels at once', '`pays ${count} orders at once`', false], ['a table > adds 1 to 2', 'adds %i to %i', true],
+    ['adds to', 'adds %i to %i of it', false], ['anything', '`${name}`', false], ['pays $sum', 'pays $sum', true],
+  ]) assert.equal(titleIs(said, title), same, `${said} by ${title}`);
+  for (const says of ['src/a.test.ts: is paid', 'src/a.test.ts:12: is paid', 'src/a.test.ts :: is paid', 'src/a.test.ts::is paid', 'src/a.test.ts > is paid']) {
+    assert.ok(placesOf(says).some(([file, title]) => file === 'src/a.test.ts' && title === 'is paid'), says);
+  }
 });
 
 test('a renamed test and one that another item took out are accounted for as before', () => {
@@ -202,6 +296,22 @@ test('a test of another language is known by its name', () => {
   const { result, again } = handed(h, { [file]: old.slice(old.indexOf('def test_weighs')) });
   refused(result, 'a-one took 1 out of its tests', `  ${file}: test_keeps_note\n`);
   h.passed(again({ gone: `${file}: test_keeps_note`, held_by: `${file}: test_weighs` }));
+});
+
+test('a language that marks its tests knows one by the name behind its marks', () => {
+  const [java, kotlin, sharp] = ['src/test/java/ParcelTest.java', 'src/test/kotlin/OrderTest.kt', 'tests/ImportTests.cs'];
+  const old = {
+    [java]: 'class ParcelTest {\n  @Test\n  @DisplayName("keeps (its) note")\n  void keepsNote() { check(1); }\n\n  @ParameterizedTest(name = "{0}")\n  @CsvSource({"1, 2"})\n  public void weighs(int a) { check(a); }\n}\n',
+    [kotlin]: 'class OrderTest {\n  @Test\n  fun `pays the order`() { check(1) }\n\n  @Test fun ships() = check(2)\n}\n',
+    [sharp]: 'class ImportTests {\n  [Theory] [InlineData(1)]\n  public async Task ReadsRows(int a) { Check(a); }\n\n  [Fact(Skip = "")]\n  public void Ends() { Check(2); }\n}\n',
+  };
+  const h = built({ check: 'node --version', editable: ['src/a.ts', TESTS, ...Object.keys(old)], files: old });
+  const { result, again } = handed(h, {
+    [java]: old[java].replace(/ {2}@Test\n.*\n.*\n\n/, ''), [kotlin]: old[kotlin].replace(/ {2}@Test\n.*\n\n/, ''), [sharp]: old[sharp].replace(/ {2}\[Theory.*\n.*\n\n/, ''),
+  });
+  const gone = [`${java}: keepsNote`, `${kotlin}: pays the order`, `${sharp}: ReadsRows`];
+  refused(result, 'a-one took 3 out of its tests', ...gone.map((one) => `  ${one}\n`));
+  h.passed(again({ gone: gone[0], held_by: `${java}: weighs` }, { gone: gone[1], held_by: `${kotlin}: ships` }, { gone: gone[2], held_by: `${sharp}: Ends` }));
 });
 
 test('an old intent is asked nothing and takes no such flag', () => {

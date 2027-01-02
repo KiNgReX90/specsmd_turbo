@@ -87,7 +87,7 @@ const { guardWords, testsChanged } = require('./run-test-changes.cjs');
 const { baseTips, offLines } = require('./run-test-put-back.cjs');
 const { answerFlags, answeredLines, answersOver, ownFlags, refuseAlone, refuseUnknown, unansweredLines } = require('./run-test-answer.cjs');
 const { DIFF_FLAGS, inLedger, itemOwns, literal, proofAtHead, proofPath, readItemProof, sha256 } = require('./run-item-proof-head.cjs');
-const { realAppPaths } = require('./run-real-app.cjs');
+const { realAppPaths, realAppProve } = require('./run-real-app.cjs');
 const { proveItem, voidedBy } = require('./run-real-app-prove.cjs');
 const { dispatchClaims } = require('./run-review-span.cjs');
 const { checksOf, checksRead, reportChecks, runItemChecks } = require('./run-item-check.cjs');
@@ -342,11 +342,13 @@ function verified(tree, itemId, options) {
   const lastProofs = () => items.map((entry) => readItemProof(tree, entry.intent, entry.id));
   refuseUnknown(tree, options, files);
   refuseAlone(options, items.map((entry) => entry.id), lastProofs());
-  const drivers = realAppPaths(config, options.config || path.join(lib.SPECS_DIR, 'config.yaml'));
+  const settings = options.config || path.join(lib.SPECS_DIR, 'config.yaml');
+  const drivers = realAppPaths(config, settings);
   const from = lib.git(tree, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`], { tolerate: true });
   const planned = checksOf(config, items, [...files, ...outside]);
   const removed = removedNow(tree, {
-    ledger, items, files, from, base, commands: planned.map((one) => String(one.check)), journeys: (file) => lib.matchesAny(file, drivers), read: (use) => withScratchIndex(tree, files, use),
+    ledger, items, files, from, base, commands: planned.map((one) => String(one.check)), read: (over, use) => withScratchIndex(tree, over, use),
+    journeys: (file) => realAppProve(config, settings) !== null && files.includes(file) && lib.matchesAny(file, drivers),
   });
   // The prove of committed work walks its commit in a tree beside this one, taken before the first check (run-prove-beside.cjs).
   const beside = proveTree(tree, config, { selected: options.config, items: items.map((entry) => entry.id), files, owns, base, cheap: Boolean(options.no_prove) });

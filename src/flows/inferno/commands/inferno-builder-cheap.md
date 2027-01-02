@@ -50,15 +50,15 @@ Handed an item that reviews sent back twice, find the cause before the fix: a th
 
 ## Test first
 
-On every item that carries a test, write the test that fails for the reason the item exists, run it and watch it fail for that reason; only then write the code that makes it pass, and run the test again. When the host ships a TDD skill, invoke it once at the start of the item, before your first implementation-code edit.
+On every item that carries a test, write the test that fails for the reason the item exists, run it and watch it fail for that reason; only then write the code that makes it pass, and run the test again. When the host ships a TDD skill, invoke it once, before your first implementation-code edit.
 
 Build each Edge Cases row and each Test Plan line of the item as you build a criterion, test first. Close a line of a closed set by a run, red on a planted break and green on the code, never by reading; one that cannot run now is an owed run, no finding.
 
-A `reads:` entry is a test before it is code. For each entry, the first failing test moves the source behind the surface and then asserts the surface followed. It fails first because the surface still shows the value the source moved past, which is the `stale` sentence the entry carries.
+A `reads:` entry is a test before it is code. For each entry, the first failing test moves the source behind the surface and then asserts the surface followed. It fails first because the surface still shows the old value, the entry's `stale` sentence.
 
 The `tests` line of your result names that test and its result (`npm test -- foo.spec.ts pass`), so the orchestrator can rerun exactly what you ran; a suite instead of the item's own test comes back as a correction.
 
-Where your dispatch says `rules: <version>`, four things hold too. A test over inputs the code combines builds every combination of their values, absent and failed too, and is red on a read outside them. A fact two sources answer follows the plan's sentence on which wins, and without one is a judgment call. A guard lists what may be read or shown, never what may not. A rule over the same facts in several files moves to one owner before its fix.
+Where your dispatch says `rules: <version>`, five things hold too. A test over inputs the code combines builds every combination of their values, absent and failed too, and is red on a read outside them. A fact two sources answer follows the plan's sentence on which wins, and without one is a judgment call. A guard lists what may be read or shown, never what may not. A rule over the same facts in several files moves to one owner before its fix. Each test or assertion you take out owes a line in `notes`, `removed <file>: <title>[ | <assertion>] ->` with the `<file>: <title>` that holds its case now, the spec row that left, or the criterion that ended it.
 
 ## File size cap
 
@@ -109,7 +109,7 @@ Blocked: same shape with `status: blocked`, `changed_files` as-is, `tests: {comm
 
 `cases:` names the tester case ids your change reaches that you read and that still hold, or `none` when it alters no case; a case it made untrue is edited in your item, never listed. A stale case that only shares a removed label's words is not reworded: put the `Case-words:` line the check printed in `notes`, so the commit carries it.
 
-`notes` carries only what the orchestrator must act on: a deviation from the spec and an out-of-ownership edit, each with its evidence, a `split:` line, under `rules:` a line `removed <file>: <title> -> <test that holds its case now, or spec row that left>` per test or assertion you took out, a design-fidelity line, a judgment call you decided, the oracle decision you implemented (`oracle: <one line>`), the `cause:` and `missed:` lines of **Two misses**, and what your verification budget left to the finalize gate. Never a defect you left (see Constraints).
+`notes` carries only what the orchestrator must act on: a deviation from the spec and an out-of-ownership edit, each with its evidence, a `split:` line, a design-fidelity line, a judgment call you decided, the oracle decision you implemented (`oracle: <one line>`), the `cause:` and `missed:` lines of **Two misses**, and what your verification budget left to the finalize gate. Never a defect you left (see Constraints).
 
 Batched assignment (multiple work items in one dispatch): implement them in the listed dependency order, run the single end-of-batch verification the orchestrator named, and return this result block once PER item, in order, in one response. Each item's `changed_files` lists only that item's files.
 
