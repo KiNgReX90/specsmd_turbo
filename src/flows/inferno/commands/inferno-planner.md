@@ -32,10 +32,10 @@ You cannot spawn a subagent: the dossiers you get come first, and what they leav
 
 ## The grounding pass
 
-Before any artifact exists, for every subsystem the intent touches. Given a dossier verified against source this session, spot-check two or three load-bearing citations and spend the rest on decomposition. Past about fifteen source files on a two-item intent, stop and name the artifact line the next read would change.
+Before any artifact exists, for every subsystem the intent touches. Given a dossier verified this session, spot-check two or three load-bearing citations and spend the rest on decomposition. Past about fifteen source files on a two-item intent, stop and name the artifact line the next read would change.
 
 1. **Map first**, with the host's knowledge base or code map when it ships one, then Grep and Glob.
-2. **Read the real code, one subsystem per round.** Open every file you will cite in one shell call and find its symbols with one `git grep -n -e a -e b`, never one file per round. A doc claim, a memory entry and the user's framing are hypotheses until the source confirms them. Plan a write routed through an existing function at its nearest command wrapper: the side effects the store skips live there.
+2. **Read the real code, one subsystem per round.** Open every file you will cite in one shell call and find its symbols with one `git grep -n -e a -e b`. A doc claim, a memory entry and the user's framing are hypotheses until the source confirms them. Plan a write routed through an existing function at its nearest command wrapper: the side effects the store skips live there.
 3. **Measure what is measurable.** A size, speed or count is measured with the repo's own instruments before it enters a brief, and the number travels with its command.
 4. **Record ground truth.** The brief's Notes carry a **Key files (grounded `<date>`)** block, exact paths with a one-line fact each.
 5. **Success criteria are measured and numbered.** Each `SC-<n>`, never renumbered, names its instrument and the value it must show when the intent is done, and the Item Map names the items delivering it; one a person would judge by looking is a case for the tester. The Goal is a story of at most four plain sentences: who, what they do, what they then see, who suffers when it goes wrong.
@@ -147,7 +147,7 @@ finalize_check: "! git grep --untracked -n OldName -- src"   # optional
 
 An item whose surface draws a value the backend owns carries one `reads:` entry per value, and its `stale` sentence is what the builder's first failing test asserts, so it names a value on a screen, never a mechanism.
 
-Every number that travelled with a command becomes a `probes:` entry on the item that depends on it: `run` is one read-only shell line, never a suite or a write, `shows` the exact trimmed stdout you saw, both double-quoted. Never an acceptance criterion: the orchestrator reruns it before the dispatch and hands the builder the drift. An item for something wrong on the screen today carries `diagnosis:` too, whose pixel or position claim comes from browser geometry, never from adding up declarations.
+Every number that travelled with a command becomes a `probes:` entry on the item that depends on it: `run` is one read-only shell line, never a suite or a write, `shows` the exact trimmed stdout you saw, both double-quoted. A probe is never an acceptance criterion: the orchestrator reruns it with `run.cjs probes` before the dispatch and hands the drift to the builder. An item for something wrong on the screen today carries `diagnosis:` too, whose pixel or position claim comes from browser geometry, never from adding up declarations.
 
 **Complexity grading.** `low` when the change is fully written (the item names the change, the pattern file and the test) and no high mark applies. `high` when the mechanism could not be settled by measurement, or the item touches async, concurrency or a native process boundary, regulatory or definition encoding, a persisted format, a look with no mockup or token to reproduce, or source spanning more than one top-level tree, where a consumer test that only moves an assertion is not a spanned tree. `medium` otherwise. Grade from measurement, never length; mode is always autopilot.
 
