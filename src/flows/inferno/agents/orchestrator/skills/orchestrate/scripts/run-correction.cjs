@@ -377,4 +377,4 @@ function sweepFindings(tree, intent, item, text) {
   }
 }
 
-module.exports = { asksList, correctionLines, correctionOf, listLines, planting, refuseUnplanted, staysLines, staysOf, sweepFindings, sweepHeld, sweepOwed };
+module.exports = { asksList, correctionLines, correctionOf, findingsOf, inPlan, listLines, planting, refuseUnplanted, staysLines, staysOf, sweepFindings, sweepHeld, sweepOwed };

@@ -44,6 +44,7 @@ const { refuseBroughtOutside } = require('./run-dispatch-join.cjs');
 const { measuredLines, refuseUnmeasured } = require('./run-dispatch-receipts.cjs');
 const { correctionOf, staysOf } = require('./run-correction.cjs');
 const { entryLines, owedOf } = require('./run-owed-runs.cjs');
+const facts = require('./run-facts.cjs');
 const { toBuilder } = require('./run-owed-say.cjs');
 const { stoppedBy } = require('./run-red-range.cjs');
 const { appendLines } = require('./run-dispatch-log.cjs');
@@ -441,9 +442,12 @@ function dispatchLog(intentId, options) {
     exit: 0,
     whole: true,
     payload: { log, line: lines[0], dispatch_id: record.dispatchId, tree, taken_in: takenIn, left_out: left, describe, paste },
-    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, ...letGo, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...correction.lines(record), ...(options.no_builder ? [] : toBuilder(tree, lib.findIntent(lib.readLedger(tree), intentId), items, record.dispatchId)), ...meetLines(tree, record.assignment.ownership.editable)],
+    out: [`logged ${items.join(', ')} -> ${log}`, ...taken, ...letGo, `dispatch ${record.dispatchId}`, ...(describe ? [`describe ${describe}`] : []), ...paste, ...standards, ...correction.lines(record), ...(options.no_builder ? [] : forBuilder(tree, lib.findIntent(lib.readLedger(tree), intentId), items, record.dispatchId)), ...meetLines(tree, record.assignment.ownership.editable)],
   };
 }
+
+/** What the builder of `items` gets besides: the tables its criteria need, and the lines that wait on a run. */
+const forBuilder = (tree, intent, items, id) => [...facts.toBuilder(tree, intent, items), ...toBuilder(tree, intent, items, id)];
 
 /** The branch whose fold is the base's, read as verify-item reads it. */
 const foldBase = (tree, options) => options.base || resolveBase(lib.readConfig(tree, options.config), null, tree);

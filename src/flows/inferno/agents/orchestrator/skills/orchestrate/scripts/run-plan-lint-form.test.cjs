@@ -145,6 +145,15 @@ test("a way in that never reaches a place says so in its cell, in the word the t
   for (const text of ["balance, never", "never ever"]) assertOneFinding(planOf("input: program", cells(text, "balance")), strange);
 });
 
+test("a facts mark that names one fact is refused at plan-lint, and a whole one passes, as does either in an old intent", () => {
+  const marked = (mark) => said("card-store", "input: own").replace(/^(- \[ \] .*)$/m, (line) => `${line} (facts: ${mark})`);
+  const planWith = (mark, flow = NEW) => plan({ items: { "card-store": marked(mark), "show-balance": NEW_ITEMS["show-balance"] }, flow });
+  const [whole, one] = ["paid = yes | no; card = open | lost", "paid = yes | no"];
+  clean(planWith(whole), "a whole mark");
+  assertOneFinding(planWith(one), card("the facts mark of criterion 1 names fewer than two facts, which is no combination: leave the mark out: (facts: <fact> = <value> | <value>; <fact> = <value> | <value>)"));
+  clean(planWith(one, "0.1.85"), "an old intent");
+});
+
 test("an old intent with neither passes as it did, and so does one that holds a broken form", () => {
   for (const flow of [null, "0.1.85"]) {
     clean(plan({ flow }), "neither");

@@ -669,6 +669,24 @@ describe('inferno flow', () => {
     expect(text).toMatch(/Test plumbing is never chased/);
   });
 
+  // The scripts read the facts of a criterion from its mark alone, so the mark the planner is shown is one they take. A
+  // correction closes the sentence a finding names, so every builder is told to give the rule behind it one place first.
+  it('the planner marks a criterion over facts as the scripts read it, and every builder gives such a rule one owner', () => {
+    const { factsIn } = require(path.join(INFERNO, 'agents/orchestrator/skills/orchestrate/scripts/run-facts.cjs'));
+    for (const rel of ['agents/planner/agent.md', 'commands/inferno-planner.md', 'agents/planner/templates/work-item.md.hbs']) {
+      const [mark] = /\(facts: paid[^()]*\)/.exec(readFileSync(path.join(INFERNO, rel), 'utf8')) || [];
+      expect(factsIn(`\n## Acceptance Criteria\n\n- [ ] The page says it ${mark}\n`), rel).toEqual([expect.objectContaining({
+        criterion: 1, problem: null, facts: [{ name: 'paid', values: ['yes', 'no'] }, { name: 'parcel', values: ['packed', 'sent'] }],
+      })]);
+    }
+    for (const role of ['builder', 'builder-cheap', 'builder-escalate']) {
+      for (const rel of [`agents/${role}/agent.md`, `commands/inferno-${role}.md`]) {
+        const [misses] = readFileSync(path.join(INFERNO, rel), 'utf8').split('\n').filter((line) => line.startsWith('Handed an item that reviews sent back twice'));
+        expect(misses, rel).toContain('A rule over the same facts in several files moves to one owner before its fix, its test building every combination of them.');
+      }
+    }
+  });
+
   // An item without an end holds up what it is packed with, and a split inside an item makes its review larger. So both stand
   // alone in the plan, and the merge of a serial chain leaves the split as it is.
   it.each(['agents/planner/agent.md', 'commands/inferno-planner.md'])('%s plans an open part, and the split of a file at the ceiling, as an item of its own', (rel) => {

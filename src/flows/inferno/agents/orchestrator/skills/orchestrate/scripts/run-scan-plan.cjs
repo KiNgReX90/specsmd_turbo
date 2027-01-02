@@ -95,7 +95,8 @@ function heldLines(tree, intentId) {
  */
 const ALSO = {
   conflict: ['a sentence of an item, its Description included, that promises more than its ## Closed form.'],
-  gap: ["an entry under Allowed or Else of an item's ## Closed form that no acceptance criterion of its own holds."],
+  gap: ["an entry under Allowed or Else of an item's ## Closed form that no acceptance criterion of its own holds.",
+    'a criterion whose outcome turns on two or more facts the code combines without its (facts: <fact> = <value> | <value>; ...) mark, or whose mark lacks a value the code or the schema gives.'],
   open_promise: ['an item whose input: is not only own that holds a part which does not need that input: name the split, and each item that depends on it for that part alone.',
     "an item that adds to a file at the host's line cap with no split item before it, or that splits it and adds to it in one: " +
       "read the cap from the host's rule files or its check."],

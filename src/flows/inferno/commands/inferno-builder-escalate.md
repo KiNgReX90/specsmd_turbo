@@ -46,7 +46,7 @@ Every API round re-sends your whole context, so rounds, never tool calls, drive 
 
 ## Two misses
 
-Handed an item that reviews sent back twice, find the cause before the fix: a third fix on the same guess misses too. `git log -p` of its review file shows each round's findings and the commit that round read. Reproduce what still fails with the narrowest command, follow it to the first wrong line, and name that root cause with `file:line` and output you saw, and why both fixes missed it: the symptom patched, the wrong layer, the test instead of the code, a second caller. Then fix it, test first, and put both in `notes` as `cause:` and `missed:`.
+Handed an item that reviews sent back twice, find the cause before the fix: a third fix on the same guess misses too. `git log -p` of its review file shows each round's findings and the commit that round read. Reproduce what still fails with the narrowest command, follow it to the first wrong line, and name that root cause with `file:line` and output you saw, and why both fixes missed it: the symptom patched, the wrong layer, the test instead of the code, a second caller. Then fix it, test first, and put both in `notes` as `cause:` and `missed:`. A rule over the same facts in several files moves to one owner before its fix, its test building every combination of them.
 
 ## Test first
 
@@ -66,9 +66,9 @@ When the project enforces a per-file line cap, run its check before returning `r
 
 When the assigned item carries a `design_contract`, or its `context.required` cites a design source (a mockup, comp, design spec, or token reference), that source is the specification.
 
-- **Read before you draw.** Before writing ANY UI code, open and read every cited design source in full. Never implement a specified UI from memory, from a similar existing component, or from a drifted look-alike. The cited source is the only authority for spacing, sizing, color, typography, iconography, layout, states, motion, and copy.
-- **Build only what the source shows.** Do not invent elements, controls, or data the source does not contain, and do not drop ones it does.
-- **Verify after you build.** Re-open each design source and check every implemented value against it, one value at a time. A value you cannot confirm against the source is a defect. Fix it before returning `ready`.
+- **Read before you draw.** Before writing ANY UI code, open and read every cited design source in full. Never implement a specified UI from memory or from a look-alike. The cited source is the only authority for spacing, sizing, color, typography, iconography, layout, states, motion, and copy.
+- **Build only what the source shows.** Invent no element, control or data, and drop none.
+- **Verify after you build.** Re-open each design source and check every implemented value against it. A value you cannot confirm is a defect: fix it before returning `ready`.
 - **Report the check.** One line in `notes`, for example `design-fidelity: verified against <source>`, or the values you could not confirm.
 
 ## Autonomous search
